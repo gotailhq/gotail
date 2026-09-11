@@ -63,26 +63,16 @@ A page type embeds `page.BasePage` and implements `page.PageInterface`:
 
 ```go
 type HomePage struct {
-    page.BasePage `gorm:"embedded"`
-    Body          string `json:"body" gorm:"type:text"`
+	page.BasePage ` + bt + `gorm:"embedded"` + bt + `
+	Body          string ` + bt + `json:"body" gorm:"size:2000;index"` + bt + `
 }
 
-func (HomePage) TableName() string             { return "pages" }
-func (p HomePage) ContentType() string         { return "models.HomePage" }
-func (p HomePage) AllowedParentTypes() []string { return nil } // nil = any
+func (p HomePage) ContentType() string          { return "models.HomePage" }
+func (p HomePage) TemplatePath() string 		{ return "templates/home_page.html" }
+func (p HomePage) AllowedParentTypes() []string { return nil }
 func (p HomePage) AllowedChildTypes() []string  { return nil }
-// IMPORTANT: pointer receiver. GetBasePage must return the real embedded
-// BasePage — a value receiver would hand GORM a copy and the row ID would
-// never be written back.
+// GetBasePage exposes the embedded BasePage to the core code; PageInterface cannot access fields directly.
 func (p *HomePage) GetBasePage() *page.BasePage { return &p.BasePage }
-
-func (p HomePage) Template() templ.Component {
-    body := p.Body
-    return templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
-        _, err := fmt.Fprintf(w, "<html><title>%s</title><body>%s</body></html>", p.Title, body)
-        return err
-    })
-}
 ```
 
 Register with `page.RegisterPageType(&models.HomePage{})` **before** `SetupSite`. All page types share the single `pages` table; extra fields are stored as JSON in the `data` column and decoded via `page.MaterializePage`.
