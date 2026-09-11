@@ -240,16 +240,26 @@ func (s *Server) apiDashboard(c *gin.Context) {
 	}
 
 	type revisionRow struct {
-		ContentType string `json:"content_type"`
-		ObjectID    uint   `json:"object_id"`
-		Comment     string `json:"comment"`
-		IsPublished bool  `json:"is_published"`
+		PageID    uint   `json:"page_id"`
+		Title     string `json:"title"`
+		Path      string `json:"path,omitempty"`
+		CreatedBy string `json:"created_by"`
+		Status    string `json:"status"`
+		CreatedAt string `json:"created_at"`
 	}
 	var revs []versioning.Revision
 	revRows := []revisionRow{} // non-nil so the JSON is [] when no revisions exist
 	if err := s.db.WithContext(ctx).Order("created_at DESC, id DESC").Limit(5).Find(&revs).Error; err == nil {
 		for _, r := range revs {
-			revRows = append(revRows, revisionRow{ContentType: r.ContentType, ObjectID: r.ObjectID, Comment: r.Comment, IsPublished: r.IsPublished})
+			row := revisionRow{PageID: r.ObjectID, CreatedBy: s.revisionAuthorName(ctx, r.CreatedBy), Status: s.revisionDisplayStatus(r), CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")}
+			var p page.BasePage
+			if err := s.db.WithContext(ctx).First(&p, r.ObjectID).Error; err == nil {
+				row.Title = p.Title
+				row.Path = string(p.Path)
+			} else {
+				row.Title = r.ContentType // object no longer resolvable (e.g. deleted page)
+			}
+			revRows = append(revRows, row)
 		}
 	}
 

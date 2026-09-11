@@ -1,14 +1,30 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
-import { badgeDraft, badgeLive, card, muted, table, td, th, tr } from "../ui";
+import { card, muted, RevisionStatus, table, td, th, tr } from "../ui";
 
 type Dash = {
   live_pages: number;
   images: number;
   users: number;
   snippets: { name: string; count: number }[];
-  revisions: { content_type: string; object_id: number; comment: string; is_published: boolean }[];
+  revisions: { page_id: number; title: string; path?: string; created_by: string; status: string; created_at: string }[];
 };
+
+// Relative time for the revision feed ("2 minutes ago", "yesterday", …).
+function timeAgo(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return iso;
+  const min = Math.floor((Date.now() - then) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} minute${min === 1 ? "" : "s"} ago`;
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return `${hrs} hour${hrs === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hrs / 24);
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  return new Date(then).toLocaleDateString();
+}
 
 export function DashboardPage() {
   const [data, setData] = useState<Dash | null>(null);
@@ -71,19 +87,25 @@ export function DashboardPage() {
           <table className={table}>
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50">
-                <th className={th}>Content type</th>
-                <th className={th}>Object</th>
-                <th className={th}>Comment</th>
+                <th className={th}>Page</th>
+                <th className={th}>Author</th>
                 <th className={th}>Status</th>
+                <th className={th}>When</th>
               </tr>
             </thead>
             <tbody>
               {data.revisions.map((r, i) => (
                 <tr key={i} className={tr}>
-                  <td className={td}>{r.content_type}</td>
-                  <td className={`${td} ${muted}`}>#{r.object_id}</td>
-                  <td className={td}>{r.comment || "—"}</td>
-                  <td className={td}>{r.is_published ? <span className={badgeLive}>Published</span> : <span className={badgeDraft}>Draft</span>}</td>
+                  <td className={td}>
+                    <Link to={`/pages/${r.page_id}`} className="font-medium text-blue-700 hover:underline">
+                      {r.title}
+                    </Link>
+                  </td>
+                  <td className={`${td} ${muted}`}>{r.created_by || "—"}</td>
+                  <td className={td}>
+                    <RevisionStatus status={r.status} />
+                  </td>
+                  <td className={`${td} ${muted}`}>{timeAgo(r.created_at)}</td>
                 </tr>
               ))}
             </tbody>

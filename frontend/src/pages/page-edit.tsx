@@ -145,6 +145,9 @@ export function PageEditPage() {
           </button>
         )}
         <div className="flex-1" />
+        <Link to={`/pages/${id}/revisions`} className={btnSecondary}>
+          Revisions
+        </Link>
         <button onClick={del} disabled={busy} className={`${btnDanger} ${busy ? "cursor-wait opacity-60" : ""}`}>
           Delete page
         </button>

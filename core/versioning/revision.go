@@ -51,6 +51,7 @@ type Revision struct {
 	CreatedBy   uint      `gorm:"not null"`
 	CreatedAt   time.Time `gorm:"index;not null"`
 	IsPublished bool      `gorm:"default:false"`          // Was this revision the live version?
+	Status      string    `gorm:"size:32"`                // Status at creation time: draft | published | published + draft | unpublished
 }
 
 // TableName pins the table name.

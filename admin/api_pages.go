@@ -203,6 +203,13 @@ func (s *Server) apiPageNew(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	if sess := currentSession(c); sess != nil {
+		status := "draft"
+		if p.GetBasePage().Live {
+			status = "published"
+		}
+		s.recordPageRevision(ctx, p, sess.UserID, "Created", status)
+	}
 	c.JSON(http.StatusCreated, gin.H{"id": base.ID})
 }
 
@@ -267,6 +274,15 @@ func (s *Server) apiPageUpdate(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	if sess := currentSession(c); sess != nil {
+		status := "draft"
+		if obj.GetBasePage().Live {
+			// Saving on top of a live page: the page was published when this
+			// revision was made.
+			status = "published + draft"
+		}
+		s.recordPageRevision(c.Request.Context(), obj, sess.UserID, "Draft saved", status)
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "Draft saved"})
 }
 
@@ -280,6 +296,7 @@ func (s *Server) apiPagePublish(c *gin.Context) {
 		apiError(c, http.StatusInternalServerError, "publish: "+err.Error())
 		return
 	}
+	s.markLatestRevisionPublished(c.Request.Context(), obj)
 	c.JSON(http.StatusOK, gin.H{"message": "Page published"})
 }
 
@@ -292,6 +309,9 @@ func (s *Server) apiPageUnpublish(c *gin.Context) {
 	if err := s.pages.Unpublish(c.Request.Context(), obj); err != nil {
 		apiError(c, http.StatusInternalServerError, "unpublish: "+err.Error())
 		return
+	}
+	if sess := currentSession(c); sess != nil {
+		s.recordPageRevision(c.Request.Context(), obj, sess.UserID, "Unpublished", "unpublished")
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Page unpublished"})
 }

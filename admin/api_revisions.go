@@ -1,0 +1,335 @@
+package admin
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"gotail/core/auth"
+	"gotail/core/page"
+	"gotail/core/versioning"
+)
+
+// contentSnapshot builds the revision payload from a form field list: the
+// editable fields keyed by name. Stream values are stored as their parsed
+// object ({"items":[...]}) so diffs can compare block by block; every other
+// kind keeps its scalar form. Both snapshot creation and live comparison use
+// this helper, so the two sides always share one shape.
+func contentSnapshot(fields []FieldView) map[string]interface{} {
+	m := make(map[string]interface{}, len(fields))
+	for _, f := range fields {
+		if f.Kind == "stream" {
+			obj := map[string]interface{}{"items": []interface{}{}}
+			if f.Value != "" {
+				var parsed map[string]interface{}
+				if err := json.Unmarshal([]byte(f.Value), &parsed); err == nil {
+					obj = parsed
+				}
+			}
+			m[f.Name] = obj
+			continue
+		}
+		m[f.Name] = f.Value
+	}
+	return m
+}
+
+// pageLiveReader serializes the page's current content for CompareWithLive.
+func (s *Server) pageLiveReader(ctx context.Context, contentType string, objectID uint) (map[string]interface{}, error) {
+	var base page.BasePage
+	if err := s.db.WithContext(ctx).First(&base, objectID).Error; err != nil {
+		return nil, err
+	}
+	obj, err := page.MaterializePage(ctx, s.db, &base)
+	if err != nil {
+		return nil, err
+	}
+	return contentSnapshot(pageFormFields(obj)), nil
+}
+
+// pageRestoreWriter applies a revision snapshot to the page: editable fields
+// are written back, then the page is saved and published, making this
+// revision the live version.
+func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, objectID uint, data map[string]interface{}) error {
+	var base page.BasePage
+	if err := s.db.WithContext(ctx).First(&base, objectID).Error; err != nil {
+		return err
+	}
+	obj, err := page.MaterializePage(ctx, s.db, &base)
+	if err != nil {
+		return err
+	}
+	b := obj.GetBasePage()
+	if t, ok := data["title"].(string); ok && t != "" {
+		b.Title = t
+	}
+	if sl, ok := data["slug"].(string); ok && sl != "" {
+		b.Slug = sl
+	}
+	if mt, ok := data["meta_title"].(string); ok {
+		b.MetaTitle = mt
+	}
+	if md, ok := data["meta_description"].(string); ok {
+		b.MetaDescription = md
+	}
+
+	v := reflectValueOf(obj)
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Type().Field(i)
+		if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
+			continue
+		}
+		name := f.Name
+		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
+			name = tag
+		}
+		raw, ok := data[name]
+		if !ok {
+			continue
+		}
+		fv := v.Field(i)
+		kind, _, _ := describeField(f, fv)
+		str, err := snapshotValueToString(raw, kind)
+		if err != nil {
+			return fmt.Errorf("field %s: %w", f.Name, err)
+		}
+		if err := setFieldValue(fv, kind, str); err != nil {
+			return fmt.Errorf("field %s: %w", f.Name, err)
+		}
+	}
+
+	if err := s.pages.SavePage(ctx, obj); err != nil {
+		return err
+	}
+	return s.pages.Publish(ctx, obj)
+}
+
+// snapshotValueToString renders one snapshot value in the string form that
+// setFieldValue expects for its field kind.
+func snapshotValueToString(v any, kind fieldKind) (string, error) {
+	switch x := v.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return x, nil
+	case bool:
+		return strconv.FormatBool(x), nil
+	case float64:
+		if kind == kindNumber && x == float64(int64(x)) {
+			return strconv.FormatInt(int64(x), 10), nil
+		}
+		return strconv.FormatFloat(x, 'f', -1, 64), nil
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+}
+
+// recordPageRevision stores a revision of the page's current content, stamps
+// its status (the page state at the moment the revision was made), and points
+// BasePage.LatestRevisionID at it. Best-effort: a failure here must not fail
+// the save/publish that triggered it.
+func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface, userID uint, comment, status string) {
+	base := obj.GetBasePage()
+	if base == nil {
+		return
+	}
+	data := contentSnapshot(pageFormFields(obj))
+	if err := s.revisions.CreateRevision(ctx, base.ContentType, base.ID, data, userID, comment); err != nil {
+		return
+	}
+	list, err := s.revisions.ListRevisions(ctx, base.ContentType, base.ID)
+	if err != nil || len(list) == 0 {
+		return
+	}
+	id := list[0].ID
+	_ = s.db.WithContext(ctx).Model(&versioning.Revision{}).Where("id = ?", id).
+		Update("status", status).Error
+	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
+		Update("latest_revision_id", &id).Error
+}
+
+// markLatestRevisionPublished flags the newest revision as the live version;
+// when no revisions exist yet (page predates the feature) one is created from
+// the current content and flagged.
+func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageInterface) {
+	base := obj.GetBasePage()
+	if base == nil {
+		return
+	}
+	list, err := s.revisions.ListRevisions(ctx, base.ContentType, base.ID)
+	if err != nil || len(list) == 0 {
+		s.recordPageRevision(ctx, obj, 0, "Published", "published")
+		return
+	}
+	id := list[0].ID
+	_ = s.revisions.MarkPublished(ctx, id)
+	_ = s.db.WithContext(ctx).Model(&versioning.Revision{}).Where("id = ?", id).
+		Update("status", "published").Error
+}
+
+// ---------------------------------------------------------------------------
+// Endpoints
+// ---------------------------------------------------------------------------
+
+// revisionRow is one row of the revisions list.
+type revisionRow struct {
+	ID        uint   `json:"id"`
+	CreatedBy string `json:"created_by"`
+	CreatedAt string `json:"created_at"`
+	Status    string `json:"status"` // published | draft | published + draft | unpublished
+}
+
+// revisionAuthorName resolves the display name of the user who created the
+// revision (first + last name, falling back to the email).
+func (s *Server) revisionAuthorName(ctx context.Context, userID uint) string {
+	if userID == 0 {
+		return ""
+	}
+	var u auth.User
+	if s.db.WithContext(ctx).First(&u, userID).Error != nil {
+		return ""
+	}
+	name := strings.TrimSpace(u.FirstName + " " + u.LastName)
+	if name == "" {
+		return u.Email
+	}
+	return name
+}
+
+// revisionDisplayStatus returns the status stored with a revision (the page
+// state at the moment it was made). Rows created before the column existed
+// fall back to their published flag.
+func (s *Server) revisionDisplayStatus(r versioning.Revision) string {
+	if r.Status != "" {
+		return r.Status
+	}
+	if r.IsPublished {
+		return "published"
+	}
+	return "draft"
+}
+
+// apiPageRevisions lists the page's revisions, newest first, with author names.
+func (s *Server) apiPageRevisions(c *gin.Context) {
+	base, _, ok := s.loadPage(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	revs, err := s.revisions.ListRevisions(ctx, base.ContentType, base.ID)
+	if err != nil {
+		apiError(c, http.StatusInternalServerError, "listing revisions: "+err.Error())
+		return
+	}
+	rows := make([]revisionRow, 0, len(revs))
+	for _, r := range revs {
+		rows = append(rows, revisionRow{
+			ID:        r.ID,
+			CreatedBy: s.revisionAuthorName(ctx, r.CreatedBy),
+			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			Status:    s.revisionDisplayStatus(r),
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"page_id": base.ID, "latest_revision_id": base.LatestRevisionID, "revisions": rows})
+}
+
+// apiPageRevisionDiff diffs two revisions of the same page (from = older side).
+func (s *Server) apiPageRevisionDiff(c *gin.Context) {
+	base, _, ok := s.loadPage(c)
+	if !ok {
+		return
+	}
+	fromID, err1 := strconv.Atoi(c.Query("from"))
+	toID, err2 := strconv.Atoi(c.Query("to"))
+	if err1 != nil || err2 != nil || fromID == 0 || toID == 0 {
+		apiError(c, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
+		return
+	}
+	ctx := c.Request.Context()
+	for _, id := range []uint{uint(fromID), uint(toID)} {
+		rev, err := s.revisions.GetRevision(ctx, id)
+		if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
+			apiError(c, http.StatusBadRequest, "Revision does not belong to this page.")
+			return
+		}
+	}
+	diffs, err := s.revisions.DiffRevisions(ctx, uint(fromID), uint(toID))
+	if err != nil {
+		apiError(c, http.StatusInternalServerError, "diff: "+err.Error())
+		return
+	}
+	fields := make([]gin.H, 0, len(diffs))
+	for _, d := range diffs {
+		fields = append(fields, gin.H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
+	}
+	c.JSON(http.StatusOK, gin.H{"from": fromID, "to": toID, "fields": fields})
+}
+
+// apiPageRevisionCompare diffs one revision against the page's current
+// content (what would change if the revision were restored).
+func (s *Server) apiPageRevisionCompare(c *gin.Context) {
+	base, _, ok := s.loadPage(c)
+	if !ok {
+		return
+	}
+	revID, err := strconv.Atoi(c.Param("revId"))
+	if err != nil || revID == 0 {
+		apiError(c, http.StatusBadRequest, "invalid revision id")
+		return
+	}
+	ctx := c.Request.Context()
+	rev, err := s.revisions.GetRevision(ctx, uint(revID))
+	if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
+		apiError(c, http.StatusBadRequest, "Revision does not belong to this page.")
+		return
+	}
+	res, err := s.revisions.CompareWithLive(ctx, uint(revID))
+	if err != nil {
+		apiError(c, http.StatusInternalServerError, "compare: "+err.Error())
+		return
+	}
+	fields := make([]gin.H, 0, len(res.Fields))
+	for _, d := range res.Fields {
+		fields = append(fields, gin.H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
+	}
+	c.JSON(http.StatusOK, gin.H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
+}
+
+// apiPageRevisionRestore restores a revision: its content becomes the page's
+// current version and is published.
+func (s *Server) apiPageRevisionRestore(c *gin.Context) {
+	base, _, ok := s.loadPage(c)
+	if !ok {
+		return
+	}
+	revID, err := strconv.Atoi(c.Param("revId"))
+	if err != nil || revID == 0 {
+		apiError(c, http.StatusBadRequest, "invalid revision id")
+		return
+	}
+	ctx := c.Request.Context()
+	rev, err := s.revisions.GetRevision(ctx, uint(revID))
+	if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
+		apiError(c, http.StatusBadRequest, "Revision does not belong to this page.")
+		return
+	}
+	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
+		apiError(c, http.StatusInternalServerError, "restore: "+err.Error())
+		return
+	}
+	id := rev.ID
+	_ = s.db.WithContext(ctx).Model(&versioning.Revision{}).Where("id = ?", id).
+		Update("status", "published").Error
+	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
+		Update("latest_revision_id", &id).Error
+	c.JSON(http.StatusOK, gin.H{"message": "Revision restored and published"})
+}

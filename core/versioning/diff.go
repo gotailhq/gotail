@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 )
 
 // Diff statuses used in the diff display.
@@ -100,35 +101,48 @@ func decodeOrEmpty(s Snapshot) map[string]interface{} {
 	return m
 }
 
-// diffMaps compares two JSON object maps field by field.
+// diffMaps compares two JSON object maps field by field, in sorted field
+// order so the output is deterministic.
 func diffMaps(old, new map[string]interface{}) []FieldDiff {
-	var out []FieldDiff
-	for key := range old {
-		if _, ok := new[key]; !ok {
-			oldJSON, _ := canonicalJSON(old[key])
-			out = append(out, FieldDiff{Field: key, Status: DiffRemoved, Old: oldJSON})
-		}
+	keys := make(map[string]bool, len(old)+len(new))
+	for k := range old {
+		keys[k] = true
 	}
-	for key, nv := range new {
-		ov, ok := old[key]
-		if !ok {
+	for k := range new {
+		keys[k] = true
+	}
+	sorted := make([]string, 0, len(keys))
+	for k := range keys {
+		sorted = append(sorted, k)
+	}
+	sort.Strings(sorted)
+
+	var out []FieldDiff
+	for _, key := range sorted {
+		ov, inOld := old[key]
+		nv, inNew := new[key]
+		switch {
+		case !inNew:
+			oldJSON, _ := canonicalJSON(ov)
+			out = append(out, FieldDiff{Field: key, Status: DiffRemoved, Old: oldJSON})
+		case !inOld:
 			newJSON, _ := canonicalJSON(nv)
 			out = append(out, FieldDiff{Field: key, Status: DiffAdded, New: newJSON})
-			continue
+		default:
+			oldJSON, e1 := canonicalJSON(ov)
+			newJSON, e2 := canonicalJSON(nv)
+			if e1 != nil || e2 != nil || oldJSON == newJSON {
+				continue
+			}
+			// StreamField wire format: compare block by block.
+			oldItems, oldIsStream := streamItems(ov)
+			newItems, newIsStream := streamItems(nv)
+			if oldIsStream && newIsStream {
+				out = append(out, diffStreamBlocks(key, oldItems, newItems)...)
+				continue
+			}
+			out = append(out, FieldDiff{Field: key, Status: DiffChanged, Old: oldJSON, New: newJSON})
 		}
-		oldJSON, e1 := canonicalJSON(ov)
-		newJSON, e2 := canonicalJSON(nv)
-		if e1 != nil || e2 != nil || oldJSON == newJSON {
-			continue
-		}
-		// StreamField wire format: compare block by block.
-		oldItems, oldIsStream := streamItems(ov)
-		newItems, newIsStream := streamItems(nv)
-		if oldIsStream && newIsStream {
-			out = append(out, diffStreamBlocks(key, oldItems, newItems)...)
-			continue
-		}
-		out = append(out, FieldDiff{Field: key, Status: DiffChanged, Old: oldJSON, New: newJSON})
 	}
 	return out
 }
@@ -170,18 +184,29 @@ func diffStreamBlocks(field string, oldItems, newItems []map[string]interface{})
 		newKeys[k] = i
 	}
 
-	var added, removed []FieldDiff
+	addedIdx := make([]int, 0)
 	for k, i := range newKeys {
 		if _, ok := oldKeys[k]; !ok {
-			outJSON, _ := canonicalJSON(newItems[i])
-			added = append(added, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffAdded, New: outJSON})
+			addedIdx = append(addedIdx, i)
 		}
 	}
+	sort.Ints(addedIdx)
+	removedIdx := make([]int, 0)
 	for k, i := range oldKeys {
 		if _, ok := newKeys[k]; !ok {
-			outJSON, _ := canonicalJSON(oldItems[i])
-			removed = append(removed, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffRemoved, Old: outJSON})
+			removedIdx = append(removedIdx, i)
 		}
+	}
+	sort.Ints(removedIdx)
+
+	var added, removed []FieldDiff
+	for _, i := range addedIdx {
+		outJSON, _ := canonicalJSON(newItems[i])
+		added = append(added, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffAdded, New: outJSON})
+	}
+	for _, i := range removedIdx {
+		outJSON, _ := canonicalJSON(oldItems[i])
+		removed = append(removed, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffRemoved, Old: outJSON})
 	}
 	if len(added) > 0 || len(removed) > 0 {
 		out = append(out, removed...)

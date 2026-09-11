@@ -15,6 +15,7 @@ import (
 	"gotail/core/media"
 	"gotail/core/page"
 	"gotail/core/rbac"
+	"gotail/core/versioning"
 )
 
 // Server is the admin application.
@@ -26,6 +27,7 @@ type Server struct {
 	pages      *page.Store
 	mediaStore *media.Store
 	catalog    *i18n.MessageCatalog
+	revisions  *versioning.Store
 	siteName   string
 }
 
@@ -41,8 +43,11 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 		pages:      pages,
 		mediaStore: mediaStore,
 		catalog:    catalog,
+		revisions:  versioning.NewStore(db),
 		siteName:   siteName,
 	}
+	s.revisions.SetLiveReader(s.pageLiveReader)
+	s.revisions.SetLiveWriter(s.pageRestoreWriter)
 	s.registerRoutes(s.engine)
 	return s
 }

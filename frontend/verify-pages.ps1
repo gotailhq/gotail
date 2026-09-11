@@ -140,6 +140,12 @@ Check "stream edit save 200" ($out -eq "200")
 $out = (& curl.exe -s -b $jar -o NUL -w "%{http_code}" "$base/admin/api/pages/$articleID/publish" -X POST)
 Check "article publish 200" ($out -eq "200")
 
+# --- dashboard revision feed: page title + created_at, no content_type/comment ---
+$p = Get-Json "$base/admin/api/dashboard" $true
+$dashRev = @($p.Json.revisions)[0]
+Check "dashboard revisions show page title" ($null -ne $dashRev -and $dashRev.title -eq $article.title)
+Check "dashboard revisions show author + status, no content_type/comment" ($null -ne $dashRev -and $dashRev.PSObject.Properties["created_at"] -ne $null -and $dashRev.created_by -ne "" -and $dashRev.status -eq "published" -and $dashRev.PSObject.Properties["content_type"] -eq $null -and $dashRev.PSObject.Properties["comment"] -eq $null)
+
 $p = Get-Page "$base$($article.url)" $false
 $iQuote = $p.Body.IndexOf("Smoke quote"); $iText = $p.Body.IndexOf("bold")
 Check "public shows edited stream in saved order" ($iQuote -ge 0 -and $iText -ge 0 -and $iQuote -lt $iText)

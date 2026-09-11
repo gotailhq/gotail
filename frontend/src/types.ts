@@ -77,3 +77,32 @@ export type SiteRow = {
   is_default_site: boolean;
   root_page_title?: string;
 };
+
+// Revision history (Go: admin/api_revisions.go).
+export type RevisionRow = {
+  id: number;
+  created_by: string;
+  created_at: string;
+  status: "published" | "draft" | "published + draft" | "unpublished";
+};
+
+export type FieldDiff = {
+  field: string;
+  status: "added" | "removed" | "changed" | "blocks_reordered";
+  old: unknown;
+  new: unknown;
+};
+
+export type RevisionListData = {
+  page_id: number;
+  latest_revision_id?: number;
+  revisions: RevisionRow[];
+};
+
+export type DiffResult = {
+  from?: number;
+  to?: number;
+  revision_id?: number;
+  has_changes?: boolean;
+  fields: FieldDiff[];
+};

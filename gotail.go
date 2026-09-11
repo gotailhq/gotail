@@ -31,6 +31,7 @@ import (
 	"gotail/core/rbac"
 	"gotail/core/search"
 	"gotail/core/snippet"
+	"gotail/core/streamfield/blocks"
 	"gotail/core/versioning"
 	"gotail/site"
 )
@@ -73,6 +74,7 @@ type App struct {
 // already registered), and builds the stores. Register page types and
 // snippets before calling SetupAdmin/SetupSite.
 func New(cfg Config) (*App, error) {
+	blocks.RegisterAll() // built-in StreamField block types
 	if cfg.SiteName == "" {
 		cfg.SiteName = "GoTail"
 	}

@@ -37,9 +37,11 @@ import (
 )
 
 // RegisterAll registers every built-in self-describing block type with the
-// global registry. Configurable blocks (struct, stream, choice,
-// multiple_choice) must be registered by name — see RegisterStructBlock,
-// RegisterStreamBlock, RegisterChoiceBlock, RegisterMultipleChoiceBlock.
+// global registry. It is idempotent: types already registered (for example
+// when gotail.New runs more than once in a process) are left untouched.
+// Configurable blocks (struct, stream, choice, multiple_choice) must be
+// registered by name — see RegisterStructBlock, RegisterStreamBlock,
+// RegisterChoiceBlock, RegisterMultipleChoiceBlock.
 func RegisterAll() {
 	for _, b := range []streamfield.Block{
 		CharBlock{}, TextBlock{}, EmailBlock{}, IntegerBlock{}, FloatBlock{},
@@ -48,7 +50,9 @@ func RegisterAll() {
 		BlockQuoteBlock{}, PageChooserBlock{}, DocumentChooserBlock{},
 		ImageBlock{}, ImageChooserBlock{}, SnippetChooserBlock{}, EmbedBlock{},
 	} {
-		streamfield.RegisterBlock(b)
+		if _, ok := streamfield.LookupBlock(b.Type()); !ok {
+			streamfield.RegisterBlock(b)
+		}
 	}
 }
 

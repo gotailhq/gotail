@@ -66,6 +66,11 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 		api.POST("/pages/:id/unpublish", s.requirePerm(rbac.PermPageUnpublish), s.apiPageUnpublish)
 		api.DELETE("/pages/:id", s.requirePerm(rbac.PermPageDelete), s.apiPageDelete)
 
+		api.GET("/pages/:id/revisions", s.apiPageRevisions)
+		api.GET("/pages/:id/revisions/diff", s.apiPageRevisionDiff)
+		api.GET("/pages/:id/revisions/:revId/compare", s.apiPageRevisionCompare)
+		api.POST("/pages/:id/revisions/:revId/restore", s.requirePerm(rbac.PermPageEdit), s.apiPageRevisionRestore)
+
 		api.GET("/snippet-types", s.apiSnippetTypes)
 		api.GET("/snippets/:table", s.apiSnippetList)
 		api.GET("/snippets/:table/new", s.apiSnippetNewForm)

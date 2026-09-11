@@ -28,4 +28,26 @@ export const badgeLive =
 export const badgeDraft =
   "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700";
 
+export const badgeUnpublished =
+  "rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-600";
+
+// Status of one revision: published | draft | published + draft | unpublished.
+export function RevisionStatus({ status }: { status: string }) {
+  switch (status) {
+    case "published":
+      return <span className={badgeLive}>Published</span>;
+    case "draft":
+      return <span className={badgeDraft}>Draft</span>;
+    case "unpublished":
+      return <span className={badgeUnpublished}>Unpublished</span>;
+    default: // "published + draft"
+      return (
+        <span className="flex gap-1.5">
+          <span className={badgeLive}>Published</span>
+          <span className={badgeDraft}>Draft</span>
+        </span>
+      );
+  }
+}
+
 export const muted = "text-slate-500";

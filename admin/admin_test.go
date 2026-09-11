@@ -26,6 +26,9 @@ import (
 	"gotail/core/page"
 	"gotail/core/rbac"
 	"gotail/core/snippet"
+	"gotail/core/streamfield"
+	"gotail/core/streamfield/blocks"
+	"gotail/core/versioning"
 	"gotail/internal/testutil"
 )
 
@@ -43,6 +46,26 @@ func (p *testPage) GetBasePage() *page.BasePage { return &p.BasePage }
 // never resolved.
 func (p testPage) TemplatePath() string { return "" }
 
+// streamBodySchema allows the two text blocks used by the revision tests.
+type streamBodySchema struct{}
+
+func (streamBodySchema) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.BlockQuoteBlock{}}
+}
+
+// testStreamPage carries a StreamField body so the revision flow can be
+// exercised with block-level diffs.
+type testStreamPage struct {
+	page.BasePage `gorm:"embedded"`
+	Body          streamfield.Schema[streamBodySchema] `json:"body"`
+}
+
+func (p testStreamPage) ContentType() string          { return "test.StreamPage" }
+func (p testStreamPage) AllowedParentTypes() []string  { return nil }
+func (p testStreamPage) AllowedChildTypes() []string   { return nil }
+func (p *testStreamPage) GetBasePage() *page.BasePage  { return &p.BasePage }
+func (p testStreamPage) TemplatePath() string         { return "" }
+
 type author struct {
 	ID   uint   `gorm:"primarykey"`
 	Name string `gorm:"size:100" json:"name"`
@@ -56,8 +79,10 @@ func (a author) SearchFields() []string           { return []string{"Name", "Bio
 func (a author) EditFields() []snippet.FieldGroup { return nil }
 
 func TestMain(m *testing.M) {
+	blocks.RegisterAll()
 	page.ResetPageTypes()
 	page.RegisterPageType(&testPage{})
+	page.RegisterPageType(&testStreamPage{})
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(author{}, snippet.WithDisplayName("Authors"))
 	os.Exit(m.Run())
@@ -72,7 +97,7 @@ type testEnv struct {
 
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &auth.User{}, &author{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &auth.User{}, &versioning.Revision{}, &author{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +248,40 @@ func TestLoginAndDashboard(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("dashboard missing snippet table: %v", out)
+	}
+
+	// The revision feed shows the page title (and id), not the content type.
+	var root page.BasePage
+	if err := env.db.Where("path = ?", "root").First(&root).Error; err != nil {
+		t.Fatal(err)
+	}
+	w, out = doJSON(t, env, "POST", "/admin/api/pages", tok, map[string]string{
+		"parent": fmt.Sprint(root.ID), "content_type": "test.TestPage",
+		"title": "Rev Feed Page", "slug": "rev-feed-page",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create for feed: %d %s", w.Code, w.Body.String())
+	}
+	w, out = doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil)
+	revRows, _ := out["revisions"].([]any)
+	if len(revRows) != 1 {
+		t.Fatalf("expected 1 revision row, got %d: %v", len(revRows), revRows)
+	}
+	row := revRows[0].(map[string]any)
+	if fmt.Sprint(row["title"]) != "Rev Feed Page" || fmt.Sprint(row["page_id"]) == "" {
+		t.Errorf("revision row = %v", row)
+	}
+	if _, has := row["content_type"]; has {
+		t.Errorf("revision row still exposes content_type: %v", row)
+	}
+	if fmt.Sprint(row["created_at"]) == "" {
+		t.Errorf("revision row missing created_at: %v", row)
+	}
+	if fmt.Sprint(row["created_by"]) != "Admin User" {
+		t.Errorf("revision row author = %v, want Admin User: %v", row["created_by"], row)
+	}
+	if fmt.Sprint(row["status"]) != "draft" {
+		t.Errorf("revision row status = %v, want draft (never published): %v", row["status"], row)
 	}
 }
 

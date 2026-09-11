@@ -7,6 +7,7 @@ import { MediaListPage } from "./pages/media-list";
 import { PageEditPage } from "./pages/page-edit";
 import { PageNewPage } from "./pages/page-new";
 import { PagesListPage } from "./pages/pages-list";
+import { PageRevisionsPage } from "./pages/revisions";
 import { SettingsPage } from "./pages/settings";
 import { SiteFormPage } from "./pages/site-form";
 import { SitesListPage } from "./pages/sites-list";
@@ -31,6 +32,7 @@ export const router = createBrowserRouter(
         { path: "pages", element: <PagesListPage /> },
         { path: "pages/new", element: <PageNewPage /> },
         { path: "pages/:id", element: <PageEditPage /> },
+        { path: "pages/:id/revisions", element: <PageRevisionsPage /> },
         { path: "snippets/:table", element: <SnippetsListPage /> },
         { path: "snippets/:table/new", element: <SnippetFormPage mode="new" /> },
         { path: "snippets/:table/:id", element: <SnippetFormPage mode="edit" /> },
