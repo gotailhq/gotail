@@ -20,7 +20,7 @@ export function fetchPages(): Promise<PageChoice[]> {
 let mediaPromise: Promise<MediaImage[]> | null = null;
 export function fetchMedia(): Promise<MediaImage[]> {
   if (!mediaPromise) {
-    mediaPromise = api.get<{ rows: MediaImage[] }>("/media").then((d) => d.rows);
+    mediaPromise = api.get<{ images: MediaImage[] }>("/media").then((d) => d.images);
   }
   return mediaPromise;
 }

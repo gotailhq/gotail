@@ -45,11 +45,13 @@ export const api = {
   del: <T>(path: string) => request<T>("DELETE", path),
 };
 
-// Multipart upload for the media library (fields: file, optional title).
-export async function uploadMedia(file: File, title: string): Promise<unknown> {
+// Multipart upload for the media library (fields: file, optional title,
+// optional alt_text).
+export async function uploadMedia(file: File, title: string, altText = ""): Promise<unknown> {
   const fd = new FormData();
   fd.append("file", file);
   if (title) fd.append("title", title);
+  if (altText) fd.append("alt_text", altText);
   const res = await fetch(BASE + "/media/upload", {
     method: "POST",
     credentials: "same-origin",

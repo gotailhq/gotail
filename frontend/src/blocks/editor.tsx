@@ -96,19 +96,6 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
       return <MediaChooser value={v.document_id ?? 0} onChange={(id) => onChange({ ...v, document_id: id })} />;
     case "image_chooser":
       return <MediaChooser value={v.image_id ?? 0} onChange={(id) => onChange({ ...v, image_id: id })} />;
-    case "image":
-      return (
-        <div className="mt-1 space-y-2">
-          <MediaChooser value={v.image_id ?? 0} onChange={(id) => onChange({ ...v, image_id: id })} />
-          <input
-            type="text"
-            className={inputClass}
-            placeholder="Alt text"
-            value={typeof v.alt_text === "string" ? v.alt_text : ""}
-            onChange={(e) => onChange({ ...v, alt_text: e.target.value })}
-          />
-        </div>
-      );
     case "snippet_chooser":
       return (
         <SnippetChooser

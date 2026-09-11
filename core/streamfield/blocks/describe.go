@@ -166,12 +166,6 @@ func (b ImageChooserBlock) Describe() streamfield.BlockView {
 	return metaView(b, "image_chooser")
 }
 
-// ImageBlock is an image plus alt text: the editor renders an image chooser
-// and a text field together.
-func (b ImageBlock) Describe() streamfield.BlockView {
-	return metaView(b, "image")
-}
-
 func (b SnippetChooserBlock) Describe() streamfield.BlockView {
 	return metaView(b, "snippet_chooser")
 }

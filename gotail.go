@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"gotail/core/rbac"
 	"gotail/core/search"
 	"gotail/core/snippet"
+	"gotail/core/streamfield"
 	"gotail/core/streamfield/blocks"
 	"gotail/core/versioning"
 	"gotail/site"
@@ -137,6 +139,10 @@ func New(cfg Config) (*App, error) {
 // programmatic access).
 func (a *App) DB() *gorm.DB { return a.db }
 
+// MediaDir exposes the configured media directory (for programmatic media
+// stores that must share the app's storage location).
+func (a *App) MediaDir() string { return a.cfg.MediaDir }
+
 // Engine exposes the Gin engine after setup (mainly for tests).
 func (a *App) Engine() *gin.Engine { return a.engine }
 
@@ -163,6 +169,66 @@ func (a *App) SetupSite() {
 	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.BaseURL)
 	h.Register(a.engine)
 	a.siteH = h
+
+	// Install process-wide fallback resolvers so template rendering
+	// ({{.Body.Content}}), which cannot carry a request context, can still
+	// resolve media, documents, snippets and pages referenced by blocks.
+	streamfield.SetDefaultResolvers(streamfield.DefaultResolvers{
+		Media:    a.resolveMedia,
+		Document: a.resolveDocument, // documents are stored as media records
+		Snippet:  a.renderSnippet,
+		Page:     a.resolvePageURL,
+	})
+}
+
+// resolveMedia resolves an image ID to its public file URL and the alt text
+// stored on the record.
+func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error) {
+	img, err := a.mediaStore.GetImage(ctx, id)
+	if err != nil {
+		return "", "", err
+	}
+	return a.mediaStore.FileURL(img.File), img.AltText, nil
+}
+
+// resolveDocument resolves a document ID to its public file URL.
+func (a *App) resolveDocument(ctx context.Context, id uint) (string, error) {
+	img, err := a.mediaStore.GetImage(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return a.mediaStore.FileURL(img.File), nil
+}
+
+// renderSnippet loads a snippet row and renders it as simple inline HTML.
+func (a *App) renderSnippet(ctx context.Context, typ string, id uint) (template.HTML, error) {
+	reg, ok := snippet.LookupSnippet(typ)
+	if !ok {
+		return "", fmt.Errorf("unknown snippet type %q", typ)
+	}
+	inst := reg.New()
+	if err := a.db.WithContext(ctx).First(inst, id).Error; err != nil {
+		return "", fmt.Errorf("loading snippet: %w", err)
+	}
+	return snippet.RenderHTML(inst), nil
+}
+
+// resolvePageURL resolves a page ID to its public URL path (relative to the
+// default site's root).
+func (a *App) resolvePageURL(ctx context.Context, id uint) (string, error) {
+	base, err := a.pages.GetPage(ctx, id)
+	if err != nil || !base.Live {
+		return "", fmt.Errorf("page %d is not live", id)
+	}
+	site, err := a.pages.FindDefaultSite(ctx)
+	if err != nil {
+		return "", err
+	}
+	root, err := a.pages.GetPage(ctx, site.RootPageID)
+	if err != nil {
+		return "", err
+	}
+	return page.RelativeURL(root.Path, base.Path), nil
 }
 
 // ensureRootAndSite prepares the tree for serving: it registers the abstract

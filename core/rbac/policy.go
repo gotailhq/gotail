@@ -45,12 +45,12 @@ func rolePolicies() map[string][][2]string {
 		RoleEditor: pairs(
 			[]string{"page", "create", "edit", "publish", "unpublish", "delete", "move", "view"},
 			[]string{"snippet", "create", "edit", "delete", "view"},
-			[]string{"media", "upload", "delete", "view"},
+			[]string{"media", "upload", "edit", "delete", "view"},
 		),
 		RoleModerator: pairs(
 			[]string{"page", "create", "edit", "publish", "unpublish", "delete", "move", "view", "approve", "reject"},
 			[]string{"snippet", "create", "edit", "delete", "view"},
-			[]string{"media", "upload", "delete", "view"},
+			[]string{"media", "upload", "edit", "delete", "view"},
 		),
 		RoleViewer: pairs(
 			[]string{"page", "view"},

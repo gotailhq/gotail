@@ -4,6 +4,7 @@ import (
 	"context"
 	"html/template"
 	"strings"
+	"sync/atomic"
 )
 
 // RenderPublic renders all blocks sequentially.
@@ -46,8 +47,31 @@ const (
 	pageResolverKey
 )
 
-// MediaResolver resolves an image ID to a public rendition/original URL.
-type MediaResolver func(ctx context.Context, imageID uint) (string, error)
+// DefaultResolvers holds resolvers used as a fallback when the rendering
+// context carries none. Template rendering ({{.Body.Content}}) cannot receive
+// a request context, so the serving layer installs process-wide defaults at
+// startup; blocks keep their database-free design because resolution still
+// happens through plain functions.
+type DefaultResolvers struct {
+	Media    MediaResolver
+	Document DocumentResolver
+	Snippet  SnippetRenderer
+	Page     PageResolver
+}
+
+var defaultResolvers atomic.Pointer[DefaultResolvers]
+
+// SetDefaultResolvers installs the process-wide fallback resolvers.
+func SetDefaultResolvers(d DefaultResolvers) { defaultResolvers.Store(&d) }
+
+// ResetDefaultResolvers clears the fallbacks (intended for tests).
+func ResetDefaultResolvers() { defaultResolvers.Store(nil) }
+
+func defaultResolversNow() *DefaultResolvers { return defaultResolvers.Load() }
+
+// MediaResolver resolves an image ID to its public rendition/original URL and
+// the alt text stored on the media record.
+type MediaResolver func(ctx context.Context, imageID uint) (url string, altText string, err error)
 
 // WithMediaResolver stores a media resolver in the context for RenderPublic.
 func WithMediaResolver(ctx context.Context, r MediaResolver) context.Context {
@@ -78,26 +102,50 @@ func WithPageResolver(ctx context.Context, r PageResolver) context.Context {
 	return context.WithValue(ctx, pageResolverKey, r)
 }
 
-// MediaResolverFrom returns the media resolver stored in ctx, or nil.
+// MediaResolverFrom returns the media resolver stored in ctx, falling back to
+// the process-wide default when none is present.
 func MediaResolverFrom(ctx context.Context) MediaResolver {
-	r, _ := ctx.Value(mediaResolverKey).(MediaResolver)
-	return r
+	if r, ok := ctx.Value(mediaResolverKey).(MediaResolver); ok && r != nil {
+		return r
+	}
+	if d := defaultResolversNow(); d != nil {
+		return d.Media
+	}
+	return nil
 }
 
-// DocumentResolverFrom returns the document resolver stored in ctx, or nil.
+// DocumentResolverFrom returns the document resolver stored in ctx, falling
+// back to the process-wide default when none is present.
 func DocumentResolverFrom(ctx context.Context) DocumentResolver {
-	r, _ := ctx.Value(documentResolverKey).(DocumentResolver)
-	return r
+	if r, ok := ctx.Value(documentResolverKey).(DocumentResolver); ok && r != nil {
+		return r
+	}
+	if d := defaultResolversNow(); d != nil {
+		return d.Document
+	}
+	return nil
 }
 
-// SnippetRendererFrom returns the snippet renderer stored in ctx, or nil.
+// SnippetRendererFrom returns the snippet renderer stored in ctx, falling
+// back to the process-wide default when none is present.
 func SnippetRendererFrom(ctx context.Context) SnippetRenderer {
-	r, _ := ctx.Value(snippetRendererKey).(SnippetRenderer)
-	return r
+	if r, ok := ctx.Value(snippetRendererKey).(SnippetRenderer); ok && r != nil {
+		return r
+	}
+	if d := defaultResolversNow(); d != nil {
+		return d.Snippet
+	}
+	return nil
 }
 
-// PageResolverFrom returns the page resolver stored in ctx, or nil.
+// PageResolverFrom returns the page resolver stored in ctx, falling back to
+// the process-wide default when none is present.
 func PageResolverFrom(ctx context.Context) PageResolver {
-	r, _ := ctx.Value(pageResolverKey).(PageResolver)
-	return r
+	if r, ok := ctx.Value(pageResolverKey).(PageResolver); ok && r != nil {
+		return r
+	}
+	if d := defaultResolversNow(); d != nil {
+		return d.Page
+	}
+	return nil
 }

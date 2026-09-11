@@ -22,7 +22,7 @@ func TestRegisterAll(t *testing.T) {
 	want := []string{
 		"char", "text", "email", "integer", "float", "decimal", "regex",
 		"url", "boolean", "date", "time", "datetime", "rich_text", "raw_html",
-		"block_quote", "page_chooser", "document_chooser", "image",
+		"block_quote", "page_chooser", "document_chooser",
 		"image_chooser", "snippet_chooser", "embed",
 	}
 	got := streamfield.AllBlockTypes()
@@ -276,13 +276,13 @@ func TestChooserBlocks(t *testing.T) {
 		t.Errorf("document chooser render = %q, %v", out2, err)
 	}
 
-	img := blocks.ImageBlock{ImageID: 9, AltText: "Alt"}
-	imgCtx := streamfield.WithMediaResolver(ctx, func(_ context.Context, id uint) (string, error) {
-		return "/media/9.jpg", nil
+	img := blocks.ImageChooserBlock{ImageID: 9}
+	imgCtx := streamfield.WithMediaResolver(ctx, func(_ context.Context, id uint) (string, string, error) {
+		return "/media/9.jpg", "Alt from the media record", nil
 	})
 	out3, err := img.RenderPublic(imgCtx)
-	if err != nil || !strings.Contains(string(out3), `src="/media/9.jpg"`) || !strings.Contains(string(out3), `alt="Alt"`) {
-		t.Errorf("image block render = %q, %v", out3, err)
+	if err != nil || !strings.Contains(string(out3), `src="/media/9.jpg"`) || !strings.Contains(string(out3), `alt="Alt from the media record"`) {
+		t.Errorf("image chooser render = %q, %v", out3, err)
 	}
 
 	sn := blocks.SnippetChooserBlock{SnippetType: "author", SnippetID: 2}

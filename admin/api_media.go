@@ -12,13 +12,27 @@ import (
 )
 
 type mediaRow struct {
-	ID     uint   `json:"id"`
-	Title  string `json:"title"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
-	SizeKB string `json:"size_kb"`
-	Mime   string `json:"mime"`
+	ID      uint   `json:"id"`
+	Title   string `json:"title"`
+	AltText string `json:"alt_text"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	SizeKB  string `json:"size_kb"`
+	Mime    string `json:"mime"`
 	FileURL string `json:"file_url"`
+}
+
+func mediaRowFrom(img *media.Image, store *media.Store) mediaRow {
+	return mediaRow{
+		ID:      img.ID,
+		Title:   img.Title,
+		AltText: img.AltText,
+		Width:   img.Width,
+		Height:  img.Height,
+		SizeKB:  fmt.Sprintf("%.1f KB", float64(img.FileSize)/1024),
+		Mime:    img.MimeType,
+		FileURL: store.FileURL(img.File),
+	}
 }
 
 // apiMediaList returns the media library, newest first.
@@ -29,21 +43,14 @@ func (s *Server) apiMediaList(c *gin.Context) {
 		return
 	}
 	rows := make([]mediaRow, 0, len(imgs))
-	for _, img := range imgs {
-		rows = append(rows, mediaRow{
-			ID:      img.ID,
-			Title:   img.Title,
-			Width:   img.Width,
-			Height:  img.Height,
-			SizeKB:  fmt.Sprintf("%.1f KB", float64(img.FileSize)/1024),
-			Mime:    img.MimeType,
-			FileURL: s.mediaStore.FileURL(img.File),
-		})
+	for i := range imgs {
+		rows = append(rows, mediaRowFrom(&imgs[i], s.mediaStore))
 	}
 	c.JSON(http.StatusOK, gin.H{"images": rows})
 }
 
-// apiMediaUpload accepts a multipart upload (fields: file, optional title).
+// apiMediaUpload accepts a multipart upload (fields: file, optional title,
+// optional alt_text).
 func (s *Server) apiMediaUpload(c *gin.Context) {
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
@@ -55,6 +62,7 @@ func (s *Server) apiMediaUpload(c *gin.Context) {
 	if title == "" {
 		title = header.Filename
 	}
+	altText := strings.TrimSpace(c.PostForm("alt_text"))
 	userID := uint(0)
 	if sess := currentSession(c); sess != nil {
 		userID = sess.UserID
@@ -64,15 +72,47 @@ func (s *Server) apiMediaUpload(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"image": mediaRow{
-		ID:      img.ID,
-		Title:   img.Title,
-		Width:   img.Width,
-		Height:  img.Height,
-		SizeKB:  fmt.Sprintf("%.1f KB", float64(img.FileSize)/1024),
-		Mime:    img.MimeType,
-		FileURL: s.mediaStore.FileURL(img.File),
-	}})
+	if altText != "" {
+		if err := s.mediaStore.UpdateImage(c.Request.Context(), img.ID, img.Title, altText); err != nil {
+			apiError(c, http.StatusInternalServerError, "saving image: "+err.Error())
+			return
+		}
+		img.AltText = altText
+	}
+	c.JSON(http.StatusCreated, gin.H{"image": mediaRowFrom(img, s.mediaStore)})
+}
+
+// apiMediaUpdate edits an image record's title and alt text.
+func (s *Server) apiMediaUpdate(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id == 0 {
+		apiError(c, http.StatusBadRequest, "invalid image id")
+		return
+	}
+	var in struct {
+		Title   string `json:"title"`
+		AltText string `json:"alt_text"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		apiError(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	img, err := s.mediaStore.GetImage(c.Request.Context(), uint(id))
+	if err != nil {
+		apiError(c, http.StatusNotFound, "image not found")
+		return
+	}
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		title = img.Title
+	}
+	if err := s.mediaStore.UpdateImage(c.Request.Context(), img.ID, title, strings.TrimSpace(in.AltText)); err != nil {
+		apiError(c, http.StatusInternalServerError, "saving image: "+err.Error())
+		return
+	}
+	img.Title = title
+	img.AltText = strings.TrimSpace(in.AltText)
+	c.JSON(http.StatusOK, gin.H{"image": mediaRowFrom(img, s.mediaStore)})
 }
 
 // apiMediaDelete removes an image record and its files.

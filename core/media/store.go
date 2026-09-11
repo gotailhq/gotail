@@ -103,6 +103,14 @@ func (s *Store) GetImage(ctx context.Context, id uint) (*Image, error) {
 	return &img, nil
 }
 
+// UpdateImage updates an image record's title and alt text.
+func (s *Store) UpdateImage(ctx context.Context, id uint, title, altText string) error {
+	return s.db.WithContext(ctx).Model(&Image{}).Where("id = ?", id).Updates(map[string]any{
+		"title":    title,
+		"alt_text": altText,
+	}).Error
+}
+
 // Rendition returns the rendition for spec, generating and caching it on
 // first use. The returned rendition's File is a storage path; use
 // Store.FileURL to get its public URL.

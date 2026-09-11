@@ -24,6 +24,7 @@ const (
 	PermSnippetView   = "snippet:view"
 
 	PermMediaUpload = "media:upload"
+	PermMediaEdit   = "media:edit"
 	PermMediaDelete = "media:delete"
 	PermMediaView   = "media:view"
 
@@ -41,7 +42,7 @@ var AllPermissions = []string{
 	PermPageCreate, PermPageEdit, PermPagePublish, PermPageUnpublish,
 	PermPageDelete, PermPageMove, PermPageView, PermPageApprove, PermPageReject,
 	PermSnippetCreate, PermSnippetEdit, PermSnippetDelete, PermSnippetView,
-	PermMediaUpload, PermMediaDelete, PermMediaView,
+	PermMediaUpload, PermMediaEdit, PermMediaDelete, PermMediaView,
 	PermUserManage, PermUserView,
 	PermSettingsEdit, PermSettingsView,
 	PermAuditView,

@@ -25,7 +25,7 @@ func TestDescribeBlocks(t *testing.T) {
 		StructField{Name: "Title", Block: CharBlock{}},
 		StructField{Name: "Body", Block: RichTextBlock{}},
 	)
-	streamB := RegisterStreamBlock("stream.gallery", ImageBlock{}, CharBlock{})
+	streamB := RegisterStreamBlock("stream.gallery", ImageChooserBlock{}, CharBlock{})
 	choiceB := RegisterChoiceBlock("choice.status", ChoiceOption{Value: "draft", Label: "Draft"}, ChoiceOption{Value: "live", Label: "Live"})
 
 	cases := map[string]string{
@@ -50,7 +50,6 @@ func TestDescribeBlocks(t *testing.T) {
 		"page_chooser":    "page_chooser",
 		"document_chooser": "document_chooser",
 		"image_chooser":   "image_chooser",
-		"image":           "image",
 		"snippet_chooser": "snippet_chooser",
 		"embed":           "embed",
 	}
@@ -85,7 +84,7 @@ func TestDescribeBlocks(t *testing.T) {
 
 	// stream block lists its allowed types (sorted by type id).
 	sv2 := streamfield.DescribeBlock(streamB)
-	if len(sv2.Allowed) != 2 || sv2.Allowed[0].Type != "char" || sv2.Allowed[1].Type != "image" {
+	if len(sv2.Allowed) != 2 || sv2.Allowed[0].Type != "char" || sv2.Allowed[1].Type != "image_chooser" {
 		t.Errorf("stream allowed = %+v", sv2.Allowed)
 	}
 

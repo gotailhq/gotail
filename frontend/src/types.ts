@@ -54,6 +54,7 @@ export type PageRow = {
 export type MediaImage = {
   id: number;
   title: string;
+  alt_text?: string;
   width: number;
   height: number;
   size_kb: string;

@@ -2,10 +2,13 @@ package media
 
 import "time"
 
-// Image is the media library image model.
+// Image is the media library image model. AltText carries the author's
+// description of the picture; it is rendered as the alt attribute wherever
+// the image appears (for example in stream field chooser blocks).
 type Image struct {
 	ID          uint      `gorm:"primarykey"`
 	Title       string    `gorm:"size:255;not null"`
+	AltText     string    `gorm:"size:500"`
 	File        string    `gorm:"size:500;not null"` // Storage path
 	Width       int       `gorm:"not null"`
 	Height      int       `gorm:"not null"`

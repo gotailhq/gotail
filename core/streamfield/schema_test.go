@@ -173,7 +173,7 @@ func TestSchemaAppendAndContent(t *testing.T) {
 	}
 
 	// Disallowed block types are rejected without mutating the stream.
-	if err := s.Append(blocks.ImageBlock{}); err == nil {
+	if err := s.Append(blocks.URLBlock{}); err == nil {
 		t.Error("Append should reject disallowed block type")
 	}
 	if len(s.Items) != 2 {

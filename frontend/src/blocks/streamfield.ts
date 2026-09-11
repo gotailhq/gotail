@@ -36,8 +36,6 @@ export function defaultBlockValue(kind: string): any {
       return { document_id: 0 };
     case "image_chooser":
       return { image_id: 0 };
-    case "image":
-      return { image_id: 0, alt_text: "" };
     case "snippet_chooser":
       return { snippet_type: "", snippet_id: 0 };
     case "struct":

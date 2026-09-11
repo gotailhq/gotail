@@ -11,6 +11,7 @@ export function MediaListPage() {
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
+  const [altText, setAltText] = useState("");
   const [busy, setBusy] = useState(false);
   const toast = useToast();
 
@@ -27,15 +28,26 @@ export function MediaListPage() {
     if (!file) return;
     setBusy(true);
     try {
-      await uploadMedia(file, title);
+      await uploadMedia(file, title, altText);
       toast("ok", "Image uploaded");
       setFile(null);
       setTitle("");
+      setAltText("");
       load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Upload failed");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveAlt(id: number, alt: string) {
+    try {
+      await api.put(`/media/${id}`, { alt_text: alt });
+      toast("ok", "Alt text saved");
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save alt text");
     }
   }
 
@@ -76,6 +88,16 @@ export function MediaListPage() {
               className="mt-1 block w-56 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
             />
           </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Alt text (optional)
+            <input
+              type="text"
+              value={altText}
+              onChange={(e) => setAltText(e.target.value)}
+              placeholder="A description of the image"
+              className="mt-1 block w-64 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+            />
+          </label>
           <button disabled={busy || !file} className={`${btn} ${busy ? "cursor-wait opacity-60" : ""}`}>
             {busy ? "Uploading…" : "Upload"}
           </button>
@@ -91,6 +113,7 @@ export function MediaListPage() {
             <tr className="border-b border-slate-200 bg-slate-50">
               <th className={th}></th>
               <th className={th}>Title</th>
+              <th className={th}>Alt text</th>
               <th className={th}>Dimensions</th>
               <th className={th}>Size</th>
               <th className={th}>Type</th>
@@ -100,7 +123,7 @@ export function MediaListPage() {
           <tbody>
             {data.images.length === 0 && (
               <tr>
-                <td colSpan={6} className={`${td} ${muted}`}>No images yet.</td>
+                <td colSpan={7} className={`${td} ${muted}`}>No images yet.</td>
               </tr>
             )}
             {data.images.map((img) => (
@@ -110,6 +133,22 @@ export function MediaListPage() {
                 </td>
                 <td className={`${td} font-medium text-slate-800`}>
                   <a href={img.file_url} target="_blank" rel="noopener" className="hover:underline">{img.title}</a>
+                </td>
+                <td className={td}>
+                  <input
+                    key={`alt-${img.id}`}
+                    type="text"
+                    defaultValue={img.alt_text ?? ""}
+                    placeholder="(none)"
+                    aria-label={`Alt text for ${img.title}`}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void saveAlt(img.id, e.currentTarget.value);
+                    }}
+                    onBlur={(e) => {
+                      if (e.currentTarget.value !== (img.alt_text ?? "")) void saveAlt(img.id, e.currentTarget.value);
+                    }}
+                    className="w-52 rounded border border-slate-300 bg-white px-2 py-1 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                  />
                 </td>
                 <td className={`${td} ${muted}`}>{img.width} × {img.height}</td>
                 <td className={`${td} ${muted}`}>{img.size_kb}</td>

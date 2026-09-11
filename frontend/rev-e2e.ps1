@@ -19,16 +19,19 @@ $cookie = ($line -replace "^.*gotail_session=", "") -split ";" | Select-Object -
 if (-not $cookie) { Write-Output "FAIL login"; exit 1 }
 Write-Output "OK login"
 
-# 2. save draft A (title + 2-block body)
+# 2. save draft A (title + 2-block body). The demo article model carries every
+# field kind, so the payload submits the full form (numbers/checkboxes as
+# strings, exactly as the SPA does).
+$extra = @{ subtitle = "Structured content with StreamField"; author = "The gotail demo"; summary = "Demo summary text"; rating = "9"; featured = "1"; scheduled_at = "2026-03-14T09:00:00" }
 $itemsA = '{"items":[{"type":"rich_text","value":{"html":"<p>Rev A text</p>"}},{"type":"block_quote","value":{"content":"Quote A","citation":"Author A"}}]}'
-$payloadA = @{ title = "A StreamField Article"; slug = "streamfield-article"; meta_title = ""; meta_description = ""; body = $itemsA } | ConvertTo-Json -Compress
+$payloadA = @{ title = "A StreamField Article"; slug = "streamfield-article"; meta_title = ""; meta_description = ""; body = $itemsA } + $extra | ConvertTo-Json -Compress
 Set-Content -Path "$env:TEMP\rev-a.json" -Value $payloadA -Encoding ascii
 $out = DoCurl "$base/admin/api/pages/5" "PUT" $cookie "$env:TEMP\rev-a.json"
 Write-Output ("save A: " + $out.Trim())
 
 # 3. save draft B (different title, 1-block body)
 $itemsB = '{"items":[{"type":"rich_text","value":{"html":"<p>Rev B text</p>"}}]}'
-$payloadB = @{ title = "A StreamField Article B"; slug = "streamfield-article"; meta_title = ""; meta_description = ""; body = $itemsB } | ConvertTo-Json -Compress
+$payloadB = @{ title = "A StreamField Article B"; slug = "streamfield-article"; meta_title = ""; meta_description = ""; body = $itemsB } + $extra | ConvertTo-Json -Compress
 Set-Content -Path "$env:TEMP\rev-b.json" -Value $payloadB -Encoding ascii
 $out = DoCurl "$base/admin/api/pages/5" "PUT" $cookie "$env:TEMP\rev-b.json"
 Write-Output ("save B: " + $out.Trim())
@@ -84,7 +87,7 @@ if ($revs2.latest_revision_id -ne $older) { Write-Output "FAIL latest_revision_i
 if ($revs2.revisions[0].status -ne "published") { Write-Output ("FAIL restored revision status: " + $revs2.revisions[0].status); exit 1 }
 
 # 10. saving on a live page stamps the new revision "published + draft"
-$payloadC = @{ title = "A StreamField Article"; slug = "streamfield-article"; meta_title = ""; meta_description = ""; body = $itemsA } | ConvertTo-Json -Compress
+$payloadC = @{ title = "A StreamField Article"; slug = "streamfield-article"; meta_title = ""; meta_description = ""; body = $itemsA } + $extra | ConvertTo-Json -Compress
 Set-Content -Path "$env:TEMP\rev-c.json" -Value $payloadC -Encoding ascii
 $out = DoCurl "$base/admin/api/pages/5" "PUT" $cookie "$env:TEMP\rev-c.json"
 Write-Output ("save C: " + $out.Trim())

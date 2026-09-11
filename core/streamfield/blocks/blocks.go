@@ -4,7 +4,7 @@
 //   - Field primitives: CharBlock, TextBlock, EmailBlock, IntegerBlock,
 //     FloatBlock, DecimalBlock, RegexBlock, URLBlock, BooleanBlock, DateBlock,
 //     TimeBlock, DateTimeBlock, RichTextBlock, RawHTMLBlock, BlockQuoteBlock.
-//   - Chooser blocks: PageChooserBlock, DocumentChooserBlock, ImageBlock,
+//   - Chooser blocks: PageChooserBlock, DocumentChooserBlock,
 //     ImageChooserBlock, SnippetChooserBlock, EmbedBlock.
 //   - Composition blocks (registered by name): StructBlock and StreamBlock.
 //   - Configurable choice blocks (registered by name): ChoiceBlock and
@@ -48,7 +48,7 @@ func RegisterAll() {
 		DecimalBlock{}, RegexBlock{}, URLBlock{}, BooleanBlock{},
 		DateBlock{}, TimeBlock{}, DateTimeBlock{}, RichTextBlock{}, RawHTMLBlock{},
 		BlockQuoteBlock{}, PageChooserBlock{}, DocumentChooserBlock{},
-		ImageBlock{}, ImageChooserBlock{}, SnippetChooserBlock{}, EmbedBlock{},
+		ImageChooserBlock{}, SnippetChooserBlock{}, EmbedBlock{},
 	} {
 		if _, ok := streamfield.LookupBlock(b.Type()); !ok {
 			streamfield.RegisterBlock(b)
@@ -880,49 +880,16 @@ func (b ImageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, err
 	if resolver == nil {
 		return "", errors.New("image chooser requires a media resolver in the render context")
 	}
-	src, err := resolver(ctx, b.ImageID)
+	src, alt, err := resolver(ctx, b.ImageID)
 	if err != nil {
 		return "", err
 	}
-	return template.HTML(fmt.Sprintf(`<img src="%s" alt="">`, html.EscapeString(src))), nil
+	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s">`, html.EscapeString(src), html.EscapeString(alt))), nil
 }
 func (b ImageChooserBlock) AdminForm() templ.Component {
 	return formFragment(`<div class="block-form">` +
 		`<button type="button" class="media-chooser" data-block-image-id="">Choose image…</button>` +
 		`<input type="hidden" name="image_id" value=""></div>`)
-}
-
-// ImageBlock is an image with alt text (image chooser +
-// alt_text). The public URL is resolved through the context MediaResolver.
-type ImageBlock struct {
-	ImageID uint   `json:"image_id"`
-	AltText string `json:"alt_text"`
-}
-
-func (b ImageBlock) Type() string { return "image" }
-func (b ImageBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Image", Icon: "image", Description: "Image with alt text", Category: "Chooser"}
-}
-func (b ImageBlock) Validate() error { return nil }
-func (b ImageBlock) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if b.ImageID == 0 {
-		return "", nil
-	}
-	resolver := streamfield.MediaResolverFrom(ctx)
-	if resolver == nil {
-		return "", errors.New("image block requires a media resolver in the render context")
-	}
-	src, err := resolver(ctx, b.ImageID)
-	if err != nil {
-		return "", err
-	}
-	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s">`, html.EscapeString(src), html.EscapeString(b.AltText))), nil
-}
-func (b ImageBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form">` +
-		`<button type="button" class="media-chooser" data-block-image-id="">Choose image…</button>` +
-		`<input type="hidden" name="image_id" value="">` +
-		`<label>Alt text <input type="text" name="alt_text"></label></div>`)
 }
 
 // SnippetChooserBlock references a registered snippet by type and ID.

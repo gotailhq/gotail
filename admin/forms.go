@@ -105,9 +105,10 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 		return kind, fv.String(), nil
 	case reflect.Bool:
 		return kindBool, strconv.FormatBool(fv.Bool()), nil
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return kindNumber, fv.String(), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return kindNumber, strconv.FormatInt(fv.Int(), 10), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return kindNumber, strconv.FormatUint(fv.Uint(), 10), nil
 	case reflect.Struct:
 		if t == reflect.TypeOf(time.Time{}) {
 			tv := fv.Interface().(time.Time)
@@ -230,11 +231,16 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string) error {
 		if form == "" {
 			return nil // leave zero time
 		}
-		tv, err := time.Parse("2006-01-02T15:04:05", form)
-		if err != nil {
-			return fmt.Errorf("invalid time %q", form)
+		// Accept full timestamps and the shorter datetime-local shape
+		// ("2006-01-02T15:04") that browser inputs submit.
+		for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04"} {
+			tv, err := time.Parse(layout, form)
+			if err == nil {
+				fv.Set(reflect.ValueOf(tv))
+				return nil
+			}
 		}
-		fv.Set(reflect.ValueOf(tv))
+		return fmt.Errorf("invalid time %q", form)
 	case kindStream:
 		if form == "" {
 			return nil // leave empty stream

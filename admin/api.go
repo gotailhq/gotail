@@ -81,6 +81,7 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 
 		api.GET("/media", s.apiMediaList)
 		api.POST("/media/upload", s.requirePerm(rbac.PermMediaUpload), s.apiMediaUpload)
+		api.PUT("/media/:id", s.requirePerm(rbac.PermMediaEdit), s.apiMediaUpdate)
 		api.DELETE("/media/:id", s.requirePerm(rbac.PermMediaDelete), s.apiMediaDelete)
 
 		api.GET("/users", s.requirePerm(rbac.PermUserManage), s.apiUsersList)

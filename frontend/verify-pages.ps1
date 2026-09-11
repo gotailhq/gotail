@@ -131,10 +131,13 @@ $allowedTypes = @($bodyField.allowed_blocks | ForEach-Object { $_.type })
 Check "stream field advertises allowed blocks" (($allowedTypes -contains "rich_text") -and ($allowedTypes -contains "block_quote"))
 
 # Save an edited stream (reordered + one block), exactly as the SPA submits it.
+# The demo article model carries every field kind, so the payload submits the
+# full form (numbers/checkboxes as strings).
 $slug = $article.url.TrimStart("/")
 $stream = '{"items":[{"type":"block_quote","value":{"content":"Smoke quote","citation":"Verify"}},{"type":"rich_text","value":{"html":"<p>Smoke <b>bold</b> text</p>"}}]}'
+$extra = @{ subtitle = "Structured content with StreamField"; author = "The gotail demo"; summary = "Demo summary text"; rating = "9"; featured = "1"; scheduled_at = "2026-03-14T09:00:00" }
 $putFile = Join-Path $env:TEMP "gotail-verify-stream.json"
-Set-Content -Path $putFile -Value (@{ title = $article.title; slug = $slug; body = $stream } | ConvertTo-Json -Compress) -Encoding ascii
+Set-Content -Path $putFile -Value (@{ title = $article.title; slug = $slug; body = $stream } + $extra | ConvertTo-Json -Compress) -Encoding ascii
 $out = (& curl.exe -s -b $jar -o NUL -w "%{http_code}" "$base/admin/api/pages/$articleID" -X PUT -H "Content-Type: application/json" --data "@$putFile")
 Check "stream edit save 200" ($out -eq "200")
 $out = (& curl.exe -s -b $jar -o NUL -w "%{http_code}" "$base/admin/api/pages/$articleID/publish" -X POST)
@@ -151,8 +154,9 @@ $iQuote = $p.Body.IndexOf("Smoke quote"); $iText = $p.Body.IndexOf("bold")
 Check "public shows edited stream in saved order" ($iQuote -ge 0 -and $iText -ge 0 -and $iQuote -lt $iText)
 Check "public keeps bold markup" ($p.Body -match 'Smoke <b>bold</b> text')
 
-# Validation: a disallowed block type must be rejected.
-$badStream = '{"items":[{"type":"char","value":{"value":"x"}}]}'
+# Validation: an unknown block type must be rejected (the demo schema allows
+# every built-in type, so use one that does not exist).
+$badStream = '{"items":[{"type":"no_such_block","value":{"value":"x"}}]}'
 Set-Content -Path $putFile -Value (@{ title = $article.title; slug = $slug; body = $badStream } | ConvertTo-Json -Compress) -Encoding ascii
 $out = (& curl.exe -s -b $jar -w "`n%{http_code}" "$base/admin/api/pages/$articleID" -X PUT -H "Content-Type: application/json" --data "@$putFile") -join "`n"
 Check "disallowed block type rejected 400" (($out -split "`n")[-1] -eq "400")
