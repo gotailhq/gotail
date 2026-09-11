@@ -35,6 +35,7 @@ export function PageEditPage() {
     try {
       await api.put(`/pages/${id}`, formPayload(data.fields, form));
       toast("ok", "Draft saved");
+      load(); // refresh live/has_unpublished_changes so the action bar stays accurate
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save draft");
     } finally {
@@ -109,7 +110,7 @@ export function PageEditPage() {
       <div className="mb-4 flex items-center gap-3">
         <h1 className="text-xl font-bold text-slate-800">Edit page</h1>
         {page.live ? <span className={badgeLive}>Live</span> : <span className={badgeDraft}>Draft</span>}
-        {page.has_unpublished_changes && !page.live && (
+        {page.has_unpublished_changes && (
           <span className={`${muted} text-xs`}>unpublished changes</span>
         )}
       </div>
@@ -128,13 +129,19 @@ export function PageEditPage() {
         <button onClick={save} disabled={busy} className={`${btn} ${busy ? "cursor-wait opacity-60" : ""}`}>
           Save draft
         </button>
-        {page.live ? (
+        {/* A live page can both publish new draft changes and go offline; an
+            unpublished page only has Publish. Publishing with no pending
+            changes is a no-op, so it stays disabled in that case. */}
+        <button
+          onClick={publish}
+          disabled={busy || (page.live && !page.has_unpublished_changes)}
+          className={`${btnSecondary} ${busy || (page.live && !page.has_unpublished_changes) ? "cursor-wait opacity-60" : ""}`}
+        >
+          Publish
+        </button>
+        {page.live && (
           <button onClick={unpublish} disabled={busy} className={`${btnSecondary} ${busy ? "cursor-wait opacity-60" : ""}`}>
             Unpublish
-          </button>
-        ) : (
-          <button onClick={publish} disabled={busy} className={`${btnSecondary} ${busy ? "cursor-wait opacity-60" : ""}`}>
-            Publish
           </button>
         )}
         <div className="flex-1" />
