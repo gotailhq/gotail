@@ -1,0 +1,281 @@
+package site_test
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+
+	"gotail/core/media"
+	"gotail/core/page"
+	"gotail/internal/testutil"
+	"gotail/site"
+)
+
+// testTemplatePath is the template file served by testPage; it is written to
+// a temp dir in TestMain.
+var testTemplatePath string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "site-test")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	testTemplatePath = filepath.Join(dir, "test.html")
+	const html = `<html><title>{{.Title}}</title><p>{{.Body}}</p></html>`
+	if err := os.WriteFile(testTemplatePath, []byte(html), 0o644); err != nil {
+		log.Fatal(err)
+	}
+	page.ResetPageTypes()
+	page.RegisterPageType(&testPage{})
+	os.Exit(m.Run())
+}
+
+// makeJPEG returns a solid red w×h JPEG.
+func makeJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.Set(x, y, color.RGBA{R: 255, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+type testPage struct {
+	page.BasePage `gorm:"embedded"`
+	Body          string `json:"body"`
+}
+
+func (p testPage) ContentType() string          { return "test.TestPage" }
+func (p testPage) AllowedParentTypes() []string { return nil }
+func (p testPage) AllowedChildTypes() []string  { return nil }
+
+// Pointer receiver: GetBasePage must return the actual embedded BasePage,
+// not a copy (otherwise GORM's Create would set the ID on a throwaway).
+func (p *testPage) GetBasePage() *page.BasePage { return &p.BasePage }
+
+func (p testPage) TemplatePath() string { return testTemplatePath }
+
+func TestServePageSeeded(t *testing.T) {
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
+	if err := page.MigrateExtras(db); err != nil {
+		t.Fatal(err)
+	}
+
+	pages := page.NewStore(db)
+	storage := media.NewLocalStorage(t.TempDir())
+	ms := media.NewStore(db, storage)
+
+	ctx := context.Background()
+	root, err := pages.EnsureAbstractRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := &testPage{}
+	home.BasePage.Title = "Home"
+	home.BasePage.Slug = "home"
+	if err := pages.CreatePage(ctx, root, home); err != nil {
+		t.Fatal(err)
+	}
+	if err := pages.Publish(ctx, home); err != nil {
+		t.Fatal(err)
+	}
+	if err := pages.EnsureDefaultSite(ctx, "example.com", home.ID); err != nil {
+		t.Fatal(err)
+	}
+	p := &testPage{}
+	p.BasePage.Title = "Hello"
+	p.BasePage.Slug = "hello"
+	p.Body = "world"
+	if err := pages.CreatePage(ctx, home.GetBasePage(), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := pages.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	h := site.New(db, pages, ms, "https://example.com")
+	h.Register(r)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/hello", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "<title>Hello</title>") || !strings.Contains(body, "world") {
+		t.Errorf("page body = %s", body)
+	}
+
+	// The site root page (the homepage child of the abstract root) serves "/".
+	wRoot := httptest.NewRecorder()
+	r.ServeHTTP(wRoot, httptest.NewRequest("GET", "/", nil))
+	if wRoot.Code != http.StatusOK || !strings.Contains(wRoot.Body.String(), "<title>Home</title>") {
+		t.Errorf("root serve: status=%d body=%s", wRoot.Code, wRoot.Body.String())
+	}
+
+	// 404 for unknown path.
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, httptest.NewRequest("GET", "/nope", nil))
+	if w2.Code != http.StatusNotFound {
+		t.Errorf("missing page status = %d", w2.Code)
+	}
+}
+
+// TestServePageNoSite verifies that a host with no matching site and no
+// default site yields 404 (the site resolves which tree to serve).
+func TestServePageNoSite(t *testing.T) {
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
+	if err := page.MigrateExtras(db); err != nil {
+		t.Fatal(err)
+	}
+	pages := page.NewStore(db)
+	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+
+	ctx := context.Background()
+	root, err := pages.EnsureAbstractRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &testPage{}
+	p.BasePage.Title = "Hello"
+	p.BasePage.Slug = "hello"
+	if err := pages.CreatePage(ctx, root, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := pages.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	h := site.New(db, pages, ms, "https://example.com")
+	h.Register(r)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/hello", nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("no-site status = %d, want 404", w.Code)
+	}
+}
+
+func TestServeMedia(t *testing.T) {
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.Rendition{})
+	pages := page.NewStore(db)
+	storage := media.NewLocalStorage(t.TempDir())
+	ms := media.NewStore(db, storage)
+
+	ctx := context.Background()
+	jpegData := makeJPEG(t, 8, 8)
+	img, err := ms.Upload(ctx, "pic", bytes.NewReader(jpegData), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	h := site.New(db, pages, ms, "https://example.com")
+	h.Register(r)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/media/"+img.File, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d", w.Code)
+	}
+	if !bytes.Equal(w.Body.Bytes(), jpegData) {
+		t.Errorf("served bytes differ from upload")
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("content-type = %q", ct)
+	}
+
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, httptest.NewRequest("GET", "/media/missing.jpg", nil))
+	if w2.Code != http.StatusNotFound {
+		t.Errorf("missing media status = %d", w2.Code)
+	}
+}
+
+func TestSitemapAndRobots(t *testing.T) {
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
+	if err := page.MigrateExtras(db); err != nil {
+		t.Fatal(err)
+	}
+	pages := page.NewStore(db)
+	storage := media.NewLocalStorage(t.TempDir())
+	ms := media.NewStore(db, storage)
+
+	ctx := context.Background()
+	root, err := pages.EnsureAbstractRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := &testPage{}
+	home.BasePage.Title = "Home"
+	home.BasePage.Slug = "home"
+	if err := pages.CreatePage(ctx, root, home); err != nil {
+		t.Fatal(err)
+	}
+	if err := pages.Publish(ctx, home); err != nil {
+		t.Fatal(err)
+	}
+	if err := pages.EnsureDefaultSite(ctx, "example.com", home.ID); err != nil {
+		t.Fatal(err)
+	}
+	p := &testPage{}
+	p.BasePage.Title = "Hello"
+	p.BasePage.Slug = "hello"
+	if err := pages.CreatePage(ctx, home.GetBasePage(), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := pages.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	h := site.New(db, pages, ms, "https://example.com")
+	h.Register(r)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/sitemap.xml", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("sitemap status = %d", w.Code)
+	}
+	sm := w.Body.String()
+	if !strings.Contains(sm, "https://example.com/hello") || !strings.Contains(sm, "<urlset") {
+		t.Errorf("sitemap = %s", sm)
+	}
+	// The site root page appears as the "/" entry.
+	if !strings.Contains(sm, "https://example.com/") {
+		t.Errorf("sitemap missing root entry: %s", sm)
+	}
+
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, httptest.NewRequest("GET", "/robots.txt", nil))
+	if w2.Code != http.StatusOK {
+		t.Fatalf("robots status = %d", w2.Code)
+	}
+	if !strings.Contains(w2.Body.String(), "Sitemap: https://example.com/sitemap.xml") {
+		t.Errorf("robots = %s", w2.Body.String())
+	}
+}

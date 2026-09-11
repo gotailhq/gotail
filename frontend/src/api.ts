@@ -1,0 +1,75 @@
+// Thin fetch wrapper for the GoTail admin JSON API (/admin/api/*).
+// Same-origin requests carry the session cookie automatically.
+
+const BASE = "/admin/api";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(BASE + path, {
+    method,
+    credentials: "same-origin",
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // non-JSON body (should not happen from this API)
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      data && typeof data === "object" && "error" in (data as Record<string, unknown>)
+        ? String((data as Record<string, unknown>).error)
+        : res.statusText;
+    throw new ApiError(res.status, msg);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>("GET", path),
+  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
+  del: <T>(path: string) => request<T>("DELETE", path),
+};
+
+// Multipart upload for the media library (fields: file, optional title).
+export async function uploadMedia(file: File, title: string): Promise<unknown> {
+  const fd = new FormData();
+  fd.append("file", file);
+  if (title) fd.append("title", title);
+  const res = await fetch(BASE + "/media/upload", {
+    method: "POST",
+    credentials: "same-origin",
+    body: fd,
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // ignore
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      data && typeof data === "object" && "error" in (data as Record<string, unknown>)
+        ? String((data as Record<string, unknown>).error)
+        : res.statusText;
+    throw new ApiError(res.status, msg);
+  }
+  return data;
+}

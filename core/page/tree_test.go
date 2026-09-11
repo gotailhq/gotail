@@ -1,0 +1,611 @@
+package page_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"gotail/core/page"
+)
+
+func TestCreatePageComputesPathDepthAndSortOrder(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	p := &SectionPage{}
+	p.BasePage.Title = "News"
+	p.BasePage.Slug = "news"
+	if err := s.CreatePage(ctx, root, p); err != nil {
+		t.Fatalf("CreatePage: %v", err)
+	}
+
+	base := p.GetBasePage()
+	if base.Path != "root.news" {
+		t.Errorf("path = %q, want root.news", base.Path)
+	}
+	if base.Depth != 1 {
+		t.Errorf("depth = %d, want 1", base.Depth)
+	}
+	if base.URLPath != "root.news" {
+		t.Errorf("url_path = %q", base.URLPath)
+	}
+	if base.SortOrder != 0 {
+		t.Errorf("sort_order = %d, want 0", base.SortOrder)
+	}
+
+	var rootAfter page.BasePage
+	if err := s.DB().First(&rootAfter, root.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if rootAfter.NumChild != 1 {
+		t.Errorf("root numchild = %d, want 1", rootAfter.NumChild)
+	}
+
+	// Second sibling gets sort_order 1.
+	p2 := &SectionPage{}
+	p2.BasePage.Title = "About"
+	p2.BasePage.Slug = "about"
+	if err := s.CreatePage(ctx, root, p2); err != nil {
+		t.Fatalf("CreatePage second: %v", err)
+	}
+	if p2.GetBasePage().SortOrder != 1 {
+		t.Errorf("second sort_order = %d, want 1", p2.GetBasePage().SortOrder)
+	}
+}
+
+func TestCreatePageEnforcesTreeConstraints(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	// BlogPostPage only allows section parents, so root is disallowed.
+	bp := &BlogPostPage{}
+	bp.BasePage.Title = "Post"
+	bp.BasePage.Slug = "post"
+	if err := s.CreatePage(ctx, root, bp); err == nil {
+		t.Error("CreatePage under disallowed parent should fail")
+	}
+
+	// Section under a blog post: BlogPostPage allows no children.
+	sp := &SectionPage{}
+	sp.BasePage.Title = "S"
+	sp.BasePage.Slug = "s"
+	if err := s.CreatePage(ctx, bp.GetBasePage(), sp); err == nil {
+		t.Error("CreatePage under leaf type should fail")
+	}
+
+	// Duplicate sibling slug.
+	s1 := &SectionPage{}
+	s1.BasePage.Title = "A"
+	s1.BasePage.Slug = "dup"
+	if err := s.CreatePage(ctx, root, s1); err != nil {
+		t.Fatal(err)
+	}
+	s2 := &SectionPage{}
+	s2.BasePage.Title = "B"
+	s2.BasePage.Slug = "dup"
+	if err := s.CreatePage(ctx, root, s2); err == nil {
+		t.Error("duplicate sibling slug should fail")
+	}
+
+	// Invalid slug.
+	bad := &SectionPage{}
+	bad.BasePage.Title = "Bad"
+	bad.BasePage.Slug = "has space"
+	if err := s.CreatePage(ctx, root, bad); !errors.Is(err, page.ErrInvalidSlug) {
+		t.Errorf("want ErrInvalidSlug, got %v", err)
+	}
+
+	// Empty title.
+	noTitle := &SectionPage{}
+	noTitle.BasePage.Slug = "ok"
+	if err := s.CreatePage(ctx, root, noTitle); err == nil {
+		t.Error("empty title should fail")
+	}
+}
+
+func TestMovePageRewritesSubtree(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	// Build: root.a / a.b / b.c  and  root.d
+	mk := func(parent *page.BasePage, title, slug string) *SectionPage {
+		p := &SectionPage{}
+		p.BasePage.Title = title
+		p.BasePage.Slug = slug
+		if err := s.CreatePage(ctx, parent, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	a := mk(root, "A", "a")
+	b := mk(a.GetBasePage(), "B", "b")
+	c := mk(b.GetBasePage(), "C", "c")
+	d := mk(root, "D", "d")
+
+	// Move b (with c) under d: root.d.b / root.d.b.c
+	var bBase page.BasePage
+	if err := s.DB().First(&bBase, b.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MovePage(ctx, &bBase, d.GetBasePage()); err != nil {
+		t.Fatalf("MovePage: %v", err)
+	}
+
+	var cAfter page.BasePage
+	if err := s.DB().First(&cAfter, c.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if cAfter.Path != "root.d.b.c" {
+		t.Errorf("c path = %q, want root.d.b.c", cAfter.Path)
+	}
+	if cAfter.Depth != 3 {
+		t.Errorf("c depth = %d, want 3", cAfter.Depth)
+	}
+
+	var aAfter page.BasePage
+	if err := s.DB().First(&aAfter, a.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if aAfter.NumChild != 0 {
+		t.Errorf("a numchild = %d, want 0", aAfter.NumChild)
+	}
+	var dAfter page.BasePage
+	if err := s.DB().First(&dAfter, d.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if dAfter.NumChild != 1 {
+		t.Errorf("d numchild = %d, want 1", dAfter.NumChild)
+	}
+
+	// Cannot move a page under its own descendant.
+	var bAfter page.BasePage
+	if err := s.DB().First(&bAfter, b.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MovePage(ctx, &bAfter, &cAfter); err == nil {
+		t.Error("move under own descendant should fail")
+	}
+
+	// Cannot move root.
+	var rootBase page.BasePage
+	if err := s.DB().First(&rootBase, root.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MovePage(ctx, &rootBase, d.GetBasePage()); err == nil {
+		t.Error("move root should fail")
+	}
+}
+
+func TestDeletePageCascade(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	a := &SectionPage{}
+	a.BasePage.Title = "A"
+	a.BasePage.Slug = "a"
+	if err := s.CreatePage(ctx, root, a); err != nil {
+		t.Fatal(err)
+	}
+	b := &SectionPage{}
+	b.BasePage.Title = "B"
+	b.BasePage.Slug = "b"
+	if err := s.CreatePage(ctx, a.GetBasePage(), b); err != nil {
+		t.Fatal(err)
+	}
+
+	var aBase page.BasePage
+	if err := s.DB().First(&aBase, a.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeletePage(ctx, &aBase, true); err != nil {
+		t.Fatalf("DeletePage: %v", err)
+	}
+
+	var count int64
+	s.DB().Model(&page.BasePage{}).Where("path LIKE ?", "root.a.%").Count(&count)
+	if count != 0 {
+		t.Errorf("descendants still present: %d", count)
+	}
+	var bRow page.BasePage
+	err := s.DB().Unscoped().First(&bRow, b.GetBasePage().ID).Error
+	if err != nil || !bRow.DeletedAt.Valid {
+		t.Error("descendant should be soft-deleted")
+	}
+}
+
+func TestReorderPage(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	var pages [3]*SectionPage
+	for i, slug := range []string{"a", "b", "c"} {
+		pages[i] = &SectionPage{}
+		pages[i].BasePage.Title = "P" + slug
+		pages[i].BasePage.Slug = slug
+		if err := s.CreatePage(ctx, root, pages[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Move "c" to the front.
+	var cBase page.BasePage
+	if err := s.DB().First(&cBase, pages[2].GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReorderPage(ctx, &cBase, 0); err != nil {
+		t.Fatalf("ReorderPage: %v", err)
+	}
+
+	sibs, err := s.GetSiblings(ctx, &cBase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"root.c", "root.a", "root.b"}
+	for i, p := range sibs {
+		if p.Path != page.Ltree(want[i]) {
+			t.Errorf("sibling[%d] = %q, want %q", i, p.Path, want[i])
+		}
+	}
+}
+
+func TestTreeQueries(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	mk := func(parent *page.BasePage, title, slug string) *SectionPage {
+		p := &SectionPage{}
+		p.BasePage.Title = title
+		p.BasePage.Slug = slug
+		if err := s.CreatePage(ctx, parent, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	a := mk(root, "A", "a")
+	b := mk(a.GetBasePage(), "B", "b")
+	c := mk(b.GetBasePage(), "C", "c")
+	d := mk(root, "D", "d")
+
+	desc, err := s.GetDescendants(ctx, a.GetBasePage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(desc) != 2 {
+		t.Errorf("descendants of a = %d, want 2", len(desc))
+	}
+
+	anc, err := s.GetAncestors(ctx, c.GetBasePage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAnc := []string{"root", "root.a", "root.a.b"}
+	if len(anc) != 3 {
+		t.Fatalf("ancestors of c = %v, want 3", anc)
+	}
+	for i, p := range anc {
+		if p.Path != page.Ltree(wantAnc[i]) {
+			t.Errorf("ancestor[%d] = %q, want %q", i, p.Path, wantAnc[i])
+		}
+	}
+
+	sibs, err := s.GetSiblings(ctx, d.GetBasePage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sibs) != 2 { // a and d (d included)
+		t.Errorf("siblings of d = %d, want 2", len(sibs))
+	}
+
+	children, err := s.GetChildren(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(children) != 2 {
+		t.Errorf("children of root = %d, want 2", len(children))
+	}
+
+	// URL resolution. Mark b (root.a.b, url /a/b) live.
+	if err := s.DB().Model(&page.BasePage{}).Where("id = ?", b.GetBasePage().ID).
+		UpdateColumn("live", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.GetPageByURLPath(ctx, "/a/b")
+	if err != nil {
+		t.Fatalf("GetPageByURLPath: %v", err)
+	}
+	if p.ID != b.GetBasePage().ID {
+		t.Error("url /a/b should resolve to b")
+	}
+	if _, err := s.GetPageByURLPath(ctx, "/nope"); !errors.Is(err, page.ErrNotFound) {
+		t.Errorf("want ErrNotFound, got %v", err)
+	}
+
+	live, err := s.GetLiveDescendants(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 1 || live[0].ID != b.GetBasePage().ID {
+		t.Errorf("live descendants = %v", live)
+	}
+}
+
+func TestPublishAndUnpublish(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	p := &SectionPage{}
+	p.BasePage.Title = "P"
+	p.BasePage.Slug = "p"
+	if err := s.CreatePage(ctx, root, p); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Publish(ctx, p); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	var base page.BasePage
+	if err := s.DB().First(&base, p.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !base.Live || base.FirstPublishedAt == nil || base.LastPublishedAt == nil {
+		t.Errorf("published state wrong: %+v", base)
+	}
+
+	if err := s.Unpublish(ctx, p); err != nil {
+		t.Fatalf("Unpublish: %v", err)
+	}
+	if err := s.DB().First(&base, p.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if base.Live {
+		t.Error("page should be unpublished")
+	}
+}
+
+func TestSaveDraftSetsUnpublishedChanges(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	sec := &SectionPage{}
+	sec.BasePage.Title = "S"
+	sec.BasePage.Slug = "s"
+	if err := s.CreatePage(ctx, root, sec); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &BlogPostPage{}
+	p.BasePage.Title = "Post"
+	p.BasePage.Slug = "post"
+	p.Date = time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)
+	if err := s.CreatePage(ctx, sec.GetBasePage(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	p.Excerpt = "changed"
+	if err := s.SavePage(ctx, p); err != nil {
+		t.Fatalf("SavePage: %v", err)
+	}
+	var base page.BasePage
+	if err := s.DB().First(&base, p.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !base.HasUnpublishedChanges {
+		t.Error("live page with draft change should have HasUnpublishedChanges")
+	}
+}
+
+// TestSavePagePersistsAllFields verifies that SavePage writes every editable
+// column via a map update, so zero values (cleared SEO fields) persist too,
+// and that a blank title is rejected.
+func TestSavePagePersistsAllFields(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	p := &SectionPage{}
+	p.BasePage.Title = "S"
+	p.BasePage.Slug = "s"
+	if err := s.CreatePage(ctx, root, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB().Model(&page.BasePage{}).Where("id = ?", p.GetBasePage().ID).
+		Update("meta_title", "Old SEO title").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	p.BasePage.Title = "S2"
+	p.BasePage.MetaTitle = "" // clearing must persist
+	if err := s.SavePage(ctx, p); err != nil {
+		t.Fatalf("SavePage: %v", err)
+	}
+	var base page.BasePage
+	if err := s.DB().First(&base, p.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if base.Title != "S2" {
+		t.Errorf("title = %q, want S2", base.Title)
+	}
+	if base.MetaTitle != "" {
+		t.Errorf("meta_title = %q, want empty (zero values must persist)", base.MetaTitle)
+	}
+
+	p.BasePage.Title = "   "
+	if err := s.SavePage(ctx, p); err == nil {
+		t.Error("SavePage with blank title should fail")
+	}
+}
+
+// TestSavePageSlugChangeRewritesSubtree verifies that renaming a page's slug
+// rewrites the materialized paths of the page and all of its descendants,
+// and that renaming onto a sibling's slug is rejected.
+func TestSavePageSlugChangeRewritesSubtree(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	a := &SectionPage{}
+	a.BasePage.Title = "A"
+	a.BasePage.Slug = "a"
+	if err := s.CreatePage(ctx, root, a); err != nil {
+		t.Fatal(err)
+	}
+	b := &SectionPage{}
+	b.BasePage.Title = "B"
+	b.BasePage.Slug = "b"
+	if err := s.CreatePage(ctx, a.GetBasePage(), b); err != nil {
+		t.Fatal(err)
+	}
+
+	a.BasePage.Slug = "renamed"
+	if err := s.SavePage(ctx, a); err != nil {
+		t.Fatalf("SavePage rename: %v", err)
+	}
+	var got page.BasePage
+	if err := s.DB().First(&got, a.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Path) != "root.renamed" || string(got.URLPath) != "root.renamed" {
+		t.Errorf("path = %q url = %q, want root.renamed", got.Path, got.URLPath)
+	}
+	var child page.BasePage
+	if err := s.DB().Where("slug = ?", "b").First(&child).Error; err != nil {
+		t.Fatal(err)
+	}
+	if string(child.Path) != "root.renamed.b" || string(child.URLPath) != "root.renamed.b" {
+		t.Errorf("child path = %q url = %q, want root.renamed.b", child.Path, child.URLPath)
+	}
+
+	d := &SectionPage{}
+	d.BasePage.Title = "D"
+	d.BasePage.Slug = "d"
+	if err := s.CreatePage(ctx, root, d); err != nil {
+		t.Fatal(err)
+	}
+	a.BasePage.Slug = "d"
+	if err := s.SavePage(ctx, a); err == nil {
+		t.Error("rename onto an existing sibling slug should fail")
+	}
+}
+
+// TestSavePageRootSlugChange verifies that the root page's slug is editable
+// and that changing it leaves its fixed ltree path ("root") and all
+// descendants' paths untouched.
+func TestSavePageRootSlugChange(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	a := &SectionPage{}
+	a.BasePage.Title = "A"
+	a.BasePage.Slug = "a"
+	if err := s.CreatePage(ctx, root, a); err != nil {
+		t.Fatal(err)
+	}
+
+	obj, err := page.MaterializePage(ctx, s.DB(), root)
+	if err != nil {
+		t.Fatalf("MaterializePage: %v", err)
+	}
+	obj.GetBasePage().Slug = "home"
+	if err := s.SavePage(ctx, obj); err != nil {
+		t.Fatalf("SavePage root slug: %v", err)
+	}
+	var got page.BasePage
+	if err := s.DB().First(&got, root.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Path) != "root" || string(got.URLPath) != "root" {
+		t.Errorf("root path = %q url = %q, want root", got.Path, got.URLPath)
+	}
+	if got.Slug != "home" {
+		t.Errorf("root slug = %q, want home", got.Slug)
+	}
+	var child page.BasePage
+	if err := s.DB().First(&child, a.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if string(child.Path) != "root.a" || string(child.URLPath) != "root.a" {
+		t.Errorf("child path = %q url = %q, want root.a", child.Path, child.URLPath)
+	}
+}
+
+func TestExtrasRoundTrip(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	// BlogPostPage only allows section parents.
+	sec := &SectionPage{}
+	sec.BasePage.Title = "News"
+	sec.BasePage.Slug = "news"
+	if err := s.CreatePage(ctx, root, sec); err != nil {
+		t.Fatalf("CreatePage section: %v", err)
+	}
+
+	p := &BlogPostPage{}
+	p.BasePage.Title = "Post"
+	p.BasePage.Slug = "post"
+	p.Date = time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)
+	p.Excerpt = "Hello world"
+	p.AuthorID = 7
+
+	if err := s.CreatePage(ctx, sec.GetBasePage(), p); err != nil {
+		t.Fatalf("CreatePage: %v", err)
+	}
+
+	obj, err := page.MaterializePage(ctx, s.DB(), p.GetBasePage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bp, ok := obj.(*BlogPostPage)
+	if !ok {
+		t.Fatalf("materialized type = %T", obj)
+	}
+	if bp.Date != p.Date || bp.Excerpt != p.Excerpt || bp.AuthorID != p.AuthorID {
+		t.Errorf("round trip mismatch: %+v", bp)
+	}
+
+	// Extra fields are real columns: query the extras table directly.
+	table := page.ExtrasTableName("blog.BlogPostPage")
+	var count int64
+	if err := s.DB().Table(table).Where("author_id = ?", 7).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Errorf("extras rows with author_id=7: %d, want 1", count)
+	}
+
+	// Editing an extra field on a live page marks unpublished changes.
+	if err := s.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	bp.Excerpt = "Changed"
+	if err := s.SavePage(ctx, bp); err != nil {
+		t.Fatal(err)
+	}
+	var base page.BasePage
+	if err := s.DB().First(&base, p.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !base.HasUnpublishedChanges {
+		t.Error("expected HasUnpublishedChanges after extra-field edit")
+	}
+
+	// Deleting the page removes its extras row.
+	if err := s.DeletePage(ctx, p.GetBasePage(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB().Table(table).Where("base_id = ?", p.GetBasePage().ID).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Errorf("extras rows after delete: %d, want 0", count)
+	}
+
+	// A type without extra fields has no extras table.
+	if page.ExtrasTableName("root.RootPage") != "" {
+		t.Error("RootPage should have no extras table")
+	}
+}

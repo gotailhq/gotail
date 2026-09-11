@@ -1,0 +1,254 @@
+package admin
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	"gotail/core/streamfield"
+)
+
+// FieldView describes one form field for the JSON API consumed by the React
+// SPA. Kind is one of: text, email, password, number, checkbox, datetime,
+// textarea, stream, select, file. Stream fields additionally carry
+// AllowedBlocks describing every block type the field accepts, so the SPA can
+// render a proper block editor instead of raw JSON.
+type FieldView struct {
+	Name          string                   `json:"name"`
+	Label         string                   `json:"label"`
+	Kind          string                   `json:"kind"`
+	Value         string                   `json:"value,omitempty"`
+	Checked       bool                     `json:"checked,omitempty"`
+	Options       []Option                 `json:"options,omitempty"`
+	HelpText      string                   `json:"help_text,omitempty"`
+	Required      bool                     `json:"required,omitempty"`
+	AllowedBlocks []streamfield.BlockView  `json:"allowed_blocks,omitempty"`
+}
+
+// Option is one choice of a select control; Selected marks the option
+// preselected.
+type Option struct {
+	Value    string `json:"value"`
+	Label    string `json:"label"`
+	Selected bool   `json:"selected,omitempty"`
+}
+
+// fieldKind controls how a generic form renders and parses one field.
+type fieldKind int
+
+const (
+	kindString fieldKind = iota
+	kindText
+	kindNumber
+	kindBool
+	kindTime
+	kindStream
+)
+
+// fieldSpec is one editable field of an object, in stable declaration order.
+type fieldSpec struct {
+	Name    string
+	Label   string
+	Kind    fieldKind
+	Value   string            // current value rendered as a string
+	Allowed []streamfield.BlockView // stream fields: allowed block descriptions
+}
+
+var skipFieldNames = map[string]bool{
+	"ID": true, "CreatedAt": true, "UpdatedAt": true, "DeletedAt": true,
+	"BasePage": true, "SEOFields": true, "Data": true,
+}
+
+// objectFields extracts the editable fields of v (a concrete page or snippet
+// struct) for generic form rendering. Embedded BasePage/SEOFields and
+// bookkeeping fields are skipped; SEO is handled explicitly by callers.
+func objectFields(v reflect.Value) []fieldSpec {
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	var out []fieldSpec
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Type().Field(i)
+		if !f.IsExported() || f.Anonymous {
+			continue
+		}
+		if skipFieldNames[f.Name] {
+			continue
+		}
+		name := f.Name
+		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
+			name = tag
+		}
+		fv := v.Field(i)
+		kind, val, allowed := describeField(f, fv)
+		out = append(out, fieldSpec{Name: name, Label: f.Name, Kind: kind, Value: val, Allowed: allowed})
+	}
+	return out
+}
+
+// describeField determines the form kind, string value, and (for stream
+// fields) the allowed block descriptions for a field.
+func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, []streamfield.BlockView) {
+	t := f.Type
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.String:
+		kind := kindString
+		if tag := f.Tag.Get("gorm"); tag != "" && strings.Contains(tag, "type:text") {
+			kind = kindText
+		}
+		return kind, fv.String(), nil
+	case reflect.Bool:
+		return kindBool, strconv.FormatBool(fv.Bool()), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return kindNumber, fv.String(), nil
+	case reflect.Struct:
+		if t == reflect.TypeOf(time.Time{}) {
+			tv := fv.Interface().(time.Time)
+			if tv.IsZero() {
+				return kindTime, "", nil
+			}
+			return kindTime, tv.Format("2006-01-02T15:04:05"), nil
+		}
+		if isStreamSchema(t) {
+			b, err := json.Marshal(fv.Interface())
+			if err != nil {
+				return kindString, "", nil
+			}
+			allowed := []streamfield.BlockView{}
+			if s, ok := fv.Interface().(streamfield.DescribableSchema); ok {
+				for _, blk := range s.AllowedBlocks() {
+					allowed = append(allowed, streamfield.DescribeBlock(blk))
+				}
+			}
+			return kindStream, string(b), allowed
+		}
+		return kindString, fv.String(), nil
+	default:
+		return kindString, fv.String(), nil
+	}
+}
+
+// isStreamSchema reports whether t is a streamfield.Schema[...] instance (a
+// struct with an exported Items slice field).
+func isStreamSchema(t reflect.Type) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	f, ok := t.FieldByName("Items")
+	if !ok {
+		return false
+	}
+	ft := f.Type
+	for ft.Kind() == reflect.Pointer {
+		ft = ft.Elem()
+	}
+	return ft.Kind() == reflect.Slice
+}
+
+// viewKind maps a fieldKind to the control kind used by the SPA form.
+func viewKind(k fieldKind) string {
+	switch k {
+	case kindString:
+		return "text"
+	case kindText:
+		return "textarea"
+	case kindNumber:
+		return "number"
+	case kindBool:
+		return "checkbox"
+	case kindTime:
+		return "datetime"
+	case kindStream:
+		return "stream"
+	default:
+		return "text"
+	}
+}
+
+// humanize turns a Go field name into a readable label ("MetaTitle" ->
+// "Meta Title").
+func humanize(s string) string {
+	var out strings.Builder
+	for i, r := range s {
+		if i > 0 && r >= 'A' && r <= 'Z' {
+			out.WriteByte(' ')
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
+// fieldViewFromSpec converts a reflection-derived fieldSpec into the view
+// model consumed by the SPA.
+func fieldViewFromSpec(f fieldSpec) FieldView {
+	fv := FieldView{Name: f.Name, Label: humanize(f.Label), Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed}
+	if f.Kind == kindBool {
+		fv.Checked = f.Value == "true" || f.Value == "1"
+	}
+	return fv
+}
+
+// setFieldValue parses a form value into the field according to its kind.
+// Values arrive as strings (the SPA submits raw form values; checkboxes send
+// "1" when checked and "" when unchecked).
+func setFieldValue(fv reflect.Value, kind fieldKind, form string) error {
+	t := fv.Type()
+	for t.Kind() == reflect.Pointer {
+		if fv.IsNil() {
+			fv.Set(reflect.New(t.Elem()))
+		}
+		fv = fv.Elem()
+		t = fv.Type()
+	}
+	switch kind {
+	case kindString, kindText:
+		fv.SetString(form)
+	case kindBool:
+		fv.SetBool(form == "1" || form == "true")
+	case kindNumber:
+		n, err := strconv.ParseInt(form, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid number %q", form)
+		}
+		switch t.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			fv.SetInt(n)
+		default:
+			if n < 0 {
+				return fmt.Errorf("negative value for unsigned field")
+			}
+			fv.SetUint(uint64(n))
+		}
+	case kindTime:
+		if form == "" {
+			return nil // leave zero time
+		}
+		tv, err := time.Parse("2006-01-02T15:04:05", form)
+		if err != nil {
+			return fmt.Errorf("invalid time %q", form)
+		}
+		fv.Set(reflect.ValueOf(tv))
+	case kindStream:
+		if form == "" {
+			return nil // leave empty stream
+		}
+		if err := json.Unmarshal([]byte(form), fv.Addr().Interface()); err != nil {
+			return fmt.Errorf("invalid stream JSON: %w", err)
+		}
+		// Validate the whole edited stream (allowed types, per-block rules,
+		// min/max counts) before persisting.
+		if s, ok := fv.Interface().(streamfield.ValidatableSchema); ok {
+			return s.Validate()
+		}
+	default:
+		return fmt.Errorf("unknown field kind")
+	}
+	return nil
+}

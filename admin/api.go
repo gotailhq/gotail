@@ -1,0 +1,186 @@
+package admin
+
+import (
+	"context"
+	"net/http"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"gotail/core/auth"
+	"gotail/core/page"
+	"gotail/core/rbac"
+)
+
+// apiError writes a JSON error response: {"error": "..."}.
+func apiError(c *gin.Context, status int, msg string) {
+	c.JSON(status, gin.H{"error": msg})
+}
+
+// requireAuthJSON is the API variant of session auth: unauthenticated
+// requests get a 401 (the SPA navigates to /login) instead of an HTTP
+// redirect.
+func (s *Server) requireAuthJSON() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token, err := c.Cookie(auth.SessionCookieName)
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		sess, ok := s.sessions.Get(token)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		c.Set(auth.SessionContextKey, sess)
+		c.Next()
+	}
+}
+
+// registerRoutes mounts the admin JSON API under /admin/api/*. The React SPA
+// is served for every other /admin/* path by the go:embed fallback in the
+// root package (client-side routing); authentication is enforced here on the
+// API, not on the HTML shell.
+func (s *Server) registerRoutes(engine *gin.Engine) {
+	r := engine.Group("/admin")
+
+	// Auth (no session required).
+	r.POST("/api/login", s.apiLogin)
+
+	// Protected JSON API.
+	api := r.Group("/api")
+	api.Use(s.requireAuthJSON())
+	{
+		api.GET("/me", s.apiMe)
+		api.POST("/logout", s.apiLogout)
+		api.GET("/dashboard", s.apiDashboard)
+
+		api.GET("/pages", s.apiPagesList)
+		api.GET("/pages/new", s.apiPageNewForm)
+		api.POST("/pages", s.requirePerm(rbac.PermPageCreate), s.apiPageNew)
+		api.GET("/pages/:id", s.apiPageGet)
+		api.PUT("/pages/:id", s.requirePerm(rbac.PermPageEdit), s.apiPageUpdate)
+		api.POST("/pages/:id/publish", s.requirePerm(rbac.PermPagePublish), s.apiPagePublish)
+		api.POST("/pages/:id/unpublish", s.requirePerm(rbac.PermPageUnpublish), s.apiPageUnpublish)
+		api.DELETE("/pages/:id", s.requirePerm(rbac.PermPageDelete), s.apiPageDelete)
+
+		api.GET("/snippet-types", s.apiSnippetTypes)
+		api.GET("/snippets/:table", s.apiSnippetList)
+		api.GET("/snippets/:table/new", s.apiSnippetNewForm)
+		api.POST("/snippets/:table", s.requirePerm(rbac.PermSnippetCreate), s.apiSnippetNew)
+		api.GET("/snippets/:table/:id", s.apiSnippetGet)
+		api.PUT("/snippets/:table/:id", s.requirePerm(rbac.PermSnippetEdit), s.apiSnippetUpdate)
+		api.DELETE("/snippets/:table/:id", s.requirePerm(rbac.PermSnippetDelete), s.apiSnippetDelete)
+
+		api.GET("/media", s.apiMediaList)
+		api.POST("/media/upload", s.requirePerm(rbac.PermMediaUpload), s.apiMediaUpload)
+		api.DELETE("/media/:id", s.requirePerm(rbac.PermMediaDelete), s.apiMediaDelete)
+
+		api.GET("/users", s.requirePerm(rbac.PermUserManage), s.apiUsersList)
+		api.POST("/users", s.requirePerm(rbac.PermUserManage), s.apiUserNew)
+		api.POST("/users/:id/toggle-active", s.requirePerm(rbac.PermUserManage), s.apiUserToggleActive)
+		api.POST("/users/:id/toggle-superuser", s.requirePerm(rbac.PermUserManage), s.apiUserToggleSuperuser)
+
+		api.GET("/settings", s.apiSettings)
+		api.GET("/sites", s.requirePerm(rbac.PermSettingsView), s.apiSitesList)
+		api.GET("/sites/new", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteNewForm)
+		api.POST("/sites", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteNew)
+		api.GET("/sites/:id", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteGet)
+		api.PUT("/sites/:id", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteUpdate)
+		api.DELETE("/sites/:id", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteDelete)
+	}
+}
+
+// crumb is one breadcrumb item in the JSON API. URLs are SPA-relative (the
+// router basename is /admin).
+type crumb struct {
+	Label string `json:"label"`
+	URL   string `json:"url,omitempty"`
+	Last  bool   `json:"last,omitempty"`
+}
+
+// pageBreadcrumbs builds the edit-page trail from the ltree path: "Pages",
+// every ancestor (looked up by prefix path), and the page itself. The hidden
+// abstract root is never shown; missing ancestors (orphans) are skipped.
+func (s *Server) pageBreadcrumbs(ctx context.Context, base *page.BasePage) []crumb {
+	out := []crumb{{Label: "Pages", URL: "/pages"}}
+	segs := base.Path.Segments()
+	for i := 2; i < len(segs); i++ { // segs[0] is the hidden abstract root
+		ancestorPath := strings.Join(segs[:i], ".")
+		var a page.BasePage
+		if err := s.db.WithContext(ctx).Where("path = ?", ancestorPath).First(&a).Error; err != nil {
+			continue
+		}
+		out = append(out, crumb{Label: a.Title, URL: "/pages/" + strconv.FormatUint(uint64(a.ID), 10)})
+	}
+	out = append(out, crumb{Label: base.Title})
+	if n := len(out); n > 0 {
+		out[n-1].Last = true
+	}
+	return out
+}
+
+// creatablePageTypes returns the page types offered on the create form; the
+// hidden abstract root is never creatable.
+func creatablePageTypes() []string {
+	out := make([]string, 0)
+	for _, t := range page.AllPageTypes() {
+		if t != page.RootPageContentType {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// pageFormFields builds the edit form: base fields first, then the
+// content-type-specific fields.
+func pageFormFields(p page.PageInterface) []FieldView {
+	base := p.GetBasePage()
+	fields := []FieldView{
+		{Name: "title", Label: "Title", Kind: "text", Value: base.Title, Required: true},
+		{Name: "slug", Label: "Slug", Kind: "text", Value: base.Slug, HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},
+		{Name: "meta_title", Label: "SEO title", Kind: "text", Value: base.MetaTitle},
+		{Name: "meta_description", Label: "SEO description", Kind: "textarea", Value: base.MetaDescription},
+	}
+	for _, f := range objectFields(reflectValueOf(p)) {
+		fields = append(fields, fieldViewFromSpec(f))
+	}
+	return fields
+}
+
+// loadPage loads the page by path param and materializes its concrete type.
+// The hidden abstract root is not addressable from any page route.
+func (s *Server) loadPage(c *gin.Context) (*page.BasePage, page.PageInterface, bool) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id == 0 {
+		apiError(c, http.StatusBadRequest, "invalid page id")
+		return nil, nil, false
+	}
+	var base page.BasePage
+	if err := s.db.WithContext(c.Request.Context()).First(&base, id).Error; err != nil {
+		apiError(c, http.StatusNotFound, "page not found")
+		return nil, nil, false
+	}
+	if page.IsRoot(&base) {
+		apiError(c, http.StatusNotFound, "page not found")
+		return nil, nil, false
+	}
+	obj, err := page.MaterializePage(c.Request.Context(), s.db, &base)
+	if err != nil {
+		apiError(c, http.StatusInternalServerError, "materialize: "+err.Error())
+		return nil, nil, false
+	}
+	return &base, obj, true
+}
+
+// reflectValueOf returns the reflect.Value of the struct behind a
+// PageInterface (dereferenced to the struct itself).
+func reflectValueOf(p page.PageInterface) reflect.Value {
+	v := reflect.ValueOf(p)
+	for v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	return v
+}

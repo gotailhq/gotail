@@ -1,0 +1,26 @@
+{
+  "name": "gotail-admin-frontend",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "React admin SPA for GoTail. Talks to the /admin/api JSON API; the Vite build output (dist/) is embedded into the Go binary for single-binary deployment.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^7.0.0"
+  }
+}

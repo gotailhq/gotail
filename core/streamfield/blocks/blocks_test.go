@@ -1,0 +1,341 @@
+package blocks_test
+
+import (
+	"context"
+	"encoding/json"
+	"html/template"
+	"strings"
+	"testing"
+
+	"gotail/core/streamfield"
+	"gotail/core/streamfield/blocks"
+)
+
+func setup(t *testing.T) {
+	t.Helper()
+	streamfield.ResetBlocks()
+	blocks.RegisterAll()
+}
+
+func TestRegisterAll(t *testing.T) {
+	setup(t)
+	want := []string{
+		"char", "text", "email", "integer", "float", "decimal", "regex",
+		"url", "boolean", "date", "time", "datetime", "rich_text", "raw_html",
+		"block_quote", "page_chooser", "document_chooser", "image",
+		"image_chooser", "snippet_chooser", "embed",
+	}
+	got := streamfield.AllBlockTypes()
+	if len(got) != len(want) {
+		t.Fatalf("registered = %v", got)
+	}
+	for _, w := range want {
+		found := false
+		for _, g := range got {
+			if g == w {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing block type %q", w)
+		}
+	}
+}
+
+func TestCharBlockMaxLength(t *testing.T) {
+	setup(t)
+	plain := blocks.CharBlock{Value: "abc"}
+	if err := plain.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	bad := blocks.CharBlock{Value: strings.Repeat("x", 201)} // default limit 200
+	if err := bad.Validate(); err == nil {
+		t.Error("default max length should be enforced")
+	}
+	ok := blocks.CharBlock{Value: "héllo", MaxLength: 5} // 5 runes
+	if err := ok.Validate(); err != nil {
+		t.Errorf("rune count should be used, got %v", err)
+	}
+	out, _ := bad.RenderPublic(context.Background())
+	if string(out) != strings.Repeat("x", 201) {
+		t.Errorf("render = %q", out)
+	}
+}
+
+func TestFieldValidationTable(t *testing.T) {
+	setup(t)
+	cases := []struct {
+		name string
+		b    streamfield.Block
+		wantErr bool
+	}{
+		{"email ok", blocks.EmailBlock{Value: "a@b.co"}, false},
+		{"email bad", blocks.EmailBlock{Value: "not-an-email"}, true},
+		{"url absolute", blocks.URLBlock{Value: "https://example.com/x"}, false},
+		{"url relative", blocks.URLBlock{Value: "/x"}, false},
+		{"url javascript", blocks.URLBlock{Value: "javascript:alert(1)"}, true},
+		{"date ok", blocks.DateBlock{Value: "2024-05-01"}, false},
+		{"date bad", blocks.DateBlock{Value: "01/05/2024"}, true},
+		{"time ok", blocks.TimeBlock{Value: "13:45"}, false},
+		{"time with seconds", blocks.TimeBlock{Value: "13:45:09"}, false},
+		{"time bad", blocks.TimeBlock{Value: "25:00"}, true},
+		{"datetime ok", blocks.DateTimeBlock{Value: "2024-05-01T13:45:09Z"}, false},
+		{"datetime bad", blocks.DateTimeBlock{Value: "yesterday"}, true},
+		{"decimal ok", blocks.DecimalBlock{Value: "-12.5"}, false},
+		{"decimal bad", blocks.DecimalBlock{Value: "12.5.7"}, true},
+		{"regex fullmatch", blocks.RegexBlock{Pattern: `^\d+$`, Value: "42"}, false},
+		{"regex no match", blocks.RegexBlock{Pattern: `\d+`, Value: "abc"}, true},
+		{"regex bad pattern", blocks.RegexBlock{Pattern: `(`, Value: "x"}, true},
+	}
+	for _, c := range cases {
+		err := c.b.Validate()
+		if c.wantErr && err == nil {
+			t.Errorf("%s: expected error", c.name)
+		}
+		if !c.wantErr && err != nil {
+			t.Errorf("%s: unexpected error %v", c.name, err)
+		}
+	}
+}
+
+func TestRichTextSanitization(t *testing.T) {
+	setup(t)
+	b := blocks.RichTextBlock{HTML: `<p>ok</p><script>alert(1)</script><a href="javascript:x">bad</a>`}
+	out, err := b.RenderPublic(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	if strings.Contains(s, "script") || strings.Contains(s, "javascript:") {
+		t.Errorf("sanitization failed: %s", s)
+	}
+	if !strings.Contains(s, "<p>ok</p>") {
+		t.Errorf("expected <p>ok</p> in %s", s)
+	}
+}
+
+func TestBlockQuote(t *testing.T) {
+	setup(t)
+	b := blocks.BlockQuoteBlock{Content: "Words", Citation: "Someone"}
+	if err := b.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := b.RenderPublic(context.Background())
+	if !strings.Contains(string(out), "<blockquote>") || !strings.Contains(string(out), "Someone") {
+		t.Errorf("render = %s", out)
+	}
+	empty := blocks.BlockQuoteBlock{Citation: "x"}
+	if err := empty.Validate(); err == nil {
+		t.Error("empty content should be invalid")
+	}
+}
+
+func TestChoiceBlocksRegistered(t *testing.T) {
+	setup(t)
+	blocks.RegisterChoiceBlock("color",
+		blocks.ChoiceOption{Value: "r", Label: "Red"},
+		blocks.ChoiceOption{Value: "b", Label: "Blue"},
+	)
+	blocks.RegisterMultipleChoiceBlock("tags",
+		blocks.ChoiceOption{Value: "a", Label: "Alpha"},
+		blocks.ChoiceOption{Value: "b", Label: "Beta"},
+	)
+
+	proto, ok := streamfield.LookupBlock("color")
+	if !ok {
+		t.Fatal("color not registered")
+	}
+	if err := json.Unmarshal([]byte(`{"value":"r"}`), proto); err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Validate(); err != nil {
+		t.Errorf("valid choice rejected: %v", err)
+	}
+	out, err := proto.RenderPublic(context.Background())
+	if err != nil || out != "Red" {
+		t.Errorf("choice render = %q, %v", out, err)
+	}
+
+	bad, _ := streamfield.LookupBlock("color")
+	_ = json.Unmarshal([]byte(`{"value":"g"}`), bad)
+	if err := bad.Validate(); err == nil {
+		t.Error("unknown choice value should be invalid")
+	}
+
+	multi, ok := streamfield.LookupBlock("tags")
+	if !ok {
+		t.Fatal("tags not registered")
+	}
+	_ = json.Unmarshal([]byte(`{"values":["a","b"]}`), multi)
+	if err := multi.Validate(); err != nil {
+		t.Errorf("valid multiple choice rejected: %v", err)
+	}
+	out2, err := multi.RenderPublic(context.Background())
+	if err != nil || out2 != "Alpha, Beta" {
+		t.Errorf("multiple render = %q, %v", out2, err)
+	}
+}
+
+func TestStructBlock(t *testing.T) {
+	setup(t)
+	blocks.RegisterStructBlock("blog_card",
+		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "published", Block: blocks.DateTimeBlock{}},
+	)
+
+	proto, ok := streamfield.LookupBlock("blog_card")
+	if !ok {
+		t.Fatal("blog_card not registered")
+	}
+	// Field values use the same wire format as their block type in a stream.
+	raw := []byte(`{"title":{"value":"Hello"},"published":{"value":"2024-05-01T10:00:00Z"}}`)
+	if err := json.Unmarshal(raw, proto); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if err := proto.Validate(); err != nil {
+		t.Errorf("valid struct rejected: %v", err)
+	}
+	out, err := proto.RenderPublic(context.Background())
+	if err != nil || out != "" {
+		t.Errorf("struct should render empty, got %q, %v", out, err)
+	}
+
+	// Invalid inner field.
+	bad, _ := streamfield.LookupBlock("blog_card")
+	_ = json.Unmarshal([]byte(`{"title":{"value":"x"},"published":{"value":"nope"}}`), bad)
+	if err := bad.Validate(); err == nil {
+		t.Error("invalid datetime inside struct should fail")
+	}
+
+	// Round-trip serialization (json.Marshal invokes the block's MarshalJSON).
+	b, err := json.Marshal(proto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"title":{"value":"Hello"}`) {
+		t.Errorf("marshal = %s", b)
+	}
+}
+
+func TestStreamBlock(t *testing.T) {
+	setup(t)
+	blocks.RegisterStreamBlock("body", blocks.CharBlock{}, blocks.RichTextBlock{})
+
+	proto, ok := streamfield.LookupBlock("body")
+	if !ok {
+		t.Fatal("body not registered")
+	}
+	raw := []byte(`{"items":[{"type":"char","value":{"value":"Hi"}},{"type":"rich_text","value":{"html":"<p>Yo</p>"}}]}`)
+	if err := json.Unmarshal(raw, proto); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if err := proto.Validate(); err != nil {
+		t.Errorf("valid stream rejected: %v", err)
+	}
+	out, err := proto.RenderPublic(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "Hi") || !strings.Contains(string(out), "<p>Yo</p>") {
+		t.Errorf("stream render = %s", out)
+	}
+
+	// Disallowed type inside stream.
+	bad, _ := streamfield.LookupBlock("body")
+	_ = json.Unmarshal([]byte(`{"items":[{"type":"image","value":{"image_id":1}}]}`), bad)
+	if err := bad.Validate(); err == nil {
+		t.Error("disallowed block in stream should fail validation")
+	}
+}
+
+func TestChooserBlocks(t *testing.T) {
+	setup(t)
+	ctx := context.Background()
+
+	// Without resolvers: error.
+	p := blocks.PageChooserBlock{PageID: 7}
+	if _, err := p.RenderPublic(ctx); err == nil {
+		t.Error("page chooser without resolver should fail")
+	}
+
+	pageCtx := streamfield.WithPageResolver(ctx, func(_ context.Context, id uint) (string, error) {
+		return "/pages/" + itoa(id), nil
+	})
+	out, err := p.RenderPublic(pageCtx)
+	if err != nil || !strings.Contains(string(out), `href="/pages/7"`) {
+		t.Errorf("page chooser render = %q, %v", out, err)
+	}
+
+	d := blocks.DocumentChooserBlock{DocumentID: 3}
+	docCtx := streamfield.WithDocumentResolver(ctx, func(_ context.Context, id uint) (string, error) {
+		return "/media/doc.pdf", nil
+	})
+	out2, err := d.RenderPublic(docCtx)
+	if err != nil || !strings.Contains(string(out2), `href="/media/doc.pdf"`) {
+		t.Errorf("document chooser render = %q, %v", out2, err)
+	}
+
+	img := blocks.ImageBlock{ImageID: 9, AltText: "Alt"}
+	imgCtx := streamfield.WithMediaResolver(ctx, func(_ context.Context, id uint) (string, error) {
+		return "/media/9.jpg", nil
+	})
+	out3, err := img.RenderPublic(imgCtx)
+	if err != nil || !strings.Contains(string(out3), `src="/media/9.jpg"`) || !strings.Contains(string(out3), `alt="Alt"`) {
+		t.Errorf("image block render = %q, %v", out3, err)
+	}
+
+	sn := blocks.SnippetChooserBlock{SnippetType: "author", SnippetID: 2}
+	snCtx := streamfield.WithSnippetRenderer(ctx, func(_ context.Context, typ string, id uint) (template.HTML, error) {
+		return template.HTML(`<span>Author</span>`), nil
+	})
+	out4, err := sn.RenderPublic(snCtx)
+	if err != nil || out4 != `<span>Author</span>` {
+		t.Errorf("snippet chooser render = %q, %v", out4, err)
+	}
+
+	noType := blocks.SnippetChooserBlock{SnippetID: 1}
+	if err := noType.Validate(); err == nil {
+		t.Error("missing snippet type should be invalid")
+	}
+}
+
+func TestEmbedBlock(t *testing.T) {
+	setup(t)
+	yt := blocks.EmbedBlock{URL: "https://www.youtube.com/watch?v=abc123"}
+	if err := yt.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := yt.RenderPublic(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `<iframe`) || !strings.Contains(string(out), "youtube-nocookie.com/embed/abc123") {
+		t.Errorf("embed render = %s", out)
+	}
+
+	plain := blocks.EmbedBlock{URL: "https://example.com/video"}
+	out2, err := plain.RenderPublic(context.Background())
+	if err != nil || strings.Contains(string(out2), "<iframe") {
+		t.Errorf("unknown host should render a link, got %s", out2)
+	}
+
+	bad := blocks.EmbedBlock{URL: "notaurl"}
+	if err := bad.Validate(); err == nil {
+		t.Error("invalid embed URL should fail")
+	}
+}
+
+func itoa(n uint) string {
+	if n == 0 {
+		return "0"
+	}
+	var sb [20]byte
+	i := len(sb)
+	for n > 0 {
+		i--
+		sb[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(sb[i:])
+}

@@ -1,0 +1,615 @@
+package page
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// ErrNotFound is returned when a page does not exist.
+var ErrNotFound = errors.New("page: not found")
+
+// ErrInvalidSlug is returned for slugs that would break the ltree path format.
+var ErrInvalidSlug = errors.New("page: invalid slug")
+
+// Store performs page tree operations against a GORM database. All path
+// arithmetic is done in Go; subtree queries use portable prefix matching so
+// the same code runs on PostgreSQL (ltree) and SQLite (tests). On PostgreSQL
+// the equivalent of `path LIKE 'x.%'` is the indexed `path <@ 'x'` operator;
+// the portable form keeps the library testable without a
+// live database.
+type Store struct {
+	db *gorm.DB
+}
+
+// NewStore creates a page Store on db.
+func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
+
+// DB exposes the underlying GORM handle.
+func (s *Store) DB() *gorm.DB { return s.db }
+
+// ValidateSlug checks that a slug is safe to use as an ltree path segment:
+// lowercase alphanumerics, hyphens and underscores only.
+func ValidateSlug(slug string) error {
+	if slug == "" {
+		return fmt.Errorf("%w: slug must not be empty", ErrInvalidSlug)
+	}
+	for _, r := range slug {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return fmt.Errorf("%w: %q", ErrInvalidSlug, slug)
+		}
+	}
+	return nil
+}
+
+// parentAllowsChildType reports whether a parent of the given content type
+// allows a child of childCT. Unknown parents allow
+// everything.
+func parentAllowsChildType(parentCT, childCT string) bool {
+	proto, ok := LookupPageType(parentCT)
+	if !ok {
+		return true
+	}
+	allowed := proto.AllowedChildTypes()
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, a := range allowed {
+		if a == childCT {
+			return true
+		}
+	}
+	return false
+}
+
+// childAllowsParentType reports whether a page type allows the given parent
+// content type.
+func childAllowsParentType(p PageInterface, parentCT string) bool {
+	allowed := p.AllowedParentTypes()
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, a := range allowed {
+		if a == parentCT {
+			return true
+		}
+	}
+	return false
+}
+
+// subtreeQuery returns the page at path plus all of its descendants.
+func (s *Store) subtreeQuery(ctx context.Context, tx *gorm.DB, path Ltree) *gorm.DB {
+	prefix := string(path) + "."
+	if tx == nil {
+		tx = s.db.WithContext(ctx)
+	} else {
+		tx = tx.WithContext(ctx)
+	}
+	return tx.Model(&BasePage{}).Where("path = ? OR path LIKE ?", string(path), prefix+"%")
+}
+
+// GetPage loads a BasePage by ID.
+func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
+	var p BasePage
+	if err := s.db.WithContext(ctx).First(&p, id).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	return &p, nil
+}
+
+// GetPageByPath loads a BasePage by its materialized path.
+func (s *Store) GetPageByPath(ctx context.Context, path Ltree) (*BasePage, error) {
+	var p BasePage
+	if err := s.db.WithContext(ctx).Where("path = ?", string(path)).First(&p).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	return &p, nil
+}
+
+// GetMaterialized loads a page by ID and materializes its concrete type.
+func (s *Store) GetMaterialized(ctx context.Context, id uint) (PageInterface, error) {
+	base, err := s.GetPage(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return MaterializePage(ctx, s.db, base)
+}
+
+// EnsureAbstractRoot creates the abstract root page if it does not already
+// exist. It returns the (possibly existing) root page.
+func (s *Store) EnsureAbstractRoot(ctx context.Context) (*BasePage, error) {
+	var p BasePage
+	err := s.db.WithContext(ctx).Where("path = ?", RootPath).First(&p).Error
+	if err == nil {
+		return &p, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	p = BasePage{
+		Path:        RootPath,
+		Depth:       0,
+		Title:       "Root",
+		Slug:        "root",
+		ContentType: RootPageContentType,
+		URLPath:     RootPath,
+		SortOrder:   0,
+		Live:        true, // the root is always published
+	}
+	if err := s.db.WithContext(ctx).Create(&p).Error; err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// MigrateToAbstractRoot converts a legacy tree whose root is a real page into
+// the abstract-root layout: every path gets the "root." prefix (the old root
+// becomes the first top-level page), and the abstract root is inserted. It is
+// a no-op when the root is already abstract, and returns ErrNotFound when no
+// root exists at all.
+func (s *Store) MigrateToAbstractRoot(ctx context.Context) error {
+	var p BasePage
+	err := s.db.WithContext(ctx).Where("path = ?", RootPath).First(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if p.ContentType == RootPageContentType {
+		return nil
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Exec("UPDATE pages SET path = 'root.' || path, url_path = 'root.' || url_path, depth = depth + 1")
+		if res.Error != nil {
+			return res.Error
+		}
+		abstract := BasePage{
+			Path:        RootPath,
+			Depth:       0,
+			Title:       "Root",
+			Slug:        "root",
+			ContentType: RootPageContentType,
+			URLPath:     RootPath,
+			SortOrder:   0,
+			Live:        true,
+		}
+		return tx.Create(&abstract).Error
+	})
+}
+
+// CreatePage inserts a new page under parent with a computed path, depth and
+// sort order.
+func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterface) error {
+	base := p.GetBasePage()
+	if base == nil {
+		return errors.New("page: GetBasePage returned nil")
+	}
+	if err := ValidateSlug(base.Slug); err != nil {
+		return err
+	}
+	if base.Title == "" {
+		return errors.New("page: title must not be empty")
+	}
+
+	// Tree constraints (allowed parent/child content types).
+	if !parentAllowsChildType(parent.ContentType, p.ContentType()) {
+		return fmt.Errorf("page: %s does not allow child type %q", parent.ContentType, p.ContentType())
+	}
+	if !childAllowsParentType(p, parent.ContentType) {
+		return fmt.Errorf("page: %s does not allow parent type %q", p.ContentType(), parent.ContentType)
+	}
+
+	// Slug must be unique among siblings.
+	var dup BasePage
+	err := s.db.WithContext(ctx).
+		Where("path = ? AND slug = ?", string(parent.Path.ChildPath(base.Slug)), base.Slug).
+		First(&dup).Error
+	if err == nil {
+		return fmt.Errorf("page: sibling with slug %q already exists under %q", base.Slug, parent.Title)
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+
+	base.Path = parent.Path.ChildPath(base.Slug)
+	base.Depth = parent.Depth + 1
+	base.URLPath = base.Path
+	base.ContentType = p.ContentType()
+
+	if err := RunBeforeSave(ctx, base); err != nil {
+		return err
+	}
+
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Sort order among direct children (computed before insert so the new
+		// row is not counted).
+		var maxSort int
+		if err := tx.Model(&BasePage{}).
+			Where("path LIKE ? AND path NOT LIKE ?", string(parent.Path.ChildPath("%")), string(parent.Path.ChildPath("%"))+".%").
+			Select("COALESCE(MAX(sort_order), -1)").Scan(&maxSort).Error; err != nil {
+			return err
+		}
+		base.SortOrder = maxSort + 1
+		if err := tx.Create(base).Error; err != nil {
+			return err
+		}
+		if err := saveExtras(ctx, tx, p); err != nil {
+			return err
+		}
+		return tx.Model(&BasePage{}).Where("id = ?", parent.ID).
+			UpdateColumn("numchild", gorm.Expr("numchild + 1")).Error
+	})
+	if err != nil {
+		return err
+	}
+
+	RunAfterSave(ctx, base)
+	return nil
+}
+
+// SavePage persists the current state of p (draft save). If the page is live
+// and its content changed, HasUnpublishedChanges is set
+// (draft/live separation is mandatory). All editable columns are written via an
+// explicit map so zero values (e.g. cleared SEO fields) persist too, and a
+// slug change rewrites the materialized path of the page and all of its
+// descendants — except for the root, whose ltree path is the fixed constant
+// "root": its slug is an identifier only and never affects serving (a site
+// root serves / regardless of its slug).
+func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
+	base := p.GetBasePage()
+	if base == nil {
+		return errors.New("page: GetBasePage returned nil")
+	}
+	if strings.TrimSpace(base.Title) == "" {
+		return errors.New("page: title must not be empty")
+	}
+	if err := ValidateSlug(base.Slug); err != nil {
+		return err
+	}
+	if err := RunBeforeSave(ctx, base); err != nil {
+		return err
+	}
+
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing BasePage
+		if err := tx.First(&existing, base.ID).Error; err != nil {
+			return ErrNotFound
+		}
+
+		slugChanged := !IsRoot(base) && existing.Slug != base.Slug
+		if slugChanged {
+			childPath := string(existing.Path.ChildPath(base.Slug))
+			var dup BasePage
+			err := tx.Where("path = ? AND slug = ?", childPath, base.Slug).First(&dup).Error
+			if err == nil {
+				return fmt.Errorf("page: a sibling with slug %q already exists", base.Slug)
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if err := renameSubtreePaths(tx, &existing, base.Slug); err != nil {
+				return err
+			}
+			base.Path = existing.Path
+			base.URLPath = existing.URLPath
+		}
+
+		extrasChg, err := extrasChanged(ctx, tx, &existing, p)
+		if err != nil {
+			return err
+		}
+		changed := extrasChg ||
+			existing.Title != base.Title ||
+			slugChanged ||
+			existing.SortOrder != base.SortOrder ||
+			existing.MetaTitle != base.MetaTitle ||
+			existing.MetaDescription != base.MetaDescription
+		hasUnpublishedChanges := false
+		if existing.Live && changed {
+			hasUnpublishedChanges = true
+		}
+
+		// path/url_path are already rewritten by renameSubtreePaths.
+		updates := map[string]any{
+			"title":                   base.Title,
+			"slug":                    base.Slug,
+			"meta_title":              base.MetaTitle,
+			"meta_description":        base.MetaDescription,
+			"has_unpublished_changes": hasUnpublishedChanges,
+		}
+		if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		return saveExtras(ctx, tx, p)
+	})
+	if err != nil {
+		return err
+	}
+
+	RunAfterSave(ctx, base)
+	return nil
+}
+
+// renameSubtreePaths rewrites the materialized paths of page and all of its
+// descendants so that the page's last segment becomes newSlug. The page is
+// updated in place with its new path.
+func renameSubtreePaths(tx *gorm.DB, page *BasePage, newSlug string) error {
+	oldPath := string(page.Path)
+	newPath := string(parentPathOf(Ltree(oldPath)).ChildPath(newSlug))
+
+	var nodes []BasePage
+	err := tx.Model(&BasePage{}).
+		Where("path = ? OR path LIKE ?", oldPath, oldPath+".%").
+		Order("path ASC").
+		Find(&nodes).Error
+	if err != nil {
+		return err
+	}
+	for i := range nodes {
+		n := &nodes[i]
+		var np Ltree
+		if n.Path == Ltree(oldPath) {
+			np = Ltree(newPath)
+		} else {
+			np = Ltree(newPath + strings.TrimPrefix(string(n.Path), oldPath))
+		}
+		n.URLPath = np
+		if err := tx.Model(&BasePage{}).Where("id = ?", n.ID).
+			Updates(map[string]any{"path": string(np), "url_path": string(np)}).Error; err != nil {
+			return err
+		}
+	}
+	page.Path = Ltree(newPath)
+	page.URLPath = page.Path
+	return nil
+}
+
+// Publish makes the page live (preview before publish). It
+// clears HasUnpublishedChanges and records first/last publish times.
+func (s *Store) Publish(ctx context.Context, p PageInterface) error {
+	base := p.GetBasePage()
+	if base == nil {
+		return errors.New("page: GetBasePage returned nil")
+	}
+	RunBeforePublish(ctx, base)
+
+	now := time.Now().UTC()
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing BasePage
+		if err := tx.First(&existing, base.ID).Error; err != nil {
+			return ErrNotFound
+		}
+		updates := map[string]any{
+			"live":                    true,
+			"has_unpublished_changes": false,
+			"title":                   base.Title,
+			"slug":                    base.Slug,
+			"url_path":                string(base.URLPath),
+			"last_published_at":       now,
+			"meta_title":              base.MetaTitle,
+			"meta_description":        base.MetaDescription,
+		}
+		if existing.FirstPublishedAt == nil {
+			updates["first_published_at"] = now
+		}
+		if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		return saveExtras(ctx, tx, p)
+	})
+	if err != nil {
+		return err
+	}
+
+	base.Live = true
+	base.HasUnpublishedChanges = false
+	base.LastPublishedAt = &now
+	RunAfterPublish(ctx, base)
+	return nil
+}
+
+// Unpublish takes the page offline while keeping its draft content.
+func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
+	base := p.GetBasePage()
+	if base == nil {
+		return errors.New("page: GetBasePage returned nil")
+	}
+	if err := s.db.WithContext(ctx).Model(&BasePage{}).Where("id = ?", base.ID).
+		UpdateColumn("live", false).Error; err != nil {
+		return err
+	}
+	base.Live = false
+	return nil
+}
+
+// MovePage moves page under newParent, rewriting the materialized path of the
+// page and ALL descendants. Descendant relative structure
+// is preserved; the moved page becomes the last child of newParent.
+func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) error {
+	if IsRoot(p) {
+		return errors.New("page: cannot move the root page")
+	}
+	if p.ID == newParent.ID {
+		return errors.New("page: cannot move a page under itself")
+	}
+	if p.Path.IsAncestorOf(newParent.Path) {
+		return fmt.Errorf("page: cannot move %q under its own descendant %q", p.Title, newParent.Title)
+	}
+	if !parentAllowsChildType(newParent.ContentType, p.ContentType) {
+		return fmt.Errorf("page: %s does not allow child type %q", newParent.ContentType, p.ContentType)
+	}
+
+	oldPrefix := string(p.Path)
+	newPrefix := string(newParent.Path.ChildPath(p.Slug))
+
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var nodes []BasePage
+		q := tx.Model(&BasePage{}).
+			Where("path = ? OR path LIKE ?", oldPrefix, oldPrefix+".%").
+			Order("path ASC")
+		if err := q.Find(&nodes).Error; err != nil {
+			return err
+		}
+
+		newDepthBase := newParent.Depth + 1
+		prefixLen := len(Ltree(newPrefix).Segments())
+		for i := range nodes {
+			n := &nodes[i]
+			var newPath Ltree
+			if n.Path == p.Path {
+				newPath = Ltree(newPrefix)
+			} else {
+				newPath = Ltree(newPrefix + strings.TrimPrefix(string(n.Path), oldPrefix))
+			}
+			n.Depth = newDepthBase + (len(newPath.Segments()) - prefixLen)
+			n.URLPath = newPath
+			if err := tx.Model(&BasePage{}).Where("id = ?", n.ID).
+				Updates(map[string]any{
+					"path":     string(newPath),
+					"depth":    n.Depth,
+					"url_path": string(n.URLPath),
+				}).Error; err != nil {
+				return err
+			}
+		}
+
+		// Re-number the moved page as the last child of newParent.
+		var maxSort int
+		if err := tx.Model(&BasePage{}).
+			Where("path LIKE ? AND path NOT LIKE ?", string(newParent.Path.ChildPath("%")), string(newParent.Path.ChildPath("%"))+".%").
+			Select("COALESCE(MAX(sort_order), -1)").Scan(&maxSort).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&BasePage{}).Where("id = ?", p.ID).
+			UpdateColumn("sort_order", maxSort+1).Error; err != nil {
+			return err
+		}
+
+		// Maintain denormalized child counts.
+		oldParentPath := parentPathOf(p.Path)
+		if oldParentPath != "" {
+			var oldParent BasePage
+			if err := tx.Where("path = ?", string(oldParentPath)).First(&oldParent).Error; err == nil {
+				if err := tx.Model(&BasePage{}).Where("id = ?", oldParent.ID).
+					UpdateColumn("numchild", decrementNumChild).Error; err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Model(&BasePage{}).Where("id = ?", newParent.ID).
+			UpdateColumn("numchild", gorm.Expr("numchild + 1")).Error
+	})
+}
+
+// DeletePage soft-deletes the page. With cascade=true all descendants are
+// soft-deleted as well.
+func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error {
+	RunBeforeDelete(ctx, p)
+
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Collect the subtree IDs first so their extras rows can be removed.
+		var ids []uint
+		q := tx.Model(&BasePage{}).Where("id = ?", p.ID)
+		if cascade {
+			q = tx.Model(&BasePage{}).Where("id = ? OR path LIKE ?", p.ID, string(p.Path)+".%")
+		}
+		if err := q.Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if err := deleteExtras(ctx, tx, ids); err != nil {
+			return err
+		}
+
+		if err := tx.Delete(&BasePage{}, p.ID).Error; err != nil {
+			return err
+		}
+		if cascade {
+			// Delete(nil) keeps the WHERE clause as the only condition; passing
+			// a struct would add its (zero) primary key and match nothing.
+			if res := tx.Model(&BasePage{}).Where("path LIKE ?", string(p.Path)+".%").Delete(nil); res.Error != nil {
+				return res.Error
+			}
+		}
+		oldParentPath := parentPathOf(p.Path)
+		if oldParentPath != "" {
+			var oldParent BasePage
+			if err := tx.Where("path = ?", string(oldParentPath)).First(&oldParent).Error; err == nil {
+				return tx.Model(&BasePage{}).Where("id = ?", oldParent.ID).
+					UpdateColumn("numchild", decrementNumChild).Error
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	RunAfterDelete(ctx, p)
+	return nil
+}
+
+// ReorderPage sets the position of page among its siblings.
+// newIndex is clamped to [0, len(siblings)-1].
+func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) error {
+	var siblings []BasePage
+	parentPath := parentPathOf(p.Path)
+	err := s.db.WithContext(ctx).
+		Model(&BasePage{}).
+		Where("path LIKE ?", string(parentPath.ChildPath("%"))).
+		Order("sort_order ASC, id ASC").
+		Find(&siblings).Error
+	if err != nil {
+		return err
+	}
+	if len(siblings) == 0 {
+		return ErrNotFound
+	}
+	if newIndex < 0 {
+		newIndex = 0
+	}
+	if newIndex >= len(siblings) {
+		newIndex = len(siblings) - 1
+	}
+
+	// Desired order: siblings with p spliced at position newIndex.
+	ordered := make([]BasePage, 0, len(siblings))
+	for i, s := range siblings {
+		if i == newIndex {
+			ordered = append(ordered, *p)
+		}
+		if s.ID != p.ID {
+			ordered = append(ordered, s)
+		}
+	}
+
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for i := range ordered {
+			if err := tx.Model(&BasePage{}).Where("id = ?", ordered[i].ID).
+				UpdateColumn("sort_order", i).Error; err != nil {
+				return err
+			}
+		}
+		p.SortOrder = newIndex
+		return nil
+	})
+}
+
+// decrementNumChild is a portable SQL expression for "numchild - 1, floored
+// at zero" (works on both SQLite and PostgreSQL).
+var decrementNumChild = gorm.Expr("CASE WHEN numchild > 0 THEN numchild - 1 ELSE 0 END")
+
+// parentPathOf returns the path of the parent of the page at path.
+func parentPathOf(path Ltree) Ltree {
+	segs := path.Segments()
+	if len(segs) <= 1 {
+		return ""
+	}
+	return Ltree(strings.Join(segs[:len(segs)-1], "."))
+}

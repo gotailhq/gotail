@@ -1,0 +1,201 @@
+// Package site serves the public website: live pages by
+// URL path, media files, and SEO endpoints (sitemap/robots).
+package site
+
+import (
+	"fmt"
+	"html/template"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"gotail/core/media"
+	"gotail/core/page"
+	"gotail/core/seo"
+)
+
+// Handler serves public content.
+type Handler struct {
+	db         *gorm.DB
+	pages      *page.Store
+	mediaStore *media.Store
+	baseURL    string
+	templates  sync.Map // path -> *template.Template (cached parsed templates)
+}
+
+// New builds the public site handler. baseURL is the public origin used for
+// sitemap URLs (e.g. "https://example.com").
+func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, baseURL string) *Handler {
+	return &Handler{db: db, pages: pages, mediaStore: mediaStore, baseURL: baseURL}
+}
+
+// Register mounts the public routes on engine, with page serving as the
+// NoRoute fallback (any unmatched path is a page URL). Applications that also
+// serve an admin SPA may override the NoRoute handler after Register (see
+// gotail.App.setupNoRoute); the last registration wins.
+func (h *Handler) Register(engine *gin.Engine) {
+	engine.GET("/media/*path", h.serveMedia)
+	engine.GET("/sitemap.xml", h.sitemap)
+	engine.GET("/robots.txt", h.robots)
+	engine.NoRoute(h.servePage)
+}
+
+// ServePage exposes the page-serving fallback so an application's NoRoute
+// handler can delegate non-admin paths here.
+func (h *Handler) ServePage(c *gin.Context) { h.servePage(c) }
+
+// servePage resolves the live page at the request URL and serves its HTML
+// template file, executed with the page as data. The site for the request
+// host is found first; the URL is resolved by walking down from that site's
+// root page (an empty path serves the root page itself).
+func (h *Handler) servePage(c *gin.Context) {
+	ctx := c.Request.Context()
+	site, err := h.pages.FindSiteForRequest(ctx, c.Request.Host)
+	if err != nil {
+		h.notFound(c)
+		return
+	}
+	root, err := h.pages.GetPage(ctx, site.RootPageID)
+	if err != nil || page.IsRoot(root) {
+		// A site must point at a real page; the abstract root serves nothing.
+		h.notFound(c)
+		return
+	}
+	path := root.Path
+	for _, seg := range strings.Split(strings.Trim(c.Request.URL.Path, "/"), "/") {
+		if seg == "" {
+			continue
+		}
+		path = path.ChildPath(seg)
+	}
+	base, err := h.pages.GetPageByPath(ctx, path)
+	if err != nil || !base.Live {
+		h.notFound(c)
+		return
+	}
+	obj, err := page.MaterializePage(c.Request.Context(), h.db, base)
+	if err != nil {
+		h.serverError(c)
+		return
+	}
+	t, err := h.pageTemplate(obj.TemplatePath())
+	if err != nil {
+		h.serverError(c)
+		return
+	}
+	c.Status(http.StatusOK) // gin pre-sets 404 for NoRoute; reset it.
+	c.Header("Content-Type", "text/html; charset=utf-8")
+	if err := t.Execute(c.Writer, obj); err != nil {
+		h.serverError(c)
+	}
+}
+
+// pageTemplate loads and caches the page's HTML template file (resolved
+// relative to the working directory).
+func (h *Handler) pageTemplate(path string) (*template.Template, error) {
+	if t, ok := h.templates.Load(path); ok {
+		return t.(*template.Template), nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	t, err := template.New(path).Parse(string(b))
+	if err != nil {
+		return nil, err
+	}
+	h.templates.Store(path, t)
+	return t, nil
+}
+
+// serveMedia streams a stored media file.
+func (h *Handler) serveMedia(c *gin.Context) {
+	path := strings.TrimPrefix(c.Param("path"), "/")
+	if path == "" {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	rc, err := h.mediaStore.Storage().Get(c.Request.Context(), path)
+	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	defer rc.Close()
+	c.Header("Content-Type", mimeForExt(filepath.Ext(path)))
+	c.Status(http.StatusOK)
+	_, _ = io.Copy(c.Writer, rc)
+}
+
+// sitemap renders the XML sitemap of all live pages under the default site's
+// root, with URLs relative to that root.
+func (h *Handler) sitemap(c *gin.Context) {
+	ctx := c.Request.Context()
+	site, err := h.pages.FindDefaultSite(ctx)
+	if err != nil {
+		h.serverError(c)
+		return
+	}
+	root, err := h.pages.GetPage(ctx, site.RootPageID)
+	if err != nil {
+		h.serverError(c)
+		return
+	}
+	pages, err := h.pages.AllLivePages(ctx)
+	if err != nil {
+		h.serverError(c)
+		return
+	}
+	entries := make([]seo.SitemapEntry, 0, len(pages))
+	for _, p := range pages {
+		if urlPath := page.RelativeURL(root.Path, p.Path); urlPath != "" {
+			entries = append(entries, seo.SitemapEntry{
+				URLPath: strings.TrimPrefix(urlPath, "/"),
+				LastMod: p.UpdatedAt,
+				NoIndex: p.NoIndex,
+			})
+		}
+	}
+	xml, err := seo.SitemapXML(seo.SitemapFromPages(h.baseURL, entries))
+	if err != nil {
+		h.serverError(c)
+		return
+	}
+	c.Data(http.StatusOK, "application/xml; charset=utf-8", xml)
+}
+
+// robots renders a minimal robots.txt.
+func (h *Handler) robots(c *gin.Context) {
+	body := fmt.Sprintf("User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n", strings.TrimRight(h.baseURL, "/"))
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(body))
+}
+
+func (h *Handler) notFound(c *gin.Context) {
+	c.Status(http.StatusNotFound)
+	_, _ = c.Writer.Write([]byte("404 Not Found\n"))
+}
+
+func (h *Handler) serverError(c *gin.Context) {
+	c.Status(http.StatusInternalServerError)
+	_, _ = c.Writer.Write([]byte("500 Internal Server Error\n"))
+}
+
+func mimeForExt(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	default:
+		return "application/octet-stream"
+	}
+}

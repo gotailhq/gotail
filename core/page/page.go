@@ -1,0 +1,225 @@
+// Package page implements a materialized-path page tree:
+// a tree stored in a single "pages" table, with explicit
+// registration of page types and pure-Go path arithmetic so that all tree
+// logic is unit-testable without PostgreSQL.
+package page
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"sort"
+	"sync"
+	"time"
+
+	"gorm.io/gorm"
+
+	"gotail/core/seo"
+)
+
+// RootPath is the path of the synthetic root node.
+const RootPath = "root"
+
+// BasePage is embedded by all user-defined page types. It is stored in a
+// single `pages` table; type-specific fields live in per-type extras tables
+// (1:1 with pages, registered via RegisterExtras) so they are real columns.
+type BasePage struct {
+	ID          uint   `gorm:"primarykey" json:"id"`
+	Path        Ltree  `gorm:"type:ltree;index;not null;uniqueIndex" json:"path"`
+	Depth       int    `gorm:"not null;default:0" json:"depth"`
+	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
+	Title       string `gorm:"size:255;not null" json:"title"`
+	Slug        string `gorm:"size:255;not null" json:"slug"`
+	ContentType string `gorm:"size:100;not null;index" json:"content_type"`
+	URLPath     Ltree  `gorm:"type:ltree;index" json:"url_path"`
+
+	Live                  bool       `gorm:"not null;default:false;index" json:"live"`
+	HasUnpublishedChanges bool       `gorm:"not null;default:false" json:"has_unpublished_changes"`
+	FirstPublishedAt      *time.Time `json:"first_published_at"`
+	LastPublishedAt       *time.Time `json:"last_published_at"`
+	LatestRevisionID      *uint      `json:"latest_revision_id"`
+
+	// SEO (embedded struct)
+	seo.SEOFields
+
+	// Ordering within siblings
+	SortOrder int `gorm:"not null;default:0" json:"sort_order"`
+
+	// Locking (prevent concurrent edits)
+	LockedBy *uint      `json:"locked_by"`
+	LockedAt *time.Time `json:"locked_at"`
+
+	// Timestamps
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
+// TableName is the single shared table for all page types.
+func (BasePage) TableName() string { return "pages" }
+
+// PageInterface must be implemented by all page types.
+type PageInterface interface {
+	// ContentType returns the unique identifier, e.g. "blog.BlogPage".
+	ContentType() string
+	// AllowedParentTypes returns content types that can be parents of this
+	// page. An empty slice means any parent is allowed.
+	AllowedParentTypes() []string
+	// AllowedChildTypes returns content types that can be children of this
+	// page. An empty slice means any child is allowed.
+	AllowedChildTypes() []string
+	// GetBasePage returns the embedded BasePage.
+	GetBasePage() *BasePage
+	// TemplatePath returns the path of the HTML template file used for
+	// public rendering. The site serves it as an html/template with the page
+	// as data, so templates can use {{ }} actions such as {{.Title}}.
+	TemplatePath() string
+}
+
+// ---------------------------------------------------------------------------
+// Page type registry (explicit registration, no auto-discovery)
+// ---------------------------------------------------------------------------
+
+type pageTypeEntry struct {
+	proto  PageInterface
+	extras *extrasModel // derived 1:1 storage table; nil when no extra fields
+}
+
+var (
+	typeMu            sync.RWMutex
+	pageTypes         = map[string]pageTypeEntry{}
+	typeOrder         []string // sorted content types
+	registrationOrder []string // content types in registration order
+)
+
+// RegisterPageType registers a page type prototype under its ContentType.
+// The prototype is used to derive the concrete type, the interface metadata,
+// and the 1:1 storage table for the type's extra fields (multi-table
+// inheritance).
+func RegisterPageType(proto PageInterface) {
+	if proto == nil {
+		panic("page: cannot register nil page type")
+	}
+	ct := proto.ContentType()
+	if ct == "" {
+		panic("page: page type has empty ContentType")
+	}
+	typeMu.Lock()
+	defer typeMu.Unlock()
+	if _, exists := pageTypes[ct]; exists {
+		panic(fmt.Sprintf("page: content type %q already registered", ct))
+	}
+	pageTypes[ct] = pageTypeEntry{proto: proto, extras: deriveExtras(proto)}
+	typeOrder = append(typeOrder, ct)
+	sort.Strings(typeOrder)
+	registrationOrder = append(registrationOrder, ct)
+}
+
+// LookupPageType returns the registered prototype for contentType.
+func LookupPageType(contentType string) (PageInterface, bool) {
+	typeMu.RLock()
+	defer typeMu.RUnlock()
+	e, ok := pageTypes[contentType]
+	return e.proto, ok
+}
+
+// AllPageTypes returns all registered content type identifiers, sorted.
+func AllPageTypes() []string {
+	typeMu.RLock()
+	defer typeMu.RUnlock()
+	out := make([]string, len(typeOrder))
+	copy(out, typeOrder)
+	return out
+}
+
+// PageTypesInRegistrationOrder returns content type identifiers in the order
+// they were registered (unlike AllPageTypes, which sorts them).
+func PageTypesInRegistrationOrder() []string {
+	typeMu.RLock()
+	defer typeMu.RUnlock()
+	out := make([]string, len(registrationOrder))
+	copy(out, registrationOrder)
+	return out
+}
+
+// NewPageInstance allocates a fresh concrete page of the given content type.
+func NewPageInstance(contentType string) (PageInterface, error) {
+	typeMu.RLock()
+	e, ok := pageTypes[contentType]
+	typeMu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("page: unknown content type %q", contentType)
+	}
+	t := reflect.ValueOf(e.proto).Elem().Type()
+	v := reflect.New(t)
+	return v.Interface().(PageInterface), nil
+}
+
+// ResetPageTypes clears the registry. Intended for tests.
+func ResetPageTypes() {
+	typeMu.Lock()
+	defer typeMu.Unlock()
+	pageTypes = map[string]pageTypeEntry{}
+	typeOrder = nil
+	registrationOrder = nil
+}
+
+// MaterializePage builds the concrete page value for base from the registry,
+// copying the BasePage and loading its extras row.
+func MaterializePage(ctx context.Context, db *gorm.DB, base *BasePage) (PageInterface, error) {
+	p, err := NewPageInstance(base.ContentType)
+	if err != nil {
+		return nil, err
+	}
+	v := reflect.ValueOf(p).Elem()
+	baseField := v.FieldByName("BasePage")
+	if !baseField.IsValid() {
+		return nil, fmt.Errorf("page: %s does not embed page.BasePage", base.ContentType)
+	}
+	baseField.Set(reflect.ValueOf(*base))
+	if err := loadExtras(ctx, db, base, p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// ---------------------------------------------------------------------------
+// Tree helpers
+// ---------------------------------------------------------------------------
+
+// URLFor converts a page path into its public URL: "root.home.blog" -> "/home/blog".
+func URLFor(path Ltree) string {
+	segs := path.Segments()
+	if len(segs) <= 1 {
+		return "/"
+	}
+	out := ""
+	for _, s := range segs[1:] {
+		out += "/" + s
+	}
+	return out
+}
+
+// SlugFromURLPath derives the page slug from a public URL path.
+func SlugFromURLPath(url string) string {
+	s := url
+	for len(s) > 0 && s[len(s)-1] == '/' {
+		s = s[:len(s)-1]
+	}
+	if i := lastIndexByte(s, '/'); i >= 0 {
+		return s[i+1:]
+	}
+	return s
+}
+
+func lastIndexByte(s string, b byte) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] == b {
+			return i
+		}
+	}
+	return -1
+}
+
+// IsRoot reports whether p is the root node.
+func IsRoot(p *BasePage) bool { return p.Path == RootPath }

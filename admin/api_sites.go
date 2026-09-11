@@ -1,0 +1,263 @@
+package admin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"gotail/core/auth"
+	"gotail/core/media"
+	"gotail/core/page"
+	"gotail/core/rbac"
+	"gotail/core/snippet"
+	"gotail/core/versioning"
+)
+
+type siteRow struct {
+	ID            uint   `json:"id"`
+	Hostname      string `json:"hostname"`
+	SiteName      string   `json:"site_name"`
+	Port          int    `json:"port"`
+	IsDefaultSite bool   `json:"is_default_site"`
+	RootPageTitle string `json:"root_page_title,omitempty"`
+}
+
+// apiSitesList returns all sites with their root page titles.
+func (s *Server) apiSitesList(c *gin.Context) {
+	ctx := c.Request.Context()
+	sites, err := s.pages.ListSites(ctx)
+	if err != nil {
+		apiError(c, http.StatusInternalServerError, "listing sites: "+err.Error())
+		return
+	}
+	rows := make([]siteRow, 0, len(sites))
+	for _, site := range sites {
+		row := siteRow{
+			ID:            site.ID,
+			Hostname:      site.Hostname,
+			SiteName:      site.SiteName,
+			Port:          site.Port,
+			IsDefaultSite: site.IsDefaultSite,
+		}
+		if root, err := s.pages.GetPage(ctx, site.RootPageID); err == nil {
+			row.RootPageTitle = root.Title
+		}
+		rows = append(rows, row)
+	}
+	c.JSON(http.StatusOK, gin.H{"sites": rows})
+}
+
+// siteFormFields builds the site form fields (shared by new and edit). The
+// root-page select lists every non-root page; selectedRoot marks the current
+// choice.
+func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, name string, checked bool, selectedRoot string) ([]FieldView, error) {
+	pages, err := s.pages.ListPages(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("listing pages: %w", err)
+	}
+	options := make([]Option, 0, len(pages))
+	for _, p := range pages {
+		if page.IsRoot(&p) { // the hidden abstract root cannot be a site root
+			continue
+		}
+		options = append(options, Option{Value: strconv.FormatUint(uint64(p.ID), 10), Label: p.Title})
+	}
+	if selectedRoot == "" && len(options) > 0 {
+		selectedRoot = options[0].Value
+	}
+	for i := range options {
+		options[i].Selected = options[i].Value == selectedRoot
+	}
+	return []FieldView{
+		{Name: "hostname", Label: "Hostname", Kind: "text", Value: host, Required: true},
+		{Name: "site_name", Label: "Site name", Kind: "text", Value: name},
+		{Name: "root_page", Label: "Root page", Kind: "select", Options: options, Required: true, HelpText: "The page that serves / for this site."},
+		{Name: "is_default_site", Label: "Default site", Kind: "checkbox", Checked: checked},
+	}, nil
+}
+
+// apiSiteNewForm returns the site form fields for a new site.
+func (s *Server) apiSiteNewForm(c *gin.Context) {
+	fields, err := s.siteFormFields(c.Request.Context(), nil, "", "", false, "")
+	if err != nil {
+		apiError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"fields": fields})
+}
+
+// apiSiteGet returns the site form fields with the stored values.
+func (s *Server) apiSiteGet(c *gin.Context) {
+	id, ok := s.idParam(c)
+	if !ok {
+		return
+	}
+	site, err := s.pages.GetSite(c.Request.Context(), id)
+	if err != nil {
+		apiError(c, http.StatusNotFound, "site not found")
+		return
+	}
+	fields, err := s.siteFormFields(c.Request.Context(), site, site.Hostname, site.SiteName, site.IsDefaultSite, strconv.FormatUint(uint64(site.RootPageID), 10))
+	if err != nil {
+		apiError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": id, "fields": fields})
+}
+
+// apiSiteNew creates a site.
+func (s *Server) apiSiteNew(c *gin.Context) {
+	site, err := s.siteFromBody(c)
+	if err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.pages.CreateSite(c.Request.Context(), &site); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"id": site.ID})
+}
+
+// apiSiteUpdate saves a site (the port is never edited in the form).
+func (s *Server) apiSiteUpdate(c *gin.Context) {
+	id, ok := s.idParam(c)
+	if !ok {
+		return
+	}
+	existing, err := s.pages.GetSite(c.Request.Context(), id)
+	if err != nil {
+		apiError(c, http.StatusNotFound, "site not found")
+		return
+	}
+	site, err := s.siteFromBody(c)
+	if err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	site.ID = id
+	site.Port = existing.Port // port is not edited in the form
+	if err := s.pages.UpdateSite(c.Request.Context(), site); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Site saved"})
+}
+
+// apiSiteDelete removes a site.
+func (s *Server) apiSiteDelete(c *gin.Context) {
+	id, ok := s.idParam(c)
+	if !ok {
+		return
+	}
+	if err := s.pages.DeleteSite(c.Request.Context(), id); err != nil {
+		apiError(c, http.StatusNotFound, "site not found")
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// siteFromBody reads and validates the site JSON body.
+func (s *Server) siteFromBody(c *gin.Context) (page.Site, error) {
+	var in struct {
+		Hostname      string `json:"hostname"`
+		SiteName      string `json:"site_name"`
+		RootPage      string `json:"root_page"`
+		IsDefaultSite bool   `json:"is_default_site"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		return page.Site{}, errors.New("invalid JSON body")
+	}
+	host := strings.TrimSpace(in.Hostname)
+	if host == "" {
+		return page.Site{}, errors.New("Hostname is required.")
+	}
+	rootID, err := strconv.Atoi(in.RootPage)
+	if err != nil || rootID == 0 {
+		return page.Site{}, errors.New("Root page is required.")
+	}
+	var root page.BasePage
+	if err := s.db.WithContext(c.Request.Context()).First(&root, uint(rootID)).Error; err != nil {
+		return page.Site{}, errors.New("Unknown root page.")
+	}
+	if page.IsRoot(&root) {
+		return page.Site{}, errors.New("The root page cannot be a site root.")
+	}
+	return page.Site{
+		Hostname:      host,
+		SiteName:      strings.TrimSpace(in.SiteName),
+		RootPageID:    uint(rootID),
+		IsDefaultSite: in.IsDefaultSite,
+	}, nil
+}
+
+// idParam parses the :id route parameter.
+func (s *Server) idParam(c *gin.Context) (uint, bool) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id == 0 {
+		apiError(c, http.StatusBadRequest, "invalid site id")
+		return 0, false
+	}
+	return uint(id), true
+}
+
+// apiSettings returns the settings overview (locales and whether the current
+// user may manage sites).
+func (s *Server) apiSettings(c *gin.Context) {
+	sess := currentSession(c)
+	showSites := sess != nil && (sess.Superuser || s.enforcer.HasPerm(userKey(sess.UserID), rbac.PermSettingsView))
+	c.JSON(http.StatusOK, gin.H{
+		"locales":    strings.Join(s.catalog.Locales(), ", "),
+		"show_sites": showSites,
+	})
+}
+
+// apiDashboard returns the dashboard overview: counts, snippet totals, and
+// the five most recent revisions.
+func (s *Server) apiDashboard(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var livePages, images, users int64
+	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("live = ?", true).Count(&livePages).Error
+	_ = s.db.WithContext(ctx).Model(&media.Image{}).Count(&images).Error
+	_ = s.db.WithContext(ctx).Model(&auth.User{}).Count(&users).Error
+
+	type snippetRow struct {
+		Name  string `json:"name"`
+		Count int64  `json:"count"`
+	}
+	rows := []snippetRow{} // non-nil so the JSON is [] when no snippets exist
+	for _, reg := range snippet.AllSnippets() {
+		var n int64
+		if err := s.db.WithContext(ctx).Model(reg.Proto).Count(&n).Error; err == nil {
+			rows = append(rows, snippetRow{Name: reg.Config.DisplayName, Count: n})
+		}
+	}
+
+	type revisionRow struct {
+		ContentType string `json:"content_type"`
+		ObjectID    uint   `json:"object_id"`
+		Comment     string `json:"comment"`
+		IsPublished bool  `json:"is_published"`
+	}
+	var revs []versioning.Revision
+	revRows := []revisionRow{} // non-nil so the JSON is [] when no revisions exist
+	if err := s.db.WithContext(ctx).Order("created_at DESC, id DESC").Limit(5).Find(&revs).Error; err == nil {
+		for _, r := range revs {
+			revRows = append(revRows, revisionRow{ContentType: r.ContentType, ObjectID: r.ObjectID, Comment: r.Comment, IsPublished: r.IsPublished})
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"live_pages": livePages,
+		"images":     images,
+		"users":      users,
+		"snippets":   rows,
+		"revisions":  revRows,
+	})
+}
