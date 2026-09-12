@@ -9,8 +9,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotails/core/auth"
-	"github.com/gotailhq/gotails/internal/testutil"
+	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/internal/testutil"
 )
 
 func setup(t *testing.T) *gorm.DB {

@@ -6,7 +6,7 @@ import (
 	"html"
 	"html/template"
 
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // ImageRef is a first-class image field: it stores only the media record ID

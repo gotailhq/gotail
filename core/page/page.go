@@ -14,7 +14,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotails/core/seo"
+	"github.com/gotailhq/gotail/core/seo"
 )
 
 // RootPath is the path of the synthetic root node.

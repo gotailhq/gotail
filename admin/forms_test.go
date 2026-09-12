@@ -4,9 +4,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/gotailhq/gotails/core/media"
-	"github.com/gotailhq/gotails/core/richtext"
-	"github.com/gotailhq/gotails/core/snippet"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/richtext"
+	"github.com/gotailhq/gotail/core/snippet"
 )
 
 type richTextFixture struct {

@@ -33,13 +33,13 @@ import (
 	"github.com/a-h/templ"
 	"github.com/microcosm-cc/bluemonday"
 
-	"github.com/gotailhq/gotails/core/richtext"
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/richtext"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // RegisterAll registers every built-in self-describing block type with the
 // global registry. It is idempotent: types already registered (for example
-// when gotails.New runs more than once in a process) are left untouched.
+// when gotail.New runs more than once in a process) are left untouched.
 // Configurable blocks (struct, stream, choice, multiple_choice) must be
 // registered by name — see RegisterStructBlock, RegisterStreamBlock,
 // RegisterChoiceBlock, RegisterMultipleChoiceBlock.

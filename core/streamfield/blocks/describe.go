@@ -3,7 +3,7 @@ package blocks
 import (
 	"sort"
 
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // metaView builds a BlockView from a block's admin metadata plus the editor

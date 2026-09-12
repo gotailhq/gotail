@@ -1,34 +1,36 @@
-# GoTails
+# GoTail
 
-GoTails is a content management system for Go, inspired heavily by Wagtail & Django. It provides a page tree with materialized paths, a StreamField block editor model, snippets, media handling with image renditions, versioning/revisions, search, i18n, RBAC via Casbin, and a React SPA admin (Vite bundle embedded via `go:embed`) — all in a single deployable binary.
+GoTail is a content management system for Go, inspired heavily by Wagtail & Django. It provides a page tree with materialized paths, a StreamField block editor model, snippets, media handling with image renditions, versioning/revisions, search, i18n, RBAC via Casbin, and a React SPA admin (Vite bundle embedded via `go:embed`) — all in a single deployable binary.
 
 ## Requirements
 
 - Go 1.26+
 - SQLite (default; zero setup) or PostgreSQL (runtime only — see [Databases](#databases))
 
-## Quickstart
+## Installation
+
+Install the `gotail` CLI tool (for creating new projects) with:
 
 ```bash
-# Scaffold a project (works from any directory)
+go install github.com/gotailhq/gotail/cmd/gotail@latest
+```
+
+And then generate a new project anywhere with:
+
+```bash
 gotail init mysite
 cd mysite
 go mod tidy
 
-# Run (admin SPA at /admin/, site at /) — plain Go, no extra tooling
-go run .                   # default localhost:8080
-# On first start (no admin account yet) it prints a one-time setup link —
-# open it in your browser and create the first admin there.
+go run .  
 ```
 
-The project's main package registers its page types and snippets (the manage.py model), so `go run .` runs the complete app; `go build .` in the project directory produces the production binary.
+## Quickstart
 
-The admin UI is a React SPA whose compiled bundle (`frontend/dist`) is committed and embedded into the binary — `go build` alone produces the complete deployment. To change the UI: `cd frontend && npm install && npm run build`, then rebuild the Go binary. See [`frontend/README.md`](./frontend/README.md).
-
-Or from Go code directly (see `cmd/gotail` and the spec §15 example):
+Open `main.go` and edit the `gotail.Config` struct to your liking. Some example:
 
 ```go
-app, err := gotails.New(gotails.Config{
+app, err := gotail.New(gotail.Config{
     DatabaseURL: "sqlite.db",
     SiteName:    "My Blog",
     SecretKey:   "change-me",
@@ -39,7 +41,7 @@ app, err := gotails.New(gotails.Config{
 if err != nil { log.Fatal(err) }
 
 app.RegisterPageType(&models.HomePage{}) // before SetupSite
-app.RegisterSnippet(&models.Author{}, gotails.SnippetMeta{
+app.RegisterSnippet(&models.Author{}, gotail.SnippetMeta{
     Icon:        "users",
     Description: "Reusable byline cards",
 }) // before SetupAdmin
@@ -51,7 +53,7 @@ log.Fatal(app.Run(":8080"))
 
 ## Configuration
 
-Configuration is explicit in your code — the `gotails.Config` struct passed to `gotails.New`:
+Configuration is explicit in your code — the `gotail.Config` struct passed to `gotail.New`:
 
 | Field | Meaning | Default when empty |
 |---|---|---|
@@ -62,7 +64,6 @@ Configuration is explicit in your code — the `gotails.Config` struct passed to
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
 | `BaseURL` | Public base URL (sitemap/robots) | — |
 
-If you want environment-driven config, read the variables yourself in your main package (`os.Getenv("DATABASE_URL")`, etc.). The `gotail` command reads no environment variables at all — configuration has exactly one source of truth: the `gotails.Config` in your code.
 
 ## Defining page types
 
@@ -106,17 +107,42 @@ snippet.RegisterSnippet(&Author{}, snippet.WithDisplayName("Authors"))
 
 ## StreamField
 
-Blocks are registered per spec §5.2; the core ships Wagtail-style primitives plus `StructBlock`/`StreamBlock` composition, rendered server-side with a media resolver in context (`streamfield.WithMediaResolver`).
+A StreamField is an ordered list of typed blocks. A page type declares which blocks it allows with a marker schema; the field itself is `streamfield.Schema[YourSchema]`:
 
-## CLI reference
+```go
+type ArticleBody struct{}
 
-| Command | Description |
-|---|---|
-| `gotail init <name>` | Scaffold a new project anywhere (go.mod with local replace, main.go, models/) |
+func (ArticleBody) Blocks() []streamfield.Block {
+	return []streamfield.Block{
+		blocks.RichTextBlock{},
+		blocks.ImageChooserBlock{},
+		authorCard, // custom block, registered below
+	}
+}
 
-The development server is not a `gotail` command: run `go run .` in the project directory. On first start (no superuser yet) it prints a one-time setup link to stdout — open it in your browser to create the first admin account; after that the endpoint disappears. Without terminal access, `app.CreateSuperuser(email, password, firstName, lastName)` does the same from code and returns `gotails.ErrSuperuserExists` if a superuser already exists.
+type ArticlePage struct {
+	page.BasePage `gorm:"embedded"`
+	Body          streamfield.Schema[ArticleBody] `json:"body"`
+}
+```
 
-Migrations: `gotail.New` auto-migrates the core tables and `SetupAdmin` migrates registered snippet tables on every start (GORM AutoMigrate), so there is no separate migrate step. Page-type extra columns live in the shared JSON `data` column; versioned migration files are a production concern (see spec §13).
+Custom composition and choice blocks are registered by name (once per process):
+
+```go
+var authorCard = blocks.RegisterStructBlock("struct.author_card",
+	blocks.StructField{Name: "name", Block: blocks.CharBlock{}},
+	blocks.StructField{Name: "featured", Block: blocks.BooleanBlock{}},
+)
+
+var callouts = blocks.RegisterStreamBlock("stream.callouts",
+	blocks.RichTextBlock{},
+	blocks.BlockQuoteBlock{},
+)
+```
+
+Built-in blocks: field primitives (char, text, email, integer, float, decimal, regex, url, boolean, date, time, datetime, rich text, raw HTML, block quote), choosers (page, document, image, snippet, embed), and the configurable struct / stream / choice / multiple-choice blocks.
+
+In public templates, `{{.Body.Content}}` renders every block in order; choosers resolve through resolvers installed by `SetupSite`, so no extra wiring is needed.
 
 ## Databases
 

@@ -2,7 +2,7 @@
 // Config, one App, and SetupAdmin/SetupSite/Run. Application code registers
 // its page types and snippets on the app before calling the setup methods;
 // everything else (database, stores, routes) is handled here.
-package gotails
+package gotail
 
 import (
 	"context"
@@ -25,19 +25,19 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotails/admin"
-	"github.com/gotailhq/gotails/core/auth"
-	"github.com/gotailhq/gotails/core/hooks"
-	"github.com/gotailhq/gotails/core/i18n"
-	"github.com/gotailhq/gotails/core/media"
-	"github.com/gotailhq/gotails/core/page"
-	"github.com/gotailhq/gotails/core/rbac"
-	"github.com/gotailhq/gotails/core/search"
-	"github.com/gotailhq/gotails/core/snippet"
-	"github.com/gotailhq/gotails/core/streamfield"
-	"github.com/gotailhq/gotails/core/streamfield/blocks"
-	"github.com/gotailhq/gotails/core/versioning"
-	"github.com/gotailhq/gotails/site"
+	"github.com/gotailhq/gotail/admin"
+	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/hooks"
+	"github.com/gotailhq/gotail/core/i18n"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/search"
+	"github.com/gotailhq/gotail/core/snippet"
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"github.com/gotailhq/gotail/core/versioning"
+	"github.com/gotailhq/gotail/site"
 )
 
 // Config configures a GoTail application.

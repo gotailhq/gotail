@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotails/core/streamfield"
-	"github.com/gotailhq/gotails/core/streamfield/blocks"
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
 
 func setup(t *testing.T) {

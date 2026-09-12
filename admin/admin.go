@@ -10,12 +10,12 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotails/core/auth"
-	"github.com/gotailhq/gotails/core/i18n"
-	"github.com/gotailhq/gotails/core/media"
-	"github.com/gotailhq/gotails/core/page"
-	"github.com/gotailhq/gotails/core/rbac"
-	"github.com/gotailhq/gotails/core/versioning"
+	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/i18n"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/versioning"
 )
 
 // Server is the admin application.
@@ -33,7 +33,7 @@ type Server struct {
 }
 
 // NewServer builds the admin server on its own Gin engine. The caller is
-// responsible for creating the stores (typically via gotails.New).
+// responsible for creating the stores (typically via gotail.New).
 func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string) *Server {
 	gin.SetMode(gin.ReleaseMode)
 	s := &Server{
@@ -53,11 +53,11 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 	return s
 }
 
-// Engine exposes the underlying Gin engine (for gotails.App wiring).
+// Engine exposes the underlying Gin engine (for gotail.App wiring).
 func (s *Server) Engine() *gin.Engine { return s.engine }
 
 // Mount registers the admin JSON API routes on an external engine (used by
-// gotails.App to serve /admin/api/* alongside the public site). The route
+// gotail.App to serve /admin/api/* alongside the public site). The route
 // table itself lives in api.go.
 func (s *Server) Mount(engine *gin.Engine) { s.registerRoutes(engine) }
 

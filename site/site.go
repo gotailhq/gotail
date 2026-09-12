@@ -15,9 +15,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotails/core/media"
-	"github.com/gotailhq/gotails/core/page"
-	"github.com/gotailhq/gotails/core/seo"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/seo"
 )
 
 // Handler serves public content.
@@ -40,7 +40,7 @@ func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir, bas
 // Register mounts the public routes on engine, with page serving as the
 // NoRoute fallback (any unmatched path is a page URL). Applications that also
 // serve an admin SPA may override the NoRoute handler after Register (see
-// gotails.App.setupNoRoute); the last registration wins.
+// gotail.App.setupNoRoute); the last registration wins.
 func (h *Handler) Register(engine *gin.Engine) {
 	engine.GET("/media/*path", h.serveMedia)
 	engine.GET("/static/*path", h.serveStatic)

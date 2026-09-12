@@ -10,9 +10,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotails/core/auth"
-	"github.com/gotailhq/gotails/core/page"
-	"github.com/gotailhq/gotails/core/versioning"
+	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/versioning"
 )
 
 // contentSnapshot builds the revision payload from a form field list: the

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // customBlock is a block without a Describer: it must fall back to raw_json.

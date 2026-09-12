@@ -36,7 +36,7 @@ func die(err error) {
 
 // frameworkModule is the module path of the GoTail framework as published
 // (a future own-domain module would only change this constant).
-const frameworkModule = "github.com/gotailhq/gotails"
+const frameworkModule = "github.com/gotailhq/gotail"
 
 // printUsage shows the top-level command summary.
 func printUsage(w *os.File) {

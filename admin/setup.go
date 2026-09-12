@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotails/core/auth"
+	"github.com/gotailhq/gotail/core/auth"
 )
 
 // apiSetup creates the first superuser from a one-time setup token. It is

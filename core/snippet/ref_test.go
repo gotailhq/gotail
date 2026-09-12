@@ -5,7 +5,7 @@ import (
 	"html/template"
 	"testing"
 
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 type testRefSnippet struct{}

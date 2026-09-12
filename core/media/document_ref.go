@@ -6,7 +6,7 @@ import (
 	"html"
 	"html/template"
 
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // DocumentRef is a first-class document field: it stores only the document ID

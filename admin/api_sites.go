@@ -10,12 +10,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotails/core/auth"
-	"github.com/gotailhq/gotails/core/media"
-	"github.com/gotailhq/gotails/core/page"
-	"github.com/gotailhq/gotails/core/rbac"
-	"github.com/gotailhq/gotails/core/snippet"
-	"github.com/gotailhq/gotails/core/versioning"
+	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/snippet"
+	"github.com/gotailhq/gotail/core/versioning"
 )
 
 type siteRow struct {

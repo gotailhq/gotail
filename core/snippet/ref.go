@@ -4,7 +4,7 @@ import (
 	"context"
 	"html/template"
 
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // Ref is a typed reference to one snippet of type T: the model stores only

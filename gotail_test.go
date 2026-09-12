@@ -1,4 +1,4 @@
-package gotails_test
+package gotail_test
 
 import (
 	"errors"
@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotails"
-	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/page"
 )
 
 // e2eTemplatePath is the template file served by e2ePage; it is written to
@@ -50,7 +50,7 @@ func TestAppEndToEnd(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
 
-	app, err := gotails.New(gotails.Config{
+	app, err := gotail.New(gotail.Config{
 		DatabaseURL: ":memory:",
 		SiteName:    "E2E Site",
 		SecretKey:   "test-secret",
@@ -105,7 +105,7 @@ func TestAppEndToEnd(t *testing.T) {
 }
 
 func TestCreateSuperuser(t *testing.T) {
-	app, err := gotails.New(gotails.Config{DatabaseURL: ":memory:"})
+	app, err := gotail.New(gotail.Config{DatabaseURL: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestCreateSuperuser(t *testing.T) {
 		t.Fatalf("created user = %+v", u)
 	}
 
-	if _, err := app.CreateSuperuser("other@example.com", "pw", "O", "T"); !errors.Is(err, gotails.ErrSuperuserExists) {
+	if _, err := app.CreateSuperuser("other@example.com", "pw", "O", "T"); !errors.Is(err, gotail.ErrSuperuserExists) {
 		t.Fatalf("second create: %v (want ErrSuperuserExists)", err)
 	}
 }

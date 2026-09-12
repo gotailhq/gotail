@@ -11,7 +11,7 @@ import (
 )
 
 // runInit scaffolds a new GoTail project in ./name: go.mod, a plain main.go
-// that builds the app from an explicit gotails.Config with the project's page
+// that builds the app from an explicit gotail.Config with the project's page
 // types registered, a models package with one page type, and its template. The scaffolded
 // go.mod references the framework
 // as a local replace when running from a checkout, or as a plain require of
@@ -169,9 +169,8 @@ replace %s => %s
 
 // mainTemplate scaffolds the project entry point — the Go equivalent of
 // Django's manage.py: a plain main that builds the app from an explicit
-// gotails.Config with the project's page types and snippets registered on it;
-// run it with `go run .`. The gotail utility commands (createsuperuser,
-// check, ...) work directly on the database via env vars.
+// gotail.Config with the project's page types and snippets registered on it;
+// run it with `go run .`.
 func mainTemplate(name, modulePath string) string {
 	if modulePath == "" {
 		modulePath = frameworkModule
@@ -186,7 +185,7 @@ import (
 )
 
 func main() {
-	app, err := gotails.New(gotails.Config{
+	app, err := gotail.New(gotail.Config{
 		DatabaseURL: "gotail.db",
 		SiteName:    "My Site",
 		SecretKey:   "change-me",

@@ -9,7 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotails/core/snippet"
+	"github.com/gotailhq/gotail/core/snippet"
 )
 
 // snippetReg looks up the snippet registration for :table, answering 404.

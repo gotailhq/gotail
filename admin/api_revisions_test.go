@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotail/core/page"
 )
 
 // streamBodyJSON builds the wire value of the test stream field.

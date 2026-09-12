@@ -9,9 +9,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotails/core/auth"
-	"github.com/gotailhq/gotails/core/page"
-	"github.com/gotailhq/gotails/core/rbac"
+	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/rbac"
 )
 
 // apiError writes a JSON error response: {"error": "..."}.

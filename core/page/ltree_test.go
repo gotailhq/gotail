@@ -4,7 +4,7 @@ import (
 	"database/sql/driver"
 	"testing"
 
-	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotail/core/page"
 )
 
 func TestLtreeSegmentsAndDepth(t *testing.T) {

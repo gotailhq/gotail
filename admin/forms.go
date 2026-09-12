@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gotailhq/gotails/core/media"
-	"github.com/gotailhq/gotails/core/richtext"
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/richtext"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // FieldView describes one form field for the JSON API consumed by the React

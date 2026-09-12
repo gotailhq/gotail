@@ -1,4 +1,4 @@
-module github.com/gotailhq/gotails
+module github.com/gotailhq/gotail
 
 go 1.26.0
 

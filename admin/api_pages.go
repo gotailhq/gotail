@@ -8,7 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotail/core/page"
 )
 
 // pageRow is one row of the pages list: a page at the current level.

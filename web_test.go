@@ -1,4 +1,4 @@
-package gotails
+package gotail
 
 import (
 	"net/http"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotail/core/page"
 )
 
 type webTestPage struct {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 func TestImageRefHTML(t *testing.T) {

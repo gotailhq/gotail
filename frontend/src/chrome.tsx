@@ -26,7 +26,7 @@ export function Shell({ children, contentClass = "max-w-5xl" }: { children: Reac
     <div className="flex h-screen">
       <aside className="flex w-56 shrink-0 flex-col bg-zinc-900 p-4">
         <Link to="/" className="mb-6 block px-3 text-lg font-bold tracking-tight text-white hover:text-blue-300">
-          goTails
+          goTail
         </Link>
         <nav className="space-y-1">
           {NAV.map((item) => (
