@@ -8,7 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"gotail/core/page"
+	"github.com/gotailhq/gotails/core/page"
 )
 
 // pageRow is one row of the pages list: a page at the current level.
@@ -263,7 +263,7 @@ func (s *Server) apiPageUpdate(c *gin.Context) {
 			name = tag
 		}
 		fv := v.Field(i)
-		kind, _, _ := describeField(f, fv)
+		kind, _, _, _ := describeField(f, fv)
 		if err := setFieldValue(fv, kind, vals[name]); err != nil {
 			apiError(c, http.StatusBadRequest, fmt.Sprintf("Field %s: %v", f.Name, err))
 			return

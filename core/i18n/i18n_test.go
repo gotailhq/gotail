@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gotail/core/i18n"
+	"github.com/gotailhq/gotails/core/i18n"
 )
 
 func testCatalog(t *testing.T) *i18n.MessageCatalog {

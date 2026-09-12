@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"gotail/core/auth"
+	"github.com/gotailhq/gotails/core/auth"
 )
 
 // currentSession returns the authenticated session stored in the Gin context

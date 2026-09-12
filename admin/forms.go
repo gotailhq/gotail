@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"gotail/core/streamfield"
+	"github.com/gotailhq/gotails/core/media"
+	"github.com/gotailhq/gotails/core/richtext"
+	"github.com/gotailhq/gotails/core/streamfield"
 )
 
 // FieldView describes one form field for the JSON API consumed by the React
@@ -26,6 +28,7 @@ type FieldView struct {
 	HelpText      string                   `json:"help_text,omitempty"`
 	Required      bool                     `json:"required,omitempty"`
 	AllowedBlocks []streamfield.BlockView  `json:"allowed_blocks,omitempty"`
+	SnippetTable  string                   `json:"snippet_table,omitempty"` // typed snippet refs
 }
 
 // Option is one choice of a select control; Selected marks the option
@@ -46,15 +49,20 @@ const (
 	kindBool
 	kindTime
 	kindStream
+	kindRichText
+	kindImage
+	kindDocument
+	kindSnippet
 )
 
 // fieldSpec is one editable field of an object, in stable declaration order.
 type fieldSpec struct {
-	Name    string
-	Label   string
-	Kind    fieldKind
-	Value   string            // current value rendered as a string
-	Allowed []streamfield.BlockView // stream fields: allowed block descriptions
+	Name         string
+	Label        string
+	Kind         fieldKind
+	Value        string                  // current value rendered as a string
+	Allowed      []streamfield.BlockView // stream fields: allowed block descriptions
+	SnippetTable string                  // typed snippet refs: the snippet table
 }
 
 var skipFieldNames = map[string]bool{
@@ -83,18 +91,33 @@ func objectFields(v reflect.Value) []fieldSpec {
 			name = tag
 		}
 		fv := v.Field(i)
-		kind, val, allowed := describeField(f, fv)
-		out = append(out, fieldSpec{Name: name, Label: f.Name, Kind: kind, Value: val, Allowed: allowed})
+		kind, val, allowed, table := describeField(f, fv)
+		out = append(out, fieldSpec{Name: name, Label: f.Name, Kind: kind, Value: val, Allowed: allowed, SnippetTable: table})
 	}
 	return out
 }
 
-// describeField determines the form kind, string value, and (for stream
-// fields) the allowed block descriptions for a field.
-func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, []streamfield.BlockView) {
+// describeField determines the form kind, string value, (for stream fields)
+// the allowed block descriptions, and (for typed snippet refs) the snippet
+// table name.
+func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, []streamfield.BlockView, string) {
 	t := f.Type
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
+	}
+	if ref, ok := fv.Interface().(interface {
+		SnippetTable() string
+		ID() uint
+	}); ok {
+		return kindSnippet, strconv.FormatUint(uint64(ref.ID()), 10), nil, ref.SnippetTable()
+	}
+	switch t {
+	case reflect.TypeOf(richtext.RichText("")):
+		return kindRichText, fv.String(), nil, ""
+	case reflect.TypeOf(media.ImageRef(0)):
+		return kindImage, strconv.FormatUint(fv.Uint(), 10), nil, ""
+	case reflect.TypeOf(media.DocumentRef(0)):
+		return kindDocument, strconv.FormatUint(fv.Uint(), 10), nil, ""
 	}
 	switch t.Kind() {
 	case reflect.String:
@@ -102,25 +125,25 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 		if tag := f.Tag.Get("gorm"); tag != "" && strings.Contains(tag, "type:text") {
 			kind = kindText
 		}
-		return kind, fv.String(), nil
+		return kind, fv.String(), nil, ""
 	case reflect.Bool:
-		return kindBool, strconv.FormatBool(fv.Bool()), nil
+		return kindBool, strconv.FormatBool(fv.Bool()), nil, ""
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return kindNumber, strconv.FormatInt(fv.Int(), 10), nil
+		return kindNumber, strconv.FormatInt(fv.Int(), 10), nil, ""
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return kindNumber, strconv.FormatUint(fv.Uint(), 10), nil
+		return kindNumber, strconv.FormatUint(fv.Uint(), 10), nil, ""
 	case reflect.Struct:
 		if t == reflect.TypeOf(time.Time{}) {
 			tv := fv.Interface().(time.Time)
 			if tv.IsZero() {
-				return kindTime, "", nil
+				return kindTime, "", nil, ""
 			}
-			return kindTime, tv.Format("2006-01-02T15:04:05"), nil
+			return kindTime, tv.Format("2006-01-02T15:04:05"), nil, ""
 		}
 		if isStreamSchema(t) {
 			b, err := json.Marshal(fv.Interface())
 			if err != nil {
-				return kindString, "", nil
+				return kindString, "", nil, ""
 			}
 			allowed := []streamfield.BlockView{}
 			if s, ok := fv.Interface().(streamfield.DescribableSchema); ok {
@@ -128,11 +151,11 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 					allowed = append(allowed, streamfield.DescribeBlock(blk))
 				}
 			}
-			return kindStream, string(b), allowed
+			return kindStream, string(b), allowed, ""
 		}
-		return kindString, fv.String(), nil
+		return kindString, fv.String(), nil, ""
 	default:
-		return kindString, fv.String(), nil
+		return kindString, fv.String(), nil, ""
 	}
 }
 
@@ -168,6 +191,14 @@ func viewKind(k fieldKind) string {
 		return "datetime"
 	case kindStream:
 		return "stream"
+	case kindRichText:
+		return "rich_text"
+	case kindImage:
+		return "image"
+	case kindDocument:
+		return "document"
+	case kindSnippet:
+		return "snippet"
 	default:
 		return "text"
 	}
@@ -189,7 +220,7 @@ func humanize(s string) string {
 // fieldViewFromSpec converts a reflection-derived fieldSpec into the view
 // model consumed by the SPA.
 func fieldViewFromSpec(f fieldSpec) FieldView {
-	fv := FieldView{Name: f.Name, Label: humanize(f.Label), Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed}
+	fv := FieldView{Name: f.Name, Label: humanize(f.Label), Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable}
 	if f.Kind == kindBool {
 		fv.Checked = f.Value == "true" || f.Value == "1"
 	}
@@ -209,7 +240,7 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string) error {
 		t = fv.Type()
 	}
 	switch kind {
-	case kindString, kindText:
+	case kindString, kindText, kindRichText:
 		fv.SetString(form)
 	case kindBool:
 		fv.SetBool(form == "1" || form == "true")
@@ -227,6 +258,12 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string) error {
 			}
 			fv.SetUint(uint64(n))
 		}
+	case kindImage, kindDocument, kindSnippet:
+		n, err := strconv.ParseUint(form, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid id %q", form)
+		}
+		fv.SetUint(n)
 	case kindTime:
 		if form == "" {
 			return nil // leave zero time

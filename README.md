@@ -10,18 +10,19 @@ GoTails is a content management system for Go, inspired heavily by Wagtail & Dja
 ## Quickstart
 
 ```bash
-# Scaffold a project
+# Scaffold a project (works from any directory)
 gotail init mysite
 cd mysite
 go mod tidy
 
-# Database + first admin
-gotail migrate up
+# First admin (auto-migrates the database on the way)
 gotail createsuperuser     # interactive, or: --email x@y.z --password ...
 
 # Run (admin SPA at /admin/, site at /)
 gotail runserver           # default localhost:8080, override with --addr
 ```
+
+Inside a GoTail project, `gotail` delegates to the project's own main package — run through `go run .`, so no persistent binary is built and Go's build cache keeps reruns fast. That package registers the project's page types and snippets (the manage.py model), so every command operates on the real application. Outside a project, `gotail runserver` falls back to a built-in default server. For deployment, `gotail build` produces the production binary of the current project.
 
 The admin UI is a React SPA whose compiled bundle (`frontend/dist`) is committed and embedded into the binary — `go build` alone produces the complete deployment. To change the UI: `cd frontend && npm install && npm run build`, then rebuild the Go binary. See [`frontend/README.md`](./frontend/README.md).
 
@@ -45,7 +46,7 @@ log.Fatal(app.Run(":8080"))
 
 ## Configuration
 
-`gotail.yaml` or `config.yaml` in the working directory (YAML), with environment-variable overrides:
+`config.yaml` in the working directory (YAML), with environment-variable overrides:
 
 | Key | Env var | Default | Meaning |
 |---|---|---|---|
@@ -103,19 +104,16 @@ Blocks are registered per spec §5.2; the core ships Wagtail-style primitives pl
 
 | Command | Description |
 |---|---|
-| `gotail init <name>` | Scaffold a new project (go.mod, main.go, models/, config.yaml) |
-| `gotail migrate up` | Apply pending core-table migrations (tracked in `schema_migrations`) |
-| `gotail migrate down` | Roll back the last applied migration |
-| `gotail migrate status` | Show per-table migration status |
+| `gotail init <name>` | Scaffold a new project anywhere (go.mod with local replace, main.go, models/, config.yaml) |
 | `gotail createsuperuser` | Interactive admin creation (`--email/--password/...` flags) |
-| `gotail runserver [--addr :8080]` | Start the server (uses built-in default page type if none registered) |
+| `gotail runserver [--addr :8080]` | Start the server — inside a project this runs the project itself; outside one it uses the built-in default page type |
 | `gotail build [-o name]` | Build the production binary of the current project |
 | `gotail shell` | Interactive SQL REPL against the configured database |
 | `gotail collectstatic [-src static]` | Copy static assets into `<media_dir>/static` |
 | `gotail rebuildindex` | Rebuild the search index |
 | `gotail check` | Validate config, DB connectivity, and RBAC setup |
 
-Note: the CLI migrates only the **core** tables. Application models (your page types' extra columns live in the shared JSON `data` column; snippet tables are migrated by `gotail.New` when registered in-process).
+Migrations: `gotail.New` auto-migrates the core tables plus any registered snippet tables on every start (GORM AutoMigrate), so there is no separate migrate step. Page-type extra columns live in the shared JSON `data` column; versioned migration files are a production concern (see spec §13).
 
 ## Databases
 
@@ -125,8 +123,8 @@ Note: the CLI migrates only the **core** tables. Application models (your page t
 ## Architecture
 
 ```
-gotail/            top-level wiring: Config, App, New, SetupAdmin, SetupSite, SetupNoRoute, Run; web.go embeds the SPA bundle
-cmd/gotail/        CLI (cobra + viper)
+gotail/            top-level wiring: Config, App, New, SetupAdmin, SetupSite, SetupNoRoute, Run, RunCLI (project command runner), LoadConfig; web.go embeds the SPA bundle
+cmd/gotail/        CLI: init/build/collectstatic plus delegation of project commands to the project's main package via go run
 admin/             JSON admin API under /admin/api/* (session auth + RBAC middleware; forms described as FieldView JSON)
 frontend/          React SPA (Vite + React Router), built to frontend/dist and embedded by web.go; served at /admin/*
 site/              public site handler (pages by URL path, media serving, sitemap/robots)

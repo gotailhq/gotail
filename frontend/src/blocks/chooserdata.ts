@@ -33,6 +33,20 @@ export function fetchSnippetTypes(): Promise<SnippetType[]> {
   return snippetTypesPromise;
 }
 
+// Rows of one fixed snippet type (for typed snippet ref fields). Cached per
+// table for the session.
+const snippetRowsCache = new Map<string, Promise<SnippetRow[]>>();
+export function fetchSnippetRows(table: string): Promise<SnippetRow[]> {
+  let p = snippetRowsCache.get(table);
+  if (!p) {
+    p = api
+      .get<{ rows: { id: number; cells: string[] }[] }>(`/snippets/${table}`)
+      .then((d) => d.rows.map((r) => ({ id: r.id, label: r.cells.join(" ") || `#${r.id}` })));
+    snippetRowsCache.set(table, p);
+  }
+  return p;
+}
+
 // Small hook for lazy fetch with per-mount cleanup.
 export function useAsync<T>(fetcher: () => Promise<T>): { data: T | null; error: string | null } {
   const [data, setData] = useState<T | null>(null);

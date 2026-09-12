@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"gotail/core/search"
-	"gotail/internal/testutil"
+	"github.com/gotailhq/gotails/core/search"
+	"github.com/gotailhq/gotails/internal/testutil"
 )
 
 func setup(t *testing.T) *search.PortableBackend {

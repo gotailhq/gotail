@@ -3,7 +3,7 @@ package page
 import (
 	"context"
 
-	"gotail/core/hooks"
+	"github.com/gotailhq/gotails/core/hooks"
 )
 
 // Page signals are thin wrappers around the global hook registry.

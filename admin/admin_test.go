@@ -19,17 +19,17 @@ import (
 
 	"gorm.io/gorm"
 
-	"gotail/admin"
-	"gotail/core/auth"
-	"gotail/core/i18n"
-	"gotail/core/media"
-	"gotail/core/page"
-	"gotail/core/rbac"
-	"gotail/core/snippet"
-	"gotail/core/streamfield"
-	"gotail/core/streamfield/blocks"
-	"gotail/core/versioning"
-	"gotail/internal/testutil"
+	"github.com/gotailhq/gotails/admin"
+	"github.com/gotailhq/gotails/core/auth"
+	"github.com/gotailhq/gotails/core/i18n"
+	"github.com/gotailhq/gotails/core/media"
+	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotails/core/rbac"
+	"github.com/gotailhq/gotails/core/snippet"
+	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotails/core/streamfield/blocks"
+	"github.com/gotailhq/gotails/core/versioning"
+	"github.com/gotailhq/gotails/internal/testutil"
 )
 
 type testPage struct {

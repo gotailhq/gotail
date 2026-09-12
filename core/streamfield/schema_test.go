@@ -9,8 +9,8 @@ import (
 
 	"github.com/a-h/templ"
 
-	"gotail/core/streamfield"
-	"gotail/core/streamfield/blocks"
+	"github.com/gotailhq/gotails/core/streamfield"
+	"github.com/gotailhq/gotails/core/streamfield/blocks"
 )
 
 // testSchema declares the allowed blocks for the schema under test.

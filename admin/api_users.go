@@ -7,7 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"gotail/core/auth"
+	"github.com/gotailhq/gotails/core/auth"
 )
 
 type userRow struct {

@@ -30,13 +30,14 @@ export type BlockView = {
 export type FieldView = {
   name: string;
   label: string;
-  kind: string; // text, email, password, number, checkbox, datetime, textarea, stream, select, file
+  kind: string; // text, email, password, number, checkbox, datetime, textarea, stream, select, file, rich_text, image, document, snippet
   value?: string;
   checked?: boolean;
   options?: Option[];
   help_text?: string;
   required?: boolean;
   allowed_blocks?: BlockView[]; // kind == "stream"
+  snippet_table?: string; // kind == "snippet": the fixed snippet type's table
 };
 
 export type Crumb = { label: string; url?: string; last?: boolean };

@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"gotail/core/auth"
+	"github.com/gotailhq/gotails/core/auth"
 )
 
 // apiLogin authenticates with JSON credentials and sets the session cookie.

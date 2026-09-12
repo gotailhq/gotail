@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"gotail"
-	"gotail/core/page"
+	"github.com/gotailhq/gotails"
+	"github.com/gotailhq/gotails/core/page"
 )
 
 // e2eTemplatePath is the template file served by e2ePage; it is written to

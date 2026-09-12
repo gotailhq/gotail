@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"gotail/core/page"
+	"github.com/gotailhq/gotails/core/page"
 )
 
 type webTestPage struct {

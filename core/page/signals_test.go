@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"gotail/core/hooks"
-	"gotail/core/page"
+	"github.com/gotailhq/gotails/core/hooks"
+	"github.com/gotailhq/gotails/core/page"
 )
 
 func TestPageSignals(t *testing.T) {

@@ -33,7 +33,8 @@ import (
 	"github.com/a-h/templ"
 	"github.com/microcosm-cc/bluemonday"
 
-	"gotail/core/streamfield"
+	"github.com/gotailhq/gotails/core/richtext"
+	"github.com/gotailhq/gotails/core/streamfield"
 )
 
 // RegisterAll registers every built-in self-describing block type with the
@@ -391,21 +392,8 @@ func (b DateTimeBlock) AdminForm() templ.Component {
 // Rich text and raw HTML
 // ---------------------------------------------------------------------------
 
-var richTextPolicy = func() *bluemonday.Policy {
-	p := bluemonday.NewPolicy()
-	p.AllowElements("p", "br", "strong", "em", "u", "s", "a", "ul", "ol", "li",
-		"h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code",
-		"b", "i", // produced by contenteditable bold/italic commands
-		"img", "figure", "figcaption", "table", "thead", "tbody", "tr", "th", "td")
-	p.AllowAttrs("href", "title").OnElements("a")
-	p.AllowAttrs("src", "alt", "width", "height").OnElements("img")
-	// Strip unsafe link schemes (javascript:, data:, ...).
-	p.AllowURLSchemes("http", "https")
-	return p
-}()
-
-// RichTextBlock stores editor-produced HTML, sanitized on render
-// (TinyMCE/Quill editor; bluemonday sanitization).
+// RichTextBlock stores editor-produced HTML, sanitized on render with the
+// shared richtext.Policy (same rules as richtext.RichText fields).
 type RichTextBlock struct {
 	HTML string `json:"html"`
 }
@@ -416,7 +404,7 @@ func (b RichTextBlock) Meta() streamfield.BlockMeta {
 }
 func (b RichTextBlock) Validate() error { return nil }
 func (b RichTextBlock) RenderPublic(_ context.Context) (template.HTML, error) {
-	return template.HTML(richTextPolicy.Sanitize(b.HTML)), nil
+	return richtext.RichText(b.HTML).HTML(), nil
 }
 func (b RichTextBlock) AdminForm() templ.Component {
 	return formFragment(`<div class="block-form"><label>Content <textarea name="html" rows="6"></textarea></label>` +

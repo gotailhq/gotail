@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"gotail/core/page"
-	"gotail/internal/testutil"
+	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotails/internal/testutil"
 )
 
 // RootPage is the root node type used in tests.

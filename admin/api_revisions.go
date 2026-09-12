@@ -10,9 +10,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"gotail/core/auth"
-	"gotail/core/page"
-	"gotail/core/versioning"
+	"github.com/gotailhq/gotails/core/auth"
+	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotails/core/versioning"
 )
 
 // contentSnapshot builds the revision payload from a form field list: the
@@ -93,7 +93,7 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 			continue
 		}
 		fv := v.Field(i)
-		kind, _, _ := describeField(f, fv)
+		kind, _, _, _ := describeField(f, fv)
 		str, err := snapshotValueToString(raw, kind)
 		if err != nil {
 			return fmt.Errorf("field %s: %w", f.Name, err)

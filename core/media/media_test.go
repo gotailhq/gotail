@@ -11,8 +11,8 @@ import (
 
 	"github.com/chai2010/webp"
 
-	"gotail/core/media"
-	"gotail/internal/testutil"
+	"github.com/gotailhq/gotails/core/media"
+	"github.com/gotailhq/gotails/internal/testutil"
 )
 
 // makeJPEG returns a solid red w×h JPEG.

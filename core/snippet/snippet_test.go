@@ -6,8 +6,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"gotail/core/snippet"
-	"gotail/internal/testutil"
+	"github.com/gotailhq/gotails/core/snippet"
+	"github.com/gotailhq/gotails/internal/testutil"
 )
 
 // Author is a fixture snippet model.

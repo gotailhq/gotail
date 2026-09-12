@@ -3,7 +3,7 @@ package rbac_test
 import (
 	"testing"
 
-	"gotail/core/rbac"
+	"github.com/gotailhq/gotails/core/rbac"
 )
 
 func setup(t *testing.T) *rbac.Enforcer {

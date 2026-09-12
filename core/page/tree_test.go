@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"gotail/core/page"
+	"github.com/gotailhq/gotails/core/page"
 )
 
 func TestCreatePageComputesPathDepthAndSortOrder(t *testing.T) {

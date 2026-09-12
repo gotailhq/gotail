@@ -22,7 +22,7 @@ Write-Output "OK login"
 # 2. save draft A (title + 2-block body). The demo article model carries every
 # field kind, so the payload submits the full form (numbers/checkboxes as
 # strings, exactly as the SPA does).
-$extra = @{ subtitle = "Structured content with StreamField"; author = "The gotail demo"; summary = "Demo summary text"; rating = "9"; featured = "1"; scheduled_at = "2026-03-14T09:00:00" }
+$extra = @{ subtitle = "Structured content with StreamField"; author = "The gotail demo"; summary = "Demo summary text"; hero_image = "2"; attachment = "0"; featured_author = "1"; rating = "9"; featured = "1"; scheduled_at = "2026-03-14T09:00:00" }
 $itemsA = '{"items":[{"type":"rich_text","value":{"html":"<p>Rev A text</p>"}},{"type":"block_quote","value":{"content":"Quote A","citation":"Author A"}}]}'
 $payloadA = @{ title = "A StreamField Article"; slug = "streamfield-article"; meta_title = ""; meta_description = ""; body = $itemsA } + $extra | ConvertTo-Json -Compress
 Set-Content -Path "$env:TEMP\rev-a.json" -Value $payloadA -Encoding ascii

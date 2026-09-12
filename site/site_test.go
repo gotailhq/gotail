@@ -16,10 +16,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"gotail/core/media"
-	"gotail/core/page"
-	"gotail/internal/testutil"
-	"gotail/site"
+	"github.com/gotailhq/gotails/core/media"
+	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotails/internal/testutil"
+	"github.com/gotailhq/gotails/site"
 )
 
 // testTemplatePath is the template file served by testPage; it is written to

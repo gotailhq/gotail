@@ -3,28 +3,39 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-
-	"github.com/spf13/cobra"
+	"runtime"
+	"runtime/debug"
+	"strings"
 )
 
-var initCmd = &cobra.Command{
-	Use:   "init [name]",
-	Short: "Scaffold a new GoTail project",
-	Args:  cobra.ExactArgs(1),
-	RunE:  runInit,
-}
-
-func runInit(cmd *cobra.Command, args []string) error {
+// runInit scaffolds a new GoTail project in ./name: go.mod, config.yaml, a
+// main.go that dispatches through gotail.RunCLI, a models package with one
+// page type, and its template. The scaffolded go.mod references the framework
+// as a local replace when running from a checkout, or as a plain require of
+// the published version when this CLI was installed from a released module.
+func runInit(args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: gotail init <name>")
+	}
 	name := args[0]
-	if err := os.MkdirAll(name, 0o755); err != nil {
+
+	entries, err := os.ReadDir(name)
+	if err == nil && len(entries) > 0 {
+		return fmt.Errorf("%q already exists and is not empty", name)
+	}
+
+	root, modulePath, version, err := frameworkRoot()
+	if err != nil {
 		return err
 	}
+
 	files := map[string]string{
-		"config.yaml":                      configTemplate,
-		"go.mod":                           goModTemplate(name),
-		"main.go":                          mainTemplate(name),
-		filepath.Join("models", "page.go"): pageTemplate,
+		"config.yaml":                       configTemplate,
+		"go.mod":                            goModTemplate(name, modulePath, version, root),
+		"main.go":                           mainTemplate(name, modulePath),
+		filepath.Join("models", "page.go"):  pageTemplate(modulePath),
 		filepath.Join("templates", "home_page.html"): homePageHTML,
 	}
 	for path, content := range files {
@@ -35,72 +46,179 @@ func runInit(cmd *cobra.Command, args []string) error {
 		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", full)
+		fmt.Fprintf(os.Stdout, "wrote %s\n", full)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "\nNext steps:\n  cd %s\n  go mod tidy\n  gotail migrate up\n  gotail createsuperuser\n  gotail runserver\n", name)
+	fmt.Fprintf(os.Stdout, "\nNext steps:\n  cd %s\n  go mod tidy\n  gotail createsuperuser\n  gotail runserver\n", name)
 	return nil
 }
 
+// frameworkRoot locates the GoTail framework source tree so a scaffolded
+// project can reference it no matter where `gotail init` is run. It returns
+// the filesystem root plus the module path and version when known: an empty
+// version means "local checkout" (the scaffold uses a replace directive),
+// while a real version means this CLI was installed from a published module
+// (the scaffold requires that version directly). GOTAIL_PATH overrides
+// discovery.
+func frameworkRoot() (root, modulePath, version string, err error) {
+	if p := os.Getenv("GOTAIL_PATH"); p != "" {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return "", "", "", err
+		}
+		return abs, "", "", nil
+	}
+	_, file, _, ok := runtime.Caller(0)
+	if ok && filepath.IsAbs(file) {
+		// built with `go run` (untrimmed source paths): walk up to go.mod
+		dir := filepath.Dir(file)
+		for {
+			if m, err := readModuleLine(filepath.Join(dir, "go.mod")); err == nil {
+				return dir, m, "", nil
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	// installed binary: source paths are trimmed to module-relative form, so
+	// resolve the module from the build info inside the module cache
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Path != "" {
+		v := bi.Main.Version
+		if strings.HasPrefix(v, "v") && v != "v0.0.0" && v != "(devel)" {
+			root, err := moduleCacheDir(bi.Main.Path, v)
+			if err == nil {
+				return root, bi.Main.Path, v, nil
+			}
+		}
+	}
+	return "", "", "", fmt.Errorf("could not locate the gotail framework source; set GOTAIL_PATH")
+}
+
+// readModuleLine extracts the module path from a go.mod file.
+func readModuleLine(goModPath string) (string, error) {
+	data, err := os.ReadFile(goModPath)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "module ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "module ")), nil
+		}
+	}
+	return "", fmt.Errorf("no module line in %s", goModPath)
+}
+
+// moduleCacheDir resolves a module path+version to its directory in the Go
+// module cache (uppercase letters are encoded with a '!' prefix).
+func moduleCacheDir(modulePath, version string) (string, error) {
+	out, err := exec.Command("go", "env", "GOMODCACHE").Output()
+	if err != nil {
+		return "", fmt.Errorf("go env GOMODCACHE: %w", err)
+	}
+	cache := strings.TrimSpace(string(out))
+	dir := filepath.Join(cache, encodeModulePath(modulePath)+"@"+version)
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+		return "", fmt.Errorf("module %s@%s not found in the module cache", modulePath, version)
+	}
+	return dir, nil
+}
+
+// encodeModulePath applies Go's module-cache case encoding ('!' before each
+// uppercase letter).
+func encodeModulePath(p string) string {
+	var b strings.Builder
+	for _, r := range p {
+		if 'A' <= r && r <= 'Z' {
+			b.WriteRune('!')
+			b.WriteRune(r + 32)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 const configTemplate = `# GoTail configuration (env vars DATABASE_URL, SITE_NAME, SECRET_KEY override).
-database_url: ":memory:"
+database_url: "gotail.db"
 site_name: "My Site"
 secret_key: "change-me"
 media_dir: "media"
 base_url: ""
 `
 
-func goModTemplate(name string) string {
+// goModTemplate emits the scaffolded go.mod: a plain require of the published
+// framework version when known (installed CLI), otherwise a local replace to
+// the checkout (go run from the framework tree).
+func goModTemplate(name, modulePath, version, root string) string {
+	if modulePath != "" && version != "" {
+		return fmt.Sprintf(`module %s
+
+go 1.26.0
+
+require %s %s
+`, name, modulePath, version)
+	}
+	mp := modulePath
+	if mp == "" {
+		mp = frameworkModule
+	}
 	return fmt.Sprintf(`module %s
 
 go 1.26.0
 
-require gotail v0.0.0
-replace gotail => ../
-`, name)
+require %s v0.0.0
+
+replace %s => %s
+`, name, mp, mp, root)
 }
 
-func mainTemplate(name string) string {
+// mainTemplate scaffolds the project entry point — the Go equivalent of
+// Django's manage.py: it registers the project's page types and snippets,
+// then dispatches all gotail subcommands through gotail.RunCLI.
+func mainTemplate(name, modulePath string) string {
+	if modulePath == "" {
+		modulePath = frameworkModule
+	}
 	return fmt.Sprintf(`package main
 
 import (
 	"log"
-	"os"
 
-	"gotail"
-	"gotail/core/page"
-	"%[1]s/models"
+	"%[1]s"
+	"%[1]s/core/page"
+	"%[2]s/models"
 )
 
 func main() {
-	app, err := gotail.New(gotail.Config{
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-		SiteName:    "My Site",
-		SecretKey:   os.Getenv("SECRET_KEY"),
-	})
-	if err != nil {
+	if err := gotail.RunCLI(func(cfg gotail.Config) (*gotail.App, error) {
+		app, err := gotail.New(cfg)
+		if err != nil {
+			return nil, err
+		}
+
+		page.RegisterPageType(&models.HomePage{})
+
+		return app, nil
+	}); err != nil {
 		log.Fatal(err)
 	}
-
-	page.RegisterPageType(&models.HomePage{})
-
-	app.SetupAdmin()
-	app.SetupSite()
-
-	addr := "localhost:8080"
-	if a := os.Getenv("ADDR"); a != "" {
-		addr = a
-	}
-	log.Fatal(app.Run(addr))
 }
-`, name)
+`, name, modulePath)
 }
 
 const bt = "`"
 
-const pageTemplate = `package models
+func pageTemplate(modulePath string) string {
+	if modulePath == "" {
+		modulePath = frameworkModule
+	}
+	return fmt.Sprintf(`package models
 
 import (
-	"gotail/core/page"
+	"%[1]s/core/page"
 )
 
 type HomePage struct {
@@ -114,7 +232,8 @@ func (p HomePage) AllowedParentTypes() []string { return nil }
 func (p HomePage) AllowedChildTypes() []string  { return nil }
 // GetBasePage exposes the embedded BasePage to the core code; PageInterface cannot access fields directly.
 func (p *HomePage) GetBasePage() *page.BasePage { return &p.BasePage }
-`
+`, modulePath)
+}
 
 // homePageHTML is the example public template: plain HTML with {{ }} actions,
 // executed with the page as data.
@@ -125,5 +244,3 @@ const homePageHTML = `<html>
 </body>
 </html>
 `
-
-func init() { rootCmd.AddCommand(initCmd) }

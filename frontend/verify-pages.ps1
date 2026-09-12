@@ -1,9 +1,9 @@
 # Live smoke test for the GoTail admin SPA + JSON API against a running demo
-# server (default http://127.0.0.1:8081; override with $env:GOTAIL_VERIFY_BASE).
+# server (default http://127.0.0.1:8080; override with $env:GOTAIL_VERIFY_BASE).
 # Credentials default to the demo's seeded superuser; override with
 # $env:GOTAIL_VERIFY_EMAIL / $env:GOTAIL_VERIFY_PASSWORD.
 $ErrorActionPreference = "Stop"
-$base = if ($env:GOTAIL_VERIFY_BASE) { $env:GOTAIL_VERIFY_BASE } else { "http://127.0.0.1:8081" }
+$base = if ($env:GOTAIL_VERIFY_BASE) { $env:GOTAIL_VERIFY_BASE } else { "http://127.0.0.1:8080" }
 $email = if ($env:GOTAIL_VERIFY_EMAIL) { $env:GOTAIL_VERIFY_EMAIL } else { "admin@example.com" }
 $password = if ($env:GOTAIL_VERIFY_PASSWORD) { $env:GOTAIL_VERIFY_PASSWORD } else { "secret123" }
 $jar = Join-Path $env:TEMP "gotail-verify-cookies.txt"
@@ -135,7 +135,7 @@ Check "stream field advertises allowed blocks" (($allowedTypes -contains "rich_t
 # full form (numbers/checkboxes as strings).
 $slug = $article.url.TrimStart("/")
 $stream = '{"items":[{"type":"block_quote","value":{"content":"Smoke quote","citation":"Verify"}},{"type":"rich_text","value":{"html":"<p>Smoke <b>bold</b> text</p>"}}]}'
-$extra = @{ subtitle = "Structured content with StreamField"; author = "The gotail demo"; summary = "Demo summary text"; rating = "9"; featured = "1"; scheduled_at = "2026-03-14T09:00:00" }
+$extra = @{ subtitle = "Structured content with StreamField"; author = "The gotail demo"; summary = "Demo summary text"; hero_image = "2"; attachment = "0"; featured_author = "1"; rating = "9"; featured = "1"; scheduled_at = "2026-03-14T09:00:00" }
 $putFile = Join-Path $env:TEMP "gotail-verify-stream.json"
 Set-Content -Path $putFile -Value (@{ title = $article.title; slug = $slug; body = $stream } + $extra | ConvertTo-Json -Compress) -Encoding ascii
 $out = (& curl.exe -s -b $jar -o NUL -w "%{http_code}" "$base/admin/api/pages/$articleID" -X PUT -H "Content-Type: application/json" --data "@$putFile")

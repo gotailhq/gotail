@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"gotail/core/page"
-	"gotail/internal/testutil"
+	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotails/internal/testutil"
 )
 
 func newSiteStore(t *testing.T) (*page.Store, *page.BasePage) {

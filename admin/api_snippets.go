@@ -9,7 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"gotail/core/snippet"
+	"github.com/gotailhq/gotails/core/snippet"
 )
 
 // snippetReg looks up the snippet registration for :table, answering 404.
@@ -134,7 +134,7 @@ func applySnippetValues(inst reflect.Value, vals map[string]string) error {
 			name = tag
 		}
 		fv := v.Field(i)
-		kind, _, _ := describeField(f, fv)
+		kind, _, _, _ := describeField(f, fv)
 		if err := setFieldValue(fv, kind, vals[name]); err != nil {
 			return fmt.Errorf("field %s: %w", f.Name, err)
 		}

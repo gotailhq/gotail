@@ -10,12 +10,12 @@ import (
 
 	"gorm.io/gorm"
 
-	"gotail/core/auth"
-	"gotail/core/i18n"
-	"gotail/core/media"
-	"gotail/core/page"
-	"gotail/core/rbac"
-	"gotail/core/versioning"
+	"github.com/gotailhq/gotails/core/auth"
+	"github.com/gotailhq/gotails/core/i18n"
+	"github.com/gotailhq/gotails/core/media"
+	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotails/core/rbac"
+	"github.com/gotailhq/gotails/core/versioning"
 )
 
 // Server is the admin application.

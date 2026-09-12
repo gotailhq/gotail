@@ -15,9 +15,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
-	"gotail/core/media"
-	"gotail/core/page"
-	"gotail/core/seo"
+	"github.com/gotailhq/gotails/core/media"
+	"github.com/gotailhq/gotails/core/page"
+	"github.com/gotailhq/gotails/core/seo"
 )
 
 // Handler serves public content.

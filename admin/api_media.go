@@ -8,7 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"gotail/core/media"
+	"github.com/gotailhq/gotails/core/media"
 )
 
 type mediaRow struct {
