@@ -1,0 +1,52 @@
+package admin
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/gotailhq/gotails/core/auth"
+)
+
+// apiSetup creates the first superuser from a one-time setup token. It is
+// gated twice: the token must match the one App.Run printed to stdout, and no
+// superuser may exist yet — so once an admin exists, the endpoint 404s
+// forever. The welcome form itself lives in the React SPA (/admin/setup).
+func (s *Server) apiSetup(c *gin.Context) {
+	var in struct {
+		Token     string `json:"token"`
+		Email     string `json:"email"`
+		Password  string `json:"password"`
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		apiError(c, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if !s.setupValid(in.Token) {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	if in.Email == "" || in.Password == "" {
+		apiError(c, http.StatusBadRequest, "email and password are required")
+		return
+	}
+	if _, err := auth.CreateSuperuser(s.db, in.Email, in.Password, in.FirstName, in.LastName); err != nil {
+		apiError(c, http.StatusConflict, "could not create superuser")
+		return
+	}
+	s.setupToken = "" // setup is one-shot; the endpoint disappears from here on.
+	c.Status(http.StatusNoContent)
+}
+
+// setupValid reports whether the token matches the current setup token and no
+// superuser exists yet.
+func (s *Server) setupValid(token string) bool {
+	if s.setupToken == "" || token != s.setupToken {
+		return false
+	}
+	var n int64
+	s.db.Model(&auth.User{}).Where("is_superuser = ?", true).Count(&n)
+	return n == 0
+}

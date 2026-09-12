@@ -15,46 +15,54 @@ gotail init mysite
 cd mysite
 go mod tidy
 
-# First admin (auto-migrates the database on the way)
-gotail createsuperuser     # interactive, or: --email x@y.z --password ...
-
-# Run (admin SPA at /admin/, site at /)
-gotail runserver           # default localhost:8080, override with --addr
+# Run (admin SPA at /admin/, site at /) — plain Go, no extra tooling
+go run .                   # default localhost:8080
+# On first start (no admin account yet) it prints a one-time setup link —
+# open it in your browser and create the first admin there.
 ```
 
-Inside a GoTail project, `gotail` delegates to the project's own main package — run through `go run .`, so no persistent binary is built and Go's build cache keeps reruns fast. That package registers the project's page types and snippets (the manage.py model), so every command operates on the real application. Outside a project, `gotail runserver` falls back to a built-in default server. For deployment, `gotail build` produces the production binary of the current project.
+The project's main package registers its page types and snippets (the manage.py model), so `go run .` runs the complete app; `go build .` in the project directory produces the production binary.
 
 The admin UI is a React SPA whose compiled bundle (`frontend/dist`) is committed and embedded into the binary — `go build` alone produces the complete deployment. To change the UI: `cd frontend && npm install && npm run build`, then rebuild the Go binary. See [`frontend/README.md`](./frontend/README.md).
 
 Or from Go code directly (see `cmd/gotail` and the spec §15 example):
 
 ```go
-app, err := gotail.New(gotail.Config{
-    DatabaseURL: os.Getenv("DATABASE_URL"), // "" => in-memory SQLite
+app, err := gotails.New(gotails.Config{
+    DatabaseURL: "sqlite.db",
     SiteName:    "My Blog",
-    SecretKey:   os.Getenv("SECRET_KEY"),
+    SecretKey:   "change-me",
+    MediaDir:    "media",
+    StaticDir:   "static",
+    BaseURL:     "",
 })
 if err != nil { log.Fatal(err) }
 
-page.RegisterPageType(&models.HomePage{})   // before SetupSite
-snippet.RegisterSnippet(&models.Author{}, snippet.WithDisplayName("Authors"))
+app.RegisterPageType(&models.HomePage{}) // before SetupSite
+app.RegisterSnippet(&models.Author{}, gotails.SnippetMeta{
+    Icon:        "users",
+    Description: "Reusable byline cards",
+}) // before SetupAdmin
 
-app.SetupAdmin() // /admin/*
-app.SetupSite()  // /* (public, incl. /media/*, /sitemap.xml, /robots.txt)
+app.SetupAdmin() // /admin/* (migrates registered snippet tables)
+app.SetupSite()  // /* (public, incl. /media/*, /static/*, /sitemap.xml, /robots.txt)
 log.Fatal(app.Run(":8080"))
 ```
 
 ## Configuration
 
-`config.yaml` in the working directory (YAML), with environment-variable overrides:
+Configuration is explicit in your code — the `gotails.Config` struct passed to `gotails.New`:
 
-| Key | Env var | Default | Meaning |
-|---|---|---|---|
-| `database_url` | `DATABASE_URL` | `:memory:` | SQLite path/DSN or `postgres://...` |
-| `site_name` | `SITE_NAME` | `GoTail` | Name shown in admin chrome |
-| `secret_key` | `SECRET_KEY` | — | Reserved for signed tokens |
-| `media_dir` | `MEDIA_DIR` | `media` | Upload directory on disk |
-| `base_url` | `BASE_URL` | — | Public base URL (sitemap/robots) |
+| Field | Meaning | Default when empty |
+|---|---|---|
+| `DatabaseURL` | SQLite path/DSN or `postgres://...` | `:memory:` |
+| `SiteName` | Name shown in admin chrome | `GoTail` |
+| `SecretKey` | Reserved for signed tokens | — |
+| `MediaDir` | Upload directory on disk | `media` |
+| `StaticDir` | Project static assets, served at `/static/*` | `static` |
+| `BaseURL` | Public base URL (sitemap/robots) | — |
+
+If you want environment-driven config, read the variables yourself in your main package (`os.Getenv("DATABASE_URL")`, etc.). The `gotail` command reads no environment variables at all — configuration has exactly one source of truth: the `gotails.Config` in your code.
 
 ## Defining page types
 
@@ -104,16 +112,11 @@ Blocks are registered per spec §5.2; the core ships Wagtail-style primitives pl
 
 | Command | Description |
 |---|---|
-| `gotail init <name>` | Scaffold a new project anywhere (go.mod with local replace, main.go, models/, config.yaml) |
-| `gotail createsuperuser` | Interactive admin creation (`--email/--password/...` flags) |
-| `gotail runserver [--addr :8080]` | Start the server — inside a project this runs the project itself; outside one it uses the built-in default page type |
-| `gotail build [-o name]` | Build the production binary of the current project |
-| `gotail shell` | Interactive SQL REPL against the configured database |
-| `gotail collectstatic [-src static]` | Copy static assets into `<media_dir>/static` |
-| `gotail rebuildindex` | Rebuild the search index |
-| `gotail check` | Validate config, DB connectivity, and RBAC setup |
+| `gotail init <name>` | Scaffold a new project anywhere (go.mod with local replace, main.go, models/) |
 
-Migrations: `gotail.New` auto-migrates the core tables plus any registered snippet tables on every start (GORM AutoMigrate), so there is no separate migrate step. Page-type extra columns live in the shared JSON `data` column; versioned migration files are a production concern (see spec §13).
+The development server is not a `gotail` command: run `go run .` in the project directory. On first start (no superuser yet) it prints a one-time setup link to stdout — open it in your browser to create the first admin account; after that the endpoint disappears. Without terminal access, `app.CreateSuperuser(email, password, firstName, lastName)` does the same from code and returns `gotails.ErrSuperuserExists` if a superuser already exists.
+
+Migrations: `gotail.New` auto-migrates the core tables and `SetupAdmin` migrates registered snippet tables on every start (GORM AutoMigrate), so there is no separate migrate step. Page-type extra columns live in the shared JSON `data` column; versioned migration files are a production concern (see spec §13).
 
 ## Databases
 
@@ -123,8 +126,8 @@ Migrations: `gotail.New` auto-migrates the core tables plus any registered snipp
 ## Architecture
 
 ```
-gotail/            top-level wiring: Config, App, New, SetupAdmin, SetupSite, SetupNoRoute, Run, RunCLI (project command runner), LoadConfig; web.go embeds the SPA bundle
-cmd/gotail/        CLI: init/build/collectstatic plus delegation of project commands to the project's main package via go run
+gotail/            top-level wiring: Config, App, New(cfg), RegisterPageType/RegisterSnippet (on App), SetupAdmin, SetupSite, SetupNoRoute, Run; web.go embeds the SPA bundle
+cmd/gotail/        CLI: init (scaffolds a new project)
 admin/             JSON admin API under /admin/api/* (session auth + RBAC middleware; forms described as FieldView JSON)
 frontend/          React SPA (Vite + React Router), built to frontend/dist and embedded by web.go; served at /admin/*
 site/              public site handler (pages by URL path, media serving, sitemap/robots)

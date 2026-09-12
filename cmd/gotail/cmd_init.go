@@ -10,9 +10,10 @@ import (
 	"strings"
 )
 
-// runInit scaffolds a new GoTail project in ./name: go.mod, config.yaml, a
-// main.go that dispatches through gotail.RunCLI, a models package with one
-// page type, and its template. The scaffolded go.mod references the framework
+// runInit scaffolds a new GoTail project in ./name: go.mod, a plain main.go
+// that builds the app from an explicit gotails.Config with the project's page
+// types registered, a models package with one page type, and its template. The scaffolded
+// go.mod references the framework
 // as a local replace when running from a checkout, or as a plain require of
 // the published version when this CLI was installed from a released module.
 func runInit(args []string) error {
@@ -32,7 +33,6 @@ func runInit(args []string) error {
 	}
 
 	files := map[string]string{
-		"config.yaml":                       configTemplate,
 		"go.mod":                            goModTemplate(name, modulePath, version, root),
 		"main.go":                           mainTemplate(name, modulePath),
 		filepath.Join("models", "page.go"):  pageTemplate(modulePath),
@@ -48,7 +48,7 @@ func runInit(args []string) error {
 		}
 		fmt.Fprintf(os.Stdout, "wrote %s\n", full)
 	}
-	fmt.Fprintf(os.Stdout, "\nNext steps:\n  cd %s\n  go mod tidy\n  gotail createsuperuser\n  gotail runserver\n", name)
+	fmt.Fprintf(os.Stdout, "\nNext steps:\n  cd %s\n  go mod tidy\n  go run .        # on first start it prints a one-time setup link —\n                    # open it in your browser to create the first admin\n", name)
 	return nil
 }
 
@@ -141,14 +141,6 @@ func encodeModulePath(p string) string {
 	return b.String()
 }
 
-const configTemplate = `# GoTail configuration (env vars DATABASE_URL, SITE_NAME, SECRET_KEY override).
-database_url: "gotail.db"
-site_name: "My Site"
-secret_key: "change-me"
-media_dir: "media"
-base_url: ""
-`
-
 // goModTemplate emits the scaffolded go.mod: a plain require of the published
 // framework version when known (installed CLI), otherwise a local replace to
 // the checkout (go run from the framework tree).
@@ -176,8 +168,10 @@ replace %s => %s
 }
 
 // mainTemplate scaffolds the project entry point — the Go equivalent of
-// Django's manage.py: it registers the project's page types and snippets,
-// then dispatches all gotail subcommands through gotail.RunCLI.
+// Django's manage.py: a plain main that builds the app from an explicit
+// gotails.Config with the project's page types and snippets registered on it;
+// run it with `go run .`. The gotail utility commands (createsuperuser,
+// check, ...) work directly on the database via env vars.
 func mainTemplate(name, modulePath string) string {
 	if modulePath == "" {
 		modulePath = frameworkModule
@@ -188,25 +182,29 @@ import (
 	"log"
 
 	"%[1]s"
-	"%[1]s/core/page"
 	"%[2]s/models"
 )
 
 func main() {
-	if err := gotail.RunCLI(func(cfg gotail.Config) (*gotail.App, error) {
-		app, err := gotail.New(cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		page.RegisterPageType(&models.HomePage{})
-
-		return app, nil
-	}); err != nil {
+	app, err := gotails.New(gotails.Config{
+		DatabaseURL: "gotail.db",
+		SiteName:    "My Site",
+		SecretKey:   "change-me",
+		MediaDir:    "media",
+		StaticDir:   "static",
+		BaseURL:     "",
+	})
+	if err != nil {
 		log.Fatal(err)
 	}
+
+	app.RegisterPageType(&models.HomePage{})
+
+	app.SetupAdmin() // /admin/*
+	app.SetupSite()  // /* (public, incl. /media/*, /sitemap.xml, /robots.txt)
+	log.Fatal(app.Run("localhost:8080"))
 }
-`, name, modulePath)
+`, modulePath, name)
 }
 
 const bt = "`"

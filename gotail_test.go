@@ -1,6 +1,7 @@
-package gotail_test
+package gotails_test
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -49,7 +50,7 @@ func TestAppEndToEnd(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
 
-	app, err := gotail.New(gotail.Config{
+	app, err := gotails.New(gotails.Config{
 		DatabaseURL: ":memory:",
 		SiteName:    "E2E Site",
 		SecretKey:   "test-secret",
@@ -100,5 +101,25 @@ func TestAppEndToEnd(t *testing.T) {
 	app.Engine().ServeHTTP(w, httptest.NewRequest("GET", "/robots.txt", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "User-agent: *") {
 		t.Fatalf("robots: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCreateSuperuser(t *testing.T) {
+	app, err := gotails.New(gotails.Config{DatabaseURL: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+
+	u, err := app.CreateSuperuser("admin@example.com", "secret123", "Admin", "User")
+	if err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+	if u.Email != "admin@example.com" || !u.IsSuperuser {
+		t.Fatalf("created user = %+v", u)
+	}
+
+	if _, err := app.CreateSuperuser("other@example.com", "pw", "O", "T"); !errors.Is(err, gotails.ErrSuperuserExists) {
+		t.Fatalf("second create: %v (want ErrSuperuserExists)", err)
 	}
 }

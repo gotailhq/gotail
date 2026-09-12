@@ -3,6 +3,7 @@ import { RequireAuth } from "./auth";
 import { Shell } from "./chrome";
 import { DashboardPage } from "./pages/dashboard";
 import { LoginPage } from "./pages/login";
+import { SetupPage } from "./pages/setup";
 import { MediaListPage } from "./pages/media-list";
 import { PageEditPage } from "./pages/page-edit";
 import { PageNewPage } from "./pages/page-new";
@@ -19,6 +20,7 @@ import { UsersListPage } from "./pages/users-list";
 export const router = createBrowserRouter(
   [
     { path: "/login", element: <LoginPage /> },
+    { path: "/setup", element: <SetupPage /> },
     {
       element: (
         <RequireAuth>

@@ -113,7 +113,7 @@ func TestServePageSeeded(t *testing.T) {
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	h := site.New(db, pages, ms, "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -168,7 +168,7 @@ func TestServePageNoSite(t *testing.T) {
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	h := site.New(db, pages, ms, "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -193,7 +193,7 @@ func TestServeMedia(t *testing.T) {
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	h := site.New(db, pages, ms, "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -253,7 +253,7 @@ func TestSitemapAndRobots(t *testing.T) {
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	h := site.New(db, pages, ms, "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -277,5 +277,49 @@ func TestSitemapAndRobots(t *testing.T) {
 	}
 	if !strings.Contains(w2.Body.String(), "Sitemap: https://example.com/sitemap.xml") {
 		t.Errorf("robots = %s", w2.Body.String())
+	}
+}
+
+func TestServeStatic(t *testing.T) {
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
+	pages := page.NewStore(db)
+	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+
+	staticDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(staticDir, "style.css"), []byte("body{color:red}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A file outside the static dir that a traversal attempt would reach.
+	if err := os.WriteFile(filepath.Join(t.TempDir(), "..", "secret.txt"), []byte("nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	h := site.New(db, pages, ms, staticDir, "https://example.com")
+	h.Register(r)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/static/style.css", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("static status = %d body=%s", w.Code, w.Body.String())
+	}
+	if got := w.Body.String(); got != "body{color:red}" {
+		t.Errorf("static body = %q", got)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "text/css") {
+		t.Errorf("static content-type = %q", ct)
+	}
+
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, httptest.NewRequest("GET", "/static/missing.css", nil))
+	if w2.Code != http.StatusNotFound {
+		t.Fatalf("missing static status = %d", w2.Code)
+	}
+
+	w3 := httptest.NewRecorder()
+	r.ServeHTTP(w3, httptest.NewRequest("GET", "/static/../secret.txt", nil))
+	if w3.Code != http.StatusNotFound {
+		t.Fatalf("traversal status = %d (must be 404)", w3.Code)
 	}
 }

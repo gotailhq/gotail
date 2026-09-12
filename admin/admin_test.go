@@ -84,7 +84,7 @@ func TestMain(m *testing.M) {
 	page.RegisterPageType(&testPage{})
 	page.RegisterPageType(&testStreamPage{})
 	snippet.ResetSnippets()
-	snippet.RegisterSnippet(author{}, snippet.WithDisplayName("Authors"))
+	snippet.RegisterSnippet(author{}, "", "")
 	os.Exit(m.Run())
 }
 
@@ -778,4 +778,57 @@ func makeMultipart(filename string, data []byte) (io.Reader, string) {
 		panic(err)
 	}
 	return &buf, mw.FormDataContentType()
+}
+
+func TestSetupFlow(t *testing.T) {
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &auth.User{}, &versioning.Revision{})
+
+	sessions := auth.NewStore(0)
+	enforcer, err := rbac.NewEnforcer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := page.NewStore(db)
+	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})
+
+	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site")
+	srv.SetSetupToken("tok-123")
+	e := srv.Engine()
+
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/admin/api/setup", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		e.ServeHTTP(w, req)
+		return w
+	}
+
+	// A wrong token is a plain 404 (the endpoint does not advertise itself).
+	w := post(`{"token":"wrong","email":"a@b.c","password":"pw"}`)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("bad token: %d (want 404)", w.Code)
+	}
+
+	// Missing email/password is a 400.
+	w = post(`{"token":"tok-123"}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("missing fields: %d (want 400)", w.Code)
+	}
+
+	// Valid token creates the first superuser and clears the token.
+	w = post(`{"token":"tok-123","email":"admin@test.dev","password":"pw","first_name":"Admin","last_name":"User"}`)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("setup post: %d %s", w.Code, w.Body.String())
+	}
+	var n int64
+	if err := db.Model(&auth.User{}).Where("is_superuser = ?", true).Count(&n).Error; err != nil || n != 1 {
+		t.Fatalf("superuser count = %d (want 1)", n)
+	}
+
+	// Setup is one-shot: the same token now 404s.
+	w = post(`{"token":"tok-123","email":"other@test.dev","password":"pw"}`)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("post-setup: %d (want 404)", w.Code)
+	}
 }

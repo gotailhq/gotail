@@ -25,25 +25,51 @@ type Handler struct {
 	db         *gorm.DB
 	pages      *page.Store
 	mediaStore *media.Store
+	staticDir  string
 	baseURL    string
 	templates  sync.Map // path -> *template.Template (cached parsed templates)
 }
 
-// New builds the public site handler. baseURL is the public origin used for
-// sitemap URLs (e.g. "https://example.com").
-func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, baseURL string) *Handler {
-	return &Handler{db: db, pages: pages, mediaStore: mediaStore, baseURL: baseURL}
+// New builds the public site handler. staticDir is the on-disk directory of
+// the project's static assets, served at /static/*; baseURL is the public
+// origin used for sitemap URLs (e.g. "https://example.com").
+func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir, baseURL string) *Handler {
+	return &Handler{db: db, pages: pages, mediaStore: mediaStore, staticDir: staticDir, baseURL: baseURL}
 }
 
 // Register mounts the public routes on engine, with page serving as the
 // NoRoute fallback (any unmatched path is a page URL). Applications that also
 // serve an admin SPA may override the NoRoute handler after Register (see
-// gotail.App.setupNoRoute); the last registration wins.
+// gotails.App.setupNoRoute); the last registration wins.
 func (h *Handler) Register(engine *gin.Engine) {
 	engine.GET("/media/*path", h.serveMedia)
+	engine.GET("/static/*path", h.serveStatic)
 	engine.GET("/sitemap.xml", h.sitemap)
 	engine.GET("/robots.txt", h.robots)
 	engine.NoRoute(h.servePage)
+}
+
+// serveStatic serves a file from the project's static directory (e.g.
+// /static/style.css -> <staticDir>/style.css). Paths that escape the
+// directory are rejected with 404.
+func (h *Handler) serveStatic(c *gin.Context) {
+	rel := strings.TrimPrefix(c.Param("path"), "/")
+	root, err := filepath.Abs(h.staticDir)
+	if err != nil {
+		h.serverError(c)
+		return
+	}
+	full, err := filepath.Abs(filepath.Join(root, rel))
+	if err != nil || !strings.HasPrefix(full, root+string(os.PathSeparator)) {
+		h.notFound(c)
+		return
+	}
+	info, err := os.Stat(full)
+	if err != nil || info.IsDir() {
+		h.notFound(c)
+		return
+	}
+	c.File(full)
 }
 
 // ServePage exposes the page-serving fallback so an application's NoRoute

@@ -29,10 +29,11 @@ type Server struct {
 	catalog    *i18n.MessageCatalog
 	revisions  *versioning.Store
 	siteName   string
+	setupToken string // one-time first-admin setup token; empty disables /admin/setup
 }
 
 // NewServer builds the admin server on its own Gin engine. The caller is
-// responsible for creating the stores (typically via gotail.New).
+// responsible for creating the stores (typically via gotails.New).
 func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string) *Server {
 	gin.SetMode(gin.ReleaseMode)
 	s := &Server{
@@ -52,10 +53,15 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 	return s
 }
 
-// Engine exposes the underlying Gin engine (for gotail.App wiring).
+// Engine exposes the underlying Gin engine (for gotails.App wiring).
 func (s *Server) Engine() *gin.Engine { return s.engine }
 
 // Mount registers the admin JSON API routes on an external engine (used by
-// gotail.App to serve /admin/api/* alongside the public site). The route
+// gotails.App to serve /admin/api/* alongside the public site). The route
 // table itself lives in api.go.
 func (s *Server) Mount(engine *gin.Engine) { s.registerRoutes(engine) }
+
+// SetSetupToken enables the first-admin welcome page at /admin/setup with the
+// given one-time token. App.Run calls it when no superuser exists yet and
+// prints the resulting setup link to stdout.
+func (s *Server) SetSetupToken(token string) { s.setupToken = token }

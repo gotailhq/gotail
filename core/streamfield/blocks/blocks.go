@@ -39,7 +39,7 @@ import (
 
 // RegisterAll registers every built-in self-describing block type with the
 // global registry. It is idempotent: types already registered (for example
-// when gotail.New runs more than once in a process) are left untouched.
+// when gotails.New runs more than once in a process) are left untouched.
 // Configurable blocks (struct, stream, choice, multiple_choice) must be
 // registered by name — see RegisterStructBlock, RegisterStreamBlock,
 // RegisterChoiceBlock, RegisterMultipleChoiceBlock.

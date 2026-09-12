@@ -1,4 +1,4 @@
-package gotail
+package gotails
 
 import (
 	"embed"

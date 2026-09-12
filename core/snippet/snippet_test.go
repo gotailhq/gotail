@@ -36,7 +36,7 @@ func setup(t *testing.T) (*snippet.Repository[Author], *gorm.DB) {
 	t.Helper()
 	db := testutil.NewTestDB(t, &Author{})
 	snippet.ResetSnippets()
-	snippet.RegisterSnippet(&Author{}, snippet.WithMenuIcon("users"))
+	snippet.RegisterSnippet(&Author{}, "users", "")
 	return snippet.NewRepository[Author](db), db
 }
 

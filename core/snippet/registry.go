@@ -45,24 +45,6 @@ type Config struct {
 	Description string
 }
 
-// SnippetOption customizes a snippet registration.
-type SnippetOption func(*Config)
-
-// WithDisplayName overrides the display name shown in the admin menu.
-func WithDisplayName(name string) SnippetOption {
-	return func(c *Config) { c.DisplayName = name }
-}
-
-// WithMenuIcon sets the icon name for the admin sidebar entry.
-func WithMenuIcon(icon string) SnippetOption {
-	return func(c *Config) { c.MenuIcon = icon }
-}
-
-// WithDescription sets a short description shown in the admin UI.
-func WithDescription(desc string) SnippetOption {
-	return func(c *Config) { c.Description = desc }
-}
-
 // Registration is a registered snippet type: its prototype, a factory for
 // fresh instances, and its display configuration.
 type Registration struct {
@@ -76,10 +58,12 @@ var (
 	snippets  = map[string]*Registration{}
 )
 
-// RegisterSnippet registers a snippet model under its table name. The factory
-// allocates fresh instances via reflection, so the caller's prototype is never
-// mutated by CRUD operations.
-func RegisterSnippet(model SnippetInterface, opts ...SnippetOption) *Registration {
+// RegisterSnippet registers a snippet model under its table name. The display
+// name comes from the model's own DisplayName() method; menuIcon and
+// description are the admin sidebar metadata (empty strings are fine). The
+// factory allocates fresh instances via reflection, so the caller's prototype
+// is never mutated by CRUD operations.
+func RegisterSnippet(model SnippetInterface, menuIcon, description string) *Registration {
 	if model == nil {
 		panic("snippet: cannot register nil model")
 	}
@@ -88,10 +72,7 @@ func RegisterSnippet(model SnippetInterface, opts ...SnippetOption) *Registratio
 		panic("snippet: model has empty TableName()")
 	}
 
-	cfg := Config{DisplayName: model.DisplayName()}
-	for _, o := range opts {
-		o(&cfg)
-	}
+	cfg := Config{DisplayName: model.DisplayName(), MenuIcon: menuIcon, Description: description}
 	if cfg.DisplayName == "" {
 		cfg.DisplayName = table
 	}

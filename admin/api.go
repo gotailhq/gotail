@@ -48,6 +48,7 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 
 	// Auth (no session required).
 	r.POST("/api/login", s.apiLogin)
+	r.POST("/api/setup", s.apiSetup) // first-admin creation; token-gated, one-shot
 
 	// Protected JSON API.
 	api := r.Group("/api")

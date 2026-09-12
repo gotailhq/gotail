@@ -1,11 +1,13 @@
 // Package gotail is the top-level wiring for a GoTail application: one
-// Config, one App, and SetupAdmin/SetupSite/Run. Application
-// code registers its page types, snippets, and blocks before calling the
-// setup methods; everything else (database, stores, routes) is handled here.
-package gotail
+// Config, one App, and SetupAdmin/SetupSite/Run. Application code registers
+// its page types and snippets on the app before calling the setup methods;
+// everything else (database, stores, routes) is handled here.
+package gotails
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -52,6 +54,10 @@ type Config struct {
 	// MediaDir is the on-disk directory for uploaded files; defaults to
 	// "media".
 	MediaDir string
+	// StaticDir is the on-disk directory of the project's static assets
+	// (CSS/JS/images referenced by page templates), served at /static/*;
+	// defaults to "static".
+	StaticDir string
 	// BaseURL is the public base URL of the site (used in sitemap/robots and
 	// media URLs); defaults to "".
 	BaseURL string
@@ -72,9 +78,10 @@ type App struct {
 	siteH      *site.Handler
 }
 
-// New opens the database, migrates all core tables (plus any snippet models
-// already registered), and builds the stores. Register page types and
-// snippets before calling SetupAdmin/SetupSite.
+// New opens the database, migrates all core tables, and builds the stores
+// from the explicit Config. Register page types and snippets on the app
+// before calling SetupAdmin/SetupSite; SetupAdmin migrates registered snippet
+// tables alongside the admin setup.
 func New(cfg Config) (*App, error) {
 	blocks.RegisterAll() // built-in StreamField block types
 	if cfg.SiteName == "" {
@@ -82,6 +89,9 @@ func New(cfg Config) (*App, error) {
 	}
 	if cfg.MediaDir == "" {
 		cfg.MediaDir = "media"
+	}
+	if cfg.StaticDir == "" {
+		cfg.StaticDir = "static"
 	}
 
 	db, err := openDB(cfg.DatabaseURL)
@@ -102,12 +112,6 @@ func New(cfg Config) (*App, error) {
 	for _, m := range coreModels {
 		if err := db.AutoMigrate(m); err != nil {
 			return nil, fmt.Errorf("gotail: migrating %T: %w", m, err)
-		}
-	}
-	// Snippet tables (registered before New).
-	for _, reg := range snippet.AllSnippets() {
-		if err := db.AutoMigrate(reg.Proto); err != nil {
-			return nil, fmt.Errorf("gotail: migrating snippet %q: %w", reg.Proto.TableName(), err)
 		}
 	}
 
@@ -146,10 +150,65 @@ func (a *App) MediaDir() string { return a.cfg.MediaDir }
 // Engine exposes the Gin engine after setup (mainly for tests).
 func (a *App) Engine() *gin.Engine { return a.engine }
 
-// SetupAdmin mounts the admin JSON API at /admin/api/*. The React SPA that
-// consumes it is served for every other /admin/* path from the embedded
-// bundle (frontend/dist) by App.Run's NoRoute fallback.
+// Config returns the configuration the App was built with.
+func (a *App) Config() Config { return a.cfg }
+
+// RegisterPageType registers a page type on this app; call it before
+// SetupSite, which bootstraps the homepage from the first registered type.
+func (a *App) RegisterPageType(p page.PageInterface) { page.RegisterPageType(p) }
+
+// SnippetMeta is the admin sidebar metadata for a snippet type. The display
+// name itself comes from the model's own DisplayName() method; both fields
+// may be empty.
+type SnippetMeta struct {
+	Icon        string
+	Description string
+}
+
+// RegisterSnippet registers a snippet type on this app; call it before
+// SetupAdmin, which migrates the registered snippet tables.
+func (a *App) RegisterSnippet(s snippet.SnippetInterface, meta SnippetMeta) {
+	snippet.RegisterSnippet(s, meta.Icon, meta.Description)
+}
+
+// ErrSuperuserExists is returned by CreateSuperuser when a superuser account
+// already exists; like the /admin/setup welcome page, it can only ever create
+// the first one.
+var ErrSuperuserExists = errors.New("gotail: superuser already exists")
+
+// CreateSuperuser creates a superuser account programmatically — for seeding
+// or code-based setups where the welcome page is not used (no terminal
+// access). It returns ErrSuperuserExists if any superuser already exists.
+// A successful creation also clears the one-time setup token, so the
+// /admin/setup endpoint can never outlive the first admin.
+func (a *App) CreateSuperuser(email, password, firstName, lastName string) (*auth.User, error) {
+	var n int64
+	if err := a.db.Model(&auth.User{}).Where("is_superuser = ?", true).Count(&n).Error; err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		return nil, ErrSuperuserExists
+	}
+	u, err := auth.CreateSuperuser(a.db, email, password, firstName, lastName)
+	if err != nil {
+		return nil, err
+	}
+	if a.adminSrv != nil {
+		a.adminSrv.SetSetupToken("")
+	}
+	return u, nil
+}
+
+// SetupAdmin migrates registered snippet tables, then mounts the admin JSON
+// API at /admin/api/*. The React SPA that consumes it is served for every
+// other /admin/* path from the embedded bundle (frontend/dist) by App.Run's
+// NoRoute fallback.
 func (a *App) SetupAdmin() {
+	for _, reg := range snippet.AllSnippets() {
+		if err := a.db.AutoMigrate(reg.Proto); err != nil {
+			panic(fmt.Sprintf("gotail: migrating %T: %v", reg.Proto, err))
+		}
+	}
 	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName)
 	srv.Mount(a.engine)
 	a.adminSrv = srv
@@ -166,7 +225,7 @@ func (a *App) SetupSite() {
 	if err := a.ensureRootAndSite(); err != nil {
 		panic(fmt.Sprintf("gotail: %v", err))
 	}
-	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.BaseURL)
+	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL)
 	h.Register(a.engine)
 	a.siteH = h
 
@@ -321,9 +380,14 @@ func (a *App) SetupNoRoute() {
 	})
 }
 
-// Run starts the HTTP server on addr and blocks until SIGINT/SIGTERM.
+// Run starts the HTTP server on addr and blocks until SIGINT/SIGTERM. When no
+// superuser exists yet, it prints a one-time setup link to stdout; opening it
+// shows the welcome page where the first admin account is created.
 func (a *App) Run(addr string) error {
 	a.SetupNoRoute()
+	if link := a.setupLink(addr); link != "" {
+		fmt.Println("First admin setup: " + link)
+	}
 	srv := &http.Server{Addr: addr, Handler: a.engine}
 
 	go func() {
@@ -340,6 +404,43 @@ func (a *App) Run(addr string) error {
 		return nil
 	}
 	return err
+}
+
+// setupLink returns the first-admin setup URL when no superuser exists yet,
+// arming the admin server's one-time setup token in the process. The token is
+// random and only ever printed to stdout, so the endpoint stays closed to
+// anyone who has not seen the startup output. It returns "" when a superuser
+// already exists (or no admin server was set up).
+func (a *App) setupLink(addr string) string {
+	if a.adminSrv == nil {
+		return ""
+	}
+	var n int64
+	if err := a.db.Model(&auth.User{}).Where("is_superuser = ?", true).Count(&n).Error; err != nil || n > 0 {
+		return ""
+	}
+	token := randomToken()
+	a.adminSrv.SetSetupToken(token)
+
+	base := a.cfg.BaseURL
+	if base == "" {
+		host, port := "localhost", addr
+		if strings.HasPrefix(addr, ":") {
+			port = addr[1:]
+		} else if i := strings.LastIndex(addr, ":"); i >= 0 {
+			host, port = addr[:i], addr[i+1:]
+		}
+		base = "http://" + host + ":" + port
+	}
+	return base + "/admin/setup?token=" + token
+}
+
+func randomToken() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		panic(err) // crypto/rand failure is unrecoverable
+	}
+	return hex.EncodeToString(b)
 }
 
 // Close releases the database connection.
