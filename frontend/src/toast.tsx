@@ -1,40 +1,17 @@
-// Lightweight toast system replacing the server-side flash messages.
+// Toast notifications backed by HeroUI v3's toast system (see the docs at
+// heroui.com/docs/react/components/toast). The public API is unchanged for
+// pages: useToast() returns (kind, text) => void.
+//
+// The <Toast.Provider> region is mounted in main.tsx; this module only maps
+// the app's "ok"/"err" kinds onto HeroUI's semantic variants.
 
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-
-type Toast = { id: number; kind: "ok" | "err"; text: string };
+import { toast } from "@heroui/react";
 
 type ToastFn = (kind: "ok" | "err", text: string) => void;
 
-const ToastContext = createContext<ToastFn>(() => {});
-
-// useToast returns the toast function directly.
 export function useToast(): ToastFn {
-  return useContext(ToastContext);
-}
-
-export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const toast = useCallback((kind: "ok" | "err", text: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, kind, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
-  }, []);
-  return (
-    <ToastContext.Provider value={toast}>
-      {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`rounded-lg border px-4 py-2.5 text-sm shadow ${
-              t.kind === "ok" ? "border-green-200 bg-green-50 text-green-800" : "border-red-200 bg-red-50 text-red-700"
-            }`}
-          >
-            {t.text}
-          </div>
-        ))}
-      </div>
-    </ToastContext.Provider>
-  );
+  return (kind, text) => {
+    if (kind === "ok") toast.success(text);
+    else toast.danger(text);
+  };
 }

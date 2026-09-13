@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { Crumb, FieldView } from "../types";
-import { badgeDraft, badgeLive, btn, btnDanger, btnSecondary, card, muted } from "../ui";
+import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, Loading, PageHeader } from "../ui";
 import { useToast } from "../toast";
 
 type EditData = {
@@ -73,85 +74,70 @@ export function PageEditPage() {
 
   async function del() {
     if (!data) return;
-    if (!window.confirm(`Delete "${data.page.path}" and everything under it?`)) return;
-    setBusy(true);
-    try {
-      await api.del(`/pages/${id}`);
-      toast("ok", "Page deleted");
-      nav("/pages");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to delete page");
-      setBusy(false);
-    }
+    await api.del(`/pages/${id}`);
+    toast("ok", "Page deleted");
+    nav("/pages");
   }
 
-  if (error && !data) {
-    return <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>;
-  }
-  if (!data) return <p className={muted}>Loading…</p>;
+  if (error && !data) return <ErrorBanner>{error}</ErrorBanner>;
+  if (!data) return <Loading />;
 
   const { page, fields } = data;
 
   return (
-    <>
-      <nav className="mb-3 flex flex-wrap items-center gap-1 text-sm text-slate-500">
-        {page.breadcrumbs.map((c, i) => (
-          <span key={i} className="flex items-center gap-1">
-            {i > 0 && <span>/</span>}
-            {c.url ? (
-              <Link to={c.url} className="hover:text-blue-600">{c.label}</Link>
-            ) : (
-              <span className="font-medium text-slate-800">{c.label}</span>
-            )}
-          </span>
-        ))}
-      </nav>
+    <div>
+      <Crumbs crumbs={page.breadcrumbs} />
 
-      <div className="mb-4 flex items-center gap-3">
-        <h1 className="text-xl font-bold text-slate-800">Edit page</h1>
-        {page.live ? <span className={badgeLive}>Live</span> : <span className={badgeDraft}>Draft</span>}
-        {page.has_unpublished_changes && (
-          <span className={`${muted} text-xs`}>unpublished changes</span>
-        )}
-      </div>
+      <PageHeader title="Edit page">
+        <span className="flex items-center gap-2">
+          {page.live ? <Chip color="success" variant="soft">Live</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
+          {page.has_unpublished_changes && <span className="text-xs text-muted">unpublished changes</span>}
+        </span>
+      </PageHeader>
 
-      {error && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
 
-      <div className={card}>
-        <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-4">
-          {fields.map((f) => (
-            <Field key={f.name} field={f} form={form} />
-          ))}
+      <Card className="max-w-3xl">
+        <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <Card.Content className="space-y-4">
+            {fields.map((f) => (
+              <Field key={f.name} field={f} form={form} />
+            ))}
+          </Card.Content>
         </form>
-      </div>
+      </Card>
 
-      <div className="sticky bottom-0 mt-5 flex gap-2 border-t border-slate-200 bg-white/95 px-1 py-3 backdrop-blur">
-        <button onClick={save} disabled={busy} className={`${btn} ${busy ? "cursor-wait opacity-60" : ""}`}>
+      <div className="sticky bottom-0 mt-5 flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-white/95 px-1 py-3 backdrop-blur">
+        <Button type="button" isPending={busy} onPress={save}>
           Save draft
-        </button>
+        </Button>
         {/* A live page can both publish new draft changes and go offline; an
             unpublished page only has Publish. Publishing with no pending
             changes is a no-op, so it stays disabled in that case. */}
-        <button
-          onClick={publish}
-          disabled={busy || (page.live && !page.has_unpublished_changes)}
-          className={`${btnSecondary} ${busy || (page.live && !page.has_unpublished_changes) ? "cursor-wait opacity-60" : ""}`}
+        <Button
+          type="button"
+          variant="outline"
+          isDisabled={busy || (page.live && !page.has_unpublished_changes)}
+          onPress={publish}
         >
           Publish
-        </button>
+        </Button>
         {page.live && (
-          <button onClick={unpublish} disabled={busy} className={`${btnSecondary} ${busy ? "cursor-wait opacity-60" : ""}`}>
+          <Button type="button" variant="outline" isDisabled={busy} onPress={unpublish}>
             Unpublish
-          </button>
+          </Button>
         )}
         <div className="flex-1" />
-        <Link to={`/pages/${id}/revisions`} className={btnSecondary}>
+        <ActionButton to={`/pages/${id}/revisions`} variant="tertiary">
           Revisions
-        </Link>
-        <button onClick={del} disabled={busy} className={`${btnDanger} ${busy ? "cursor-wait opacity-60" : ""}`}>
-          Delete page
-        </button>
+        </ActionButton>
+        <ConfirmAction
+          title="Delete page"
+          body={`Delete "${page.path}" and everything under it? This cannot be undone.`}
+          label="Delete page"
+          action={del}
+        />
       </div>
-    </>
+    </div>
   );
 }

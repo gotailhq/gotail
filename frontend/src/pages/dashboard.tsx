@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Card, Heading, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { card, muted, RevisionStatus, table, td, th, tr } from "../ui";
+import { ActionButton, ErrorBanner, Loading, MutedText, PageHeader, RevisionStatus, SectionTitle, TableSurface } from "../ui";
 
 type Dash = {
   live_pages: number;
@@ -34,8 +35,8 @@ export function DashboardPage() {
     api.get<Dash>("/dashboard").then(setData).catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load dashboard"));
   }, []);
 
-  if (error) return <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>;
-  if (!data) return <p className={muted}>Loading…</p>;
+  if (error) return <ErrorBanner>{error}</ErrorBanner>;
+  if (!data) return <Loading />;
 
   const stats = [
     { label: "Live pages", value: data.live_pages },
@@ -44,74 +45,89 @@ export function DashboardPage() {
   ];
 
   return (
-    <>
-      <h1 className="mb-4 text-xl font-bold text-slate-800">Dashboard</h1>
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+    <div>
+      <PageHeader title="Dashboard">
+        <ActionButton to="/pages/new">New page</ActionButton>
+      </PageHeader>
+
+      <div className="mb-5 grid gap-4 sm:grid-cols-3">
         {stats.map((s) => (
-          <div key={s.label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="text-2xl font-bold text-slate-800">{s.value}</div>
-            <div className="mt-1 text-sm text-slate-500">{s.label}</div>
-          </div>
+          <Card key={s.label}>
+            <Card.Content className="flex flex-col">
+              <Heading level={3}>{s.value}</Heading>
+              <MutedText className="mt-1">{s.label}</MutedText>
+            </Card.Content>
+          </Card>
         ))}
       </div>
 
-      <div className={card}>
-        <h2 className="mb-3 text-base font-semibold text-slate-800">Snippets</h2>
-        {data.snippets.length === 0 ? (
-          <p className={muted}>No snippet types registered.</p>
-        ) : (
-          <table className={table}>
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50">
-                <th className={th}>Type</th>
-                <th className={th}>Count</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.snippets.map((s) => (
-                <tr key={s.name} className={tr}>
-                  <td className={td}>{s.name}</td>
-                  <td className={`${td} ${muted}`}>{s.count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      {/* Snippet types are optional: a project without any registered type gets
+          no empty section, just the revisions feed. */}
+      {data.snippets.length > 0 && (
+        <div className="mb-6">
+          <SectionTitle>Snippets</SectionTitle>
+          <TableSurface>
+            <Table variant="secondary">
+              <Table.ScrollContainer>
+                <Table.Content aria-label="Snippet types">
+                  <Table.Header>
+                    <Table.Column>Type</Table.Column>
+                    <Table.Column style={{ textAlign: "right" }}>Count</Table.Column>
+                  </Table.Header>
+                  <Table.Body>
+                    {data.snippets.map((s) => (
+                      <Table.Row key={s.name}>
+                        <Table.Cell>{s.name}</Table.Cell>
+                        <Table.Cell className="text-muted" style={{ textAlign: "right" }}>
+                          {s.count}
+                        </Table.Cell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </Table.Content>
+              </Table.ScrollContainer>
+            </Table>
+          </TableSurface>
+        </div>
+      )}
 
-      <div className={card}>
-        <h2 className="mb-3 text-base font-semibold text-slate-800">Recent revisions</h2>
+      <div>
+        <SectionTitle>Recent revisions</SectionTitle>
         {data.revisions.length === 0 ? (
-          <p className={muted}>No revisions yet.</p>
+          <MutedText>No revisions yet.</MutedText>
         ) : (
-          <table className={table}>
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50">
-                <th className={th}>Page</th>
-                <th className={th}>Author</th>
-                <th className={th}>Status</th>
-                <th className={th}>When</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.revisions.map((r, i) => (
-                <tr key={i} className={tr}>
-                  <td className={td}>
-                    <Link to={`/pages/${r.page_id}`} className="font-medium text-blue-700 hover:underline">
-                      {r.title}
-                    </Link>
-                  </td>
-                  <td className={`${td} ${muted}`}>{r.created_by || "—"}</td>
-                  <td className={td}>
-                    <RevisionStatus status={r.status} />
-                  </td>
-                  <td className={`${td} ${muted}`}>{timeAgo(r.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <TableSurface>
+            <Table variant="secondary">
+              <Table.ScrollContainer>
+                <Table.Content aria-label="Recent revisions">
+                  <Table.Header>
+                    <Table.Column style={{ minWidth: "180px" }}>Page</Table.Column>
+                    <Table.Column style={{ minWidth: "180px" }}>Author</Table.Column>
+                    <Table.Column>Status</Table.Column>
+                    <Table.Column>When</Table.Column>
+                  </Table.Header>
+                  <Table.Body>
+                    {data.revisions.map((r, i) => (
+                      <Table.Row key={i}>
+                        <Table.Cell>
+                          <Link to={"/pages/" + r.page_id} className="font-medium text-blue-600 hover:underline">
+                            {r.title}
+                          </Link>
+                        </Table.Cell>
+                        <Table.Cell className="text-muted">{r.created_by || "—"}</Table.Cell>
+                        <Table.Cell>
+                          <RevisionStatus status={r.status} />
+                        </Table.Cell>
+                        <Table.Cell className="text-muted">{timeAgo(r.created_at)}</Table.Cell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </Table.Content>
+              </Table.ScrollContainer>
+            </Table>
+          </TableSurface>
         )}
       </div>
-    </>
+    </div>
   );
 }

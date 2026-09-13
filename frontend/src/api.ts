@@ -18,6 +18,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  // Session expired mid-use: bounce to the login screen (the SPA is served
+  // under /admin/). Skipped for /me and /login — RequireAuth handles those.
+  if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {
+    window.location.assign("/admin/login");
+    throw new ApiError(401, "Session expired — sign in again.");
+  }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let data: unknown = null;

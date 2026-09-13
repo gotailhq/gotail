@@ -1,2 +1,29 @@
 /* Tailwind v4 entry for the admin SPA. Compiled by Vite into dist/assets. */
 @import "tailwindcss";
+/* HeroUI v3 styles — must come after tailwindcss (import order matters). */
+@import "@heroui/styles";
+
+/* Data-table container. HeroUI's default ("primary") table root paints its own
+   gray surface, which reads as a second, mismatched panel when a table sits on
+   a white page. The "secondary" table variant is made for embedding, so pair it
+   with this white hairline container: the header band and row separators keep
+   the structure, everything else stays white. */
+.table-card {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 3);
+  background-color: var(--surface);
+  overflow: hidden;
+}
+
+/* Nested table (e.g. a snippet list inside a form) shouldn't double up borders. */
+.card .table-card {
+  border-color: var(--separator);
+}
+
+/* HeroUI rounds the first and last header cells on every corner, which turns the
+   label band into a pill with rounded bottom ends. Flatten it: the container
+   already clips the top corners to its own radius. */
+.table-card .table__column:first-child,
+.table-card .table__column:last-child {
+  border-radius: 0;
+}

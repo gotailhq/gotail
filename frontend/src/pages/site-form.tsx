@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { Button, Card } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
-import { btn, btnGhost, card } from "../ui";
+import { ErrorBanner, LinkButton, Loading, PageHeader } from "../ui";
 import { useToast } from "../toast";
 
 type Form = { fields: FieldView[] };
@@ -41,23 +42,25 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
   }
 
   return (
-    <>
-      <h1 className="mb-4 text-xl font-bold text-slate-800">{mode === "new" ? "Add site" : "Edit site"}</h1>
-      <div className={card}>
-        {error && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-        <form onSubmit={submit} className="space-y-4">
-          {(data?.fields ?? []).map((f) => (
-            <Field key={f.name} field={f} form={form} />
-          ))}
-          {!data && !error && <p className="text-sm text-slate-500">Loading…</p>}
-          {data && (
-            <div className="flex gap-2 pt-1">
-              <button className={btn}>Save site</button>
-              <Link to="/settings/sites" className={btnGhost}>Cancel</Link>
-            </div>
-          )}
-        </form>
-      </div>
-    </>
+    <div>
+      <PageHeader title={mode === "new" ? "Add site" : "Edit site"} />
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {!data && !error && <Loading />}
+      {data && (
+        <Card className="max-w-3xl">
+          <form onSubmit={submit}>
+            <Card.Content className="space-y-4">
+              {data.fields.map((f) => (
+                <Field key={f.name} field={f} form={form} />
+              ))}
+            </Card.Content>
+            <Card.Footer className="flex gap-2">
+              <Button type="submit">Save site</Button>
+              <LinkButton to="/settings/sites">Cancel</LinkButton>
+            </Card.Footer>
+          </form>
+        </Card>
+      )}
+    </div>
   );
 }

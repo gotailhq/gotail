@@ -1,30 +1,39 @@
 // Chooser block editors: page, media (image/document) and snippet pickers.
+// Built on HeroUI v3 Select/ListBox controls.
 
 import { useEffect, useState } from "react";
-import { inputClass } from "../fields";
+import { ListBox, Select } from "@heroui/react";
 import { api } from "../api";
 import { fetchPages, fetchMedia, fetchSnippetTypes, useAsync, type SnippetRow } from "./chooserdata";
 
 export function PageChooser({ value, onChange }: { value: number; onChange: (id: number) => void }) {
   const { data, error } = useAsync(fetchPages);
-  if (error) return <p className="mt-1 text-xs text-red-600">{error}</p>;
+  if (error) return <p className="mt-1 text-xs text-danger">{error}</p>;
   const pages = data ?? [];
   const selected = pages.find((p) => p.id === value);
   return (
     <div className="mt-1">
-      <select
-        className={inputClass}
-        value={String(value)}
-        onChange={(e) => onChange(Number(e.target.value))}
-      >
-        <option value="0">— Choose page —</option>
-        {pages.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.title}
-            {p.live ? "" : " (unpublished)"}
-          </option>
-        ))}
-      </select>
+      <Select className="w-full" name="page" value={String(value)} placeholder="— Choose page —" onChange={(v) => onChange(Number(v))}>
+        <Select.Trigger>
+          <Select.Value />
+          <Select.Indicator />
+        </Select.Trigger>
+        <Select.Popover>
+          <ListBox>
+            <ListBox.Item id="0" textValue="Choose page">
+              — Choose page —
+              <ListBox.ItemIndicator />
+            </ListBox.Item>
+            {pages.map((p) => (
+              <ListBox.Item key={p.id} id={String(p.id)} textValue={p.title}>
+                {p.title}
+                {p.live ? "" : " (unpublished)"}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            ))}
+          </ListBox>
+        </Select.Popover>
+      </Select>
       {selected?.url && (
         <a className="mt-1 inline-block text-xs text-blue-600 hover:underline" href={selected.url}>
           View page
@@ -36,23 +45,31 @@ export function PageChooser({ value, onChange }: { value: number; onChange: (id:
 
 export function MediaChooser({ value, onChange }: { value: number; onChange: (id: number) => void }) {
   const { data, error } = useAsync(fetchMedia);
-  if (error) return <p className="mt-1 text-xs text-red-600">{error}</p>;
+  if (error) return <p className="mt-1 text-xs text-danger">{error}</p>;
   const images = data ?? [];
   const selected = images.find((i) => i.id === value);
   return (
     <div className="mt-1">
-      <select
-        className={inputClass}
-        value={String(value)}
-        onChange={(e) => onChange(Number(e.target.value))}
-      >
-        <option value="0">— Choose image —</option>
-        {images.map((i) => (
-          <option key={i.id} value={i.id}>
-            {i.title || `Image #${i.id}`} ({i.width}×{i.height})
-          </option>
-        ))}
-      </select>
+      <Select className="w-full" name="media" value={String(value)} placeholder="— Choose image —" onChange={(v) => onChange(Number(v))}>
+        <Select.Trigger>
+          <Select.Value />
+          <Select.Indicator />
+        </Select.Trigger>
+        <Select.Popover>
+          <ListBox>
+            <ListBox.Item id="0" textValue="Choose image">
+              — Choose image —
+              <ListBox.ItemIndicator />
+            </ListBox.Item>
+            {images.map((i) => (
+              <ListBox.Item key={i.id} id={String(i.id)} textValue={i.title || `Image #${i.id}`}>
+                {i.title || `Image #${i.id}`} ({i.width}×{i.height})
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            ))}
+          </ListBox>
+        </Select.Popover>
+      </Select>
       {selected && (
         <img src={selected.file_url} alt={selected.title} className="mt-2 max-h-40 rounded-lg border border-slate-200" />
       )}
@@ -90,31 +107,60 @@ export function SnippetChooser({
     };
   }, [value.type]);
 
-  if (error) return <p className="mt-1 text-xs text-red-600">{error}</p>;
+  if (error) return <p className="mt-1 text-xs text-danger">{error}</p>;
   const typeList = types ?? [];
   return (
     <div className="mt-1 space-y-2">
-      <select className={inputClass} value={value.type} onChange={(e) => onChange(e.target.value, 0)}>
-        <option value="">— Choose snippet type —</option>
-        {typeList.map((t) => (
-          <option key={t.table} value={t.table}>
-            {t.display_name}
-          </option>
-        ))}
-      </select>
+      <Select
+        className="w-full"
+        name="snippet-type"
+        value={value.type || "__none__"}
+        placeholder="— Choose snippet type —"
+        onChange={(v) => {
+          const t = String(v ?? "");
+          onChange(t === "__none__" ? "" : t, 0);
+        }}
+      >
+        <Select.Trigger>
+          <Select.Value />
+          <Select.Indicator />
+        </Select.Trigger>
+        <Select.Popover>
+          <ListBox>
+            <ListBox.Item id="__none__" textValue="Choose snippet type">
+              — Choose snippet type —
+              <ListBox.ItemIndicator />
+            </ListBox.Item>
+            {typeList.map((t) => (
+              <ListBox.Item key={t.table} id={t.table} textValue={t.display_name}>
+                {t.display_name}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            ))}
+          </ListBox>
+        </Select.Popover>
+      </Select>
       {value.type && (
-        <select
-          className={inputClass}
-          value={String(value.id)}
-          onChange={(e) => onChange(value.type, Number(e.target.value))}
-        >
-          <option value="0">— Choose snippet —</option>
-          {rows.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.label}
-            </option>
-          ))}
-        </select>
+        <Select className="w-full" name="snippet" value={String(value.id)} placeholder="— Choose snippet —" onChange={(v) => onChange(value.type, Number(v))}>
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              <ListBox.Item id="0" textValue="Choose snippet">
+                — Choose snippet —
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+              {rows.map((r) => (
+                <ListBox.Item key={r.id} id={String(r.id)} textValue={r.label}>
+                  {r.label}
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              ))}
+            </ListBox>
+          </Select.Popover>
+        </Select>
       )}
     </div>
   );

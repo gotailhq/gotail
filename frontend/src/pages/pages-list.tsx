@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Table } from "@heroui/react";
 import { api, ApiError } from "../api";
-import type { Crumb, PageRow } from "../types";
-import { badgeDraft, badgeLive, btn, muted, table, td, th, tr } from "../ui";
+import type { PageRow } from "../types";
+import { ActionButton, Crumbs, ErrorBanner, LinkButton, Loading, MutedText, PageHeader, RevisionStatus, TableSurface } from "../ui";
 
-type ListData = { rows: PageRow[]; crumbs: Crumb[] };
+type ListData = { rows: PageRow[]; crumbs?: { label: string; url?: string; last?: boolean }[] };
 
 export function PagesListPage() {
   const [params] = useSearchParams();
@@ -12,86 +13,91 @@ export function PagesListPage() {
   const [data, setData] = useState<ListData | null>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    api
-      .get<ListData>(`/pages${section ? `?parent_id=${section}` : ""}`)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load pages"));
+  const load = useCallback(() => {
+    api.get<ListData>(`/pages${section ? `?parent_id=${section}` : ""}`).then(setData).catch((e) =>
+      setError(e instanceof ApiError ? e.message : "Failed to load pages"),
+    );
   }, [section]);
 
-  return (
-    <>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-800">Pages</h1>
-        <Link to="/pages/new" className={btn}>Add page</Link>
-      </div>
+  useEffect(() => {
+    setData(null);
+    load();
+  }, [load]);
 
-      {data && data.crumbs.length > 1 && (
-        <nav className="mb-3 flex flex-wrap items-center gap-1 text-sm text-slate-500">
-          {data.crumbs.map((c, i) => (
-            <span key={i} className="flex items-center gap-1">
-              {i > 0 && <span>/</span>}
-              {c.url ? (
-                <Link to={c.url} className="hover:text-blue-600">{c.label}</Link>
-              ) : (
-                <span className="font-medium text-slate-800">{c.label}</span>
-              )}
-            </span>
-          ))}
-        </nav>
+  const crumbs = data?.crumbs ?? [];
+
+  return (
+    <div>
+      <PageHeader title="Pages">
+        <ActionButton to="/pages/new">New page</ActionButton>
+      </PageHeader>
+
+      {crumbs.length > 1 && (
+        <div className="mb-4">
+          <Crumbs crumbs={crumbs} />
+        </div>
       )}
 
-      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-      {!data && !error && <p className={muted}>Loading…</p>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {!data && !error && <Loading />}
 
       {data && (
-        <table className={table}>
-          <thead>
-            <tr className="border-b border-slate-200 bg-slate-50">
-              <th className={th}>Title</th>
-              <th className={th}>Type</th>
-              <th className={th}>URL</th>
-              <th className={th}>Status</th>
-              <th className={th}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.length === 0 && (
-              <tr>
-                <td colSpan={5} className={`${td} ${muted}`}>No pages at this level.</td>
-              </tr>
-            )}
-            {data.rows.map((r) => (
-              <tr key={r.id} className={tr}>
-                <td className={td}>
-                  <Link to={`/pages/${r.id}`} className="font-medium text-blue-700 hover:underline">
-                    {r.title}
-                  </Link>
-                </td>
-                <td className={`${td} ${muted}`}>{r.type}</td>
-                <td className={`${td} ${muted}`}>{r.url ?? ""}</td>
-                <td className={td}>
-                  {r.live ? (
-                    <span className={badgeLive}>Live</span>
-                  ) : (
-                    <span className={badgeDraft}>Draft{r.has_unpublished_changes ? " · unpublished changes" : ""}</span>
+        <TableSurface>
+          <Table variant="secondary">
+            <Table.ScrollContainer>
+              <Table.Content aria-label="Pages">
+                <Table.Header>
+                  <Table.Column style={{ minWidth: "200px" }}>Title</Table.Column>
+                  <Table.Column style={{ minWidth: "150px" }}>Type</Table.Column>
+                  <Table.Column style={{ minWidth: "200px" }}>URL</Table.Column>
+                  <Table.Column>Status</Table.Column>
+                  <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
+                </Table.Header>
+                <Table.Body>
+                  {data.rows.length === 0 && (
+                    <Table.Row>
+                      <Table.Cell colSpan={5} className="text-muted">
+                        No pages at this level.
+                      </Table.Cell>
+                    </Table.Row>
                   )}
-                </td>
-                <td className={td}>
-                  <div className="flex gap-2">
-                    <Link to={`/pages/${r.id}`} className="text-sm text-blue-700 hover:underline">Edit</Link>
-                    {r.numchild > 0 && (
-                      <Link to={`/pages?section=${r.id}`} title="Open this section" className="text-sm text-slate-400 hover:text-blue-600">
-                        ›
-                      </Link>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  {data.rows.map((r) => (
+                    <Table.Row key={r.id}>
+                      <Table.Cell>
+                        <LinkButton to={"/pages/" + r.id}>{r.title || "(untitled)"}</LinkButton>
+                      </Table.Cell>
+                      <Table.Cell className="text-muted">{r.type}</Table.Cell>
+                      <Table.Cell className="text-muted">{r.url || "/"}</Table.Cell>
+                      <Table.Cell>
+                        <RevisionStatus status={r.live ? (r.has_unpublished_changes ? "published + draft" : "published") : "draft"} />
+                      </Table.Cell>
+                      <Table.Cell style={{ textAlign: "right" }}>
+                        <div className="flex items-center justify-end gap-4">
+                          <LinkButton to={`/pages/${r.id}`} className="text-muted">
+                            Edit
+                          </LinkButton>
+                          {r.numchild > 0 && (
+                            <LinkButton to={`/pages?section=${r.id}`} title="Open this section">
+                              ›
+                            </LinkButton>
+                          )}
+                        </div>
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table.Content>
+            </Table.ScrollContainer>
+          </Table>
+        </TableSurface>
       )}
-    </>
+
+      {data && data.rows.length > 0 && (
+        <MutedText className="mt-3">
+          {data.rows.length} page{data.rows.length === 1 ? "" : "s"}
+          {section ? " in this section" : ""}.
+        </MutedText>
+      )}
+    </div>
   );
 }

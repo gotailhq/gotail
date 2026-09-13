@@ -2,16 +2,22 @@
 // list of FieldView; this hook initializes values from that description and
 // builds the raw-string payload the API expects (checkboxes submit "1"/"").
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FieldView } from "./types";
 import type { FormState } from "./fields";
 
 export function useFormState(fields: FieldView[]): FormState {
   const [values, setValues] = useState<Record<string, string>>({});
   const [checked, setChecked] = useState<Record<string, boolean>>({});
+  // Tracks the field description we last initialized from, so re-renders that
+  // pass the same description (or a fresh empty one while loading) do not
+  // clobber in-progress edits.
+  const lastFields = useRef<FieldView[] | null>(null);
 
-  // (Re)initialize whenever the field description arrives/changes.
+  // (Re)initialize whenever a new field description arrives/changes.
   useEffect(() => {
+    if (fields.length === 0 || fields === lastFields.current) return;
+    lastFields.current = fields;
     const v: Record<string, string> = {};
     const c: Record<string, boolean> = {};
     for (const f of fields) {

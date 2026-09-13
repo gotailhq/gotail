@@ -2,11 +2,13 @@
 // kind; StreamEditor renders the ordered card list with add/remove/reorder.
 // They live in one file because they reference each other (a stream block
 // contains blocks, and blocks can contain streams).
+//
+// Controls are HeroUI v3 components: Button for actions, Select/ListBox with
+// sections for the "add block" picker.
 
 import { useMemo, useState } from "react";
+import { Button, Checkbox, Header, Input, Label, ListBox, Select } from "@heroui/react";
 import type { BlockField, BlockView } from "../types";
-import { inputClass } from "../fields";
-import { btnGhost } from "../ui";
 import { PrimitiveEditor } from "./primitives";
 import { RichTextEditor } from "./richtext";
 import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
@@ -41,51 +43,55 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
     case "raw_html":
       return (
         <textarea
-          className={`${inputClass} min-h-24 font-mono text-xs`}
+          className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs text-slate-800"
           value={typeof v.html === "string" ? v.html : ""}
           onChange={(e) => onChange({ ...v, html: e.target.value })}
         />
       );
     case "embed":
       return (
-        <input
+        <Input
           type="url"
-          className={inputClass}
+          className="mt-1 w-full"
           value={typeof v.url === "string" ? v.url : ""}
           onChange={(e) => onChange({ ...v, url: e.target.value })}
         />
       );
     case "choice":
       return (
-        <select
-          className={inputClass}
-          value={typeof v.value === "string" ? v.value : ""}
-          onChange={(e) => onChange({ ...v, value: e.target.value })}
-        >
-          {(view.options ?? []).map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        <Select className="mt-1 w-full" name={`choice-${view.type}`} value={typeof v.value === "string" ? v.value : ""} placeholder="— Choose —" onChange={(nv) => onChange({ ...v, value: String(nv ?? "") })}>
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              {(view.options ?? []).map((o) => (
+                <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
+                  {o.label}
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              ))}
+            </ListBox>
+          </Select.Popover>
+        </Select>
       );
     case "multi_choice": {
       const values: string[] = Array.isArray(v.values) ? v.values : [];
       return (
         <div className="mt-1 flex flex-wrap gap-3">
           {(view.options ?? []).map((o) => (
-            <label key={o.value} className="flex items-center gap-1.5 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-                checked={values.includes(o.value)}
-                onChange={(e) => {
-                  const next = e.target.checked ? [...values, o.value] : values.filter((x) => x !== o.value);
-                  onChange({ ...v, values: next });
-                }}
-              />
-              {o.label}
-            </label>
+            <Checkbox key={o.value} isSelected={values.includes(o.value)} onChange={(b) => {
+              const next = b ? [...values, o.value] : values.filter((x) => x !== o.value);
+              onChange({ ...v, values: next });
+            }}>
+              <Checkbox.Content>
+                <Checkbox.Control>
+                  <Checkbox.Indicator />
+                </Checkbox.Control>
+                {o.label}
+              </Checkbox.Content>
+            </Checkbox>
           ))}
         </div>
       );
@@ -108,7 +114,7 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
         <div className="mt-1 space-y-3">
           {(view.fields ?? []).map((f: BlockField) => (
             <div key={f.name}>
-              <label className="block text-sm font-medium text-slate-700">{f.label}</label>
+              <Label className="block text-sm font-medium">{f.label}</Label>
               {f.kind ? (
                 <PrimitiveEditor kind={f.kind} value={v[f.name]} onChange={(nv) => onChange({ ...v, [f.name]: nv })} />
               ) : f.block ? (
@@ -154,18 +160,16 @@ function IconBtn({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button
       type="button"
-      title={title ?? label}
+      size="sm"
+      variant={danger ? "danger-soft" : "tertiary"}
       aria-label={label}
-      disabled={disabled}
-      className={`rounded border px-1.5 py-0.5 text-xs ${
-        danger ? "border-red-300 bg-white text-red-600 hover:bg-red-50" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-100"
-      } disabled:cursor-not-allowed disabled:opacity-40`}
-      onClick={onClick}
+      isDisabled={disabled}
+      onPress={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -215,7 +219,7 @@ export function StreamEditor({
   return (
     <div className={nested ? "" : "mt-1"}>
       {items.length === 0 && (
-        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-500">
+        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-muted">
           No blocks yet — pick a block type below to add one.
         </div>
       )}
@@ -284,20 +288,30 @@ export function StreamEditor({
         })}
       </ol>
       <div className={`flex items-center gap-2 ${nested ? "mt-3" : "mt-4"}`}>
-        <select className={`${inputClass} w-auto`} value={pickType} onChange={(e) => setPickType(e.target.value)}>
-          {byCategory.map(([cat, list]) => (
-            <optgroup key={cat} label={cat}>
-              {list.map((b) => (
-                <option key={b.type} value={b.type}>
-                  {b.label}
-                </option>
+        <Select className="w-auto" name="block-type" value={pickType} onChange={(v) => setPickType(String(v ?? ""))}>
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              {byCategory.map(([cat, list]) => (
+                <ListBox.Section key={cat}>
+                  <Header>{cat}</Header>
+                  {list.map((b) => (
+                    <ListBox.Item key={b.type} id={b.type} textValue={b.label}>
+                      {b.label}
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                </ListBox.Section>
               ))}
-            </optgroup>
-          ))}
-        </select>
-        <button type="button" className={`${btnGhost} !px-3 !py-1.5`} onClick={addBlock}>
+            </ListBox>
+          </Select.Popover>
+        </Select>
+        <Button type="button" size="sm" variant="secondary" onPress={addBlock}>
           Add block
-        </button>
+        </Button>
       </div>
     </div>
   );

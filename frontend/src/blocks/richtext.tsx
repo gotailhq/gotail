@@ -1,19 +1,23 @@
 // Rich text editor: contenteditable region with a small formatting toolbar
-// and a source-view toggle.
+// and a source-view toggle. Toolbar buttons are HeroUI v3 Buttons.
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@heroui/react";
 
 function ToolBtn({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
   return (
-    <button
+    <Button
       type="button"
-      title={title}
-      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-      onMouseDown={(e) => e.preventDefault()} // keep the selection in the editor
-      onClick={onClick}
+      size="sm"
+      variant="tertiary"
+      aria-label={title}
+      className="px-2 py-0.5 text-xs font-semibold"
+      // Keep the selection in the editor: stop focus moving to the button.
+      onMouseDown={(e) => e.preventDefault()}
+      onPress={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 

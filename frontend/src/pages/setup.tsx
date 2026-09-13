@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { Alert, Button, Card, Heading, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { inputClass } from "../fields";
-import { btn } from "../ui";
+import { MutedText } from "../ui";
 
 // First-admin setup screen. The server prints a one-time link of the form
 // /admin/setup?token=... on first start; this page reads the token from the
@@ -34,38 +34,61 @@ export function SetupPage() {
 
   if (!token) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
-        <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h1 className="mb-1 text-xl font-bold tracking-tight text-slate-800">goTail</h1>
-          <p className="text-sm text-slate-500">
+      <div
+        className="flex min-h-screen items-center justify-center px-4"
+        style={{ backgroundColor: "var(--background-secondary)" }}
+      >
+        <Card className="w-full max-w-sm">
+          <Heading level={2} className="tracking-tight">goTail</Heading>
+          <MutedText>
             No setup link found. On first start the server prints a one-time setup URL to its
             terminal output — open that link to create the first admin account.
-          </p>
-        </div>
+          </MutedText>
+        </Card>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="mb-1 text-xl font-bold tracking-tight text-slate-800">goTail</h1>
-        <p className="mb-4 text-sm text-slate-500">No admin account exists yet. Create the first one:</p>
-        {error && (
-          <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
-        )}
-        <label className="block text-sm font-medium text-slate-700">Email</label>
-        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
-        <label className="mt-3 block text-sm font-medium text-slate-700">Password</label>
-        <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
-        <label className="mt-3 block text-sm font-medium text-slate-700">First name</label>
-        <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className={inputClass} />
-        <label className="mt-3 block text-sm font-medium text-slate-700">Last name</label>
-        <input value={lastName} onChange={(e) => setLastName(e.target.value)} className={inputClass} />
-        <button disabled={busy} className={`${btn} mt-4 w-full ${busy ? "cursor-wait opacity-60" : ""}`}>
-          {busy ? "Creating admin…" : "Create admin"}
-        </button>
-      </form>
+    <div
+      className="flex min-h-screen items-center justify-center px-4"
+      style={{ backgroundColor: "var(--background-secondary)" }}
+    >
+      <Card className="w-full max-w-sm">
+        <form onSubmit={submit} className="space-y-4">
+          <div>
+            <Heading level={2} className="tracking-tight">goTail</Heading>
+            <MutedText className="mt-1">No admin account exists yet. Create the first one:</MutedText>
+          </div>
+          {error && (
+            <Alert status="danger">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Description>{error}</Alert.Description>
+              </Alert.Content>
+            </Alert>
+          )}
+          <TextField name="email" type="email" value={email} onChange={(v) => setEmail(v)} isRequired fullWidth>
+            <Label>Email</Label>
+            <Input />
+          </TextField>
+          <TextField name="password" type="password" value={password} onChange={(v) => setPassword(v)} isRequired fullWidth>
+            <Label>Password</Label>
+            <Input />
+          </TextField>
+          <TextField name="firstName" value={firstName} onChange={(v) => setFirstName(v)} fullWidth>
+            <Label>First name</Label>
+            <Input />
+          </TextField>
+          <TextField name="lastName" value={lastName} onChange={(v) => setLastName(v)} fullWidth>
+            <Label>Last name</Label>
+            <Input />
+          </TextField>
+          <Button type="submit" fullWidth isPending={busy}>
+            {busy ? "Creating admin…" : "Create admin"}
+          </Button>
+        </form>
+      </Card>
     </div>
   );
 }

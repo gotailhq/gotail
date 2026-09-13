@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { Table } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { btn, muted, table, td, th, tr } from "../ui";
+import { ActionButton, ConfirmAction, ErrorBanner, LinkButton, Loading, MutedText, PageHeader, TableSurface } from "../ui";
 import { useToast } from "../toast";
 
 type ListData = { type_name: string; headers: string[]; rows: { id: number; cells: string[] }[] };
@@ -20,59 +21,71 @@ export function SnippetsListPage() {
     load();
   }, [load]);
 
-  async function del(id: number) {
-    if (!window.confirm("Delete this snippet?")) return;
-    try {
-      await api.del(`/snippets/${snippetTable}/${id}`);
+  const del = (id: number) =>
+    api.del(`/snippets/${snippetTable}/${id}`).then(() => {
       toast("ok", "Snippet deleted");
       load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to delete snippet");
-    }
-  }
+    });
 
   return (
-    <>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-800">{data?.type_name ?? "Snippets"}</h1>
-        <Link to={`/snippets/${snippetTable}/new`} className={btn}>Add snippet</Link>
-      </div>
+    <div>
+      <PageHeader title={data?.type_name ?? "Snippets"}>
+        <ActionButton to={`/snippets/${snippetTable}/new`}>Add snippet</ActionButton>
+      </PageHeader>
 
-      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-      {!data && !error && <p className={muted}>Loading…</p>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {!data && !error && <Loading />}
 
       {data && (
-        <table className={table}>
-          <thead>
-            <tr className="border-b border-slate-200 bg-slate-50">
-              {data.headers.map((h) => (
-                <th key={h} className={th}>{h}</th>
-              ))}
-              <th className={th}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.length === 0 && (
-              <tr>
-                <td colSpan={data.headers.length + 1} className={`${td} ${muted}`}>No snippets yet.</td>
-              </tr>
-            )}
-            {data.rows.map((r) => (
-              <tr key={r.id} className={tr}>
-                {r.cells.map((cell, i) => (
-                  <td key={i} className={`${td} ${i === 0 ? "font-medium text-slate-800" : muted}`}>{cell}</td>
-                ))}
-                <td className={td}>
-                  <div className="flex gap-2">
-                    <Link to={`/snippets/${snippetTable}/${r.id}`} className="text-sm text-blue-700 hover:underline">Edit</Link>
-                    <button onClick={() => void del(r.id)} className="cursor-pointer text-sm text-red-600 hover:underline">Delete</button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          <TableSurface>
+            <Table variant="secondary">
+              <Table.ScrollContainer>
+                <Table.Content aria-label="Snippets">
+                  <Table.Header>
+                    {data.headers.map((h) => (
+                      <Table.Column key={h} style={{ minWidth: "160px" }}>{h}</Table.Column>
+                    ))}
+                    <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
+                  </Table.Header>
+                  <Table.Body>
+                    {data.rows.length === 0 && (
+                      <Table.Row>
+                        <Table.Cell colSpan={data.headers.length + 1} className="text-muted">
+                          No snippets yet.
+                        </Table.Cell>
+                      </Table.Row>
+                    )}
+                    {data.rows.map((r) => (
+                      <Table.Row key={r.id}>
+                        {r.cells.map((cell, i) => (
+                          <Table.Cell key={i} className={i === 0 ? "font-medium" : "text-muted"}>
+                            {cell}
+                          </Table.Cell>
+                        ))}
+                        <Table.Cell style={{ textAlign: "right" }}>
+                          <div className="flex items-center justify-end gap-4">
+                            <LinkButton to={`/snippets/${snippetTable}/${r.id}`} className="text-muted">
+                              Edit
+                            </LinkButton>
+                            <ConfirmAction title="Delete snippet" body="Delete this snippet? This cannot be undone." label="Delete" action={() => del(r.id)} />
+                          </div>
+                        </Table.Cell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </Table.Content>
+              </Table.ScrollContainer>
+            </Table>
+          </TableSurface>
+
+          {data.rows.length > 0 && (
+            <MutedText className="mt-3">
+              {data.rows.length} snippet{data.rows.length === 1 ? "" : "s"}.
+            </MutedText>
+          )}
+        </>
       )}
-    </>
+    </div>
   );
 }

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { Alert, Button, Card, Chip, ListBox, Select, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import type { DiffResult, RevisionListData } from "../types";
-import { btn, btnGhost, card, muted, RevisionStatus, table, td, th, tr } from "../ui";
+import { ActionButton, ConfirmAction, ErrorBanner, Loading, MutedText, PageHeader, RevisionStatus, SectionTitle, TableSurface } from "../ui";
 
-const statusBadge: Record<string, string> = {
-  added: "rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-700",
-  removed: "rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700",
-  changed: "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700",
-  blocks_reordered: "rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-700",
+const diffChip: Record<string, "success" | "danger" | "warning" | "accent"> = {
+  added: "success",
+  removed: "danger",
+  changed: "warning",
+  blocks_reordered: "accent",
 };
 
 function fmtValue(v: unknown): string {
@@ -33,8 +34,8 @@ export function PageRevisionsPage() {
   const [busy, setBusy] = useState(false);
   const [diff, setDiff] = useState<DiffResult | null>(null);
   const [diffMode, setDiffMode] = useState("");
-  const [fromSel, setFromSel] = useState("");
-  const [toSel, setToSel] = useState("");
+  const [fromSel, setFromSel] = useState("0");
+  const [toSel, setToSel] = useState("0");
 
   const load = useCallback(() => {
     setError("");
@@ -78,15 +79,16 @@ export function PageRevisionsPage() {
   };
 
   const restore = (revId: number) => {
-    if (!window.confirm(`Restore revision ${revId}? The page will be updated to this version and published.`)) return;
     setBusy(true);
-    api
+    return api
       .post<{ message: string }>(`/pages/${id}/revisions/${revId}/restore`)
       .then(() => {
         setNotice("Revision restored and published.");
         load();
       })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Restore failed"))
+      .catch((e) => {
+        throw e instanceof ApiError ? e : new Error("Restore failed");
+      })
       .finally(() => setBusy(false));
   };
 
@@ -94,133 +96,166 @@ export function PageRevisionsPage() {
     `#${r.id} · ${r.created_at.replace("T", " ").slice(0, 19)}`;
 
   return (
-    <>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-800">Revisions</h1>
-        <Link to={`/pages/${id}`} className={btnGhost}>Back to page</Link>
-      </div>
+    <div>
+      <PageHeader title="Revisions">
+        <ActionButton to={`/pages/${id}`} variant="ghost">
+          Back to page
+        </ActionButton>
+      </PageHeader>
 
-      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-      {notice && <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">{notice}</div>}
-      {!data && !error && <p className={muted}>Loading…</p>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {notice && (
+        <Alert status="success" className="mb-4">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{notice}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      )}
+      {!data && !error && <Loading />}
 
       {data && (
         <>
-          <div className={card}>
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="flex flex-col gap-1 text-sm font-medium text-slate-600">
-                From revision
-                <select
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  value={fromSel}
-                  onChange={(e) => setFromSel(e.target.value)}
-                >
-                  <option value="">—</option>
-                  {data.revisions.map((r) => (
-                    <option key={r.id} value={r.id}>{revLabel(r)}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-medium text-slate-600">
-                To revision
-                <select
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  value={toSel}
-                  onChange={(e) => setToSel(e.target.value)}
-                >
-                  <option value="">—</option>
-                  {data.revisions.map((r) => (
-                    <option key={r.id} value={r.id}>{revLabel(r)}</option>
-                  ))}
-                </select>
-              </label>
-              <button className={btn} onClick={diffPair} disabled={busy || !fromSel || !toSel}>
+          <Card className="mb-4">
+            <Card.Content className="flex flex-wrap items-end gap-3">
+              <Select name="from-revision" value={fromSel} placeholder="From revision" onChange={(v) => setFromSel(String(v ?? "0"))}>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    <ListBox.Item id="0" textValue="Choose a from-revision">
+                      — Choose revision —
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                    {data.revisions.map((r) => (
+                      <ListBox.Item key={r.id} id={String(r.id)} textValue={revLabel(r)}>
+                        {revLabel(r)}
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    ))}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+              <Select name="to-revision" value={toSel} placeholder="To revision" onChange={(v) => setToSel(String(v ?? "0"))}>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    <ListBox.Item id="0" textValue="Choose a to-revision">
+                      — Choose revision —
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                    {data.revisions.map((r) => (
+                      <ListBox.Item key={r.id} id={String(r.id)} textValue={revLabel(r)}>
+                        {revLabel(r)}
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    ))}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+              <Button type="button" variant="outline" isDisabled={busy || fromSel === "0" || toSel === "0"} onPress={diffPair}>
                 Compare pair
-              </button>
-            </div>
+              </Button>
+            </Card.Content>
+          </Card>
+
+          <div className="mb-4">
+            <TableSurface>
+              <Table variant="secondary">
+                <Table.ScrollContainer>
+                  <Table.Content aria-label="Revisions">
+                    <Table.Header>
+                      <Table.Column>Revision</Table.Column>
+                      <Table.Column>Date</Table.Column>
+                      <Table.Column style={{ minWidth: "180px" }}>Author</Table.Column>
+                      <Table.Column>Status</Table.Column>
+                      <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
+                    </Table.Header>
+                    <Table.Body>
+                      {data.revisions.length === 0 && (
+                        <Table.Row>
+                          <Table.Cell colSpan={5} className="text-muted">
+                            No revisions recorded for this page yet.
+                          </Table.Cell>
+                        </Table.Row>
+                      )}
+                      {data.revisions.map((r) => (
+                        <Table.Row key={r.id}>
+                          <Table.Cell className="font-medium">
+                            #{r.id}
+                            {r.id === data.latest_revision_id && <span className="ml-2 text-xs text-muted">latest</span>}
+                          </Table.Cell>
+                          <Table.Cell className="text-muted">{r.created_at.replace("T", " ").slice(0, 19)}</Table.Cell>
+                          <Table.Cell className="text-muted">{r.created_by || "—"}</Table.Cell>
+                          <Table.Cell>
+                            <RevisionStatus status={r.status} />
+                          </Table.Cell>
+                          <Table.Cell style={{ textAlign: "right" }}>
+                            <div className="flex items-center justify-end gap-3">
+                              <Button size="sm" type="button" variant="ghost" isDisabled={busy} onPress={() => compare(r.id)}>
+                                Compare
+                              </Button>
+                              <ConfirmAction
+                                title="Restore revision"
+                                body={`Restore revision #${r.id}? The page will be updated to this version and published.`}
+                                label="Restore"
+                                action={() => restore(r.id)}
+                              />
+                            </div>
+                          </Table.Cell>
+                        </Table.Row>
+                      ))}
+                    </Table.Body>
+                  </Table.Content>
+                </Table.ScrollContainer>
+              </Table>
+            </TableSurface>
           </div>
 
-          <table className={table}>
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50">
-                <th className={th}>Revision</th>
-                <th className={th}>Date</th>
-                <th className={th}>Author</th>
-                <th className={th}>Status</th>
-                <th className={th}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.revisions.length === 0 && (
-                <tr>
-                  <td colSpan={5} className={`${td} ${muted}`}>No revisions recorded for this page yet.</td>
-                </tr>
-              )}
-              {data.revisions.map((r) => (
-                <tr key={r.id} className={tr}>
-                  <td className={`${td} font-medium`}>
-                    #{r.id}
-                    {r.id === data.latest_revision_id && (
-                      <span className="ml-2 text-xs text-slate-400">latest</span>
-                    )}
-                  </td>
-                  <td className={`${td} ${muted}`}>{r.created_at.replace("T", " ").slice(0, 19)}</td>
-                  <td className={`${td} ${muted}`}>{r.created_by || "—"}</td>
-                  <td className={td}>
-                    <RevisionStatus status={r.status} />
-                  </td>
-                  <td className={td}>
-                    <div className="flex gap-3">
-                      <button className="cursor-pointer text-sm text-blue-700 hover:underline" onClick={() => compare(r.id)} disabled={busy}>
-                        Compare
-                      </button>
-                      <button className="cursor-pointer text-sm text-red-600 hover:underline" onClick={() => restore(r.id)} disabled={busy}>
-                        Restore
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
           {diff && (
-            <div className={card}>
-              <h2 className="mb-3 text-base font-semibold text-slate-800">{diffMode}</h2>
+            <div>
+              <SectionTitle>{diffMode}</SectionTitle>
               {diff.fields.length === 0 ? (
-                <p className={muted}>No differences.</p>
+                <MutedText>No differences.</MutedText>
               ) : (
-                <table className={table}>
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50">
-                      <th className={th}>Field</th>
-                      <th className={th}>Change</th>
-                      <th className={th}>Old</th>
-                      <th className={th}>New</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {diff.fields.map((f, i) => (
-                      <tr key={i} className={tr}>
-                        <td className={`${td} font-medium`}>{f.field}</td>
-                        <td className={td}>
-                          <span className={statusBadge[f.status] ?? statusBadge.changed}>{f.status.replace("_", " ")}</span>
-                        </td>
-                        <td className={`${td} ${muted}`}>
-                          {short(fmtValue(f.old)) || <em>—</em>}
-                        </td>
-                        <td className={`${td} ${muted}`}>
-                          {short(fmtValue(f.new)) || <em>—</em>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <TableSurface>
+                  <Table variant="secondary">
+                    <Table.ScrollContainer>
+                      <Table.Content aria-label="Diff">
+                        <Table.Header>
+                          <Table.Column style={{ minWidth: "140px" }}>Field</Table.Column>
+                          <Table.Column>Change</Table.Column>
+                          <Table.Column style={{ minWidth: "200px" }}>Old</Table.Column>
+                          <Table.Column style={{ minWidth: "200px" }}>New</Table.Column>
+                        </Table.Header>
+                        <Table.Body>
+                          {diff.fields.map((f, i) => (
+                            <Table.Row key={i}>
+                              <Table.Cell className="font-medium">{f.field}</Table.Cell>
+                              <Table.Cell>
+                                <Chip color={diffChip[f.status] ?? "warning"} variant="soft">
+                                  {f.status.replace("_", " ")}
+                                </Chip>
+                              </Table.Cell>
+                              <Table.Cell className="text-muted">{short(fmtValue(f.old)) || <em>—</em>}</Table.Cell>
+                              <Table.Cell className="text-muted">{short(fmtValue(f.new)) || <em>—</em>}</Table.Cell>
+                            </Table.Row>
+                          ))}
+                        </Table.Body>
+                      </Table.Content>
+                    </Table.ScrollContainer>
+                  </Table>
+                </TableSurface>
               )}
             </div>
           )}
         </>
       )}
-    </>
+    </div>
   );
 }

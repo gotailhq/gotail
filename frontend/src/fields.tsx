@@ -1,16 +1,18 @@
 // Client-side renderer for one FieldView (the JSON form description sent by
 // the Go API). The control is chosen by `kind`; state lives in the parent
 // form (see formstate.ts) and values are submitted as raw strings.
+//
+// Controls are HeroUI v3 components (heroui.com/docs/react/components):
+// TextField/Input for scalar fields, Select/ListBox for choices, Checkbox
+// for booleans; block editors live under ./blocks.
 
 import { useMemo, type ReactNode } from "react";
+import { Checkbox, Description, Input, Label, ListBox, Select, TextArea, TextField } from "@heroui/react";
 import type { FieldView } from "./types";
 import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
 import { MediaChooser } from "./blocks/choosers";
 import { fetchSnippetRows, useAsync } from "./blocks/chooserdata";
 import { RichTextEditor } from "./blocks/richtext";
-
-export const inputClass =
-  "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
 
 export type FormState = {
   values: Record<string, string>;
@@ -27,7 +29,7 @@ function SnippetSelect({
   value,
   onChange,
 }: {
-  label: React.ReactNode;
+  label: ReactNode;
   helpText?: string;
   table: string;
   value: string;
@@ -39,118 +41,123 @@ function SnippetSelect({
     <div>
       {label}
       {error ? (
-        <p className="mt-1 text-xs text-red-600">{error}</p>
+        <p className="mt-1 text-xs text-danger">{error}</p>
       ) : (
-        <select
-          className={inputClass}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          <option value="0">— Choose snippet —</option>
-          {(data ?? []).map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.label}
-            </option>
-          ))}
-        </select>
+        <Select className="w-full" name="snippet" value={value} placeholder="— Choose snippet —" onChange={(v) => onChange(String(v ?? "0"))}>
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              <ListBox.Item id="0" textValue="Choose snippet">
+                — Choose snippet —
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+              {(data ?? []).map((r) => (
+                <ListBox.Item key={r.id} id={String(r.id)} textValue={r.label}>
+                  {r.label}
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              ))}
+            </ListBox>
+          </Select.Popover>
+        </Select>
       )}
-      {helpText && <p className="mt-1 text-xs text-slate-500">{helpText}</p>}
+      {helpText && <Description className="mt-1">{helpText}</Description>}
     </div>
   );
 }
 
 export function Field({ field, form }: { field: FieldView; form: FormState }) {
-  const label = (
-    <label className="block text-sm font-medium text-slate-700">
+  const labelText = (
+    <>
       {field.label}
-      {field.required && <span className="text-red-500"> *</span>}
-    </label>
+      {field.required && <span className="text-danger"> *</span>}
+    </>
   );
+  const help = field.help_text ? <Description>{field.help_text}</Description> : null;
 
   switch (field.kind) {
     case "select": {
       const value = form.values[field.name] ?? field.options?.find((o) => o.selected)?.value ?? "";
       return (
-        <div>
-          {label}
-          <select className={inputClass} value={value} onChange={(e) => form.setValue(field.name, e.target.value)}>
-            {(field.options ?? []).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
-        </div>
+        <Select className="w-full" name={field.name} value={value} placeholder="— Choose —" onChange={(v) => form.setValue(field.name, String(v ?? ""))}>
+          <Label>{labelText}</Label>
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              {(field.options ?? []).map((o) => (
+                <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
+                  {o.label}
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              ))}
+            </ListBox>
+          </Select.Popover>
+          {help}
+        </Select>
       );
     }
     case "checkbox":
       return (
-        <label className="mt-2 flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-            checked={!!form.checked[field.name]}
-            onChange={(e) => form.setCheckedValue(field.name, e.target.checked)}
-          />
-          {field.label}
-        </label>
+        <Checkbox isSelected={!!form.checked[field.name]} onChange={(b) => form.setCheckedValue(field.name, b)}>
+          <Checkbox.Content>
+            <Checkbox.Control>
+              <Checkbox.Indicator />
+            </Checkbox.Control>
+            {field.label}
+          </Checkbox.Content>
+        </Checkbox>
       );
     case "stream": {
       if (field.allowed_blocks && field.allowed_blocks.length > 0) {
         const items = parseStreamValue(form.values[field.name]);
         return (
           <div>
-            {label}
+            <Label className="block text-sm font-medium">{labelText}</Label>
             <StreamEditor
               allowed={field.allowed_blocks}
               items={items}
               onChange={(next) => form.setValue(field.name, serializeStreamItems(next))}
             />
-            {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
+            {help}
           </div>
         );
       }
       // No block descriptions (unknown/custom field): fall back to raw JSON.
       return (
-        <div>
-          {label}
-          <textarea
-            className={`${inputClass} min-h-40 font-mono text-xs`}
-            value={form.values[field.name] ?? ""}
-            onChange={(e) => form.setValue(field.name, e.target.value)}
-          />
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
-        </div>
+        <TextField className="w-full" name={field.name} value={form.values[field.name] ?? ""} onChange={(v) => form.setValue(field.name, v)}>
+          <Label>{labelText}</Label>
+          <TextArea rows={8} className="font-mono text-xs" />
+          {help}
+        </TextField>
       );
     }
     case "rich_text":
       return (
         <div>
-          {label}
-          <RichTextEditor
-            html={form.values[field.name] ?? ""}
-            onChange={(h) => form.setValue(field.name, h)}
-          />
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
+          <Label className="block text-sm font-medium">{labelText}</Label>
+          <RichTextEditor html={form.values[field.name] ?? ""} onChange={(h) => form.setValue(field.name, h)} />
+          {help}
         </div>
       );
     case "image":
     case "document":
       return (
         <div>
-          {label}
-          <MediaChooser
-            value={Number(form.values[field.name] ?? "0")}
-            onChange={(id) => form.setValue(field.name, String(id))}
-          />
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
+          <Label className="block text-sm font-medium">{labelText}</Label>
+          <MediaChooser value={Number(form.values[field.name] ?? "0")} onChange={(id) => form.setValue(field.name, String(id))} />
+          {help}
         </div>
       );
     case "snippet":
       return (
         <SnippetSelect
-          label={label}
+          label={<Label className="block text-sm font-medium">{labelText}</Label>}
           helpText={field.help_text}
           table={field.snippet_table ?? ""}
           value={form.values[field.name] ?? "0"}
@@ -159,64 +166,56 @@ export function Field({ field, form }: { field: FieldView; form: FormState }) {
       );
     case "textarea":
       return (
-        <div>
-          {label}
-          <textarea
-            className={`${inputClass} min-h-28`}
-            value={form.values[field.name] ?? ""}
-            onChange={(e) => form.setValue(field.name, e.target.value)}
-          />
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
-        </div>
+        <TextField className="w-full" name={field.name} value={form.values[field.name] ?? ""} onChange={(v) => form.setValue(field.name, v)} isRequired={field.required}>
+          <Label>{labelText}</Label>
+          <TextArea rows={5} />
+          {help}
+        </TextField>
       );
     case "number":
       return (
-        <div>
-          {label}
-          <input
-            type="number"
-            className={inputClass}
-            value={form.values[field.name] ?? ""}
-            onChange={(e) => form.setValue(field.name, e.target.value)}
-          />
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
-        </div>
+        <TextField className="w-full" name={field.name} type="number" value={form.values[field.name] ?? ""} onChange={(v) => form.setValue(field.name, v)} isRequired={field.required}>
+          <Label>{labelText}</Label>
+          <Input />
+          {help}
+        </TextField>
       );
     case "datetime":
       return (
-        <div>
-          {label}
-          <input
-            type="datetime-local"
-            className={inputClass}
-            value={form.values[field.name] ?? ""}
-            onChange={(e) => form.setValue(field.name, e.target.value)}
-          />
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
-        </div>
+        <TextField className="w-full" name={field.name} type="datetime-local" value={form.values[field.name] ?? ""} onChange={(v) => form.setValue(field.name, v)} isRequired={field.required}>
+          <Label>{labelText}</Label>
+          <Input />
+          {help}
+        </TextField>
       );
     case "file":
+      // Native file input: the control we need is the File object (we submit
+      // its name), which HeroUI's TextField onChange (a string) can't expose.
       return (
         <div>
-          {label}
-          <input type="file" className={inputClass} onChange={(e) => form.setValue(field.name, e.target.files?.[0]?.name ?? "")} />
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
+          <Label className="block text-sm font-medium">{labelText}</Label>
+          <input
+            type="file"
+            className="mt-1 block w-full cursor-pointer text-sm text-muted file:mr-2 file:cursor-pointer file:rounded-lg file:border file:border-[var(--border)] file:bg-[var(--surface)] file:px-3 file:py-1.5 file:text-sm"
+            onChange={(e) => form.setValue(field.name, e.target.files?.[0]?.name ?? "")}
+          />
+          {help}
         </div>
       );
-    case "email":
-    case "password":
-    default:
+    default: // text, email, password
       return (
-        <div>
-          {label}
-          <input
-            type={field.kind === "email" ? "email" : field.kind === "password" ? "password" : "text"}
-            className={inputClass}
-            value={form.values[field.name] ?? ""}
-            onChange={(e) => form.setValue(field.name, e.target.value)}
-          />
-          {field.help_text && <p className="mt-1 text-xs text-slate-500">{field.help_text}</p>}
-        </div>
+        <TextField
+          className="w-full"
+          name={field.name}
+          type={field.kind === "email" ? "email" : field.kind === "password" ? "password" : "text"}
+          value={form.values[field.name] ?? ""}
+          onChange={(v) => form.setValue(field.name, v)}
+          isRequired={field.required}
+        >
+          <Label>{labelText}</Label>
+          <Input />
+          {help}
+        </TextField>
       );
   }
 }
