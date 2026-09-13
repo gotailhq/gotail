@@ -1,10 +1,13 @@
 // Shared form state for API-driven forms. The Go API describes each form as a
-// list of FieldView; this hook initializes values from that description and
-// builds the raw-string payload the API expects (checkboxes submit "1"/"").
+// list of FieldView; this hook initializes values from that description, tracks
+// whether they differ from the loaded record, and builds the raw-string payload
+// the API expects (checkboxes submit "1"/"").
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FieldView } from "./types";
 import type { FormState } from "./fields";
+
+type Snapshot = { values: Record<string, string>; checked: Record<string, boolean> };
 
 export function useFormState(fields: FieldView[]): FormState {
   const [values, setValues] = useState<Record<string, string>>({});
@@ -13,6 +16,8 @@ export function useFormState(fields: FieldView[]): FormState {
   // pass the same description (or a fresh empty one while loading) do not
   // clobber in-progress edits.
   const lastFields = useRef<FieldView[] | null>(null);
+  // The loaded values, used to tell "edited" from "untouched".
+  const snapshot = useRef<Snapshot>({ values: {}, checked: {} });
 
   // (Re)initialize whenever a new field description arrives/changes.
   useEffect(() => {
@@ -28,15 +33,29 @@ export function useFormState(fields: FieldView[]): FormState {
       }
       c[f.name] = !!f.checked;
     }
+    snapshot.current = { values: { ...v }, checked: { ...c } };
     setValues(v);
     setChecked(c);
   }, [fields]);
 
+  // Discards edits, returning the form to the loaded record.
+  const reset = useCallback(() => {
+    setValues({ ...snapshot.current.values });
+    setChecked({ ...snapshot.current.checked });
+  }, []);
+
+  const dirty = useMemo(() => {
+    if (fields.length === 0) return false;
+    return JSON.stringify(values) !== JSON.stringify(snapshot.current.values) || JSON.stringify(checked) !== JSON.stringify(snapshot.current.checked);
+  }, [values, checked, fields.length]);
+
   return {
     values,
     checked,
+    dirty,
     setValue: (name, value) => setValues((s) => ({ ...s, [name]: value })),
     setCheckedValue: (name, b) => setChecked((s) => ({ ...s, [name]: b })),
+    reset,
   };
 }
 

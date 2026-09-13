@@ -9,6 +9,7 @@ export function RawJsonEditor({ value, onChange }: { value: any; onChange: (v: a
   return (
     <div className="mt-1">
       <TextArea
+        aria-label="Raw JSON value"
         className="min-h-24 w-full font-mono text-xs"
         value={text}
         onChange={(e) => {
@@ -21,7 +22,7 @@ export function RawJsonEditor({ value, onChange }: { value: any; onChange: (v: a
           }
         }}
       />
-      {bad && <p className="mt-1 text-xs text-red-600">Not valid JSON — the last valid value is kept.</p>}
+      {bad && <p className="mt-1 text-xs text-danger">Not valid JSON — the last valid value is kept.</p>}
     </div>
   );
 }

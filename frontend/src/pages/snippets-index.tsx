@@ -1,0 +1,116 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Table } from "@heroui/react";
+import { api, ApiError } from "../api";
+import { ActionButton, EmptyState, ErrorBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
+import { ChevronRightIcon, SnippetIcon } from "../icons";
+import { fetchSnippetTypes, type SnippetType } from "../blocks/chooserdata";
+import { useDocumentTitle } from "../hooks";
+
+type Dash = { snippets: { name: string; count: number }[] };
+
+// Directory of every registered snippet type. Snippet types are registered in
+// Go code, so this screen is built from the API: one row per type, each opening
+// its own list at /snippets/<table>.
+export function SnippetsIndexPage() {
+  const [types, setTypes] = useState<SnippetType[] | null>(null);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [error, setError] = useState("");
+  useDocumentTitle("Snippets");
+
+  useEffect(() => {
+    let alive = true;
+    // The list of types is required; the entry counts are a nice-to-have (they
+    // come from the dashboard summary, keyed by display name).
+    Promise.all([fetchSnippetTypes(), api.get<Dash>("/dashboard").catch(() => null)])
+      .then(([list, dash]) => {
+        if (!alive) return;
+        setTypes(list);
+        if (dash) setCounts(Object.fromEntries(dash.snippets.map((s) => [s.name, s.count])));
+      })
+      .catch((e) => {
+        if (alive) setError(e instanceof ApiError ? e.message : "Failed to load snippet types");
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const total = types?.length ?? 0;
+
+  return (
+    <div>
+      <PageHeader
+        title="Snippets"
+        description={
+          total > 0
+            ? `${total} type${total === 1 ? "" : "s"} of reusable content that pages and blocks can pick from.`
+            : "Reusable content that pages and StreamField blocks can pick from."
+        }
+      />
+
+      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      
+      {types && types.length === 0 && (
+        <EmptyState
+          icon={<SnippetIcon className="size-5" />}
+          title="No snippet types registered"
+          description="Snippet types are declared in the project's Go code with RegisterSnippet, then managed here."
+        />
+      )}
+
+      {types && types.length > 0 && (
+        <>
+          <TableSurface>
+            <Table variant="secondary">
+              <Table.ScrollContainer>
+                <Table.Content aria-label="Snippet types">
+                  <Table.Header>
+                    <Table.Column style={{ minWidth: "220px" }}>Type</Table.Column>
+                    <Table.Column style={{ minWidth: "180px" }}>Table</Table.Column>
+                    <Table.Column>Entries</Table.Column>
+                    <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
+                  </Table.Header>
+                  <Table.Body>
+                    {types.map((t) => (
+                      <Table.Row key={t.table}>
+                        <Table.Cell>
+                          <span className="flex items-center gap-2">
+                            <SnippetIcon className="size-4 shrink-0 text-muted" />
+                            <Link to={`/snippets/${t.table}`} className="font-medium text-accent hover:underline">
+                              {t.display_name}
+                            </Link>
+                          </span>
+                        </Table.Cell>
+                        <Table.Cell className="font-mono text-xs text-muted">{t.table}</Table.Cell>
+                        <Table.Cell className="text-muted">
+                          {counts[t.display_name] !== undefined ? counts[t.display_name] : "—"}
+                        </Table.Cell>
+                        <Table.Cell style={{ textAlign: "right" }}>
+                          <div className="flex items-center justify-end gap-2">
+                            <ActionButton to={`/snippets/${t.table}/new`} variant="ghost">
+                              Add
+                            </ActionButton>
+                            <IconLink
+                              to={`/snippets/${t.table}`}
+                              label={`Manage ${t.display_name}`}
+                              icon={<ChevronRightIcon className="size-4" />}
+                            />
+                          </div>
+                        </Table.Cell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </Table.Content>
+              </Table.ScrollContainer>
+            </Table>
+          </TableSurface>
+
+          <MutedText className="mt-3">
+            Each type is a Go model registered with RegisterSnippet; editing an entry updates every page that uses it.
+          </MutedText>
+        </>
+      )}
+    </div>
+  );
+}

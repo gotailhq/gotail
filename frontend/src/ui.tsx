@@ -4,17 +4,35 @@
 
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Alert, AlertDialog, Breadcrumbs, Button, Chip, Heading, Link as HeroLink, Spinner, TypographyRoot } from "@heroui/react";
+import { Alert, AlertDialog, Breadcrumbs, Button, Card, Chip, Heading, Link as HeroLink, TypographyRoot } from "@heroui/react";
 import type { Crumb } from "./types";
-import { useToast } from "./toast";
+import { logo } from "./brand";
+import { ChevronRightIcon, CloseIcon } from "./icons";
 
 // Muted secondary text (HeroUI theme token).
 export const muted = "text-muted";
 
 // Inline error banner — replaces the repeated red-box markup across pages.
-export function ErrorBanner({ children }: { children: ReactNode }) {
+export function ErrorBanner({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
   return (
-    <Alert status="danger" className="mb-3">
+    <Alert status="danger" className="mb-4">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Description>{children}</Alert.Description>
+      </Alert.Content>
+      {onDismiss && (
+        <Button size="sm" variant="ghost" aria-label="Dismiss error" onPress={onDismiss} className="-mr-1 shrink-0">
+          <CloseIcon className="size-4" />
+        </Button>
+      )}
+    </Alert>
+  );
+}
+
+// Success notice (e.g. "revision restored").
+export function SuccessBanner({ children }: { children: ReactNode }) {
+  return (
+    <Alert status="success" className="mb-4">
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Description>{children}</Alert.Description>
@@ -23,29 +41,43 @@ export function ErrorBanner({ children }: { children: ReactNode }) {
   );
 }
 
-// Centered loading indicator for page loads.
-export function Loading() {
+export function PageHeader({
+  title,
+  description,
+  crumbs,
+  children,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  crumbs?: Crumb[];
+  children?: ReactNode;
+}) {
   return (
-    <div className="flex justify-center py-10">
-      <Spinner />
-    </div>
-  );
-}
-
-export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="mb-5 flex items-center justify-between gap-3">
-      <Heading level={3}>{title}</Heading>
-      {children}
-    </div>
+    <>
+      {crumbs && crumbs.length > 0 && <Crumbs crumbs={crumbs} />}
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <Heading level={2} className="truncate">
+            {title}
+          </Heading>
+          {description && (
+            <TypographyRoot color="muted" type="body-sm" className="mt-1 block">
+              {description}
+            </TypographyRoot>
+          )}
+        </div>
+        {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      </div>
+    </>
   );
 }
 
 // Section heading inside a card (HeroUI Typography h4).
-export function SectionTitle({ children }: { children: ReactNode }) {
+export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
       <Heading level={4}>{children}</Heading>
+      {action}
     </div>
   );
 }
@@ -87,6 +119,25 @@ export function LinkButton({
   );
 }
 
+// External link (public site, uploaded files): a real anchor opening a new tab.
+export function ExternalLink({
+  href,
+  children,
+  title,
+  className,
+}: {
+  href: string;
+  children: ReactNode;
+  title?: string;
+  className?: string;
+}) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={className} title={title}>
+      {children}
+    </a>
+  );
+}
+
 // A HeroUI Button that navigates through the SPA router (for primary actions
 // in page headers and action bars). Defaults to the accent-filled variant so
 // the main action on a page is the one colored thing on it; use "outline" for
@@ -97,17 +148,99 @@ export function ActionButton({
   children,
   variant = "primary",
   size = "sm",
+  icon,
 }: {
   to: string;
   children: ReactNode;
   variant?: "primary" | "secondary" | "tertiary" | "ghost" | "outline" | "danger" | "danger-soft";
   size?: "sm" | "md" | "lg";
+  icon?: ReactNode;
 }) {
   const nav = useNavigate();
   return (
     <Button size={size} variant={variant} onPress={() => nav(to)}>
+      {icon}
       {children}
     </Button>
+  );
+}
+
+// Icon-only button for compact row actions (always carries an aria-label; the
+// native tooltip comes from the wrapping span, since HeroUI's Button has no
+// title prop). Forced square + fully round: HeroUI's small size is a rounded
+// rectangle, which looks off around a single glyph.
+export function IconAction({
+  label,
+  icon,
+  variant = "ghost",
+  onPress,
+  href,
+}: {
+  label: string;
+  icon: ReactNode;
+  variant?: "primary" | "secondary" | "tertiary" | "ghost" | "outline" | "danger" | "danger-soft";
+  onPress?: () => void;
+  href?: string;
+}) {
+  return (
+    <span className="inline-flex" title={label}>
+      <Button
+        size="sm"
+        variant={variant}
+        className="size-8 min-w-8 rounded-full p-0"
+        aria-label={label}
+        onPress={() => {
+          if (href) window.open(href, "_blank", "noopener");
+          else onPress?.();
+        }}
+      >
+        {icon}
+      </Button>
+    </span>
+  );
+}
+
+// Button that opens a URL outside the SPA (the public site, an uploaded file).
+export function ExternalButton({
+  href,
+  children,
+  icon,
+  variant = "outline",
+  size = "sm",
+}: {
+  href: string;
+  children: ReactNode;
+  icon?: ReactNode;
+  variant?: "primary" | "secondary" | "tertiary" | "ghost" | "outline" | "danger" | "danger-soft";
+  size?: "sm" | "md" | "lg";
+}) {
+  return (
+    <Button size={size} variant={variant} onPress={() => window.open(href, "_blank", "noopener")}>
+      {icon}
+      {children}
+    </Button>
+  );
+}
+
+// Icon-only button that navigates through the SPA router.
+export function IconLink({
+  to,
+  label,
+  icon,
+  variant = "ghost",
+}: {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  variant?: "primary" | "secondary" | "tertiary" | "ghost" | "outline" | "danger" | "danger-soft";
+}) {
+  const nav = useNavigate();
+  return (
+    <span className="inline-flex" title={label}>
+      <Button size="sm" variant={variant} className="size-8 min-w-8 rounded-full p-0" aria-label={label} onPress={() => nav(to)}>
+        {icon}
+      </Button>
+    </span>
   );
 }
 
@@ -139,11 +272,18 @@ export function RevisionStatus({ status }: { status: string }) {
 
 // Breadcrumb trail rendered with HeroUI Breadcrumbs; items that carry a URL
 // use the SPA router (the API sends router paths, not absolute URLs).
+//
+// HeroUI renders its chevron *inside* each item's default content, and the
+// custom `render` used for router links replaces that content — so linked items
+// carry the separator themselves, using HeroUI's own class for the styling. The
+// last crumb is the page you are on: no link, no separator.
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
     <Breadcrumbs className="mb-3">
-      {crumbs.map((c, i) =>
-        c.url ? (
+      {crumbs.map((c, i) => {
+        const isLast = i === crumbs.length - 1;
+        if (!c.url || isLast) return <Breadcrumbs.Item key={i}>{c.label}</Breadcrumbs.Item>;
+        return (
           <Breadcrumbs.Item
             key={i}
             render={(props) => (
@@ -151,58 +291,65 @@ export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
                 <Link to={c.url!} className="breadcrumbs__link">
                   {c.label}
                 </Link>
+                <ChevronRightIcon className="breadcrumbs__separator" data-slot="breadcrumbs-separator" />
               </li>
             )}
           >
             {c.label}
           </Breadcrumbs.Item>
-        ) : (
-          <Breadcrumbs.Item key={i}>{c.label}</Breadcrumbs.Item>
-        )
-      )}
+        );
+      })}
     </Breadcrumbs>
   );
 }
 
-// Destructive-action confirmation dialog (replaces window.confirm). The
-// dialog requires an explicit choice: HeroUI alert dialogs are not dismissable
-// by backdrop click or Escape, so a destructive action can never be triggered
-// accidentally.
-export function ConfirmAction({
+// Confirmation dialog for destructive actions. It requires an explicit choice:
+// HeroUI alert dialogs are not dismissable by backdrop click or Escape, so a
+// destructive action can never be triggered accidentally. Failures are shown
+// inside the dialog so the editor sees them next to the action.
+export function ConfirmDialog({
   title,
   body,
-  label,
+  confirmLabel,
+  cancelLabel = "Cancel",
   danger = true,
+  trigger,
   action,
 }: {
   title: string;
-  body: string;
-  label: string;
+  body: ReactNode;
+  confirmLabel: string;
+  cancelLabel?: string;
   danger?: boolean;
-  action: () => Promise<void>;
+  // Render prop: call the given callback from the trigger's own press handler.
+  trigger: (open: () => void) => ReactNode;
+  action: () => Promise<void> | void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const toast = useToast();
+  const [error, setError] = useState<string | null>(null);
 
   return (
     <>
-      <Button size="sm" type="button" variant={danger ? "danger-soft" : "secondary"} onPress={() => setOpen(true)}>
-        {label}
-      </Button>
+      {trigger(() => setOpen(true))}
       <AlertDialog.Backdrop isOpen={open} onOpenChange={setOpen}>
         <AlertDialog.Container>
-          <AlertDialog.Dialog className="sm:max-w-[400px]">
+          <AlertDialog.Dialog className="sm:max-w-[440px]">
             <AlertDialog.Header>
               <AlertDialog.Icon status={danger ? "danger" : "warning"} />
               <AlertDialog.Heading>{title}</AlertDialog.Heading>
             </AlertDialog.Header>
             <AlertDialog.Body>
-              <p>{body}</p>
+              <div className="text-sm">{body}</div>
+              {error && (
+                <p className="mt-3 text-xs text-danger" role="alert">
+                  {error}
+                </p>
+              )}
             </AlertDialog.Body>
             <AlertDialog.Footer>
               <Button slot="close" type="button" variant="ghost">
-                Cancel
+                {cancelLabel}
               </Button>
               <Button
                 isPending={busy}
@@ -210,24 +357,176 @@ export function ConfirmAction({
                 variant={danger ? "danger" : "primary"}
                 onPress={() => {
                   void (async () => {
+                    setError(null);
                     setBusy(true);
                     try {
                       await action();
                       setOpen(false);
                     } catch (e) {
-                      toast("err", e instanceof Error ? e.message : "Action failed");
+                      setError(e instanceof Error ? e.message : "Action failed");
                     } finally {
                       setBusy(false);
                     }
                   })();
                 }}
               >
-                {label}
+                {confirmLabel}
               </Button>
             </AlertDialog.Footer>
           </AlertDialog.Dialog>
         </AlertDialog.Container>
       </AlertDialog.Backdrop>
     </>
+  );
+}
+
+// Convenience wrapper: own button + confirmation dialog.
+export function ConfirmAction({
+  title,
+  body,
+  label,
+  confirmLabel,
+  danger = true,
+  icon,
+  action,
+}: {
+  title: string;
+  body: ReactNode;
+  label: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  icon?: ReactNode;
+  action: () => Promise<void>;
+}) {
+  return (
+    <ConfirmDialog
+      title={title}
+      body={body}
+      confirmLabel={confirmLabel ?? label}
+      danger={danger}
+      trigger={(open) => (
+        <Button size="sm" type="button" variant={danger ? "danger-soft" : "secondary"} className="shrink-0" onPress={open}>
+          {icon}
+          {label}
+        </Button>
+      )}
+      action={action}
+    />  );
+}
+
+// Prompt shown when in-progress edits are about to be lost (a blocked router
+// navigation). "Keep editing" cancels the navigation; "Discard" lets it run.
+export function UnsavedChangesDialog({
+  guard,
+  title = "Unsaved changes",
+  body = "This page has edits that have not been saved. Leaving now discards them.",
+}: {
+  guard: { blocked: boolean; proceed: () => void; reset: () => void };
+  title?: string;
+  body?: string;
+}) {
+  if (!guard.blocked) return null;
+  return (
+    <AlertDialog.Backdrop isOpen onOpenChange={() => guard.reset()}>
+      <AlertDialog.Container>
+        <AlertDialog.Dialog className="sm:max-w-[440px]">
+          <AlertDialog.Header>
+            <AlertDialog.Icon status="warning" />
+            <AlertDialog.Heading>{title}</AlertDialog.Heading>
+          </AlertDialog.Header>
+          <AlertDialog.Body>
+            <p className="text-sm">{body}</p>
+          </AlertDialog.Body>
+          <AlertDialog.Footer>
+            <Button type="button" variant="primary" onPress={guard.reset}>
+              Keep editing
+            </Button>
+            <Button type="button" variant="danger" onPress={guard.proceed}>
+              Discard changes
+            </Button>
+          </AlertDialog.Footer>
+        </AlertDialog.Dialog>
+      </AlertDialog.Container>
+    </AlertDialog.Backdrop>
+  );
+}
+
+// Chrome-free layout for the sign-in and first-run screens. The logo is part of
+// the card rather than floating above it.
+export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background-secondary px-4 py-10">
+      <Card className="w-full max-w-sm">
+        <Card.Header className="items-center text-center">
+          <img src={logo} alt="GoTail" width={96} height={96} className="mx-auto size-24 object-contain" />
+          <Card.Title className="mt-3">{title}</Card.Title>
+          {subtitle && <Card.Description>{subtitle}</Card.Description>}
+        </Card.Header>
+        <Card.Content>{children}</Card.Content>
+      </Card>
+    </div>
+  );
+}
+
+// The pinned bar at the bottom of every editing screen (see .action-bar in
+// index.css): primary action on the left, secondary/destructive on the right,
+// identical across page, snippet and site forms.
+export function FormActionBar({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
+  return (
+    <div className="action-bar sticky bottom-0 z-20 mt-6 flex flex-wrap items-center gap-2 border-t border-border py-3">
+      {children}
+      {hint && <span className="w-full text-xs text-muted sm:ml-2 sm:w-auto">{hint}</span>}
+    </div>
+  );
+}
+
+// Friendly empty state for lists and tables: icon, message, optional action.
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+}: {
+  icon?: ReactNode;
+  title: string;
+  description?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 py-12 text-center">
+      {icon && <span className="grid size-10 place-items-center rounded-full bg-surface-secondary text-muted">{icon}</span>}
+      <div>
+        <p className="font-medium">{title}</p>
+        {description && (
+          <TypographyRoot color="muted" type="body-sm" className="mx-auto mt-1 block max-w-md">
+            {description}
+          </TypographyRoot>
+        )}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+// A dashboard metric that links to the section it counts.
+export function StatCard({ label, value, to, icon }: { label: string; value: number | string; to?: string; icon?: ReactNode }) {
+  const body = (
+    <Card className={to ? "h-full transition-colors hover:bg-surface-hover" : "h-full"}>
+      <Card.Content className="flex flex-row items-center gap-3">
+        {icon && <span className="grid size-10 shrink-0 place-items-center text-muted">{icon}</span>}
+        <div className="min-w-0">
+          <div className="text-2xl font-semibold leading-tight">{value}</div>
+          <TypographyRoot color="muted" type="body-sm" className="block truncate">
+            {label}
+          </TypographyRoot>
+        </div>
+      </Card.Content>
+    </Card>
+  );
+  if (!to) return body;
+  return (
+    <Link to={to} className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+      {body}
+    </Link>
   );
 }

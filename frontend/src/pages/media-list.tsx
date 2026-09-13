@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
 import { api, ApiError, uploadMedia } from "../api";
 import type { MediaImage } from "../types";
-import { ConfirmAction, ErrorBanner, Loading, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
+import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
+import { ExternalLinkIcon, ImageIcon, SearchIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
+import { useDocumentTitle } from "../hooks";
+import { fileSize } from "../format";
 
 type ListData = { images: MediaImage[] };
 
@@ -14,23 +17,41 @@ export function MediaListPage() {
   const [title, setTitle] = useState("");
   const [altText, setAltText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [query, setQuery] = useState("");
   const toast = useToast();
+  useDocumentTitle("Images");
 
   const load = useCallback(() => {
-    api.get<ListData>("/media").then(setData).catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load images"));
+    api
+      .get<ListData>("/media")
+      .then(setData)
+      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load images"));
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  const pickFile = (f: File | null) => {
+    setFile(f);
+    // Prefill the title from the file name, unless the editor typed one.
+    if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
+  };
+
   async function upload(e: React.FormEvent) {
     e.preventDefault();
-    if (!file) return;
+    if (!file) {
+      // Kept enabled rather than disabled (a faded solid button reads as broken);
+      // the missing piece is named instead.
+      toast("err", "Choose a file to upload first");
+      return;
+    }
     setBusy(true);
+    setError("");
     try {
       await uploadMedia(file, title, altText);
-      toast("ok", "Image uploaded");
+      toast("ok", `“${title || file.name}” uploaded`);
       setFile(null);
       setTitle("");
       setAltText("");
@@ -62,100 +83,191 @@ export function MediaListPage() {
     }
   }
 
+  const images = data?.images ?? [];
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return images;
+    return images.filter((i) => i.title.toLowerCase().includes(q) || (i.alt_text ?? "").toLowerCase().includes(q));
+  }, [images, query]);
+
+  const missingAlt = images.filter((i) => !i.alt_text).length;
+
   return (
     <div>
-      <PageHeader title="Images" />
+      <PageHeader
+        title="Images"
+        description={
+          images.length > 0
+            ? `${images.length} image${images.length === 1 ? "" : "s"} in the library${missingAlt > 0 ? ` · ${missingAlt} without alt text` : ""}.`
+            : "Upload images once and reuse them in pages and blocks."
+        }
+      />
 
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-      {!data && !error && <Loading />}
-
+      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      
       {data && (
         <>
           <Card className="mb-6">
             <Card.Header>
-              <SectionTitle>Upload image</SectionTitle>
+              <SectionTitle>Upload an image</SectionTitle>
             </Card.Header>
             <Card.Content>
-              <form onSubmit={upload} className="flex flex-wrap items-end gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="text-sm text-muted" htmlFor="media-file">
-                    File
+              <form onSubmit={upload} className="space-y-4">
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                    pickFile(e.dataTransfer.files?.[0] ?? null);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-8 text-center transition-colors ${
+                    dragging ? "border-accent bg-accent-soft" : "border-border bg-surface-secondary"
+                  }`}
+                >
+                  <span className="grid size-10 place-items-center rounded-full bg-surface text-muted">
+                    <UploadIcon className="size-5" />
+                  </span>
+                  <p className="text-sm">
+                    {file ? (
+                      <>
+                        <span className="font-medium">{file.name}</span>{" "}
+                        <span className="text-muted">({fileSize(file.size)})</span>
+                      </>
+                    ) : (
+                      "Drag an image here, or choose a file"
+                    )}
+                  </p>
+                  <label htmlFor="media-file" className="cursor-pointer text-sm font-medium text-accent hover:underline">
+                    {file ? "Choose a different file" : "Browse files"}
                   </label>
-                  <input id="media-file" type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                  <input
+                    id="media-file"
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                  />
+                  <MutedText>PNG, JPEG, GIF, WebP or SVG.</MutedText>
                 </div>
-                <TextField className="w-64" value={title} onChange={setTitle}>
-                  <Label>Title</Label>
-                  <Input placeholder="Image title" />
-                </TextField>
-                <TextField className="w-64" value={altText} onChange={setAltText}>
-                  <Label>Alt text</Label>
-                  <Input placeholder="Description for accessibility" />
-                </TextField>
-                <Button type="submit" size="sm" variant="primary" isPending={busy}>
-                  Upload
-                </Button>
+
+                <div className="flex flex-wrap items-end gap-3">
+                  <TextField className="min-w-56 flex-1" value={title} onChange={setTitle}>
+                    <Label>Title</Label>
+                    <Input placeholder="How the image is listed in the library" />
+                  </TextField>
+                  <TextField className="min-w-56 flex-1" value={altText} onChange={setAltText}>
+                    <Label>Alt text</Label>
+                    <Input placeholder="Describe the image for screen readers" />
+                  </TextField>
+                  <Button type="submit" variant="primary" isPending={busy}>
+                    Upload
+                  </Button>
+                </div>
               </form>
             </Card.Content>
           </Card>
 
-          <TableSurface>
-            <Table variant="secondary">
-              <Table.ScrollContainer>
-                <Table.Content aria-label="Images">
-                  <Table.Header>
-                    <Table.Column style={{ minWidth: "72px" }}>Preview</Table.Column>
-                    <Table.Column style={{ minWidth: "140px" }}>Title</Table.Column>
-                    <Table.Column style={{ minWidth: "240px" }}>Alt text</Table.Column>
-                    <Table.Column>Dimensions</Table.Column>
-                    <Table.Column>Size</Table.Column>
-                    <Table.Column>Type</Table.Column>
-                    <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
-                  </Table.Header>
-                  <Table.Body>
-                    {data.images.length === 0 && (
-                      <Table.Row>
-                        <Table.Cell colSpan={7} className="text-muted">
-                          No images yet. Upload one above.
-                        </Table.Cell>
-                      </Table.Row>
-                    )}
-                    {data.images.map((img) => (
-                      <Table.Row key={img.id}>
-                        <Table.Cell>
-                          <img src={img.file_url} alt="" className="h-10 w-10 rounded object-cover" />
-                        </Table.Cell>
-                        <Table.Cell className="font-medium">{img.title}</Table.Cell>
-                        <Table.Cell>
-                          <input
-                            defaultValue={img.alt_text ?? ""}
-                            onBlur={(e) => {
-                              const v = e.target.value;
-                              if (v !== (img.alt_text ?? "")) void saveAlt(img.id, v);
-                            }}
-                            placeholder="Add alt text"
-                            className="w-full min-w-40 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm outline-none focus:border-[var(--accent)]"
-                          />
-                        </Table.Cell>
-                        <Table.Cell className="text-muted">
-                          {img.width}×{img.height}
-                        </Table.Cell>
-                        <Table.Cell className="text-muted">{img.size_kb}</Table.Cell>
-                        <Table.Cell className="text-muted">{img.mime}</Table.Cell>
-                        <Table.Cell style={{ textAlign: "right" }}>
-                          <ConfirmAction title="Delete image" body={`Delete "${img.title}"?`} label="Delete" action={() => del(img.id)} />
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Content>
-              </Table.ScrollContainer>
-            </Table>
-          </TableSurface>
+          {images.length === 0 ? (
+            <EmptyState
+              icon={<ImageIcon className="size-5" />}
+              title="No images yet"
+              description="Uploaded images can be picked in StreamField blocks, image fields and SEO settings."
+            />
+          ) : (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-3">
+                <TextField className="w-72 max-w-full" value={query} onChange={setQuery}>
+                  <Label className="sr-only">Filter images</Label>
+                  <Input placeholder="Filter by title or alt text" />
+                </TextField>
+                <MutedText>
+                  <span className="inline-flex items-center gap-1.5">
+                    <SearchIcon className="size-3.5" />
+                    {shown.length} of {images.length} shown
+                  </span>
+                </MutedText>
+              </div>
 
-          {data.images.length > 0 && (
-            <MutedText className="mt-3">
-              {data.images.length} image{data.images.length === 1 ? "" : "s"}. Alt text saves on blur.
-            </MutedText>
+              <TableSurface>
+                <Table variant="secondary">
+                  <Table.ScrollContainer>
+                    <Table.Content aria-label="Images">
+                      <Table.Header>
+                        <Table.Column style={{ minWidth: "72px" }}>Preview</Table.Column>
+                        <Table.Column style={{ minWidth: "160px" }}>Title</Table.Column>
+                        <Table.Column style={{ minWidth: "240px" }}>Alt text</Table.Column>
+                        <Table.Column>Dimensions</Table.Column>
+                        <Table.Column>Size</Table.Column>
+                        <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
+                      </Table.Header>
+                      <Table.Body>
+                        {shown.length === 0 && (
+                          <Table.Row>
+                            <Table.Cell colSpan={6} className="text-muted">
+                              No image matches “{query}”.
+                            </Table.Cell>
+                          </Table.Row>
+                        )}
+                        {shown.map((img) => (
+                          <Table.Row key={img.id}>
+                            <Table.Cell>
+                              <img
+                                src={img.file_url}
+                                alt=""
+                                loading="lazy"
+                                className="size-10 rounded border border-border bg-surface-secondary object-cover"
+                              />
+                            </Table.Cell>
+                            <Table.Cell className="font-medium">{img.title}</Table.Cell>
+                            <Table.Cell>
+                              <input
+                                defaultValue={img.alt_text ?? ""}
+                                aria-label={`Alt text for ${img.title}`}
+                                onBlur={(e) => {
+                                  const v = e.target.value;
+                                  if (v !== (img.alt_text ?? "")) void saveAlt(img.id, v);
+                                }}
+                                placeholder="Add alt text"
+                                className={`w-full min-w-40 rounded-md border bg-field px-2 py-1 text-sm text-foreground outline-none placeholder:text-field-placeholder focus:ring-2 focus:ring-focus ${
+                                  img.alt_text ? "border-border" : "border-warning"
+                                }`}
+                              />
+                            </Table.Cell>
+                            <Table.Cell className="text-muted">
+                              {img.width}×{img.height}
+                            </Table.Cell>
+                            <Table.Cell className="text-muted">{img.size_kb}</Table.Cell>
+                            <Table.Cell style={{ textAlign: "right" }}>
+                              <div className="flex items-center justify-end gap-2">
+                                <IconAction label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
+                                <ConfirmAction
+                                  title="Delete image"
+                                  body={
+                                    <>
+                                      <strong>{img.title}</strong> will be removed from the library. Pages and blocks that reference it
+                                      will lose the image.
+                                    </>
+                                  }
+                                  label="Delete"
+                                  icon={<TrashIcon className="size-4" />}
+                                  action={() => del(img.id)}
+                                />
+                              </div>
+                            </Table.Cell>
+                          </Table.Row>
+                        ))}
+                      </Table.Body>
+                    </Table.Content>
+                  </Table.ScrollContainer>
+                </Table>
+              </TableSurface>
+
+              <MutedText className="mt-3">Alt text saves when you leave the field. Images without alt text are outlined in amber.</MutedText>
+            </>
           )}
         </>
       )}

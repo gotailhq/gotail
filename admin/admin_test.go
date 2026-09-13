@@ -89,10 +89,12 @@ func TestMain(m *testing.M) {
 }
 
 type testEnv struct {
-	server *admin.Server
-	db     *gorm.DB
-	admin  string // session cookie for the superuser
-	editor string // session cookie for an editor-role user
+	server   *admin.Server
+	db       *gorm.DB
+	sessions *auth.Store
+	enforcer *rbac.Enforcer
+	admin    string // session cookie for the superuser
+	editor   string // session cookie for an editor-role user
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -140,7 +142,7 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 
-	return &testEnv{server: srv, db: db, admin: adminTok, editor: editorTok}
+	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, admin: adminTok, editor: editorTok}
 }
 
 // doJSON sends a request with an optional JSON body and returns the recorder
@@ -696,6 +698,215 @@ func TestUsersManagement(t *testing.T) {
 	w, out = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "new@test.dev", "password": "secret123"})
 	if w.Code != http.StatusUnauthorized || fmt.Sprint(out["error"]) != "Invalid credentials or inactive account." {
 		t.Fatalf("inactive login: %d %v", w.Code, out)
+	}
+}
+
+// findUserField returns one field of a form description, failing the test when
+// it is missing.
+func findUserField(t *testing.T, out map[string]any, name string) map[string]any {
+	t.Helper()
+	fields, _ := out["fields"].([]any)
+	for _, f := range fields {
+		m, _ := f.(map[string]any)
+		if fmt.Sprint(m["name"]) == name {
+			return m
+		}
+	}
+	t.Fatalf("field %q missing from form: %v", name, out["fields"])
+	return nil
+}
+
+// TestUserProfileRolesAndGuards covers the user detail screen end to end: the
+// described form, role assignment reaching the permission enforcer, password
+// changes, and the guards that keep the last admin from locking everyone out.
+func TestUserProfileRolesAndGuards(t *testing.T) {
+	env := newEnv(t)
+
+	// The create form offers every built-in role, with a description in the label.
+	w, out := doJSON(t, env, "GET", "/admin/api/users/new", env.admin, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("new user form: %d %v", w.Code, out)
+	}
+	role := findUserField(t, out, "role")
+	opts, _ := role["options"].([]any)
+	if len(opts) != len(rbac.RoleNames()) {
+		t.Fatalf("role options = %d, want %d", len(opts), len(rbac.RoleNames()))
+	}
+	first, _ := opts[0].(map[string]any)
+	if !strings.Contains(fmt.Sprint(first["label"]), "—") {
+		t.Errorf("role option label lacks a description: %v", first["label"])
+	}
+	if pw := findUserField(t, out, "password"); pw["required"] != true {
+		t.Error("password should be required when creating an account")
+	}
+
+	// Create a viewer account.
+	w, out = doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
+		"email": "reader@test.dev", "password": "pw-reader", "first_name": "Rea", "last_name": "Der",
+		"role": rbac.RoleViewer, "is_active": "1",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create viewer: %d %v", w.Code, out)
+	}
+	var reader auth.User
+	if err := env.db.Where("email = ?", "reader@test.dev").First(&reader).Error; err != nil {
+		t.Fatal(err)
+	}
+	if reader.Role != rbac.RoleViewer {
+		t.Errorf("stored role = %q, want %q", reader.Role, rbac.RoleViewer)
+	}
+	// The role reached the enforcer: read yes, write no.
+	key := fmt.Sprintf("user:%d", reader.ID)
+	if !env.enforcer.HasPerm(key, rbac.PermPageView) {
+		t.Error("viewer cannot read pages")
+	}
+	if env.enforcer.HasPerm(key, rbac.PermPageCreate) {
+		t.Error("viewer can create pages")
+	}
+
+	// The detail form reflects the stored role and marks other accounts as not self.
+	w, out = doJSON(t, env, "GET", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("user detail: %d %v", w.Code, out)
+	}
+	detail, _ := out["user"].(map[string]any)
+	if detail["is_self"] == true {
+		t.Error("another account reported as self")
+	}
+	if fmt.Sprint(detail["role"]) != rbac.RoleViewer {
+		t.Errorf("detail role = %v", detail["role"])
+	}
+	sel := findUserField(t, out, "role")
+	selOpts, _ := sel["options"].([]any)
+	selected := ""
+	for _, o := range selOpts {
+		m, _ := o.(map[string]any)
+		if m["selected"] == true {
+			selected = fmt.Sprint(m["value"])
+		}
+	}
+	if selected != rbac.RoleViewer {
+		t.Errorf("preselected role = %q, want %q", selected, rbac.RoleViewer)
+	}
+	if pw := findUserField(t, out, "password"); pw["required"] == true {
+		t.Error("password should be optional when editing")
+	}
+
+	// Promote to editor with a blank password: the stored password must survive.
+	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, map[string]string{
+		"email": "reader@test.dev", "first_name": "Reader", "last_name": "Two",
+		"role": rbac.RoleEditor, "is_active": "1", "password": "",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("update user: %d %v", w.Code, out)
+	}
+	if !env.enforcer.HasPerm(key, rbac.PermPageCreate) {
+		t.Error("role change did not reach the enforcer")
+	}
+	w, out = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "reader@test.dev", "password": "pw-reader"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("blank password changed the stored one: %d %v", w.Code, out)
+	}
+
+	// A submitted password replaces it.
+	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, map[string]string{
+		"email": "reader@test.dev", "first_name": "Reader", "last_name": "Two",
+		"role": rbac.RoleEditor, "is_active": "1", "password": "pw-changed",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("password update: %d %v", w.Code, out)
+	}
+	if w, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "reader@test.dev", "password": "pw-reader"}); w.Code != http.StatusUnauthorized {
+		t.Errorf("old password still works: %d", w.Code)
+	}
+	if w, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "reader@test.dev", "password": "pw-changed"}); w.Code != http.StatusOK {
+		t.Errorf("new password rejected: %d", w.Code)
+	}
+
+	// An unknown role is refused.
+	if w, _ := doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, map[string]string{
+		"email": "reader@test.dev", "role": "wizard", "is_active": "1",
+	}); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown role accepted: %d", w.Code)
+	}
+
+	// Guards on your own account.
+	var adminUser auth.User
+	if err := env.db.Where("email = ?", "admin@test.dev").First(&adminUser).Error; err != nil {
+		t.Fatal(err)
+	}
+	selfBody := map[string]string{
+		"email": adminUser.Email, "role": rbac.RoleEditor, "is_active": "1",
+	}
+	// Empty string is an unchecked checkbox: deactivating yourself.
+	selfBody["is_active"] = ""
+	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), env.admin, selfBody)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("self-deactivate allowed: %d %v", w.Code, out)
+	}
+	// Turning off your own superuser access is refused too.
+	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), env.admin, map[string]string{
+		"email": adminUser.Email, "role": rbac.RoleEditor, "is_active": "1", "is_superuser": "",
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("self-demote allowed: %d %v", w.Code, out)
+	}
+	if w, _ := doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), env.admin, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("self-delete allowed: %d", w.Code)
+	}
+
+	// The last active superuser cannot be demoted or deleted by someone else
+	// either. The fixture's second superuser is parked first so only the admin
+	// remains; "boss" then holds the admin role (so it may manage users) without
+	// the superuser flag.
+	if err := env.db.Model(&auth.User{}).Where("email = ?", "editor@test.dev").Update("is_active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	w, out = doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
+		"email": "boss@test.dev", "password": "pw-boss", "role": rbac.RoleAdmin, "is_active": "1",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create boss: %d %v", w.Code, out)
+	}
+	var boss auth.User
+	if err := env.db.Where("email = ?", "boss@test.dev").First(&boss).Error; err != nil {
+		t.Fatal(err)
+	}
+	bossTok, err := env.sessions.Create(boss.ID, boss.Email, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), bossTok, map[string]string{
+		"email": adminUser.Email, "first_name": "Admin", "last_name": "User",
+		"role": rbac.RoleEditor, "is_active": "1", "is_superuser": "",
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("last superuser demoted: %d %v", w.Code, out)
+	}
+	w, out = doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), bossTok, nil)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("last superuser deleted: %d %v", w.Code, out)
+	}
+
+	// Deleting another account works, drops its role and ends its sessions.
+	readerTok, err := env.sessions.Create(reader.ID, reader.Email, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := doJSON(t, env, "GET", "/admin/api/pages", readerTok, nil); w.Code != http.StatusOK {
+		t.Fatalf("reader session unusable before delete: %d", w.Code)
+	}
+	if w, out := doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("delete user: %d %v", w.Code, out)
+	}
+	if err := env.db.Where("email = ?", "reader@test.dev").First(&auth.User{}).Error; err == nil {
+		t.Error("user row still present after delete")
+	}
+	if env.enforcer.HasPerm(key, rbac.PermPageView) {
+		t.Error("deleted user kept its role")
+	}
+	if w, _ := doJSON(t, env, "GET", "/admin/api/pages", readerTok, nil); w.Code == http.StatusOK {
+		t.Error("deleted user's session still works")
 	}
 }
 

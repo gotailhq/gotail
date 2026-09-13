@@ -1,0 +1,176 @@
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Button, Card, Chip } from "@heroui/react";
+import { api, ApiError } from "../api";
+import { Field } from "../fields";
+import { formPayload, useFormState } from "../formstate";
+import type { FieldView, UserDetail } from "../types";
+import {
+  ActionButton,
+  ConfirmAction,
+  ErrorBanner,
+  FormActionBar,
+  MutedText,
+  PageHeader,
+  SectionTitle,
+  UnsavedChangesDialog,
+} from "../ui";
+import { TrashIcon } from "../icons";
+import { useToast } from "../toast";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { formatDateTime, parseServerTime } from "../format";
+
+type UserData = { user: UserDetail; fields: FieldView[] };
+
+// One account: name, email, role, password and active state — the same
+// open-a-record pattern the page and snippet editors use.
+export function UserDetailPage() {
+  const { id } = useParams();
+  const [data, setData] = useState<UserData | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const form = useFormState(data?.fields ?? []);
+  const nav = useNavigate();
+  const toast = useToast();
+  const guard = useUnsavedChanges(form.dirty);
+
+  const load = useCallback(() => {
+    api
+      .get<UserData>(`/users/${id}`)
+      .then((d) => {
+        setData(d);
+        setError("");
+      })
+      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the account"));
+  }, [id]);
+
+  useEffect(() => {
+    setData(null);
+    setError("");
+    load();
+  }, [load]);
+
+  const name = data?.user.name || data?.user.email || "Account";
+  useDocumentTitle(name);
+
+  async function save() {
+    if (!data || busy) return;
+    if (!form.dirty) {
+      toast("ok", "No changes to save");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api.put(`/users/${id}`, formPayload(data.fields, form));
+      toast("ok", "Account saved");
+      form.reset();
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save the account");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useSaveShortcut(save);
+
+  async function del() {
+    if (!data) return;
+    await api.del(`/users/${id}`);
+    toast("ok", `${data.user.email} deleted`);
+    guard.allow();
+    nav("/users");
+  }
+
+  if (error && !data) {
+    return (
+      <div>
+        <ErrorBanner>{error}</ErrorBanner>
+        <ActionButton to="/users" variant="outline">
+          Back to users
+        </ActionButton>
+      </div>
+    );
+  }
+  if (!data) return null;
+
+  const { user, fields } = data;
+
+  return (
+    <div>
+      <PageHeader
+        title={name}
+        crumbs={[{ label: "Users", url: "/users" }, { label: user.email }]}
+        description={
+          user.last_login_at
+            ? `Last signed in ${formatDateTime(parseServerTime(user.last_login_at))}`
+            : "Has not signed in yet"
+        }
+      >
+        {user.is_self && <Chip color="accent" variant="soft">This is you</Chip>}
+        {!user.is_active && <Chip color="default" variant="soft">Inactive</Chip>}
+        {user.is_superuser ? (
+          <Chip color="accent" variant="soft">Superuser</Chip>
+        ) : (
+          <Chip color="default" variant="soft">{user.role ? user.role : "No role"}</Chip>
+        )}
+      </PageHeader>
+
+      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+
+      <Card className="max-w-3xl">
+        <Card.Header>
+          <SectionTitle>Account</SectionTitle>
+        </Card.Header>
+        <form
+          id="user-detail-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <Card.Content className="space-y-5">
+            {fields.map((f) => (
+              <Field key={f.name} field={f} form={form} />
+            ))}
+            {user.is_self && (
+              <MutedText>
+                You cannot deactivate, delete or change the superuser access of your own account — ask another superuser to do it.
+              </MutedText>
+            )}
+          </Card.Content>
+        </form>
+      </Card>
+
+      <FormActionBar hint={form.dirty ? "Unsaved edits" : "Ctrl/⌘+S saves."}>
+        <Button type="submit" form="user-detail-form" isPending={busy}>
+          Save
+        </Button>
+        <ActionButton to="/users" variant="outline">
+          Cancel
+        </ActionButton>
+        {!user.is_self && (
+          <>
+            <div className="flex-1" />
+            <ConfirmAction
+              title="Delete this account?"
+              body={
+                <>
+                  <strong>{user.email}</strong> will be removed and signed out everywhere. Pages and revisions they wrote stay in
+                  place. This cannot be undone.
+                </>
+              }
+              label="Delete"
+              confirmLabel="Delete account"
+              icon={<TrashIcon className="size-4" />}
+              action={del}
+            />
+          </>
+        )}
+      </FormActionBar>
+
+      <UnsavedChangesDialog guard={guard} />
+    </div>
+  );
+}

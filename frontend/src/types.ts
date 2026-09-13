@@ -67,8 +67,18 @@ export type UserRow = {
   id: number;
   email: string;
   name: string;
+  // Role name (editor/moderator/viewer/admin); empty means no role assigned.
+  role?: string;
   is_active: boolean;
   is_superuser: boolean;
+  last_login_at?: string;
+  created_at?: string;
+};
+
+// One account on the user detail screen (Go: admin/api_users.go).
+export type UserDetail = UserRow & {
+  // True for the signed-in account, whose destructive actions are hidden.
+  is_self: boolean;
 };
 
 export type SiteRow = {

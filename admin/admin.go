@@ -49,6 +49,9 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 	}
 	s.revisions.SetLiveReader(s.pageLiveReader)
 	s.revisions.SetLiveWriter(s.pageRestoreWriter)
+	// Roles live on the user rows but are enforced from memory, so re-apply them
+	// whenever the server starts.
+	s.syncRoles()
 	s.registerRoutes(s.engine)
 	return s
 }

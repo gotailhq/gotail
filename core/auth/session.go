@@ -100,6 +100,22 @@ func (s *Store) Destroy(token string) {
 	delete(s.sessions, token)
 }
 
+// DestroyUser ends every session belonging to userID and returns how many were
+// removed. Used when an account is deleted or deactivated, so the change takes
+// effect immediately instead of at cookie expiry.
+func (s *Store) DestroyUser(userID uint) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for token, sess := range s.sessions {
+		if sess.UserID == userID {
+			delete(s.sessions, token)
+			n++
+		}
+	}
+	return n
+}
+
 // Count returns the number of live sessions (for diagnostics/tests).
 func (s *Store) Count() int {
 	s.mu.RLock()

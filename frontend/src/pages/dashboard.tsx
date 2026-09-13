@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Card, Heading, Table } from "@heroui/react";
+import { Table } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { ActionButton, ErrorBanner, Loading, MutedText, PageHeader, RevisionStatus, SectionTitle, TableSurface } from "../ui";
+import { ActionButton, EmptyState, ErrorBanner, MutedText, PageHeader, RevisionStatus, SectionTitle, StatCard, TableSurface } from "../ui";
+import { HistoryIcon, ImageIcon, PagesIcon, SnippetIcon, UsersIcon } from "../icons";
+import { useAuth } from "../auth";
+import { useDocumentTitle } from "../hooks";
+import { parseServerTime, humanizeContentType, timeAgo } from "../format";
+import { fetchSnippetTypes, type SnippetType } from "../blocks/chooserdata";
 
 type Dash = {
   live_pages: number;
@@ -12,77 +17,111 @@ type Dash = {
   revisions: { page_id: number; title: string; path?: string; created_by: string; status: string; created_at: string }[];
 };
 
-// Relative time for the revision feed ("2 minutes ago", "yesterday", …).
-function timeAgo(iso: string): string {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return iso;
-  const min = Math.floor((Date.now() - then) / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} minute${min === 1 ? "" : "s"} ago`;
-  const hrs = Math.floor(min / 60);
-  if (hrs < 24) return `${hrs} hour${hrs === 1 ? "" : "s"} ago`;
-  const days = Math.floor(hrs / 24);
-  if (days === 1) return "yesterday";
-  if (days < 7) return `${days} days ago`;
-  return new Date(then).toLocaleDateString();
-}
-
 export function DashboardPage() {
   const [data, setData] = useState<Dash | null>(null);
   const [error, setError] = useState("");
+  const [snippetTypes, setSnippetTypes] = useState<SnippetType[]>([]);
+  const { user, siteName } = useAuth();
+  useDocumentTitle("Dashboard");
 
+  const load = () => {
+    api
+      .get<Dash>("/dashboard")
+      .then(setData)
+      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the dashboard"));
+  };
+
+  useEffect(load, []);
+
+  // Snippet counts arrive as display names; the registered types add the table
+  // an editor can click through to.
   useEffect(() => {
-    api.get<Dash>("/dashboard").then(setData).catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load dashboard"));
+    let alive = true;
+    fetchSnippetTypes()
+      .then((types) => {
+        if (alive) setSnippetTypes(types);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
   }, []);
 
   if (error) return <ErrorBanner>{error}</ErrorBanner>;
-  if (!data) return <Loading />;
+  if (!data) return null;
+
+  const tableFor = (displayName: string) => snippetTypes.find((t) => t.display_name === displayName);
+  // A revision whose page no longer exists comes back titled with its content
+  // type ("models.ArticlePage"), which is not something to show an editor.
+  const revisionTitle = (r: { title: string; page_id: number }) =>
+    !r.title ? `Page #${r.page_id}` : /^[a-z0-9_]+\.[A-Z]/.test(r.title) ? humanizeContentType(r.title) : r.title;
 
   const stats = [
-    { label: "Live pages", value: data.live_pages },
-    { label: "Images", value: data.images },
-    { label: "Users", value: data.users },
+    { label: data.live_pages === 1 ? "Live page" : "Live pages", value: data.live_pages, to: "/pages", icon: <PagesIcon className="size-6" /> },
+    { label: data.images === 1 ? "Image" : "Images", value: data.images, to: "/media", icon: <ImageIcon className="size-6" /> },
+    { label: data.users === 1 ? "User" : "Users", value: data.users, to: "/users", icon: <UsersIcon className="size-6" /> },
   ];
 
   return (
     <div>
-      <PageHeader title="Dashboard">
-        <ActionButton to="/pages/new">New page</ActionButton>
-      </PageHeader>
+      <PageHeader
+        title="Dashboard"
+        description={`Welcome back${siteName ? ` to ${siteName}` : ""}${user ? ` — signed in as ${user.email}` : ""}.`}
+      />
 
-      <div className="mb-5 grid gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
         {stats.map((s) => (
-          <Card key={s.label}>
-            <Card.Content className="flex flex-col">
-              <Heading level={3}>{s.value}</Heading>
-              <MutedText className="mt-1">{s.label}</MutedText>
-            </Card.Content>
-          </Card>
+          <StatCard key={s.label} label={s.label} value={s.value} to={s.to} icon={s.icon} />
         ))}
       </div>
 
       {/* Snippet types are optional: a project without any registered type gets
           no empty section, just the revisions feed. */}
       {data.snippets.length > 0 && (
-        <div className="mb-6">
-          <SectionTitle>Snippets</SectionTitle>
+        <div className="mb-8">
+          <SectionTitle
+            action={
+              <ActionButton to="/snippets" variant="ghost">
+                View all
+              </ActionButton>
+            }
+          >
+            Snippets
+          </SectionTitle>
           <TableSurface>
             <Table variant="secondary">
               <Table.ScrollContainer>
                 <Table.Content aria-label="Snippet types">
                   <Table.Header>
                     <Table.Column>Type</Table.Column>
-                    <Table.Column style={{ textAlign: "right" }}>Count</Table.Column>
+                    <Table.Column style={{ textAlign: "right" }}>Entries</Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {data.snippets.map((s) => (
-                      <Table.Row key={s.name}>
-                        <Table.Cell>{s.name}</Table.Cell>
-                        <Table.Cell className="text-muted" style={{ textAlign: "right" }}>
-                          {s.count}
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
+                    {data.snippets.map((s) => {
+                      const type = tableFor(s.name);
+                      return (
+                        <Table.Row key={s.name}>
+                          <Table.Cell>
+                            {type ? (
+                              <span className="inline-flex items-center gap-2">
+                                <SnippetIcon className="size-4 text-muted" />
+                                <Link to={`/snippets/${type.table}`} className="font-medium text-accent hover:underline">
+                                  {s.name}
+                                </Link>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-2">
+                                <SnippetIcon className="size-4 text-muted" />
+                                {s.name}
+                              </span>
+                            )}
+                          </Table.Cell>
+                          <Table.Cell className="text-muted" style={{ textAlign: "right" }}>
+                            {s.count}
+                          </Table.Cell>
+                        </Table.Row>
+                      );
+                    })}
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>
@@ -92,40 +131,50 @@ export function DashboardPage() {
       )}
 
       <div>
-        <SectionTitle>Recent revisions</SectionTitle>
+        <SectionTitle>Recent activity</SectionTitle>
         {data.revisions.length === 0 ? (
-          <MutedText>No revisions yet.</MutedText>
+          <EmptyState
+            icon={<HistoryIcon className="size-5" />}
+            title="Nothing has been edited yet"
+            description="Every save and publish is recorded here, so you can always see who changed what and roll back."
+            action={<ActionButton to="/pages" variant="outline">Go to pages</ActionButton>}
+          />
         ) : (
-          <TableSurface>
-            <Table variant="secondary">
-              <Table.ScrollContainer>
-                <Table.Content aria-label="Recent revisions">
-                  <Table.Header>
-                    <Table.Column style={{ minWidth: "180px" }}>Page</Table.Column>
-                    <Table.Column style={{ minWidth: "180px" }}>Author</Table.Column>
-                    <Table.Column>Status</Table.Column>
-                    <Table.Column>When</Table.Column>
-                  </Table.Header>
-                  <Table.Body>
-                    {data.revisions.map((r, i) => (
-                      <Table.Row key={i}>
-                        <Table.Cell>
-                          <Link to={"/pages/" + r.page_id} className="font-medium text-blue-600 hover:underline">
-                            {r.title}
-                          </Link>
-                        </Table.Cell>
-                        <Table.Cell className="text-muted">{r.created_by || "—"}</Table.Cell>
-                        <Table.Cell>
-                          <RevisionStatus status={r.status} />
-                        </Table.Cell>
-                        <Table.Cell className="text-muted">{timeAgo(r.created_at)}</Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Content>
-              </Table.ScrollContainer>
-            </Table>
-          </TableSurface>
+          <>
+            <TableSurface>
+              <Table variant="secondary">
+                <Table.ScrollContainer>
+                  <Table.Content aria-label="Recent revisions">
+                    <Table.Header>
+                      <Table.Column style={{ minWidth: "200px" }}>Page</Table.Column>
+                      <Table.Column style={{ minWidth: "150px" }}>Author</Table.Column>
+                      <Table.Column>Status</Table.Column>
+                      <Table.Column>When</Table.Column>
+                    </Table.Header>
+                    <Table.Body>
+                      {data.revisions.map((r, i) => (
+                        <Table.Row key={i}>
+                          <Table.Cell>
+                            <Link to={"/pages/" + r.page_id} className="font-medium text-accent hover:underline">
+                              {revisionTitle(r)}
+                            </Link>
+                          </Table.Cell>
+                          <Table.Cell className="text-muted">{r.created_by || "—"}</Table.Cell>
+                          <Table.Cell>
+                            <RevisionStatus status={r.status} />
+                          </Table.Cell>
+                          <Table.Cell className="text-muted">
+                            <span title={r.created_at}>{timeAgo(parseServerTime(r.created_at))}</span>
+                          </Table.Cell>
+                        </Table.Row>
+                      ))}
+                    </Table.Body>
+                  </Table.Content>
+                </Table.ScrollContainer>
+              </Table>
+            </TableSurface>
+            <MutedText className="mt-3">The five most recent edits across the site.</MutedText>
+          </>
         )}
       </div>
     </div>

@@ -1,54 +1,149 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Button, Card, Input, Label, TextField } from "@heroui/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Button, Card } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { ErrorBanner, PageHeader } from "../ui";
+import { Field } from "../fields";
+import { formPayload, useFormState } from "../formstate";
+import type { FieldView } from "../types";
+import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
+import { useToast } from "../toast";
+import { usePageIndex } from "../pagelookup";
+import { humanizeContentType, joinPath, slugify } from "../format";
+import { useDocumentTitle, useSaveShortcut } from "../hooks";
 
+type Form = { fields: FieldView[] };
+
+// Create a page: the parent page, the page type, the title and the slug all
+// come from the API form description (`GET /pages/new`), so the screen keeps
+// working when a project registers new page types. `?parent=<id>` (used by the
+// "Add child page" actions) preselects the parent.
 export function PageNewPage() {
-  const [title, setTitle] = useState("");
-  const [slug, setSlug] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [params] = useSearchParams();
+  const parentParam = params.get("parent") ?? "";
+  const [data, setData] = useState<Form | null>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const form = useFormState(data?.fields ?? []);
+  const index = usePageIndex();
   const nav = useNavigate();
+  const toast = useToast();
+  // The slug follows the title until the editor edits it themselves.
+  const slugEdited = useRef(false);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!title.trim()) {
-      setError("Title is required.");
+  useDocumentTitle("New page");
+
+  const load = useCallback(() => {
+    api
+      .get<Form>("/pages/new")
+      .then(setData)
+      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the form"));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Preselect the parent requested in the URL (e.g. from a section listing).
+  useEffect(() => {
+    if (!data || !parentParam) return;
+    const exists = data.fields.find((f) => f.name === "parent")?.options?.some((o) => o.value === parentParam);
+    if (exists) form.setValue("parent", parentParam);
+    // form.setValue is stable across renders; only the loaded form matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, parentParam]);
+
+  const onValueChange = useCallback(
+    (name: string, value: string) => {
+      if (name === "title" && !slugEdited.current) form.setValue("slug", slugify(value));
+      if (name === "slug") slugEdited.current = true;
+    },
+    [form]
+  );
+
+  const parentId = Number(form.values["parent"] ?? "0");
+  const parent = useMemo(() => index.data?.find((p) => p.id === parentId), [index.data, parentId]);
+  const slug = form.values["slug"] ?? "";
+  const publicUrl = parent ? joinPath(parent.url, slug) : undefined;
+
+  useSaveShortcut(save);
+
+  async function save() {
+    if (!data || busy) return;
+    if (!(form.values["title"] ?? "").trim() || !slug.trim()) {
+      setError("Title and slug are required.");
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const d = await api.post<{ id: number }>("/pages", { title, slug });
-      nav("/pages/" + d.id, { replace: true });
+      const created = await api.post<{ id: number }>("/pages", formPayload(data.fields, form));
+      toast("ok", "Page created — add content and publish when ready");
+      nav("/pages/" + created.id, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not create page");
+      setError(err instanceof ApiError ? err.message : "Could not create the page");
       setBusy(false);
     }
   }
 
+  const backTo = parentParam ? `/pages?section=${parentParam}` : "/pages";
+
   return (
     <div>
-      <PageHeader title="New page" />
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-      <Card className="max-w-lg">
-        <form onSubmit={submit}>
-          <Card.Content className="space-y-4">
-            <TextField name="title" value={title} onChange={(v) => setTitle(v)} isRequired fullWidth>
-              <Label>Title</Label>
-              <Input placeholder="Page title" />
-            </TextField>
-            <TextField name="slug" value={slug} onChange={(v) => setSlug(v)} fullWidth>
-              <Label>Slug</Label>
-              <Input placeholder="page-slug (optional)" />
-            </TextField>
-          </Card.Content>
-          <Card.Footer className="justify-end">
-            <Button type="submit" isPending={busy}>Create page</Button>
-          </Card.Footer>
-        </form>
-      </Card>
+      <PageHeader
+        title="New page"
+        description={parent ? `Under “${parent.title}”` : undefined}
+        crumbs={[{ label: "Pages", url: "/pages" }, { label: "New page" }]}
+      />
+
+      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      
+      {data && (
+        <Card className="max-w-3xl">
+          <Card.Header>
+            <SectionTitle>Page details</SectionTitle>
+          </Card.Header>
+          <form
+            id="page-new-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            <Card.Content className="space-y-5">
+              {data.fields.map((f) => (
+                <Field
+                  key={f.name}
+                  field={f}
+                  form={form}
+                  onValueChange={onValueChange}
+                  optionLabel={f.name === "content_type" ? (o) => humanizeContentType(o.value) : undefined}
+                  hint={
+                    f.name === "slug" && publicUrl !== undefined ? (
+                      <MutedText className="mt-1.5 block">
+                        Public URL: <code className="font-mono">{publicUrl}</code>
+                      </MutedText>
+                    ) : undefined
+                  }
+                />
+              ))}
+              <MutedText>
+                The page is created as a draft. You can add content on the next screen and publish it when it is ready.
+              </MutedText>
+            </Card.Content>
+          </form>
+        </Card>
+      )}
+
+      {data && (
+        <FormActionBar>
+          <Button type="submit" form="page-new-form" isPending={busy}>
+            Create page
+          </Button>
+          <ActionButton to={backTo} variant="outline">
+            Cancel
+          </ActionButton>
+        </FormActionBar>
+      )}
     </div>
   );
 }

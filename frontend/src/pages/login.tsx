@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Alert, Button, Card, Heading, Input, Label, TextField } from "@heroui/react";
+import { Alert, Button, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { MutedText } from "../ui";
+import { AuthLayout } from "../ui";
 import { useAuth } from "../auth";
+import { useDocumentTitle } from "../hooks";
 
 export function LoginPage() {
   const [email, setEmail] = useState("");
@@ -13,7 +14,8 @@ export function LoginPage() {
   const nav = useNavigate();
   const loc = useLocation();
   const from = (loc.state as { from?: string } | null)?.from ?? "/";
-  const { refresh } = useAuth();
+  const { refresh, siteName } = useAuth();
+  useDocumentTitle("Sign in");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -33,37 +35,28 @@ export function LoginPage() {
   }
 
   return (
-    <div
-      className="flex min-h-screen items-center justify-center px-4"
-      style={{ backgroundColor: "var(--background-secondary)" }}
-    >
-      <Card className="w-full max-w-sm">
-        <form onSubmit={submit} className="space-y-4">
-          <div>
-            <Heading level={2} className="tracking-tight">goTail</Heading>
-            <MutedText className="mt-1">Sign in to the admin</MutedText>
-          </div>
-          {error && (
-            <Alert status="danger">
-              <Alert.Indicator />
-              <Alert.Content>
-                <Alert.Description>{error}</Alert.Description>
-              </Alert.Content>
-            </Alert>
-          )}
-          <TextField name="email" type="email" value={email} onChange={(v) => setEmail(v)} isRequired fullWidth>
-            <Label>Email</Label>
-            <Input />
-          </TextField>
-          <TextField name="password" type="password" value={password} onChange={(v) => setPassword(v)} isRequired fullWidth>
-            <Label>Password</Label>
-            <Input />
-          </TextField>
-          <Button type="submit" fullWidth isPending={busy}>
-            {busy ? "Signing in…" : "Sign in"}
-          </Button>
-        </form>
-      </Card>
-    </div>
+    <AuthLayout title="Sign in" subtitle={siteName ? `Continue to ${siteName}` : "Continue to the admin"}>
+      <form onSubmit={submit} className="space-y-4">
+        {error && (
+          <Alert status="danger">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>{error}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        )}
+        <TextField name="email" type="email" value={email} onChange={setEmail} isRequired fullWidth autoFocus>
+          <Label>Email</Label>
+          <Input autoComplete="username" placeholder="you@example.com" />
+        </TextField>
+        <TextField name="password" type="password" value={password} onChange={setPassword} isRequired fullWidth>
+          <Label>Password</Label>
+          <Input autoComplete="current-password" />
+        </TextField>
+        <Button type="submit" fullWidth isPending={busy}>
+          {busy ? "Signing in…" : "Sign in"}
+        </Button>
+      </form>
+    </AuthLayout>
   );
 }

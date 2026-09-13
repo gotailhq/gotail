@@ -1,77 +1,138 @@
 import { useCallback, useEffect, useState } from "react";
-import { Chip, Table } from "@heroui/react";
+import { Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import type { UserRow } from "../types";
-import { ErrorBanner, Loading, MutedText, PageHeader, TableSurface } from "../ui";
+import { ActionButton, EmptyState, ErrorBanner, IconLink, LinkButton, MutedText, PageHeader, TableSurface } from "../ui";
+import { PencilIcon, PlusIcon, UsersIcon } from "../icons";
+import { useAuth } from "../auth";
+import { useDocumentTitle } from "../hooks";
+import { formatDateTime, parseServerTime, timeAgo } from "../format";
 
 type ListData = { users: UserRow[] };
 
+// Role wording: a superuser outranks any role, so it labels the account instead.
+function roleLabel(u: UserRow): string {
+  if (u.is_superuser) return "Superuser";
+  if (!u.role) return "No role";
+  return u.role.charAt(0).toUpperCase() + u.role.slice(1);
+}
+
+// Accounts are opened, not toggled: each row leads to the detail screen that
+// holds the name, role, password and active state.
 export function UsersListPage() {
   const [data, setData] = useState<ListData | null>(null);
   const [error, setError] = useState("");
+  const { user: me } = useAuth();
+  useDocumentTitle("Users");
 
   const load = useCallback(() => {
-    api.get<ListData>("/users").then(setData).catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load users"));
+    api
+      .get<ListData>("/users")
+      .then((d) => {
+        setData(d);
+        setError("");
+      })
+      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load users"));
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  const users = data?.users ?? [];
+  const active = users.filter((u) => u.is_active).length;
+
   return (
     <div>
-      <PageHeader title="Users" />
+      <PageHeader
+        title="Users"
+        description={
+          users.length > 0
+            ? `${users.length} account${users.length === 1 ? "" : "s"} · ${active} active. Open an account to change its role or password.`
+            : "People who can sign in to this admin."
+        }
+      >
+        <ActionButton to="/users/new" icon={<PlusIcon className="size-4" />}>
+          Add user
+        </ActionButton>
+      </PageHeader>
 
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-      {!data && !error && <Loading />}
+      {error && (
+        <ErrorBanner onDismiss={() => setError("")}>
+          {error}
+          <button type="button" onClick={load} className="ml-2 cursor-pointer underline">
+            Retry
+          </button>
+        </ErrorBanner>
+      )}
 
-      {data && (
+      {data && users.length === 0 && (
+        <EmptyState
+          icon={<UsersIcon className="size-5" />}
+          title="No users yet"
+          description="Create an account for everyone who edits content, then pick what each one may do."
+          action={
+            <ActionButton to="/users/new" icon={<PlusIcon className="size-4" />}>
+              Add user
+            </ActionButton>
+          }
+        />
+      )}
+
+      {data && users.length > 0 && (
         <>
           <TableSurface>
             <Table variant="secondary">
               <Table.ScrollContainer>
                 <Table.Content aria-label="Users">
                   <Table.Header>
-                    <Table.Column style={{ minWidth: "220px" }}>Email</Table.Column>
-                    <Table.Column style={{ minWidth: "160px" }}>Name</Table.Column>
+                    <Table.Column style={{ minWidth: "250px" }}>Email</Table.Column>
+                    <Table.Column style={{ minWidth: "140px" }}>Name</Table.Column>
+                    <Table.Column style={{ minWidth: "120px" }}>Role</Table.Column>
                     <Table.Column>Status</Table.Column>
-                    <Table.Column>Role</Table.Column>
+                    <Table.Column style={{ minWidth: "150px" }}>Last signed in</Table.Column>
+                    <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {data.users.length === 0 && (
-                      <Table.Row>
-                        <Table.Cell colSpan={4} className="text-muted">
-                          No users yet.
-                        </Table.Cell>
-                      </Table.Row>
-                    )}
-                    {data.users.map((u) => (
-                      <Table.Row key={u.id}>
-                        <Table.Cell className="font-medium">{u.email}</Table.Cell>
-                        <Table.Cell className="text-muted">{u.name || "—"}</Table.Cell>
-                        <Table.Cell>{u.is_active ? <Chip color="success" variant="soft">Active</Chip> : <Chip color="default" variant="soft">Inactive</Chip>}</Table.Cell>
-                        <Table.Cell>
-                          {u.is_superuser ? (
-                            <Chip color="accent" variant="soft">
-                              Superuser
-                            </Chip>
-                          ) : (
-                            <span className="text-muted">—</span>
-                          )}
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
+                    {users.map((u) => {
+                      const isMe = !!me && me.id === u.id;
+                      return (
+                        <Table.Row key={u.id}>
+                          <Table.Cell>
+                            <span className="flex flex-wrap items-baseline gap-2">
+                              <LinkButton to={`/users/${u.id}`} className="font-medium">
+                                {u.email}
+                              </LinkButton>
+                              {isMe && <span className="text-xs text-muted">(you)</span>}
+                            </span>
+                          </Table.Cell>
+                          <Table.Cell className="text-muted">{u.name || "—"}</Table.Cell>
+                          <Table.Cell className="text-muted">{roleLabel(u)}</Table.Cell>
+                          <Table.Cell>
+                            <span className={u.is_active ? "text-sm text-success" : "text-sm text-muted"}>
+                              {u.is_active ? "Active" : "Inactive"}
+                            </span>
+                          </Table.Cell>
+                          <Table.Cell className="text-muted">
+                            <span title={u.last_login_at ? formatDateTime(parseServerTime(u.last_login_at)) : "Never signed in"}>
+                              {u.last_login_at ? timeAgo(parseServerTime(u.last_login_at)) : "never"}
+                            </span>
+                          </Table.Cell>
+                          <Table.Cell style={{ textAlign: "right" }}>
+                            <IconLink to={`/users/${u.id}`} label={`Edit ${u.email}`} icon={<PencilIcon className="size-4" />} />
+                          </Table.Cell>
+                        </Table.Row>
+                      );
+                    })}
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>
             </Table>
           </TableSurface>
 
-          {data.users.length > 0 && (
-            <MutedText className="mt-3">
-              {data.users.length} user{data.users.length === 1 ? "" : "s"}. Manage permissions from the site's root page.
-            </MutedText>
-          )}
+          <MutedText className="mt-3">
+            A role decides what an account may do, and superusers bypass roles entirely. Inactive accounts cannot sign in.
+          </MutedText>
         </>
       )}
     </div>

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Alert, Button, Card, Heading, Input, Label, TextField } from "@heroui/react";
+import { Alert, Button, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { MutedText } from "../ui";
+import { AuthLayout, MutedText } from "../ui";
+import { useDocumentTitle } from "../hooks";
 
 // First-admin setup screen. The server prints a one-time link of the form
 // /admin/setup?token=... on first start; this page reads the token from the
@@ -18,6 +19,7 @@ export function SetupPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const nav = useNavigate();
+  useDocumentTitle("Create the first admin");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -34,61 +36,49 @@ export function SetupPage() {
 
   if (!token) {
     return (
-      <div
-        className="flex min-h-screen items-center justify-center px-4"
-        style={{ backgroundColor: "var(--background-secondary)" }}
-      >
-        <Card className="w-full max-w-sm">
-          <Heading level={2} className="tracking-tight">goTail</Heading>
-          <MutedText>
-            No setup link found. On first start the server prints a one-time setup URL to its
-            terminal output — open that link to create the first admin account.
-          </MutedText>
-        </Card>
-      </div>
+      <AuthLayout title="Setup link required">
+        <MutedText>
+          No setup link found. On first start the server prints a one-time setup URL to its terminal output — open that link to create
+          the first admin account.
+        </MutedText>
+      </AuthLayout>
     );
   }
 
   return (
-    <div
-      className="flex min-h-screen items-center justify-center px-4"
-      style={{ backgroundColor: "var(--background-secondary)" }}
-    >
-      <Card className="w-full max-w-sm">
-        <form onSubmit={submit} className="space-y-4">
-          <div>
-            <Heading level={2} className="tracking-tight">goTail</Heading>
-            <MutedText className="mt-1">No admin account exists yet. Create the first one:</MutedText>
-          </div>
-          {error && (
-            <Alert status="danger">
-              <Alert.Indicator />
-              <Alert.Content>
-                <Alert.Description>{error}</Alert.Description>
-              </Alert.Content>
-            </Alert>
-          )}
-          <TextField name="email" type="email" value={email} onChange={(v) => setEmail(v)} isRequired fullWidth>
-            <Label>Email</Label>
-            <Input />
-          </TextField>
-          <TextField name="password" type="password" value={password} onChange={(v) => setPassword(v)} isRequired fullWidth>
-            <Label>Password</Label>
-            <Input />
-          </TextField>
-          <TextField name="firstName" value={firstName} onChange={(v) => setFirstName(v)} fullWidth>
+    <AuthLayout title="Create the first admin" subtitle="No admin account exists yet.">
+      <form onSubmit={submit} className="space-y-4">
+        {error && (
+          <Alert status="danger">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>{error}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        )}
+        <TextField name="email" type="email" value={email} onChange={setEmail} isRequired fullWidth autoFocus>
+          <Label>Email</Label>
+          <Input autoComplete="username" placeholder="you@example.com" />
+        </TextField>
+        <TextField name="password" type="password" value={password} onChange={setPassword} isRequired fullWidth>
+          <Label>Password</Label>
+          <Input autoComplete="new-password" placeholder="Choose a strong password" />
+        </TextField>
+        <div className="flex flex-wrap gap-3">
+          <TextField className="min-w-32 flex-1" name="firstName" value={firstName} onChange={setFirstName}>
             <Label>First name</Label>
             <Input />
           </TextField>
-          <TextField name="lastName" value={lastName} onChange={(v) => setLastName(v)} fullWidth>
+          <TextField className="min-w-32 flex-1" name="lastName" value={lastName} onChange={setLastName}>
             <Label>Last name</Label>
             <Input />
           </TextField>
-          <Button type="submit" fullWidth isPending={busy}>
-            {busy ? "Creating admin…" : "Create admin"}
-          </Button>
-        </form>
-      </Card>
-    </div>
+        </div>
+        <Button type="submit" fullWidth isPending={busy}>
+          {busy ? "Creating admin…" : "Create admin"}
+        </Button>
+        <MutedText className="text-center">This link works once and disappears after the account exists.</MutedText>
+      </form>
+    </AuthLayout>
   );
 }

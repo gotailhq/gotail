@@ -3,7 +3,6 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { Spinner } from "@heroui/react";
 import { api } from "./api";
 
 export type User = { id: number; email: string; is_superuser: boolean };
@@ -46,13 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const loc = useLocation();
-  if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <Spinner />
-      </div>
-    );
-  }
+  // Nothing is painted until the session is known: the admin appears as soon as
+  // the API answers, with no placeholder in between.
+  if (loading) return null;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   return children;
 }

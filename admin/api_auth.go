@@ -23,6 +23,10 @@ func (s *Server) apiLogin(c *gin.Context) {
 		apiError(c, http.StatusUnauthorized, "Invalid credentials or inactive account.")
 		return
 	}
+	// The role is enforced from memory, so re-apply the stored one on sign-in:
+	// that covers accounts created before the role existed as well as projects
+	// that create their first users after the admin server was built.
+	s.applyRole(user)
 	token, err := s.sessions.Create(user.ID, user.Email, user.IsSuperuser)
 	if err != nil {
 		apiError(c, http.StatusInternalServerError, "session error")

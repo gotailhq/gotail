@@ -21,9 +21,14 @@ type User struct {
 	LastName     string    `gorm:"size:100"`
 	IsActive     bool      `gorm:"default:true"`
 	IsSuperuser  bool      `gorm:"default:false"`
-	LastLoginAt  *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Role is the account's role name (see core/rbac for the built-in roles and
+	// their permissions). It is a plain string so this package stays free of
+	// policy semantics; the admin mirrors it into the permission enforcer when
+	// an account is created, edited or the server starts.
+	Role        string `gorm:"size:50"`
+	LastLoginAt *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // TableName pins the table name.

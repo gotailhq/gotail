@@ -3,10 +3,23 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>GoTail Admin</title>
+    <!-- The admin ships a light theme (the dark sidebar is chrome, not a theme
+         switch), so native controls follow :root instead of the OS preference. -->
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="goTail content management admin" />
+    <meta name="robots" content="noindex" />
+    <!-- Favicon: derived from the project logo (frontend/public/favicon.png). -->
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <title>goTail admin</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <div style="font-family: system-ui, sans-serif; padding: 2rem; max-width: 32rem; margin: 0 auto">
+        <h1 style="font-size: 1.25rem">goTail admin needs JavaScript</h1>
+        <p>The admin interface is a client-side application. Enable JavaScript to sign in and edit content.</p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

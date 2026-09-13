@@ -14,6 +14,7 @@ import { RichTextEditor } from "./richtext";
 import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
 import { RawJsonEditor } from "./rawjson";
 import { defaultBlockValue, type StreamItem } from "./streamfield";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "../icons";
 
 // ---------------------------------------------------------------------------
 // One block's editor, dispatched on its BlockView kind
@@ -43,7 +44,8 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
     case "raw_html":
       return (
         <textarea
-          className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs text-slate-800"
+          aria-label="Raw HTML"
+          className="mt-1 min-h-24 w-full rounded-lg border border-border bg-field p-3 font-mono text-xs text-foreground"
           value={typeof v.html === "string" ? v.html : ""}
           onChange={(e) => onChange({ ...v, html: e.target.value })}
         />
@@ -52,7 +54,9 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
       return (
         <Input
           type="url"
+          aria-label="Embed URL"
           className="mt-1 w-full"
+          placeholder="https://www.youtube.com/watch?v=…"
           value={typeof v.url === "string" ? v.url : ""}
           onChange={(e) => onChange({ ...v, url: e.target.value })}
         />
@@ -99,7 +103,7 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
     case "page_chooser":
       return <PageChooser value={v.page_id ?? 0} onChange={(id) => onChange({ ...v, page_id: id })} />;
     case "document_chooser":
-      return <MediaChooser value={v.document_id ?? 0} onChange={(id) => onChange({ ...v, document_id: id })} />;
+      return <MediaChooser kind="document" value={v.document_id ?? 0} onChange={(id) => onChange({ ...v, document_id: id })} />;
     case "image_chooser":
       return <MediaChooser value={v.image_id ?? 0} onChange={(id) => onChange({ ...v, image_id: id })} />;
     case "snippet_chooser":
@@ -146,30 +150,36 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
 // The stream editor: ordered block cards with add / remove / reorder
 // ---------------------------------------------------------------------------
 
+// Block-level controls (move up/down, remove). HeroUI sizes a small button as a
+// rounded *rectangle*; these are icon-only, so they are forced square and fully
+// round, and share one flat chip so the trio reads as a single control group.
 function IconBtn({
   label,
-  title,
+  icon,
   danger,
   disabled,
   onClick,
 }: {
   label: string;
-  title?: string;
+  icon: React.ReactNode;
   danger?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant={danger ? "danger-soft" : "tertiary"}
-      aria-label={label}
-      isDisabled={disabled}
-      onPress={onClick}
-    >
-      {label}
-    </Button>
+    <span className="inline-flex" title={label}>
+      <Button
+        type="button"
+        size="sm"
+        variant={danger ? "danger-soft" : "tertiary"}
+        className="size-8 min-w-8 rounded-full p-0"
+        aria-label={label}
+        isDisabled={disabled}
+        onPress={onClick}
+      >
+        {icon}
+      </Button>
+    </span>
   );
 }
 
@@ -216,16 +226,19 @@ export function StreamEditor({
     onChange(next);
   };
 
+  const picked = allowed.find((b) => b.type === pickType);
+
   return (
     <div className={nested ? "" : "mt-1"}>
       {items.length === 0 && (
-        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-muted">
+        <div className="rounded-xl border border-dashed border-border bg-surface-secondary p-4 text-sm text-muted">
           No blocks yet — pick a block type below to add one.
         </div>
       )}
       <ol className="space-y-3">
         {items.map((item, i) => {
           const view = allowed.find((b) => b.type === item.type);
+          const isOver = overIndex === i && dragIndex !== null && dragIndex !== i;
           return (
             <li
               key={i}
@@ -248,26 +261,29 @@ export function StreamEditor({
                 setDragIndex(null);
                 setOverIndex(null);
               }}
-              className={`rounded-xl border bg-white p-3 shadow-sm ${
-                overIndex === i && dragIndex !== null && dragIndex !== i
-                  ? "border-blue-400 ring-2 ring-blue-100"
-                  : "border-slate-200"
-              }`}
+              className={`rounded-xl border bg-surface p-3 shadow-sm ${isOver ? "border-accent ring-2 ring-accent-soft" : "border-border"}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
                   <span
-                    className={`select-none ${dragIndex === i ? "cursor-grabbing" : "cursor-grab"} text-slate-400`}
+                    className={`select-none text-muted ${dragIndex === i ? "cursor-grabbing" : "cursor-grab"}`}
                     title="Drag to reorder"
+                    aria-hidden="true"
                   >
                     ⠿
                   </span>
-                  {view?.label ?? item.type}
+                  <span className="truncate">{view?.label ?? item.type}</span>
+                  {view?.category && <span className="shrink-0 text-xs font-normal text-muted">{view.category}</span>}
                 </span>
-                <span className="flex items-center gap-1">
-                  <IconBtn label="↑" title="Move up" disabled={i === 0} onClick={() => move(i, i - 1)} />
-                  <IconBtn label="↓" title="Move down" disabled={i === items.length - 1} onClick={() => move(i, i + 1)} />
-                  <IconBtn label="✕" title="Remove block" danger onClick={() => removeAt(i)} />
+                <span className="flex shrink-0 items-center gap-1">
+                  <IconBtn label="Move up" icon={<ChevronUpIcon className="size-4" />} disabled={i === 0} onClick={() => move(i, i - 1)} />
+                  <IconBtn
+                    label="Move down"
+                    icon={<ChevronDownIcon className="size-4" />}
+                    disabled={i === items.length - 1}
+                    onClick={() => move(i, i + 1)}
+                  />
+                  <IconBtn label="Remove block" icon={<CloseIcon className="size-4" />} danger onClick={() => removeAt(i)} />
                 </span>
               </div>
               {view ? (
@@ -281,14 +297,14 @@ export function StreamEditor({
                   }}
                 />
               ) : (
-                <p className="mt-2 text-xs text-red-600">Unknown block type “{item.type}”</p>
+                <p className="mt-2 text-xs text-danger">Unknown block type “{item.type}”</p>
               )}
             </li>
           );
         })}
       </ol>
-      <div className={`flex items-center gap-2 ${nested ? "mt-3" : "mt-4"}`}>
-        <Select className="w-auto" name="block-type" value={pickType} onChange={(v) => setPickType(String(v ?? ""))}>
+      <div className={`flex flex-wrap items-center gap-2 ${nested ? "mt-3" : "mt-4"}`}>
+        <Select className="w-auto min-w-48" name="block-type" value={pickType} onChange={(v) => setPickType(String(v ?? ""))}>
           <Select.Trigger>
             <Select.Value />
             <Select.Indicator />
@@ -312,6 +328,7 @@ export function StreamEditor({
         <Button type="button" size="sm" variant="secondary" onPress={addBlock}>
           Add block
         </Button>
+        {picked?.description && <span className="text-xs text-muted">{picked.description}</span>}
       </div>
     </div>
   );

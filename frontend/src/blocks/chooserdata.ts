@@ -17,6 +17,13 @@ export function fetchPages(): Promise<PageChoice[]> {
   return pagesPromise;
 }
 
+// Fresh page index (no session cache): used where a stale URL would be wrong,
+// e.g. the "view live" link on the page being edited and the parent picker on
+// the create form.
+export function fetchPageIndex(): Promise<PageChoice[]> {
+  return api.get<{ rows: PageRow[] }>("/pages?flat=true").then((d) => d.rows);
+}
+
 let mediaPromise: Promise<MediaImage[]> | null = null;
 export function fetchMedia(): Promise<MediaImage[]> {
   if (!mediaPromise) {

@@ -33,6 +33,40 @@ const (
 	RoleViewer    = "viewer"
 )
 
+// RoleNames returns the built-in roles in assignment order, from least to most
+// privileged. admin is included: it grants every permission through policies,
+// which is what a user without the superuser flag needs for full access.
+func RoleNames() []string {
+	return []string{RoleViewer, RoleEditor, RoleModerator, RoleAdmin}
+}
+
+// IsRole reports whether name is a built-in role.
+func IsRole(name string) bool {
+	for _, r := range RoleNames() {
+		if r == name {
+			return true
+		}
+	}
+	return false
+}
+
+// RoleDescription is the one-line explanation shown next to a role in the admin
+// (the role picker uses it as the option label).
+func RoleDescription(role string) string {
+	switch role {
+	case RoleAdmin:
+		return "full access through permissions, including users and settings"
+	case RoleEditor:
+		return "create, edit, publish and delete content; no user or site settings"
+	case RoleModerator:
+		return "everything an editor can do, plus approving submitted content"
+	case RoleViewer:
+		return "read-only access to pages, snippets, media and settings"
+	default:
+		return ""
+	}
+}
+
 // rolePolicies maps each built-in role to its (obj, act) permission pairs:
 //
 //   - admin:     full access to everything.
@@ -157,4 +191,18 @@ func (en *Enforcer) RemoveRole(userID, role string) error {
 		return fmt.Errorf("rbac: removing role %q from %q: %w", role, userID, err)
 	}
 	return nil
+}
+
+// SetRole makes role the user's only role, clearing anything assigned before.
+// An empty role revokes every role the user holds.
+func (en *Enforcer) SetRole(userID, role string) error {
+	for _, existing := range en.RolesOf(userID) {
+		if err := en.RemoveRole(userID, existing); err != nil {
+			return err
+		}
+	}
+	if role == "" {
+		return nil
+	}
+	return en.AssignRole(userID, role)
 }

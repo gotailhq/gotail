@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Button, Card } from "@heroui/react";
+import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
-import { ErrorBanner, LinkButton, Loading, PageHeader } from "../ui";
+import { ActionButton, ErrorBanner, FormActionBar, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { useToast } from "../toast";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
 type Form = { type_name: string; fields: FieldView[] };
 
@@ -14,18 +15,31 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   const { table: snippetTable, id } = useParams();
   const [data, setData] = useState<Form | null>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
   const toast = useToast();
+  const guard = useUnsavedChanges(form.dirty);
+
+  const listPath = `/snippets/${snippetTable}`;
+  const name = data?.type_name ?? "snippet";
+  useDocumentTitle(`${mode === "new" ? "New" : "Edit"} ${name}`);
 
   useEffect(() => {
+    // Clear the previous record before loading another one (history
+    // back/forward between two snippets): a stale form must never be editable.
+    setData(null);
+    setError("");
     const path = mode === "new" ? `/snippets/${snippetTable}/new` : `/snippets/${snippetTable}/${id}`;
-    api.get<Form>(path).then(setData).catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load form"));
+    api
+      .get<Form>(path)
+      .then(setData)
+      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the form"));
   }, [mode, snippetTable, id]);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!data) return;
+  async function save() {
+    if (!data || busy) return;
+    setBusy(true);
     setError("");
     try {
       if (mode === "new") {
@@ -33,33 +47,62 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
       } else {
         await api.put(`/snippets/${snippetTable}/${id}`, formPayload(data.fields, form));
       }
-      toast("ok", "Snippet saved");
-      nav(`/snippets/${snippetTable}`);
+      toast("ok", `${name} saved`);
+      form.reset();
+      guard.allow();
+      nav(listPath);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save snippet");
+      setError(err instanceof ApiError ? err.message : "Failed to save");
+      setBusy(false);
     }
   }
 
+  useSaveShortcut(save);
+
   return (
     <div>
-      <PageHeader title={mode === "new" ? `Add ${data?.type_name ?? "snippet"}` : `Edit ${data?.type_name ?? "snippet"}`} />
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-      {!data && !error && <Loading />}
+      <PageHeader
+        title={mode === "new" ? `Add ${name}` : `Edit ${name}`}
+        crumbs={[{ label: data?.type_name ?? "Snippets", url: listPath }, { label: mode === "new" ? "New" : "Edit" }]}
+      >
+        {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
+      </PageHeader>
+
+      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      
       {data && (
         <Card className="max-w-3xl">
-          <form onSubmit={submit}>
-            <Card.Content className="space-y-4">
+          <Card.Header>
+            <SectionTitle>Details</SectionTitle>
+          </Card.Header>
+          <form
+            id="snippet-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            <Card.Content className="space-y-5">
               {data.fields.map((f) => (
                 <Field key={f.name} field={f} form={form} />
               ))}
             </Card.Content>
-            <Card.Footer className="flex gap-2">
-              <Button type="submit">Save snippet</Button>
-              <LinkButton to={`/snippets/${snippetTable}`}>Cancel</LinkButton>
-            </Card.Footer>
           </form>
         </Card>
       )}
+
+      {data && (
+        <FormActionBar hint={form.dirty ? "Unsaved edits" : undefined}>
+          <Button type="submit" form="snippet-form" isPending={busy}>
+            Save
+          </Button>
+          <ActionButton to={listPath} variant="outline">
+            Cancel
+          </ActionButton>
+        </FormActionBar>
+      )}
+
+      <UnsavedChangesDialog guard={guard} />
     </div>
   );
 }

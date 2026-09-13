@@ -86,7 +86,11 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 		api.DELETE("/media/:id", s.requirePerm(rbac.PermMediaDelete), s.apiMediaDelete)
 
 		api.GET("/users", s.requirePerm(rbac.PermUserManage), s.apiUsersList)
+		api.GET("/users/new", s.requirePerm(rbac.PermUserManage), s.apiUserNewForm)
 		api.POST("/users", s.requirePerm(rbac.PermUserManage), s.apiUserNew)
+		api.GET("/users/:id", s.requirePerm(rbac.PermUserManage), s.apiUserGet)
+		api.PUT("/users/:id", s.requirePerm(rbac.PermUserManage), s.apiUserUpdate)
+		api.DELETE("/users/:id", s.requirePerm(rbac.PermUserManage), s.apiUserDelete)
 		api.POST("/users/:id/toggle-active", s.requirePerm(rbac.PermUserManage), s.apiUserToggleActive)
 		api.POST("/users/:id/toggle-superuser", s.requirePerm(rbac.PermUserManage), s.apiUserToggleSuperuser)
 

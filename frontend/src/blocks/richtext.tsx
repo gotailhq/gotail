@@ -3,20 +3,32 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@heroui/react";
+import { CloseIcon, ExternalLinkIcon } from "../icons";
 
-function ToolBtn({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
+function ToolBtn({
+  children,
+  title,
+  onClick,
+  active = false,
+}: {
+  children: React.ReactNode;
+  title: string;
+  onClick: () => void;
+  active?: boolean;
+}) {
   return (
     <Button
       type="button"
       size="sm"
-      variant="tertiary"
+      variant={active ? "secondary" : "tertiary"}
       aria-label={title}
+      aria-pressed={active}
       className="px-2 py-0.5 text-xs font-semibold"
       // Keep the selection in the editor: stop focus moving to the button.
       onMouseDown={(e) => e.preventDefault()}
       onPress={onClick}
     >
-      {label}
+      {children}
     </Button>
   );
 }
@@ -26,13 +38,16 @@ export function RichTextEditor({ html, onChange }: { html: string; onChange: (ht
   const [sourceMode, setSourceMode] = useState(false);
   const [source, setSource] = useState(html);
 
-  // Seed the contenteditable once on mount; afterwards only user input or
-  // toolbar commands change it (avoids clobbering while typing).
+  // Keep the contenteditable in sync with the incoming value. Field values can
+  // arrive after mount (the form state initializes from the API description a
+  // render late), and without this the editor would show an empty box for
+  // content that exists. Typing is never clobbered: input events push the same
+  // HTML back up, so the effect sees no difference.
   useEffect(() => {
-    if (ref.current && ref.current.innerHTML !== html) {
-      ref.current.innerHTML = html;
-    }
-  }, []);
+    const el = ref.current;
+    if (!el || document.activeElement === el) return;
+    if (!sourceMode && el.innerHTML !== html) el.innerHTML = html;
+  }, [html, sourceMode]);
 
   const exec = (cmd: string, arg?: string) => {
     ref.current?.focus();
@@ -52,22 +67,39 @@ export function RichTextEditor({ html, onChange }: { html: string; onChange: (ht
   };
 
   return (
-    <div className="mt-1 overflow-hidden rounded-lg border border-slate-300 bg-white">
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-2 py-1.5">
-        <ToolBtn label="B" title="Bold" onClick={() => exec("bold")} />
-        <ToolBtn label="I" title="Italic" onClick={() => exec("italic")} />
-        <ToolBtn label="H2" title="Heading" onClick={() => exec("formatBlock", "h2")} />
-        <ToolBtn label="• List" title="Bulleted list" onClick={() => exec("insertUnorderedList")} />
+    <div className="mt-1 overflow-hidden rounded-lg border border-border bg-field">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-separator bg-surface-secondary px-2 py-1.5">
+        <ToolBtn title="Bold" onClick={() => exec("bold")}>
+          <span className="font-bold">B</span>
+        </ToolBtn>
+        <ToolBtn title="Italic" onClick={() => exec("italic")}>
+          <span className="italic">I</span>
+        </ToolBtn>
+        <ToolBtn title="Heading" onClick={() => exec("formatBlock", "h2")}>
+          H2
+        </ToolBtn>
+        <ToolBtn title="Bulleted list" onClick={() => exec("insertUnorderedList")}>
+          • List
+        </ToolBtn>
         <ToolBtn
-          label="Link"
           title="Insert link"
           onClick={() => {
             const url = window.prompt("Link URL");
             if (url) exec("createLink", url);
           }}
-        />
+        >
+          <span className="inline-flex items-center gap-1">
+            <ExternalLinkIcon className="size-3.5" />
+            Link
+          </span>
+        </ToolBtn>
+        <ToolBtn title="Clear formatting" onClick={() => exec("removeFormat")}>
+          <CloseIcon className="size-3.5" />
+        </ToolBtn>
         <span className="flex-1" />
-        <ToolBtn label={sourceMode ? "WYSIWYG" : "Source"} title="Toggle source view" onClick={toggleSource} />
+        <ToolBtn title="Toggle source view" active={sourceMode} onClick={toggleSource}>
+          {sourceMode ? "WYSIWYG" : "Source"}
+        </ToolBtn>
       </div>
       {/* The editor stays mounted in both modes so its content survives the
           toggle; only the visible representation changes. */}
@@ -75,14 +107,15 @@ export function RichTextEditor({ html, onChange }: { html: string; onChange: (ht
         ref={ref}
         contentEditable
         suppressContentEditableWarning
-        className={`p-3 text-sm text-slate-800 outline-none ${sourceMode ? "hidden" : "min-h-36"}`}
+        data-placeholder="Write the content…"
+        className={`editor-surface p-3 text-sm outline-none ${sourceMode ? "hidden" : "min-h-36"}`}
         onInput={() => {
           if (ref.current) onChange(ref.current.innerHTML);
         }}
       />
       {sourceMode && (
         <textarea
-          className="min-h-36 w-full resize-y bg-white p-3 font-mono text-xs text-slate-800 outline-none"
+          className="min-h-36 w-full resize-y bg-field p-3 font-mono text-xs text-foreground outline-none"
           value={source}
           onChange={(e) => {
             setSource(e.target.value);
