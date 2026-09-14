@@ -33,8 +33,8 @@ server, the JSON API, and this admin UI — no runtime files needed.
   data arrives.
 - `src/icons.tsx` — inline SVG icon set (no icon dependency); the project logo
   itself lives in `src/assets/` (`gotail-logo.webp` for the sign-in screens,
-  `gotail-mark.png` for the chrome badge, both re-exported by `src/brand.ts`).
-  The tab favicon is `public/favicon.png`, derived from the same artwork.
+  `gotail-mark.webp` for the chrome badge, both re-exported by `src/brand.ts`).
+  The tab favicon is `public/favicon.ico`.
 - `src/format.ts` — date/size/slug/type-name formatting helpers.
 - `src/hooks.ts` — `useDocumentTitle`, `useUnsavedChanges` (router blocker +
   `beforeunload`).

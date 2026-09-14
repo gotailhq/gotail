@@ -1,10 +1,9 @@
-// Brand assets, all derived from `assets/gotail-logo.webp` (the source artwork):
-//   assets/gotail-logo.png — full logo (mark + wordmark), background keyed out
-//   assets/gotail-mark.png — artwork only, background keyed out
-// Regenerate the derived files with `.build/shots/derive-logo.mjs`.
+// Brand assets (opaque-background WebP, converted from the source PNGs):
+//   assets/gotail-logo.webp — full logo (mark + wordmark)
+//   assets/gotail-mark.webp — artwork only
 
-import logoUrl from "./assets/gotail-logo.png";
-import markUrl from "./assets/gotail-mark.png";
+import logoUrl from "./assets/gotail-logo.webp";
+import markUrl from "./assets/gotail-mark.webp";
 
 export const logo = logoUrl;
 export const mark = markUrl;

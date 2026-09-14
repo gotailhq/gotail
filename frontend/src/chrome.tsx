@@ -156,7 +156,7 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
       }`}
     >
       <div className="flex items-center gap-2.5 px-2">
-        <img src={mark} alt="" width={36} height={36} className="size-9 shrink-0 rounded-lg bg-white object-contain ring-1 ring-white/15" />
+        <img src={mark} alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg object-contain" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base font-semibold tracking-tight text-white">goTail</span>
           {siteName && (
@@ -272,7 +272,7 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
             <MenuIcon className="size-5" />
           </Button>
           <span className="flex items-center gap-2 font-semibold">
-            <img src={mark} alt="" width={24} height={24} className="size-6 rounded-md bg-white object-contain" />
+            <img src={mark} alt="" width={24} height={24} className="size-6 rounded-md object-contain" />
             goTail
           </span>
           {siteName && <span className="truncate text-sm text-muted">{siteName}</span>}
