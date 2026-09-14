@@ -159,46 +159,22 @@ func (a *App) Config() Config { return a.cfg }
 // SetupSite, which bootstraps the homepage from the first registered type.
 func (a *App) RegisterPageType(p page.PageInterface) { page.RegisterPageType(p) }
 
-// SnippetMeta is the admin metadata for a snippet type. The display name
-// itself comes from the model's own DisplayName() method; both fields may be
-// empty. Icon is a path relative to the project's static directory (PNG or
-// SVG, served at /static/<icon>, shown next to the type in the snippets
-// directory); when it is empty the section's default glyph is shown instead.
-// DisableIcon disables the row icon entirely. Direct gives the type its own
-// entry in the sidebar's Content group instead of listing it under Snippets.
-type SnippetMeta struct {
-	Icon        string
-	DisableIcon bool
-	Direct      bool
-	Description string
-}
-
 // RegisterSnippet registers a snippet type on this app; call it before
-// SetupAdmin, which migrates the registered snippet tables.
-func (a *App) RegisterSnippet(s snippet.SnippetInterface, meta SnippetMeta) {
-	snippet.RegisterSnippet(s, meta.Icon, meta.Description, meta.DisableIcon, meta.Direct)
-}
-
-// SettingMeta is the admin metadata for a setting type: the one-line
-// description shown on the Settings page, and an optional icon — a path
-// relative to the project's static directory (PNG or SVG, served at
-// /static/<icon>, shown next to the type in the Settings directory). When
-// Icon is empty the section's default glyph is shown; DisableIcon disables the
-// row icon entirely. Direct gives the type its own entry in the sidebar's
-// Site group instead of listing it on the Settings page.
-type SettingMeta struct {
-	Icon        string
-	DisableIcon bool
-	Direct      bool
-	Description string
+// SetupAdmin, which migrates the registered snippet tables. All admin
+// presentation metadata (display name, icon, description) comes from the model
+// itself via DisplayName() and Meta() (see snippet.SnippetMeta).
+func (a *App) RegisterSnippet(s snippet.SnippetInterface) {
+	snippet.RegisterSnippet(s)
 }
 
 // RegisterSetting registers a singleton setting type on this app; call it
 // before SetupAdmin, which migrates the registered setting tables. Each
 // registered type has at most one editable row, managed under Settings in the
-// admin — the place for project-specific configuration values.
-func (a *App) RegisterSetting(s setting.SettingInterface, meta SettingMeta) {
-	setting.RegisterSetting(s, meta.Description, meta.Icon, meta.DisableIcon, meta.Direct)
+// admin — the place for project-specific configuration values. All admin
+// presentation metadata (display name, icon, description) comes from the model
+// itself via DisplayName() and Meta() (see setting.SettingMeta).
+func (a *App) RegisterSetting(s setting.SettingInterface) {
+	setting.RegisterSetting(s)
 }
 
 // ErrSuperuserExists is returned by CreateSuperuser when a superuser account

@@ -32,17 +32,17 @@ func (s *Server) apiSettingTypes(c *gin.Context) {
 	for _, reg := range setting.AllSettings() {
 		var icon interface{} = nil
 		switch {
-		case reg.DisableIcon:
+		case reg.Meta.DisableIcon:
 			icon = ""
-		case reg.Icon != "":
-			icon = "/static/" + reg.Icon
+		case reg.Meta.Icon != "":
+			icon = "/static/" + reg.Meta.Icon
 		}
 		types = append(types, gin.H{
 			"table":        reg.Proto.TableName(),
 			"display_name": reg.Proto.DisplayName(),
-			"description":  reg.Description,
+			"description":  reg.Meta.Description,
 			"icon":         icon,
-			"direct":       reg.Direct,
+			"direct":       reg.Meta.Direct,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"types": types})
@@ -68,7 +68,7 @@ func (s *Server) apiSettingGet(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"type_name":   reg.Proto.DisplayName(),
-		"description": reg.Description,
+		"description": reg.Meta.Description,
 		"fields":      fields,
 	})
 }

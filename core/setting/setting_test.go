@@ -20,15 +20,18 @@ type demoSettings struct {
 
 func (demoSettings) TableName() string  { return "test_settings" }
 func (demoSettings) DisplayName() string { return "Demo settings" }
+func (demoSettings) Meta() setting.SettingMeta {
+	return setting.SettingMeta{Description: "One editable row of project values"}
+}
 
 func TestRegistry(t *testing.T) {
 	setting.ResetSettings()
 
-	reg := setting.RegisterSetting(demoSettings{}, "One editable row of project values", "", false, false)
-	if reg.Icon != "" {
-		t.Fatalf("icon should be empty when not registered: %q", reg.Icon)
+	reg := setting.RegisterSetting(demoSettings{})
+	if reg.Meta.Icon != "" {
+		t.Fatalf("icon should be empty when not registered: %q", reg.Meta.Icon)
 	}
-	if reg.DisableIcon || reg.Direct {
+	if reg.Meta.DisableIcon || reg.Meta.Direct {
 		t.Fatalf("flags should default to false: %+v", reg)
 	}
 	if reg == nil || reg.Proto.TableName() != "test_settings" {
@@ -64,8 +67,8 @@ func TestRegistryDuplicatePanics(t *testing.T) {
 			t.Fatal("RegisterSetting with a duplicate table should panic")
 		}
 	}()
-	setting.RegisterSetting(demoSettings{}, "", "", false, false)
-	setting.RegisterSetting(demoSettings{}, "", "", false, false)
+	setting.RegisterSetting(demoSettings{})
+	setting.RegisterSetting(demoSettings{})
 }
 
 func TestStoreSingleton(t *testing.T) {

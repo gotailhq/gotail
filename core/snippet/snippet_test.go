@@ -32,11 +32,15 @@ func (Author) EditFields() []snippet.FieldGroup {
 	}
 }
 
+func (Author) Meta() snippet.SnippetMeta {
+	return snippet.SnippetMeta{Icon: "users"}
+}
+
 func setup(t *testing.T) (*snippet.Repository[Author], *gorm.DB) {
 	t.Helper()
 	db := testutil.NewTestDB(t, &Author{})
 	snippet.ResetSnippets()
-	snippet.RegisterSnippet(&Author{}, "users", "", false, false)
+	snippet.RegisterSnippet(&Author{})
 	return snippet.NewRepository[Author](db), db
 }
 
@@ -48,8 +52,8 @@ func TestRegistry(t *testing.T) {
 	if !ok {
 		t.Fatal("authors not registered")
 	}
-	if reg.Config.DisplayName != "Authors" || reg.Config.Icon != "users" {
-		t.Errorf("config = %+v", reg.Config)
+	if reg.DisplayName != "Authors" || reg.Meta.Icon != "users" {
+		t.Errorf("registration = %+v", reg)
 	}
 
 	// Factory returns a fresh instance.
@@ -60,7 +64,7 @@ func TestRegistry(t *testing.T) {
 	}
 
 	all := snippet.AllSnippets()
-	if len(all) != 1 || all[0].Config.DisplayName != "Authors" {
+	if len(all) != 1 || all[0].DisplayName != "Authors" {
 		t.Errorf("AllSnippets = %+v", all)
 	}
 }

@@ -60,6 +60,7 @@ func (testRef) DisplayName() string        { return "Test Refs" }
 func (testRef) ListFields() []string       { return nil }
 func (testRef) SearchFields() []string     { return nil }
 func (testRef) EditFields() []snippet.FieldGroup { return nil }
+func (testRef) Meta() snippet.SnippetMeta  { return snippet.SnippetMeta{} }
 
 func TestDescribeFieldRefs(t *testing.T) {
 	var p refFixture

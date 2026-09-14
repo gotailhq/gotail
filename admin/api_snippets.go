@@ -33,16 +33,16 @@ func (s *Server) apiSnippetTypes(c *gin.Context) {
 	for _, reg := range snippet.AllSnippets() {
 		var icon interface{} = nil
 		switch {
-		case reg.Config.DisableIcon:
+		case reg.Meta.DisableIcon:
 			icon = ""
-		case reg.Config.Icon != "":
-			icon = "/static/" + reg.Config.Icon
+		case reg.Meta.Icon != "":
+			icon = "/static/" + reg.Meta.Icon
 		}
 		types = append(types, gin.H{
 			"table":        reg.Proto.TableName(),
-			"display_name": reg.Config.DisplayName,
+			"display_name": reg.DisplayName,
 			"icon":         icon,
-			"direct":       reg.Config.Direct,
+			"direct":       reg.Meta.Direct,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"types": types})
@@ -92,7 +92,7 @@ func (s *Server) apiSnippetList(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"type_name": reg.Config.DisplayName,
+		"type_name": reg.DisplayName,
 		"headers":   headers,
 		"rows":      rows,
 	})
@@ -108,7 +108,7 @@ func (s *Server) apiSnippetNewForm(c *gin.Context) {
 	for _, f := range objectFields(freshInstance(reg)) {
 		fields = append(fields, fieldViewFromSpec(f))
 	}
-	c.JSON(http.StatusOK, gin.H{"type_name": reg.Config.DisplayName, "fields": fields})
+	c.JSON(http.StatusOK, gin.H{"type_name": reg.DisplayName, "fields": fields})
 }
 
 // apiSnippetGet returns the edit form fields with the stored values.
@@ -131,7 +131,7 @@ func (s *Server) apiSnippetGet(c *gin.Context) {
 	for _, f := range objectFields(inst) {
 		fields = append(fields, fieldViewFromSpec(f))
 	}
-	c.JSON(http.StatusOK, gin.H{"id": id, "type_name": reg.Config.DisplayName, "fields": fields})
+	c.JSON(http.StatusOK, gin.H{"id": id, "type_name": reg.DisplayName, "fields": fields})
 }
 
 // applyFormValues copies JSON form values into a page or snippet instance.

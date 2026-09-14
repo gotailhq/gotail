@@ -78,6 +78,7 @@ func (author) DisplayName() string                { return "Authors" }
 func (a author) ListFields() []string             { return []string{"Name"} }
 func (a author) SearchFields() []string           { return []string{"Name", "Bio"} }
 func (a author) EditFields() []snippet.FieldGroup { return nil }
+func (author) Meta() snippet.SnippetMeta          { return snippet.SnippetMeta{} }
 
 // testSiteSettings is the singleton setting type used by the settings API
 // tests: one editable row per registered type.
@@ -90,17 +91,29 @@ type testSiteSettings struct {
 
 func (testSiteSettings) TableName() string  { return "test_site_settings" }
 func (testSiteSettings) DisplayName() string { return "Test site settings" }
+// No icon registered -> the UI shows the section's default glyph.
+func (testSiteSettings) Meta() setting.SettingMeta {
+	return setting.SettingMeta{Description: "Test settings for the admin suite"}
+}
 
 // Fixture setting types covering the three icon states of /settings-types.
 type testIconSettings struct{ ID uint `gorm:"primarykey"` }
 
 func (testIconSettings) TableName() string  { return "test_icon_settings" }
 func (testIconSettings) DisplayName() string { return "Test icon settings" }
+// Custom icon -> served from the project's static directory.
+func (testIconSettings) Meta() setting.SettingMeta {
+	return setting.SettingMeta{Icon: "test/icon.png", Description: "With a custom icon"}
+}
 
 type testNoIconSettings struct{ ID uint `gorm:"primarykey"` }
 
 func (testNoIconSettings) TableName() string  { return "test_no_icon_settings" }
 func (testNoIconSettings) DisplayName() string { return "Test no-icon settings" }
+// DisableIcon -> the row icon is disabled entirely.
+func (testNoIconSettings) Meta() setting.SettingMeta {
+	return setting.SettingMeta{DisableIcon: true, Description: "Icon disabled"}
+}
 
 // Fixture snippet type covering Direct: it gets its own sidebar entry instead
 // of being listed under Snippets, and is excluded from the dashboard's
@@ -115,6 +128,10 @@ func (testDirectSnippet) DisplayName() string                { return "Direct sn
 func (a testDirectSnippet) ListFields() []string             { return []string{"Name"} }
 func (a testDirectSnippet) SearchFields() []string           { return []string{"Name"} }
 func (a testDirectSnippet) EditFields() []snippet.FieldGroup { return nil }
+// Direct -> its own sidebar entry instead of a row under Snippets.
+func (testDirectSnippet) Meta() snippet.SnippetMeta {
+	return snippet.SnippetMeta{Direct: true}
+}
 
 // Fixture setting type covering Direct: it gets its own sidebar entry instead
 // of being listed on the Settings page.
@@ -122,6 +139,10 @@ type testDirectSettings struct{ ID uint `gorm:"primarykey"` }
 
 func (testDirectSettings) TableName() string  { return "test_direct_settings" }
 func (testDirectSettings) DisplayName() string { return "Test direct settings" }
+// Direct -> its own sidebar entry instead of a row on the Settings page.
+func (testDirectSettings) Meta() setting.SettingMeta {
+	return setting.SettingMeta{Direct: true, Description: "Moved to the sidebar"}
+}
 
 func TestMain(m *testing.M) {
 	blocks.RegisterAll()
@@ -129,18 +150,13 @@ func TestMain(m *testing.M) {
 	page.RegisterPageType(&testPage{})
 	page.RegisterPageType(&testStreamPage{})
 	snippet.ResetSnippets()
-	snippet.RegisterSnippet(author{}, "", "", false, false)
-	// Direct -> its own sidebar entry instead of a row under Snippets.
-	snippet.RegisterSnippet(testDirectSnippet{}, "", "", false, true)
+	snippet.RegisterSnippet(author{})
+	snippet.RegisterSnippet(testDirectSnippet{})
 	setting.ResetSettings()
-	// No icon registered -> the UI shows the section's default glyph.
-	setting.RegisterSetting(testSiteSettings{}, "Test settings for the admin suite", "", false, false)
-	// Custom icon -> served from the project's static directory.
-	setting.RegisterSetting(testIconSettings{}, "With a custom icon", "test/icon.png", false, false)
-	// DisableIcon -> the row icon is disabled entirely.
-	setting.RegisterSetting(testNoIconSettings{}, "Icon disabled", "", true, false)
-	// Direct -> its own sidebar entry instead of a row on the Settings page.
-	setting.RegisterSetting(testDirectSettings{}, "Moved to the sidebar", "", false, true)
+	setting.RegisterSetting(testSiteSettings{})
+	setting.RegisterSetting(testIconSettings{})
+	setting.RegisterSetting(testNoIconSettings{})
+	setting.RegisterSetting(testDirectSettings{})
 	os.Exit(m.Run())
 }
 

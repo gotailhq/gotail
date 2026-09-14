@@ -43,10 +43,7 @@ app, err := gotail.New(gotail.Config{
 if err != nil { log.Fatal(err) }
 
 app.RegisterPageType(&models.HomePage{}) // before SetupSite
-app.RegisterSnippet(&models.Author{}, gotail.SnippetMeta{
-    Icon:        "users",
-    Description: "Reusable byline cards",
-}) // before SetupAdmin
+app.RegisterSnippet(&models.Author{}) // before SetupAdmin
 
 app.SetupAdmin() // /admin/* (migrates registered snippet tables)
 app.SetupSite()  // /* (public, incl. /media/*, /static/*, /sitemap.xml, /robots.txt)
@@ -103,8 +100,9 @@ func (Author) DisplayName() string            { return "Authors" }
 func (a Author) ListFields() []string         { return []string{"Name"} }
 func (a Author) SearchFields() []string       { return []string{"Name", "Bio"} }
 func (a Author) EditFields() []snippet.FieldGroup { return nil }
+func (Author) Meta() snippet.SnippetMeta      { return snippet.SnippetMeta{Description: "Reusable byline cards"} }
 
-snippet.RegisterSnippet(&Author{}, snippet.WithDisplayName("Authors"))
+app.RegisterSnippet(&Author{})
 ```
 
 ## StreamField

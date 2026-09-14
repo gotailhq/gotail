@@ -13,27 +13,35 @@ import (
 	"sync"
 )
 
+// SettingMeta is the admin presentation metadata for a setting type: an
+// optional icon — a path relative to the project's static directory (PNG or
+// SVG), served at /static/<icon> and shown next to the type in the Settings
+// directory; when it is empty the section's default glyph is shown, and
+// DisableIcon disables the row icon entirely. Direct gives the type its own
+// entry in the sidebar's Site group instead of listing it on the Settings
+// page.
+type SettingMeta struct {
+	Icon        string
+	DisableIcon bool
+	Direct      bool
+	Description string
+}
+
 // SettingInterface marks a model as a project setting: one row, editable in
 // the admin under Settings. The interface carries only metadata; all
 // persistence goes through the generic Store.
 type SettingInterface interface {
 	TableName() string
 	DisplayName() string // Singular name for the admin, e.g. "Site settings"
+	Meta() SettingMeta   // Admin presentation metadata (zero value is fine)
 }
 
 // Registration is a registered setting type: its prototype, a factory for
-// fresh instances, and its admin metadata. Icon is a path relative to the
-// project's static directory (PNG or SVG), served at /static/<icon>; when it
-// is empty the admin shows the section's default glyph, and DisableIcon
-// disables the row icon entirely. Direct gives the type its own entry in the
-// sidebar's Site group instead of listing it on the Settings page.
+// fresh instances, and its presentation metadata.
 type Registration struct {
-	Proto       SettingInterface
-	New         func() any // fresh instance via reflect.New
-	Description string
-	Icon        string
-	DisableIcon bool
-	Direct      bool
+	Proto SettingInterface
+	New   func() any // fresh instance via reflect.New
+	Meta  SettingMeta
 }
 
 var (
@@ -41,16 +49,11 @@ var (
 	settings = map[string]*Registration{}
 )
 
-// RegisterSetting registers a setting model under its table name. The display
-// name comes from the model's own DisplayName() method; description is the
-// admin-facing one-liner (an empty string is fine); icon is an optional path
-// relative to the project's static directory, served at /static/<icon> and
-// shown next to the type in the Settings directory — when it is empty the
-// section's default glyph is shown, and disableIcon disables the row icon
-// entirely. direct gives the type its own sidebar entry instead of listing it
-// on the Settings page. The factory allocates fresh instances via reflection,
-// so the caller's prototype is never mutated by form operations.
-func RegisterSetting(model SettingInterface, description string, icon string, disableIcon, direct bool) *Registration {
+// RegisterSetting registers a setting model under its table name. All admin
+// presentation metadata comes from the model itself (DisplayName() and
+// Meta()); empty values are fine. The factory allocates fresh instances via
+// reflection, so the caller's prototype is never mutated by form operations.
+func RegisterSetting(model SettingInterface) *Registration {
 	if model == nil {
 		panic("setting: cannot register nil model")
 	}
@@ -64,12 +67,9 @@ func RegisterSetting(model SettingInterface, description string, icon string, di
 		t = t.Elem()
 	}
 	reg := &Registration{
-		Proto:       model,
-		New:         func() any { return reflect.New(t).Interface() },
-		Description: description,
-		Icon:        icon,
-		DisableIcon: disableIcon,
-		Direct:      direct,
+		Proto: model,
+		New:   func() any { return reflect.New(t).Interface() },
+		Meta:  model.Meta(),
 	}
 
 	regMu.Lock()

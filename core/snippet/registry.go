@@ -27,6 +27,19 @@ type FieldGroup struct {
 	Fields []Field `json:"fields"`
 }
 
+// SnippetMeta is the admin presentation metadata for a snippet type: an
+// optional icon — a path relative to the project's static directory (PNG or
+// SVG), served at /static/<icon> and shown next to the type in the snippets
+// directory; when it is empty the section's default glyph is shown, and
+// DisableIcon disables the row icon entirely. Direct gives the type its own
+// entry in the sidebar's Content group instead of listing it under Snippets.
+type SnippetMeta struct {
+	Icon        string
+	DisableIcon bool
+	Direct      bool
+	Description string
+}
+
 // SnippetInterface marks a model as manageable in the admin outside the page
 // tree. The interface carries only metadata; all persistence goes through the
 // generic Repository.
@@ -36,28 +49,17 @@ type SnippetInterface interface {
 	ListFields() []string    // Fields shown in the list view
 	SearchFields() []string  // Fields searched by the admin search box
 	EditFields() []FieldGroup // Grouped fields for the edit form
-}
-
-// Config holds registration options. Icon is an optional path relative to the
-// project's static directory (PNG or SVG), served at /static/<icon> and shown
-// next to the type in the snippets directory; when it is empty the section's
-// default glyph is shown, and DisableIcon disables the row icon entirely.
-// Direct gives the type its own entry in the sidebar's Content group instead
-// of listing it under Snippets.
-type Config struct {
-	DisplayName string
-	Icon        string
-	DisableIcon bool
-	Direct      bool
-	Description string
+	Meta() SnippetMeta       // Admin presentation metadata (zero value is fine)
 }
 
 // Registration is a registered snippet type: its prototype, a factory for
-// fresh instances, and its display configuration.
+// fresh instances, and its presentation metadata. DisplayName falls back to
+// the table name when the model does not provide one.
 type Registration struct {
-	Proto  SnippetInterface
-	New    func() any // fresh instance via reflect.New
-	Config Config
+	Proto       SnippetInterface
+	New         func() any // fresh instance via reflect.New
+	Meta        SnippetMeta
+	DisplayName string
 }
 
 var (
@@ -65,13 +67,11 @@ var (
 	snippets  = map[string]*Registration{}
 )
 
-// RegisterSnippet registers a snippet model under its table name. The display
-// name comes from the model's own DisplayName() method; icon (a path relative
-// to the project's static directory, PNG or SVG), disableIcon, direct and
-// description are optional admin metadata (empty values are fine). The factory
-// allocates fresh instances via reflection, so the caller's prototype is never
-// mutated by CRUD operations.
-func RegisterSnippet(model SnippetInterface, icon, description string, disableIcon, direct bool) *Registration {
+// RegisterSnippet registers a snippet model under its table name. All admin
+// presentation metadata comes from the model itself (DisplayName() and
+// Meta()); empty values are fine. The factory allocates fresh instances via
+// reflection, so the caller's prototype is never mutated by CRUD operations.
+func RegisterSnippet(model SnippetInterface) *Registration {
 	if model == nil {
 		panic("snippet: cannot register nil model")
 	}
@@ -80,9 +80,9 @@ func RegisterSnippet(model SnippetInterface, icon, description string, disableIc
 		panic("snippet: model has empty TableName()")
 	}
 
-	cfg := Config{DisplayName: model.DisplayName(), Icon: icon, DisableIcon: disableIcon, Direct: direct, Description: description}
-	if cfg.DisplayName == "" {
-		cfg.DisplayName = table
+	displayName := model.DisplayName()
+	if displayName == "" {
+		displayName = table
 	}
 
 	t := reflect.TypeOf(model)
@@ -90,9 +90,10 @@ func RegisterSnippet(model SnippetInterface, icon, description string, disableIc
 		t = t.Elem()
 	}
 	reg := &Registration{
-		Proto: model,
-		New:   func() any { return reflect.New(t).Interface() },
-		Config: cfg,
+		Proto:       model,
+		New:         func() any { return reflect.New(t).Interface() },
+		Meta:        model.Meta(),
+		DisplayName: displayName,
 	}
 
 	regMu.Lock()
@@ -120,7 +121,7 @@ func AllSnippets() []*Registration {
 	for _, r := range snippets {
 		out = append(out, r)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Config.DisplayName < out[j].Config.DisplayName })
+	sort.Slice(out, func(i, j int) bool { return out[i].DisplayName < out[j].DisplayName })
 	return out
 }
 

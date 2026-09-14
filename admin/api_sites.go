@@ -232,12 +232,12 @@ func (s *Server) apiDashboard(c *gin.Context) {
 	}
 	rows := []snippetRow{} // non-nil so the JSON is [] when no snippets exist
 	for _, reg := range snippet.AllSnippets() {
-		if reg.Config.Direct {
+		if reg.Meta.Direct {
 			continue // has its own sidebar entry; not part of the snippets directory
 		}
 		var n int64
 		if err := s.db.WithContext(ctx).Model(reg.Proto).Count(&n).Error; err == nil {
-			rows = append(rows, snippetRow{Name: reg.Config.DisplayName, Count: n})
+			rows = append(rows, snippetRow{Name: reg.DisplayName, Count: n})
 		}
 	}
 
