@@ -6,7 +6,11 @@ import type { MediaDocument, MediaImage, PageRow } from "../types";
 import { api } from "../api";
 
 export type PageChoice = { id: number; title: string; url?: string; live: boolean };
-export type SnippetType = { table: string; display_name: string };
+// icon is three-state: null when no icon was registered (show the section's
+// default glyph), "" when explicitly disabled, or a /static/ URL. direct
+// marks types that get their own sidebar entry instead of being listed under
+// Snippets.
+export type SnippetType = { table: string; display_name: string; icon: string | null; direct: boolean };
 export type SnippetRow = { id: number; label: string };
 
 let pagesPromise: Promise<PageChoice[]> | null = null;

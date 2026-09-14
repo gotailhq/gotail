@@ -36,7 +36,7 @@ func setup(t *testing.T) (*snippet.Repository[Author], *gorm.DB) {
 	t.Helper()
 	db := testutil.NewTestDB(t, &Author{})
 	snippet.ResetSnippets()
-	snippet.RegisterSnippet(&Author{}, "users", "")
+	snippet.RegisterSnippet(&Author{}, "users", "", false, false)
 	return snippet.NewRepository[Author](db), db
 }
 
@@ -48,7 +48,7 @@ func TestRegistry(t *testing.T) {
 	if !ok {
 		t.Fatal("authors not registered")
 	}
-	if reg.Config.DisplayName != "Authors" || reg.Config.MenuIcon != "users" {
+	if reg.Config.DisplayName != "Authors" || reg.Config.Icon != "users" {
 		t.Errorf("config = %+v", reg.Config)
 	}
 

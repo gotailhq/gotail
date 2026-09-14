@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
+import { api } from "./api";
 import { logout, useAuth } from "./auth";
 import { mark } from "./brand";
 import { initials } from "./format";
@@ -12,7 +13,6 @@ import { fetchSnippetTypes, type SnippetType } from "./blocks/chooserdata";
 import {
   CloseIcon,
   FileIcon,
-  GlobeIcon,
   HomeIcon,
   ImageIcon,
   LogoutIcon,
@@ -24,6 +24,19 @@ import {
 } from "./icons";
 
 type NavItem = { to: string; label: string; icon: ReactNode };
+
+// A setting type, as listed by /settings-types. direct marks types that get
+// their own entry in the Site group instead of being listed on the Settings
+// page.
+type SettingType = { table: string; display_name: string; icon: string | null; direct: boolean };
+
+// Three-state icon for a registered type: null → the section's default glyph,
+// "" → no icon at all, URL → a custom static image.
+function typeIcon(icon: string | null, fallback: ReactNode): ReactNode {
+  if (icon === null) return fallback;
+  if (icon) return <img src={icon} alt="" className="size-4 shrink-0" />;
+  return null;
+}
 
 function isActive(pathname: string, to: string) {
   if (to === "/") return pathname === "/";
@@ -61,6 +74,7 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
   const nav = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
   const [snippetTypes, setSnippetTypes] = useState<SnippetType[]>([]);
+  const [settingTypes, setSettingTypes] = useState<SettingType[]>([]);
 
   // Snippet types are registered by the project, so the section is built from
   // the API rather than hardcoded. A failure just leaves the group out.
@@ -69,6 +83,20 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
     fetchSnippetTypes()
       .then((types) => {
         if (alive) setSnippetTypes(types);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Setting types the same way: a type may claim its own entry in the Site
+  // group instead of being listed on the Settings page.
+  useEffect(() => {
+    let alive = true;
+    api.get<{ types: SettingType[] }>("/settings-types")
+      .then((r) => {
+        if (alive) setSettingTypes(r.types);
       })
       .catch(() => undefined);
     return () => {
@@ -93,12 +121,29 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
     { to: "/media", label: "Images", icon: <ImageIcon className="size-4" /> },
     { to: "/documents", label: "Documents", icon: <FileIcon className="size-4" /> },
   ];
-  // Snippet types are registered by the project. They live behind one
-  // directory entry (/snippets), which lists the registered models, so a
-  // project with many types never crowds the sidebar.
-  if (snippetTypes.length > 0) {
+  // Snippet types are registered by the project. A type marked direct gets its
+  // own entry in this group; the rest live behind one directory entry
+  // (/snippets), which lists them, so a project with many types never crowds
+  // the sidebar. The directory entry disappears when no type is left there.
+  for (const t of snippetTypes) {
+    if (t.direct) {
+      contentItems.push({ to: `/snippets/${t.table}`, label: t.display_name, icon: typeIcon(t.icon, <SnippetIcon className="size-4" />) });
+    }
+  }
+  const isDirectSnippetPage = snippetTypes.some((t) => loc.pathname === `/snippets/${t.table}`);
+  if (snippetTypes.some((t) => !t.direct)) {
     contentItems.push({ to: "/snippets", label: "Snippets", icon: <SnippetIcon className="size-4" /> });
   }
+
+  // The Site group is Settings plus any setting types that claim their own
+  // entry there.
+  const siteItems: NavItem[] = [{ to: "/settings", label: "Settings", icon: <SettingsIcon className="size-4" /> }];
+  for (const t of settingTypes) {
+    if (t.direct) {
+      siteItems.push({ to: `/settings/${t.table}`, label: t.display_name, icon: typeIcon(t.icon, <SettingsIcon className="size-4" />) });
+    }
+  }
+  const isDirectSettingsPage = settingTypes.some((t) => loc.pathname === `/settings/${t.table}`);
 
   const sidebar = (
     <aside
@@ -137,7 +182,14 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
         </NavGroup>
         <NavGroup title="Content">
           {contentItems.map((item) => (
-            <NavLink key={item.to} item={item} active={isActive(loc.pathname, item.to)} onNavigate={() => setNavOpen(false)} />
+            <NavLink
+              key={item.to}
+              item={item}
+              // On a direct type's own page, only that entry highlights — the
+              // directory entry would match by prefix otherwise.
+              active={isActive(loc.pathname, item.to) && (item.to !== "/snippets" || !isDirectSnippetPage)}
+              onNavigate={() => setNavOpen(false)}
+            />
           ))}
         </NavGroup>
         <NavGroup title="Team">
@@ -148,44 +200,44 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
           />
         </NavGroup>
         <NavGroup title="Site">
-          <NavLink
-            item={{ to: "/settings", label: "Settings", icon: <SettingsIcon className="size-4" /> }}
-            active={isActive(loc.pathname, "/settings")}
-            onNavigate={() => setNavOpen(false)}
-          />
+          {siteItems.map((item) => (
+            <NavLink
+              key={item.to}
+              item={item}
+              // On a direct type's own page, only that entry highlights — the
+              // Settings entry would match by prefix otherwise.
+              active={isActive(loc.pathname, item.to) && (item.to !== "/settings" || !isDirectSettingsPage)}
+              onNavigate={() => setNavOpen(false)}
+            />
+          ))}
         </NavGroup>
       </nav>
 
       <div className="mt-4 space-y-1 border-t border-white/10 pt-3">
-        <a
-          href="/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-zinc-300 hover:bg-white/10 hover:text-white"
-        >
-          <GlobeIcon className="size-4 shrink-0 opacity-80" />
-          <span className="truncate">View site</span>
-        </a>
         {user && (
-          <div className="flex items-center gap-2.5 rounded-lg px-3 py-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white" aria-hidden="true">
-              {initials(user.email)}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs text-zinc-300" title={user.email}>
+          <div className="rounded-lg px-3 py-2">
+            <Link
+              to={`/users/${user.id}`}
+              aria-label={`Edit ${user.email}`}
+              className="flex items-center gap-2.5 rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white" aria-hidden="true">
+                {initials(user.email)}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-xs text-zinc-300 hover:text-white" title={user.email}>
                 {user.email}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  void logout().then(() => nav("/login"));
-                }}
-                className="mt-0.5 inline-flex cursor-pointer items-center gap-1.5 py-1 text-xs text-zinc-400 hover:text-white"
-              >
-                <LogoutIcon className="size-3.5" />
-                Log out
-              </button>
-            </span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                void logout().then(() => nav("/login"));
+              }}
+              className="ml-[42px] mt-1 inline-flex cursor-pointer items-center gap-1.5 py-0.5 text-xs text-zinc-400 hover:text-white"
+            >
+              <LogoutIcon className="size-3.5" />
+              Log out
+            </button>
           </div>
         )}
       </div>

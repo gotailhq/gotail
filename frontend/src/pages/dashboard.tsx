@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { ActionButton, EmptyState, ErrorBanner, MutedText, PageHeader, RevisionStatus, SectionTitle, StatCard, TableSurface } from "../ui";
-import { HistoryIcon, ImageIcon, PagesIcon, SnippetIcon, UsersIcon } from "../icons";
+import { FileIcon, HistoryIcon, ImageIcon, PagesIcon, SnippetIcon } from "../icons";
 import { useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
 import { parseServerTime, humanizeContentType, timeAgo } from "../format";
@@ -12,7 +12,7 @@ import { fetchSnippetTypes, type SnippetType } from "../blocks/chooserdata";
 type Dash = {
   live_pages: number;
   images: number;
-  users: number;
+  documents: number;
   snippets: { name: string; count: number }[];
   revisions: { page_id: number; title: string; path?: string; created_by: string; status: string; created_at: string }[];
 };
@@ -59,7 +59,7 @@ export function DashboardPage() {
   const stats = [
     { label: data.live_pages === 1 ? "Live page" : "Live pages", value: data.live_pages, to: "/pages", icon: <PagesIcon className="size-6" /> },
     { label: data.images === 1 ? "Image" : "Images", value: data.images, to: "/media", icon: <ImageIcon className="size-6" /> },
-    { label: data.users === 1 ? "User" : "Users", value: data.users, to: "/users", icon: <UsersIcon className="size-6" /> },
+    { label: data.documents === 1 ? "Document" : "Documents", value: data.documents, to: "/documents", icon: <FileIcon className="size-6" /> },
   ];
 
   return (
@@ -104,16 +104,17 @@ export function DashboardPage() {
                           <Table.Cell>
                             {type ? (
                               <span className="inline-flex items-center gap-2">
-                                <SnippetIcon className="size-4 text-muted" />
+                                {type.icon === null ? (
+                                  <SnippetIcon className="size-4 shrink-0 text-muted" />
+                                ) : type.icon ? (
+                                  <img src={type.icon} alt="" className="size-4 shrink-0" />
+                                ) : null}
                                 <Link to={`/snippets/${type.table}`} className="font-medium text-accent hover:underline">
                                   {s.name}
                                 </Link>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-2">
-                                <SnippetIcon className="size-4 text-muted" />
-                                {s.name}
-                              </span>
+                              s.name
                             )}
                           </Table.Cell>
                           <Table.Cell className="text-muted" style={{ textAlign: "right" }}>

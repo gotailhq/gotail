@@ -18,6 +18,10 @@ export function SnippetsIndexPage() {
   const [error, setError] = useState("");
   useDocumentTitle("Snippets");
 
+  // Direct types live in the sidebar, so only the rest are listed here; when
+  // none remain, the table is hidden entirely.
+  const listed = (types ?? []).filter((t) => !t.direct);
+
   useEffect(() => {
     let alive = true;
     // The list of types is required; the entry counts are a nice-to-have (they
@@ -36,7 +40,7 @@ export function SnippetsIndexPage() {
     };
   }, []);
 
-  const total = types?.length ?? 0;
+  const total = listed.length;
 
   return (
     <div>
@@ -59,7 +63,7 @@ export function SnippetsIndexPage() {
         />
       )}
 
-      {types && types.length > 0 && (
+      {listed.length > 0 && (
         <>
           <TableSurface>
             <Table variant="secondary">
@@ -72,11 +76,15 @@ export function SnippetsIndexPage() {
                     <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {types.map((t) => (
+                    {listed.map((t) => (
                       <Table.Row key={t.table}>
                         <Table.Cell>
                           <span className="flex items-center gap-2">
-                            <SnippetIcon className="size-4 shrink-0 text-muted" />
+                            {t.icon === null ? (
+                              <SnippetIcon className="size-4 shrink-0 text-muted" />
+                            ) : t.icon ? (
+                              <img src={t.icon} alt="" className="size-4 shrink-0" />
+                            ) : null}
                             <Link to={`/snippets/${t.table}`} className="font-medium text-accent hover:underline">
                               {t.display_name}
                             </Link>

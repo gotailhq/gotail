@@ -25,6 +25,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
@@ -78,13 +79,68 @@ func (a author) ListFields() []string             { return []string{"Name"} }
 func (a author) SearchFields() []string           { return []string{"Name", "Bio"} }
 func (a author) EditFields() []snippet.FieldGroup { return nil }
 
+// testSiteSettings is the singleton setting type used by the settings API
+// tests: one editable row per registered type.
+type testSiteSettings struct {
+	ID           uint   `gorm:"primarykey"`
+	ContactEmail string `gorm:"size:255" json:"contact_email"`
+	FooterText   string `gorm:"type:text" json:"footer_text"`
+	Enabled      bool   `json:"enabled"`
+}
+
+func (testSiteSettings) TableName() string  { return "test_site_settings" }
+func (testSiteSettings) DisplayName() string { return "Test site settings" }
+
+// Fixture setting types covering the three icon states of /settings-types.
+type testIconSettings struct{ ID uint `gorm:"primarykey"` }
+
+func (testIconSettings) TableName() string  { return "test_icon_settings" }
+func (testIconSettings) DisplayName() string { return "Test icon settings" }
+
+type testNoIconSettings struct{ ID uint `gorm:"primarykey"` }
+
+func (testNoIconSettings) TableName() string  { return "test_no_icon_settings" }
+func (testNoIconSettings) DisplayName() string { return "Test no-icon settings" }
+
+// Fixture snippet type covering Direct: it gets its own sidebar entry instead
+// of being listed under Snippets, and is excluded from the dashboard's
+// snippets section.
+type testDirectSnippet struct {
+	ID   uint   `gorm:"primarykey"`
+	Name string `gorm:"size:100" json:"name"`
+}
+
+func (testDirectSnippet) TableName() string                  { return "test_direct_snippets" }
+func (testDirectSnippet) DisplayName() string                { return "Direct snippets" }
+func (a testDirectSnippet) ListFields() []string             { return []string{"Name"} }
+func (a testDirectSnippet) SearchFields() []string           { return []string{"Name"} }
+func (a testDirectSnippet) EditFields() []snippet.FieldGroup { return nil }
+
+// Fixture setting type covering Direct: it gets its own sidebar entry instead
+// of being listed on the Settings page.
+type testDirectSettings struct{ ID uint `gorm:"primarykey"` }
+
+func (testDirectSettings) TableName() string  { return "test_direct_settings" }
+func (testDirectSettings) DisplayName() string { return "Test direct settings" }
+
 func TestMain(m *testing.M) {
 	blocks.RegisterAll()
 	page.ResetPageTypes()
 	page.RegisterPageType(&testPage{})
 	page.RegisterPageType(&testStreamPage{})
 	snippet.ResetSnippets()
-	snippet.RegisterSnippet(author{}, "", "")
+	snippet.RegisterSnippet(author{}, "", "", false, false)
+	// Direct -> its own sidebar entry instead of a row under Snippets.
+	snippet.RegisterSnippet(testDirectSnippet{}, "", "", false, true)
+	setting.ResetSettings()
+	// No icon registered -> the UI shows the section's default glyph.
+	setting.RegisterSetting(testSiteSettings{}, "Test settings for the admin suite", "", false, false)
+	// Custom icon -> served from the project's static directory.
+	setting.RegisterSetting(testIconSettings{}, "With a custom icon", "test/icon.png", false, false)
+	// DisableIcon -> the row icon is disabled entirely.
+	setting.RegisterSetting(testNoIconSettings{}, "Icon disabled", "", true, false)
+	// Direct -> its own sidebar entry instead of a row on the Settings page.
+	setting.RegisterSetting(testDirectSettings{}, "Moved to the sidebar", "", false, true)
 	os.Exit(m.Run())
 }
 
@@ -99,7 +155,7 @@ type testEnv struct {
 
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &author{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &author{}, &testDirectSnippet{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -244,8 +300,12 @@ func TestLoginAndDashboard(t *testing.T) {
 	snippets, _ := out["snippets"].([]any)
 	found := false
 	for _, s := range snippets {
-		if fmt.Sprint(s.(map[string]any)["name"]) == "Authors" {
+		name := fmt.Sprint(s.(map[string]any)["name"])
+		if name == "Authors" {
 			found = true
+		}
+		if name == "Direct snippets" {
+			t.Errorf("direct snippet type must not appear in the dashboard snippets section: %v", out)
 		}
 	}
 	if !found {

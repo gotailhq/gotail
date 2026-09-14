@@ -23,13 +23,26 @@ func (s *Server) snippetReg(c *gin.Context) (*snippet.Registration, bool) {
 }
 
 // apiSnippetTypes lists every registered snippet type: the data the
-// snippet_chooser block needs to offer its picker.
+// snippet_chooser block needs to offer its picker. The icon is three-state:
+// null when no icon was registered (the UI shows the section's default
+// glyph), "" when the icon was explicitly disabled, and a /static/<path> URL
+// when a custom icon was registered. direct marks types that get their own
+// sidebar entry instead of being listed under Snippets.
 func (s *Server) apiSnippetTypes(c *gin.Context) {
 	types := make([]gin.H, 0, len(snippet.AllSnippets()))
 	for _, reg := range snippet.AllSnippets() {
+		var icon interface{} = nil
+		switch {
+		case reg.Config.DisableIcon:
+			icon = ""
+		case reg.Config.Icon != "":
+			icon = "/static/" + reg.Config.Icon
+		}
 		types = append(types, gin.H{
-			"table":         reg.Proto.TableName(),
-			"display_name":  reg.Config.DisplayName,
+			"table":        reg.Proto.TableName(),
+			"display_name": reg.Config.DisplayName,
+			"icon":         icon,
+			"direct":       reg.Config.Direct,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"types": types})
@@ -121,8 +134,9 @@ func (s *Server) apiSnippetGet(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"id": id, "type_name": reg.Config.DisplayName, "fields": fields})
 }
 
-// applySnippetValues copies JSON form values into the snippet instance.
-func applySnippetValues(inst reflect.Value, vals map[string]string) error {
+// applyFormValues copies JSON form values into a page or snippet instance.
+// The binding is generic over struct fields, so the settings API reuses it.
+func applyFormValues(inst reflect.Value, vals map[string]string) error {
 	v := inst.Elem()
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i)
@@ -154,7 +168,7 @@ func (s *Server) apiSnippetNew(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if err := applySnippetValues(inst, vals); err != nil {
+	if err := applyFormValues(inst, vals); err != nil {
 		apiError(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -191,7 +205,7 @@ func (s *Server) apiSnippetUpdate(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if err := applySnippetValues(inst, vals); err != nil {
+	if err := applyFormValues(inst, vals); err != nil {
 		apiError(c, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -100,6 +100,9 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 		api.POST("/users/:id/toggle-superuser", s.requirePerm(rbac.PermUserManage), s.apiUserToggleSuperuser)
 
 		api.GET("/settings", s.apiSettings)
+		api.GET("/settings-types", s.apiSettingTypes)
+		api.GET("/settings/:table", s.requirePerm(rbac.PermSettingsView), s.apiSettingGet)
+		api.PUT("/settings/:table", s.requirePerm(rbac.PermSettingsEdit), s.apiSettingSave)
 		api.GET("/sites", s.requirePerm(rbac.PermSettingsView), s.apiSitesList)
 		api.GET("/sites/new", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteNewForm)
 		api.POST("/sites", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteNew)

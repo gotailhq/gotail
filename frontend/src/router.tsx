@@ -11,6 +11,7 @@ import { PageEditPage } from "./pages/page-edit";
 import { PageNewPage } from "./pages/page-new";
 import { PagesListPage } from "./pages/pages-list";
 import { PageRevisionsPage } from "./pages/revisions";
+import { SettingFormPage } from "./pages/setting-form";
 import { SettingsPage } from "./pages/settings";
 import { SiteFormPage } from "./pages/site-form";
 import { SitesListPage } from "./pages/sites-list";
@@ -53,6 +54,8 @@ export const router = createBrowserRouter(
         { path: "settings/sites", element: <SitesListPage /> },
         { path: "settings/sites/new", element: <SiteFormPage mode="new" /> },
         { path: "settings/sites/:id", element: <SiteFormPage mode="edit" /> },
+        // Declared after the static sites routes so /settings/sites wins.
+        { path: "settings/:table", element: <SettingFormPage /> },
         // Unknown client routes (and router errors) render the admin's own
         // not-found screen instead of React Router's default error page.
         { path: "*", element: <NotFoundPage />, errorElement: <NotFoundPage /> },

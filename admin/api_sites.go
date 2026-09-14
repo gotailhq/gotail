@@ -10,7 +10,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -222,10 +221,10 @@ func (s *Server) apiSettings(c *gin.Context) {
 func (s *Server) apiDashboard(c *gin.Context) {
 	ctx := c.Request.Context()
 
-	var livePages, images, users int64
+	var livePages, images, documents int64
 	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("live = ?", true).Count(&livePages).Error
 	_ = s.db.WithContext(ctx).Model(&media.Image{}).Count(&images).Error
-	_ = s.db.WithContext(ctx).Model(&auth.User{}).Count(&users).Error
+	_ = s.db.WithContext(ctx).Model(&media.Document{}).Count(&documents).Error
 
 	type snippetRow struct {
 		Name  string `json:"name"`
@@ -233,6 +232,9 @@ func (s *Server) apiDashboard(c *gin.Context) {
 	}
 	rows := []snippetRow{} // non-nil so the JSON is [] when no snippets exist
 	for _, reg := range snippet.AllSnippets() {
+		if reg.Config.Direct {
+			continue // has its own sidebar entry; not part of the snippets directory
+		}
 		var n int64
 		if err := s.db.WithContext(ctx).Model(reg.Proto).Count(&n).Error; err == nil {
 			rows = append(rows, snippetRow{Name: reg.Config.DisplayName, Count: n})
@@ -266,7 +268,7 @@ func (s *Server) apiDashboard(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"live_pages": livePages,
 		"images":     images,
-		"users":      users,
+		"documents":  documents,
 		"snippets":   rows,
 		"revisions":  revRows,
 	})

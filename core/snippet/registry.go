@@ -38,10 +38,17 @@ type SnippetInterface interface {
 	EditFields() []FieldGroup // Grouped fields for the edit form
 }
 
-// Config holds registration options.
+// Config holds registration options. Icon is an optional path relative to the
+// project's static directory (PNG or SVG), served at /static/<icon> and shown
+// next to the type in the snippets directory; when it is empty the section's
+// default glyph is shown, and DisableIcon disables the row icon entirely.
+// Direct gives the type its own entry in the sidebar's Content group instead
+// of listing it under Snippets.
 type Config struct {
 	DisplayName string
-	MenuIcon    string
+	Icon        string
+	DisableIcon bool
+	Direct      bool
 	Description string
 }
 
@@ -59,11 +66,12 @@ var (
 )
 
 // RegisterSnippet registers a snippet model under its table name. The display
-// name comes from the model's own DisplayName() method; menuIcon and
-// description are the admin sidebar metadata (empty strings are fine). The
-// factory allocates fresh instances via reflection, so the caller's prototype
-// is never mutated by CRUD operations.
-func RegisterSnippet(model SnippetInterface, menuIcon, description string) *Registration {
+// name comes from the model's own DisplayName() method; icon (a path relative
+// to the project's static directory, PNG or SVG), disableIcon, direct and
+// description are optional admin metadata (empty values are fine). The factory
+// allocates fresh instances via reflection, so the caller's prototype is never
+// mutated by CRUD operations.
+func RegisterSnippet(model SnippetInterface, icon, description string, disableIcon, direct bool) *Registration {
 	if model == nil {
 		panic("snippet: cannot register nil model")
 	}
@@ -72,7 +80,7 @@ func RegisterSnippet(model SnippetInterface, menuIcon, description string) *Regi
 		panic("snippet: model has empty TableName()")
 	}
 
-	cfg := Config{DisplayName: model.DisplayName(), MenuIcon: menuIcon, Description: description}
+	cfg := Config{DisplayName: model.DisplayName(), Icon: icon, DisableIcon: disableIcon, Direct: direct, Description: description}
 	if cfg.DisplayName == "" {
 		cfg.DisplayName = table
 	}

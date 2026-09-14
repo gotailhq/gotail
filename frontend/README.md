@@ -18,10 +18,14 @@ server, the JSON API, and this admin UI — no runtime files needed.
   session is resolved).
 - `src/toast.tsx` — lightweight toast system replacing server flash messages.
 - `src/chrome.tsx` — Wagtail-style chrome: full-height dark sidebar with the
-  goTail mark, grouped nav (Dashboard · Content · Team · Site, where Content is
-  Pages, Images and a single Snippets entry that opens the snippet-type
-  directory), "View site", and the signed-in user + logout at the bottom. Below
-  `lg` the sidebar becomes an off-canvas panel behind a compact top bar.
+  goTail mark, grouped nav (Dashboard · Content · Team · Site) built from the
+  registered types: snippet types marked `direct` get their own entry in
+  Content and setting types marked `direct` get their own entry in Site, while
+  the rest live behind the Snippets directory entry and the Settings page;
+  those two entries disappear when no type is left there. The signed-in user
+  + logout sit at the bottom; the profile row links to the user's own settings
+  page. Below `lg` the sidebar becomes an off-canvas panel behind a compact
+  top bar.
 - `src/ui.tsx` — shared primitives: page headers, breadcrumbs, empty states,
   status chips, table surfaces, and the confirmation / unsaved-changes dialogs.
 - `src/skeletons.tsx` — loading placeholders shaped like each screen (lists,
