@@ -15,6 +15,11 @@ type BlockField struct {
 	Label string    `json:"label"`
 	Kind  string    `json:"kind,omitempty"` // primitive kind; empty = nested block
 	Block BlockView `json:"block,omitempty"`
+	// Default pre-fills this field when a new block is added (resolved from
+	// the StructField's literal value or func() any). Zero-shape values
+	// (""/0/false) are omitted by omitempty and render identically to no
+	// default.
+	Default any `json:"default,omitempty"`
 }
 
 // BlockView describes one block type for the admin UI. Kind selects the

@@ -2,6 +2,8 @@
 // ({items: [{type, value}]}) plus helpers to move between the form's raw
 // string and structured items.
 
+import type { BlockField } from "../types";
+
 export type StreamItem = { type: string; value: any };
 
 // Default payloads for a freshly added block, per editor kind.
@@ -45,6 +47,22 @@ export function defaultBlockValue(kind: string): any {
     default:
       return {};
   }
+}
+
+// Initial payload for a freshly added block, and fallback when a stored value
+// is absent: declared field defaults are pre-filled (Go: StructField.Default),
+// everything else keeps the kind's zero shape. Stored values always win once
+// saved — this only shapes what a new or empty block starts with.
+export function initialBlockValue(view: { kind: string; fields?: BlockField[] }): any {
+  if (view.kind === "struct") {
+    const v: Record<string, any> = {};
+    for (const f of view.fields ?? []) {
+      if (f.default !== undefined && f.default !== null) v[f.name] = f.default;
+      else if (f.block) v[f.name] = initialBlockValue(f.block);
+    }
+    return v;
+  }
+  return defaultBlockValue(view.kind);
 }
 
 // Parses the raw form value of a stream field into structured items.

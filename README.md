@@ -178,7 +178,7 @@ Custom composition and choice blocks are registered by name (once per process):
 ```go
 var authorCard = blocks.RegisterStructBlock("struct.author_card",
 	blocks.StructField{Name: "name", Block: blocks.CharBlock{}},
-	blocks.StructField{Name: "featured", Block: blocks.BooleanBlock{}},
+	blocks.StructField{Name: "featured", Block: blocks.BooleanBlock{}, Default: true}, // or func() any { return true }
 )
 
 var callouts = blocks.RegisterStreamBlock("stream.callouts",

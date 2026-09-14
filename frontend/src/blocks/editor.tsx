@@ -13,7 +13,7 @@ import { PrimitiveEditor } from "./primitives";
 import { RichTextEditor } from "./richtext";
 import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
 import { RawJsonEditor } from "./rawjson";
-import { defaultBlockValue, type StreamItem } from "./streamfield";
+import { initialBlockValue, type StreamItem } from "./streamfield";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "../icons";
 
 // ---------------------------------------------------------------------------
@@ -114,17 +114,26 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
         />
       );
     case "struct":
+      // Per-field value: stored wins; then a declared default; then the
+      // nested block's own initial shape. Primitives without either render
+      // empty, as before.
+      const fieldValues = (view.fields ?? []).map((f: BlockField) => {
+        if (v[f.name] !== undefined && v[f.name] !== null) return v[f.name];
+        if (f.default !== undefined && f.default !== null) return f.default;
+        if (f.block) return initialBlockValue(f.block);
+        return undefined;
+      });
       return (
         <div className="mt-1 space-y-3">
-          {(view.fields ?? []).map((f: BlockField) => (
+          {(view.fields ?? []).map((f: BlockField, i: number) => (
             <div key={f.name}>
               <Label className="block text-sm font-medium">{f.label}</Label>
               {f.kind ? (
-                <PrimitiveEditor kind={f.kind} value={v[f.name]} onChange={(nv) => onChange({ ...v, [f.name]: nv })} />
+                <PrimitiveEditor kind={f.kind} value={fieldValues[i]} onChange={(nv) => onChange({ ...v, [f.name]: nv })} />
               ) : f.block ? (
                 <BlockEditor
                   view={f.block}
-                  value={v[f.name] ?? defaultBlockValue(f.block.kind)}
+                  value={fieldValues[i]}
                   onChange={(nv) => onChange({ ...v, [f.name]: nv })}
                 />
               ) : null}
@@ -213,7 +222,7 @@ export function StreamEditor({
   const addBlock = () => {
     const view = allowed.find((b) => b.type === pickType);
     if (!view) return;
-    onChange([...items, { type: view.type, value: defaultBlockValue(view.kind) }]);
+    onChange([...items, { type: view.type, value: initialBlockValue(view) }]);
   };
 
   const removeAt = (i: number) => onChange(items.filter((_, j) => j !== i));
@@ -289,7 +298,7 @@ export function StreamEditor({
               {view ? (
                 <BlockEditor
                   view={view}
-                  value={item.value ?? defaultBlockValue(view.kind)}
+                  value={item.value ?? initialBlockValue(view)}
                   onChange={(nv) => {
                     const next = [...items];
                     next[i] = { type: item.type, value: nv };

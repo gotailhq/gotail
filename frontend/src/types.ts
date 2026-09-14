@@ -13,6 +13,7 @@ export type BlockField = {
   label: string;
   kind?: string; // primitive kind; empty means a nested block payload
   block?: BlockView;
+  default?: any; // pre-filled when a new block is added (Go: StructField.Default)
 };
 
 export type BlockView = {

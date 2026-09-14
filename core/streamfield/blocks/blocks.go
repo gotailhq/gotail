@@ -24,6 +24,7 @@ import (
 	"html/template"
 	"io"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -103,6 +104,7 @@ type CharBlock struct {
 }
 
 func (b CharBlock) Type() string { return "char" }
+func (b CharBlock) DefaultKey() string { return "value" }
 func (b CharBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Char", Icon: "text", Description: "Short text field", Category: "Field"}
 }
@@ -133,6 +135,7 @@ type TextBlock struct {
 }
 
 func (b TextBlock) Type() string { return "text" }
+func (b TextBlock) DefaultKey() string { return "value" }
 func (b TextBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Text", Icon: "align-left", Description: "Long text field", Category: "Field"}
 }
@@ -152,6 +155,7 @@ type EmailBlock struct {
 }
 
 func (b EmailBlock) Type() string { return "email" }
+func (b EmailBlock) DefaultKey() string { return "value" }
 func (b EmailBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Email", Icon: "at", Description: "Email address", Category: "Field"}
 }
@@ -177,6 +181,7 @@ type IntegerBlock struct {
 }
 
 func (b IntegerBlock) Type() string { return "integer" }
+func (b IntegerBlock) DefaultKey() string { return "value" }
 func (b IntegerBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Integer", Icon: "hash", Description: "Whole number", Category: "Field"}
 }
@@ -194,6 +199,7 @@ type FloatBlock struct {
 }
 
 func (b FloatBlock) Type() string { return "float" }
+func (b FloatBlock) DefaultKey() string { return "value" }
 func (b FloatBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Float", Icon: "sigma", Description: "Decimal number (binary precision)", Category: "Field"}
 }
@@ -214,6 +220,7 @@ type DecimalBlock struct {
 }
 
 func (b DecimalBlock) Type() string { return "decimal" }
+func (b DecimalBlock) DefaultKey() string { return "value" }
 func (b DecimalBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Decimal", Icon: "circle-dot", Description: "Exact decimal number", Category: "Field"}
 }
@@ -297,6 +304,7 @@ type BooleanBlock struct {
 }
 
 func (b BooleanBlock) Type() string { return "boolean" }
+func (b BooleanBlock) DefaultKey() string { return "value" }
 func (b BooleanBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Boolean", Icon: "toggle-right", Description: "Yes / No", Category: "Field"}
 }
@@ -317,6 +325,7 @@ type DateBlock struct {
 }
 
 func (b DateBlock) Type() string { return "date" }
+func (b DateBlock) DefaultKey() string { return "value" }
 func (b DateBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Date", Icon: "calendar", Description: "Calendar date", Category: "Field"}
 }
@@ -342,6 +351,7 @@ type TimeBlock struct {
 }
 
 func (b TimeBlock) Type() string { return "time" }
+func (b TimeBlock) DefaultKey() string { return "value" }
 func (b TimeBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Time", Icon: "clock", Description: "Time of day", Category: "Field"}
 }
@@ -369,6 +379,7 @@ type DateTimeBlock struct {
 }
 
 func (b DateTimeBlock) Type() string { return "datetime" }
+func (b DateTimeBlock) DefaultKey() string { return "value" }
 func (b DateTimeBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "DateTime", Icon: "calendar-clock", Description: "Date and time", Category: "Field"}
 }
@@ -399,6 +410,7 @@ type RichTextBlock struct {
 }
 
 func (b RichTextBlock) Type() string { return "rich_text" }
+func (b RichTextBlock) DefaultKey() string { return "html" }
 func (b RichTextBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Rich Text", Icon: "type", Description: "Formatted text with links and media", Category: "Text"}
 }
@@ -436,6 +448,7 @@ type RawHTMLBlock struct {
 }
 
 func (b RawHTMLBlock) Type() string { return "raw_html" }
+func (b RawHTMLBlock) DefaultKey() string { return "html" }
 func (b RawHTMLBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Raw HTML", Icon: "code-2", Description: "Dangerous: raw HTML, admin only", Category: "Advanced"}
 }
@@ -500,6 +513,7 @@ type choiceInstance struct {
 }
 
 func (c *choiceInstance) Type() string { return c.TypeID }
+func (c *choiceInstance) DefaultKey() string { return "value" }
 func (c *choiceInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list", Description: "Single choice field", Category: "Field"}
 }
@@ -550,6 +564,7 @@ type multiChoiceInstance struct {
 }
 
 func (c *multiChoiceInstance) Type() string { return c.TypeID }
+func (c *multiChoiceInstance) DefaultKey() string { return "values" }
 func (c *multiChoiceInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list-checks", Description: "Multiple choice field", Category: "Field"}
 }
@@ -606,6 +621,90 @@ type StructField struct {
 	Name string
 	// Block is the prototype defining the field's type and validation.
 	Block streamfield.Block
+	// Default pre-fills this field when a new block is added: a literal value
+	// or a func() any that computes one (like snippet/setting Defaults); nil
+	// means no default. Once saved, stored values always win.
+	Default any
+}
+
+// resolveDefault returns the concrete default for d, or (nil, false) when d
+// is absent. A func() any is called once per form description, so defaults
+// can be computed (time.Now(), etc.) rather than fixed at registration.
+func resolveDefault(d any) (any, bool) {
+	if d == nil {
+		return nil, false
+	}
+	if f, ok := d.(func() any); ok {
+		rv := reflect.ValueOf(f)
+		if rv.Kind() == reflect.Func && rv.IsNil() { // typed-nil func inside an any
+			return nil, false
+		}
+		return f(), true
+	}
+	return d, true
+}
+
+// isChooserType reports whether a block type stores a reference to another
+// record. Defaults must not point at records: a pre-filled chooser ID would
+// silently select real data the author never chose.
+func isChooserType(typeID string) bool {
+	switch typeID {
+	case "page_chooser", "document_chooser", "image_chooser", "snippet_chooser":
+		return true
+	}
+	return false
+}
+
+// defaultPayload converts a resolved default to the block's stored JSON
+// shape: map values are already payloads and pass through; bare values are
+// wrapped under the block's DefaultKey (Default: true becomes
+// {"value": true}). Blocks without a single raw key must be given their full
+// stored shape, which is what the map form is for.
+func defaultPayload(b streamfield.Block, val any) any {
+	if _, isPayload := val.(map[string]any); isPayload {
+		return val
+	}
+	if key, ok := b.(streamfield.RawDefaulter); ok {
+		return map[string]any{key.DefaultKey(): val}
+	}
+	return val
+}
+
+// checkStructDefaults validates declared field defaults so a wrong value or
+// shape fails fast at registration. Each default is marshaled to JSON and
+// unmarshaled into a fresh instance of the field's block, then validated —
+// the same check the admin runs on save.
+func checkStructDefaults(typeID string, fields []StructField) {
+	for _, f := range fields {
+		val, ok := resolveDefault(f.Default)
+		if !ok {
+			continue
+		}
+		if isChooserType(f.Block.Type()) {
+			panic(fmt.Sprintf("streamfield: block %q field %q is a chooser; defaults must not point at records", typeID, f.Name))
+		}
+		val = defaultPayload(f.Block, val)
+		raw, err := json.Marshal(val)
+		if err != nil {
+			panic(fmt.Sprintf("streamfield: block %q field %q Default does not marshal to JSON: %v", typeID, f.Name, err))
+		}
+		fresh, found := streamfield.LookupBlock(f.Block.Type())
+		if !found {
+			// Built-in blocks may be registered before RegisterAll runs (e.g.
+			// package-level vars); allocate from the prototype's concrete type.
+			t := reflect.TypeOf(f.Block)
+			for t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+			fresh = reflect.New(t).Interface().(streamfield.Block)
+		}
+		if err := json.Unmarshal(raw, fresh); err != nil {
+			panic(fmt.Sprintf("streamfield: block %q field %q Default %s does not fit %q: %v", typeID, f.Name, string(raw), f.Block.Type(), err))
+		}
+		if err := fresh.Validate(); err != nil {
+			panic(fmt.Sprintf("streamfield: block %q field %q Default %s fails validation: %v", typeID, f.Name, string(raw), err))
+		}
+	}
 }
 
 type structInstance struct {
@@ -678,9 +777,12 @@ func (s *structInstance) AdminForm() templ.Component {
 
 // RegisterStructBlock registers a named StructBlock
 // under typeID with the given fields. The field definitions are captured by
-// the registration closure; only the field values are serialized.
+// the registration closure; only the field values are serialized. Declared
+// field defaults are validated here, so a wrong value fails fast at
+// registration.
 func RegisterStructBlock(typeID string, fields ...StructField) streamfield.Block {
 	inst := &structInstance{typeID: typeID, fields: fields}
+	checkStructDefaults(typeID, fields)
 	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
 		return &structInstance{typeID: typeID, fields: fields}
 	})
@@ -923,6 +1025,7 @@ type EmbedBlock struct {
 }
 
 func (b EmbedBlock) Type() string { return "embed" }
+func (b EmbedBlock) DefaultKey() string { return "url" }
 func (b EmbedBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Embed", Icon: "video", Description: "Embedded video or media", Category: "Media"}
 }

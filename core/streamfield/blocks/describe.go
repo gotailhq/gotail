@@ -123,11 +123,19 @@ func (s *structInstance) Describe() streamfield.BlockView {
 	v := metaView(s, "struct")
 	fields := make([]streamfield.BlockField, 0, len(s.fields))
 	for _, f := range s.fields {
-		fields = append(fields, streamfield.BlockField{
+		bf := streamfield.BlockField{
 			Name:  f.Name,
 			Label: humanize(f.Name),
 			Block: streamfield.DescribeBlock(f.Block),
-		})
+		}
+		// Defaults are resolved per form description, so a func() any is
+		// re-evaluated on every request — the same dynamic semantics as
+		// snippet/setting Defaults(). The SPA receives the stored JSON shape:
+		// bare values are wrapped under the block's DefaultKey.
+		if d, ok := resolveDefault(f.Default); ok {
+			bf.Default = defaultPayload(f.Block, d)
+		}
+		fields = append(fields, bf)
 	}
 	v.Fields = fields
 	return v

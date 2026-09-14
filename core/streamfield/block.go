@@ -33,3 +33,15 @@ type BlockMeta struct {
 	MaxCount    int      // 0 = unlimited
 	MinCount   int      // 0 = no minimum
 }
+
+// RawDefaulter is implemented by blocks whose stored value is a single raw
+// payload under one JSON key. It lets a StructField default be given as the
+// bare value (Default: true) instead of the full stored shape
+// (Default: map[string]any{"value": true}); the value is wrapped under
+// DefaultKey before validation. Blocks without a single raw key (e.g.
+// block_quote, nested struct/stream fields) take defaults in their full
+// stored JSON shape only.
+type RawDefaulter interface {
+	// DefaultKey is the JSON key holding this block's raw value.
+	DefaultKey() string
+}
