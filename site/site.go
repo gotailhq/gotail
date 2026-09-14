@@ -140,22 +140,42 @@ func (h *Handler) pageTemplate(path string) (*template.Template, error) {
 	return t, nil
 }
 
-// serveMedia streams a stored media file.
+// serveMedia streams a stored media file. Images are served inline; documents
+// (non-image files) are served as downloads with the record's title as the
+// suggested file name.
 func (h *Handler) serveMedia(c *gin.Context) {
+	ctx := c.Request.Context()
 	path := strings.TrimPrefix(c.Param("path"), "/")
 	if path == "" {
 		c.Status(http.StatusNotFound)
 		return
 	}
-	rc, err := h.mediaStore.Storage().Get(c.Request.Context(), path)
+	rc, err := h.mediaStore.Storage().Get(ctx, path)
 	if err != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
 	defer rc.Close()
-	c.Header("Content-Type", mimeForExt(filepath.Ext(path)))
+	mime := mimeForExt(filepath.Ext(path))
+	c.Header("Content-Type", mime)
+	if !strings.HasPrefix(mime, "image/") {
+		if fn := attachmentFilename(h.mediaStore.TitleForFile(ctx, path), filepath.Ext(path)); fn != "" {
+			c.Header("Content-Disposition", `attachment; filename="`+fn+`"`)
+		}
+	}
 	c.Status(http.StatusOK)
 	_, _ = io.Copy(c.Writer, rc)
+}
+
+// attachmentFilename builds a safe Content-Disposition filename from the
+// record title and the stored file's extension.
+func attachmentFilename(title, ext string) string {
+	name := strings.TrimSpace(title)
+	if name == "" {
+		return ""
+	}
+	name = strings.ReplaceAll(name, `"`, "_")
+	return name + ext
 }
 
 // sitemap renders the XML sitemap of all live pages under the default site's
@@ -221,6 +241,32 @@ func mimeForExt(ext string) string {
 		return "image/gif"
 	case ".webp":
 		return "image/webp"
+	case ".svg":
+		return "image/svg+xml"
+	case ".pdf":
+		return "application/pdf"
+	case ".doc":
+		return "application/msword"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".xls":
+		return "application/vnd.ms-excel"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case ".ppt":
+		return "application/vnd.ms-powerpoint"
+	case ".pptx":
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case ".rtf":
+		return "application/rtf"
+	case ".txt":
+		return "text/plain; charset=utf-8"
+	case ".md":
+		return "text/markdown"
+	case ".csv":
+		return "text/csv"
+	case ".zip":
+		return "application/zip"
 	default:
 		return "application/octet-stream"
 	}

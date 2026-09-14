@@ -11,6 +11,7 @@ import { initials } from "./format";
 import { fetchSnippetTypes, type SnippetType } from "./blocks/chooserdata";
 import {
   CloseIcon,
+  FileIcon,
   GlobeIcon,
   HomeIcon,
   ImageIcon,
@@ -90,6 +91,7 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
   const contentItems: NavItem[] = [
     { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" /> },
     { to: "/media", label: "Images", icon: <ImageIcon className="size-4" /> },
+    { to: "/documents", label: "Documents", icon: <FileIcon className="size-4" /> },
   ];
   // Snippet types are registered by the project. They live behind one
   // directory entry (/snippets), which lists the registered models, so a

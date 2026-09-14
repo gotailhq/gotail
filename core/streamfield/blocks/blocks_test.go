@@ -268,12 +268,21 @@ func TestChooserBlocks(t *testing.T) {
 	}
 
 	d := blocks.DocumentChooserBlock{DocumentID: 3}
-	docCtx := streamfield.WithDocumentResolver(ctx, func(_ context.Context, id uint) (string, error) {
-		return "/media/doc.pdf", nil
+	docCtx := streamfield.WithDocumentResolver(ctx, func(_ context.Context, id uint) (string, string, error) {
+		return "/media/doc.pdf", "Annual Report 2025", nil
 	})
 	out2, err := d.RenderPublic(docCtx)
-	if err != nil || !strings.Contains(string(out2), `href="/media/doc.pdf"`) {
+	if err != nil || !strings.Contains(string(out2), `href="/media/doc.pdf"`) || !strings.Contains(string(out2), `>Annual Report 2025</a>`) {
 		t.Errorf("document chooser render = %q, %v", out2, err)
+	}
+
+	// Empty title falls back to the generic label.
+	docCtx2 := streamfield.WithDocumentResolver(ctx, func(_ context.Context, id uint) (string, string, error) {
+		return "/media/doc.pdf", "", nil
+	})
+	out2b, err := d.RenderPublic(docCtx2)
+	if err != nil || !strings.Contains(string(out2b), `>Download document</a>`) {
+		t.Errorf("document chooser fallback render = %q, %v", out2b, err)
 	}
 
 	img := blocks.ImageChooserBlock{ImageID: 9}

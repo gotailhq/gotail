@@ -78,8 +78,9 @@ func WithMediaResolver(ctx context.Context, r MediaResolver) context.Context {
 	return context.WithValue(ctx, mediaResolverKey, r)
 }
 
-// DocumentResolver resolves a document ID to a public file URL.
-type DocumentResolver func(ctx context.Context, documentID uint) (string, error)
+// DocumentResolver resolves a document ID to its public file URL and the
+// title stored on the record; the title is used as the download link text.
+type DocumentResolver func(ctx context.Context, documentID uint) (url string, title string, err error)
 
 // WithDocumentResolver stores a document resolver in the context.
 func WithDocumentResolver(ctx context.Context, r DocumentResolver) context.Context {

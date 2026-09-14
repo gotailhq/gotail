@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ListBox, Select } from "@heroui/react";
 import { api } from "../api";
-import { fetchPages, fetchMedia, fetchSnippetTypes, useAsync, type SnippetRow } from "./chooserdata";
+import { FileIcon } from "../icons";
+import { fetchPages, fetchMedia, fetchDocuments, fetchSnippetTypes, useAsync, type SnippetRow } from "./chooserdata";
 
 export function PageChooser({ value, onChange }: { value: number; onChange: (id: number) => void }) {
   const { data, error } = useAsync(fetchPages);
@@ -44,13 +45,24 @@ export function PageChooser({ value, onChange }: { value: number; onChange: (id:
   );
 }
 
-// kind decides the wording: a document field must not offer to "choose image".
+// One media choice as shown in a chooser list; images carry dimensions,
+// documents do not.
+type MediaChoice = { id: number; title: string; file_url: string; width?: number; height?: number };
+
+function extOf(url: string) {
+  const i = url.lastIndexOf(".");
+  return i > 0 ? url.slice(i + 1).toUpperCase() : "";
+}
+
+// kind decides the library and the wording: a document field must not offer
+// to "choose image", and vice versa.
 export function MediaChooser({ value, onChange, kind = "image" }: { value: number; onChange: (id: number) => void; kind?: "image" | "document" }) {
-  const { data, error } = useAsync(fetchMedia);
+  const isDoc = kind === "document";
+  const { data, error } = useAsync(isDoc ? fetchDocuments : fetchMedia);
   if (error) return <p className="mt-1 text-xs text-danger">{error}</p>;
-  const images = data ?? [];
-  const selected = images.find((i) => i.id === value);
-  const noun = kind === "document" ? "file" : "image";
+  const items: MediaChoice[] = (data ?? []) as MediaChoice[];
+  const selected = items.find((i) => i.id === value);
+  const noun = isDoc ? "file" : "image";
   return (
     <div className="mt-1">
       <Select className="w-full" name="media" value={String(value)} placeholder={`— Choose ${noun} —`} onChange={(v) => onChange(Number(v))}>
@@ -64,23 +76,35 @@ export function MediaChooser({ value, onChange, kind = "image" }: { value: numbe
               — Choose {noun} —
               <ListBox.ItemIndicator />
             </ListBox.Item>
-            {images.map((i) => (
-              <ListBox.Item key={i.id} id={String(i.id)} textValue={i.title || `Image #${i.id}`}>
-                {i.title || `Image #${i.id}`} ({i.width}×{i.height})
+            {items.map((i) => (
+              <ListBox.Item key={i.id} id={String(i.id)} textValue={i.title || `${noun} #${i.id}`}>
+                {i.title || `${noun} #${i.id}`}
+                {!isDoc && i.width ? ` (${i.width}×${i.height})` : ""}
                 <ListBox.ItemIndicator />
               </ListBox.Item>
             ))}
           </ListBox>
         </Select.Popover>
       </Select>
-      {selected && (
+      {selected && !isDoc && (
         <img src={selected.file_url} alt={selected.title} className="mt-2 max-h-40 rounded-lg border border-border" />
       )}
-      {data && images.length === 0 && (
+      {selected && isDoc && (
+        <a
+          className="mt-2 inline-flex items-center gap-1.5 text-xs text-accent hover:underline"
+          href={selected.file_url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <FileIcon className="size-3.5" />
+          {extOf(selected.file_url) || "FILE"} · Download
+        </a>
+      )}
+      {data && items.length === 0 && (
         <p className="mt-1 text-xs text-muted">
           The library is empty —{" "}
-          <Link to="/media" className="text-accent hover:underline">
-            upload an image
+          <Link to={isDoc ? "/documents" : "/media"} className="text-accent hover:underline">
+            upload a {noun}
           </Link>{" "}
           first.
         </p>

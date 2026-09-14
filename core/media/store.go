@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -207,6 +208,111 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 		return err
 	}
 	return s.db.WithContext(ctx).Delete(&Image{}, id).Error
+}
+
+// documentMimes maps the file extensions accepted by UploadDocument to their
+// MIME types. Anything else is sniffed: image bytes are rejected (they belong
+// to the Images library), and other unknown types are stored as
+// application/octet-stream.
+var documentMimes = map[string]string{
+	".pdf":  "application/pdf",
+	".doc":  "application/msword",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xls":  "application/vnd.ms-excel",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".ppt":  "application/vnd.ms-powerpoint",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".rtf":  "application/rtf",
+	".txt":  "text/plain",
+	".md":   "text/markdown",
+	".csv":  "text/csv",
+	".zip":  "application/zip",
+	".tar":  "application/x-tar",
+	".gz":   "application/gzip",
+}
+
+// UploadDocument stores a new non-image file in the media library. The file is
+// stored under media/<yyyy>/<mm>/<hash>.<ext>, where ext comes from the
+// original filename. Image files are rejected: they belong to the Images
+// library, which provides renditions and alt text.
+func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Document, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("media: reading upload: %w", err)
+	}
+	// Image bytes are rejected no matter what the file is named: they belong
+	// to the Images library, which provides renditions and alt text.
+	if _, _, _, err := sniffImage(data); err == nil {
+		return nil, errors.New("media: image files belong to the Images library")
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	mime, known := documentMimes[ext]
+	if !known {
+		mime = "application/octet-stream"
+		if ext == "" {
+			ext = ".bin"
+		}
+	}
+	sum := md5.Sum(data)
+	now := time.Now()
+	path := fmt.Sprintf("media/%04d/%02d/%x%s", now.Year(), int(now.Month()), sum, ext)
+
+	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
+		return nil, err
+	}
+
+	doc := &Document{
+		Title:      title,
+		File:       path,
+		FileSize:   int64(len(data)),
+		MimeType:   mime,
+		UploadedBy: uploadedBy,
+	}
+	if err := s.db.WithContext(ctx).Create(doc).Error; err != nil {
+		_ = s.storage.Delete(ctx, path) // roll back the file
+		return nil, fmt.Errorf("media: recording document: %w", err)
+	}
+	return doc, nil
+}
+
+// GetDocument loads a document record.
+func (s *Store) GetDocument(ctx context.Context, id uint) (*Document, error) {
+	var doc Document
+	if err := s.db.WithContext(ctx).First(&doc, id).Error; err != nil {
+		return nil, err
+	}
+	return &doc, nil
+}
+
+// UpdateDocument updates a document record's title.
+func (s *Store) UpdateDocument(ctx context.Context, id uint, title string) error {
+	return s.db.WithContext(ctx).Model(&Document{}).Where("id = ?", id).Updates(map[string]any{
+		"title": title,
+	}).Error
+}
+
+// DeleteDocument removes a document record and its stored file.
+func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
+	doc, err := s.GetDocument(ctx, id)
+	if err != nil {
+		return err
+	}
+	_ = s.storage.Delete(ctx, doc.File)
+	return s.db.WithContext(ctx).Delete(&Document{}, id).Error
+}
+
+// TitleForFile returns the title of the document or image stored at path;
+// empty when no record matches (for example a rendition file).
+func (s *Store) TitleForFile(ctx context.Context, path string) string {
+	var doc Document
+	if err := s.db.WithContext(ctx).Where("file = ?", path).First(&doc).Error; err == nil {
+		return doc.Title
+	}
+	var img Image
+	if err := s.db.WithContext(ctx).Where("file = ?", path).First(&img).Error; err == nil {
+		return img.Title
+	}
+	return ""
 }
 
 // FileURL returns the public URL for a storage path.

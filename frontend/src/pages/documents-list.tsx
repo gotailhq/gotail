@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
+import { api, ApiError, uploadDocument } from "../api";
+import type { MediaDocument } from "../types";
+import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
+import { ExternalLinkIcon, FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../icons";
+import { useToast } from "../toast";
+import { useDocumentTitle } from "../hooks";
+import { fileSize } from "../format";
+
+type ListData = { documents: MediaDocument[] };
+
+function extOf(url: string) {
+  const i = url.lastIndexOf(".");
+  return i > 0 ? url.slice(i + 1).toUpperCase() : "";
+}
+
+export function DocumentsListPage() {
+  const [data, setData] = useState<ListData | null>(null);
+  const [error, setError] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [query, setQuery] = useState("");
+  const toast = useToast();
+  useDocumentTitle("Documents");
+
+  const load = useCallback(() => {
+    api
+      .get<ListData>("/documents")
+      .then(setData)
+      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load documents"));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const pickFile = (f: File | null) => {
+    setFile(f);
+    // Prefill the title from the file name, unless the editor typed one.
+    if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
+  };
+
+  async function upload(e: React.FormEvent) {
+    e.preventDefault();
+    if (!file) {
+      // Kept enabled rather than disabled (a faded solid button reads as broken);
+      // the missing piece is named instead.
+      toast("err", "Choose a file to upload first");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await uploadDocument(file, title);
+      toast("ok", `“${title || file.name}” uploaded`);
+      setFile(null);
+      setTitle("");
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Upload failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rename(id: number, newTitle: string) {
+    try {
+      await api.put(`/documents/${id}`, { title: newTitle });
+      toast("ok", "Title saved");
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save title");
+    }
+  }
+
+  async function del(id: number) {
+    try {
+      await api.del(`/documents/${id}`);
+      toast("ok", "Document deleted");
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Delete failed");
+    }
+  }
+
+  const documents = data?.documents ?? [];
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return documents;
+    return documents.filter((d) => d.title.toLowerCase().includes(q));
+  }, [documents, query]);
+
+  return (
+    <div>
+      <PageHeader
+        title="Documents"
+        description={
+          documents.length > 0
+            ? `${documents.length} document${documents.length === 1 ? "" : "s"} in the library.`
+            : "Upload files once and link them from pages and blocks."
+        }
+      />
+
+      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+
+      {data && (
+        <>
+          <Card className="mb-6">
+            <Card.Header>
+              <SectionTitle>Upload a document</SectionTitle>
+            </Card.Header>
+            <Card.Content>
+              <form onSubmit={upload} className="space-y-4">
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                    pickFile(e.dataTransfer.files?.[0] ?? null);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-8 text-center transition-colors ${
+                    dragging ? "border-accent bg-accent-soft" : "border-border bg-surface-secondary"
+                  }`}
+                >
+                  <span className="grid size-10 place-items-center rounded-full bg-surface text-muted">
+                    <UploadIcon className="size-5" />
+                  </span>
+                  <p className="text-sm">
+                    {file ? (
+                      <>
+                        <span className="font-medium">{file.name}</span>{" "}
+                        <span className="text-muted">({fileSize(file.size)})</span>
+                      </>
+                    ) : (
+                      "Drag a file here, or choose a file"
+                    )}
+                  </p>
+                  <label htmlFor="document-file" className="cursor-pointer text-sm font-medium text-accent hover:underline">
+                    {file ? "Choose a different file" : "Browse files"}
+                  </label>
+                  <input
+                    id="document-file"
+                    type="file"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf,.txt,.md,.csv,.zip"
+                    className="sr-only"
+                    onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                  />
+                  <MutedText>PDF, Word, Excel, PowerPoint, plain text or an archive.</MutedText>
+                </div>
+
+                <div className="flex flex-wrap items-end gap-3">
+                  <TextField className="min-w-56 flex-1" value={title} onChange={setTitle}>
+                    <Label>Title</Label>
+                    <Input placeholder="How the document is listed in the library" />
+                  </TextField>
+                  <Button type="submit" variant="primary" isPending={busy}>
+                    Upload
+                  </Button>
+                </div>
+              </form>
+            </Card.Content>
+          </Card>
+
+          {documents.length === 0 ? (
+            <EmptyState
+              icon={<FileIcon className="size-5" />}
+              title="No documents yet"
+              description="Uploaded documents can be picked in StreamField blocks and document fields."
+            />
+          ) : (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-3">
+                <TextField className="w-72 max-w-full" value={query} onChange={setQuery}>
+                  <Label className="sr-only">Filter documents</Label>
+                  <Input placeholder="Filter by title" />
+                </TextField>
+                <MutedText>
+                  <span className="inline-flex items-center gap-1.5">
+                    <SearchIcon className="size-3.5" />
+                    {shown.length} of {documents.length} shown
+                  </span>
+                </MutedText>
+              </div>
+
+              <TableSurface>
+                <Table variant="secondary">
+                  <Table.ScrollContainer>
+                    <Table.Content aria-label="Documents">
+                      <Table.Header>
+                        <Table.Column style={{ minWidth: "64px" }}>Type</Table.Column>
+                        <Table.Column style={{ minWidth: "200px" }}>Title</Table.Column>
+                        <Table.Column>Size</Table.Column>
+                        <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
+                      </Table.Header>
+                      <Table.Body>
+                        {shown.length === 0 && (
+                          <Table.Row>
+                            <Table.Cell colSpan={4} className="text-muted">
+                              No document matches “{query}”.
+                            </Table.Cell>
+                          </Table.Row>
+                        )}
+                        {shown.map((doc) => (
+                          <Table.Row key={doc.id}>
+                            <Table.Cell>
+                              <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-secondary px-2 py-0.5 text-xs font-medium">
+                                <FileIcon className="size-3.5" />
+                                {extOf(doc.file_url) || "FILE"}
+                              </span>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <input
+                                defaultValue={doc.title}
+                                aria-label={`Title for ${doc.title}`}
+                                onBlur={(e) => {
+                                  const v = e.target.value.trim();
+                                  if (v && v !== doc.title) void rename(doc.id, v);
+                                }}
+                                placeholder="Untitled"
+                                className="w-full min-w-48 rounded-md border border-border bg-field px-2 py-1 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-focus"
+                              />
+                            </Table.Cell>
+                            <Table.Cell className="text-muted">{doc.size_kb}</Table.Cell>
+                            <Table.Cell style={{ textAlign: "right" }}>
+                              <div className="flex items-center justify-end gap-2">
+                                <IconAction label={`Download ${doc.title}`} icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
+                                <ConfirmAction
+                                  title="Delete document"
+                                  body={
+                                    <>
+                                      <strong>{doc.title}</strong> will be removed from the library. Pages and blocks that reference it
+                                      will lose the link.
+                                    </>
+                                  }
+                                  label="Delete"
+                                  icon={<TrashIcon className="size-4" />}
+                                  action={() => del(doc.id)}
+                                />
+                              </div>
+                            </Table.Cell>
+                          </Table.Row>
+                        ))}
+                      </Table.Body>
+                    </Table.Content>
+                  </Table.ScrollContainer>
+                </Table>
+              </TableSurface>
+
+              <MutedText className="mt-3">Rename a document by editing its title in place; changes save when you leave the field.</MutedText>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

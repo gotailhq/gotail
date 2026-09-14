@@ -47,6 +47,14 @@ export const ImageIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const FileIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 4h6l4 4v12H8z" />
+    <path d="M14 4v4h4" />
+    <path d="M10.5 13h5M10.5 16.5h5" />
+  </Svg>
+);
+
 export const UsersIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="9" cy="9" r="3" />

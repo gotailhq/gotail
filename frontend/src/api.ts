@@ -58,7 +58,19 @@ export async function uploadMedia(file: File, title: string, altText = ""): Prom
   fd.append("file", file);
   if (title) fd.append("title", title);
   if (altText) fd.append("alt_text", altText);
-  const res = await fetch(BASE + "/media/upload", {
+  return uploadMultipart("/media/upload", fd);
+}
+
+// Multipart upload for the document library (fields: file, optional title).
+export async function uploadDocument(file: File, title: string): Promise<unknown> {
+  const fd = new FormData();
+  fd.append("file", file);
+  if (title) fd.append("title", title);
+  return uploadMultipart("/documents/upload", fd);
+}
+
+async function uploadMultipart(path: string, fd: FormData): Promise<unknown> {
+  const res = await fetch(BASE + path, {
     method: "POST",
     credentials: "same-origin",
     body: fd,

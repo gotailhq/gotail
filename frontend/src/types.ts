@@ -63,6 +63,15 @@ export type MediaImage = {
   file_url: string;
 };
 
+// One document in the library (Go: admin/api_documents.go).
+export type MediaDocument = {
+  id: number;
+  title: string;
+  size_kb: string;
+  mime: string;
+  file_url: string;
+};
+
 export type UserRow = {
   id: number;
   email: string;

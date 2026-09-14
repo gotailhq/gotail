@@ -2,6 +2,7 @@ import { createBrowserRouter, Outlet } from "react-router-dom";
 import { RequireAuth } from "./auth";
 import { Shell } from "./chrome";
 import { DashboardPage } from "./pages/dashboard";
+import { DocumentsListPage } from "./pages/documents-list";
 import { LoginPage } from "./pages/login";
 import { SetupPage } from "./pages/setup";
 import { MediaListPage } from "./pages/media-list";
@@ -44,6 +45,7 @@ export const router = createBrowserRouter(
         { path: "snippets/:table/new", element: <SnippetFormPage mode="new" /> },
         { path: "snippets/:table/:id", element: <SnippetFormPage mode="edit" /> },
         { path: "media", element: <MediaListPage /> },
+        { path: "documents", element: <DocumentsListPage /> },
         { path: "users", element: <UsersListPage /> },
         { path: "users/new", element: <UserFormPage /> },
         { path: "users/:id", element: <UserDetailPage /> },

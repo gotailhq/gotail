@@ -836,11 +836,15 @@ func (b DocumentChooserBlock) RenderPublic(ctx context.Context) (template.HTML, 
 	if resolver == nil {
 		return "", errors.New("document chooser requires a document resolver in the render context")
 	}
-	href, err := resolver(ctx, b.DocumentID)
+	href, title, err := resolver(ctx, b.DocumentID)
 	if err != nil {
 		return "", err
 	}
-	return template.HTML(fmt.Sprintf(`<a class="document-link" href="%s">Download document</a>`, html.EscapeString(href))), nil
+	label := strings.TrimSpace(title)
+	if label == "" {
+		label = "Download document"
+	}
+	return template.HTML(fmt.Sprintf(`<a class="document-link" href="%s">%s</a>`, html.EscapeString(href), html.EscapeString(label))), nil
 }
 func (b DocumentChooserBlock) AdminForm() templ.Component {
 	return formFragment(`<div class="block-form">` +

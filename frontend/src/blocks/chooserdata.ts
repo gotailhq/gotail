@@ -2,7 +2,7 @@
 // once per app session; shared by all chooser editors.
 
 import { useEffect, useState } from "react";
-import type { MediaImage, PageRow } from "../types";
+import type { MediaDocument, MediaImage, PageRow } from "../types";
 import { api } from "../api";
 
 export type PageChoice = { id: number; title: string; url?: string; live: boolean };
@@ -30,6 +30,14 @@ export function fetchMedia(): Promise<MediaImage[]> {
     mediaPromise = api.get<{ images: MediaImage[] }>("/media").then((d) => d.images);
   }
   return mediaPromise;
+}
+
+let documentsPromise: Promise<MediaDocument[]> | null = null;
+export function fetchDocuments(): Promise<MediaDocument[]> {
+  if (!documentsPromise) {
+    documentsPromise = api.get<{ documents: MediaDocument[] }>("/documents").then((d) => d.documents);
+  }
+  return documentsPromise;
 }
 
 let snippetTypesPromise: Promise<SnippetType[]> | null = null;

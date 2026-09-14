@@ -105,6 +105,7 @@ func New(cfg Config) (*App, error) {
 		&page.Site{},
 		&media.Image{},
 		&media.Rendition{},
+		&media.Document{},
 		&auth.User{},
 		&versioning.Revision{},
 		&search.ContentIndex{},
@@ -234,7 +235,7 @@ func (a *App) SetupSite() {
 	// resolve media, documents, snippets and pages referenced by blocks.
 	streamfield.SetDefaultResolvers(streamfield.DefaultResolvers{
 		Media:    a.resolveMedia,
-		Document: a.resolveDocument, // documents are stored as media records
+		Document: a.resolveDocument,
 		Snippet:  a.renderSnippet,
 		Page:     a.resolvePageURL,
 	})
@@ -250,13 +251,19 @@ func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error)
 	return a.mediaStore.FileURL(img.File), img.AltText, nil
 }
 
-// resolveDocument resolves a document ID to its public file URL.
-func (a *App) resolveDocument(ctx context.Context, id uint) (string, error) {
+// resolveDocument resolves a document ID to its public file URL and title.
+// Documents live in their own table; image records are accepted as a
+// fallback for media records referenced before the Document model landed.
+func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, error) {
+	var doc media.Document
+	if err := a.db.WithContext(ctx).First(&doc, id).Error; err == nil {
+		return a.mediaStore.FileURL(doc.File), doc.Title, nil
+	}
 	img, err := a.mediaStore.GetImage(ctx, id)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return a.mediaStore.FileURL(img.File), nil
+	return a.mediaStore.FileURL(img.File), img.Title, nil
 }
 
 // renderSnippet loads a snippet row and renders it as simple inline HTML.
