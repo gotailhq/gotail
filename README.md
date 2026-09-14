@@ -44,6 +44,7 @@ if err != nil { log.Fatal(err) }
 
 app.RegisterPageType(&models.HomePage{}) // before SetupSite
 app.RegisterSnippet(&models.Author{}) // before SetupAdmin
+app.RegisterSetting(&models.SiteSettings{}) // before SetupAdmin
 
 app.SetupAdmin() // /admin/* (migrates registered snippet tables)
 app.SetupSite()  // /* (public, incl. /media/*, /static/*, /sitemap.xml, /robots.txt)
@@ -100,26 +101,56 @@ func (Author) DisplayName() string            { return "Authors" }
 func (a Author) ListFields() []string         { return []string{"Name"} }
 func (a Author) SearchFields() []string       { return []string{"Name", "Bio"} }
 
-// Per-field display label and help text use the label/help struct tags; without
-// them the humanized Go name is used. Required-ness comes from the declared
-// type (gorm convention): plain string is required, *string optional.
-
-// Edit form panels, Wagtail-style: field names in display order; any field
-// not listed is hidden. nil offers every field flat in struct order.
+// EditFields lets you group fields into panels for the edit form; field names in display order; any field not listed is hidden from the form. If no panels are declared, every field is offered flat in struct order.
 func (Author) EditFields() []snippet.FieldGroup  {
     return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
 }
 
-// Defaults pre-fills the new form with natural Go values keyed by form field
-// name; nil means no defaults. Computed values (time.Now(), etc.) are why this
-// is a method, not a struct field.
 func (Author) Defaults() map[string]any {
     return map[string]any{"bio": "A short biography."}
 }
 func (Author) Meta() snippet.SnippetMeta      { return snippet.SnippetMeta{Description: "Reusable byline cards"} }
+```
 
+Register it in `main.go` before `SetupAdmin`:
+
+```go
 app.RegisterSnippet(&Author{})
 ```
+
+## Settings
+
+A setting type is a singleton: at most one editable row per registered type, managed under **Settings** in the admin — the place for project-specific configuration values (contact details, footer text, feature flags):
+
+```go
+type SiteSettings struct {
+    ID                uint   `gorm:"primarykey"`
+    ContactEmail      string  `json:"contact_email" gorm:"size:255" label:"Contact email"`
+    FooterText        *string `json:"footer_text" gorm:"type:text" label:"Footer text"`
+    NewsletterEnabled bool    `json:"newsletter_enabled"`
+}
+
+func (SiteSettings) TableName() string  { return "site_settings" }
+func (SiteSettings) DisplayName() string { return "Site settings" }
+
+// Icon is a path relative to the project's static directory (PNG or SVG);
+// set DisableIcon to true to hide the icon in the admin. Direct makes the description appear in the
+// sidebar directly; otherwise it appears in inside Settings.
+func (SiteSettings) Meta() setting.SettingMeta {
+    return setting.SettingMeta{Icon: "settings/site.png", Description: "Site-wide contact details and flags."}
+}
+
+func (SiteSettings) Defaults() map[string]any {
+    return map[string]any{"newsletter_enabled": true}
+}
+```
+
+Register it in `main.go` before `SetupAdmin`:
+
+```go
+app.RegisterSetting(&SiteSettings{})
+```
+
 
 ## StreamField
 
