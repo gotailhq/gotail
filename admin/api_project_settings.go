@@ -49,8 +49,8 @@ func (s *Server) apiSettingTypes(c *gin.Context) {
 }
 
 // apiSettingGet returns the singleton form fields with the stored values.
-// When no row exists yet (the setting has never been saved), the fields carry
-// zero values — the form still renders and the first save creates the row.
+// When no row exists yet (the setting has never been saved), declared defaults
+// are pre-filled — the form still renders and the first save creates the row.
 func (s *Server) apiSettingGet(c *gin.Context) {
 	reg, ok := s.settingReg(c)
 	if !ok {
@@ -61,6 +61,9 @@ func (s *Server) apiSettingGet(c *gin.Context) {
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		apiError(c, http.StatusInternalServerError, "loading setting: "+err.Error())
 		return
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		applyDefaults(reg.Proto.Defaults(), inst)
 	}
 	fields := make([]FieldView, 0)
 	for _, f := range objectFields(inst) {

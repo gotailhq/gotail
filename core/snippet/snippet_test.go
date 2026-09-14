@@ -31,6 +31,7 @@ func (Author) EditFields() []snippet.FieldGroup {
 func (Author) Meta() snippet.SnippetMeta {
 	return snippet.SnippetMeta{Icon: "users"}
 }
+func (Author) Defaults() map[string]any { return map[string]any{"IsActive": true} }
 
 func setup(t *testing.T) (*snippet.Repository[Author], *gorm.DB) {
 	t.Helper()
@@ -76,6 +77,7 @@ func (brokenAuthor) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
 }
 func (brokenAuthor) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+func (brokenAuthor) Defaults() map[string]any   { return nil }
 
 // TestRegisterRejectsUnknownEditField ensures a typo in EditFields fails fast
 // at registration instead of silently hiding the field from the form.
@@ -88,6 +90,86 @@ func TestRegisterRejectsUnknownEditField(t *testing.T) {
 		}
 	}()
 	snippet.RegisterSnippet(&brokenAuthor{})
+}
+
+// Fixtures exercising the Defaults() validation failures.
+type badDefaultUnknown struct{ ID uint `gorm:"primarykey"`; Name string }
+
+func (badDefaultUnknown) TableName() string      { return "bad_default_unknown" }
+func (badDefaultUnknown) DisplayName() string    { return "Bad Default Unknown" }
+func (badDefaultUnknown) ListFields() []string   { return nil }
+func (badDefaultUnknown) SearchFields() []string { return nil }
+func (badDefaultUnknown) EditFields() []snippet.FieldGroup {
+	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
+}
+func (badDefaultUnknown) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+// A default for a field the model does not have.
+func (badDefaultUnknown) Defaults() map[string]any { return map[string]any{"nope": "x"} }
+
+type badDefaultHidden struct{ ID uint `gorm:"primarykey"`; Name string; Bio *string }
+
+func (badDefaultHidden) TableName() string      { return "bad_default_hidden" }
+func (badDefaultHidden) DisplayName() string    { return "Bad Default Hidden" }
+func (badDefaultHidden) ListFields() []string   { return nil }
+func (badDefaultHidden) SearchFields() []string { return nil }
+// Bio is optional, so hiding it passes the required-field check; the default
+// for a hidden field is what must fail.
+func (badDefaultHidden) EditFields() []snippet.FieldGroup {
+	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
+}
+func (badDefaultHidden) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+func (badDefaultHidden) Defaults() map[string]any  { return map[string]any{"Bio": "hidden"} }
+
+type badDefaultType struct{ ID uint `gorm:"primarykey"`; Name string }
+
+func (badDefaultType) TableName() string      { return "bad_default_type" }
+func (badDefaultType) DisplayName() string    { return "Bad Default Type" }
+func (badDefaultType) ListFields() []string   { return nil }
+func (badDefaultType) SearchFields() []string { return nil }
+func (badDefaultType) EditFields() []snippet.FieldGroup {
+	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
+}
+func (badDefaultType) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+// A bool default for a string field.
+func (badDefaultType) Defaults() map[string]any { return map[string]any{"Name": true} }
+
+type badDefaultOverflow struct{ ID uint `gorm:"primarykey"`; Count int8 }
+
+func (badDefaultOverflow) TableName() string      { return "bad_default_overflow" }
+func (badDefaultOverflow) DisplayName() string    { return "Bad Default Overflow" }
+func (badDefaultOverflow) ListFields() []string   { return nil }
+func (badDefaultOverflow) SearchFields() []string { return nil }
+func (badDefaultOverflow) EditFields() []snippet.FieldGroup {
+	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Count"}}}
+}
+func (badDefaultOverflow) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+// An integer default that does not fit the field's width.
+func (badDefaultOverflow) Defaults() map[string]any { return map[string]any{"Count": int(300)} }
+
+// TestRegisterRejectsBadDefaults ensures Defaults() misconfiguration fails fast
+// at registration: unknown key, hidden field, wrong type, integer overflow.
+func TestRegisterRejectsBadDefaults(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	cases := []struct {
+		name  string
+		model snippet.SnippetInterface
+	}{
+		{"unknown key", badDefaultUnknown{}},
+		{"hidden field", badDefaultHidden{}},
+		{"wrong type", badDefaultType{}},
+		{"integer overflow", badDefaultOverflow{}},
+	}
+	for _, c := range cases {
+		func() {
+			defer func() {
+				if r := recover(); r == nil {
+					t.Fatalf("expected panic for %s default", c.name)
+				}
+			}()
+			snippet.RegisterSnippet(c.model)
+		}()
+	}
 }
 
 func TestRepositoryCRUD(t *testing.T) {

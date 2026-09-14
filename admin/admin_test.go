@@ -70,10 +70,11 @@ func (p *testStreamPage) GetBasePage() *page.BasePage  { return &p.BasePage }
 func (p testStreamPage) TemplatePath() string         { return "" }
 
 // reqPage carries a plain string field to exercise required-field
-// enforcement on page updates.
+// enforcement on page updates, and a float field to exercise kindFloat.
 type reqPage struct {
 	page.BasePage `gorm:"embedded"`
-	Headline     string `json:"headline"`
+	Headline     string  `json:"headline"`
+	Rating       float64 `json:"rating"`
 }
 
 func (p reqPage) ContentType() string          { return "test.ReqPage" }
@@ -84,11 +85,12 @@ func (p reqPage) TemplatePath() string         { return "" }
 
 // The author fixture declares EditFields with a panel that omits Active, so
 // the form tests cover grouping, ordering and hiding together. Name is plain
-// string (required); Bio is *string (optional).
+// string (required); Bio is *string (optional). The label/help tags exercise
+// per-field form metadata.
 type author struct {
 	ID     uint    `gorm:"primarykey"`
-	Name   string  `gorm:"size:100" json:"name"`
-	Bio    *string `gorm:"type:text" json:"bio"`
+	Name   string  `gorm:"size:100" json:"name" label:"Full name"`
+	Bio    *string `gorm:"type:text" json:"bio" help:"Short biography"`
 	Active bool    `json:"active"`
 }
 
@@ -100,6 +102,8 @@ func (a author) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
 }
 func (author) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+// The bio default exercises new-form pre-filling; it is listed in the panel.
+func (author) Defaults() map[string]any         { return map[string]any{"bio": "Default bio"} }
 
 // testSiteSettings is the singleton setting type used by the settings API
 // tests: one editable row per registered type.
@@ -118,6 +122,10 @@ func (testSiteSettings) DisplayName() string { return "Test site settings" }
 func (testSiteSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Description: "Test settings for the admin suite"}
 }
+// Defaults exercise pre-filling of the form while no row exists yet.
+func (testSiteSettings) Defaults() map[string]any {
+	return map[string]any{"enabled": true, "footer_text": "Default footer"}
+}
 
 // Fixture setting types covering the three icon states of /settings-types.
 type testIconSettings struct{ ID uint `gorm:"primarykey"` }
@@ -128,6 +136,7 @@ func (testIconSettings) DisplayName() string { return "Test icon settings" }
 func (testIconSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Icon: "test/icon.png", Description: "With a custom icon"}
 }
+func (testIconSettings) Defaults() map[string]any { return nil }
 
 type testNoIconSettings struct{ ID uint `gorm:"primarykey"` }
 
@@ -137,6 +146,7 @@ func (testNoIconSettings) DisplayName() string { return "Test no-icon settings" 
 func (testNoIconSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{DisableIcon: true, Description: "Icon disabled"}
 }
+func (testNoIconSettings) Defaults() map[string]any { return nil }
 
 // Fixture snippet type covering Direct: it gets its own sidebar entry instead
 // of being listed under Snippets, and is excluded from the dashboard's
@@ -155,6 +165,7 @@ func (a testDirectSnippet) EditFields() []snippet.FieldGroup { return nil }
 func (testDirectSnippet) Meta() snippet.SnippetMeta {
 	return snippet.SnippetMeta{Direct: true}
 }
+func (testDirectSnippet) Defaults() map[string]any { return nil }
 
 // Fixture setting type covering Direct: it gets its own sidebar entry instead
 // of being listed on the Settings page.
@@ -166,6 +177,7 @@ func (testDirectSettings) DisplayName() string { return "Test direct settings" }
 func (testDirectSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Direct: true, Description: "Moved to the sidebar"}
 }
+func (testDirectSettings) Defaults() map[string]any { return nil }
 
 func TestMain(m *testing.M) {
 	blocks.RegisterAll()
@@ -672,6 +684,18 @@ func TestSnippetCRUD(t *testing.T) {
 	if fmt.Sprint(bio["kind"]) != "textarea" {
 		t.Errorf("bio kind = %v", bio)
 	}
+	// Per-field metadata comes from the label/help tags.
+	if fmt.Sprint(name["label"]) != "Full name" {
+		t.Errorf("name label = %v", name)
+	}
+	if fmt.Sprint(bio["help_text"]) != "Short biography" {
+		t.Errorf("bio help_text = %v", bio)
+	}
+	// Declared defaults pre-fill the new form; the edit form still shows
+	// stored values.
+	if fmt.Sprint(bio["value"]) != "Default bio" {
+		t.Errorf("bio default = %v, want %q", bio["value"], "Default bio")
+	}
 	// Required is derived from the declared type: plain string name is
 	// required, *string bio is not.
 	if _, has := name["required"]; !has {
@@ -754,6 +778,12 @@ func TestPageRequiredField(t *testing.T) {
 		t.Errorf("headline should be marked required: %v", h)
 	}
 
+	// The float field renders as a number control.
+	r := fieldByName(t, out, "rating")
+	if fmt.Sprint(r["kind"]) != "number" {
+		t.Errorf("rating kind = %v", r)
+	}
+
 	// Saving without the required field is rejected.
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin, map[string]string{
 		"title": "Req Page", "slug": "req-page",
@@ -762,12 +792,29 @@ func TestPageRequiredField(t *testing.T) {
 		t.Fatalf("empty headline should 400: %d %v", w.Code, out)
 	}
 
-	// With a value it saves.
+	// With a value it saves; the float round-trips.
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin, map[string]string{
-		"title": "Req Page", "slug": "req-page", "headline": "Hello",
+		"title": "Req Page", "slug": "req-page", "headline": "Hello", "rating": "3.5",
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("page update: %d %v", w.Code, out)
+	}
+	// Extra fields live in the content type's 1:1 extras table, so verify via
+	// materialization rather than a direct pages-table read.
+	var p page.BasePage
+	if err := env.db.Where("slug = ?", "req-page").First(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	obj, err := page.MaterializePage(context.Background(), env.db, &p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp, ok := obj.(*reqPage)
+	if !ok {
+		t.Fatalf("materialized type = %T", obj)
+	}
+	if rp.Rating != 3.5 {
+		t.Errorf("rating = %v, want 3.5", rp.Rating)
 	}
 }
 

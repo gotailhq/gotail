@@ -47,6 +47,7 @@ const (
 	kindString fieldKind = iota
 	kindText
 	kindNumber
+	kindFloat
 	kindBool
 	kindTime
 	kindStream
@@ -60,7 +61,8 @@ const (
 type fieldSpec struct {
 	Name         string
 	GoName       string   // Go field name; Name is its JSON tag when present
-	Label        string
+	Label        string   // display label: the label tag, or the humanized Go name
+	HelpText     string   // from the help tag; empty when unset
 	Kind         fieldKind
 	Value        string                  // current value rendered as a string
 	Allowed      []streamfield.BlockView // stream fields: allowed block descriptions
@@ -107,7 +109,11 @@ func objectFields(v reflect.Value) []fieldSpec {
 		}
 		fv := v.Field(i)
 		kind, val, allowed, table := describeField(f, fv)
-		out = append(out, fieldSpec{Name: name, GoName: f.Name, Label: f.Name, Kind: kind, Value: val, Allowed: allowed, SnippetTable: table, Required: isRequiredField(f)})
+		label := humanize(f.Name)
+		if tag := f.Tag.Get("label"); tag != "" {
+			label = tag // explicit label is used verbatim
+		}
+		out = append(out, fieldSpec{Name: name, GoName: f.Name, Label: label, HelpText: f.Tag.Get("help"), Kind: kind, Value: val, Allowed: allowed, SnippetTable: table, Required: isRequiredField(f)})
 	}
 	return out
 }
@@ -154,6 +160,8 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 		return kindNumber, strconv.FormatInt(fv.Int(), 10), nil, ""
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return kindNumber, strconv.FormatUint(fv.Uint(), 10), nil, ""
+	case reflect.Float32, reflect.Float64:
+		return kindFloat, strconv.FormatFloat(fv.Float(), 'f', -1, 64), nil, ""
 	case reflect.Struct:
 		if t == reflect.TypeOf(time.Time{}) {
 			tv := fv.Interface().(time.Time)
@@ -205,7 +213,7 @@ func viewKind(k fieldKind) string {
 		return "text"
 	case kindText:
 		return "textarea"
-	case kindNumber:
+	case kindNumber, kindFloat:
 		return "number"
 	case kindBool:
 		return "checkbox"
@@ -242,7 +250,7 @@ func humanize(s string) string {
 // fieldViewFromSpec converts a reflection-derived fieldSpec into the view
 // model consumed by the SPA.
 func fieldViewFromSpec(f fieldSpec) FieldView {
-	fv := FieldView{Name: f.Name, Label: humanize(f.Label), Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable, Required: f.Required}
+	fv := FieldView{Name: f.Name, Label: f.Label, HelpText: f.HelpText, Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable, Required: f.Required}
 	if f.Kind == kindBool {
 		fv.Checked = f.Value == "true" || f.Value == "1"
 	}
@@ -280,6 +288,15 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string) error {
 			}
 			fv.SetUint(uint64(n))
 		}
+	case kindFloat:
+		if form == "" {
+			return nil // leave zero value
+		}
+		n, err := strconv.ParseFloat(form, 64)
+		if err != nil {
+			return fmt.Errorf("invalid number %q", form)
+		}
+		fv.SetFloat(n)
 	case kindImage, kindDocument, kindSnippet:
 		n, err := strconv.ParseUint(form, 10, 64)
 		if err != nil {
@@ -316,4 +333,52 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string) error {
 		return fmt.Errorf("unknown field kind")
 	}
 	return nil
+}
+
+// assignDefault writes one validated default value onto a field. It is only
+// called after checkDefaults has proven the value fits the field's type, so
+// the conversion cannot fail.
+func assignDefault(fv reflect.Value, val any) {
+	t := fv.Type()
+	for t.Kind() == reflect.Pointer {
+		if fv.IsNil() {
+			fv.Set(reflect.New(t.Elem()))
+		}
+		fv = fv.Elem()
+		t = fv.Type()
+	}
+	dv := reflect.ValueOf(val)
+	if dv.Type() != t {
+		dv = dv.Convert(t) // fits by construction (validated at registration)
+	}
+	fv.Set(dv)
+}
+
+// applyDefaults writes new-form defaults onto a fresh instance. Keys are form
+// field names (the json tag); values were validated at registration, so this
+// cannot fail.
+func applyDefaults(defaults map[string]any, inst reflect.Value) {
+	if len(defaults) == 0 {
+		return
+	}
+	v := inst.Elem()
+	for name, val := range defaults {
+		if val == nil {
+			continue
+		}
+		for i := 0; i < v.NumField(); i++ {
+			f := v.Type().Field(i)
+			if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
+				continue
+			}
+			if f.Name == name {
+				assignDefault(v.Field(i), val)
+				break
+			}
+			if tag := f.Tag.Get("json"); tag != "" && tag != "-" && tag == name {
+				assignDefault(v.Field(i), val)
+				break
+			}
+		}
+	}
 }

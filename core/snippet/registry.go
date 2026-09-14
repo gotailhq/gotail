@@ -6,6 +6,7 @@ package snippet
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"sync"
@@ -14,10 +15,11 @@ import (
 // FieldGroup is one panel of the snippet edit form, Wagtail-style: a heading
 // plus the model's field names in display order. A field not listed in any
 // group is hidden from the form; an empty Title orders and hides fields
-// without adding a heading. Widget, label and value come from the model's
-// struct definition, so only the field names are needed. Required-ness
-// follows gorm's nullability convention: a plain string field is required,
-// *string makes it optional.
+// without adding a heading. Widget and value come from the model's struct
+// definition, so only the field names are needed; per-field display label
+// and help text use the label/help struct tags. Required-ness follows gorm's
+// nullability convention: a plain string field is required, *string makes it
+// optional.
 type FieldGroup struct {
 	Title  string   `json:"title"`
 	Fields []string `json:"fields"`
@@ -30,22 +32,127 @@ var reservedFieldNames = map[string]bool{
 	"BasePage": true, "SEOFields": true, "Data": true,
 }
 
-// hasFormField reports whether name names an exported, form-eligible field of
-// t: either its Go name or its JSON tag.
-func hasFormField(t reflect.Type, name string) bool {
+// formField finds an exported, form-eligible field of t by Go name or JSON
+// tag.
+func formField(t reflect.Type, name string) (reflect.StructField, bool) {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		if !f.IsExported() || f.Anonymous || reservedFieldNames[f.Name] {
 			continue
 		}
 		if f.Name == name {
-			return true
+			return f, true
 		}
 		if tag := f.Tag.Get("json"); tag != "" && tag != "-" && tag == name {
-			return true
+			return f, true
 		}
 	}
+	return reflect.StructField{}, false
+}
+
+// hasFormField reports whether name names an exported, form-eligible field of
+// t: either its Go name or its JSON tag.
+func hasFormField(t reflect.Type, name string) bool {
+	_, ok := formField(t, name)
+	return ok
+}
+
+// defaultAssignable reports whether val can be written to a field of type t:
+// the exact type (after dereferencing pointers), or an integer value that
+// fits the field's integer width. A nil val is treated as absent.
+func defaultAssignable(t reflect.Type, val any) bool {
+	if val == nil {
+		return true
+	}
+	dv := reflect.ValueOf(val)
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	vt := dv.Type()
+	if vt == t {
+		return true
+	}
+	if !isIntKind(vt.Kind()) || !(isIntKind(t.Kind()) || isUintKind(t.Kind())) {
+		return false
+	}
+	var n int64
+	if isUintKind(vt.Kind()) {
+		n = int64(dv.Uint()) // a uint64 above MaxInt64 wraps negative; only a uint64 target accepts it, handled below
+	} else {
+		n = dv.Int()
+	}
+	switch t.Kind() {
+	case reflect.Int8:
+		return n >= math.MinInt8 && n <= math.MaxInt8
+	case reflect.Int16:
+		return n >= math.MinInt16 && n <= math.MaxInt16
+	case reflect.Int32:
+		return n >= math.MinInt32 && n <= math.MaxInt32
+	case reflect.Int64:
+		return true
+	case reflect.Uint8:
+		return n >= 0 && n <= math.MaxUint8
+	case reflect.Uint16:
+		return n >= 0 && n <= math.MaxUint16
+	case reflect.Uint32:
+		return n >= 0 && n <= math.MaxUint32
+	case reflect.Uint64:
+		if isUintKind(vt.Kind()) {
+			return true
+		}
+		return n >= 0
+	}
 	return false
+}
+
+func isIntKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return true
+	}
+	return false
+}
+
+func isUintKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true
+	}
+	return false
+}
+
+// checkDefaults validates Defaults() against the model's struct fields so a
+// typo or wrong type fails fast at registration: an unknown key, a field
+// hidden by EditFields panels, and a value that cannot be written to the
+// field's type all panic.
+func checkDefaults(table string, t reflect.Type, groups []FieldGroup, defaults map[string]any) {
+	if len(defaults) == 0 {
+		return
+	}
+	listed := map[string]bool{}
+	for _, g := range groups {
+		for _, n := range g.Fields {
+			listed[n] = true
+		}
+	}
+	for name, val := range defaults {
+		f, ok := formField(t, name)
+		if !ok {
+			panic(fmt.Sprintf("snippet: table %q Defaults lists unknown field %q", table, name))
+		}
+		if len(groups) > 0 {
+			inPanels := listed[f.Name]
+			if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
+				inPanels = inPanels || listed[tag]
+			}
+			if !inPanels {
+				panic(fmt.Sprintf("snippet: table %q Defaults covers field %q hidden by EditFields", table, f.Name))
+			}
+		}
+		if val != nil && !defaultAssignable(f.Type, val) {
+			panic(fmt.Sprintf("snippet: table %q Defaults value for %q has type %s, field expects %s", table, name, reflect.TypeOf(val), f.Type))
+		}
+	}
 }
 
 // checkEditFields validates EditFields() against the model's struct fields so
@@ -113,6 +220,10 @@ type SnippetInterface interface {
 	SearchFields() []string  // Fields searched by the admin search box
 	EditFields() []FieldGroup // Grouped fields for the edit form
 	Meta() SnippetMeta       // Admin presentation metadata (zero value is fine)
+	// Defaults pre-fills the new form with natural Go values, keyed by form
+	// field name (the json tag). nil means no defaults; only new forms are
+	// affected — the edit form always shows stored values.
+	Defaults() map[string]any
 }
 
 // Registration is a registered snippet type: its prototype, a factory for
@@ -153,6 +264,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 		t = t.Elem()
 	}
 	checkEditFields(table, t, model.EditFields())
+	checkDefaults(table, t, model.EditFields(), model.Defaults())
 	reg := &Registration{
 		Proto:       model,
 		New:         func() any { return reflect.New(t).Interface() },

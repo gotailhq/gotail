@@ -132,13 +132,16 @@ func (s *Server) apiSnippetList(c *gin.Context) {
 	})
 }
 
-// apiSnippetNewForm returns the edit form fields for a fresh snippet.
+// apiSnippetNewForm returns the edit form fields for a fresh snippet, with
+// any declared defaults pre-filled.
 func (s *Server) apiSnippetNewForm(c *gin.Context) {
 	reg, ok := s.snippetReg(c)
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, freshInstance(reg))})
+	inst := freshInstance(reg)
+	applyDefaults(reg.Proto.Defaults(), inst)
+	c.JSON(http.StatusOK, gin.H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
 // apiSnippetGet returns the edit form fields with the stored values.

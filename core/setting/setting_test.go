@@ -23,6 +23,26 @@ func (demoSettings) DisplayName() string { return "Demo settings" }
 func (demoSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Description: "One editable row of project values"}
 }
+func (demoSettings) Defaults() map[string]any { return nil }
+
+type badDefaultSettings struct{ ID uint `gorm:"primaryKey"`; Enabled bool `json:"enabled"` }
+
+func (badDefaultSettings) TableName() string  { return "bad_default_settings" }
+func (badDefaultSettings) DisplayName() string { return "Bad Default settings" }
+func (badDefaultSettings) Meta() setting.SettingMeta { return setting.SettingMeta{} }
+// A default for a field the model does not have.
+func (badDefaultSettings) Defaults() map[string]any { return map[string]any{"nope": true} }
+
+func TestRegistryRejectsBadDefaults(t *testing.T) {
+	setting.ResetSettings()
+	defer setting.ResetSettings()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic for unknown Defaults key")
+		}
+	}()
+	setting.RegisterSetting(badDefaultSettings{})
+}
 
 func TestRegistry(t *testing.T) {
 	setting.ResetSettings()

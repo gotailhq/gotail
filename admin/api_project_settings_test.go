@@ -67,7 +67,8 @@ func TestProjectSettingsAPI(t *testing.T) {
 		t.Fatalf("unknown setting table: %d", w.Code)
 	}
 
-	// First GET: no row yet, so the form carries zero values.
+	// First GET: no row yet, so declared defaults are pre-filled and the rest
+	// carry zero values.
 	w, _ = doJSON(t, env, "GET", "/admin/api/settings/"+table, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("settings get (empty): %d %s", w.Code, w.Body.String())
@@ -86,11 +87,24 @@ func TestProjectSettingsAPI(t *testing.T) {
 	if form.TypeName != "Test site settings" {
 		t.Fatalf("type_name = %q", form.TypeName)
 	}
+	preSave := map[string]struct {
+		Value   string
+		Checked bool
+	}{}
 	for _, f := range form.Fields {
-		// Zero values: empty strings, and "false" for unchecked booleans.
-		if (f.Value != "" && f.Value != "false") || f.Checked {
-			t.Fatalf("expected zero values before first save, got %+v", form.Fields)
-		}
+		preSave[f.Name] = struct {
+			Value   string
+			Checked bool
+		}{f.Value, f.Checked}
+	}
+	if preSave["contact_email"].Value != "" || preSave["contact_email"].Checked {
+		t.Fatalf("contact_email should be zero before first save: %+v", preSave)
+	}
+	if preSave["footer_text"].Value != "Default footer" {
+		t.Fatalf("footer_text default = %q, want %q", preSave["footer_text"].Value, "Default footer")
+	}
+	if !preSave["enabled"].Checked {
+		t.Fatalf("enabled default should be checked: %+v", preSave)
 	}
 
 	// First PUT creates the singleton row.

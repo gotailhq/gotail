@@ -92,19 +92,29 @@ Any model implementing `snippet.SnippetInterface` gets a generic admin CRUD UI p
 ```go
 type Author struct {
     ID   uint   `gorm:"primarykey"`
-    Name string `gorm:"size:100" json:"name"`
-    Bio  string `gorm:"type:text" json:"bio"`
+    Name string  `json:"name" gorm:"size:200;index" label:"Full name" help:"The author's full name."`
+    Bio  *string `json:"bio" gorm:"type:text" label:"Biography"`
 }
 func (Author) TableName() string              { return "authors" }
 func (Author) DisplayName() string            { return "Authors" }
 func (a Author) ListFields() []string         { return []string{"Name"} }
 func (a Author) SearchFields() []string       { return []string{"Name", "Bio"} }
+
+// Per-field display label and help text use the label/help struct tags; without
+// them the humanized Go name is used. Required-ness comes from the declared
+// type (gorm convention): plain string is required, *string optional.
+
 // Edit form panels, Wagtail-style: field names in display order; any field
 // not listed is hidden. nil offers every field flat in struct order.
-// Required-ness comes from the declared type (gorm convention): plain string
-// is required, *string optional.
 func (Author) EditFields() []snippet.FieldGroup  {
     return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
+}
+
+// Defaults pre-fills the new form with natural Go values keyed by form field
+// name; nil means no defaults. Computed values (time.Now(), etc.) are why this
+// is a method, not a struct field.
+func (Author) Defaults() map[string]any {
+    return map[string]any{"bio": "A short biography."}
 }
 func (Author) Meta() snippet.SnippetMeta      { return snippet.SnippetMeta{Description: "Reusable byline cards"} }
 

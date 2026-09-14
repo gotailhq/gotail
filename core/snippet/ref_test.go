@@ -16,6 +16,7 @@ func (testRefSnippet) ListFields() []string         { return nil }
 func (testRefSnippet) SearchFields() []string       { return nil }
 func (testRefSnippet) EditFields() []FieldGroup     { return nil }
 func (testRefSnippet) Meta() SnippetMeta            { return SnippetMeta{} }
+func (testRefSnippet) Defaults() map[string]any     { return nil }
 
 func TestRefTableAndID(t *testing.T) {
 	r := Ref[testRefSnippet](4)
