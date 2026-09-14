@@ -29,6 +29,7 @@ type FieldView struct {
 	Required      bool                     `json:"required,omitempty"`
 	AllowedBlocks []streamfield.BlockView  `json:"allowed_blocks,omitempty"`
 	SnippetTable  string                   `json:"snippet_table,omitempty"` // typed snippet refs
+	Group         string                   `json:"group,omitempty"`       // panel heading; consecutive fields share one
 }
 
 // Option is one choice of a select control; Selected marks the option
@@ -58,11 +59,25 @@ const (
 // fieldSpec is one editable field of an object, in stable declaration order.
 type fieldSpec struct {
 	Name         string
+	GoName       string   // Go field name; Name is its JSON tag when present
 	Label        string
 	Kind         fieldKind
 	Value        string                  // current value rendered as a string
 	Allowed      []streamfield.BlockView // stream fields: allowed block descriptions
 	SnippetTable string                  // typed snippet refs: the snippet table
+	Required     bool                    // gorm-style: plain string is required, *string optional
+}
+
+// isRequiredField applies gorm's nullability convention to form fields: a
+// field declared as plain string must carry a non-empty value; *string makes
+// it optional. Other kinds (checkbox, number, time, stream, choosers) have
+// natural empty states and are never required.
+func isRequiredField(f reflect.StructField) bool {
+	t := f.Type
+	if t.Kind() == reflect.Pointer {
+		return false
+	}
+	return t.Kind() == reflect.String
 }
 
 var skipFieldNames = map[string]bool{
@@ -92,7 +107,7 @@ func objectFields(v reflect.Value) []fieldSpec {
 		}
 		fv := v.Field(i)
 		kind, val, allowed, table := describeField(f, fv)
-		out = append(out, fieldSpec{Name: name, Label: f.Name, Kind: kind, Value: val, Allowed: allowed, SnippetTable: table})
+		out = append(out, fieldSpec{Name: name, GoName: f.Name, Label: f.Name, Kind: kind, Value: val, Allowed: allowed, SnippetTable: table, Required: isRequiredField(f)})
 	}
 	return out
 }
@@ -125,7 +140,14 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 		if tag := f.Tag.Get("gorm"); tag != "" && strings.Contains(tag, "type:text") {
 			kind = kindText
 		}
-		return kind, fv.String(), nil, ""
+		sv := fv
+		for sv.Kind() == reflect.Pointer {
+			if sv.IsNil() {
+				return kind, "", nil, "" // nil pointer renders as empty
+			}
+			sv = sv.Elem()
+		}
+		return kind, sv.String(), nil, ""
 	case reflect.Bool:
 		return kindBool, strconv.FormatBool(fv.Bool()), nil, ""
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -220,7 +242,7 @@ func humanize(s string) string {
 // fieldViewFromSpec converts a reflection-derived fieldSpec into the view
 // model consumed by the SPA.
 func fieldViewFromSpec(f fieldSpec) FieldView {
-	fv := FieldView{Name: f.Name, Label: humanize(f.Label), Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable}
+	fv := FieldView{Name: f.Name, Label: humanize(f.Label), Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable, Required: f.Required}
 	if f.Kind == kindBool {
 		fv.Checked = f.Value == "true" || f.Value == "1"
 	}

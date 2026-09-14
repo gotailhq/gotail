@@ -11,6 +11,21 @@ import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
 type Form = { type_name: string; fields: FieldView[] };
 
+// Group consecutive fields by panel heading (FieldView.group); an empty
+// group renders without a heading.
+function sections(fields: FieldView[]): { title: string; fields: FieldView[] }[] {
+  const out: { title: string; fields: FieldView[] }[] = [];
+  for (const f of fields) {
+    const last = out[out.length - 1];
+    if (last && last.title === f.group) {
+      last.fields.push(f);
+    } else {
+      out.push({ title: f.group ?? "", fields: [f] });
+    }
+  }
+  return out;
+}
+
 export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   const { table: snippetTable, id } = useParams();
   const [data, setData] = useState<Form | null>(null);
@@ -23,6 +38,8 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
 
   const listPath = `/snippets/${snippetTable}`;
   const name = data?.type_name ?? "snippet";
+  const secs = data ? sections(data.fields) : [];
+  const hasGroups = secs.some((s) => s.title !== "");
   useDocumentTitle(`${mode === "new" ? "New" : "Edit"} ${name}`);
 
   useEffect(() => {
@@ -72,9 +89,11 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
       
       {data && (
         <Card className="max-w-3xl">
-          <Card.Header>
-            <SectionTitle>Details</SectionTitle>
-          </Card.Header>
+          {!hasGroups && (
+            <Card.Header>
+              <SectionTitle>Details</SectionTitle>
+            </Card.Header>
+          )}
           <form
             id="snippet-form"
             onSubmit={(e) => {
@@ -83,8 +102,13 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
             }}
           >
             <Card.Content className="space-y-5">
-              {data.fields.map((f) => (
-                <Field key={f.name} field={f} form={form} />
+              {secs.map((s, i) => (
+                <div key={i} className="space-y-5">
+                  {s.title !== "" && <SectionTitle>{s.title}</SectionTitle>}
+                  {s.fields.map((f) => (
+                    <Field key={f.name} field={f} form={form} />
+                  ))}
+                </div>
               ))}
             </Card.Content>
           </form>

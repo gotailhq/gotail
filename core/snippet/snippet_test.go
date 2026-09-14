@@ -24,11 +24,7 @@ func (Author) ListFields() []string  { return []string{"name", "is_active"} }
 func (Author) SearchFields() []string { return []string{"name", "bio"} }
 func (Author) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{
-		{Title: "Profile", Fields: []snippet.Field{
-			{Name: "Name", Label: "Name", Widget: "text", Required: true},
-			{Name: "Bio", Label: "Biography", Widget: "textarea"},
-			{Name: "IsActive", Label: "Active", Widget: "boolean"},
-		}},
+		{Title: "Profile", Fields: []string{"Name", "Bio", "IsActive"}},
 	}
 }
 
@@ -67,6 +63,31 @@ func TestRegistry(t *testing.T) {
 	if len(all) != 1 || all[0].DisplayName != "Authors" {
 		t.Errorf("AllSnippets = %+v", all)
 	}
+}
+
+// brokenAuthor lists a field the model does not have.
+type brokenAuthor struct{ ID uint `gorm:"primarykey"` }
+
+func (brokenAuthor) TableName() string    { return "broken_authors" }
+func (brokenAuthor) DisplayName() string  { return "Broken" }
+func (brokenAuthor) ListFields() []string { return nil }
+func (brokenAuthor) SearchFields() []string { return nil }
+func (brokenAuthor) EditFields() []snippet.FieldGroup {
+	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
+}
+func (brokenAuthor) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+
+// TestRegisterRejectsUnknownEditField ensures a typo in EditFields fails fast
+// at registration instead of silently hiding the field from the form.
+func TestRegisterRejectsUnknownEditField(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic for unknown EditFields name")
+		}
+	}()
+	snippet.RegisterSnippet(&brokenAuthor{})
 }
 
 func TestRepositoryCRUD(t *testing.T) {

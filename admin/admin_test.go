@@ -33,9 +33,11 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
+// Body is *string so pages may be saved with an empty body; plain string
+// fields are required (gorm-style nullability convention).
 type testPage struct {
 	page.BasePage `gorm:"embedded"`
-	Body          string `json:"body"`
+	Body          *string `json:"body"`
 }
 
 func (p testPage) ContentType() string          { return "test.TestPage" }
@@ -67,26 +69,47 @@ func (p testStreamPage) AllowedChildTypes() []string   { return nil }
 func (p *testStreamPage) GetBasePage() *page.BasePage  { return &p.BasePage }
 func (p testStreamPage) TemplatePath() string         { return "" }
 
-type author struct {
-	ID   uint   `gorm:"primarykey"`
-	Name string `gorm:"size:100" json:"name"`
-	Bio  string `gorm:"type:text" json:"bio"`
+// reqPage carries a plain string field to exercise required-field
+// enforcement on page updates.
+type reqPage struct {
+	page.BasePage `gorm:"embedded"`
+	Headline     string `json:"headline"`
 }
 
-func (author) TableName() string                  { return "test_authors" }
-func (author) DisplayName() string                { return "Authors" }
-func (a author) ListFields() []string             { return []string{"Name"} }
-func (a author) SearchFields() []string           { return []string{"Name", "Bio"} }
-func (a author) EditFields() []snippet.FieldGroup { return nil }
-func (author) Meta() snippet.SnippetMeta          { return snippet.SnippetMeta{} }
+func (p reqPage) ContentType() string          { return "test.ReqPage" }
+func (p reqPage) AllowedParentTypes() []string { return nil }
+func (p reqPage) AllowedChildTypes() []string  { return nil }
+func (p *reqPage) GetBasePage() *page.BasePage { return &p.BasePage }
+func (p reqPage) TemplatePath() string         { return "" }
+
+// The author fixture declares EditFields with a panel that omits Active, so
+// the form tests cover grouping, ordering and hiding together. Name is plain
+// string (required); Bio is *string (optional).
+type author struct {
+	ID     uint    `gorm:"primarykey"`
+	Name   string  `gorm:"size:100" json:"name"`
+	Bio    *string `gorm:"type:text" json:"bio"`
+	Active bool    `json:"active"`
+}
+
+func (author) TableName() string                { return "test_authors" }
+func (author) DisplayName() string              { return "Authors" }
+func (a author) ListFields() []string           { return []string{"Name"} }
+func (a author) SearchFields() []string         { return []string{"Name", "Bio"} }
+func (a author) EditFields() []snippet.FieldGroup {
+	return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
+}
+func (author) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 
 // testSiteSettings is the singleton setting type used by the settings API
 // tests: one editable row per registered type.
+// ContactEmail is plain string (required); FooterText is *string so the
+// clearing test below can save an empty value.
 type testSiteSettings struct {
-	ID           uint   `gorm:"primarykey"`
-	ContactEmail string `gorm:"size:255" json:"contact_email"`
-	FooterText   string `gorm:"type:text" json:"footer_text"`
-	Enabled      bool   `json:"enabled"`
+	ID           uint    `gorm:"primarykey"`
+	ContactEmail string  `gorm:"size:255" json:"contact_email"`
+	FooterText   *string `gorm:"type:text" json:"footer_text"`
+	Enabled      bool    `json:"enabled"`
 }
 
 func (testSiteSettings) TableName() string  { return "test_site_settings" }
@@ -149,6 +172,7 @@ func TestMain(m *testing.M) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&testPage{})
 	page.RegisterPageType(&testStreamPage{})
+	page.RegisterPageType(&reqPage{})
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(author{})
 	snippet.RegisterSnippet(testDirectSnippet{})
@@ -444,8 +468,8 @@ func TestPagesCRUD(t *testing.T) {
 	if !ok {
 		t.Fatalf("materialized type = %T", obj)
 	}
-	if tp.Body != "stream-json" {
-		t.Errorf("body = %q", tp.Body)
+	if tp.Body == nil || *tp.Body != "stream-json" {
+		t.Errorf("body = %v", tp.Body)
 	}
 	if p.Title != "Hello" {
 		t.Errorf("title not persisted after edit: %q", p.Title)
@@ -626,19 +650,35 @@ func TestSnippetCRUD(t *testing.T) {
 	if err := env.db.First(&a).Error; err != nil {
 		t.Fatal(err)
 	}
-	if a.Name != "Jane" || a.Bio != "Writer" {
+	if a.Name != "Jane" || a.Bio == nil || *a.Bio != "Writer" {
 		t.Errorf("snippet = %+v", a)
 	}
 
-	// New form offers the fields.
+	// New form offers the fields in EditFields order; Active is not listed,
+	// so it must be hidden from the form.
 	w, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("snippet new form: %d %s", w.Code, w.Body.String())
 	}
-	fieldByName(t, out, "name")
+	fields := out["fields"].([]any)
+	if len(fields) != 2 || fields[0].(map[string]any)["name"] != "name" || fields[1].(map[string]any)["name"] != "bio" {
+		t.Errorf("form fields = %v", fields)
+	}
+	name := fieldByName(t, out, "name")
+	if fmt.Sprint(name["group"]) != "Author" {
+		t.Errorf("name group = %v", name)
+	}
 	bio := fieldByName(t, out, "bio")
 	if fmt.Sprint(bio["kind"]) != "textarea" {
 		t.Errorf("bio kind = %v", bio)
+	}
+	// Required is derived from the declared type: plain string name is
+	// required, *string bio is not.
+	if _, has := name["required"]; !has {
+		t.Errorf("name should be marked required: %v", name)
+	}
+	if _, has := bio["required"]; has {
+		t.Errorf("bio should not be marked required: %v", bio)
 	}
 
 	// List shows the row.
@@ -666,8 +706,14 @@ func TestSnippetCRUD(t *testing.T) {
 		t.Fatalf("snippet edit: %d %v", w.Code, out)
 	}
 	_ = env.db.First(&a).Error
-	if a.Name != "Jane D" || a.Bio != "Novelist" {
+	if a.Name != "Jane D" || a.Bio == nil || *a.Bio != "Novelist" {
 		t.Errorf("edited snippet = %+v", a)
+	}
+
+	// Saving an empty required field is rejected.
+	w, out = doJSON(t, env, "PUT", "/admin/api/snippets/test_authors/"+idStr, env.admin, map[string]string{"name": "", "bio": "Novelist"})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("empty required name should 400: %d %v", w.Code, out)
 	}
 
 	// Delete.
@@ -679,6 +725,49 @@ func TestSnippetCRUD(t *testing.T) {
 	_ = env.db.Model(&author{}).Count(&count).Error
 	if count != 0 {
 		t.Error("snippet still present after delete")
+	}
+}
+
+func TestPageRequiredField(t *testing.T) {
+	env := newEnv(t)
+
+	var root page.BasePage
+	if err := env.db.Where("path = ?", "root").First(&root).Error; err != nil {
+		t.Fatal(err)
+	}
+	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
+		"parent": fmt.Sprint(root.ID), "content_type": "test.ReqPage",
+		"title": "Req Page", "slug": "req-page",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("page create: %d %s", w.Code, w.Body.String())
+	}
+	idStr := strconv.FormatFloat(out["id"].(float64), 'f', -1, 64)
+
+	// The edit form marks the plain string field required.
+	w, out = doJSON(t, env, "GET", "/admin/api/pages/"+idStr, env.admin, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("page get: %d %s", w.Code, w.Body.String())
+	}
+	h := fieldByName(t, out, "headline")
+	if _, has := h["required"]; !has {
+		t.Errorf("headline should be marked required: %v", h)
+	}
+
+	// Saving without the required field is rejected.
+	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin, map[string]string{
+		"title": "Req Page", "slug": "req-page",
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("empty headline should 400: %d %v", w.Code, out)
+	}
+
+	// With a value it saves.
+	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin, map[string]string{
+		"title": "Req Page", "slug": "req-page", "headline": "Hello",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("page update: %d %v", w.Code, out)
 	}
 }
 

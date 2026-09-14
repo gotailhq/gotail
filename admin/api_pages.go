@@ -262,9 +262,14 @@ func (s *Server) apiPageUpdate(c *gin.Context) {
 		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
 			name = tag
 		}
+		form := vals[name]
+		if isRequiredField(f) && form == "" {
+			apiError(c, http.StatusBadRequest, fmt.Sprintf("field %s is required", f.Name))
+			return
+		}
 		fv := v.Field(i)
 		kind, _, _, _ := describeField(f, fv)
-		if err := setFieldValue(fv, kind, vals[name]); err != nil {
+		if err := setFieldValue(fv, kind, form); err != nil {
 			apiError(c, http.StatusBadRequest, fmt.Sprintf("Field %s: %v", f.Name, err))
 			return
 		}

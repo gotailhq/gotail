@@ -38,6 +38,7 @@ export type FieldView = {
   required?: boolean;
   allowed_blocks?: BlockView[]; // kind == "stream"
   snippet_table?: string; // kind == "snippet": the fixed snippet type's table
+  group?: string; // panel heading; consecutive fields share one
 };
 
 export type Crumb = { label: string; url?: string; last?: boolean };

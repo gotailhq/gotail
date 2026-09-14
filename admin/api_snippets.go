@@ -53,6 +53,40 @@ func freshInstance(reg *snippet.Registration) reflect.Value {
 	return reflect.ValueOf(reg.New()) // *T
 }
 
+// snippetFormFields builds the edit form for one snippet instance. When the
+// model declares EditFields, the form follows those panels: declaration order
+// is display order and any field not listed is hidden; otherwise every field
+// is offered flat in struct declaration order.
+func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldView {
+	specs := objectFields(inst)
+	byName := map[string]fieldSpec{}
+	for _, s := range specs {
+		byName[s.Name] = s
+		byName[s.GoName] = s
+	}
+	groups := reg.Proto.EditFields()
+	if len(groups) == 0 {
+		fields := make([]FieldView, 0, len(specs))
+		for _, s := range specs {
+			fields = append(fields, fieldViewFromSpec(s))
+		}
+		return fields
+	}
+	fields := make([]FieldView, 0)
+	for _, g := range groups {
+		for _, name := range g.Fields {
+			s, ok := byName[name]
+			if !ok {
+				continue // validated at registration; keep forward-compatible
+			}
+			fv := fieldViewFromSpec(s)
+			fv.Group = g.Title
+			fields = append(fields, fv)
+		}
+	}
+	return fields
+}
+
 // apiSnippetList returns the table headers and one row per snippet.
 func (s *Server) apiSnippetList(c *gin.Context) {
 	reg, ok := s.snippetReg(c)
@@ -104,11 +138,7 @@ func (s *Server) apiSnippetNewForm(c *gin.Context) {
 	if !ok {
 		return
 	}
-	fields := make([]FieldView, 0)
-	for _, f := range objectFields(freshInstance(reg)) {
-		fields = append(fields, fieldViewFromSpec(f))
-	}
-	c.JSON(http.StatusOK, gin.H{"type_name": reg.DisplayName, "fields": fields})
+	c.JSON(http.StatusOK, gin.H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, freshInstance(reg))})
 }
 
 // apiSnippetGet returns the edit form fields with the stored values.
@@ -127,11 +157,7 @@ func (s *Server) apiSnippetGet(c *gin.Context) {
 		apiError(c, http.StatusNotFound, "snippet not found")
 		return
 	}
-	fields := make([]FieldView, 0)
-	for _, f := range objectFields(inst) {
-		fields = append(fields, fieldViewFromSpec(f))
-	}
-	c.JSON(http.StatusOK, gin.H{"id": id, "type_name": reg.DisplayName, "fields": fields})
+	c.JSON(http.StatusOK, gin.H{"id": id, "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
 // applyFormValues copies JSON form values into a page or snippet instance.
@@ -147,9 +173,13 @@ func applyFormValues(inst reflect.Value, vals map[string]string) error {
 		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
 			name = tag
 		}
+		form := vals[name]
+		if isRequiredField(f) && form == "" {
+			return fmt.Errorf("field %s is required", f.Name)
+		}
 		fv := v.Field(i)
 		kind, _, _, _ := describeField(f, fv)
-		if err := setFieldValue(fv, kind, vals[name]); err != nil {
+		if err := setFieldValue(fv, kind, form); err != nil {
 			return fmt.Errorf("field %s: %w", f.Name, err)
 		}
 	}

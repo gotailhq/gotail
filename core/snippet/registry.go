@@ -11,20 +11,83 @@ import (
 	"sync"
 )
 
-// Field describes one editable field of a snippet model (admin form metadata).
-type Field struct {
-	Name     string   `json:"name"`
-	Label    string   `json:"label"`
-	Widget   string   `json:"widget"` // "text", "textarea", "richtext", "image", "select", "date", "boolean"
-	Required bool     `json:"required"`
-	HelpText string   `json:"help_text"`
-	Options  []string `json:"options,omitempty"` // For the "select" widget
+// FieldGroup is one panel of the snippet edit form, Wagtail-style: a heading
+// plus the model's field names in display order. A field not listed in any
+// group is hidden from the form; an empty Title orders and hides fields
+// without adding a heading. Widget, label and value come from the model's
+// struct definition, so only the field names are needed. Required-ness
+// follows gorm's nullability convention: a plain string field is required,
+// *string makes it optional.
+type FieldGroup struct {
+	Title  string   `json:"title"`
+	Fields []string `json:"fields"`
 }
 
-// FieldGroup groups related fields under a heading in the edit form.
-type FieldGroup struct {
-	Title  string  `json:"title"`
-	Fields []Field `json:"fields"`
+// reservedFieldNames are bookkeeping fields that can never appear in an edit
+// form; they must not be listed in EditFields. Mirrors admin.skipFieldNames.
+var reservedFieldNames = map[string]bool{
+	"ID": true, "CreatedAt": true, "UpdatedAt": true, "DeletedAt": true,
+	"BasePage": true, "SEOFields": true, "Data": true,
+}
+
+// hasFormField reports whether name names an exported, form-eligible field of
+// t: either its Go name or its JSON tag.
+func hasFormField(t reflect.Type, name string) bool {
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() || f.Anonymous || reservedFieldNames[f.Name] {
+			continue
+		}
+		if f.Name == name {
+			return true
+		}
+		if tag := f.Tag.Get("json"); tag != "" && tag != "-" && tag == name {
+			return true
+		}
+	}
+	return false
+}
+
+// checkEditFields validates EditFields() against the model's struct fields so
+// a typo fails fast at registration instead of silently hiding a field from
+// the form.
+func checkEditFields(table string, t reflect.Type, groups []FieldGroup) {
+	names := map[string]bool{}
+	for _, g := range groups {
+		for _, n := range g.Fields {
+			if names[n] {
+				panic(fmt.Sprintf("snippet: table %q lists field %q more than once", table, n))
+			}
+			names[n] = true
+		}
+	}
+	for name := range names {
+		if !hasFormField(t, name) {
+			panic(fmt.Sprintf("snippet: table %q EditFields lists unknown field %q", table, name))
+		}
+	}
+	if len(groups) == 0 {
+		return // no panels: every field is offered, so nothing is hidden
+	}
+	// A panel declaration is the whole form description: a required field left
+	// out could never be satisfied, so fail fast instead of breaking saves.
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() || f.Anonymous || reservedFieldNames[f.Name] {
+			continue
+		}
+		required := f.Type.Kind() != reflect.Pointer && f.Type.Kind() == reflect.String
+		if !required {
+			continue
+		}
+		listed := names[f.Name]
+		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
+			listed = listed || names[tag]
+		}
+		if !listed {
+			panic(fmt.Sprintf("snippet: table %q EditFields hides required field %q", table, f.Name))
+		}
+	}
 }
 
 // SnippetMeta is the admin presentation metadata for a snippet type: an
@@ -89,6 +152,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+	checkEditFields(table, t, model.EditFields())
 	reg := &Registration{
 		Proto:       model,
 		New:         func() any { return reflect.New(t).Interface() },

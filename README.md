@@ -99,7 +99,13 @@ func (Author) TableName() string              { return "authors" }
 func (Author) DisplayName() string            { return "Authors" }
 func (a Author) ListFields() []string         { return []string{"Name"} }
 func (a Author) SearchFields() []string       { return []string{"Name", "Bio"} }
-func (a Author) EditFields() []snippet.FieldGroup { return nil }
+// Edit form panels, Wagtail-style: field names in display order; any field
+// not listed is hidden. nil offers every field flat in struct order.
+// Required-ness comes from the declared type (gorm convention): plain string
+// is required, *string optional.
+func (Author) EditFields() []snippet.FieldGroup  {
+    return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
+}
 func (Author) Meta() snippet.SnippetMeta      { return snippet.SnippetMeta{Description: "Reusable byline cards"} }
 
 app.RegisterSnippet(&Author{})
