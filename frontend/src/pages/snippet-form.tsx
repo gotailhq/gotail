@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
+import { singularName } from "../format";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
@@ -79,7 +80,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   return (
     <div>
       <PageHeader
-        title={mode === "new" ? `Add ${name}` : `Edit ${name}`}
+        title={mode === "new" ? `Add ${singularName(name) || name}` : `Edit ${singularName(name) || name}`}
         crumbs={[{ label: data?.type_name ?? "Snippets", url: listPath }, { label: mode === "new" ? "New" : "Edit" }]}
       >
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}

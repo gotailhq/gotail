@@ -71,6 +71,21 @@ export function joinPath(parentUrl: string | undefined, slug: string): string {
   return `${base}/${slug}`;
 }
 
+// Singularizes the last word of a plural snippet type name for action
+// labels ("Add Author", not "Add Authors"). Handles common English plurals;
+// anything unrecognized is left untouched.
+export function singularName(name: string): string {
+  const words = name.split(/\s+/);
+  const last = words[words.length - 1];
+  let sing: string | null = null;
+  if (last.endsWith("ies") && last.length > 3) sing = last.slice(0, -3) + "y";
+  else if (last.endsWith("es") && last.length > 3) sing = last.slice(0, -2);
+  else if (last.endsWith("s") && last.length > 3) sing = last.slice(0, -1);
+  if (!sing) return name;
+  words[words.length - 1] = sing;
+  return words.join(" ");
+}
+
 // Human file size from a byte count.
 export function fileSize(bytes: number): string {
   if (!bytes) return "—";

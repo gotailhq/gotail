@@ -5,7 +5,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, ListBox, Select } from "@heroui/react";
+import { Button, Input, Label, ListBox, ScrollShadow, Select, TextField } from "@heroui/react";
+import { api, ApiError, uploadDocument, uploadMedia } from "../api";
+import { Field } from "../fields";
+import { formPayload, useFormState } from "../formstate";
+import type { FieldView, MediaDocument, MediaImage } from "../types";
 import {
   fetchDocumentItem,
   fetchDocumentsPaged,
@@ -21,9 +25,9 @@ import {
   type SnippetType,
 } from "./chooserdata";
 import { ChooseModal } from "./chooser-modal";
-import type { MediaDocument, MediaImage } from "../types";
-import { CloseIcon, FileIcon, PagesIcon, SnippetIcon } from "../icons";
-import { IconAction } from "../ui";
+import { CloseIcon, FileIcon, PagesIcon, SnippetIcon, UploadIcon } from "../icons";
+import { fileSize, singularName } from "../format";
+import { IconAction, MutedText } from "../ui";
 
 // The trigger card: what the field shows when no modal is open.
 function ChooserCard({
@@ -87,6 +91,170 @@ function useSelectedItem(value: number, loader: (id: number) => Promise<unknown>
     };
   }, [value, loader]);
   return sel;
+}
+
+// Inline upload area for the image/document chooser modals: a compact drag-&-
+// drop zone that is always visible; once a file is chosen, the title (and alt
+// text for images) fields appear below it. On upload the modal selects the
+// new record and the panel resets for the next file.
+function MediaUploadPanel({ kind, onCreated }: { kind: "image" | "document"; onCreated: (id: number) => void }) {
+  const isDoc = kind === "document";
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState("");
+  const [altText, setAltText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [dragging, setDragging] = useState(false);
+
+  // Prefill the title from the file name, unless the editor typed one.
+  const pickFile = (f: File | null) => {
+    setFile(f);
+    if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
+  };
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!file || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (isDoc) {
+        const res = await uploadDocument(file, title);
+        onCreated(res.document.id);
+      } else {
+        const res = await uploadMedia(file, title, altText);
+        onCreated(res.image.id);
+      }
+      setFile(null);
+      setTitle("");
+      setAltText("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Upload failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const noun = isDoc ? "document" : "image";
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          pickFile(e.dataTransfer.files?.[0] ?? null);
+        }}
+        className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-4 text-center transition-colors ${
+          dragging ? "border-accent bg-accent-soft" : "border-border bg-surface-secondary"
+        }`}
+      >
+        <span className="grid size-9 place-items-center rounded-full bg-surface text-muted">
+          <UploadIcon className="size-4" />
+        </span>
+        <p className="text-sm">
+          {file ? (
+            <>
+              <span className="font-medium">{file.name}</span>{" "}
+              <span className="text-muted">({fileSize(file.size)})</span>
+            </>
+          ) : (
+            `Drag a ${noun} here, or choose a file`
+          )}
+        </p>
+        <label htmlFor={`chooser-file-${kind}`} className="cursor-pointer text-sm font-medium text-accent hover:underline">
+          {file ? "Choose a different file" : "Browse files"}
+        </label>
+        <input
+          id={`chooser-file-${kind}`}
+          type="file"
+          accept={isDoc ? undefined : "image/*"}
+          className="sr-only"
+          onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+        />
+      </div>
+      {file && (
+        <>
+          <TextField className="w-full" value={title} onChange={setTitle}>
+            <Label>Title</Label>
+            <Input placeholder={isDoc ? "How the document is listed in the library" : "How the image is listed in the library"} />
+          </TextField>
+          {!isDoc && (
+            <TextField className="w-full" value={altText} onChange={setAltText}>
+              <Label>Alt text</Label>
+              <Input placeholder="Describe the image for screen readers" />
+            </TextField>
+          )}
+          {error && <p className="text-xs text-danger">{error}</p>}
+          <div className="flex items-center justify-end">
+            <Button size="sm" variant="primary" type="submit" isPending={busy}>
+              Upload
+            </Button>
+          </div>
+        </>
+      )}
+    </form>
+  );
+}
+
+// Inline "new snippet" panel for the snippet chooser modal: renders the
+// type's own form (same Field components as the Snippets section). The
+// modal's footer submits this form via its id, so the panel has no button
+// row of its own. It reports the new record's id on save.
+function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (id: number) => void }) {
+  const [data, setData] = useState<{ type_name: string; fields: FieldView[] } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const form = useFormState(data?.fields ?? []);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get<{ type_name: string; fields: FieldView[] }>(`/snippets/${table}/new`)
+      .then((d) => {
+        if (alive) setData(d);
+      })
+      .catch((e) => {
+        if (alive) setError(e instanceof ApiError ? e.message : "Failed to load the form");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [table]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!data || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.post<{ id: number }>(`/snippets/${table}`, formPayload(data.fields, form));
+      onCreated(res.id);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form id="snippet-create-form" onSubmit={submit} className="space-y-3">
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {/* Snippet forms have no fixed length: the fields scroll in place and
+          ScrollShadow fades the edges while more content is off-screen. */}
+      <ScrollShadow.Root className="max-h-90 space-y-3 pr-1">
+        {data ? (
+          data.fields.map((f) => <Field key={f.name} field={f} form={form} />)
+        ) : (
+          <MutedText>Loading the form…</MutedText>
+        )}
+      </ScrollShadow.Root>
+    </form>
+  );
 }
 
 export function PageChooser({ value, onChange }: { value: number; onChange: (id: number) => void }) {
@@ -183,6 +351,9 @@ export function MediaChooser({
         noun={noun}
         fetcher={fetcher}
         initialId={value}
+        inlineCreate={{
+          render: (onCreated) => <MediaUploadPanel kind={kind} onCreated={onCreated} />,
+        }}
         emptyHint={
           <span className="mt-1 block">
             <Link to={isDoc ? "/documents" : "/media"} className="text-accent hover:underline">
@@ -303,6 +474,14 @@ export function SnippetChooser({
             </Select>
           ) : undefined
         }
+        create={
+          type
+            ? {
+                label: `Add ${singularName(typeName) || "snippet"}`,
+                render: (onCreated) => <SnippetCreatePanel table={type} onCreated={onCreated} />,
+              }
+            : undefined
+        }
         emptyHint={<span className="mt-1 block">{type ? "No snippets of this type yet." : "Pick a snippet type above."}</span>}
         onPick={(id) => onChange(type, id)}
       />
@@ -354,6 +533,10 @@ export function SnippetPicker({ table, value, onChange }: { table: string; value
         noun="snippet"
         fetcher={fetcher}
         initialId={value}
+        create={{
+          label: `Add ${singularName(typeName) || "snippet"}`,
+          render: (onCreated) => <SnippetCreatePanel table={table} onCreated={onCreated} />,
+        }}
         emptyHint={<span className="mt-1 block">No snippets of this type yet.</span>}
         onPick={(id) => onChange(id)}
       />

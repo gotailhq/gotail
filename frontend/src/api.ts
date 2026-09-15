@@ -1,6 +1,8 @@
 // Thin fetch wrapper for the GoTail admin JSON API (/admin/api/*).
 // Same-origin requests carry the session cookie automatically.
 
+import type { MediaDocument, MediaImage } from "./types";
+
 const BASE = "/admin/api";
 
 export class ApiError extends Error {
@@ -52,21 +54,22 @@ export const api = {
 };
 
 // Multipart upload for the media library (fields: file, optional title,
-// optional alt_text).
-export async function uploadMedia(file: File, title: string, altText = ""): Promise<unknown> {
+// optional alt_text). Resolves with the stored record so callers can select
+// the new item immediately.
+export async function uploadMedia(file: File, title: string, altText = ""): Promise<{ image: MediaImage }> {
   const fd = new FormData();
   fd.append("file", file);
   if (title) fd.append("title", title);
   if (altText) fd.append("alt_text", altText);
-  return uploadMultipart("/media/upload", fd);
+  return (await uploadMultipart("/media/upload", fd)) as { image: MediaImage };
 }
 
 // Multipart upload for the document library (fields: file, optional title).
-export async function uploadDocument(file: File, title: string): Promise<unknown> {
+export async function uploadDocument(file: File, title: string): Promise<{ document: MediaDocument }> {
   const fd = new FormData();
   fd.append("file", file);
   if (title) fd.append("title", title);
-  return uploadMultipart("/documents/upload", fd);
+  return (await uploadMultipart("/documents/upload", fd)) as { document: MediaDocument };
 }
 
 async function uploadMultipart(path: string, fd: FormData): Promise<unknown> {

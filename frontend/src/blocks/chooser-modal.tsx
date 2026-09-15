@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Modal, Spinner } from "@heroui/react";
+import { PlusIcon } from "../icons";
 import { CHOOSER_PER_PAGE } from "./chooserdata";
 import { CheckIcon } from "../icons";
 import { Pager, SearchInput } from "../ui";
@@ -28,6 +29,8 @@ export function ChooseModal({
   fetcher,
   initialId = 0,
   toolbar,
+  create,
+  inlineCreate,
   emptyHint,
   onPick,
 }: {
@@ -42,6 +45,17 @@ export function ChooseModal({
   initialId?: number;
   // Optional row above the search box (e.g. the snippet type selector).
   toolbar?: ReactNode;
+  // Inline "create new" affordance: a button that swaps the search/list area
+  // for a create panel (snippet form). While the panel is open the footer
+  // takes over as the action row: Cancel closes the panel, and the primary
+  // button submits the panel's form (identified by formId) — so there is only
+  // ever one button row. The panel reports the new item's id via onCreated,
+  // which selects it and refreshes the list; onCancel just closes the panel.
+  create?: { label: string; formId?: string; render: (onCreated: (id: number) => void, onCancel: () => void) => ReactNode };
+  // Always-visible inline creation area above the search box (e.g. a compact
+  // upload drop zone that reveals its fields once a file is chosen). Unlike
+  // `create`, it never hides the list.
+  inlineCreate?: { render: (onCreated: (id: number) => void) => ReactNode };
   // Shown when there are no results at all (library empty / no match).
   emptyHint?: ReactNode;
   onPick: (id: number) => void;
@@ -53,6 +67,7 @@ export function ChooseModal({
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
   const loadSeq = useRef(0);
 
   // Reset every time the modal opens.
@@ -62,6 +77,7 @@ export function ChooseModal({
       setQ("");
       setPage(1);
       setSelected(null);
+      setCreating(false);
     }
   }, [open]);
 
@@ -103,6 +119,20 @@ export function ChooseModal({
     if (open) load(q, page);
   }, [open, q, page, load]);
 
+  // A created item becomes the selection: clear the search so it is visible
+  // on page one, then refresh.
+  const handleCreated = useCallback(
+    (id: number) => {
+      setCreating(false);
+      setQuery("");
+      setQ("");
+      setPage(1);
+      setSelected(id);
+      load("", 1);
+    },
+    [load]
+  );
+
   // Highlight the current selection when it is on the loaded page.
   useEffect(() => {
     if (initialId && selected === null && items.some((i) => i.id === initialId)) {
@@ -124,9 +154,25 @@ export function ChooseModal({
 
             <Modal.Body className="flex flex-col gap-3 p-4">
               {toolbar}
-              <SearchInput value={query} onChange={setQuery} placeholder={`Search ${noun}s`} />
+              {create && !creating && (
+                <div>
+                  <Button size="sm" variant="secondary" onPress={() => setCreating(true)}>
+                    <PlusIcon className="size-4" />
+                    {create.label}
+                  </Button>
+                </div>
+              )}
+              {inlineCreate && inlineCreate.render(handleCreated)}
 
-              <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1" role="listbox" aria-label={`${noun} choices`}>
+              {creating && create ? (
+                <div className="rounded-lg border border-border bg-surface-secondary p-3">
+                  {create.render(handleCreated, () => setCreating(false))}
+                </div>
+              ) : (
+                <>
+                <SearchInput value={query} onChange={setQuery} placeholder={`Search ${noun}s`} />
+
+                <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1" role="listbox" aria-label={`${noun} choices`}>
                 {loading ? (
                   <div className="flex items-center justify-center gap-2 py-8 text-muted">
                     <Spinner size="sm" />
@@ -159,25 +205,40 @@ export function ChooseModal({
                     </button>
                   ))
                 )}
-              </div>
+                </div>
 
-              <Pager page={page} totalPages={totalPages} onPage={setPage} />
+                <Pager page={page} totalPages={totalPages} onPage={setPage} />
+                </>
+              )}
             </Modal.Body>
 
             <Modal.Footer className="flex items-center justify-end gap-2 p-4">
-              <Button variant="ghost" onPress={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                isDisabled={selected === null}
-                onPress={() => {
-                  if (selected !== null) onPick(selected);
-                  onOpenChange(false);
-                }}
-              >
-                Select {noun}
-              </Button>
+              {creating && create ? (
+                <>
+                  <Button variant="ghost" onPress={() => setCreating(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" form={create.formId ?? "snippet-create-form"} variant="primary">
+                    {create.label}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="ghost" onPress={() => onOpenChange(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="primary"
+                    isDisabled={selected === null}
+                    onPress={() => {
+                      if (selected !== null) onPick(selected);
+                      onOpenChange(false);
+                    }}
+                  >
+                    Select {noun}
+                  </Button>
+                </>
+              )}
             </Modal.Footer>
           </Modal.Dialog>
         </Modal.Container>
