@@ -6,12 +6,11 @@
 // TextField/Input for scalar fields, Select/ListBox for choices, Checkbox
 // for booleans; block editors live under ./blocks.
 
-import { useMemo, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Checkbox, Description, Input, Label, ListBox, Select, TextArea, TextField } from "@heroui/react";
 import type { FieldView, Option } from "./types";
 import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
-import { MediaChooser } from "./blocks/choosers";
-import { fetchSnippetRows, useAsync } from "./blocks/chooserdata";
+import { MediaChooser, SnippetPicker } from "./blocks/choosers";
 import { RichTextEditor } from "./blocks/richtext";
 
 export type FormState = {
@@ -24,7 +23,8 @@ export type FormState = {
   reset: () => void;
 };
 
-// Single-select over one fixed snippet type (typed snippet ref fields).
+// Typed snippet ref field: the same card + modal picker as the streamfield
+// snippet_chooser, scoped to one fixed snippet type.
 function SnippetSelect({
   label,
   helpText,
@@ -38,35 +38,10 @@ function SnippetSelect({
   value: string;
   onChange: (id: string) => void;
 }) {
-  const fetcher = useMemo(() => () => fetchSnippetRows(table), [table]);
-  const { data, error } = useAsync(fetcher);
   return (
     <div>
       {label}
-      {error ? (
-        <p className="mt-1 text-xs text-danger">{error}</p>
-      ) : (
-        <Select className="w-full" name="snippet" value={value} placeholder="— Choose snippet —" onChange={(v) => onChange(String(v ?? "0"))}>
-          <Select.Trigger>
-            <Select.Value />
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover>
-            <ListBox>
-              <ListBox.Item id="0" textValue="Choose snippet">
-                — Choose snippet —
-                <ListBox.ItemIndicator />
-              </ListBox.Item>
-              {(data ?? []).map((r) => (
-                <ListBox.Item key={r.id} id={String(r.id)} textValue={r.label}>
-                  {r.label}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              ))}
-            </ListBox>
-          </Select.Popover>
-        </Select>
-      )}
+      <SnippetPicker table={table} value={Number(value || "0")} onChange={(id) => onChange(String(id))} />
       {helpText && <Description className="mt-1">{helpText}</Description>}
     </div>
   );

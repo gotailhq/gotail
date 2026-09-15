@@ -111,6 +111,7 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
         <SnippetChooser
           value={{ type: typeof v.snippet_type === "string" ? v.snippet_type : "", id: v.snippet_id ?? 0 }}
           onChange={(type, id) => onChange({ ...v, snippet_type: type, snippet_id: id })}
+          types={view.snippet_types}
         />
       );
     case "struct":

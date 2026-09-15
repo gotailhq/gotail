@@ -19,6 +19,72 @@ func apiError(c *gin.Context, status int, msg string) {
 	c.JSON(status, gin.H{"error": msg})
 }
 
+// listPaging is the parsed ?q / ?page / ?per_page / ?id query params shared
+// by the list endpoints. Without page or per_page the caller returns the full
+// (optionally searched) list; with either, rows are sliced to one page. ID
+// restricts the result to a single item — picker trigger cards use it to
+// resolve a pre-selected value without loading the whole library.
+type listPaging struct {
+	Query   string
+	Page    int
+	PerPage int // 0 = unpaginated
+	ID      uint
+}
+
+const defaultPerPage = 20
+
+func parseListPaging(c *gin.Context) listPaging {
+	p := listPaging{Query: strings.TrimSpace(c.Query("q")), Page: 1}
+	if q := c.Query("page"); q != "" {
+		if n, err := strconv.Atoi(q); err == nil && n > 0 {
+			p.Page = n
+		}
+	}
+	if q := c.Query("per_page"); q != "" {
+		if n, err := strconv.Atoi(q); err == nil && n > 0 {
+			p.PerPage = n
+		} else {
+			p.PerPage = defaultPerPage
+		}
+	}
+	if (p.Page > 1 || p.PerPage > 0) && p.PerPage == 0 {
+		p.PerPage = defaultPerPage
+	}
+	if q := c.Query("id"); q != "" {
+		if n, err := strconv.Atoi(q); err == nil && n > 0 {
+			p.ID = uint(n)
+		}
+	}
+	return p
+}
+
+// slicePage reports the total count and the [start:end) slice of rows for
+// the requested page. Unpaginated requests return the whole slice.
+func slicePage[T any](rows []T, p listPaging) (total int, start, end int) {
+	total = len(rows)
+	if p.PerPage == 0 {
+		return total, 0, total
+	}
+	start = (p.Page - 1) * p.PerPage
+	end = start + p.PerPage
+	if start > total {
+		start, end = total, total
+	}
+	if end > total {
+		end = total
+	}
+	return total, start, end
+}
+
+// likePattern builds a SQL LIKE substring pattern with % and _ escaped so a
+// literal search term is not treated as wildcards. Pair with ESCAPE '\'.
+func likePattern(q string) string {
+	q = strings.ReplaceAll(q, `\`, `\\`)
+	q = strings.ReplaceAll(q, `%`, `\%`)
+	q = strings.ReplaceAll(q, `_`, `\_`)
+	return "%" + q + "%"
+}
+
 // requireAuthJSON is the API variant of session auth: unauthenticated
 // requests get a 401 (the SPA navigates to /login) instead of an HTTP
 // redirect.

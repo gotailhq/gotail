@@ -26,6 +26,7 @@ export type BlockView = {
   options?: BlockOption[];
   fields?: BlockField[]; // kind == "struct"
   allowed?: BlockView[]; // kind == "stream"
+  snippet_types?: string[]; // kind == "snippet_chooser": the registered snippet table(s)
 };
 
 export type FieldView = {

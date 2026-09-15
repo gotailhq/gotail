@@ -7,9 +7,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
+
+// authorTestSnippet is the smallest snippet model for RegisterSnippetRefBlock
+// tests.
+type authorTestSnippet struct{ ID uint `json:"id"` }
+
+func (authorTestSnippet) TableName() string                    { return "author_snippets" }
+func (authorTestSnippet) DisplayName() string                  { return "Authors" }
+func (authorTestSnippet) ListFields() []string                 { return []string{"ID"} }
+func (authorTestSnippet) SearchFields() []string               { return []string{"ID"} }
+func (authorTestSnippet) EditFields() []snippet.FieldGroup     { return nil }
+func (authorTestSnippet) Meta() snippet.SnippetMeta            { return snippet.SnippetMeta{} }
+func (authorTestSnippet) Defaults() map[string]any             { return nil }
 
 func setup(t *testing.T) {
 	t.Helper()
@@ -23,7 +36,7 @@ func TestRegisterAll(t *testing.T) {
 		"char", "text", "email", "integer", "float", "decimal", "regex",
 		"url", "boolean", "date", "time", "datetime", "rich_text", "raw_html",
 		"block_quote", "page_chooser", "document_chooser",
-		"image_chooser", "snippet_chooser", "embed",
+		"image_chooser", "embed",
 	}
 	got := streamfield.AllBlockTypes()
 	if len(got) != len(want) {
@@ -294,18 +307,43 @@ func TestChooserBlocks(t *testing.T) {
 		t.Errorf("image chooser render = %q, %v", out3, err)
 	}
 
-	sn := blocks.SnippetChooserBlock{SnippetType: "author", SnippetID: 2}
+	// Snippet ref blocks are registered per type: the table is pinned, the ID
+	// is required, and the view carries the single allowed table.
+	ref := blocks.RegisterSnippetRefBlock("snippet_ref.author", authorTestSnippet{})
+	v := streamfield.DescribeBlock(ref)
+	if v.Kind != "snippet_chooser" || len(v.SnippetTypes) != 1 || v.SnippetTypes[0] != "author_snippets" {
+		t.Errorf("snippet ref view = %+v", v)
+	}
+
+	sn, ok := streamfield.LookupBlock("snippet_ref.author")
+	if !ok {
+		t.Fatal("snippet_ref.author not registered")
+	}
+	if err := json.Unmarshal([]byte(`{"snippet_type":"author_snippets","snippet_id":2}`), sn); err != nil {
+		t.Fatal(err)
+	}
 	snCtx := streamfield.WithSnippetRenderer(ctx, func(_ context.Context, typ string, id uint) (template.HTML, error) {
 		return template.HTML(`<span>Author</span>`), nil
 	})
 	out4, err := sn.RenderPublic(snCtx)
 	if err != nil || out4 != `<span>Author</span>` {
-		t.Errorf("snippet chooser render = %q, %v", out4, err)
+		t.Errorf("snippet ref render = %q, %v", out4, err)
 	}
 
-	noType := blocks.SnippetChooserBlock{SnippetID: 1}
-	if err := noType.Validate(); err == nil {
-		t.Error("missing snippet type should be invalid")
+	wrongType, _ := streamfield.LookupBlock("snippet_ref.author")
+	if err := json.Unmarshal([]byte(`{"snippet_type":"other","snippet_id":1}`), wrongType); err != nil {
+		t.Fatal(err)
+	}
+	if err := wrongType.Validate(); err == nil {
+		t.Error("snippet type outside the registered table should be invalid")
+	}
+
+	noID, _ := streamfield.LookupBlock("snippet_ref.author")
+	if err := json.Unmarshal([]byte(`{"snippet_type":"author_snippets","snippet_id":0}`), noID); err != nil {
+		t.Fatal(err)
+	}
+	if err := noID.Validate(); err == nil {
+		t.Error("missing snippet id should be invalid")
 	}
 }
 

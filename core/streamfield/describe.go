@@ -34,9 +34,10 @@ type BlockView struct {
 	Description string        `json:"description,omitempty"`
 	Category    string        `json:"category,omitempty"`
 	Kind        string        `json:"kind"`
-	Options     []BlockOption `json:"options,omitempty"` // choice, multi_choice
-	Fields      []BlockField  `json:"fields,omitempty"`  // struct
-	Allowed     []BlockView   `json:"allowed,omitempty"` // stream
+	Options      []BlockOption `json:"options,omitempty"`         // choice, multi_choice
+	Fields       []BlockField  `json:"fields,omitempty"`          // struct
+	Allowed      []BlockView   `json:"allowed,omitempty"`         // stream
+	SnippetTypes []string      `json:"snippet_types,omitempty"`   // snippet_chooser: the registered snippet table(s)
 }
 
 // Describer is implemented by blocks that know how to describe their own

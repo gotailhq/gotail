@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
 import { api, ApiError, uploadDocument } from "../api";
 import type { MediaDocument } from "../types";
-import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
-import { ExternalLinkIcon, FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../icons";
+import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
+import { ExternalLinkIcon, FileIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
 import { fileSize } from "../format";
+import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
 
-type ListData = { documents: MediaDocument[] };
+type ListData = { documents: MediaDocument[]; total: number };
 
 function extOf(url: string) {
   const i = url.lastIndexOf(".");
@@ -23,19 +24,34 @@ export function DocumentsListPage() {
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState("");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
   const toast = useToast();
   useDocumentTitle("Documents");
 
-  const load = useCallback(() => {
+  const load = useCallback((search: string, p: number) => {
+    const params = new URLSearchParams({ q: search, page: String(p), per_page: String(CHOOSER_PER_PAGE) });
     api
-      .get<ListData>("/documents")
+      .get<ListData>(`/documents?${params.toString()}`)
       .then(setData)
       .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load documents"));
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load(q, page);
+  }, [q, page, load]);
+
+  // Debounced search: typing settles into q, which restarts at page 1.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = query.trim();
+      if (next !== q) {
+        setQ(next);
+        setPage(1);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [query, q]);
 
   const pickFile = (f: File | null) => {
     setFile(f);
@@ -58,7 +74,7 @@ export function DocumentsListPage() {
       toast("ok", `“${title || file.name}” uploaded`);
       setFile(null);
       setTitle("");
-      load();
+      load(q, page);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Upload failed");
     } finally {
@@ -70,7 +86,7 @@ export function DocumentsListPage() {
     try {
       await api.put(`/documents/${id}`, { title: newTitle });
       toast("ok", "Title saved");
-      load();
+      load(q, page);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save title");
     }
@@ -80,26 +96,22 @@ export function DocumentsListPage() {
     try {
       await api.del(`/documents/${id}`);
       toast("ok", "Document deleted");
-      load();
+      load(q, page);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Delete failed");
     }
   }
 
   const documents = data?.documents ?? [];
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return documents;
-    return documents.filter((d) => d.title.toLowerCase().includes(q));
-  }, [documents, query]);
+  const total = data?.total ?? 0;
 
   return (
     <div>
       <PageHeader
         title="Documents"
         description={
-          documents.length > 0
-            ? `${documents.length} document${documents.length === 1 ? "" : "s"} in the library.`
+          total > 0
+            ? `${total} document${total === 1 ? "" : "s"} in the library.`
             : "Upload files once and link them from pages and blocks."
         }
       />
@@ -168,7 +180,7 @@ export function DocumentsListPage() {
             </Card.Content>
           </Card>
 
-          {documents.length === 0 ? (
+          {total === 0 ? (
             <EmptyState
               icon={<FileIcon className="size-5" />}
               title="No documents yet"
@@ -177,15 +189,9 @@ export function DocumentsListPage() {
           ) : (
             <>
               <div className="mb-3 flex flex-wrap items-center gap-3">
-                <TextField className="w-72 max-w-full" value={query} onChange={setQuery}>
-                  <Label className="sr-only">Filter documents</Label>
-                  <Input placeholder="Filter by title" />
-                </TextField>
+                <SearchInput value={query} onChange={setQuery} placeholder="Search by title" />
                 <MutedText>
-                  <span className="inline-flex items-center gap-1.5">
-                    <SearchIcon className="size-3.5" />
-                    {shown.length} of {documents.length} shown
-                  </span>
+                  {total} document{total === 1 ? "" : "s"}{q ? ` match “${q}”` : ""}
                 </MutedText>
               </div>
 
@@ -200,14 +206,14 @@ export function DocumentsListPage() {
                         <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
                       </Table.Header>
                       <Table.Body>
-                        {shown.length === 0 && (
+                        {documents.length === 0 && (
                           <Table.Row>
                             <Table.Cell colSpan={4} className="text-muted">
-                              No document matches “{query}”.
+                              {q ? `No document matches “${q}”.` : "No documents on this page."}
                             </Table.Cell>
                           </Table.Row>
                         )}
-                        {shown.map((doc) => (
+                        {documents.map((doc) => (
                           <Table.Row key={doc.id}>
                             <Table.Cell>
                               <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-secondary px-2 py-0.5 text-xs font-medium">
@@ -252,6 +258,8 @@ export function DocumentsListPage() {
                   </Table.ScrollContainer>
                 </Table>
               </TableSurface>
+
+              <Pager page={page} totalPages={Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE))} onPage={setPage} />
 
               <MutedText className="mt-3">Rename a document by editing its title in place; changes save when you leave the field.</MutedText>
             </>

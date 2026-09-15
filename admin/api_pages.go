@@ -33,6 +33,7 @@ func (s *Server) apiPagesList(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	if c.Query("flat") == "true" {
+		p := parseListPaging(c)
 		pages, err := s.pages.ListPages(ctx, "")
 		if err != nil {
 			apiError(c, http.StatusInternalServerError, "listing pages: "+err.Error())
@@ -46,16 +47,28 @@ func (s *Server) apiPagesList(c *gin.Context) {
 		}
 		rows := make([]pageRow, 0, len(pages))
 		for i := range pages {
-			p := &pages[i]
+			pg := &pages[i]
+			if p.ID != 0 && pg.ID != p.ID {
+				continue
+			}
+			if p.Query != "" && !strings.Contains(strings.ToLower(pg.Title), strings.ToLower(p.Query)) {
+				continue
+			}
 			rows = append(rows, pageRow{
-				ID:    p.ID,
-				Title: p.Title,
-				Type:  p.ContentType,
-				URL:   page.RelativeURL(urlBase, p.Path),
-				Live:  p.Live,
+				ID:    pg.ID,
+				Title: pg.Title,
+				Type:  pg.ContentType,
+				URL:   page.RelativeURL(urlBase, pg.Path),
+				Live:  pg.Live,
 			})
 		}
-		c.JSON(http.StatusOK, gin.H{"rows": rows})
+		total, start, end := slicePage(rows, p)
+		c.JSON(http.StatusOK, gin.H{
+			"rows":     rows[start:end],
+			"total":    total,
+			"page":     p.Page,
+			"per_page": effectivePerPage(p, total),
+		})
 		return
 	}
 

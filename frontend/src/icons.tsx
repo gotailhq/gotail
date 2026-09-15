@@ -105,6 +105,12 @@ export const ChevronRightIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const ChevronLeftIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M15 5l-7 7 7 7" />
+  </Svg>
+);
+
 export const ChevronUpIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M5 15l7-7 7 7" />

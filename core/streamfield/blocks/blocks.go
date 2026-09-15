@@ -5,7 +5,8 @@
 //     FloatBlock, DecimalBlock, RegexBlock, URLBlock, BooleanBlock, DateBlock,
 //     TimeBlock, DateTimeBlock, RichTextBlock, RawHTMLBlock, BlockQuoteBlock.
 //   - Chooser blocks: PageChooserBlock, DocumentChooserBlock,
-//     ImageChooserBlock, SnippetChooserBlock, EmbedBlock.
+//     ImageChooserBlock, EmbedBlock. Snippet references are registered by
+//     name against exactly one snippet type (RegisterSnippetRefBlock).
 //   - Composition blocks (registered by name): StructBlock and StreamBlock.
 //   - Configurable choice blocks (registered by name): ChoiceBlock and
 //     MultipleChoiceBlock.
@@ -35,6 +36,7 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 
 	"github.com/gotailhq/gotail/core/richtext"
+	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
@@ -50,7 +52,7 @@ func RegisterAll() {
 		DecimalBlock{}, RegexBlock{}, URLBlock{}, BooleanBlock{},
 		DateBlock{}, TimeBlock{}, DateTimeBlock{}, RichTextBlock{}, RawHTMLBlock{},
 		BlockQuoteBlock{}, PageChooserBlock{}, DocumentChooserBlock{},
-		ImageChooserBlock{}, SnippetChooserBlock{}, EmbedBlock{},
+		ImageChooserBlock{}, EmbedBlock{},
 	} {
 		if _, ok := streamfield.LookupBlock(b.Type()); !ok {
 			streamfield.RegisterBlock(b)
@@ -649,10 +651,10 @@ func resolveDefault(d any) (any, bool) {
 // silently select real data the author never chose.
 func isChooserType(typeID string) bool {
 	switch typeID {
-	case "page_chooser", "document_chooser", "image_chooser", "snippet_chooser":
+	case "page_chooser", "document_chooser", "image_chooser":
 		return true
 	}
-	return false
+	return strings.HasPrefix(typeID, "snippet_ref.")
 }
 
 // defaultPayload converts a resolved default to the block's stored JSON
@@ -986,35 +988,57 @@ func (b ImageChooserBlock) AdminForm() templ.Component {
 		`<input type="hidden" name="image_id" value=""></div>`)
 }
 
-// SnippetChooserBlock references a registered snippet by type and ID.
-// Public rendering delegates to the context
-// SnippetRenderer.
-type SnippetChooserBlock struct {
+// SnippetRefBlock references exactly one snippet type: the table is fixed at
+// registration time, the same way snippet.Ref[T] fixes it at compile time.
+// The stored value keeps the {snippet_type, snippet_id} shape so public
+// rendering and existing streams are unaffected; validation pins the type to
+// the registered table and requires a non-zero ID. Public rendering delegates
+// to the context SnippetRenderer.
+type snippetRefInstance struct {
+	TypeID      string `json:"-"`
+	Table       string `json:"-"`
 	SnippetType string `json:"snippet_type"`
 	SnippetID   uint   `json:"snippet_id"`
 }
 
-func (b SnippetChooserBlock) Type() string { return "snippet_chooser" }
-func (b SnippetChooserBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Snippet Chooser", Icon: "boxes", Description: "Reusable content snippet", Category: "Chooser"}
+func (c *snippetRefInstance) Type() string        { return c.TypeID }
+func (c *snippetRefInstance) DefaultKey() string  { return "snippet_id" }
+func (c *snippetRefInstance) Meta() streamfield.BlockMeta {
+	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "boxes", Description: "Reference to one snippet of the registered type", Category: "Chooser"}
 }
-func (b SnippetChooserBlock) Validate() error {
-	if b.SnippetType == "" || b.SnippetID == 0 {
-		return errors.New("snippet type and id are required")
+func (c *snippetRefInstance) Validate() error {
+	if c.SnippetType != c.Table {
+		return fmt.Errorf("snippet type must be %q", c.Table)
+	}
+	if c.SnippetID == 0 {
+		return errors.New("a snippet reference is required")
 	}
 	return nil
 }
-func (b SnippetChooserBlock) RenderPublic(ctx context.Context) (template.HTML, error) {
+func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
 	renderer := streamfield.SnippetRendererFrom(ctx)
 	if renderer == nil {
-		return "", errors.New("snippet chooser requires a snippet renderer in the render context")
+		return "", errors.New("snippet ref requires a snippet renderer in the render context")
 	}
-	return renderer(ctx, b.SnippetType, b.SnippetID)
+	return renderer(ctx, c.SnippetType, c.SnippetID)
 }
-func (b SnippetChooserBlock) AdminForm() templ.Component {
+func (c *snippetRefInstance) AdminForm() templ.Component {
 	return formFragment(`<div class="block-form">` +
 		`<button type="button" class="snippet-chooser" data-block-snippet-id="">Choose snippet…</button>` +
 		`<input type="hidden" name="snippet_type" value=""><input type="hidden" name="snippet_id" value=""></div>`)
+}
+
+// RegisterSnippetRefBlock registers a named snippet reference block pinned to
+// one snippet type (the block-level equivalent of snippet.Ref[T]). The table
+// comes from the proto model's TableName(); the returned block is the
+// registered prototype.
+func RegisterSnippetRefBlock(typeID string, proto snippet.SnippetInterface) streamfield.Block {
+	table := proto.TableName()
+	inst := &snippetRefInstance{TypeID: typeID, Table: table}
+	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
+		return &snippetRefInstance{TypeID: typeID, Table: table}
+	})
+	return inst
 }
 
 // EmbedBlock embeds third-party media by URL. Known

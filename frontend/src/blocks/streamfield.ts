@@ -53,7 +53,7 @@ export function defaultBlockValue(kind: string): any {
 // is absent: declared field defaults are pre-filled (Go: StructField.Default),
 // everything else keeps the kind's zero shape. Stored values always win once
 // saved — this only shapes what a new or empty block starts with.
-export function initialBlockValue(view: { kind: string; fields?: BlockField[] }): any {
+export function initialBlockValue(view: { kind: string; fields?: BlockField[]; snippet_types?: string[] }): any {
   if (view.kind === "struct") {
     const v: Record<string, any> = {};
     for (const f of view.fields ?? []) {
@@ -62,7 +62,13 @@ export function initialBlockValue(view: { kind: string; fields?: BlockField[] })
     }
     return v;
   }
-  return defaultBlockValue(view.kind);
+  const v = defaultBlockValue(view.kind);
+  // A snippet ref registered against exactly one table starts with that type
+  // already set, so only the reference itself has to be picked.
+  if (view.kind === "snippet_chooser" && view.snippet_types?.length === 1) {
+    return { ...v, snippet_type: view.snippet_types[0] };
+  }
+  return v;
 }
 
 // Parses the raw form value of a stream field into structured items.

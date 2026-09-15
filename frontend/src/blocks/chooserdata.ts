@@ -1,7 +1,7 @@
-// Chooser picker data (pages, media, snippet types). Fetched lazily and cached
-// once per app session; shared by all chooser editors.
+// Chooser picker data (pages, media, documents, snippet types). List fetches
+// are server-paginated with ?q search (?page/?per_page); single-item fetches
+// (?id) resolve a pre-selected value for the picker trigger cards.
 
-import { useEffect, useState } from "react";
 import type { MediaDocument, MediaImage, PageRow } from "../types";
 import { api } from "../api";
 
@@ -13,35 +13,56 @@ export type PageChoice = { id: number; title: string; url?: string; live: boolea
 export type SnippetType = { table: string; display_name: string; icon: string | null; direct: boolean };
 export type SnippetRow = { id: number; label: string };
 
-let pagesPromise: Promise<PageChoice[]> | null = null;
-export function fetchPages(): Promise<PageChoice[]> {
-  if (!pagesPromise) {
-    pagesPromise = api.get<{ rows: PageRow[] }>("/pages?flat=true").then((d) => d.rows);
-  }
-  return pagesPromise;
+// One page of results from a list endpoint.
+export type Paged<T> = { items: T[]; total: number };
+
+// Page size shared by the chooser modals and the library list pages.
+export const CHOOSER_PER_PAGE = 20;
+
+function listParams(q: string, page: number): string {
+  const p = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
+  return `?${p.toString()}`;
 }
 
-// Fresh page index (no session cache): used where a stale URL would be wrong,
-// e.g. the "view live" link on the page being edited and the parent picker on
-// the create form.
+export function fetchPagesPaged(q: string, page: number): Promise<Paged<PageChoice>> {
+  return api.get<{ rows: PageRow[]; total: number }>(`/pages?flat=true${listParams(q, page)}`).then((d) => ({
+    items: d.rows,
+    total: d.total,
+  }));
+}
+
+// Single page by id (trigger-card resolution).
+export function fetchPageItem(id: number): Promise<PageChoice | null> {
+  return api.get<{ rows: PageRow[] }>(`/pages?flat=true&id=${id}`).then((d) => d.rows[0] ?? null);
+}
+
+// Fresh page index (no pagination, no session cache): used where a stale URL
+// would be wrong, e.g. the "view live" link on the page being edited and the
+// parent picker on the create form.
 export function fetchPageIndex(): Promise<PageChoice[]> {
   return api.get<{ rows: PageRow[] }>("/pages?flat=true").then((d) => d.rows);
 }
 
-let mediaPromise: Promise<MediaImage[]> | null = null;
-export function fetchMedia(): Promise<MediaImage[]> {
-  if (!mediaPromise) {
-    mediaPromise = api.get<{ images: MediaImage[] }>("/media").then((d) => d.images);
-  }
-  return mediaPromise;
+export function fetchMediaPaged(q: string, page: number): Promise<Paged<MediaImage>> {
+  return api.get<{ images: MediaImage[]; total: number }>(`/media${listParams(q, page)}`).then((d) => ({
+    items: d.images,
+    total: d.total,
+  }));
 }
 
-let documentsPromise: Promise<MediaDocument[]> | null = null;
-export function fetchDocuments(): Promise<MediaDocument[]> {
-  if (!documentsPromise) {
-    documentsPromise = api.get<{ documents: MediaDocument[] }>("/documents").then((d) => d.documents);
-  }
-  return documentsPromise;
+export function fetchMediaItem(id: number): Promise<MediaImage | null> {
+  return api.get<{ images: MediaImage[] }>(`/media?id=${id}`).then((d) => d.images[0] ?? null);
+}
+
+export function fetchDocumentsPaged(q: string, page: number): Promise<Paged<MediaDocument>> {
+  return api.get<{ documents: MediaDocument[]; total: number }>(`/documents${listParams(q, page)}`).then((d) => ({
+    items: d.documents,
+    total: d.total,
+  }));
+}
+
+export function fetchDocumentItem(id: number): Promise<MediaDocument | null> {
+  return api.get<{ documents: MediaDocument[] }>(`/documents?id=${id}`).then((d) => d.documents[0] ?? null);
 }
 
 let snippetTypesPromise: Promise<SnippetType[]> | null = null;
@@ -52,36 +73,20 @@ export function fetchSnippetTypes(): Promise<SnippetType[]> {
   return snippetTypesPromise;
 }
 
-// Rows of one fixed snippet type (for typed snippet ref fields). Cached per
-// table for the session.
-const snippetRowsCache = new Map<string, Promise<SnippetRow[]>>();
-export function fetchSnippetRows(table: string): Promise<SnippetRow[]> {
-  let p = snippetRowsCache.get(table);
-  if (!p) {
-    p = api
-      .get<{ rows: { id: number; cells: string[] }[] }>(`/snippets/${table}`)
-      .then((d) => d.rows.map((r) => ({ id: r.id, label: r.cells.join(" ") || `#${r.id}` })));
-    snippetRowsCache.set(table, p);
-  }
-  return p;
+// Rows of one fixed snippet type. Label is the joined display cells (the
+// first cell is usually the title).
+export function fetchSnippetRowsPaged(table: string, q: string, page: number): Promise<Paged<SnippetRow>> {
+  return api
+    .get<{ rows: { id: number; cells: string[] }[]; total: number }>(`/snippets/${table}${listParams(q, page)}`)
+    .then((d) => ({
+      items: d.rows.map((r) => ({ id: r.id, label: r.cells.join(" ") || `#${r.id}` })),
+      total: d.total,
+    }));
 }
 
-// Small hook for lazy fetch with per-mount cleanup.
-export function useAsync<T>(fetcher: () => Promise<T>): { data: T | null; error: string | null } {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    fetcher()
-      .then((d) => {
-        if (alive) setData(d);
-      })
-      .catch((e: Error) => {
-        if (alive) setError(e.message);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [fetcher]);
-  return { data, error };
+export function fetchSnippetItem(table: string, id: number): Promise<SnippetRow | null> {
+  return api.get<{ rows: { id: number; cells: string[] }[] }>(`/snippets/${table}?id=${id}`).then((d) => {
+    const r = d.rows[0];
+    return r ? { id: r.id, label: r.cells.join(" ") || `#${r.id}` } : null;
+  });
 }

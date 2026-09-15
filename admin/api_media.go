@@ -35,10 +35,19 @@ func mediaRowFrom(img *media.Image, store *media.Store) mediaRow {
 	}
 }
 
-// apiMediaList returns the media library, newest first.
+// apiMediaList returns the media library, newest first. Optional ?q searches
+// title and alt text; ?page/?per_page paginate; ?id returns a single item.
 func (s *Server) apiMediaList(c *gin.Context) {
+	p := parseListPaging(c)
+	db := s.db.Order("id DESC")
+	if p.ID != 0 {
+		db = db.Where("id = ?", p.ID)
+	} else if p.Query != "" {
+		like := likePattern(p.Query)
+		db = db.Where("title LIKE ? ESCAPE '\\' OR alt_text LIKE ? ESCAPE '\\'", like, like)
+	}
 	var imgs []media.Image
-	if err := s.db.Order("id DESC").Find(&imgs).Error; err != nil {
+	if err := db.Find(&imgs).Error; err != nil {
 		apiError(c, http.StatusInternalServerError, "listing images: "+err.Error())
 		return
 	}
@@ -46,7 +55,22 @@ func (s *Server) apiMediaList(c *gin.Context) {
 	for i := range imgs {
 		rows = append(rows, mediaRowFrom(&imgs[i], s.mediaStore))
 	}
-	c.JSON(http.StatusOK, gin.H{"images": rows})
+	total, start, end := slicePage(rows, p)
+	c.JSON(http.StatusOK, gin.H{
+		"images":   rows[start:end],
+		"total":    total,
+		"page":     p.Page,
+		"per_page": effectivePerPage(p, total),
+	})
+}
+
+// effectivePerPage is the per_page echoed in list responses: the requested
+// page size, or the full count when the request was unpaginated.
+func effectivePerPage(p listPaging, total int) int {
+	if p.PerPage > 0 {
+		return p.PerPage
+	}
+	return total
 }
 
 // apiMediaUpload accepts a multipart upload (fields: file, optional title,

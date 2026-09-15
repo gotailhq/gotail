@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -87,13 +88,17 @@ func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldVie
 	return fields
 }
 
-// apiSnippetList returns the table headers and one row per snippet.
+// apiSnippetList returns the table headers and one row per snippet. Optional
+// ?q searches every displayed cell; ?page/?per_page paginate; ?id returns a
+// single item. Rows are built reflectively, so search and paging happen in
+// memory over the fetched set.
 func (s *Server) apiSnippetList(c *gin.Context) {
 	reg, ok := s.snippetReg(c)
 	if !ok {
 		return
 	}
 	ctx := c.Request.Context()
+	p := parseListPaging(c)
 
 	t := reflect.TypeOf(reg.Proto)
 	if t.Kind() == reflect.Pointer {
@@ -125,10 +130,33 @@ func (s *Server) apiSnippetList(c *gin.Context) {
 		rows = append(rows, r)
 	}
 
+	if p.ID != 0 {
+		matched := rows[:0]
+		for _, r := range rows {
+			if r.ID == p.ID {
+				matched = append(matched, r)
+			}
+		}
+		rows = matched
+	} else if p.Query != "" {
+		q := strings.ToLower(p.Query)
+		matched := rows[:0]
+		for _, r := range rows {
+			if strings.Contains(strings.ToLower(strings.Join(r.Cells, " ")), q) {
+				matched = append(matched, r)
+			}
+		}
+		rows = matched
+	}
+
+	total, start, end := slicePage(rows, p)
 	c.JSON(http.StatusOK, gin.H{
 		"type_name": reg.DisplayName,
 		"headers":   headers,
-		"rows":      rows,
+		"rows":      rows[start:end],
+		"total":     total,
+		"page":      p.Page,
+		"per_page":  effectivePerPage(p, total),
 	})
 }
 

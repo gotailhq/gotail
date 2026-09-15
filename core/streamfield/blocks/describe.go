@@ -174,8 +174,12 @@ func (b ImageChooserBlock) Describe() streamfield.BlockView {
 	return metaView(b, "image_chooser")
 }
 
-func (b SnippetChooserBlock) Describe() streamfield.BlockView {
-	return metaView(b, "snippet_chooser")
+// snippetRefInstance describes itself with the single registered table, so
+// the SPA modal offers only that type's snippets.
+func (c *snippetRefInstance) Describe() streamfield.BlockView {
+	v := metaView(c, "snippet_chooser")
+	v.SnippetTypes = []string{c.Table}
+	return v
 }
 
 func (b EmbedBlock) Describe() streamfield.BlockView {

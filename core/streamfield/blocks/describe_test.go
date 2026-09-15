@@ -50,7 +50,6 @@ func TestDescribeBlocks(t *testing.T) {
 		"page_chooser":    "page_chooser",
 		"document_chooser": "document_chooser",
 		"image_chooser":   "image_chooser",
-		"snippet_chooser": "snippet_chooser",
 		"embed":           "embed",
 	}
 	for typeID, wantKind := range cases {

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
 import { api, ApiError, uploadMedia } from "../api";
 import type { MediaImage } from "../types";
-import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
-import { ExternalLinkIcon, ImageIcon, SearchIcon, TrashIcon, UploadIcon } from "../icons";
+import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
+import { ExternalLinkIcon, ImageIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
 import { fileSize } from "../format";
+import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
 
-type ListData = { images: MediaImage[] };
+type ListData = { images: MediaImage[]; total: number };
 
 export function MediaListPage() {
   const [data, setData] = useState<ListData | null>(null);
@@ -19,19 +20,34 @@ export function MediaListPage() {
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState("");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
   const toast = useToast();
   useDocumentTitle("Images");
 
-  const load = useCallback(() => {
+  const load = useCallback((search: string, p: number) => {
+    const params = new URLSearchParams({ q: search, page: String(p), per_page: String(CHOOSER_PER_PAGE) });
     api
-      .get<ListData>("/media")
+      .get<ListData>(`/media?${params.toString()}`)
       .then(setData)
       .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load images"));
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load(q, page);
+  }, [q, page, load]);
+
+  // Debounced search: typing settles into q, which restarts at page 1.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = query.trim();
+      if (next !== q) {
+        setQ(next);
+        setPage(1);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [query, q]);
 
   const pickFile = (f: File | null) => {
     setFile(f);
@@ -55,7 +71,7 @@ export function MediaListPage() {
       setFile(null);
       setTitle("");
       setAltText("");
-      load();
+      load(q, page);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Upload failed");
     } finally {
@@ -67,7 +83,7 @@ export function MediaListPage() {
     try {
       await api.put(`/media/${id}`, { alt_text: alt });
       toast("ok", "Alt text saved");
-      load();
+      load(q, page);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save alt text");
     }
@@ -77,28 +93,22 @@ export function MediaListPage() {
     try {
       await api.del(`/media/${id}`);
       toast("ok", "Image deleted");
-      load();
+      load(q, page);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Delete failed");
     }
   }
 
   const images = data?.images ?? [];
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return images;
-    return images.filter((i) => i.title.toLowerCase().includes(q) || (i.alt_text ?? "").toLowerCase().includes(q));
-  }, [images, query]);
-
-  const missingAlt = images.filter((i) => !i.alt_text).length;
+  const total = data?.total ?? 0;
 
   return (
     <div>
       <PageHeader
         title="Images"
         description={
-          images.length > 0
-            ? `${images.length} image${images.length === 1 ? "" : "s"} in the library${missingAlt > 0 ? ` · ${missingAlt} without alt text` : ""}.`
+          total > 0
+            ? `${total} image${total === 1 ? "" : "s"} in the library.`
             : "Upload images once and reuse them in pages and blocks."
         }
       />
@@ -171,7 +181,7 @@ export function MediaListPage() {
             </Card.Content>
           </Card>
 
-          {images.length === 0 ? (
+          {total === 0 ? (
             <EmptyState
               icon={<ImageIcon className="size-5" />}
               title="No images yet"
@@ -180,15 +190,9 @@ export function MediaListPage() {
           ) : (
             <>
               <div className="mb-3 flex flex-wrap items-center gap-3">
-                <TextField className="w-72 max-w-full" value={query} onChange={setQuery}>
-                  <Label className="sr-only">Filter images</Label>
-                  <Input placeholder="Filter by title or alt text" />
-                </TextField>
+                <SearchInput value={query} onChange={setQuery} placeholder="Search by title or alt text" />
                 <MutedText>
-                  <span className="inline-flex items-center gap-1.5">
-                    <SearchIcon className="size-3.5" />
-                    {shown.length} of {images.length} shown
-                  </span>
+                  {total} image{total === 1 ? "" : "s"}{q ? ` match “${q}”` : ""}
                 </MutedText>
               </div>
 
@@ -205,14 +209,14 @@ export function MediaListPage() {
                         <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
                       </Table.Header>
                       <Table.Body>
-                        {shown.length === 0 && (
+                        {images.length === 0 && (
                           <Table.Row>
                             <Table.Cell colSpan={6} className="text-muted">
-                              No image matches “{query}”.
+                              {q ? `No image matches “${q}”.` : "No images on this page."}
                             </Table.Cell>
                           </Table.Row>
                         )}
-                        {shown.map((img) => (
+                        {images.map((img) => (
                           <Table.Row key={img.id}>
                             <Table.Cell>
                               <img
@@ -265,6 +269,8 @@ export function MediaListPage() {
                   </Table.ScrollContainer>
                 </Table>
               </TableSurface>
+
+              <Pager page={page} totalPages={Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE))} onPage={setPage} />
 
               <MutedText className="mt-3">Alt text saves when you leave the field. Images without alt text are outlined in amber.</MutedText>
             </>

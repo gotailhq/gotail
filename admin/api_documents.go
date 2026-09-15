@@ -29,10 +29,18 @@ func documentRowFrom(doc *media.Document, store *media.Store) documentRow {
 	}
 }
 
-// apiDocumentList returns the document library, newest first.
+// apiDocumentList returns the document library, newest first. Optional ?q
+// searches titles; ?page/?per_page paginate; ?id returns a single item.
 func (s *Server) apiDocumentList(c *gin.Context) {
+	p := parseListPaging(c)
+	db := s.db.Order("id DESC")
+	if p.ID != 0 {
+		db = db.Where("id = ?", p.ID)
+	} else if p.Query != "" {
+		db = db.Where("title LIKE ? ESCAPE '\\'", likePattern(p.Query))
+	}
 	var docs []media.Document
-	if err := s.db.Order("id DESC").Find(&docs).Error; err != nil {
+	if err := db.Find(&docs).Error; err != nil {
 		apiError(c, http.StatusInternalServerError, "listing documents: "+err.Error())
 		return
 	}
@@ -40,7 +48,13 @@ func (s *Server) apiDocumentList(c *gin.Context) {
 	for i := range docs {
 		rows = append(rows, documentRowFrom(&docs[i], s.mediaStore))
 	}
-	c.JSON(http.StatusOK, gin.H{"documents": rows})
+	total, start, end := slicePage(rows, p)
+	c.JSON(http.StatusOK, gin.H{
+		"documents": rows[start:end],
+		"total":     total,
+		"page":      p.Page,
+		"per_page":  effectivePerPage(p, total),
+	})
 }
 
 // apiDocumentUpload accepts a multipart upload (fields: file, optional title).

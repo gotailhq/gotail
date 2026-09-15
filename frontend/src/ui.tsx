@@ -4,10 +4,10 @@
 
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Alert, AlertDialog, Breadcrumbs, Button, Card, Chip, Heading, Link as HeroLink, TypographyRoot } from "@heroui/react";
+import { Alert, AlertDialog, Breadcrumbs, Button, Card, Chip, Heading, Link as HeroLink, Pagination, SearchField, TypographyRoot } from "@heroui/react";
 import type { Crumb } from "./types";
 import { logo } from "./brand";
-import { ChevronRightIcon, CloseIcon } from "./icons";
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
 
 // Muted secondary text (HeroUI theme token).
 export const muted = "text-muted";
@@ -505,6 +505,79 @@ export function EmptyState({
       </div>
       {action}
     </div>
+  );
+}
+
+// Numbered pagination over HeroUI's Pagination primitives: prev/next plus a
+// windowed set of page numbers with ellipses. Hidden when there is one page.
+export function Pager({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (p: number) => void }) {
+  if (!Number.isFinite(totalPages) || totalPages <= 1) return null;
+  const pages = pagerWindow(page, totalPages);
+  return (
+    <Pagination.Root className="mt-3 justify-end">
+      <Pagination.Content>
+        <Pagination.Item>
+          <Pagination.Previous isDisabled={page <= 1} onPress={() => onPage(page - 1)}>
+            <Pagination.PreviousIcon>
+              <ChevronLeftIcon className="size-4" />
+            </Pagination.PreviousIcon>
+          </Pagination.Previous>
+        </Pagination.Item>
+        {pages.map((p, i) =>
+          p === null ? (
+            <Pagination.Item key={`gap-${i}`}>
+              <Pagination.Ellipsis />
+            </Pagination.Item>
+          ) : (
+            <Pagination.Item key={p}>
+              <Pagination.Link isActive={p === page} onPress={() => onPage(p)}>
+                {p}
+              </Pagination.Link>
+            </Pagination.Item>
+          )
+        )}
+        <Pagination.Item>
+          <Pagination.Next isDisabled={page >= totalPages} onPress={() => onPage(page + 1)}>
+            <Pagination.NextIcon>
+              <ChevronRightIcon className="size-4" />
+            </Pagination.NextIcon>
+          </Pagination.Next>
+        </Pagination.Item>
+      </Pagination.Content>
+    </Pagination.Root>
+  );
+}
+
+// Windowed page numbers: always the ends, a ±2 span around the current page.
+function pagerWindow(page: number, total: number): (number | null)[] {
+  const out: (number | null)[] = [];
+  const push = (p: number) => {
+    if (out[out.length - 1] !== p) out.push(p);
+  };
+  if (total <= 7) {
+    for (let i = 1; i <= total; i++) push(i);
+    return out;
+  }
+  push(1);
+  const lo = Math.max(2, page - 2);
+  const hi = Math.min(total - 1, page + 2);
+  if (lo > 2) out.push(null);
+  for (let i = lo; i <= hi; i++) push(i);
+  if (hi < total - 1) out.push(null);
+  push(total);
+  return out;
+}
+
+// HeroUI SearchField: magnifier, input and a clear button.
+export function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <SearchField.Root value={value} onChange={onChange} fullWidth>
+      <SearchField.Group>
+        <SearchField.SearchIcon />
+        <SearchField.Input placeholder={placeholder ?? "Search"} />
+        {value && <SearchField.ClearButton onPress={() => onChange("")} />}
+      </SearchField.Group>
+    </SearchField.Root>
   );
 }
 
