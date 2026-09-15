@@ -27,6 +27,9 @@ export type BlockView = {
   fields?: BlockField[]; // kind == "struct"
   allowed?: BlockView[]; // kind == "stream"
   snippet_types?: string[]; // kind == "snippet_chooser": the registered snippet table(s)
+  min?: number; // kind == "number": declared bounds (server-enforced on save)
+  max?: number;
+  step?: number; // stepper step (UI-only)
 };
 
 export type FieldView = {
@@ -41,6 +44,10 @@ export type FieldView = {
   allowed_blocks?: BlockView[]; // kind == "stream"
   snippet_table?: string; // kind == "snippet": the fixed snippet type's table
   group?: string; // panel heading; consecutive fields share one
+  date_mode?: "date" | "time" | "datetime"; // kind == "datetime": date | datetime (default) | time
+  min?: number; // kind == "number": declared bounds/step from the gotail tag
+  max?: number;
+  step?: number;
 };
 
 export type Crumb = { label: string; url?: string; last?: boolean };

@@ -3,12 +3,14 @@
 // form (see formstate.ts) and values are submitted as raw strings.
 //
 // Controls are HeroUI v3 components (heroui.com/docs/react/components):
-// TextField/Input for scalar fields, Select/ListBox for choices, Checkbox
-// for booleans; block editors live under ./blocks.
+// TextField/Input for scalar fields, Select/ListBox for choices, Switch for
+// booleans, NumberField for numbers, DatePicker/TimeField for time fields;
+// block editors live under ./blocks.
 
 import { type ReactNode } from "react";
-import { Checkbox, Description, Input, Label, ListBox, Select, TextArea, TextField } from "@heroui/react";
+import { Description, Input, Label, ListBox, Select, Switch, TextArea, TextField } from "@heroui/react";
 import type { FieldView, Option } from "./types";
+import { DateControl, NumberControl } from "./shared-controls";
 import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
 import { MediaChooser, SnippetPicker } from "./blocks/choosers";
 import { RichTextEditor } from "./blocks/richtext";
@@ -117,14 +119,14 @@ export function Field({
     case "checkbox":
       return (
         <div>
-          <Checkbox isSelected={!!form.checked[field.name]} onChange={(b) => form.setCheckedValue(field.name, b)}>
-            <Checkbox.Content>
-              <Checkbox.Control>
-                <Checkbox.Indicator />
-              </Checkbox.Control>
+          <Switch isSelected={!!form.checked[field.name]} onChange={(b) => form.setCheckedValue(field.name, b)}>
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
               {field.label}
-            </Checkbox.Content>
-          </Checkbox>
+            </Switch.Content>
+          </Switch>
           {help}
           {hint}
         </div>
@@ -196,22 +198,21 @@ export function Field({
           {help}
         </TextField>
       );
-    case "number":
+    case "number": {
+      // The form state holds raw strings; NumberControl bridges them to
+      // numbers (clearing maps back to ""). Declared min/max/step come from
+      // the gotail tag on the Go field.
+      const raw = form.values[field.name] ?? "";
       return withHint(
-        <TextField className="w-full" name={field.name} type="number" value={form.values[field.name] ?? ""} onChange={set}>
-          <Label>{labelText}</Label>
-          <Input />
-          {help}
-        </TextField>
+        <NumberControl value={raw} onChange={(n) => set(n == null ? "" : String(n))} min={field.min} max={field.max} step={field.step} label={labelText} help={help} />
       );
-    case "datetime":
-      return withHint(
-        <TextField className="w-full" name={field.name} type="datetime-local" value={form.values[field.name] ?? ""} onChange={set}>
-          <Label>{labelText}</Label>
-          <Input />
-          {help}
-        </TextField>
-      );
+    }
+    case "datetime": {
+      // The gotail tag on the Go field picks the editor's control:
+      // "date" (day only), "time" (TimeField) or "datetime" (the default).
+      const mode = field.date_mode ?? "datetime";
+      return withHint(<DateControl mode={mode} value={form.values[field.name] ?? ""} onChange={set} label={labelText} help={help} />);
+    }
     case "file":
       // Native file input: the control we need is the File object (we submit
       // its name), which HeroUI's TextField onChange (a string) can't expose.

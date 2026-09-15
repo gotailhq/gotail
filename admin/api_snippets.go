@@ -210,7 +210,11 @@ func applyFormValues(inst reflect.Value, vals map[string]string) error {
 		}
 		fv := v.Field(i)
 		kind, _, _, _ := describeField(f, fv)
-		if err := setFieldValue(fv, kind, form); err != nil {
+		var min, max *float64
+		if kind == kindNumber || kind == kindFloat {
+			min, max, _ = numberParams(f)
+		}
+		if err := setFieldValue(fv, kind, form, min, max); err != nil {
 			return fmt.Errorf("field %s: %w", f.Name, err)
 		}
 	}
@@ -314,6 +318,11 @@ func fieldDisplay(v reflect.Value) string {
 		return "no"
 	case reflect.Struct:
 		if t, ok := v.Interface().(time.Time); ok {
+			// A time-only value (stored against the year-1 sentinel date)
+			// shows its time part instead of the meaningless 0001-01-01.
+			if t.Year() == 1 && t.Month() == 1 && t.Day() == 1 && !t.IsZero() {
+				return t.Format("15:04")
+			}
 			return t.Format("2006-01-02")
 		}
 	}

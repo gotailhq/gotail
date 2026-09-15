@@ -98,7 +98,11 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 		if err != nil {
 			return fmt.Errorf("field %s: %w", f.Name, err)
 		}
-		if err := setFieldValue(fv, kind, str); err != nil {
+		var min, max *float64
+		if kind == kindNumber || kind == kindFloat {
+			min, max, _ = numberParams(f)
+		}
+		if err := setFieldValue(fv, kind, str, min, max); err != nil {
 			return fmt.Errorf("field %s: %w", f.Name, err)
 		}
 	}

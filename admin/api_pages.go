@@ -282,7 +282,11 @@ func (s *Server) apiPageUpdate(c *gin.Context) {
 		}
 		fv := v.Field(i)
 		kind, _, _, _ := describeField(f, fv)
-		if err := setFieldValue(fv, kind, form); err != nil {
+		var min, max *float64
+		if kind == kindNumber || kind == kindFloat {
+			min, max, _ = numberParams(f)
+		}
+		if err := setFieldValue(fv, kind, form, min, max); err != nil {
 			apiError(c, http.StatusBadRequest, fmt.Sprintf("Field %s: %v", f.Name, err))
 			return
 		}

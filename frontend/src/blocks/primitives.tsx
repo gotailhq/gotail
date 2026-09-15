@@ -1,40 +1,37 @@
-// Primitive (scalar) block editors: text, number, checkbox, date/time.
-// Built on HeroUI v3 Input/TextArea/Checkbox controls.
+// Primitive (scalar) block editors: text, number, boolean, date/time.
+// Built on HeroUI v3 controls — the same NumberField/DatePicker/TimeField
+// composition as model fields (see shared-controls.tsx).
 
-import { Checkbox, Input, TextArea } from "@heroui/react";
+import { Input, Switch, TextArea } from "@heroui/react";
+import type { BlockView } from "../types";
+import { DateControl, NumberControl } from "../shared-controls";
 
-export function PrimitiveEditor({ kind, value, onChange }: { kind: string; value: any; onChange: (v: any) => void }) {
+export function PrimitiveEditor({ kind, value, onChange, view }: { kind: string; value: any; onChange: (v: any) => void; view?: BlockView }) {
   const s = typeof value === "string" ? value : "";
   switch (kind) {
     case "textarea":
       return <TextArea className="min-h-24 w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
     case "number":
-      return (
-        <Input
-          type="number"
-          step="any"
-          className="w-full"
-          value={value == null ? "" : String(value)}
-          onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
-        />
-      );
+      // Declared min/max/step come from the block's registration
+      // (RegisterNumberBlock); clearing maps back to null.
+      return <NumberControl value={value} onChange={onChange} min={view?.min} max={view?.max} step={view?.step} />;
     case "checkbox":
       return (
-        <Checkbox isSelected={!!value} onChange={(b) => onChange(b)}>
-          <Checkbox.Content>
-            <Checkbox.Control>
-              <Checkbox.Indicator />
-            </Checkbox.Control>
+        <Switch isSelected={!!value} onChange={(b) => onChange(b)}>
+          <Switch.Content>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
             Value
-          </Checkbox.Content>
-        </Checkbox>
+          </Switch.Content>
+        </Switch>
       );
     case "date":
-      return <Input type="date" className="w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
+      return <DateControl mode="date" value={s} onChange={onChange} />;
     case "time":
-      return <Input type="time" className="w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
+      return <DateControl mode="time" value={s} onChange={onChange} />;
     case "datetime":
-      return <Input type="datetime-local" className="w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
+      return <DateControl mode="datetime" value={s} onChange={onChange} />;
     default: {
       const type = kind === "email" ? "email" : kind === "url" ? "url" : "text";
       return <Input type={type} className="w-full" value={s} onChange={(e) => onChange(e.target.value)} />;

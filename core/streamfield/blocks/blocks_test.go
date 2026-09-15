@@ -373,6 +373,89 @@ func TestEmbedBlock(t *testing.T) {
 	}
 }
 
+func TestNumberBlockBounds(t *testing.T) {
+	setup(t)
+	rating := blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(0), Max: blocks.F64(5)})
+	price := blocks.RegisterNumberBlock("number.unit_price", blocks.NumberFloat, blocks.NumberParams{Min: blocks.F64(0), Step: blocks.F64(0.01)})
+
+	cases := []struct {
+		block streamfield.Block
+		raw   string
+		want  string // "" = valid; "unmarshal:" prefix = unmarshal must fail
+	}{
+		{rating, `{"value":4}`, ""},
+		{rating, `{"value":7}`, "value above maximum 5"},
+		{rating, `{"value":-1}`, "value below minimum 0"},
+		{rating, `{"value":5.5}`, "unmarshal:invalid integer"}, // non-integer fails at decode, like IntegerBlock
+		{rating, `{"value":null}`, ""},
+		{price, `{"value":12.99}`, ""},
+		{price, `{"value":-0.5}`, "value below minimum 0"},
+	}
+	for _, c := range cases {
+		b, ok := streamfield.LookupBlock(c.block.Type())
+		if !ok {
+			t.Fatalf("block %q not registered", c.block.Type())
+		}
+		uerr := json.Unmarshal([]byte(c.raw), b)
+		if strings.HasPrefix(c.want, "unmarshal:") {
+			sub := strings.TrimPrefix(c.want, "unmarshal:")
+			if uerr == nil || !strings.Contains(uerr.Error(), sub) {
+				t.Errorf("%s: %s want unmarshal error containing %q, got %v", c.block.Type(), c.raw, sub, uerr)
+			}
+			continue
+		}
+		if uerr != nil {
+			t.Errorf("%s: unmarshal %s: %v", c.block.Type(), c.raw, uerr)
+			continue
+		}
+		err := b.Validate()
+		if c.want == "" {
+			if err != nil {
+				t.Errorf("%s: %s should validate, got %v", c.block.Type(), c.raw, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %s want error containing %q, got %v", c.block.Type(), c.raw, c.want, err)
+		}
+	}
+
+	// Exact decimal: bounds apply to the string value, shape is checked too.
+	dec := blocks.RegisterNumberBlock("number.dec_range", blocks.NumberDecimal, blocks.NumberParams{Min: blocks.F64(1)})
+	b, _ := streamfield.LookupBlock(dec.Type())
+	if err := json.Unmarshal([]byte(`{"value":"0.5"}`), b); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "value below minimum 1") {
+		t.Errorf("decimal below min: got %v", err)
+	}
+	if err := json.Unmarshal([]byte(`{"value":"abc"}`), b); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "invalid decimal number") {
+		t.Errorf("decimal bad shape: got %v", err)
+	}
+}
+
+func TestNumberBlockDescribe(t *testing.T) {
+	setup(t)
+	blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(0), Max: blocks.F64(5)})
+	// A fresh instance from the factory carries the registered params, so
+	// describing it (as the form API does) exposes min/max/step.
+	nb, ok := streamfield.LookupBlock("number.rating")
+	if !ok {
+		t.Fatal("number.rating not registered")
+	}
+	b := streamfield.DescribeBlock(nb)
+	if b.Kind != "number" || b.Type != "number.rating" {
+		t.Fatalf("describe = %+v", b)
+	}
+	if b.Min == nil || *b.Min != 0 || b.Max == nil || *b.Max != 5 || b.Step != nil {
+		t.Errorf("params = min %v max %v step %v", b.Min, b.Max, b.Step)
+	}
+	if b.Label != "Rating" { // humanize takes the part after the last dot, like choice.category -> "Category"
+		t.Errorf("label = %q", b.Label)
+	}
+}
+
 func itoa(n uint) string {
 	if n == 0 {
 		return "0"

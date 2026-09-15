@@ -38,6 +38,9 @@ type BlockView struct {
 	Fields       []BlockField  `json:"fields,omitempty"`          // struct
 	Allowed      []BlockView   `json:"allowed,omitempty"`         // stream
 	SnippetTypes []string      `json:"snippet_types,omitempty"`   // snippet_chooser: the registered snippet table(s)
+	Min          *float64      `json:"min,omitempty"`             // number blocks: declared bounds (server-enforced)
+	Max          *float64      `json:"max,omitempty"`             // number blocks: declared bounds (server-enforced)
+	Step         *float64      `json:"step,omitempty"`            // number blocks: stepper step (UI-only)
 }
 
 // Describer is implemented by blocks that know how to describe their own

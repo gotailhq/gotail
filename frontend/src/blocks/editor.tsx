@@ -33,7 +33,8 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
     case "date":
     case "time":
     case "datetime":
-      return <PrimitiveEditor kind={view.kind} value={v.value} onChange={(nv) => onChange({ ...v, value: nv })} />;
+      // `view` carries declared min/max/step for number blocks.
+      return <PrimitiveEditor kind={view.kind} value={v.value} onChange={(nv) => onChange({ ...v, value: nv })} view={view} />;
     case "rich_text":
       return (
         <RichTextEditor

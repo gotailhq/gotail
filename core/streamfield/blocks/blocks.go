@@ -389,10 +389,14 @@ func (b DateTimeBlock) Validate() error {
 	if b.Value == "" {
 		return nil
 	}
-	if _, err := time.Parse(time.RFC3339, b.Value); err != nil {
-		return fmt.Errorf("invalid datetime %q", b.Value)
+	// Accept full RFC 3339 or the seconds-less shape the SPA date controls
+	// submit (same lenient parsing as model datetime fields).
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04"} {
+		if _, err := time.Parse(layout, b.Value); err == nil {
+			return nil
+		}
 	}
-	return nil
+	return fmt.Errorf("invalid datetime %q", b.Value)
 }
 func (b DateTimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
