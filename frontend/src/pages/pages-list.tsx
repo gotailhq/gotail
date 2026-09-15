@@ -88,7 +88,7 @@ export function PagesListPage() {
               <Table.ScrollContainer>
                 <Table.Content aria-label="Pages">
                   <Table.Header>
-                    <Table.Column style={{ minWidth: "220px" }}>Title</Table.Column>
+                    <Table.Column isRowHeader style={{ minWidth: "220px" }}>Title</Table.Column>
                     <Table.Column style={{ minWidth: "140px" }}>Type</Table.Column>
                     <Table.Column style={{ minWidth: "180px" }}>URL</Table.Column>
                     <Table.Column>Status</Table.Column>

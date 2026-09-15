@@ -75,8 +75,8 @@ export function SnippetsListPage() {
               <Table.ScrollContainer>
                 <Table.Content aria-label={name}>
                   <Table.Header>
-                    {data.headers.map((h) => (
-                      <Table.Column key={h} style={{ minWidth: "160px" }}>
+                    {data.headers.map((h, i) => (
+                      <Table.Column key={h} isRowHeader={i === 0} style={{ minWidth: "160px" }}>
                         {h}
                       </Table.Column>
                     ))}

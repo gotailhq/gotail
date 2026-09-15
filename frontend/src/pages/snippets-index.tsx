@@ -70,7 +70,7 @@ export function SnippetsIndexPage() {
               <Table.ScrollContainer>
                 <Table.Content aria-label="Snippet types">
                   <Table.Header>
-                    <Table.Column style={{ minWidth: "220px" }}>Type</Table.Column>
+                    <Table.Column isRowHeader style={{ minWidth: "220px" }}>Type</Table.Column>
                     <Table.Column style={{ minWidth: "180px" }}>Table</Table.Column>
                     <Table.Column>Entries</Table.Column>
                     <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>

@@ -86,7 +86,7 @@ export function UsersListPage() {
               <Table.ScrollContainer>
                 <Table.Content aria-label="Users">
                   <Table.Header>
-                    <Table.Column style={{ minWidth: "250px" }}>Email</Table.Column>
+                    <Table.Column isRowHeader style={{ minWidth: "250px" }}>Email</Table.Column>
                     <Table.Column style={{ minWidth: "140px" }}>Name</Table.Column>
                     <Table.Column style={{ minWidth: "120px" }}>Role</Table.Column>
                     <Table.Column>Status</Table.Column>

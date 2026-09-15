@@ -72,7 +72,7 @@ export function SitesListPage() {
               <Table.ScrollContainer>
                 <Table.Content aria-label="Sites">
                   <Table.Header>
-                    <Table.Column style={{ minWidth: "180px" }}>Hostname</Table.Column>
+                    <Table.Column isRowHeader style={{ minWidth: "180px" }}>Hostname</Table.Column>
                     <Table.Column style={{ minWidth: "160px" }}>Site name</Table.Column>
                     <Table.Column>Port</Table.Column>
                     <Table.Column>Default</Table.Column>

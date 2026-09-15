@@ -195,7 +195,7 @@ export function DocumentsListPage() {
                     <Table.Content aria-label="Documents">
                       <Table.Header>
                         <Table.Column style={{ minWidth: "64px" }}>Type</Table.Column>
-                        <Table.Column style={{ minWidth: "200px" }}>Title</Table.Column>
+                        <Table.Column isRowHeader style={{ minWidth: "200px" }}>Title</Table.Column>
                         <Table.Column>Size</Table.Column>
                         <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
                       </Table.Header>

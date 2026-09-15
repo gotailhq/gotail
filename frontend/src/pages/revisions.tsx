@@ -202,7 +202,7 @@ export function PageRevisionsPage() {
                 <Table.ScrollContainer>
                   <Table.Content aria-label="Revisions">
                     <Table.Header>
-                      <Table.Column>Revision</Table.Column>
+                      <Table.Column isRowHeader>Revision</Table.Column>
                       <Table.Column style={{ minWidth: "200px" }}>Saved</Table.Column>
                       <Table.Column style={{ minWidth: "160px" }}>Author</Table.Column>
                       <Table.Column>Status</Table.Column>
@@ -275,7 +275,7 @@ export function PageRevisionsPage() {
                     <Table.ScrollContainer>
                       <Table.Content aria-label="Diff">
                         <Table.Header>
-                          <Table.Column style={{ minWidth: "140px" }}>Field</Table.Column>
+                          <Table.Column isRowHeader style={{ minWidth: "140px" }}>Field</Table.Column>
                           <Table.Column>Change</Table.Column>
                           <Table.Column style={{ minWidth: "220px" }}>Before</Table.Column>
                           <Table.Column style={{ minWidth: "220px" }}>After</Table.Column>

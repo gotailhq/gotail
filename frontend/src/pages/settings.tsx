@@ -80,7 +80,7 @@ export function SettingsPage() {
                 <Table.ScrollContainer>
                   <Table.Content aria-label="Setting types">
                     <Table.Header>
-                      <Table.Column style={{ minWidth: "240px" }}>Setting type</Table.Column>
+                      <Table.Column isRowHeader style={{ minWidth: "240px" }}>Setting type</Table.Column>
                       <Table.Column style={{ minWidth: "180px" }}>Table</Table.Column>
                       <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
                     </Table.Header>

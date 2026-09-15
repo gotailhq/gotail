@@ -198,7 +198,7 @@ export function MediaListPage() {
                     <Table.Content aria-label="Images">
                       <Table.Header>
                         <Table.Column style={{ minWidth: "72px" }}>Preview</Table.Column>
-                        <Table.Column style={{ minWidth: "160px" }}>Title</Table.Column>
+                        <Table.Column isRowHeader style={{ minWidth: "160px" }}>Title</Table.Column>
                         <Table.Column style={{ minWidth: "240px" }}>Alt text</Table.Column>
                         <Table.Column>Dimensions</Table.Column>
                         <Table.Column>Size</Table.Column>

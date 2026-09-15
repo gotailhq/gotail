@@ -93,7 +93,7 @@ export function DashboardPage() {
               <Table.ScrollContainer>
                 <Table.Content aria-label="Snippet types">
                   <Table.Header>
-                    <Table.Column>Type</Table.Column>
+                    <Table.Column isRowHeader>Type</Table.Column>
                     <Table.Column style={{ textAlign: "right" }}>Entries</Table.Column>
                   </Table.Header>
                   <Table.Body>
@@ -147,7 +147,7 @@ export function DashboardPage() {
                 <Table.ScrollContainer>
                   <Table.Content aria-label="Recent revisions">
                     <Table.Header>
-                      <Table.Column style={{ minWidth: "200px" }}>Page</Table.Column>
+                      <Table.Column isRowHeader style={{ minWidth: "200px" }}>Page</Table.Column>
                       <Table.Column style={{ minWidth: "150px" }}>Author</Table.Column>
                       <Table.Column>Status</Table.Column>
                       <Table.Column>When</Table.Column>
