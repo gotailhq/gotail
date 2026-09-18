@@ -155,41 +155,9 @@ app.RegisterSetting(&SiteSettings{})
 
 ## Audit log
 
-Every change made in the admin is recorded: content, accounts, groups, sites,
-settings — with who did it, when, from which address, and whether it succeeded.
-Sign-ins, failed sign-ins and sign-outs are recorded too, as are refused attempts
-("tried to publish, was not allowed"). Passwords are never written.
+If DisableAudit is false (the default), every change made in the admin is recorded: content, accounts, groups, sites, settings — with who did it, when, from which address, and whether it succeeded. Sign-ins, failed sign-ins and sign-outs are recorded too, as are refused attempts ("tried to publish, was not allowed"). Passwords are never written.
 
-Read it in **Settings → Audit log**. The table pages through the entries and can
-be filtered by text, action, date range and refusals only; anything a project
-needs to keep can be downloaded as CSV, and the download follows the filters on
-screen. Reading the log needs the `audit:view` permission (the `viewer` group has
-it by default), which is separate from `settings:view` on purpose.
-
-The text search reads one word at a time, in any order, and every word has to
-match somewhere — action, object, details, address, or the account that acted:
-
-- `page delete` finds `page.delete`, and so does `delete page`.
-- `anna publish` finds what Anna published: `anna` matches her address, `publish`
-  the action.
-- `anna.svensson` finds everything Anna did, plus the failed sign-ins recorded
-  against her address.
-
-Actions are shown the way they are stored (`group.delete`, not "Group delete"),
-so the screen, the filter, the search box and the CSV all use the same words.
-
-Entries live in the `audit_log` table and are deleted after
-`Config.AuditRetentionDays` (7 days by default, negative to keep everything), so
-raise it if you need a longer trail.
-
-A project that keeps its own trail turns the log off with `Config.DisableAudit`:
-nothing is recorded, Settings stops offering the section, and `/admin/api/audit*`
-answers 404. Entries already stored are left alone, so turning it back on shows
-them again.
-
-Recording is automatic: one middleware wraps the authenticated API and writes a row
-for every state-changing request, so a new admin route is audited as soon as it
-exists. Code that wants to say more than the route does adds one line:
+Helpful for debugging, compliance, and security audits, the log is available in **Settings → Audit log**. You can also write your own entries from your code:
 
 ```go
 admin.Audit(c, "Published “Home”")
