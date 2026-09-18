@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Card, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { ActionButton, EmptyState, ErrorBanner, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
-import { GlobeIcon, SettingsIcon } from "../icons";
+import { ActionButton, EmptyState, ErrorBanner, IconLink, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
+import { GlobeIcon, PencilIcon, SettingsIcon } from "../icons";
 import { useDocumentTitle } from "../hooks";
 
 type SettingsData = { locales: string; show_sites: boolean };
@@ -102,9 +102,7 @@ export function SettingsPage() {
                           </Table.Cell>
                           <Table.Cell className="font-mono text-xs text-muted">{t.table}</Table.Cell>
                           <Table.Cell style={{ textAlign: "right" }}>
-                            <ActionButton to={`/settings/${t.table}`} variant="ghost">
-                              Edit
-                            </ActionButton>
+                            <IconLink to={`/settings/${t.table}`} label={`Edit ${t.display_name}`} icon={<PencilIcon className="size-4" />} />
                           </Table.Cell>
                         </Table.Row>
                       ))}

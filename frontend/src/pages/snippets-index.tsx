@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Table } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { ActionButton, EmptyState, ErrorBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
-import { ChevronRightIcon, SnippetIcon } from "../icons";
+import { EmptyState, ErrorBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
+import { ChevronRightIcon, PlusIcon, SnippetIcon } from "../icons";
+import { singularName } from "../format";
 import { fetchSnippetTypes, type SnippetType } from "../blocks/chooserdata";
 import { useDocumentTitle } from "../hooks";
 
@@ -96,9 +97,11 @@ export function SnippetsIndexPage() {
                         </Table.Cell>
                         <Table.Cell style={{ textAlign: "right" }}>
                           <div className="flex items-center justify-end gap-2">
-                            <ActionButton to={`/snippets/${t.table}/new`} variant="ghost">
-                              Add
-                            </ActionButton>
+                            <IconLink
+                              to={`/snippets/${t.table}/new`}
+                              label={`Add ${singularName(t.display_name) || "snippet"}`}
+                              icon={<PlusIcon className="size-4" />}
+                            />
                             <IconLink
                               to={`/snippets/${t.table}`}
                               label={`Manage ${t.display_name}`}

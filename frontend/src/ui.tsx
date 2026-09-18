@@ -168,27 +168,40 @@ export function ActionButton({
 // Icon-only button for compact row actions (always carries an aria-label; the
 // native tooltip comes from the wrapping span, since HeroUI's Button has no
 // title prop). Forced square + fully round: HeroUI's small size is a rounded
-// rectangle, which looks off around a single glyph.
+// rectangle, which looks off around a single glyph. `active` marks a toggle in
+// its on state (e.g. the rich text source view); `isDisabled` greys it out
+// without changing shape.
 export function IconAction({
   label,
   icon,
   variant = "ghost",
   onPress,
   href,
+  isDisabled,
+  active,
+  onMouseDown,
 }: {
   label: string;
   icon: ReactNode;
   variant?: "primary" | "secondary" | "tertiary" | "ghost" | "outline" | "danger" | "danger-soft";
   onPress?: () => void;
   href?: string;
+  isDisabled?: boolean;
+  active?: boolean;
+  // Pass-through for handlers that must run before the click (the rich text
+  // toolbar uses it to keep the editor's selection when a button is pressed).
+  onMouseDown?: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
     <span className="inline-flex" title={label}>
       <Button
         size="sm"
-        variant={variant}
+        variant={active ? "secondary" : variant}
         className="size-8 min-w-8 rounded-full p-0"
         aria-label={label}
+        aria-pressed={active || undefined}
+        isDisabled={isDisabled}
+        onMouseDown={onMouseDown}
         onPress={() => {
           if (href) window.open(href, "_blank", "noopener");
           else onPress?.();
@@ -412,6 +425,43 @@ export function ConfirmAction({
       )}
       action={action}
     />  );
+}
+
+// Icon-only trigger for a destructive row action: the same round button look as
+// the pages list's Actions column, opening the same confirmation dialog.
+export function IconConfirmAction({
+  title,
+  body,
+  label,
+  confirmLabel,
+  danger = true,
+  icon,
+  action,
+}: {
+  title: string;
+  body: ReactNode;
+  label: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  icon: ReactNode;
+  action: () => Promise<void>;
+}) {
+  return (
+    <ConfirmDialog
+      title={title}
+      body={body}
+      confirmLabel={confirmLabel ?? label}
+      danger={danger}
+      trigger={(open) => (
+        <span className="inline-flex" title={label}>
+          <Button size="sm" type="button" variant={danger ? "danger-soft" : "tertiary"} className="size-8 min-w-8 rounded-full p-0" aria-label={label} onPress={open}>
+            {icon}
+          </Button>
+        </span>
+      )}
+      action={action}
+    />
+  );
 }
 
 // Prompt shown when in-progress edits are about to be lost (a blocked router

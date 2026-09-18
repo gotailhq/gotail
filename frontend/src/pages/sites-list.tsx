@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Chip, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import type { SiteRow } from "../types";
-import { ActionButton, ConfirmAction, EmptyState, ErrorBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
+import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { GlobeIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
@@ -96,9 +96,9 @@ export function SitesListPage() {
                         </Table.Cell>
                         <Table.Cell className="text-muted">{s.root_page_title || "—"}</Table.Cell>
                         <Table.Cell style={{ textAlign: "right" }}>
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-1">
                             <IconLink to={`/settings/sites/${s.id}`} label={`Edit ${s.hostname}`} icon={<PencilIcon className="size-4" />} />
-                            <ConfirmAction
+                            <IconConfirmAction
                               title="Delete site"
                               body={
                                 <>

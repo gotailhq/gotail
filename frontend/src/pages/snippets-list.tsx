@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Table } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { ActionButton, ConfirmAction, EmptyState, ErrorBanner, LinkButton, MutedText, PageHeader, Pager, SearchInput, TableSurface } from "../ui";
-import { PlusIcon, SnippetIcon, TrashIcon } from "../icons";
+import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, LinkButton, MutedText, PageHeader, Pager, SearchInput, TableSurface } from "../ui";
+import { PencilIcon, PlusIcon, SnippetIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
 import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
@@ -126,11 +126,9 @@ export function SnippetsListPage() {
                           </Table.Cell>
                         ))}
                         <Table.Cell style={{ textAlign: "right" }}>
-                          <div className="flex items-center justify-end gap-3">
-                            <LinkButton to={`/snippets/${snippetTable}/${r.id}`} className="text-muted hover:text-accent">
-                              Edit
-                            </LinkButton>
-                            <ConfirmAction
+                          <div className="flex items-center justify-end gap-1">
+                            <IconLink to={`/snippets/${snippetTable}/${r.id}`} label={`Edit ${r.cells[0] || singular}`} icon={<PencilIcon className="size-4" />} />
+                            <IconConfirmAction
                               title={`Delete ${singular}`}
                               body={
                                 <>

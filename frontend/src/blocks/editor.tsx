@@ -14,7 +14,8 @@ import { RichTextEditor } from "./richtext";
 import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
 import { RawJsonEditor } from "./rawjson";
 import { initialBlockValue, type StreamItem } from "./streamfield";
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "../icons";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
+import { IconAction } from "../ui";
 
 // ---------------------------------------------------------------------------
 // One block's editor, dispatched on its BlockView kind
@@ -161,38 +162,8 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
 // The stream editor: ordered block cards with add / remove / reorder
 // ---------------------------------------------------------------------------
 
-// Block-level controls (move up/down, remove). HeroUI sizes a small button as a
-// rounded *rectangle*; these are icon-only, so they are forced square and fully
-// round, and share one flat chip so the trio reads as a single control group.
-function IconBtn({
-  label,
-  icon,
-  danger,
-  disabled,
-  onClick,
-}: {
-  label: string;
-  icon: React.ReactNode;
-  danger?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <span className="inline-flex" title={label}>
-      <Button
-        type="button"
-        size="sm"
-        variant={danger ? "danger-soft" : "tertiary"}
-        className="size-8 min-w-8 rounded-full p-0"
-        aria-label={label}
-        isDisabled={disabled}
-        onPress={onClick}
-      >
-        {icon}
-      </Button>
-    </span>
-  );
-}
+// Block-level controls (move up/down, remove) reuse the shared IconAction so
+// they match the pages list's Actions column exactly.
 
 export function StreamEditor({
   allowed,
@@ -277,24 +248,24 @@ export function StreamEditor({
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
                   <span
-                    className={`select-none text-muted ${dragIndex === i ? "cursor-grabbing" : "cursor-grab"}`}
+                    className={`shrink-0 select-none text-muted ${dragIndex === i ? "cursor-grabbing" : "cursor-grab"}`}
                     title="Drag to reorder"
                     aria-hidden="true"
                   >
-                    ⠿
+                    <GripIcon className="size-4" />
                   </span>
                   <span className="truncate">{view?.label ?? item.type}</span>
                   {view?.category && <span className="shrink-0 text-xs font-normal text-muted">{view.category}</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <IconBtn label="Move up" icon={<ChevronUpIcon className="size-4" />} disabled={i === 0} onClick={() => move(i, i - 1)} />
-                  <IconBtn
+                  <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={i === 0} onPress={() => move(i, i - 1)} />
+                  <IconAction
                     label="Move down"
                     icon={<ChevronDownIcon className="size-4" />}
-                    disabled={i === items.length - 1}
-                    onClick={() => move(i, i + 1)}
+                    isDisabled={i === items.length - 1}
+                    onPress={() => move(i, i + 1)}
                   />
-                  <IconBtn label="Remove block" icon={<CloseIcon className="size-4" />} danger onClick={() => removeAt(i)} />
+                  <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} variant="danger-soft" onPress={() => removeAt(i)} />
                 </span>
               </div>
               {view ? (
@@ -337,6 +308,7 @@ export function StreamEditor({
           </Select.Popover>
         </Select>
         <Button type="button" size="sm" variant="secondary" onPress={addBlock}>
+          <PlusIcon className="size-4" />
           Add block
         </Button>
         {picked?.description && <span className="text-xs text-muted">{picked.description}</span>}

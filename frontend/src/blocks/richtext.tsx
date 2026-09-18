@@ -1,37 +1,16 @@
 // Rich text editor: contenteditable region with a small formatting toolbar
-// and a source-view toggle. Toolbar buttons are HeroUI v3 Buttons.
+// and a source-view toggle. Toolbar buttons are the same round icon-only
+// buttons as the pages list's Actions column (ui.IconAction), so the whole
+// admin speaks one visual language.
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@heroui/react";
-import { CloseIcon, ExternalLinkIcon } from "../icons";
+import type { MouseEvent } from "react";
+import { BoldIcon, CodeIcon, EraserIcon, HeadingIcon, ItalicIcon, LinkIcon, ListIcon } from "../icons";
+import { IconAction } from "../ui";
 
-function ToolBtn({
-  children,
-  title,
-  onClick,
-  active = false,
-}: {
-  children: React.ReactNode;
-  title: string;
-  onClick: () => void;
-  active?: boolean;
-}) {
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant={active ? "secondary" : "tertiary"}
-      aria-label={title}
-      aria-pressed={active}
-      className="px-2 py-0.5 text-xs font-semibold"
-      // Keep the selection in the editor: stop focus moving to the button.
-      onMouseDown={(e) => e.preventDefault()}
-      onPress={onClick}
-    >
-      {children}
-    </Button>
-  );
-}
+// Keep the selection in the editor: stop focus moving to the button, so
+// execCommand still acts on the text that was selected.
+const keepSelection = (e: MouseEvent<HTMLButtonElement>) => e.preventDefault();
 
 export function RichTextEditor({ html, onChange }: { html: string; onChange: (html: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -69,37 +48,28 @@ export function RichTextEditor({ html, onChange }: { html: string; onChange: (ht
   return (
     <div className="mt-1 overflow-hidden rounded-lg border border-border bg-field">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-separator bg-surface-secondary px-2 py-1.5">
-        <ToolBtn title="Bold" onClick={() => exec("bold")}>
-          <span className="font-bold">B</span>
-        </ToolBtn>
-        <ToolBtn title="Italic" onClick={() => exec("italic")}>
-          <span className="italic">I</span>
-        </ToolBtn>
-        <ToolBtn title="Heading" onClick={() => exec("formatBlock", "h2")}>
-          H2
-        </ToolBtn>
-        <ToolBtn title="Bulleted list" onClick={() => exec("insertUnorderedList")}>
-          • List
-        </ToolBtn>
-        <ToolBtn
-          title="Insert link"
-          onClick={() => {
+        <IconAction label="Bold" icon={<BoldIcon className="size-4" />} onPress={() => exec("bold")} onMouseDown={keepSelection} />
+        <IconAction label="Italic" icon={<ItalicIcon className="size-4" />} onPress={() => exec("italic")} onMouseDown={keepSelection} />
+        <IconAction label="Heading" icon={<HeadingIcon className="size-4" />} onPress={() => exec("formatBlock", "h2")} onMouseDown={keepSelection} />
+        <IconAction label="Bulleted list" icon={<ListIcon className="size-4" />} onPress={() => exec("insertUnorderedList")} onMouseDown={keepSelection} />
+        <IconAction
+          label="Insert link"
+          icon={<LinkIcon className="size-4" />}
+          onPress={() => {
             const url = window.prompt("Link URL");
             if (url) exec("createLink", url);
           }}
-        >
-          <span className="inline-flex items-center gap-1">
-            <ExternalLinkIcon className="size-3.5" />
-            Link
-          </span>
-        </ToolBtn>
-        <ToolBtn title="Clear formatting" onClick={() => exec("removeFormat")}>
-          <CloseIcon className="size-3.5" />
-        </ToolBtn>
+          onMouseDown={keepSelection}
+        />
+        <IconAction label="Clear formatting" icon={<EraserIcon className="size-4" />} onPress={() => exec("removeFormat")} onMouseDown={keepSelection} />
         <span className="flex-1" />
-        <ToolBtn title="Toggle source view" active={sourceMode} onClick={toggleSource}>
-          {sourceMode ? "WYSIWYG" : "Source"}
-        </ToolBtn>
+        <IconAction
+          label={sourceMode ? "Back to text view" : "View source"}
+          icon={<CodeIcon className="size-4" />}
+          active={sourceMode}
+          onPress={toggleSource}
+          onMouseDown={keepSelection}
+        />
       </div>
       {/* The editor stays mounted in both modes so its content survives the
           toggle; only the visible representation changes. */}
