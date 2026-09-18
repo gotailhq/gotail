@@ -65,6 +65,58 @@ await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, de
 await goto("/admin/login", 2500);
 await evaluate(`fetch("/admin/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ email: "admin@example.com", password: "secret123" }) })`);
 
+// A project can turn the log off (goTail: Config.DisableAudit). Run against such
+// a server with UI_AUDIT_DISABLED=1: Settings must not offer the section, the
+// API must be gone, and a bookmark to /admin/audit must explain itself instead
+// of rendering an empty log.
+if (process.env.UI_AUDIT_DISABLED === "1") {
+  await goto("/admin/settings");
+  const off = JSON.parse(
+    await evaluate(`JSON.stringify({
+      auditCard: document.body.textContent.includes("Audit log"),
+      auditLink: !!document.querySelector('a[href*="/audit"]'),
+      sites: document.body.textContent.includes("Sites"),
+      groups: document.body.textContent.includes("Groups"),
+      table: !!document.querySelector("table"),
+    })`)
+  );
+  check("Settings does not offer the audit log", off.auditCard === false && off.auditLink === false, JSON.stringify(off));
+  check("the rest of Settings is still there", off.sites && off.groups && off.table, JSON.stringify(off));
+
+  const api = JSON.parse(
+    await evaluate(`(async () => {
+      const status = async (path) => (await fetch(path, { credentials: "same-origin" })).status;
+      return JSON.stringify({
+        list: await status("/admin/api/audit"),
+        actions: await status("/admin/api/audit/actions"),
+        exportCSV: await status("/admin/api/audit/export.csv"),
+      });
+    })()`)
+  );
+  check(
+    "the audit API answers 404",
+    api.list === 404 && api.actions === 404 && api.exportCSV === 404,
+    JSON.stringify(api)
+  );
+
+  await goto("/admin/audit", 3000);
+  const deepLink = JSON.parse(
+    await evaluate(`JSON.stringify({
+      mentionsDisabled: document.body.textContent.includes("audit log is disabled"),
+      rows: document.querySelectorAll("tbody tr").length,
+    })`)
+  );
+  check("a bookmarked audit URL explains itself", deepLink.mentionsDisabled === true, JSON.stringify(deepLink));
+  check("the audit screen shows no rows when it is off", deepLink.rows === 0, JSON.stringify(deepLink));
+  check("no uncaught exception on the audit screen", errors.length === 0, errors.join(" | "));
+
+  await send("Page.close").catch(() => undefined);
+  ws.close();
+  console.log("");
+  console.log(failures === 0 ? "ALL CHECKS PASSED (audit disabled)" : `${failures} CHECK(S) FAILED`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
 // Settings still points at the log.
 await goto("/admin/settings");
 const settings = await evaluate(`JSON.stringify({

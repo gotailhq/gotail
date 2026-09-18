@@ -64,6 +64,7 @@ Configuration is explicit in your code — the `gotail.Config` struct passed to 
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
 | `BaseURL` | Public base URL (sitemap/robots) | — |
 | `AuditRetentionDays` | How long the audit log is kept (7 days by default, -1 = keep forever) | `7` |
+| `DisableAudit` | Turns the audit log off: nothing is recorded, Settings hides it, the audit API answers 404 | `false` |
 
 
 ## Defining page types
@@ -180,6 +181,11 @@ so the screen, the filter, the search box and the CSV all use the same words.
 Entries live in the `audit_log` table and are deleted after
 `Config.AuditRetentionDays` (7 days by default, negative to keep everything), so
 raise it if you need a longer trail.
+
+A project that keeps its own trail turns the log off with `Config.DisableAudit`:
+nothing is recorded, Settings stops offering the section, and `/admin/api/audit*`
+answers 404. Entries already stored are left alone, so turning it back on shows
+them again.
 
 Recording is automatic: one middleware wraps the authenticated API and writes a row
 for every state-changing request, so a new admin route is audited as soon as it
@@ -374,6 +380,10 @@ node frontend/ui-permissions.mjs http://localhost:8081
 
 # Drives the audit log screen: the date filter row and its calendar popover
 node frontend/ui-audit.mjs http://localhost:8081
+
+# The same script against a server built with Config.DisableAudit: Settings must
+# not offer the log and the audit API must answer 404
+$env:UI_AUDIT_DISABLED = "1"; node frontend/ui-audit.mjs http://localhost:8082
 ```
 
 The three `ui-*.mjs` scripts need Chrome listening on port 9333:

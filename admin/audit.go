@@ -64,8 +64,11 @@ type auditRecord struct {
 
 // record writes one audit entry, ignoring failures: an audit write must never
 // fail the action it describes.
+//
+// Every entry in the log is written here, so the audit switch (SetAuditEnabled)
+// is checked in this one place.
 func (s *Server) record(c *gin.Context, e audit.Entry) {
-	if s.audit == nil {
+	if s.audit == nil || s.auditOff {
 		return
 	}
 	e.IPAddress = c.ClientIP()
@@ -81,7 +84,7 @@ func (s *Server) record(c *gin.Context, e audit.Entry) {
 // is passed in because inside a middleware or handler c.Writer.Status() is
 // still the default until the response is written.
 func (s *Server) recordAction(c *gin.Context, userID *uint, action, objectType string, objectID *uint, status int, summary string) {
-	if s.audit == nil || c.GetBool(auditRecordedKey) {
+	if s.audit == nil || s.auditOff || c.GetBool(auditRecordedKey) {
 		return
 	}
 	entry := audit.Entry{

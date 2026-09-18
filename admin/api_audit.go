@@ -31,10 +31,25 @@ type auditRow struct {
 	CreatedAt  string `json:"created_at"`
 }
 
+// auditDisabled answers 404 when the audit log is turned off, so the three
+// audit endpoints behave as if they did not exist (which is what a project that
+// disabled auditing wants: no screen, no API, no data). It returns true when it
+// has answered.
+func (s *Server) auditDisabled(c *gin.Context) bool {
+	if !s.auditOff {
+		return false
+	}
+	apiError(c, http.StatusNotFound, "The audit log is disabled.")
+	return true
+}
+
 // apiAuditList returns one page of audit entries, newest first, with the total
 // count so the SPA can paginate. Filters: q, action, object_type, user_id and
 // failed=1.
 func (s *Server) apiAuditList(c *gin.Context) {
+	if s.auditDisabled(c) {
+		return
+	}
 	if s.audit == nil {
 		apiError(c, http.StatusInternalServerError, "audit log is not available")
 		return
@@ -64,6 +79,9 @@ func (s *Server) apiAuditList(c *gin.Context) {
 
 // apiAuditActions lists the distinct actions recorded, for the filter dropdown.
 func (s *Server) apiAuditActions(c *gin.Context) {
+	if s.auditDisabled(c) {
+		return
+	}
 	if s.audit == nil {
 		apiError(c, http.StatusInternalServerError, "audit log is not available")
 		return
@@ -84,6 +102,9 @@ func (s *Server) apiAuditActions(c *gin.Context) {
 // does not load it into memory. Nothing is written to the response until the
 // entries are fetched, so a failure still answers with JSON.
 func (s *Server) apiAuditExport(c *gin.Context) {
+	if s.auditDisabled(c) {
+		return
+	}
 	if s.audit == nil {
 		apiError(c, http.StatusInternalServerError, "audit log is not available")
 		return

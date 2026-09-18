@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"context"
 	"encoding/csv"
 	"fmt"
 	"net/http"
@@ -599,4 +600,79 @@ func actionsOf(rows []map[string]any) string {
 		out = append(out, fmt.Sprint(r["action"]))
 	}
 	return strings.Join(out, ", ")
+}
+
+// actionsOfRows is actionsOf for the store's own rows (used where the API is
+// not reachable, such as with auditing turned off).
+func actionsOfRows(rows []audit.Entry) string {
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.Action)
+	}
+	return strings.Join(out, ", ")
+}
+
+// TestAuditCanBeTurnedOff covers the switch: with auditing off nothing is
+// written (not even a sign-in), the three audit endpoints answer 404 as if they
+// did not exist, and Settings stops offering the section — while the admin
+// itself keeps working, which is the point of turning it off.
+func TestAuditCanBeTurnedOff(t *testing.T) {
+	env := newEnv(t)
+	env.server.SetAuditEnabled(false)
+
+	var root struct{ ID uint }
+	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
+		t.Fatalf("root page lookup: %d %v", root.ID, err)
+	}
+	ctx := context.Background()
+
+	// A write that would normally be recorded, and a sign-in.
+	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
+		"parent": fmt.Sprint(root.ID), "content_type": "test.TestPage", "title": "Quiet", "slug": "quiet",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("creating a page with auditing off: %d %s", w.Code, w.Body.String())
+	}
+	pageID := fmt.Sprint(uint(out["id"].(float64)))
+	login, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "admin@test.dev", "password": "pw-admin"})
+	if login.Code != http.StatusOK {
+		t.Fatalf("sign-in with auditing off: %d %s", login.Code, login.Body.String())
+	}
+
+	if n, err := env.server.AuditStore().Count(ctx); err != nil || n != 0 {
+		rows, _, listErr := env.server.AuditStore().List(ctx, audit.Filter{PerPage: 50})
+		t.Errorf("auditing is off but %d entries were recorded: %v (err %v/%v)", n, actionsOfRows(rows), err, listErr)
+	}
+
+	// The screen has no API to read: the endpoints are gone.
+	for _, path := range []string{"/admin/api/audit", "/admin/api/audit/actions", "/admin/api/audit/export.csv"} {
+		w, _ := doJSON(t, env, "GET", path, env.admin, nil)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d with auditing off, want 404", path, w.Code)
+		}
+	}
+
+	// Settings stops offering it, so an empty log cannot be mistaken for lost
+	// data, and the rest of the overview is unaffected.
+	_, settings := doJSON(t, env, "GET", "/admin/api/settings", env.admin, nil)
+	if settings["show_audit"] != false {
+		t.Errorf("settings still offer the audit log: %v", settings["show_audit"])
+	}
+	if settings["show_sites"] != true {
+		t.Errorf("turning auditing off hid the rest of Settings: %v", settings)
+	}
+
+	// Turning it back on records again, and the log is readable.
+	env.server.SetAuditEnabled(true)
+	if w, _ := doJSON(t, env, "PUT", "/admin/api/pages/"+pageID, env.admin, map[string]string{
+		"title": "Quiet again", "slug": "quiet",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("updating the page once auditing was back on: %d", w.Code)
+	}
+	if n, err := env.server.AuditStore().Count(ctx); err != nil || n != 1 {
+		t.Errorf("count after turning auditing back on = %d (err %v), want 1", n, err)
+	}
+	if _, total := auditRows(t, env, env.admin, ""); total != 1 {
+		t.Errorf("the log is not readable again after turning auditing back on: %d entries", total)
+	}
 }

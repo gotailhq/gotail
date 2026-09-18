@@ -33,6 +33,10 @@ type Server struct {
 	catalog    *i18n.MessageCatalog
 	revisions  *versioning.Store
 	audit      *audit.Store
+	// auditOff disables the log entirely: nothing is written, the Settings
+	// overview leaves the Audit log section out, and the audit API answers 404.
+	// The zero value keeps the log on (see SetAuditEnabled).
+	auditOff   bool
 	logger     *slog.Logger
 	siteName   string
 	setupToken string // one-time first-admin setup token; empty disables /admin/setup
@@ -96,6 +100,16 @@ func (s *Server) logf(format string, args ...any) {
 // AuditStore exposes the audit store (for gotail.App's retention job and for
 // tests).
 func (s *Server) AuditStore() *audit.Store { return s.audit }
+
+// SetAuditEnabled turns the audit log on or off. It is on by default; a project
+// that keeps its own trail calls this with false (gotail.Config.DisableAudit
+// does it), and then nothing is recorded, the Settings overview offers no Audit
+// log section, and the audit API answers 404. Entries already in the table are
+// left alone, so turning it back on shows them again.
+//
+// The store is kept: the routes are registered either way and check this flag,
+// which is why the switch works at any time rather than only before Mount.
+func (s *Server) SetAuditEnabled(enabled bool) { s.auditOff = !enabled }
 
 // Mount registers the admin JSON API routes on an external engine (used by
 // gotail.App to serve /admin/api/* alongside the public site). The route

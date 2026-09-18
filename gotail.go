@@ -68,6 +68,12 @@ type Config struct {
 	// DefaultAuditRetentionDays; a negative value keeps every entry forever. The
 	// purge runs once at startup and then daily, in the background.
 	AuditRetentionDays int
+	// DisableAudit turns the admin audit log off: nothing is recorded, Settings
+	// offers no Audit log section, and the audit API answers 404. The zero value
+	// keeps the log on, which is what a project wants unless it has its own
+	// trail; entries already stored are left untouched, so turning it back on
+	// shows them again. AuditRetentionDays is ignored while it is set.
+	DisableAudit bool
 }
 
 // DefaultAuditRetentionDays is how long audit entries are kept when Config does
@@ -186,8 +192,8 @@ func (a *App) SetLogger(l *slog.Logger) {
 // archived first).
 func (a *App) StartAuditRetention() {
 	days := a.cfg.AuditRetentionDays
-	if days < 0 || a.db == nil {
-		return // configured to keep everything
+	if days < 0 || a.db == nil || a.cfg.DisableAudit {
+		return // keeping everything, or nothing to keep
 	}
 	if days == 0 {
 		days = DefaultAuditRetentionDays
@@ -308,6 +314,7 @@ func (a *App) SetupAdmin() {
 	}
 	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName)
 	srv.SetLogger(a.logger)
+	srv.SetAuditEnabled(!a.cfg.DisableAudit)
 	srv.Mount(a.engine)
 	a.adminSrv = srv
 }

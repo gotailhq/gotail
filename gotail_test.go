@@ -13,6 +13,7 @@ import (
 
 	"github.com/gotailhq/gotail"
 	"github.com/gotailhq/gotail/core/audit"
+	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
 )
 
@@ -172,6 +173,71 @@ func TestAuditRetention(t *testing.T) {
 	}
 	if err := app3.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestDisableAuditConfig covers the wiring from Config to the admin server: with
+// DisableAudit set, nothing is recorded, Settings offers no audit section and
+// the audit API answers 404, while the rest of the admin keeps working. The
+// table is still migrated, so turning auditing back on later needs no migration
+// step (the admin-side switch itself is covered by admin's audit tests).
+func TestDisableAuditConfig(t *testing.T) {
+	app, err := gotail.New(gotail.Config{DatabaseURL: ":memory:", SiteName: "Quiet", DisableAudit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+
+	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
+		t.Fatal(err)
+	}
+	app.SetupAdmin()
+
+	// Sign in, both to get a session and because a sign-in is one of the events
+	// recorded where it happens rather than by the middleware.
+	login := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/admin/api/login", strings.NewReader(`{"email":"admin@test.dev","password":"pw-admin-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	app.Engine().ServeHTTP(login, req)
+	if login.Code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", login.Code, login.Body.String())
+	}
+	cookie := ""
+	for _, c := range login.Result().Cookies() {
+		if c.Name == auth.SessionCookieName {
+			cookie = c.Value
+		}
+	}
+	if cookie == "" {
+		t.Fatalf("no session cookie in %v", login.Result().Cookies())
+	}
+
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", path, nil)
+		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
+		app.Engine().ServeHTTP(w, r)
+		return w
+	}
+
+	if w := get("/admin/api/me"); w.Code != http.StatusOK {
+		t.Errorf("the admin is not usable with auditing off: /me = %d %s", w.Code, w.Body.String())
+	}
+	if w := get("/admin/api/settings"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"show_audit":false`) {
+		t.Errorf("Settings still offers the audit log: %d %s", w.Code, w.Body.String())
+	}
+	for _, path := range []string{"/admin/api/audit", "/admin/api/audit/actions", "/admin/api/audit/export.csv"} {
+		if w := get(path); w.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d with auditing off, want 404", path, w.Code)
+		}
+	}
+
+	var recorded int64
+	if err := app.DB().Model(&audit.Entry{}).Count(&recorded).Error; err != nil {
+		t.Fatalf("the audit table is not there: %v", err)
+	}
+	if recorded != 0 {
+		t.Errorf("%d entries were recorded with auditing off", recorded)
 	}
 }
 
