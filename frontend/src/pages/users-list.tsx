@@ -10,11 +10,12 @@ import { formatDateTime, parseServerTime, timeAgo } from "../format";
 
 type ListData = { users: UserRow[] };
 
-// Role wording: a superuser outranks any role, so it labels the account instead.
+// Group wording: a superuser outranks any group, so it labels the account
+// instead. The label comes from the group itself (Settings → Groups).
 function roleLabel(u: UserRow): string {
   if (u.is_superuser) return "Superuser";
-  if (!u.role) return "No role";
-  return u.role.charAt(0).toUpperCase() + u.role.slice(1);
+  if (!u.role) return "No group";
+  return u.role_label || u.role;
 }
 
 // Accounts are opened, not toggled: each row leads to the detail screen that
@@ -88,7 +89,7 @@ export function UsersListPage() {
                   <Table.Header>
                     <Table.Column isRowHeader style={{ minWidth: "250px" }}>Email</Table.Column>
                     <Table.Column style={{ minWidth: "140px" }}>Name</Table.Column>
-                    <Table.Column style={{ minWidth: "120px" }}>Role</Table.Column>
+                    <Table.Column style={{ minWidth: "120px" }}>Group</Table.Column>
                     <Table.Column>Status</Table.Column>
                     <Table.Column style={{ minWidth: "150px" }}>Last signed in</Table.Column>
                     <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
@@ -131,7 +132,11 @@ export function UsersListPage() {
           </TableSurface>
 
           <MutedText className="mt-3">
-            A role decides what an account may do, and superusers bypass roles entirely. Inactive accounts cannot sign in.
+            A group decides what an account may do; the groups themselves are defined under{" "}
+            <LinkButton to="/settings/groups" className="underline">
+              Settings → Groups
+            </LinkButton>
+            . Superusers bypass groups entirely, and inactive accounts cannot sign in.
           </MutedText>
         </>
       )}

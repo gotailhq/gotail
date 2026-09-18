@@ -1,8 +1,11 @@
 import { createBrowserRouter, Outlet } from "react-router-dom";
-import { RequireAuth } from "./auth";
+import { PERM, RequireAuth } from "./auth";
 import { Shell } from "./chrome";
+import { RequirePermission } from "./guard";
 import { DashboardPage } from "./pages/dashboard";
 import { DocumentsListPage } from "./pages/documents-list";
+import { GroupFormPage } from "./pages/group-form";
+import { GroupsListPage } from "./pages/groups-list";
 import { LoginPage } from "./pages/login";
 import { SetupPage } from "./pages/setup";
 import { MediaListPage } from "./pages/media-list";
@@ -22,6 +25,13 @@ import { UserDetailPage } from "./pages/user-detail";
 import { UserFormPage } from "./pages/user-form";
 import { UsersListPage } from "./pages/users-list";
 
+// Permission keys the screens are gated on come from auth.tsx (PERM), the same
+// ones the sidebar hides entries with: a section is hidden and refused by the
+// same key. gate wraps a screen in its permission check.
+const gate = (perm: string, element: React.ReactElement) => (
+  <RequirePermission perm={perm}>{element}</RequirePermission>
+);
+
 // basename "/admin": the SPA is served under /admin/ by the Go binary.
 export const router = createBrowserRouter(
   [
@@ -37,25 +47,30 @@ export const router = createBrowserRouter(
       ),
       children: [
         { index: true, element: <DashboardPage /> },
-        { path: "pages", element: <PagesListPage /> },
-        { path: "pages/new", element: <PageNewPage /> },
-        { path: "pages/:id", element: <PageEditPage /> },
-        { path: "pages/:id/revisions", element: <PageRevisionsPage /> },
-        { path: "snippets", element: <SnippetsIndexPage /> },
-        { path: "snippets/:table", element: <SnippetsListPage /> },
-        { path: "snippets/:table/new", element: <SnippetFormPage mode="new" /> },
-        { path: "snippets/:table/:id", element: <SnippetFormPage mode="edit" /> },
-        { path: "media", element: <MediaListPage /> },
-        { path: "documents", element: <DocumentsListPage /> },
-        { path: "users", element: <UsersListPage /> },
-        { path: "users/new", element: <UserFormPage /> },
+        { path: "pages", element: gate(PERM.pageView, <PagesListPage />) },
+        { path: "pages/new", element: gate(PERM.pageView, <PageNewPage />) },
+        { path: "pages/:id", element: gate(PERM.pageView, <PageEditPage />) },
+        { path: "pages/:id/revisions", element: gate(PERM.pageView, <PageRevisionsPage />) },
+        { path: "snippets", element: gate(PERM.snippetView, <SnippetsIndexPage />) },
+        { path: "snippets/:table", element: gate(PERM.snippetView, <SnippetsListPage />) },
+        { path: "snippets/:table/new", element: gate(PERM.snippetView, <SnippetFormPage mode="new" />) },
+        { path: "snippets/:table/:id", element: gate(PERM.snippetView, <SnippetFormPage mode="edit" />) },
+        { path: "media", element: gate(PERM.mediaView, <MediaListPage />) },
+        { path: "documents", element: gate(PERM.mediaView, <DocumentsListPage />) },
+        { path: "users", element: gate(PERM.userManage, <UsersListPage />) },
+        { path: "users/new", element: gate(PERM.userManage, <UserFormPage />) },
+        // Not gated: every account may open its own profile. The API allows
+        // self-access and refuses anyone else's record.
         { path: "users/:id", element: <UserDetailPage /> },
-        { path: "settings", element: <SettingsPage /> },
-        { path: "settings/sites", element: <SitesListPage /> },
-        { path: "settings/sites/new", element: <SiteFormPage mode="new" /> },
-        { path: "settings/sites/:id", element: <SiteFormPage mode="edit" /> },
-        // Declared after the static sites routes so /settings/sites wins.
-        { path: "settings/:table", element: <SettingFormPage /> },
+        { path: "settings", element: gate(PERM.settingsView, <SettingsPage />) },
+        { path: "settings/sites", element: gate(PERM.settingsView, <SitesListPage />) },
+        { path: "settings/sites/new", element: gate(PERM.settingsView, <SiteFormPage mode="new" />) },
+        { path: "settings/sites/:id", element: gate(PERM.settingsView, <SiteFormPage mode="edit" />) },
+        { path: "settings/groups", element: gate(PERM.settingsView, <GroupsListPage />) },
+        { path: "settings/groups/new", element: gate(PERM.settingsView, <GroupFormPage mode="new" />) },
+        { path: "settings/groups/:name", element: gate(PERM.settingsView, <GroupFormPage mode="edit" />) },
+        // Declared after the static sites/groups routes so those win.
+        { path: "settings/:table", element: gate(PERM.settingsView, <SettingFormPage />) },
         // Unknown client routes (and router errors) render the admin's own
         // not-found screen instead of React Router's default error page.
         { path: "*", element: <NotFoundPage />, errorElement: <NotFoundPage /> },

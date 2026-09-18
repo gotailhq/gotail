@@ -159,11 +159,23 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 		api.GET("/users", s.requirePerm(rbac.PermUserManage), s.apiUsersList)
 		api.GET("/users/new", s.requirePerm(rbac.PermUserManage), s.apiUserNewForm)
 		api.POST("/users", s.requirePerm(rbac.PermUserManage), s.apiUserNew)
-		api.GET("/users/:id", s.requirePerm(rbac.PermUserManage), s.apiUserGet)
-		api.PUT("/users/:id", s.requirePerm(rbac.PermUserManage), s.apiUserUpdate)
+		// Reading and editing one account also covers your own profile, which
+		// every signed-in user may open (the sidebar links to it); see
+		// apiUserGet/apiUserUpdate.
+		api.GET("/users/:id", s.apiUserGet)
+		api.PUT("/users/:id", s.apiUserUpdate)
 		api.DELETE("/users/:id", s.requirePerm(rbac.PermUserManage), s.apiUserDelete)
 		api.POST("/users/:id/toggle-active", s.requirePerm(rbac.PermUserManage), s.apiUserToggleActive)
 		api.POST("/users/:id/toggle-superuser", s.requirePerm(rbac.PermUserManage), s.apiUserToggleSuperuser)
+
+		// Groups (the role matrix), managed from Settings → Groups.
+		api.GET("/roles", s.requirePerm(rbac.PermSettingsView), s.apiRolesList)
+		api.GET("/roles/new", s.requirePerm(rbac.PermSettingsEdit), s.apiRoleNewForm)
+		api.POST("/roles", s.requirePerm(rbac.PermSettingsEdit), s.apiRoleCreate)
+		api.GET("/permissions", s.requirePerm(rbac.PermSettingsView), s.apiPermissions)
+		api.GET("/roles/:name", s.requirePerm(rbac.PermSettingsView), s.apiRoleGet)
+		api.PUT("/roles/:name", s.requirePerm(rbac.PermSettingsEdit), s.apiRoleUpdate)
+		api.DELETE("/roles/:name", s.requirePerm(rbac.PermSettingsEdit), s.apiRoleDelete)
 
 		api.GET("/settings", s.apiSettings)
 		api.GET("/settings-types", s.apiSettingTypes)

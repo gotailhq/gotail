@@ -96,6 +96,9 @@ export function UserDetailPage() {
   if (!data) return null;
 
   const { user, fields } = data;
+  // The API only describes the group picker for someone who may assign groups,
+  // so its presence is also the signal for offering the Groups screen.
+  const canManage = fields.some((f) => f.name === "role");
 
   return (
     <div>
@@ -113,10 +116,14 @@ export function UserDetailPage() {
         {user.is_superuser ? (
           <Chip color="accent" variant="soft">Superuser</Chip>
         ) : (
-          <Chip color="default" variant="soft">{user.role ? user.role : "No role"}</Chip>
+          <Chip color="default" variant="soft">{user.role_label || user.role || "No group"}</Chip>
+        )}
+        {canManage && (
+          <ActionButton to="/settings/groups" variant="outline" size="sm">
+            Manage groups
+          </ActionButton>
         )}
       </PageHeader>
-
       {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
 
       <Card className="max-w-3xl">

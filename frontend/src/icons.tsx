@@ -186,6 +186,24 @@ export const GlobeIcon = (p: IconProps) => (
   </Svg>
 );
 
+// Group of people — the Settings → Groups section (permission groups).
+export const GroupsIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="9" cy="8" r="3.2" />
+    <path d="M3.5 19.5c0-3 2.5-5.2 5.5-5.2s5.5 2.2 5.5 5.2" />
+    <path d="M16.5 5.6a3 3 0 0 1 0 5.4" />
+    <path d="M18 14.8c1.6.7 2.6 2.3 2.6 4.2" />
+  </Svg>
+);
+
+// Padlock — marks the groups shipped with the framework.
+export const LockIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+  </Svg>
+);
+
 export const CheckIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M5 12.5l4.5 4.5L19 7" />

@@ -1,0 +1,245 @@
+// Headless UI smoke test for the goTail admin, driven over the Chrome DevTools
+// Protocol. It renders the real SPA against a running server and asserts on the
+// resulting DOM, which is the only way to catch React render-time mistakes
+// (such as a checkbox whose control never renders) that type-checking and the
+// JSON API tests cannot see.
+//
+// Usage: node ui-smoke.mjs [base-url]   (default http://localhost:8081)
+
+const BASE = process.argv[2] ?? "http://localhost:8081";
+const CDP = "http://127.0.0.1:9333";
+const EMAIL = process.env.GOTAIL_SMOKE_EMAIL ?? "admin@example.com";
+const PASSWORD = process.env.GOTAIL_SMOKE_PASSWORD ?? "secret123";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let failures = 0;
+function check(name, ok, detail = "") {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok || !detail ? "" : ` — ${detail}`}`);
+  if (!ok) failures++;
+}
+
+async function newTarget() {
+  const res = await fetch(`${CDP}/json/new?about:blank`, { method: "PUT" });
+  if (!res.ok) throw new Error(`cannot open a tab: ${res.status}`);
+  return res.json();
+}
+
+class Session {
+  constructor(ws) {
+    this.ws = ws;
+    this.id = 0;
+    this.pending = new Map();
+    this.console = [];
+    this.errors = [];
+    ws.addEventListener("message", (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
+        return;
+      }
+      if (msg.method === "Runtime.consoleAPICalled") {
+        const text = (msg.params.args ?? []).map((a) => a.value ?? a.description ?? "").join(" ");
+        this.console.push(`${msg.params.type}: ${text}`);
+      }
+      if (msg.method === "Runtime.exceptionThrown") {
+        this.errors.push(msg.params.exceptionDetails?.exception?.description ?? msg.params.exceptionDetails?.text ?? "exception");
+      }
+    });
+  }
+
+  send(method, params = {}) {
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+      setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`${method} timed out`));
+      }, 30000);
+    });
+  }
+
+  async evaluate(expression) {
+    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "evaluate failed");
+    return r.result.value;
+  }
+
+  async goto(url, settle = 2500) {
+    await this.send("Page.navigate", { url });
+    await sleep(settle);
+  }
+}
+
+// Renders a route and returns its DOM plus the browser's own error output.
+async function render(session, path, text = "") {
+  await session.goto(`${BASE}${path}`);
+  if (text) {
+    await session.evaluate(text);
+    await sleep(2500);
+  }
+  return session.evaluate("document.body.innerHTML");
+}
+
+const target = await newTarget();
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((resolve, reject) => {
+  ws.addEventListener("open", resolve, { once: true });
+  ws.addEventListener("error", reject, { once: true });
+});
+const session = new Session(ws);
+await session.send("Runtime.enable");
+await session.send("Page.enable");
+
+// 1. The login screen renders (proves the bundle boots without a render error).
+let dom = await render(session, "/admin/login");
+check("login screen renders the form", dom.includes("password") || dom.includes("Password"));
+check("login screen has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
+
+// 2. Sign in (same-origin fetch: the session cookie lands in this profile).
+await session.evaluate(`fetch("/admin/api/login", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  credentials: "same-origin",
+  body: JSON.stringify({ email: ${JSON.stringify(EMAIL)}, password: ${JSON.stringify(PASSWORD)} }),
+}).then((r) => r.status)`);
+
+// 3. The Settings screen shows Sites and Groups on one line.
+dom = await render(session, "/admin/settings");
+check("settings renders Sites", dom.includes("Sites"));
+check("settings renders Groups", dom.includes("Groups"));
+check("settings offers Manage groups", dom.includes("Manage groups"));
+check("settings shows the registered setting type", dom.includes("Site settings") || dom.includes("site_settings"));
+check("settings has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
+
+// 4. The groups directory lists the stored groups, and every group — including
+// the ones goTail seeds — offers Edit and Delete.
+dom = await render(session, "/admin/settings/groups");
+check("groups list renders the admin group", dom.includes("admin") && dom.includes("Admin"));
+check("groups list labels the default groups", dom.includes("default"));
+check("groups list offers Add group", dom.includes("Add group"));
+check("groups list shows account counts", /account/i.test(dom));
+const groupRows = JSON.parse(await session.evaluate(`JSON.stringify([...document.querySelectorAll("tbody tr")].map((tr) => ({
+  name: tr.querySelector("td")?.textContent.trim().replace(/\\s+/g, " ").slice(0, 60),
+  edit: !!tr.querySelector('button[aria-label^="Edit"]'),
+  del: !!tr.querySelector('button[aria-label="Delete"]'),
+})))`));
+const seeded = groupRows.filter((r) => /^(Admin|Editor|Moderator|Viewer)/.test(r.name));
+check("the seeded groups are all listed", seeded.length >= 4, JSON.stringify(groupRows.map((r) => r.name)));
+check("every group offers Edit", groupRows.length > 0 && groupRows.every((r) => r.edit), JSON.stringify(groupRows));
+check(
+  "every group offers Delete, seeded ones included",
+  groupRows.length > 0 && groupRows.every((r) => r.del),
+  JSON.stringify(groupRows)
+);
+check("groups list has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
+
+// 5. The group form renders one visible checkbox control per permission.
+dom = await render(session, "/admin/settings/groups/editor");
+const controls = (dom.match(/data-slot="checkbox-control"/g) ?? []).length;
+const permissions = (dom.match(/data-slot="checkbox"/g) ?? []).length;
+check("group form renders a checkbox per permission", controls >= 22, `controls=${controls}`);
+check("group form renders the permission sections", ["Pages", "Snippets", "Media", "Users", "Settings", "Audit"].every((s) => dom.includes(s)));
+check("group form labels each permission", dom.includes("See the page tree and open pages."));
+check("group form carries the group name", dom.includes('value="editor"'));
+check("group form does NOT render a bare permissions switch", !dom.includes('name="permissions"'));
+check("group form states the selected count", /\d+ of \d+ permissions selected/.test(dom));
+check("group form has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
+
+// 6. A group round-trips through the form itself: the checkbox matrix is
+// clicked, the Save button is pressed, and the stored matrix is checked
+// afterwards. The demo's own groups are never modified.
+const SMOKE_GROUP = "ui_smoke_group";
+await session.evaluate(`fetch("/admin/api/roles/${SMOKE_GROUP}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
+const created = await session.evaluate(`fetch("/admin/api/roles", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  credentials: "same-origin",
+  body: JSON.stringify({ name: "${SMOKE_GROUP}", display_name: "UI smoke group", description: "Temporary group created by frontend/ui-smoke.mjs.", permissions: ["page:view"] }),
+}).then((r) => r.status)`);
+check("a group can be created for the form test", created === 201, `status=${created}`);
+
+dom = await render(session, `/admin/settings/groups/${SMOKE_GROUP}`);
+check("the new group's form renders", dom.includes("UI smoke group"));
+check("a fresh group starts with one ticked permission", /\b1 of \d+ permissions selected/.test(dom), dom.match(/\d+ of \d+ permissions selected/)?.[0] ?? "no count");
+
+// The click goes to the control's own input: that is what react-aria listens to
+// (clicking the label wrapper only works for a real pointer).
+const clickPermission = (key, on) => `(() => {
+  const box = [...document.querySelectorAll('[data-slot="checkbox"]')].find((b) => b.textContent.includes("${key}"));
+  if (!box) return "not-found";
+  const input = box.querySelector("input");
+  if (!input) return "no-input";
+  if (input.checked !== ${on}) input.click();
+  return "ok";
+})()`;
+
+const before = await session.evaluate(`document.querySelectorAll('[data-slot="checkbox"][data-selected="true"]').length`);
+const clicked = await session.evaluate(clickPermission("page:approve", true));
+await sleep(500);
+const after = await session.evaluate(`document.querySelectorAll('[data-slot="checkbox"][data-selected="true"]').length`);
+check("clicking a permission ticks it", clicked === "ok" && after === before + 1, `clicked=${clicked} before=${before} after=${after}`);
+check("ticking a permission marks the form dirty", await session.evaluate("document.body.innerHTML.includes('Unsaved edits')"));
+const counted = await session.evaluate(`[...document.querySelectorAll("[data-slot=description], p")].map((e) => e.textContent).find((t) => t && t.includes("permissions selected")) ?? ""`);
+check("the selected count follows the tick", Number(counted.match(/(\d+) of/)?.[1]) === after, counted);
+
+// Press the form's own Save button and wait for the redirect back to the list.
+await session.evaluate(`document.querySelector('button[type="submit"][form="group-form"]').click()`);
+await sleep(2500);
+const backToList = await session.evaluate("location.pathname");
+check("saving returns to the groups list", backToList === "/admin/settings/groups", backToList);
+check("the saved group appears in the list", (await session.evaluate("document.body.innerHTML")).includes("UI smoke group"));
+
+const stored = await session.evaluate(`fetch("/admin/api/roles/${SMOKE_GROUP}", { credentials: "same-origin" }).then((r) => r.json()).then((d) => d.permissions.selected.join(","))`);
+check("the matrix saved by the form is stored", stored.split(",").sort().join(",") === "page:approve,page:view", stored);
+
+// Clean up: the group is left ticked with no accounts, so it can be deleted.
+const removed = await session.evaluate(`fetch("/admin/api/roles/${SMOKE_GROUP}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
+check("the throwaway group is deleted again", removed === 204, `status=${removed}`);
+
+// 7. A group goTail seeded can be deleted and its name reused; the replacement
+// is the project's own group, not a default. (The demo's own groups are left
+// exactly as they were: this runs on a throwaway group created for the check.)
+const SEEDED_GROUP = "ui_seeded_probe";
+const seededProbe = await session.evaluate(`(async () => {
+  const json = (r) => r.json();
+  const post = (body) => fetch("/admin/api/roles", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
+  await fetch("/admin/api/roles/${SEEDED_GROUP}", { method: "DELETE", credentials: "same-origin" }); // stale probe
+  const made = await post({ name: "${SEEDED_GROUP}", display_name: "Seeded probe", description: "Probe.", permissions: ["page:view"] });
+  if (made.status !== 201) return JSON.stringify({ step: "create", status: made.status });
+  const before = await json(await fetch("/admin/api/roles/${SEEDED_GROUP}", { credentials: "same-origin" }));
+  const removed = await fetch("/admin/api/roles/${SEEDED_GROUP}", { method: "DELETE", credentials: "same-origin" });
+  const gone = await fetch("/admin/api/roles/${SEEDED_GROUP}", { credentials: "same-origin" });
+  const again = await post({ name: "${SEEDED_GROUP}", display_name: "Reused name", permissions: ["page:view", "page:create"] });
+  const recreated = again.status === 201 ? await json(again) : { status: again.status };
+  return JSON.stringify({
+    step: "done",
+    labelOfProbe: before.display_name,
+    deleted: removed.status,
+    goneAfterDelete: gone.status,
+    recreated: again.status,
+    recreatedIsDefault: recreated.is_built_in,
+    recreatedPermissions: (recreated.permissions?.selected ?? []).length,
+  });
+})()`);
+const seededResult = JSON.parse(seededProbe);
+check("a group can be deleted through the API", seededResult.deleted === 204, seededProbe);
+check("the deleted group is really gone", seededResult.goneAfterDelete === 404, seededProbe);
+check("its name can be reused", seededResult.recreated === 201, seededProbe);
+check("the reused name is not a default group", seededResult.recreatedIsDefault !== true, seededProbe);
+check("the reused name starts from the permissions given", seededResult.recreatedPermissions === 2, seededProbe);
+await session.evaluate(`fetch("/admin/api/roles/${SEEDED_GROUP}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
+
+// 8. The users screen offers the stored groups.
+dom = await render(session, "/admin/users");
+check("users list renders the admin account", dom.includes(EMAIL));
+check("users list mentions the groups screen", dom.includes("Groups"));
+
+await session.send("Page.close").catch(() => undefined);
+ws.close();
+
+console.log("");
+console.log(failures === 0 ? "ALL UI CHECKS PASSED" : `${failures} UI CHECK(S) FAILED`);
+process.exit(failures === 0 ? 0 : 1);

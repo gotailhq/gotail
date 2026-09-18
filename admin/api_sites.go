@@ -13,6 +13,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/versioning"
 )
@@ -205,15 +206,100 @@ func (s *Server) idParam(c *gin.Context) (uint, bool) {
 	return uint(id), true
 }
 
-// apiSettings returns the settings overview (locales and whether the current
-// user may manage sites).
+// apiSettings returns the settings overview: the locales, which Settings
+// sections the signed-in user may open, and the ordered list of sub-sections
+// (Sites, Groups, then every setting type that is not Direct) both the Settings
+// page and the sidebar render.
 func (s *Server) apiSettings(c *gin.Context) {
 	sess := currentSession(c)
-	showSites := sess != nil && (sess.Superuser || s.enforcer.HasPerm(userKey(sess.UserID), rbac.PermSettingsView))
+	canView := sess != nil && (sess.Superuser || s.enforcer.HasPerm(userKey(sess.UserID), rbac.PermSettingsView))
 	c.JSON(http.StatusOK, gin.H{
-		"locales":    strings.Join(s.catalog.Locales(), ", "),
-		"show_sites": showSites,
+		"locales":     strings.Join(s.catalog.Locales(), ", "),
+		"show_sites":  canView,
+		"show_groups": canView,
+		"items":       s.settingsSections(canView),
 	})
+}
+
+// settingsSection is one sub-section of Settings, as listed by /settings.
+type settingsSection struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	URL         string `json:"url"`
+	// Icon is three-state: null for the section's default glyph, "" when the
+	// type's icon was explicitly disabled, or a /static/ URL.
+	Icon interface{} `json:"icon"`
+}
+
+// settingsSections builds the ordered Settings sub-sections: the two built-in
+// screens first (Sites for users who may see them), then every registered
+// setting type that is not Direct.
+func (s *Server) settingsSections(canView bool) []settingsSection {
+	items := make([]settingsSection, 0, len(setting.AllSettings())+1)
+	if canView {
+		items = append(items, settingsSection{
+			Key:         "sites",
+			Label:       "Sites",
+			Description: "Hostname → root page mappings, with one default site.",
+			URL:         "/settings/sites",
+			Icon:        "globe",
+		})
+		items = append(items, settingsSection{
+			Key:         "groups",
+			Label:       "Groups",
+			Description: "The groups accounts can be assigned to, and what each one may do.",
+			URL:         "/settings/groups",
+			Icon:        "users",
+		})
+	}
+	for _, reg := range setting.AllSettings() {
+		if reg.Meta.Direct {
+			continue // has its own sidebar entry; not listed here
+		}
+		var icon interface{}
+		switch {
+		case reg.Meta.DisableIcon:
+			icon = ""
+		case reg.Meta.Icon != "":
+			icon = "/static/" + reg.Meta.Icon
+		}
+		items = append(items, settingsSection{
+			Key:         reg.Proto.TableName(),
+			Label:       reg.Proto.DisplayName(),
+			Description: reg.Meta.Description,
+			URL:         "/settings/" + reg.Proto.TableName(),
+			Icon:        icon,
+		})
+	}
+	return items
+}
+
+// apiSettingsTypes lists every registered setting type: the data the Settings
+// page and the sidebar need for the project's own setting screens. The icon is
+// three-state: null when no icon was registered (the UI shows the section's
+// default glyph), "" when the icon was explicitly disabled, and a
+// /static/<path> URL when a custom icon was registered. direct marks types that
+// get their own sidebar entry instead of the Settings directory.
+func (s *Server) apiSettingsTypes(c *gin.Context) {
+	types := make([]gin.H, 0, len(setting.AllSettings()))
+	for _, reg := range setting.AllSettings() {
+		var icon interface{} = nil
+		switch {
+		case reg.Meta.DisableIcon:
+			icon = ""
+		case reg.Meta.Icon != "":
+			icon = "/static/" + reg.Meta.Icon
+		}
+		types = append(types, gin.H{
+			"table":        reg.Proto.TableName(),
+			"display_name": reg.Proto.DisplayName(),
+			"description":  reg.Meta.Description,
+			"icon":         icon,
+			"direct":       reg.Meta.Direct,
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"types": types})
 }
 
 // apiDashboard returns the dashboard overview: counts, snippet totals, and

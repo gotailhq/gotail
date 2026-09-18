@@ -151,6 +151,141 @@ Register it in `main.go` before `SetupAdmin`:
 app.RegisterSetting(&SiteSettings{})
 ```
 
+## Groups and permissions
+
+Who may do what is data, not code: a **group** is a row in the `roles` table plus
+one `role_permissions` row per granted permission, and accounts are assigned a
+group by name (the `role` column on `users`). Manage them in the admin under
+**Settings → Groups** — create a group, tick the parts of the admin it may reach,
+then pick it for an account on the user screen.
+
+Four groups are seeded the first time a project starts, with sensible defaults,
+and from then on they are ordinary groups — adjustable, renamable and deletable.
+Seeding happens once: a group a project deletes (say it has no use for
+`moderator`, or replaced `viewer` with its own read-only group) does not come
+back on the next start, and the freed name can be reused for a group of its own.
+
+| Group | Default permissions |
+|---|---|
+| `admin` | everything, including users and settings |
+| `editor` | pages, snippets and media (create/edit/publish/delete), no users or settings |
+| `moderator` | editor plus approving and rejecting submitted content |
+| `viewer` | read-only: pages, snippets, media, users and settings |
+
+Permission keys are `object:action` (`page:publish`, `media:upload`, …) and the
+catalog — every key with its label and its admin section — lives in
+`core/rbac/permissions.go`; that catalog is what the group editor renders, so a
+new permission constant shows up as a checkbox with no frontend change.
+
+```go
+// Programmatic checks, e.g. in your own handler or a template helper:
+en, _ := rbac.NewEnforcer()
+en.HasPerm("user:3", rbac.PermPagePublish)
+```
+
+The in-memory enforcer is rebuilt from the database whenever a group changes and
+once at startup, so a permission change takes effect on the next request; a
+superuser bypasses groups entirely. Every route enforces the matrix server-side
+(`requirePerm(rbac.PermPagePublish)` and friends), and the admin navigates by it
+too: `/admin/api/me` reports the permissions of the signed-in account, the
+sidebar leaves out the sections its group cannot open, and a deep link to one of
+them renders a "No access" screen instead of a screen full of 403s. The API
+remains the authority either way.
+
+## Custom permissions
+
+A project can add its own permissions that you can use in your APIs, in cases if you have a custom screen or feature that is not covered by the built-in sections and you want to gate it by group. Declare the section with `rbac.RegisterGroupsSection`, then add
+its permissions to it:
+
+```go
+package permissions
+
+import "github.com/gotailhq/gotail/core/rbac"
+
+// A section: slug is the stable identifier the code groups by, the label and
+// description are what an editor reads in Settings → Groups.
+var products = rbac.RegisterGroupsSection("products", "Products",
+	"The product catalogue: publishing to the public shop.")
+
+// Permissions in that section. Add returns the key, so the constant and its
+// catalog entry are the same line.
+var (
+	PermView    = products.Add("product:view", "See products.")
+	PermEdit    = products.Add("product:edit", "Create and change products.")
+	PermPublish = products.Add("product:publish", "Publish products.",
+		"Puts a product live in the public shop.") // optional longer explanation
+)
+```
+
+Register from `init()` (or at the top of `main`), **before** `app.SetupAdmin()`:
+
+```go
+import _ "mysite/permissions" // side-effect import, like a plugin
+```
+
+Then enforce it wherever it matters — the permission key is an ordinary string, so
+any of these work:
+
+```go
+// 1. Anywhere you hold the enforcer: "user:<id>" is the subject form the admin
+//    uses when it links an account to its group.
+if en.HasPerm("user:"+strconv.FormatUint(uint64(u.ID), 10), permissions.PermPublish) {
+	// publish the product
+}
+
+// 2. On your own routes, as a middleware that does the same check — the admin's
+//    own requirePerm is this, applied to the routes it registers. A superuser
+//    bypasses groups, so allow that first:
+func requirePerm(en *rbac.Enforcer, perm string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		sess := currentSession(c) // your app's way of resolving the signed-in account
+		if sess == nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		if sess.Superuser || en.HasPerm("user:"+strconv.FormatUint(uint64(sess.UserID), 10), perm) {
+			c.Next()
+			return
+		}
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "permission denied"})
+	}
+}
+
+r.POST("/products/:id/publish", requirePerm(en, permissions.PermPublish), publishProduct)
+```
+
+What you get for free, with no frontend change:
+
+- the section and its permissions appear as a card of checkboxes in
+  **Settings → Groups**, so any group can be granted them from the admin UI;
+- `GET /admin/api/permissions` returns them with their slug, label and
+  description, and every group form returns them in its matrix;
+- `/admin/api/me` reports them for the signed-in account, so a custom admin
+  screen can gate on them client-side too;
+- a group's grants are stored in `role_permissions` and enforced by the same
+  enforcer as the built-in keys — a permission you register stops being an
+  unknown key that a reload would ignore.
+
+What you provide yourself:
+
+- **The screen.** Registering a permission does not add a sidebar entry or a
+  route: serving it, behind your own `requirePerm`-style middleware, is up to
+  you. If the screen lives in the React app, add its key to `PERM` in
+  `frontend/src/auth.tsx` and wrap the route in `<RequirePermission perm={…}>`,
+  which is how the built-in sections hide themselves.
+- **The wording.** The label is a full sentence ("Publish products."), because it
+  is read next to a checkbox; the description is the longer explanation.
+
+Two rules worth knowing:
+
+- **Keys are global and registered once.** `Add` panics on a duplicate key or
+  slug, on a key that is not `object:action`, and on a missing label — the same
+  fail-fast behaviour as the snippet and setting registries. Registration happens
+  at process start, so it is not a runtime condition.
+- **Deleting a permission constant does not delete its grants.** On the next
+  start the key is no longer registered, so it grants nothing and is filtered out
+  of every group's matrix; the leftover `role_permissions` rows are harmless and
+  take effect again if the constant comes back.
 
 ## StreamField
 
@@ -212,7 +347,7 @@ core/versioning/   revisions, field + stream diffs, restore
 core/search/       portable content index backend (+ isolated Postgres FTS backend)
 core/i18n/         message catalog, language negotiation, URL variants
 core/auth/         users (bcrypt), session store, gin middleware
-core/rbac/         Casbin v3 policy model, roles, permission checks
+core/rbac/         Casbin v3 model; groups and their permissions (roles + role_permissions tables, editable in the admin); permission catalog; enforcer
 core/seo/          SEO fields (meta title/description/og image)
 core/hooks/        hook registration + execution (first error aborts)
 internal/testutil/ SQLite test-DB helper
@@ -225,3 +360,27 @@ All tests run on in-memory/file SQLite:
 ```bash
 go test ./...
 ```
+
+Two scripts exercise the running application end to end. Start the demo
+(`cd demo && go run .`), then:
+
+```powershell
+# JSON API + SPA shell smoke test (override the base with $env:GOTAIL_VERIFY_BASE)
+frontend/verify-pages.ps1
+
+# Renders the real admin in headless Chrome and asserts on the DOM
+node frontend/ui-smoke.mjs http://localhost:8081
+
+# Signs in as a media-only account and asserts that the sidebar hides what the
+# group cannot open and that gated routes show the "No access" screen
+node frontend/ui-permissions.mjs http://localhost:8081
+```
+
+Both `ui-*.mjs` scripts need Chrome listening on port 9333:
+
+```powershell
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new `
+  --remote-debugging-port=9333 --user-data-dir="$env:TEMP\gotail-cdp" about:blank
+```
+
+

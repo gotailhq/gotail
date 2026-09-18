@@ -19,6 +19,7 @@ type userRow struct {
 	Email       string `json:"email"`
 	Name        string `json:"name"`
 	Role        string `json:"role,omitempty"`
+	RoleLabel   string `json:"role_label,omitempty"`
 	IsActive    bool   `json:"is_active"`
 	IsSuperuser bool   `json:"is_superuser"`
 	LastLoginAt string `json:"last_login_at,omitempty"`
@@ -33,6 +34,7 @@ type userDetail struct {
 	Email       string `json:"email"`
 	Name        string `json:"name"`
 	Role        string `json:"role,omitempty"`
+	RoleLabel   string `json:"role_label,omitempty"`
 	IsActive    bool   `json:"is_active"`
 	IsSuperuser bool   `json:"is_superuser"`
 	LastLoginAt string `json:"last_login_at,omitempty"`
@@ -76,24 +78,58 @@ func userDetailOf(u *auth.User, isSelf bool) userDetail {
 	}
 }
 
-// roleOptions lists the assignable roles. The label carries the description, so
-// the picker itself explains what each choice may do.
-func roleOptions(selected string) []Option {
-	names := rbac.RoleNames()
-	out := make([]Option, 0, len(names))
-	for _, r := range names {
+// roleOptionLabel renders the entry shown in the role picker: the group's name
+// and its description, so the picker explains the choice where it is made.
+func roleOptionLabel(label, description string) string {
+	if description == "" {
+		return label
+	}
+	return label + " — " + description
+}
+
+// roleOptions builds the assignable group list for the role picker from the
+// stored groups (Settings → Groups), so the account form always offers exactly
+// the groups this project defines. The role-less choice is offered too: an
+// account without a group can sign in but has no access.
+func (s *Server) roleOptions(selected string) []Option {
+	out := []Option{{Value: "", Label: "— No group —", Selected: selected == ""}}
+	roles, err := s.roles.Roles()
+	if err != nil {
+		return out
+	}
+	for _, r := range roles {
 		out = append(out, Option{
-			Value:    r,
-			Label:    strings.ToUpper(r[:1]) + r[1:] + " — " + rbac.RoleDescription(r),
-			Selected: r == selected,
+			Value:    r.Name,
+			Label:    roleOptionLabel(r.Label(), r.Description),
+			Selected: r.Name == selected,
 		})
 	}
 	return out
 }
 
+// defaultRole is the group preselected when an account is created.
+func (s *Server) defaultRole() string {
+	roles, err := s.roles.Roles()
+	if err != nil {
+		return ""
+	}
+	for _, r := range roles {
+		if r.Name == rbac.RoleEditor {
+			return r.Name
+		}
+	}
+	for _, r := range roles {
+		if r.Name != rbac.RoleAdmin {
+			return r.Name
+		}
+	}
+	return ""
+}
+
 // userFormFields describes the account form. `creating` makes the password
-// required instead of "leave blank to keep".
-func userFormFields(u *auth.User, creating bool) []FieldView {
+// required instead of "leave blank to keep". The role picker is only offered to
+// someone who may manage accounts; everyone else edits their own profile.
+func (s *Server) userFormFields(u *auth.User, creating, canManageRoles bool) []FieldView {
 	password := FieldView{
 		Name:     "password",
 		Label:    "Password",
@@ -110,33 +146,59 @@ func userFormFields(u *auth.User, creating bool) []FieldView {
 		{Name: "first_name", Label: "First name", Kind: "text", Value: u.FirstName},
 		{Name: "last_name", Label: "Last name", Kind: "text", Value: u.LastName},
 		password,
-		{
+	}
+	if canManageRoles {
+		fields = append(fields, FieldView{
 			Name:     "role",
-			Label:    "Role",
+			Label:    "Group",
 			Kind:     "select",
-			Options:  roleOptions(u.Role),
-			HelpText: "What this account may do. A superuser bypasses the role entirely.",
-		},
-		{
+			Options:  s.roleOptions(u.Role),
+			HelpText: "What this account may do, as defined under Settings → Groups. A superuser bypasses the group entirely.",
+		})
+		fields = append(fields, FieldView{
 			Name:     "is_active",
 			Label:    "Account is active",
 			Kind:     "checkbox",
 			Checked:  u.IsActive,
 			HelpText: "Inactive accounts cannot sign in; their content and revisions stay in place.",
-		},
+		})
 	}
 	// Only a superuser administers accounts, so this control is always visible
 	// to them — except for their own record, where changing it is refused.
-	if creating || u.IsSuperuser {
+	if creating || (canManageRoles && u.IsSuperuser) {
 		fields = append(fields, FieldView{
 			Name:     "is_superuser",
 			Label:    "Superuser (full access)",
 			Kind:     "checkbox",
 			Checked:  u.IsSuperuser,
-			HelpText: "Manages users, sites and settings regardless of the role.",
+			HelpText: "Manages users, sites and settings regardless of the group.",
 		})
 	}
 	return fields
+}
+
+// canManageRoles reports whether the request may assign groups: superusers and
+// holders of user:manage.
+func (s *Server) canManageRoles(c *gin.Context) bool {
+	sess := currentSession(c)
+	if sess == nil {
+		return false
+	}
+	return sess.Superuser || s.enforcer.HasPerm(userKey(sess.UserID), rbac.PermUserManage)
+}
+
+// roleLabels maps a stored group name to its label, so the list and detail
+// responses can show "Content editor" where the row says "content_editor".
+func (s *Server) roleLabels() map[string]string {
+	out := map[string]string{}
+	roles, err := s.roles.Roles()
+	if err != nil {
+		return out
+	}
+	for _, r := range roles {
+		out[r.Name] = r.Label()
+	}
+	return out
 }
 
 // apiUsersList returns all users ordered by email.
@@ -147,17 +209,20 @@ func (s *Server) apiUsersList(c *gin.Context) {
 		apiError(c, http.StatusInternalServerError, "listing users: "+err.Error())
 		return
 	}
+	labels := s.roleLabels()
 	rows := make([]userRow, 0, len(users))
 	for i := range users {
-		rows = append(rows, userRowOf(&users[i]))
+		row := userRowOf(&users[i])
+		row.RoleLabel = labels[row.Role]
+		rows = append(rows, row)
 	}
 	c.JSON(http.StatusOK, gin.H{"users": rows})
 }
 
-// apiUserNewForm returns the create form: email, password, name, role, active.
+// apiUserNewForm returns the create form: email, password, name, group, active.
 func (s *Server) apiUserNewForm(c *gin.Context) {
-	u := &auth.User{IsActive: true, Role: rbac.RoleEditor}
-	c.JSON(http.StatusOK, gin.H{"fields": userFormFields(u, true)})
+	u := &auth.User{IsActive: true, Role: s.defaultRole()}
+	c.JSON(http.StatusOK, gin.H{"fields": s.userFormFields(u, true, true)})
 }
 
 // apiUserNew creates an account.
@@ -173,13 +238,13 @@ func (s *Server) apiUserNew(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "Email and password are required.")
 		return
 	}
-	role, ok := validRole(c, in["role"])
+	role, ok := s.validRole(c, in["role"])
 	if !ok {
 		return
 	}
 	if role == "" {
-		// An account created straight through the API without a role still needs
-		// to be able to look around; the admin form always sends a role.
+		// An account created straight through the API without a group still needs
+		// to be able to look around; the admin form always sends one.
 		role = rbac.RoleViewer
 	}
 	hash, err := auth.HashPassword(password)
@@ -204,24 +269,42 @@ func (s *Server) apiUserNew(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"id": u.ID})
 }
 
-// apiUserGet returns the edit form for one account.
+// apiUserGet returns the edit form for one account. Every signed-in user may
+// open their own profile (the sidebar links to it); other accounts require
+// user:manage — or the superuser flag, which the route's middleware accepts.
 func (s *Server) apiUserGet(c *gin.Context) {
 	u, ok := s.loadUser(c)
 	if !ok {
 		return
 	}
 	self := s.isSelf(c, u)
+	manage := s.canManageRoles(c)
+	if !manage && !self {
+		apiError(c, http.StatusForbidden, "permission denied")
+		return
+	}
+	detail := userDetailOf(u, self)
+	detail.RoleLabel = s.roleLabels()[u.Role]
 	c.JSON(http.StatusOK, gin.H{
-		"user":   userDetailOf(u, self),
-		"fields": userFormFields(u, false),
+		"user":   detail,
+		"fields": s.userFormFields(u, false, manage),
 	})
 }
 
 // apiUserUpdate saves an account. A submitted password replaces the stored one;
-// blank keeps it.
+// blank keeps it. Someone editing their own profile without user:manage may
+// change their name, email and password — never their group, active state or
+// superuser flag.
 func (s *Server) apiUserUpdate(c *gin.Context) {
 	u, ok := s.loadUser(c)
 	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	self := s.isSelf(c, u)
+	manage := s.canManageRoles(c)
+	if !manage && !self {
+		apiError(c, http.StatusForbidden, "permission denied")
 		return
 	}
 	var in map[string]string
@@ -229,8 +312,6 @@ func (s *Server) apiUserUpdate(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	ctx := c.Request.Context()
-	self := s.isSelf(c, u)
 
 	email := strings.ToLower(strings.TrimSpace(in["email"]))
 	if email == "" {
@@ -248,7 +329,7 @@ func (s *Server) apiUserUpdate(c *gin.Context) {
 			return
 		}
 	}
-	role, ok := validRole(c, in["role"])
+	role, ok := s.validRole(c, in["role"])
 	if !ok {
 		return
 	}
@@ -256,6 +337,10 @@ func (s *Server) apiUserUpdate(c *gin.Context) {
 	superuser := u.IsSuperuser
 	if _, present := in["is_superuser"]; present {
 		superuser = in["is_superuser"] != ""
+	}
+	if !manage {
+		// A profile edit submits only the profile fields; access is untouched.
+		role, active, superuser = u.Role, u.IsActive, u.IsSuperuser
 	}
 
 	// Guards: an edit must never remove the last way into the admin, and nobody
@@ -266,6 +351,10 @@ func (s *Server) apiUserUpdate(c *gin.Context) {
 	}
 	if self && !active {
 		apiError(c, http.StatusBadRequest, "You cannot deactivate your own account.")
+		return
+	}
+	if self && role != u.Role {
+		apiError(c, http.StatusBadRequest, "You cannot change your own group — ask another account manager to do it.")
 		return
 	}
 	if (u.IsSuperuser && !superuser) || (u.IsActive && !active) {
@@ -298,7 +387,9 @@ func (s *Server) apiUserUpdate(c *gin.Context) {
 	if !u.IsActive {
 		s.sessions.DestroyUser(u.ID)
 	}
-	c.JSON(http.StatusOK, gin.H{"user": userRowOf(u)})
+	row := userRowOf(u)
+	row.RoleLabel = s.roleLabels()[u.Role]
+	c.JSON(http.StatusOK, gin.H{"user": row})
 }
 
 // apiUserDelete removes an account.
@@ -388,15 +479,24 @@ func (s *Server) isSelf(c *gin.Context, u *auth.User) bool {
 	return sess != nil && sess.UserID == u.ID
 }
 
-// validRole validates the submitted role, answering 400 when it is unknown. An
-// empty value means "no role" and is allowed.
-func validRole(c *gin.Context, role string) (string, bool) {
-	role = strings.TrimSpace(role)
-	if role == "" || rbac.IsRole(role) {
-		return role, true
+// validRole validates the submitted group, answering 400 when it does not
+// exist. An empty value means "no group" and is allowed: such an account can
+// sign in but has no access.
+func (s *Server) validRole(c *gin.Context, role string) (string, bool) {
+	role = rbac.NormalizeRoleName(role)
+	if role == "" {
+		return "", true
 	}
-	apiError(c, http.StatusBadRequest, "Unknown role: "+role)
-	return "", false
+	exists, err := s.roles.RoleExists(role)
+	if err != nil {
+		apiError(c, http.StatusInternalServerError, err.Error())
+		return "", false
+	}
+	if !exists {
+		apiError(c, http.StatusBadRequest, "Unknown group: "+role)
+		return "", false
+	}
+	return role, true
 }
 
 // isLastActiveSuperuser reports whether u is the only active superuser left, in
@@ -413,8 +513,8 @@ func (s *Server) isLastActiveSuperuser(ctx context.Context, u *auth.User) bool {
 	return err == nil && others == 0
 }
 
-// applyRole mirrors an account's stored role into the permission enforcer. It
-// runs whenever a role can change and once at startup (syncRoles), so
+// applyRole mirrors an account's stored group into the permission enforcer. It
+// runs whenever a group can change and once at startup (syncRoles), so
 // permissions survive restarts even though the enforcer keeps its rules in
 // memory.
 func (s *Server) applyRole(u *auth.User) {
@@ -424,17 +524,17 @@ func (s *Server) applyRole(u *auth.User) {
 	_ = s.enforcer.SetRole(userKey(u.ID), u.Role)
 }
 
-// syncRoles loads every account's role into the enforcer at startup.
+// syncRoles loads every account's group into the enforcer at startup.
 func (s *Server) syncRoles() {
-	if s.enforcer == nil {
+	if s.enforcer == nil || s.roles == nil {
 		return
 	}
-	var users []auth.User
-	if err := s.db.Select("id", "role").Where("role <> ?", "").Find(&users).Error; err != nil {
-		return // e.g. the table does not exist yet
+	assignments, err := s.roles.Assignments()
+	if err != nil {
+		return // e.g. the users table does not exist yet
 	}
-	for i := range users {
-		_ = s.enforcer.SetRole(userKey(users[i].ID), users[i].Role)
+	for id, role := range assignments {
+		_ = s.enforcer.SetRole(userKey(id), role)
 	}
 }
 

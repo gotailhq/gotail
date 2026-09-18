@@ -1,11 +1,22 @@
 // Session state for the SPA. The session is a same-origin cookie managed by
-// the Go server; /admin/api/me resolves it on load.
+// the Go server; /admin/api/me resolves it on load, together with the
+// permissions the account's group grants — the admin hides what it may not
+// open instead of failing section by section.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api } from "./api";
 
-export type User = { id: number; email: string; is_superuser: boolean };
+export type User = {
+  id: number;
+  email: string;
+  is_superuser: boolean;
+  // Group name; empty when the account has no group.
+  role?: string;
+  // Every permission the account holds ("page:create", …). A superuser holds
+  // all of them.
+  permissions?: string[];
+};
 
 type AuthState = { user: User | null; siteName: string; loading: boolean };
 
@@ -19,6 +30,28 @@ const AuthContext = createContext<AuthValue>({ user: null, siteName: "", loading
 export function useAuth() {
   return useContext(AuthContext);
 }
+
+// hasPermission reports whether the signed-in account holds a permission. It is
+// the SPA-side mirror of the API's requirePerm middleware: the API is the
+// authority, this only decides what to show.
+export function hasPermission(user: User | null, perm: string): boolean {
+  if (!user) return false;
+  if (user.is_superuser) return true;
+  return (user.permissions ?? []).includes(perm);
+}
+
+// Permission keys the admin itself navigates by (Go: core/rbac/permissions.go).
+// The sidebar entries and the route guards both read them from here, so a
+// section is hidden and refused by the same key. A project's own permission,
+// registered in its Go code, is enforced with rbac.PermX on its own routes; the
+// admin has no screen for it, so it needs no entry here.
+export const PERM = {
+  pageView: "page:view",
+  snippetView: "snippet:view",
+  mediaView: "media:view",
+  userManage: "user:manage",
+  settingsView: "settings:view",
+} as const;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ user: null, siteName: "", loading: true });

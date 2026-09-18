@@ -201,6 +201,8 @@ type testEnv struct {
 	db       *gorm.DB
 	sessions *auth.Store
 	enforcer *rbac.Enforcer
+	media    *media.Store
+	catalog  *i18n.MessageCatalog
 	admin    string // session cookie for the superuser
 	editor   string // session cookie for an editor-role user
 }
@@ -250,7 +252,16 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 
-	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, admin: adminTok, editor: editorTok}
+	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, catalog: catalog, admin: adminTok, editor: editorTok}
+}
+
+// restart rebuilds the admin server on the same database, stores and enforcer —
+// exactly what a process restart does — so a test can assert what the startup
+// path does the second time (re-loading policies, re-applying every account's
+// group, and seeding the default groups only once).
+func (e *testEnv) restart(t *testing.T) {
+	t.Helper()
+	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, e.catalog, "Test Site")
 }
 
 // doJSON sends a request with an optional JSON body and returns the recorder
@@ -934,19 +945,30 @@ func findUserField(t *testing.T, out map[string]any, name string) map[string]any
 func TestUserProfileRolesAndGuards(t *testing.T) {
 	env := newEnv(t)
 
-	// The create form offers every built-in role, with a description in the label.
+	// The create form offers every stored group plus the role-less choice, with
+	// the group's description in the label.
 	w, out := doJSON(t, env, "GET", "/admin/api/users/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("new user form: %d %v", w.Code, out)
 	}
 	role := findUserField(t, out, "role")
 	opts, _ := role["options"].([]any)
-	if len(opts) != len(rbac.RoleNames()) {
-		t.Fatalf("role options = %d, want %d", len(opts), len(rbac.RoleNames()))
+	if len(opts) != len(rbac.RoleNames())+1 {
+		t.Fatalf("role options = %d, want %d (groups + none)", len(opts), len(rbac.RoleNames())+1)
 	}
 	first, _ := opts[0].(map[string]any)
-	if !strings.Contains(fmt.Sprint(first["label"]), "—") {
-		t.Errorf("role option label lacks a description: %v", first["label"])
+	if fmt.Sprint(first["value"]) != "" {
+		t.Errorf("first role option = %v, want the role-less choice", first)
+	}
+	var described bool
+	for _, o := range opts[1:] {
+		m, _ := o.(map[string]any)
+		if strings.Contains(fmt.Sprint(m["label"]), "—") {
+			described = true
+		}
+	}
+	if !described {
+		t.Errorf("role option labels lack a description: %v", opts)
 	}
 	if pw := findUserField(t, out, "password"); pw["required"] != true {
 		t.Error("password should be required when creating an account")

@@ -24,6 +24,7 @@ type Server struct {
 	engine     *gin.Engine
 	sessions   *auth.Store
 	enforcer   *rbac.Enforcer
+	roles      *rbac.Store
 	pages      *page.Store
 	mediaStore *media.Store
 	catalog    *i18n.MessageCatalog
@@ -36,11 +37,19 @@ type Server struct {
 // responsible for creating the stores (typically via gotail.New).
 func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string) *Server {
 	gin.SetMode(gin.ReleaseMode)
+	roleStore := rbac.NewStore(db, enforcer)
+	// Groups and their permissions live in the database, so the permission
+	// matrix is loaded (and the built-in groups seeded on first run) before any
+	// account's role is mirrored into the enforcer.
+	if err := roleStore.EnsureStorage(); err != nil {
+		panic("gotail: " + err.Error())
+	}
 	s := &Server{
 		db:         db,
 		engine:     gin.New(),
 		sessions:   sessions,
 		enforcer:   enforcer,
+		roles:      roleStore,
 		pages:      pages,
 		mediaStore: mediaStore,
 		catalog:    catalog,

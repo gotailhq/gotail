@@ -86,8 +86,10 @@ export type UserRow = {
   id: number;
   email: string;
   name: string;
-  // Role name (editor/moderator/viewer/admin); empty means no role assigned.
+  // Group name (the stored role); empty means no group assigned.
   role?: string;
+  // The group's label, as defined under Settings → Groups.
+  role_label?: string;
   is_active: boolean;
   is_superuser: boolean;
   last_login_at?: string;
@@ -98,6 +100,69 @@ export type UserRow = {
 export type UserDetail = UserRow & {
   // True for the signed-in account, whose destructive actions are hidden.
   is_self: boolean;
+};
+
+// One group in the groups directory (Go: admin/api_roles.go).
+export type RoleRow = {
+  name: string;
+  display_name: string;
+  // label is display_name, falling back to name.
+  label: string;
+  description: string;
+  is_built_in: boolean;
+  user_count: number;
+  permission_count: number;
+  section_count: number;
+  sections: string[];
+};
+
+// One permission in the group form's matrix.
+export type PermissionView = {
+  key: string;
+  label: string;
+  checked: boolean;
+  unavailable?: boolean;
+};
+
+// One section of the permission matrix, as returned inline by /roles/:name and
+// by /permissions. A project registers its own sections with
+// rbac.RegisterGroupsSection in Go, so this list is not fixed.
+export type PermissionGroupView = {
+  // slug is the section's stable identifier ("pages"); name is its label.
+  slug?: string;
+  name: string;
+  description: string;
+  permissions: PermissionView[];
+};
+
+// The permission matrix of a group, as returned by /roles/:name.
+export type RolePermissions = {
+  field: FieldView;
+  groups: PermissionGroupView[];
+  selected: string[];
+};
+
+// The group create/edit form (Go: admin/api_roles.go).
+export type RoleForm = {
+  name: string;
+  display_name: string;
+  // label is display_name, falling back to name.
+  label: string;
+  description: string;
+  is_built_in: boolean;
+  user_count: number;
+  fields: FieldView[];
+  permissions: RolePermissions;
+};
+
+// One sub-section of the Settings screen (Go: admin/api_sites.go).
+export type SettingsSection = {
+  key: string;
+  label: string;
+  description?: string;
+  url: string;
+  // Three-state: null → default glyph, "" → no icon, URL → custom static icon.
+  icon: string | null;
 };
 
 export type SiteRow = {

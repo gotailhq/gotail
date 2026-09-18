@@ -1,12 +1,13 @@
 // Admin chrome: dark sidebar (Wagtail style), off-canvas on narrow screens,
 // plus the scrollable content column. The item list mirrors the sections the
-// JSON API exposes: pages, media, every registered snippet type, users, sites.
+// JSON API exposes — pages, media, every registered snippet type, users,
+// settings — minus whatever the signed-in account's group cannot open.
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { api } from "./api";
-import { logout, useAuth } from "./auth";
+import { hasPermission, logout, PERM, useAuth } from "./auth";
 import { mark } from "./brand";
 import { initials } from "./format";
 import { fetchSnippetTypes, type SnippetType } from "./blocks/chooserdata";
@@ -23,7 +24,9 @@ import {
   UsersIcon,
 } from "./icons";
 
-type NavItem = { to: string; label: string; icon: ReactNode };
+// A nav entry carries the permission that reveals it; entries without one (the
+// dashboard) are always shown.
+type NavItem = { to: string; label: string; icon: ReactNode; perm?: string };
 
 // A setting type, as listed by /settings-types. direct marks types that get
 // their own entry in the Site group instead of being listed on the Settings
@@ -115,11 +118,16 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
+  // A section the account's group cannot open is left out of the sidebar: the
+  // API answers 403 for it anyway, so offering the entry would only lead to a
+  // dead screen. The permissions come from /me (a superuser holds all of them).
+  const can = (perm?: string) => !perm || hasPermission(user, perm);
+
   const dashboardItem: NavItem = { to: "/", label: "Dashboard", icon: <HomeIcon className="size-4" /> };
   const contentItems: NavItem[] = [
-    { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" /> },
-    { to: "/media", label: "Images", icon: <ImageIcon className="size-4" /> },
-    { to: "/documents", label: "Documents", icon: <FileIcon className="size-4" /> },
+    { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" />, perm: PERM.pageView },
+    { to: "/media", label: "Images", icon: <ImageIcon className="size-4" />, perm: PERM.mediaView },
+    { to: "/documents", label: "Documents", icon: <FileIcon className="size-4" />, perm: PERM.mediaView },
   ];
   // Snippet types are registered by the project. A type marked direct gets its
   // own entry in this group; the rest live behind one directory entry
@@ -127,23 +135,40 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
   // the sidebar. The directory entry disappears when no type is left there.
   for (const t of snippetTypes) {
     if (t.direct) {
-      contentItems.push({ to: `/snippets/${t.table}`, label: t.display_name, icon: typeIcon(t.icon, <SnippetIcon className="size-4" />) });
+      contentItems.push({
+        to: `/snippets/${t.table}`,
+        label: t.display_name,
+        icon: typeIcon(t.icon, <SnippetIcon className="size-4" />),
+        perm: PERM.snippetView,
+      });
     }
   }
   const isDirectSnippetPage = snippetTypes.some((t) => loc.pathname === `/snippets/${t.table}`);
   if (snippetTypes.some((t) => !t.direct)) {
-    contentItems.push({ to: "/snippets", label: "Snippets", icon: <SnippetIcon className="size-4" /> });
+    contentItems.push({ to: "/snippets", label: "Snippets", icon: <SnippetIcon className="size-4" />, perm: PERM.snippetView });
   }
 
   // The Site group is Settings plus any setting types that claim their own
   // entry there.
-  const siteItems: NavItem[] = [{ to: "/settings", label: "Settings", icon: <SettingsIcon className="size-4" /> }];
+  const siteItems: NavItem[] = [{ to: "/settings", label: "Settings", icon: <SettingsIcon className="size-4" />, perm: PERM.settingsView }];
   for (const t of settingTypes) {
     if (t.direct) {
-      siteItems.push({ to: `/settings/${t.table}`, label: t.display_name, icon: typeIcon(t.icon, <SettingsIcon className="size-4" />) });
+      siteItems.push({
+        to: `/settings/${t.table}`,
+        label: t.display_name,
+        icon: typeIcon(t.icon, <SettingsIcon className="size-4" />),
+        perm: PERM.settingsView,
+      });
     }
   }
   const isDirectSettingsPage = settingTypes.some((t) => loc.pathname === `/settings/${t.table}`);
+
+  const visibleContent = contentItems.filter((i) => can(i.perm));
+  const visibleSite = siteItems.filter((i) => can(i.perm));
+  // Accounts: an account manager opens the whole list; everyone else reaches
+  // only their own profile, which lives behind the same path — so the section
+  // disappears rather than offering a link to a list they cannot read.
+  const showTeam = can(PERM.userManage);
 
   const sidebar = (
     <aside
@@ -180,37 +205,43 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
         <NavGroup>
           <NavLink item={dashboardItem} active={isActive(loc.pathname, dashboardItem.to)} onNavigate={() => setNavOpen(false)} />
         </NavGroup>
-        <NavGroup title="Content">
-          {contentItems.map((item) => (
+        {visibleContent.length > 0 && (
+          <NavGroup title="Content">
+            {visibleContent.map((item) => (
+              <NavLink
+                key={item.to}
+                item={item}
+                // On a direct type's own page, only that entry highlights — the
+                // directory entry would match by prefix otherwise.
+                active={isActive(loc.pathname, item.to) && (item.to !== "/snippets" || !isDirectSnippetPage)}
+                onNavigate={() => setNavOpen(false)}
+              />
+            ))}
+          </NavGroup>
+        )}
+        {showTeam && (
+          <NavGroup title="Team">
             <NavLink
-              key={item.to}
-              item={item}
-              // On a direct type's own page, only that entry highlights — the
-              // directory entry would match by prefix otherwise.
-              active={isActive(loc.pathname, item.to) && (item.to !== "/snippets" || !isDirectSnippetPage)}
+              item={{ to: "/users", label: "Users", icon: <UsersIcon className="size-4" /> }}
+              active={isActive(loc.pathname, "/users")}
               onNavigate={() => setNavOpen(false)}
             />
-          ))}
-        </NavGroup>
-        <NavGroup title="Team">
-          <NavLink
-            item={{ to: "/users", label: "Users", icon: <UsersIcon className="size-4" /> }}
-            active={isActive(loc.pathname, "/users")}
-            onNavigate={() => setNavOpen(false)}
-          />
-        </NavGroup>
-        <NavGroup title="Site">
-          {siteItems.map((item) => (
-            <NavLink
-              key={item.to}
-              item={item}
-              // On a direct type's own page, only that entry highlights — the
-              // Settings entry would match by prefix otherwise.
-              active={isActive(loc.pathname, item.to) && (item.to !== "/settings" || !isDirectSettingsPage)}
-              onNavigate={() => setNavOpen(false)}
-            />
-          ))}
-        </NavGroup>
+          </NavGroup>
+        )}
+        {visibleSite.length > 0 && (
+          <NavGroup title="Site">
+            {visibleSite.map((item) => (
+              <NavLink
+                key={item.to}
+                item={item}
+                // On a direct type's own page, only that entry highlights — the
+                // Settings entry would match by prefix otherwise.
+                active={isActive(loc.pathname, item.to) && (item.to !== "/settings" || !isDirectSettingsPage)}
+                onNavigate={() => setNavOpen(false)}
+              />
+            ))}
+          </NavGroup>
+        )}
       </nav>
 
       <div className="mt-4 space-y-1 border-t border-white/10 pt-3">

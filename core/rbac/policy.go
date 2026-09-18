@@ -2,12 +2,17 @@ package rbac
 
 import (
 	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
 
 	casbin "github.com/casbin/casbin/v3"
 	"github.com/casbin/casbin/v3/model"
 )
 
-// Model is the Casbin RBAC model.
+// Model is the Casbin RBAC model the enforcer is built from. Permissions are
+// stored as (role, object, action) policies and accounts are linked to a role
+// by a grouping rule, exactly as the model describes.
 const Model = `
 [request_definition]
 r = sub, obj, act
@@ -25,109 +30,66 @@ e = some(where (p.eft == allow))
 m = g(r.sub, p.sub) && keyMatch(r.obj, p.obj) && r.act == p.act
 `
 
-// Built-in role names.
-const (
-	RoleAdmin     = "admin"
-	RoleEditor    = "editor"
-	RoleModerator = "moderator"
-	RoleViewer    = "viewer"
-)
-
-// RoleNames returns the built-in roles in assignment order, from least to most
-// privileged. admin is included: it grants every permission through policies,
-// which is what a user without the superuser flag needs for full access.
-func RoleNames() []string {
-	return []string{RoleViewer, RoleEditor, RoleModerator, RoleAdmin}
+// permSet is an immutable snapshot of the whole policy set: the permissions
+// granted to each role, the roles linked to each user, and the permissions
+// granted to a user directly. It is what permission checks read, so a
+// permission change never leaves a request looking at a half-updated rule set.
+type permSet struct {
+	rolePerms map[string]map[string]bool
+	userRoles map[string][]string
+	userPerms map[string]map[string]bool
 }
 
-// IsRole reports whether name is a built-in role.
-func IsRole(name string) bool {
-	for _, r := range RoleNames() {
-		if r == name {
-			return true
+func newPermSet() *permSet {
+	return &permSet{
+		rolePerms: map[string]map[string]bool{},
+		userRoles: map[string][]string{},
+		userPerms: map[string]map[string]bool{},
+	}
+}
+
+// clone copies the snapshot so a write can mutate it without affecting
+// requests already in flight.
+func (p *permSet) clone() *permSet {
+	out := newPermSet()
+	for role, perms := range p.rolePerms {
+		cp := make(map[string]bool, len(perms))
+		for k := range perms {
+			cp[k] = true
 		}
+		out.rolePerms[role] = cp
 	}
-	return false
+	for user, roles := range p.userRoles {
+		out.userRoles[user] = append([]string(nil), roles...)
+	}
+	for user, perms := range p.userPerms {
+		cp := make(map[string]bool, len(perms))
+		for k := range perms {
+			cp[k] = true
+		}
+		out.userPerms[user] = cp
+	}
+	return out
 }
 
-// RoleDescription is the one-line explanation shown next to a role in the admin
-// (the role picker uses it as the option label).
-func RoleDescription(role string) string {
-	switch role {
-	case RoleAdmin:
-		return "full access through permissions, including users and settings"
-	case RoleEditor:
-		return "create, edit, publish and delete content; no user or site settings"
-	case RoleModerator:
-		return "everything an editor can do, plus approving submitted content"
-	case RoleViewer:
-		return "read-only access to pages, snippets, media and settings"
-	default:
-		return ""
-	}
-}
-
-// rolePolicies maps each built-in role to its (obj, act) permission pairs:
+// Enforcer answers permission questions for the admin. Its rules come from the
+// database (see Store): Store.Reload replaces them all at once, and the
+// admin mirrors each account's stored role in on creation, edit, sign-in and
+// startup.
 //
-//   - admin:     full access to everything.
-//   - editor:    create/edit/publish/unpublish/delete content; no users or settings.
-//   - moderator: everything an editor can do plus approve/reject page content.
-//   - viewer:    read-only access to the admin.
-func rolePolicies() map[string][][2]string {
-	return map[string][][2]string{
-		RoleAdmin: allPairs(),
-		RoleEditor: pairs(
-			[]string{"page", "create", "edit", "publish", "unpublish", "delete", "move", "view"},
-			[]string{"snippet", "create", "edit", "delete", "view"},
-			[]string{"media", "upload", "edit", "delete", "view"},
-		),
-		RoleModerator: pairs(
-			[]string{"page", "create", "edit", "publish", "unpublish", "delete", "move", "view", "approve", "reject"},
-			[]string{"snippet", "create", "edit", "delete", "view"},
-			[]string{"media", "upload", "edit", "delete", "view"},
-		),
-		RoleViewer: pairs(
-			[]string{"page", "view"},
-			[]string{"snippet", "view"},
-			[]string{"media", "view"},
-			[]string{"user", "view"},
-			[]string{"settings", "view"},
-			[]string{"audit", "view"},
-		),
-	}
-}
-
-// allPairs grants every permission constant to the role.
-func allPairs() [][2]string {
-	out := make([][2]string, 0, len(AllPermissions))
-	for _, p := range AllPermissions {
-		obj, act := SplitPerm(p)
-		out = append(out, [2]string{obj, act})
-	}
-	return out
-}
-
-// pairs flattens (object, actions...) groups into (obj, act) pairs. Each group
-// starts with the object name followed by its allowed actions.
-func pairs(groups ...[]string) [][2]string {
-	var out [][2]string
-	for _, g := range groups {
-		obj := g[0]
-		for _, act := range g[1:] {
-			out = append(out, [2]string{obj, act})
-		}
-	}
-	return out
-}
-
-// Enforcer wraps a Casbin enforcer loaded with the RBAC model and the
-// built-in role policies. It is safe for concurrent use (Casbin guards its
-// policy stores internally).
+// Checks are answered from an immutable in-memory snapshot, while a Casbin
+// enforcer built from the same model and rules is kept alongside as the
+// framework's public facade (its own Enforce is what unit tests compare
+// against).
 type Enforcer struct {
-	e *casbin.Enforcer
+	e   *casbin.Enforcer
+	set atomic.Pointer[permSet]
+	mu  sync.Mutex // serializes policy writes and reloads
 }
 
-// NewEnforcer builds an in-memory enforcer with the built-in role matrix.
+// NewEnforcer builds an empty enforcer: every permission comes from the stored
+// groups, so no rule exists until the policies are loaded (Store.EnsureStorage
+// / Store.Reload).
 func NewEnforcer() (*Enforcer, error) {
 	m, err := model.NewModelFromString(Model)
 	if err != nil {
@@ -137,28 +99,86 @@ func NewEnforcer() (*Enforcer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rbac: creating enforcer: %w", err)
 	}
-	for role, ps := range rolePolicies() {
-		for _, p := range ps {
-			if _, err := e.AddPolicy(role, p[0], p[1]); err != nil {
-				return nil, fmt.Errorf("rbac: adding policy for %s: %w", role, err)
-			}
-		}
+	en := &Enforcer{e: e}
+	en.set.Store(newPermSet())
+	return en, nil
+}
+
+// snapshot returns the current policy set.
+func (en *Enforcer) snapshot() *permSet {
+	if s := en.set.Load(); s != nil {
+		return s
 	}
-	return &Enforcer{e: e}, nil
+	return newPermSet()
+}
+
+// ReloadPolicies replaces every policy with the given role → permissions map.
+// The new rule set becomes visible atomically, so no request sees a partially
+// applied change.
+func (en *Enforcer) ReloadPolicies(policies map[string][]string) {
+	en.mu.Lock()
+	defer en.mu.Unlock()
+	en.install(policies)
+}
+
+// install swaps in the new rule set and rebuilds the Casbin facade. It must be
+// called with en.mu held.
+func (en *Enforcer) install(policies map[string][]string) {
+	next := en.snapshot().clone() // keeps role links and direct user policies
+	next.rolePerms = make(map[string]map[string]bool, len(policies))
+	// Casbin's facade is rebuilt from the same rules so Enforce keeps agreeing
+	// with the snapshot.
+	_, _ = en.e.RemoveFilteredPolicy(0)
+	for role, perms := range policies {
+		cp := make(map[string]bool, len(perms))
+		for _, perm := range perms {
+			obj, act := SplitPerm(perm)
+			if act == "" {
+				continue
+			}
+			cp[perm] = true
+			_, _ = en.e.AddPolicy(role, obj, act)
+		}
+		next.rolePerms[role] = cp
+	}
+	en.set.Store(next)
 }
 
 // AssignRole links a user id to a role (Casbin g rule).
 func (en *Enforcer) AssignRole(userID, role string) error {
+	if role == "" {
+		return nil
+	}
+	en.mu.Lock()
+	defer en.mu.Unlock()
 	if _, err := en.e.AddRoleForUser(userID, role); err != nil {
 		return fmt.Errorf("rbac: assigning role %q to %q: %w", role, userID, err)
 	}
+	next := en.snapshot().clone()
+	for _, existing := range next.userRoles[userID] {
+		if existing == role {
+			en.set.Store(next)
+			return nil
+		}
+	}
+	next.userRoles[userID] = append(next.userRoles[userID], role)
+	en.set.Store(next)
 	return nil
 }
 
 // HasPermission reports whether userID may perform act on obj.
 func (en *Enforcer) HasPermission(userID, obj, act string) bool {
-	ok, err := en.e.Enforce(userID, obj, act)
-	return err == nil && ok
+	perm := obj + ":" + act
+	set := en.snapshot()
+	if set.userPerms[userID][perm] {
+		return true
+	}
+	for _, role := range set.userRoles[userID] {
+		if set.rolePerms[role][perm] {
+			return true
+		}
+	}
+	return false
 }
 
 // HasPerm is a convenience taking a permission constant like "page:create".
@@ -167,29 +187,62 @@ func (en *Enforcer) HasPerm(userID, perm string) bool {
 	return en.HasPermission(userID, obj, act)
 }
 
-// RolesOf returns the roles assigned to userID.
-func (en *Enforcer) RolesOf(userID string) []string {
-	roles, err := en.e.GetRolesForUser(userID)
-	if err != nil {
-		return nil
-	}
-	return roles
+// HasRolePerm reports whether the role itself grants the permission (used by
+// the groups API to report what a group may do).
+func (en *Enforcer) HasRolePerm(role, perm string) bool {
+	return en.snapshot().rolePerms[role][perm]
 }
 
-// AddPolicy adds a custom policy row (custom roles defined via Casbin
-// policies). The subject may be a role or a user id directly.
+// RolesOf returns the roles assigned to userID.
+func (en *Enforcer) RolesOf(userID string) []string {
+	return append([]string(nil), en.snapshot().userRoles[userID]...)
+}
+
+// AddPolicy grants a permission to a subject directly — a role name or a user
+// id, without a role link.
 func (en *Enforcer) AddPolicy(sub, obj, act string) error {
+	en.mu.Lock()
+	defer en.mu.Unlock()
 	if _, err := en.e.AddPolicy(sub, obj, act); err != nil {
 		return fmt.Errorf("rbac: adding policy: %w", err)
 	}
+	next := en.snapshot().clone()
+	perm := obj + ":" + act
+	if strings.HasPrefix(sub, "user:") {
+		if next.userPerms[sub] == nil {
+			next.userPerms[sub] = map[string]bool{}
+		}
+		next.userPerms[sub][perm] = true
+	} else {
+		if next.rolePerms[sub] == nil {
+			next.rolePerms[sub] = map[string]bool{}
+		}
+		next.rolePerms[sub][perm] = true
+	}
+	en.set.Store(next)
 	return nil
 }
 
 // RemoveRole unlinks a user from a role (removes the g rule).
 func (en *Enforcer) RemoveRole(userID, role string) error {
+	en.mu.Lock()
+	defer en.mu.Unlock()
 	if _, err := en.e.RemoveGroupingPolicy(userID, role); err != nil {
 		return fmt.Errorf("rbac: removing role %q from %q: %w", role, userID, err)
 	}
+	next := en.snapshot().clone()
+	kept := next.userRoles[userID][:0]
+	for _, r := range next.userRoles[userID] {
+		if r != role {
+			kept = append(kept, r)
+		}
+	}
+	if len(kept) == 0 {
+		delete(next.userRoles, userID)
+	} else {
+		next.userRoles[userID] = kept
+	}
+	en.set.Store(next)
 	return nil
 }
 
