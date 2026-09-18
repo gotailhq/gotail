@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { api } from "./api";
-import { hasPermission, logout, PERM, useAuth } from "./auth";
+import { hasPermission, logout, PERM, useAuth, type User } from "./auth";
 import { mark } from "./brand";
 import { initials } from "./format";
 import { fetchSnippetTypes, type SnippetType } from "./blocks/chooserdata";
@@ -67,6 +67,50 @@ function NavGroup({ title, children }: { title?: string; children: ReactNode }) 
     <div className="space-y-0.5">
       {title && <p className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{title}</p>}
       {children}
+    </div>
+  );
+}
+
+// The account row at the bottom of the sidebar: the avatar and the name open the
+// account's own profile, the icon on the right signs out. It is one row rather
+// than two so it reads as part of the sidebar instead of a form under it.
+//
+// The first line is who it is — the name, or the address when the account has
+// none — and the second is what is left over: the address when a name took the
+// first line, otherwise the group, which is the thing that decides what this
+// sidebar shows. It mirrors the header above, a name over a smaller line.
+function AccountRow({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const name = [user.first_name, user.last_name].filter(Boolean).join(" ");
+  const group = user.role || (user.is_superuser ? "Superuser" : "No group");
+  return (
+    <div className="flex items-center gap-1">
+      <Link
+        to={`/users/${user.id}`}
+        title={user.email}
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      >
+        <span
+          aria-hidden="true"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/15 ring-inset"
+        >
+          {initials(user.email)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-zinc-100">{name || user.email}</span>
+          <span className="block truncate text-xs text-zinc-400" title={name ? user.email : undefined}>
+            {name ? user.email : group}
+          </span>
+        </span>
+      </Link>
+      <button
+        type="button"
+        onClick={onLogout}
+        aria-label="Log out"
+        title="Log out"
+        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-zinc-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      >
+        <LogoutIcon className="size-4" />
+      </button>
     </div>
   );
 }
@@ -244,33 +288,8 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
         )}
       </nav>
 
-      <div className="mt-4 space-y-1 border-t border-white/10 pt-3">
-        {user && (
-          <div className="rounded-lg px-3 py-2">
-            <Link
-              to={`/users/${user.id}`}
-              aria-label={`Edit ${user.email}`}
-              className="flex items-center gap-2.5 rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white" aria-hidden="true">
-                {initials(user.email)}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-xs text-zinc-300 hover:text-white" title={user.email}>
-                {user.email}
-              </span>
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                void logout().then(() => nav("/login"));
-              }}
-              className="ml-[42px] mt-1 inline-flex cursor-pointer items-center gap-1.5 py-0.5 text-xs text-zinc-400 hover:text-white"
-            >
-              <LogoutIcon className="size-3.5" />
-              Log out
-            </button>
-          </div>
-        )}
+      <div className="mt-4 border-t border-white/10 pt-3">
+        {user && <AccountRow user={user} onLogout={() => void logout().then(() => nav("/login"))} />}
       </div>
     </aside>
   );

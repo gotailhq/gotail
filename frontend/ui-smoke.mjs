@@ -237,6 +237,139 @@ dom = await render(session, "/admin/users");
 check("users list renders the admin account", dom.includes(EMAIL));
 check("users list mentions the groups screen", dom.includes("Groups"));
 
+// 9. The account screens ask the browser not to fill its own saved admin login
+// into them. Chrome reads an email field next to a password field as a sign-in
+// form, so on the account being edited it would drop in the signed-in admin's
+// password — which a save would then store on that account.
+const adminID = await session.evaluate(`fetch("/admin/api/users", { credentials: "same-origin" })
+  .then((r) => r.json())
+  .then((d) => (d.users ?? []).find((u) => u.email === ${JSON.stringify(EMAIL)})?.id ?? 0)`);
+check("the admin account can be found for the form check", adminID > 0, `id=${adminID}`);
+
+dom = await render(session, "/admin/users/new");
+check("the add-account form marks its password as a new password", dom.includes('autocomplete="new-password"'), dom.match(/<input[^>]*password[^>]*>/)?.[0] ?? "no password input");
+check("the add-account form turns autofill off for its other fields", (dom.match(/autocomplete="off"/g) ?? []).length >= 3, `${(dom.match(/autocomplete="off"/g) ?? []).length} fields`);
+
+dom = await render(session, `/admin/users/${adminID}`);
+check("the account edit form marks its password as a new password", dom.includes('autocomplete="new-password"'));
+check("the account edit form turns autofill off for the address", dom.includes('autocomplete="off"'));
+
+// The login screen is the one place the browser may fill, and it says so.
+dom = await render(session, "/admin/login");
+check("the login form still allows the saved login", dom.includes('autocomplete="current-password"'));
+
+// 10. The sidebar footer is one account row — avatar and name opening the profile,
+// a single log-out button beside them — that lines up, stays inside the sidebar,
+// and shortens a long address instead of widening it.
+await session.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+await render(session, "/admin/pages");
+const me = JSON.parse(await session.evaluate(`fetch("/admin/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => JSON.stringify(d.user))`));
+const footer = JSON.parse(
+  await session.evaluate(`(() => {
+    const side = document.querySelector("#admin-sidebar");
+    const link = side?.querySelector('a[href*="/users/"]');
+    const out = side?.querySelector('button[aria-label="Log out"]');
+    if (!side || !link || !out) {
+      return JSON.stringify({ missing: { sidebar: !side, link: !link, logOut: !out } });
+    }
+    const box = (el) => {
+      const b = el.getBoundingClientRect();
+      return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), cy: Math.round(b.y + b.height / 2) };
+    };
+    const lineEls = [...link.querySelectorAll("span > span")];
+    const was = lineEls.map((s) => s.textContent);
+    const long = "anastasia.svensson-worthington@a-rather-long-domain.example.com";
+    lineEls.forEach((s) => {
+      s.textContent = long;
+    });
+    const longOverflows = lineEls.length > 0 && lineEls.every((s) => s.scrollWidth > s.clientWidth);
+    lineEls.forEach((s, i) => {
+      s.textContent = was[i];
+    });
+    const style = getComputedStyle(lineEls[0]);
+    return JSON.stringify({
+      side: box(side),
+      row: box(link.parentElement),
+      link: box(link),
+      out: box(out),
+      avatar: box(link.querySelector("span")),
+      href: link.getAttribute("href"),
+      profileLinks: [...side.querySelectorAll('a[href*="/users/"]')].length,
+      lines: [...link.querySelectorAll("span > span")].map((s) => s.textContent.trim()),
+      ellipsis: style.textOverflow,
+      longOverflows,
+      sidebarScrollWidth: side.scrollWidth,
+      sidebarClientWidth: side.clientWidth,
+      logOutButtons: side.querySelectorAll('button[aria-label="Log out"]').length,
+    });
+  })()`)
+);
+check("the sidebar footer renders an account row", !footer.missing, JSON.stringify(footer));
+// The SPA runs with basename "/admin", so the link's href carries it while
+// location.pathname does not.
+if (footer.missing) {
+  console.log("SKIP  the rest of the footer checks: the row did not render");
+} else {
+  check("the account row opens the account's own profile", footer.href.endsWith(`/users/${me.id}`), `${footer.href} vs /users/${me.id}`);  check("the footer links to one account only", footer.profileLinks === 1, `${footer.profileLinks} profile links`);
+  check("the footer holds exactly one log-out button", footer.logOutButtons === 1, JSON.stringify(footer));
+  check(
+    "the log-out button and the avatar share a centre line",
+    Math.abs(footer.avatar.cy - footer.out.cy) <= 2,
+    `avatar cy=${footer.avatar.cy}, button cy=${footer.out.cy}`
+  );
+  check(
+    "the account row fits inside the sidebar",
+    footer.link.x >= footer.side.x &&
+      footer.link.x + footer.link.w <= footer.side.x + footer.side.w + 1 &&
+      footer.out.x + footer.out.w <= footer.side.x + footer.side.w + 1,
+    `row=${JSON.stringify(footer.link)} button=${JSON.stringify(footer.out)} side=${JSON.stringify(footer.side)}`
+  );
+  check(
+    "the account row sits at the bottom of the sidebar",
+    footer.side.y + footer.side.h - (footer.row.y + footer.row.h) <= 17,
+    `gap=${footer.side.y + footer.side.h - (footer.row.y + footer.row.h)}`
+  );
+  check("the log-out button has a real hit area", footer.out.w >= 28 && footer.out.h >= 28, JSON.stringify(footer.out));
+  const meName = [me.first_name, me.last_name].filter(Boolean).join(" ");
+  const meGroup = me.role || (me.is_superuser ? "Superuser" : "No group");
+  check(
+    "the account row shows who is signed in",
+    JSON.stringify(footer.lines) === JSON.stringify(meName ? [meName, me.email] : [me.email, meGroup]),
+    JSON.stringify(footer.lines)
+  );
+  check("the address is shortened rather than wrapped", footer.ellipsis === "ellipsis", footer.ellipsis);
+  check(
+    "a long line does not widen the sidebar",
+    footer.longOverflows === true && footer.sidebarScrollWidth <= footer.sidebarClientWidth,
+    `overflow=${footer.longOverflows} scroll=${footer.sidebarScrollWidth} client=${footer.sidebarClientWidth}`
+  );
+
+  // The row really opens the profile, and the button really signs out. The SPA
+  // runs with basename "/admin", so both the href and the path carry it.
+  await session.evaluate(`document.querySelector('#admin-sidebar a[href*="/users/"]').click()`);
+  await sleep(1500);
+  check(
+    "clicking the account row opens the profile",
+    (await session.evaluate("location.pathname")) === `/admin/users/${me.id}`,
+    await session.evaluate("location.pathname")
+  );
+
+  await session.evaluate(`document.querySelector('#admin-sidebar button[aria-label="Log out"]').click()`);
+  await sleep(2000);
+  check("logging out leaves the admin", (await session.evaluate("location.pathname")) === "/admin/login", await session.evaluate("location.pathname"));
+  const afterLogout = await session.evaluate(`fetch("/admin/api/me", { credentials: "same-origin" }).then((r) => r.status)`);
+  check("the session is gone after logging out", afterLogout === 401, `status=${afterLogout}`);
+  check("the footer has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
+
+  // Leave the browser profile signed in, as it was found.
+  await session.evaluate(`fetch("/admin/api/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify({ email: ${JSON.stringify(EMAIL)}, password: ${JSON.stringify(PASSWORD)} }),
+  }).then((r) => r.status)`);
+}
+
 await session.send("Page.close").catch(() => undefined);
 ws.close();
 

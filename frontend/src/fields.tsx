@@ -49,6 +49,23 @@ function SnippetSelect({
   );
 }
 
+// autoCompleteFor keeps the browser from filling a field with what it saved for
+// this admin.
+//
+// On the account screens a password field means "the new password for the
+// account being edited" (blank = leave it alone), but Chrome reads an email
+// field next to a password field as a sign-in form and fills the signed-in
+// admin's own saved password — which a later save would then store on that
+// account. It ignores autocomplete="off" on password inputs, while
+// "new-password" is the value it honours for "this is not a login credential";
+// the address beside it is marked off for the same reason.
+//
+// The login and first-run screens say what they are instead ("username",
+// "current-password"), so the browser may fill them as usual.
+function autoCompleteFor(kind: string): string {
+  return kind === "password" ? "new-password" : "off";
+}
+
 export function Field({
   field,
   form,
@@ -84,7 +101,7 @@ export function Field({
     </>
   );
   const help = field.help_text ? <Description>{field.help_text}</Description> : null;
-
+  const autoComplete = autoCompleteFor(field.kind);
   // Hints render *outside* the field control on purpose: HeroUI's TextField and
   // Select publish a react-aria TextContext whose only slots are "description"
   // and "errorMessage", and any RAC Text (which heroUI's Typography is) inside
@@ -238,7 +255,7 @@ export function Field({
           onChange={set}
         >
           <Label>{labelText}</Label>
-          <Input />
+          <Input autoComplete={autoComplete} />
           {help}
         </TextField>
       );

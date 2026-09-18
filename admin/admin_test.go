@@ -360,6 +360,11 @@ func TestLoginAndDashboard(t *testing.T) {
 	if fmt.Sprint(user["email"]) != "admin@test.dev" || fmt.Sprint(out["site_name"]) != "Test Site" {
 		t.Fatalf("me: %v", out)
 	}
+	// The name travels with the session so the sidebar can show it above the
+	// address instead of only the address.
+	if fmt.Sprint(user["first_name"]) != "Admin" || fmt.Sprint(user["last_name"]) != "User" {
+		t.Errorf("me name = %v %v", user["first_name"], user["last_name"])
+	}
 
 	// Dashboard returns counts and the snippet table.
 	w, out = doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil)

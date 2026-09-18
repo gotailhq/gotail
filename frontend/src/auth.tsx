@@ -13,6 +13,10 @@ export type User = {
   is_superuser: boolean;
   // Group name; empty when the account has no group.
   role?: string;
+  // The account's name, shown above the address in the sidebar footer; empty
+  // for accounts created without one.
+  first_name?: string;
+  last_name?: string;
   // Every permission the account holds ("page:create", …). A superuser holds
   // all of them.
   permissions?: string[];

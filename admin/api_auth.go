@@ -105,25 +105,30 @@ func (s *Server) apiMe(c *gin.Context) {
 		apiError(c, http.StatusUnauthorized, "not authenticated")
 		return
 	}
+	account := s.accountOf(sess.UserID)
 	c.JSON(http.StatusOK, gin.H{
 		"user": gin.H{
 			"id":           sess.UserID,
 			"email":        sess.Email,
 			"is_superuser": sess.Superuser,
-			"role":         s.roleOf(sess.UserID),
+			"role":         account.Role,
+			"first_name":   account.FirstName,
+			"last_name":    account.LastName,
 			"permissions":  s.currentPermissions(sess),
 		},
 		"site_name": s.siteName,
 	})
 }
 
-// roleOf returns the stored group of an account ("" when it has none).
-func (s *Server) roleOf(userID uint) string {
+// accountOf returns the stored account, for the parts of it the session does not
+// carry: the group that decides its permissions, and the name the chrome shows
+// in place of an address.
+func (s *Server) accountOf(userID uint) auth.User {
 	var u auth.User
-	if err := s.db.Model(&auth.User{}).Select("role").First(&u, userID).Error; err != nil {
-		return ""
+	if err := s.db.Select("role", "first_name", "last_name").First(&u, userID).Error; err != nil {
+		return auth.User{}
 	}
-	return u.Role
+	return u
 }
 
 // currentPermissions lists the permissions the session holds.
