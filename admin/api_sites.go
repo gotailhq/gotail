@@ -213,10 +213,12 @@ func (s *Server) idParam(c *gin.Context) (uint, bool) {
 func (s *Server) apiSettings(c *gin.Context) {
 	sess := currentSession(c)
 	canView := sess != nil && (sess.Superuser || s.enforcer.HasPerm(userKey(sess.UserID), rbac.PermSettingsView))
+	canAudit := sess != nil && (sess.Superuser || s.enforcer.HasPerm(userKey(sess.UserID), rbac.PermAuditView))
 	c.JSON(http.StatusOK, gin.H{
 		"locales":     strings.Join(s.catalog.Locales(), ", "),
 		"show_sites":  canView,
 		"show_groups": canView,
+		"show_audit":  canAudit,
 		"items":       s.settingsSections(canView),
 	})
 }

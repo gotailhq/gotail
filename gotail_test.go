@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/page"
 )
 
@@ -101,6 +103,75 @@ func TestAppEndToEnd(t *testing.T) {
 	app.Engine().ServeHTTP(w, httptest.NewRequest("GET", "/robots.txt", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "User-agent: *") {
 		t.Fatalf("robots: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// TestAuditRetention checks the retention job: entries older than the window go,
+// recent ones stay, and a negative setting keeps everything.
+func TestAuditRetention(t *testing.T) {
+	const oldEntry = "old.action"
+	seed := func(t *testing.T, app *gotail.App) {
+		t.Helper()
+		db := app.DB()
+		if err := db.Create(&audit.Entry{Action: oldEntry, CreatedAt: time.Now().UTC().AddDate(0, 0, -10)}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&audit.Entry{Action: "recent.action", CreatedAt: time.Now().UTC()}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(t *testing.T, app *gotail.App, action string) int64 {
+		t.Helper()
+		var n int64
+		if err := app.DB().Model(&audit.Entry{}).Where("action = ?", action).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// The default window (0 → DefaultAuditRetentionDays).
+	app, err := gotail.New(gotail.Config{DatabaseURL: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, app)
+	app.StartAuditRetention()
+	if n := count(t, app, oldEntry); n != 0 {
+		t.Errorf("an entry older than the window survived the default retention: %d", n)
+	}
+	if n := count(t, app, "recent.action"); n != 1 {
+		t.Errorf("a recent entry was purged: %d", n)
+	}
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// An explicit window.
+	app2, err := gotail.New(gotail.Config{DatabaseURL: ":memory:", AuditRetentionDays: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, app2)
+	app2.StartAuditRetention()
+	if n := count(t, app2, oldEntry); n != 1 {
+		t.Errorf("a 10-day-old entry was purged with a 30-day window: %d", n)
+	}
+	if err := app2.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Negative keeps everything.
+	app3, err := gotail.New(gotail.Config{DatabaseURL: ":memory:", AuditRetentionDays: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, app3)
+	app3.StartAuditRetention()
+	if n := count(t, app3, oldEntry); n != 1 {
+		t.Errorf("retention was applied despite being disabled: %d", n)
+	}
+	if err := app3.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

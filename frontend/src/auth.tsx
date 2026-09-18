@@ -51,6 +51,7 @@ export const PERM = {
   mediaView: "media:view",
   userManage: "user:manage",
   settingsView: "settings:view",
+  auditView: "audit:view",
 } as const;
 
 export function AuthProvider({ children }: { children: ReactNode }) {

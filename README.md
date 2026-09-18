@@ -63,6 +63,7 @@ Configuration is explicit in your code — the `gotail.Config` struct passed to 
 | `MediaDir` | Upload directory on disk | `media` |
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
 | `BaseURL` | Public base URL (sitemap/robots) | — |
+| `AuditRetentionDays` | How long the audit log is kept (7 days by default, -1 = keep forever) | `7` |
 
 
 ## Defining page types
@@ -151,51 +152,46 @@ Register it in `main.go` before `SetupAdmin`:
 app.RegisterSetting(&SiteSettings{})
 ```
 
-## Groups and permissions
+## Audit log
 
-Who may do what is data, not code: a **group** is a row in the `roles` table plus
-one `role_permissions` row per granted permission, and accounts are assigned a
-group by name (the `role` column on `users`). Manage them in the admin under
-**Settings → Groups** — create a group, tick the parts of the admin it may reach,
-then pick it for an account on the user screen.
+Every change made in the admin is recorded: content, accounts, groups, sites,
+settings — with who did it, when, from which address, and whether it succeeded.
+Sign-ins, failed sign-ins and sign-outs are recorded too, as are refused attempts
+("tried to publish, was not allowed"). Passwords are never written.
 
-Four groups are seeded the first time a project starts, with sensible defaults,
-and from then on they are ordinary groups — adjustable, renamable and deletable.
-Seeding happens once: a group a project deletes (say it has no use for
-`moderator`, or replaced `viewer` with its own read-only group) does not come
-back on the next start, and the freed name can be reused for a group of its own.
+Read it in **Settings → Audit log**. The table pages through the entries and can
+be filtered by text, action, date range and refusals only; anything a project
+needs to keep can be downloaded as CSV, and the download follows the filters on
+screen. Reading the log needs the `audit:view` permission (the `viewer` group has
+it by default), which is separate from `settings:view` on purpose.
 
-| Group | Default permissions |
-|---|---|
-| `admin` | everything, including users and settings |
-| `editor` | pages, snippets and media (create/edit/publish/delete), no users or settings |
-| `moderator` | editor plus approving and rejecting submitted content |
-| `viewer` | read-only: pages, snippets, media, users and settings |
+The text search reads one word at a time, in any order, and every word has to
+match somewhere — action, object, details, address, or the account that acted:
 
-Permission keys are `object:action` (`page:publish`, `media:upload`, …) and the
-catalog — every key with its label and its admin section — lives in
-`core/rbac/permissions.go`; that catalog is what the group editor renders, so a
-new permission constant shows up as a checkbox with no frontend change.
+- `page delete` finds `page.delete`, and so does `delete page`.
+- `anna publish` finds what Anna published: `anna` matches her address, `publish`
+  the action.
+- `anna.svensson` finds everything Anna did, plus the failed sign-ins recorded
+  against her address.
+
+Actions are shown the way they are stored (`group.delete`, not "Group delete"),
+so the screen, the filter, the search box and the CSV all use the same words.
+
+Entries live in the `audit_log` table and are deleted after
+`Config.AuditRetentionDays` (7 days by default, negative to keep everything), so
+raise it if you need a longer trail.
+
+Recording is automatic: one middleware wraps the authenticated API and writes a row
+for every state-changing request, so a new admin route is audited as soon as it
+exists. Code that wants to say more than the route does adds one line:
 
 ```go
-// Programmatic checks, e.g. in your own handler or a template helper:
-en, _ := rbac.NewEnforcer()
-en.HasPerm("user:3", rbac.PermPagePublish)
+admin.Audit(c, "Published “Home”")
 ```
-
-The in-memory enforcer is rebuilt from the database whenever a group changes and
-once at startup, so a permission change takes effect on the next request; a
-superuser bypasses groups entirely. Every route enforces the matrix server-side
-(`requirePerm(rbac.PermPagePublish)` and friends), and the admin navigates by it
-too: `/admin/api/me` reports the permissions of the signed-in account, the
-sidebar leaves out the sections its group cannot open, and a deep link to one of
-them renders a "No access" screen instead of a screen full of 403s. The API
-remains the authority either way.
 
 ## Custom permissions
 
-A project can add its own permissions that you can use in your APIs, in cases if you have a custom screen or feature that is not covered by the built-in sections and you want to gate it by group. Declare the section with `rbac.RegisterGroupsSection`, then add
-its permissions to it:
+A project can add its own permissions that you can use in your APIs, in cases if you have a custom screen or feature that is not covered by the built-in permissions. Declare the section with `rbac.RegisterGroupsSection`, then add its permissions to it:
 
 ```go
 package permissions
@@ -347,6 +343,7 @@ core/versioning/   revisions, field + stream diffs, restore
 core/search/       portable content index backend (+ isolated Postgres FTS backend)
 core/i18n/         message catalog, language negotiation, URL variants
 core/auth/         users (bcrypt), session store, gin middleware
+core/audit/        the admin audit log: entries, filters, retention purge
 core/rbac/         Casbin v3 model; groups and their permissions (roles + role_permissions tables, editable in the admin); permission catalog; enforcer
 core/seo/          SEO fields (meta title/description/og image)
 core/hooks/        hook registration + execution (first error aborts)
@@ -361,7 +358,7 @@ All tests run on in-memory/file SQLite:
 go test ./...
 ```
 
-Two scripts exercise the running application end to end. Start the demo
+Three scripts exercise the running application end to end. Start the demo
 (`cd demo && go run .`), then:
 
 ```powershell
@@ -374,9 +371,12 @@ node frontend/ui-smoke.mjs http://localhost:8081
 # Signs in as a media-only account and asserts that the sidebar hides what the
 # group cannot open and that gated routes show the "No access" screen
 node frontend/ui-permissions.mjs http://localhost:8081
+
+# Drives the audit log screen: the date filter row and its calendar popover
+node frontend/ui-audit.mjs http://localhost:8081
 ```
 
-Both `ui-*.mjs` scripts need Chrome listening on port 9333:
+The three `ui-*.mjs` scripts need Chrome listening on port 9333:
 
 ```powershell
 & "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new `

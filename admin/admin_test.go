@@ -20,6 +20,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/admin"
+	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
@@ -211,6 +212,11 @@ func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &author{}, &testDirectSnippet{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
 	if err := page.MigrateExtras(db); err != nil {
+		t.Fatal(err)
+	}
+	// The audit log is part of the core schema (gotail.New migrates it); the
+	// admin server records into it, so the test database needs it too.
+	if err := audit.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
 

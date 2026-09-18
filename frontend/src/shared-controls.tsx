@@ -5,9 +5,11 @@
 // (datetime), "YYYY-MM-DD" (date) or "HH:mm" (time). HeroUI date controls
 // work on @internationalized/date values, so these helpers bridge the two.
 
-import { type ReactNode } from "react";
-import { Calendar, DatePicker, DateField, Label, NumberField, TimeField } from "@heroui/react";
+import { useState, type ReactNode } from "react";
+import { Button, Calendar, DateField, DatePicker, Label, NumberField, Popover, RangeCalendar, TimeField } from "@heroui/react";
 import { CalendarDate, CalendarDateTime, Time } from "@internationalized/date";
+import type { DateValue } from "react-aria-components";
+import { CalendarIcon } from "./icons";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -189,5 +191,122 @@ export function DateControl({
         </>
       )}
     </DatePicker.Root>
+  );
+}
+
+// DayRange and the date maths live in ./dayrange, so they can be tested in a
+// non-UTC timezone without a browser.
+import {
+  DAY_RANGE_DAYS,
+  dayRange,
+  dayRangeLabel,
+  endDay,
+  localBounds,
+  matchesPreset,
+  presetLabel,
+  startDay,
+  type DayRange,
+} from "./dayrange";
+
+// Re-exported so a screen imports the type from the control it uses.
+export type { DayRange };
+
+// parseDay turns a plain day into a CalendarDate. Reading the numbers straight
+// out of the string (rather than going through a Date) keeps the day exactly as
+// written, whatever the timezone of the browser.
+function parseDay(day?: string): CalendarDate | null {
+  if (!day) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
+  if (!m) return null;
+  return new CalendarDate(Number(m[1]), Number(m[2]), Number(m[3]));
+}
+
+// DateRangeControl is the date filter: a single button that opens the widget.
+// Inside are the presets (Today, Last 7 days, Last 30 days) and the calendar for
+// anything else, so the filter line stays one control wide and the common cases
+// are one click away.
+//
+// HeroUI's Popover is react-aria's DialogTrigger, which needs a trigger of its
+// own — passing isOpen alone does nothing.
+export function DateRangeControl({
+  value,
+  onChange,
+  onClear,
+}: {
+  value: DayRange;
+  onChange: (range: DayRange) => void;
+  // Clears the date filter (the button in the widget says "Any dates").
+  onClear: () => void;
+}) {
+  const selection = matchesPreset(value) ?? (value.start || value.end ? "custom" : null);
+  // The calendar speaks in inclusive days, while the range stores an exclusive
+  // upper bound: hand it the last day the reader should see, or it highlights one
+  // day too many.
+  const start = parseDay(startDay(value));
+  const end = parseDay(endDay(value));
+  // Picking dates is the end of the interaction, so the widget closes itself;
+  // clicking through presets one by one is still possible because only the
+  // chosen one applies a change.
+  const [open, setOpen] = useState(false);
+  const apply = (range: DayRange) => {
+    onChange(range);
+    setOpen(false);
+  };
+  return (
+    <Popover isOpen={open} onOpenChange={setOpen}>
+      <Popover.Trigger>
+        <Button size="sm" variant="outline">
+          <CalendarIcon className="size-4" />
+          {dayRangeLabel(value)}
+        </Button>
+      </Popover.Trigger>
+      <Popover.Content className="p-4">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+          {DAY_RANGE_DAYS.map((days) => (
+            <Button
+              key={days}
+              size="sm"
+              variant={selection === days ? "primary" : "outline"}
+              onPress={() => apply(dayRange(days))}
+            >
+              {presetLabel(days)}
+            </Button>
+          ))}
+          <Button
+            size="sm"
+            variant={selection === null ? "primary" : "ghost"}
+            onPress={() => {
+              onClear();
+              setOpen(false);
+            }}
+          >
+            Any dates
+          </Button>
+        </div>
+        <div className="pt-3">
+          <RangeCalendar.Root
+            value={start && end ? { start, end } : null}
+            onChange={(range) => {
+              if (!range) return;
+              // The same local bounds the presets use: the days the calendar
+              // shows are the reader's days.
+              const first = new Date(range.start.year, range.start.month - 1, range.start.day);
+              const last = new Date(range.end.year, range.end.month - 1, range.end.day);
+              apply(localBounds(first, last));
+            }}
+          >
+            <RangeCalendar.Header>
+              <RangeCalendar.NavButton slot="previous" />
+              <RangeCalendar.Heading />
+              <RangeCalendar.NavButton slot="next" />
+            </RangeCalendar.Header>
+            <RangeCalendar.Grid>
+              <RangeCalendar.GridHeader>{(day) => <RangeCalendar.HeaderCell>{day}</RangeCalendar.HeaderCell>}</RangeCalendar.GridHeader>
+              <RangeCalendar.GridBody>{(date) => <RangeCalendar.Cell date={date} />}</RangeCalendar.GridBody>
+            </RangeCalendar.Grid>
+          </RangeCalendar.Root>
+        </div>
+      </Popover.Content>
+    </Popover>
   );
 }

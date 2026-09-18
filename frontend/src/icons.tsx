@@ -196,7 +196,16 @@ export const GroupsIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Padlock — marks the groups shipped with the framework.
+// Calendar — the date filter's trigger button.
+export const CalendarIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="5.5" width="17" height="15" rx="2" />
+    <path d="M3.5 10h17" />
+    <path d="M8 3.5v4M16 3.5v4" />
+  </Svg>
+);
+
+// Padlock — the "no access" screen.
 export const LockIcon = (p: IconProps) => (
   <Svg {...p}>
     <rect x="5" y="10.5" width="14" height="9.5" rx="2" />

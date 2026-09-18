@@ -6,10 +6,13 @@
 package admin
 
 import (
+	"log/slog"
+
 	"github.com/gin-gonic/gin"
 
 	"gorm.io/gorm"
 
+	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
@@ -29,6 +32,8 @@ type Server struct {
 	mediaStore *media.Store
 	catalog    *i18n.MessageCatalog
 	revisions  *versioning.Store
+	audit      *audit.Store
+	logger     *slog.Logger
 	siteName   string
 	setupToken string // one-time first-admin setup token; empty disables /admin/setup
 }
@@ -54,6 +59,8 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 		mediaStore: mediaStore,
 		catalog:    catalog,
 		revisions:  versioning.NewStore(db),
+		audit:      audit.NewStore(db),
+		logger:     slog.Default(),
 		siteName:   siteName,
 	}
 	s.revisions.SetLiveReader(s.pageLiveReader)
@@ -67,6 +74,28 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 
 // Engine exposes the underlying Gin engine (for gotail.App wiring).
 func (s *Server) Engine() *gin.Engine { return s.engine }
+
+// SetLogger replaces the logger used for internal failures (an audit write that
+// could not be stored, for instance). The app wires its configured logger in;
+// without it the server falls back to slog's default.
+func (s *Server) SetLogger(l *slog.Logger) {
+	if l != nil {
+		s.logger = l
+	}
+}
+
+// logf logs an internal failure. It never fails the request it came from.
+func (s *Server) logf(format string, args ...any) {
+	if s.logger == nil {
+		slog.Error("gotail admin: "+format, args...)
+		return
+	}
+	s.logger.Error("gotail admin: "+format, args...)
+}
+
+// AuditStore exposes the audit store (for gotail.App's retention job and for
+// tests).
+func (s *Server) AuditStore() *audit.Store { return s.audit }
 
 // Mount registers the admin JSON API routes on an external engine (used by
 // gotail.App to serve /admin/api/* alongside the public site). The route

@@ -119,6 +119,11 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 	// Protected JSON API.
 	api := r.Group("/api")
 	api.Use(s.requireAuthJSON())
+	// Audit recording wraps every authenticated request, so a state change is
+	// recorded no matter which handler performed it. It runs after the session
+	// middleware (it needs to know who acted) and after the handler (it needs the
+	// outcome).
+	api.Use(s.auditMiddleware())
 	{
 		api.GET("/me", s.apiMe)
 		api.POST("/logout", s.apiLogout)
@@ -181,6 +186,11 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 		api.GET("/settings-types", s.apiSettingTypes)
 		api.GET("/settings/:table", s.requirePerm(rbac.PermSettingsView), s.apiSettingGet)
 		api.PUT("/settings/:table", s.requirePerm(rbac.PermSettingsEdit), s.apiSettingSave)
+
+		// Audit log (read-only; the log itself is written by the middleware).
+		api.GET("/audit", s.requirePerm(rbac.PermAuditView), s.apiAuditList)
+		api.GET("/audit/actions", s.requirePerm(rbac.PermAuditView), s.apiAuditActions)
+		api.GET("/audit/export.csv", s.requirePerm(rbac.PermAuditView), s.apiAuditExport)
 		api.GET("/sites", s.requirePerm(rbac.PermSettingsView), s.apiSitesList)
 		api.GET("/sites/new", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteNewForm)
 		api.POST("/sites", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteNew)

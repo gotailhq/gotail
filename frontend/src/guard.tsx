@@ -24,6 +24,7 @@ const reasons: Record<string, string> = {
   "media:view": "browsing the image and document libraries",
   "user:manage": "managing accounts",
   "settings:view": "opening settings",
+  "audit:view": "reading the audit log",
 };
 
 export function ForbiddenPage({ perm }: { perm?: string }) {

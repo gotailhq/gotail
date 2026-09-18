@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 )
 
@@ -18,7 +19,8 @@ func currentSession(c *gin.Context) *auth.Session {
 }
 
 // requirePerm allows the request only if the session's user is a superuser or
-// holds the permission.
+// holds the permission. A refusal is recorded in the audit log: "who tried and
+// was not allowed" is the other half of a security trail.
 func (s *Server) requirePerm(perm string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		sess := currentSession(c)
@@ -30,6 +32,9 @@ func (s *Server) requirePerm(perm string) gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		id := sess.UserID
+		s.recordAction(c, &id, audit.ActionViewForbidden, "permission", nil, http.StatusForbidden,
+			"Refused "+perm+" on "+c.Request.Method+" "+c.FullPath())
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "permission denied"})
 	}
 }

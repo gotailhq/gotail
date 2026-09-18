@@ -96,3 +96,34 @@ async function uploadMultipart(path: string, fd: FormData): Promise<unknown> {
   }
   return data;
 }
+
+// download fetches a file from the API and hands it to the browser as a
+// download. It goes through fetch (not a plain link) so the session cookie is
+// sent and a refusal arrives as a readable error instead of an empty file; the
+// filename is taken from the response's Content-Disposition, so the server owns
+// the naming.
+export async function download(path: string): Promise<void> {
+  const res = await fetch(BASE + path, { credentials: "same-origin" });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const data = JSON.parse(await res.text()) as { error?: string };
+      if (data.error) msg = data.error;
+    } catch {
+      // non-JSON body: keep the status text
+    }
+    throw new ApiError(res.status, msg);
+  }
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const match = /filename="?([^";]+)"?/.exec(disposition);
+  const name = match?.[1] ?? "download";
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

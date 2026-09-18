@@ -55,9 +55,15 @@ var (
 	ErrInactiveUser = errors.New("auth: user is inactive")
 )
 
+// NormalizeEmail lowercases and trims an address, so sign-in, account creation
+// and the audit log all agree on what an email is.
+func NormalizeEmail(email string) string {
+	return strings.TrimSpace(strings.ToLower(email))
+}
+
 // Authenticate verifies email/password and returns the active user.
 func Authenticate(db *gorm.DB, email, password string) (*User, error) {
-	email = strings.TrimSpace(strings.ToLower(email))
+	email = NormalizeEmail(email)
 	var u User
 	if err := db.Where("email = ?", email).First(&u).Error; err != nil {
 		return nil, ErrInvalidCredentials
@@ -78,7 +84,7 @@ func Authenticate(db *gorm.DB, email, password string) (*User, error) {
 // command). It returns an error if a user with that email
 // already exists.
 func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (*User, error) {
-	email = strings.TrimSpace(strings.ToLower(email))
+	email = NormalizeEmail(email)
 	if email == "" || password == "" {
 		return nil, errors.New("auth: email and password are required")
 	}

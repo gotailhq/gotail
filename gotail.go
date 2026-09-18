@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/gotailhq/gotail/admin"
+	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/i18n"
@@ -62,7 +64,15 @@ type Config struct {
 	// BaseURL is the public base URL of the site (used in sitemap/robots and
 	// media URLs); defaults to "".
 	BaseURL string
+	// AuditRetentionDays is how long the admin audit log is kept. Unset (0) uses
+	// DefaultAuditRetentionDays; a negative value keeps every entry forever. The
+	// purge runs once at startup and then daily, in the background.
+	AuditRetentionDays int
 }
+
+// DefaultAuditRetentionDays is how long audit entries are kept when Config does
+// not say otherwise (Config.AuditRetentionDays of 0).
+const DefaultAuditRetentionDays = 7
 
 // App is a running GoTail application.
 type App struct {
@@ -77,6 +87,8 @@ type App struct {
 	searchB    search.SearchBackend
 	adminSrv   *admin.Server
 	siteH      *site.Handler
+	logger     *slog.Logger
+	stopAudit  chan struct{} // closes to stop the audit retention job
 }
 
 // New opens the database, migrates all core tables, and builds the stores
@@ -116,6 +128,11 @@ func New(cfg Config) (*App, error) {
 			return nil, fmt.Errorf("gotail: migrating %T: %w", m, err)
 		}
 	}
+	// The audit log: every admin action is recorded here (see admin/audit.go for
+	// what is written and Settings → Audit log for reading it).
+	if err := audit.Migrate(db); err != nil {
+		return nil, fmt.Errorf("gotail: %w", err)
+	}
 
 	sessions := auth.NewStore(0)
 	enforcer, err := rbac.NewEnforcer()
@@ -137,8 +154,77 @@ func New(cfg Config) (*App, error) {
 		mediaStore: mediaStore,
 		catalog:    catalog,
 		searchB:    search.NewPortableBackend(db),
+		logger:     slog.Default(),
 	}
 	return app, nil
+}
+
+// SetLogger replaces the logger used for internal failures (a message that
+// could not be recorded, an audit entry that could not be stored). Configuration
+// is code, so a project that wants structured output builds the logger and hands
+// it over before Run.
+func (a *App) SetLogger(l *slog.Logger) {
+	if l != nil {
+		a.logger = l
+		if a.adminSrv != nil {
+			a.adminSrv.SetLogger(l)
+		}
+	}
+}
+
+// StartAuditRetention deletes audit entries older than the retention window,
+// once immediately and then daily, until Close stops it. Entries are kept for
+// DefaultAuditRetentionDays unless Config says otherwise; a negative
+// AuditRetentionDays keeps them forever.
+//
+// Run calls this; an application that serves the App engine itself (instead of
+// calling Run) should call it too, once the database is ready.
+//
+// Short retention trades history for a small table. An audit log is also the
+// trail you want after an incident, so a project with stricter needs should
+// raise it (or set it negative and prune outside goTail, where rows can be
+// archived first).
+func (a *App) StartAuditRetention() {
+	days := a.cfg.AuditRetentionDays
+	if days < 0 || a.db == nil {
+		return // configured to keep everything
+	}
+	if days == 0 {
+		days = DefaultAuditRetentionDays
+	}
+	store := audit.NewStore(a.db)
+	purge := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cutoff := time.Now().UTC().AddDate(0, 0, -days)
+		n, err := store.PurgeBefore(ctx, cutoff)
+		if err != nil {
+			a.logger.Error("gotail: purging audit log", "error", err)
+			return
+		}
+		if n > 0 {
+			a.logger.Info("gotail: purged audit log", "entries", n, "older_than_days", days)
+		}
+	}
+
+	// The first pass runs now rather than in the goroutine, so a caller (and a
+	// test) can rely on the purge having happened once it returns.
+	purge()
+
+	a.stopAudit = make(chan struct{})
+	stop := a.stopAudit
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				purge()
+			}
+		}
+	}()
 }
 
 // DB exposes the underlying database (for application migrations and
@@ -221,6 +307,7 @@ func (a *App) SetupAdmin() {
 		}
 	}
 	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName)
+	srv.SetLogger(a.logger)
 	srv.Mount(a.engine)
 	a.adminSrv = srv
 }
@@ -402,6 +489,7 @@ func (a *App) SetupNoRoute() {
 // shows the welcome page where the first admin account is created.
 func (a *App) Run(addr string) error {
 	a.SetupNoRoute()
+	a.StartAuditRetention()
 	if link := a.setupLink(addr); link != "" {
 		fmt.Println("First admin setup: " + link)
 	}
@@ -460,8 +548,12 @@ func randomToken() string {
 	return hex.EncodeToString(b)
 }
 
-// Close releases the database connection.
+// Close releases the database connection and stops background jobs.
 func (a *App) Close() error {
+	if a.stopAudit != nil {
+		close(a.stopAudit)
+		a.stopAudit = nil
+	}
 	sqlDB, err := a.db.DB()
 	if err != nil {
 		return err

@@ -2,6 +2,7 @@ import { createBrowserRouter, Outlet } from "react-router-dom";
 import { PERM, RequireAuth } from "./auth";
 import { Shell } from "./chrome";
 import { RequirePermission } from "./guard";
+import { AuditLogPage } from "./pages/audit-log";
 import { DashboardPage } from "./pages/dashboard";
 import { DocumentsListPage } from "./pages/documents-list";
 import { GroupFormPage } from "./pages/group-form";
@@ -71,6 +72,9 @@ export const router = createBrowserRouter(
         { path: "settings/groups/:name", element: gate(PERM.settingsView, <GroupFormPage mode="edit" />) },
         // Declared after the static sites/groups routes so those win.
         { path: "settings/:table", element: gate(PERM.settingsView, <SettingFormPage />) },
+        // The audit log is readable by anyone with audit:view, including groups
+        // that cannot open Settings itself.
+        { path: "audit", element: gate(PERM.auditView, <AuditLogPage />) },
         // Unknown client routes (and router errors) render the admin's own
         // not-found screen instead of React Router's default error page.
         { path: "*", element: <NotFoundPage />, errorElement: <NotFoundPage /> },

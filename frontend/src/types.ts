@@ -165,6 +165,23 @@ export type SettingsSection = {
   icon: string | null;
 };
 
+// One row of the audit log (Go: admin/api_audit.go). "user" is empty for an
+// action nobody was signed in for, such as a failed sign-in.
+export type AuditRow = {
+  id: number;
+  action: string; // "page.publish", "login.failed", …
+  user_id?: number;
+  user?: string;
+  object_type?: string;
+  object_id?: number;
+  summary?: string;
+  details?: string;
+  ip_address?: string;
+  status: number;
+  failed: boolean;
+  created_at: string;
+};
+
 export type SiteRow = {
   id: number;
   hostname: string;

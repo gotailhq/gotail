@@ -12,10 +12,16 @@ import { Card, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import type { SettingsSection } from "../types";
 import { ActionButton, EmptyState, ErrorBanner, IconLink, LinkButton, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
-import { GlobeIcon, GroupsIcon, PencilIcon, PlusIcon, SettingsIcon } from "../icons";
+import { GlobeIcon, GroupsIcon, HistoryIcon, PencilIcon, PlusIcon, SettingsIcon } from "../icons";
 import { useDocumentTitle } from "../hooks";
 
-type SettingsData = { locales: string; show_sites: boolean; show_groups: boolean; items: SettingsSection[] };
+type SettingsData = {
+  locales: string;
+  show_sites: boolean;
+  show_groups: boolean;
+  show_audit: boolean;
+  items: SettingsSection[];
+};
 
 // One card of the section row: a title, the sentence that explains it, and the
 // actions that open it. The icon is rendered twice on purpose — muted in the
@@ -168,12 +174,31 @@ export function SettingsPage() {
                 </Table.ScrollContainer>
               </Table>
             </TableSurface>
-
-            <MutedText>
-              Each setting type holds a single row of project configuration, edited in place — there is no list, create or
-              delete screen for them.
-            </MutedText>
           </>
+        )}
+
+        {data?.show_audit && (
+          <Card>
+            <Card.Header>
+              <SectionTitle>
+                <span className="flex items-center gap-2">
+                  <HistoryIcon className="size-4" />
+                  Audit log
+                </span>
+              </SectionTitle>
+            </Card.Header>
+            <Card.Content className="space-y-3">
+              <p className="text-sm text-muted">
+                Everything that changed in the admin: content, accounts, groups and settings, with who did it, when, and from
+                which address. Refused attempts are recorded too. The log is read-only.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <ActionButton to="/audit" icon={<HistoryIcon className="size-4" />}>
+                  Open the audit log
+                </ActionButton>
+              </div>
+            </Card.Content>
+          </Card>
         )}
       </div>
     </div>
