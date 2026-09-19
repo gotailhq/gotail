@@ -168,94 +168,20 @@ admin.Audit(c, "Published “Home”")
 A project can add its own permissions that you can use in your APIs, in cases if you have a custom screen or feature that is not covered by the built-in permissions. Declare the section with `rbac.RegisterGroupsSection`, then add its permissions to it:
 
 ```go
+// permissions/permissions.go
 package permissions
 
 import "github.com/gotailhq/gotail/core/rbac"
 
-// A section: slug is the stable identifier the code groups by, the label and
-// description are what an editor reads in Settings → Groups.
-var products = rbac.RegisterGroupsSection("products", "Products",
-	"The product catalogue: publishing to the public shop.")
+var Products = rbac.RegisterGroupsSection("products", "Products",
+    "The product catalogue and its publishing screen.")
 
-// Permissions in that section. Add returns the key, so the constant and its
-// catalog entry are the same line.
 var (
-	PermView    = products.Add("product:view", "See products.")
-	PermEdit    = products.Add("product:edit", "Create and change products.")
-	PermPublish = products.Add("product:publish", "Publish products.",
-		"Puts a product live in the public shop.") // optional longer explanation
+    PermProductView    = Products.Add("product:view", "See products.")
+    PermProductPublish = Products.Add("product:publish", "Publish products.")
 )
 ```
 
-Register from `init()` (or at the top of `main`), **before** `app.SetupAdmin()`:
-
-```go
-import _ "mysite/permissions" // side-effect import, like a plugin
-```
-
-Then enforce it wherever it matters — the permission key is an ordinary string, so
-any of these work:
-
-```go
-// 1. Anywhere you hold the enforcer: "user:<id>" is the subject form the admin
-//    uses when it links an account to its group.
-if en.HasPerm("user:"+strconv.FormatUint(uint64(u.ID), 10), permissions.PermPublish) {
-	// publish the product
-}
-
-// 2. On your own routes, as a middleware that does the same check — the admin's
-//    own requirePerm is this, applied to the routes it registers. A superuser
-//    bypasses groups, so allow that first:
-func requirePerm(en *rbac.Enforcer, perm string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		sess := currentSession(c) // your app's way of resolving the signed-in account
-		if sess == nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
-			return
-		}
-		if sess.Superuser || en.HasPerm("user:"+strconv.FormatUint(uint64(sess.UserID), 10), perm) {
-			c.Next()
-			return
-		}
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "permission denied"})
-	}
-}
-
-r.POST("/products/:id/publish", requirePerm(en, permissions.PermPublish), publishProduct)
-```
-
-What you get for free, with no frontend change:
-
-- the section and its permissions appear as a card of checkboxes in
-  **Settings → Groups**, so any group can be granted them from the admin UI;
-- `GET /admin/api/permissions` returns them with their slug, label and
-  description, and every group form returns them in its matrix;
-- `/admin/api/me` reports them for the signed-in account, so a custom admin
-  screen can gate on them client-side too;
-- a group's grants are stored in `role_permissions` and enforced by the same
-  enforcer as the built-in keys — a permission you register stops being an
-  unknown key that a reload would ignore.
-
-What you provide yourself:
-
-- **The screen.** Registering a permission does not add a sidebar entry or a
-  route: serving it, behind your own `requirePerm`-style middleware, is up to
-  you. If the screen lives in the React app, add its key to `PERM` in
-  `frontend/src/auth.tsx` and wrap the route in `<RequirePermission perm={…}>`,
-  which is how the built-in sections hide themselves.
-- **The wording.** The label is a full sentence ("Publish products."), because it
-  is read next to a checkbox; the description is the longer explanation.
-
-Two rules worth knowing:
-
-- **Keys are global and registered once.** `Add` panics on a duplicate key or
-  slug, on a key that is not `object:action`, and on a missing label — the same
-  fail-fast behaviour as the snippet and setting registries. Registration happens
-  at process start, so it is not a runtime condition.
-- **Deleting a permission constant does not delete its grants.** On the next
-  start the key is no longer registered, so it grants nothing and is filtered out
-  of every group's matrix; the leftover `role_permissions` rows are harmless and
-  take effect again if the constant comes back.
 
 ## StreamField
 
