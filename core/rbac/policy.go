@@ -115,7 +115,7 @@ func (en *Enforcer) snapshot() *permSet {
 // ReloadPolicies replaces every policy with the given role → permissions map.
 // The new rule set becomes visible atomically, so no request sees a partially
 // applied change.
-func (en *Enforcer) ReloadPolicies(policies map[string][]string) {
+func (en *Enforcer) ReloadPolicies(policies map[string][]Perm) {
 	en.mu.Lock()
 	defer en.mu.Unlock()
 	en.install(policies)
@@ -123,7 +123,7 @@ func (en *Enforcer) ReloadPolicies(policies map[string][]string) {
 
 // install swaps in the new rule set and rebuilds the Casbin facade. It must be
 // called with en.mu held.
-func (en *Enforcer) install(policies map[string][]string) {
+func (en *Enforcer) install(policies map[string][]Perm) {
 	next := en.snapshot().clone() // keeps role links and direct user policies
 	next.rolePerms = make(map[string]map[string]bool, len(policies))
 	// Casbin's facade is rebuilt from the same rules so Enforce keeps agreeing
@@ -132,11 +132,11 @@ func (en *Enforcer) install(policies map[string][]string) {
 	for role, perms := range policies {
 		cp := make(map[string]bool, len(perms))
 		for _, perm := range perms {
-			obj, act := SplitPerm(perm)
+			obj, act := SplitPerm(perm.Key())
 			if act == "" {
 				continue
 			}
-			cp[perm] = true
+			cp[perm.Key()] = true
 			_, _ = en.e.AddPolicy(role, obj, act)
 		}
 		next.rolePerms[role] = cp
@@ -181,16 +181,16 @@ func (en *Enforcer) HasPermission(userID, obj, act string) bool {
 	return false
 }
 
-// HasPerm is a convenience taking a permission constant like "page:create".
-func (en *Enforcer) HasPerm(userID, perm string) bool {
-	obj, act := SplitPerm(perm)
+// HasPerm is a convenience taking a permission value like rbac.PermPageCreate.
+func (en *Enforcer) HasPerm(userID string, perm Perm) bool {
+	obj, act := SplitPerm(perm.Key())
 	return en.HasPermission(userID, obj, act)
 }
 
 // HasRolePerm reports whether the role itself grants the permission (used by
 // the groups API to report what a group may do).
-func (en *Enforcer) HasRolePerm(role, perm string) bool {
-	return en.snapshot().rolePerms[role][perm]
+func (en *Enforcer) HasRolePerm(role string, perm Perm) bool {
+	return en.snapshot().rolePerms[role][perm.Key()]
 }
 
 // RolesOf returns the roles assigned to userID.

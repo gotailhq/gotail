@@ -75,7 +75,7 @@ func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 	sections := make([]string, 0, len(groups))
 	for _, g := range groups {
 		for _, p := range g.Permissions {
-			if s.enforcer != nil && s.enforcer.HasRolePerm(role.Name, p.Key) {
+			if s.enforcer != nil && s.enforcer.HasRolePerm(role.Name, rbac.Perm(p.Key)) {
 				sections = append(sections, g.Label)
 				break
 			}
@@ -98,10 +98,10 @@ func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 // the admin with its permissions, each marked with the group's current state.
 // The matrix is built from the stored permissions (not the enforcer) so the
 // form shows exactly what a save would keep.
-func rolePermissionMatrix(selected []string) rolePermissionsView {
+func rolePermissionMatrix(selected []rbac.Perm) rolePermissionsView {
 	held := make(map[string]bool, len(selected))
 	for _, p := range selected {
-		held[p] = true
+		held[p.Key()] = true
 	}
 	groups := rbac.PermissionGroups()
 	views := make([]permissionGroupView, 0, len(groups))
@@ -124,7 +124,7 @@ func rolePermissionMatrix(selected []string) rolePermissionsView {
 			HelpText: "Unticked sections are hidden from the admin and refused by the API.",
 		},
 		Groups:   views,
-		Selected: append([]string{}, selected...),
+		Selected: rbac.Keys(selected),
 	}
 }
 
@@ -250,7 +250,7 @@ func (s *Server) apiRoleCreate(c *gin.Context) {
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
 		Description: in.Description,
-	}, in.Permissions); err != nil {
+	}, rbac.Perms(in.Permissions)); err != nil {
 		apiError(c, http.StatusBadRequest, roleError(err))
 		return
 	}
@@ -278,7 +278,7 @@ func (s *Server) apiRoleUpdate(c *gin.Context) {
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
 		Description: in.Description,
-	}, in.Permissions); err != nil {
+	}, rbac.Perms(in.Permissions)); err != nil {
 		apiError(c, http.StatusBadRequest, roleError(err))
 		return
 	}

@@ -111,7 +111,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		"name":        "writer",
 		"display_name": "Writer",
 		"description": "Writes and uploads, cannot publish.",
-		"permissions": []string{rbac.PermPageView, rbac.PermPageCreate, rbac.PermPageEdit, rbac.PermMediaUpload},
+		"permissions": []string{rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermMediaUpload.Key()},
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create group: %d %s", w.Code, w.Body.String())
@@ -170,10 +170,10 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	for _, p := range listed {
 		perms[fmt.Sprint(p)] = true
 	}
-	if !perms[rbac.PermPageCreate] || !perms[rbac.PermMediaUpload] {
+	if !perms[rbac.PermPageCreate.Key()] || !perms[rbac.PermMediaUpload.Key()] {
 		t.Errorf("writer permissions = %v", listed)
 	}
-	if perms[rbac.PermPagePublish] || perms[rbac.PermUserManage] {
+	if perms[rbac.PermPagePublish.Key()] || perms[rbac.PermUserManage.Key()] {
 		t.Errorf("writer holds permissions it was not granted: %v", listed)
 	}
 	if fmt.Sprint(user["role"]) != "writer" {
@@ -213,7 +213,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		"name":        "writer",
 		"display_name": "Writer",
 		"description": "Writes, uploads and publishes.",
-		"permissions": []string{rbac.PermPageView, rbac.PermPageCreate, rbac.PermPageEdit, rbac.PermPagePublish, rbac.PermMediaUpload},
+		"permissions": []string{rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermPagePublish.Key(), rbac.PermMediaUpload.Key()},
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("update group: %d %s", w.Code, w.Body.String())
@@ -225,7 +225,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	// Removing it again revokes access just as quickly.
 	w, _ = doJSON(t, env, "PUT", "/admin/api/roles/writer", env.admin, map[string]any{
 		"name": "writer", "display_name": "Writer",
-		"permissions": []string{rbac.PermPageView, rbac.PermPageCreate},
+		"permissions": []string{rbac.PermPageView.Key(), rbac.PermPageCreate.Key()},
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("narrow group: %d %s", w.Code, w.Body.String())
@@ -266,7 +266,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	// The freed name can be reused: the new group is the project's own, so it is
 	// not labelled as a default and keeps only the permissions it was given.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
-		"name": "admin", "display_name": "Operators", "permissions": []string{rbac.PermPageView},
+		"name": "admin", "display_name": "Operators", "permissions": []string{rbac.PermPageView.Key()},
 	}); w.Code != http.StatusCreated {
 		t.Errorf("the freed name cannot be reused: %d", w.Code)
 	}
@@ -302,13 +302,13 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create sneaky: %d %s", w.Code, w.Body.String())
 	}
-	if got := checkedPerms(t, out); len(got) != 1 || got[0] != rbac.PermPagePublish {
+	if got := checkedPerms(t, out); len(got) != 1 || got[0] != rbac.PermPagePublish.Key() {
 		t.Errorf("stored permissions = %v, want only page:publish", got)
 	}
 
 	// Renaming a group carries its accounts over.
 	w, out = doJSON(t, env, "PUT", "/admin/api/roles/sneaky", env.admin, map[string]any{
-		"name": "publisher", "display_name": "Publisher", "permissions": []string{rbac.PermPagePublish},
+		"name": "publisher", "display_name": "Publisher", "permissions": []string{rbac.PermPagePublish.Key()},
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("rename group: %d %s", w.Code, w.Body.String())
@@ -384,7 +384,7 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 	env := newEnv(t)
 
 	w, out := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
-		"name": "reader", "display_name": "Reader", "permissions": []string{rbac.PermPageView},
+		"name": "reader", "display_name": "Reader", "permissions": []string{rbac.PermPageView.Key()},
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create reader group: %d %s", w.Code, w.Body.String())

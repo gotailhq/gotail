@@ -182,6 +182,19 @@ var (
 )
 ```
 
+Then check the permission in your code:
+
+```go
+var user auth.User
+if err := db.First(&user).Error; err != nil {
+    // no account to check
+}
+
+if permissions.PermProductPublish.Allows(&user) {
+    // publish the product
+}
+```
+
 
 ## StreamField
 

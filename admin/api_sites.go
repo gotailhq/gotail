@@ -212,11 +212,11 @@ func (s *Server) idParam(c *gin.Context) (uint, bool) {
 // page and the sidebar render.
 func (s *Server) apiSettings(c *gin.Context) {
 	sess := currentSession(c)
-	canView := sess != nil && (sess.Superuser || s.enforcer.HasPerm(userKey(sess.UserID), rbac.PermSettingsView))
+	canView := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermSettingsView))
 	// The section is offered only when there is a log to read: a project that
 	// turned auditing off (Config.DisableAudit) would otherwise be shown an
 	// empty screen that looks like lost data.
-	canAudit := sess != nil && (sess.Superuser || s.enforcer.HasPerm(userKey(sess.UserID), rbac.PermAuditView)) && !s.auditOff
+	canAudit := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermAuditView)) && !s.auditOff
 	c.JSON(http.StatusOK, gin.H{
 		"locales":     strings.Join(s.catalog.Locales(), ", "),
 		"show_sites":  canView,

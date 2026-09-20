@@ -35,7 +35,7 @@ func setup(t *testing.T) *storeEnv {
 }
 
 func TestSplitPerm(t *testing.T) {
-	obj, act := rbac.SplitPerm(rbac.PermPageCreate)
+	obj, act := rbac.SplitPerm(rbac.PermPageCreate.Key())
 	if obj != "page" || act != "create" {
 		t.Errorf("SplitPerm = %q, %q", obj, act)
 	}
@@ -107,7 +107,7 @@ func TestEditorScope(t *testing.T) {
 	if err := env.en.AssignRole("user:2", rbac.RoleEditor); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{
+	for _, want := range []rbac.Perm{
 		rbac.PermPageCreate, rbac.PermPageEdit, rbac.PermPagePublish,
 		rbac.PermPageUnpublish, rbac.PermPageDelete, rbac.PermSnippetCreate,
 		rbac.PermMediaUpload,
@@ -116,7 +116,7 @@ func TestEditorScope(t *testing.T) {
 			t.Errorf("editor should have %q", want)
 		}
 	}
-	for _, denied := range []string{
+	for _, denied := range []rbac.Perm{
 		rbac.PermUserManage, rbac.PermSettingsEdit, rbac.PermPageApprove,
 		rbac.PermAuditView,
 	} {
@@ -144,12 +144,12 @@ func TestViewerReadOnly(t *testing.T) {
 	if err := env.en.AssignRole("user:4", rbac.RoleViewer); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{rbac.PermPageView, rbac.PermSnippetView, rbac.PermAuditView} {
+	for _, want := range []rbac.Perm{rbac.PermPageView, rbac.PermSnippetView, rbac.PermAuditView} {
 		if !env.en.HasPerm("user:4", want) {
 			t.Errorf("viewer should have %q", want)
 		}
 	}
-	for _, denied := range []string{rbac.PermPageEdit, rbac.PermSnippetCreate, rbac.PermMediaUpload} {
+	for _, denied := range []rbac.Perm{rbac.PermPageEdit, rbac.PermSnippetCreate, rbac.PermMediaUpload} {
 		if env.en.HasPerm("user:4", denied) {
 			t.Errorf("viewer should NOT have %q", denied)
 		}
@@ -202,7 +202,7 @@ func TestCustomGroup(t *testing.T) {
 		Name:        "publisher",
 		DisplayName: "Publisher",
 		Description: "Publishes what editors write.",
-	}, []string{rbac.PermPageView, rbac.PermPagePublish}); err != nil {
+	}, []rbac.Perm{rbac.PermPageView, rbac.PermPagePublish}); err != nil {
 		t.Fatal(err)
 	}
 	role, err := env.sto.Role("publisher")
@@ -241,7 +241,7 @@ func TestGroupPermissionUpdateIsImmediate(t *testing.T) {
 		Name:        rbac.RoleEditor,
 		DisplayName: "Editor",
 		Description: "Editors, now with deletion.",
-	}, []string{rbac.PermPageView, rbac.PermPageEdit, rbac.PermPageDelete}); err != nil {
+	}, []rbac.Perm{rbac.PermPageView, rbac.PermPageEdit, rbac.PermPageDelete}); err != nil {
 		t.Fatal(err)
 	}
 	if !env.en.HasPerm("user:11", rbac.PermPageDelete) {
@@ -280,7 +280,7 @@ func TestGroupGuards(t *testing.T) {
 	}
 
 	// A custom group that accounts still hold cannot be deleted.
-	if err := env.sto.CreateRole(rbac.Role{Name: "author"}, []string{rbac.PermPageCreate}); err != nil {
+	if err := env.sto.CreateRole(rbac.Role{Name: "author"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.db.Create(&auth.User{Email: "a@test.dev", PasswordHash: "x", IsActive: true, Role: "author"}).Error; err != nil {
@@ -318,7 +318,7 @@ func TestGroupGuards(t *testing.T) {
 		}
 	}
 	// Unknown permission keys are dropped instead of being stored.
-	if err := env.sto.CreateRole(rbac.Role{Name: "auditor"}, []string{rbac.PermAuditView, "wizard:cast"}); err != nil {
+	if err := env.sto.CreateRole(rbac.Role{Name: "auditor"}, []rbac.Perm{rbac.PermAuditView, "wizard:cast"}); err != nil {
 		t.Fatal(err)
 	}
 	aud, err := env.sto.Role("auditor")
@@ -353,12 +353,12 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 	// the project's own, and the editor/moderator defaults were deleted.
 	perms := make([]rbac.RolePermission, 0, 24)
 	for _, p := range rbac.AllPermissions() {
-		perms = append(perms, rbac.RolePermission{RoleName: rbac.RoleAdmin, Permission: p})
+		perms = append(perms, rbac.RolePermission{RoleName: rbac.RoleAdmin, Permission: p.Key()})
 	}
-	for _, p := range []string{rbac.PermPageView, rbac.PermSnippetView, rbac.PermMediaView, rbac.PermUserView, rbac.PermSettingsView, rbac.PermAuditView} {
-		perms = append(perms, rbac.RolePermission{RoleName: rbac.RoleViewer, Permission: p})
+	for _, p := range []rbac.Perm{rbac.PermPageView, rbac.PermSnippetView, rbac.PermMediaView, rbac.PermUserView, rbac.PermSettingsView, rbac.PermAuditView} {
+		perms = append(perms, rbac.RolePermission{RoleName: rbac.RoleViewer, Permission: p.Key()})
 	}
-	perms = append(perms, rbac.RolePermission{RoleName: "content", Permission: rbac.PermPageEdit})
+	perms = append(perms, rbac.RolePermission{RoleName: "content", Permission: rbac.PermPageEdit.Key()})
 	if err := db.Create(&perms).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +482,7 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 
 	// The freed name can be reused, and the new group is the project's own: it
 	// carries no default matrix and is not labelled as a default.
-	if err := env.sto.CreateRole(rbac.Role{Name: rbac.RoleViewer, DisplayName: "Read only"}, []string{rbac.PermPageView}); err != nil {
+	if err := env.sto.CreateRole(rbac.Role{Name: rbac.RoleViewer, DisplayName: "Read only"}, []rbac.Perm{rbac.PermPageView}); err != nil {
 		t.Fatalf("deleted name cannot be reused: %v", err)
 	}
 	again, err := env.sto.Role(rbac.RoleViewer)
@@ -502,7 +502,7 @@ func TestSeededGroupCanBeRenamed(t *testing.T) {
 		Name:        "read_only",
 		DisplayName: "Read only",
 		Description: "Looks but does not touch.",
-	}, []string{rbac.PermPageView}); err != nil {
+	}, []rbac.Perm{rbac.PermPageView}); err != nil {
 		t.Fatalf("seeded group not renamed: %v", err)
 	}
 	role, err := env.sto.Role("read_only")
@@ -521,7 +521,7 @@ func TestSeededGroupCanBeRenamed(t *testing.T) {
 // hold it, so nobody loses access to the group they were assigned.
 func TestGroupRenameMovesAccounts(t *testing.T) {
 	env := setup(t)
-	if err := env.sto.CreateRole(rbac.Role{Name: "author", DisplayName: "Author"}, []string{rbac.PermPageCreate}); err != nil {
+	if err := env.sto.CreateRole(rbac.Role{Name: "author", DisplayName: "Author"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
 	u := &auth.User{Email: "a@test.dev", PasswordHash: "x", IsActive: true, Role: "author"}
@@ -531,7 +531,7 @@ func TestGroupRenameMovesAccounts(t *testing.T) {
 	if err := env.en.SetRole(fmt.Sprintf("user:%d", u.ID), "author"); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.sto.UpdateRole("author", rbac.Role{Name: "writers", DisplayName: "Writers"}, []string{rbac.PermPageCreate}); err != nil {
+	if err := env.sto.UpdateRole("author", rbac.Role{Name: "writers", DisplayName: "Writers"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
 	var stored auth.User
@@ -619,14 +619,14 @@ func TestPermissionCatalog(t *testing.T) {
 		}
 	}
 	for _, p := range rbac.AllPermissions() {
-		if !seen[p] {
+		if !seen[p.Key()] {
 			t.Errorf("permission %q is missing from the catalog", p)
 		}
 	}
 	if rbac.IsPermission("wizard:cast") || rbac.IsPermission("noseparator") {
 		t.Error("unknown keys reported as permissions")
 	}
-	if got := rbac.PermissionGroupName(rbac.PermPagePublish); got != "Pages" {
+	if got := rbac.PermissionGroupName(rbac.PermPagePublish.Key()); got != "Pages" {
 		t.Errorf("PermissionGroupName = %q", got)
 	}
 }
@@ -639,19 +639,19 @@ func TestRegisterGroupsSection(t *testing.T) {
 	view := products.Add("product:view", "See products.")
 	publish := products.Add("product:publish", "Publish products.", "Puts a product live on the public site.")
 
-	if view != "product:view" || publish != "product:publish" {
+	if view.Key() != "product:view" || publish.Key() != "product:publish" {
 		t.Fatalf("Add returned %q, %q", view, publish)
 	}
-	if !rbac.IsPermission(publish) {
+	if !rbac.IsPermission(publish.Key()) {
 		t.Error("a registered permission is not accepted by IsPermission")
 	}
-	if got := rbac.PermissionLabel(publish); got != "Publish products." {
+	if got := rbac.PermissionLabel(publish.Key()); got != "Publish products." {
 		t.Errorf("PermissionLabel = %q", got)
 	}
-	if got := rbac.PermissionGroupName(publish); got != "Products" {
+	if got := rbac.PermissionGroupName(publish.Key()); got != "Products" {
 		t.Errorf("PermissionGroupName = %q", got)
 	}
-	perm, ok := rbac.PermissionByKey(publish)
+	perm, ok := rbac.PermissionByKey(publish.Key())
 	if !ok {
 		t.Fatal("PermissionByKey does not know the permission")
 	}
@@ -666,12 +666,12 @@ func TestRegisterGroupsSection(t *testing.T) {
 	if last.Slug != "test_products" || len(last.Permissions) != 2 {
 		t.Fatalf("registered section = %+v", last)
 	}
-	if !contains(rbac.AllPermissions(), publish) {
+	if !contains(rbac.Keys(rbac.AllPermissions()), publish.Key()) {
 		t.Error("a registered permission is missing from AllPermissions")
 	}
 
 	env := setup(t)
-	if err := env.sto.CreateRole(rbac.Role{Name: "product_manager"}, []string{view, publish}); err != nil {
+	if err := env.sto.CreateRole(rbac.Role{Name: "product_manager"}, []rbac.Perm{view, publish}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := env.sto.Role("product_manager")
@@ -693,7 +693,7 @@ func TestRegisterGroupsSection(t *testing.T) {
 
 	// Registering the same slug or key twice is a programming error.
 	assertPanics(t, "duplicate section", func() { rbac.RegisterGroupsSection("test_products", "Again", "") })
-	assertPanics(t, "duplicate key", func() { products.Add(publish, "Again") })
+	assertPanics(t, "duplicate key", func() { products.Add(publish.Key(), "Again") })
 	assertPanics(t, "key without an action", func() { products.Add("product", "No action") })
 	assertPanics(t, "permission without a label", func() { products.Add("product:delete", "") })
 	assertPanics(t, "section without a slug", func() { rbac.RegisterGroupsSection("", "No slug", "") })

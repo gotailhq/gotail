@@ -135,13 +135,13 @@ func (s *Server) accountOf(userID uint) auth.User {
 func (s *Server) currentPermissions(sess *auth.Session) []string {
 	known := rbac.AllPermissions()
 	if sess.Superuser {
-		return known
+		return rbac.Keys(known)
 	}
-	key := userKey(sess.UserID)
+	key := rbac.UserKey(sess.UserID)
 	out := make([]string, 0, len(known))
 	for _, p := range known {
 		if s.enforcer.HasPerm(key, p) {
-			out = append(out, p)
+			out = append(out, p.Key())
 		}
 	}
 	return out

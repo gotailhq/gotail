@@ -38,6 +38,40 @@ import (
 	"sync"
 )
 
+// Perm is a registered permission: the key itself ("report:view"), as returned
+// by Section.Add. It is what a project holds as a constant and what the
+// framework's own route table is written with.
+//
+// Because it is a value rather than a bare string, the question a caller
+// actually has — "may this account do it?" — is asked on the permission itself:
+//
+//	var u auth.User
+//	db.First(&u)
+//	if permissions.PermReportView.Allows(&u) { … }
+//
+// See Allows for what that costs (a map lookup: the rules are already in
+// memory) and core/rbac/allows.go for how the enforcer is wired in.
+type Perm string
+
+// Key is the stored form of the permission ("report:view"), which is what the
+// database rows, the API and the framework's string-shaped APIs use.
+func (p Perm) Key() string { return string(p) }
+
+// String makes a Perm print as its key, so it can be logged or used in a `%s`
+// without a conversion.
+func (p Perm) String() string { return string(p) }
+
+// Perms converts stored keys (from a database row or a JSON request) into
+// permissions. Keys that are not registered are kept: the catalog decides what a
+// key grants, not this conversion.
+func Perms(keys []string) []Perm {
+	out := make([]Perm, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, Perm(strings.TrimSpace(k)))
+	}
+	return out
+}
+
 // Permission is one entry of the catalog: the key that is stored, the label the
 // groups editor shows next to the checkbox, and the explanation shown in the
 // usage hints.
@@ -96,14 +130,27 @@ var (
 	PermAuditView = SectionAudit.Add("audit:view", "Read the audit log.")
 )
 
-// AllPermissions lists every registered permission key, in catalog order. It
-// includes the keys a project registered before this was called, so build it
-// after registering.
-func AllPermissions() []string {
+// AllPermissions lists every registered permission, in catalog order. It
+// includes the permissions a project registered before this was called, so build
+// it after registering.
+func AllPermissions() []Perm {
 	catalog.mu.Lock()
 	defer catalog.mu.Unlock()
-	out := make([]string, len(catalog.order))
-	copy(out, catalog.order)
+	out := make([]Perm, len(catalog.order))
+	for i, key := range catalog.order {
+		out[i] = Perm(key)
+	}
+	return out
+}
+
+// Keys converts permissions to their stored form, for the boundaries that speak
+// strings: database rows, JSON payloads and the framework's own string-shaped
+// APIs.
+func Keys(perms []Perm) []string {
+	out := make([]string, 0, len(perms))
+	for _, p := range perms {
+		out = append(out, p.Key())
+	}
 	return out
 }
 
@@ -117,16 +164,17 @@ type Section struct {
 	Description string
 }
 
-// Add registers a permission in the section and returns its key, so a constant
-// and its catalog entry are the same line:
+// Add registers a permission in the section and returns it, so a constant and
+// its catalog entry are the same line:
 //
 //	var PermProductPublish = products.Add("product:publish", "Publish products.", "Puts a product live on the public site.")
 //
-// The returned string is the key itself, which is what the enforcer, the
-// database rows and a project's own requirePerm checks use. Add panics when the
-// key is already registered: permission keys are global, so two sections
-// claiming one key is a programming error.
-func (s *Section) Add(key, label string, description ...string) string {
+// The returned value is the permission, which is what a project asks about
+// (PermProductPublish.Allows(&u)) and what the framework's route table and
+// policy APIs are written with; Perm.Key() is the stored string form. Add panics
+// when the key is already registered: permission keys are global, so two
+// sections claiming one key is a programming error.
+func (s *Section) Add(key, label string, description ...string) Perm {
 	key = strings.TrimSpace(key)
 	if obj, act := SplitPerm(key); obj == "" || act == "" {
 		panic(fmt.Sprintf("rbac: permission %q must be in \"object:action\" form", key))
@@ -143,7 +191,7 @@ func (s *Section) Add(key, label string, description ...string) string {
 	}
 	catalog.byKey[key] = Permission{Key: key, Label: strings.TrimSpace(label), Description: desc, SectionSlug: s.Slug}
 	catalog.order = append(catalog.order, key)
-	return key
+	return Perm(key)
 }
 
 // Permissions returns the section's permissions, in registration order. It

@@ -76,6 +76,10 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 	// Roles live on the user rows but are enforced from memory, so re-apply them
 	// whenever the server starts.
 	s.syncRoles()
+	// Hand this enforcer to the permission values, so a project's own code can
+	// ask rbac.Perm.Allows(&user) without wiring an enforcer of its own — and
+	// gets the same, always-current rules the admin's routes are judged by.
+	rbac.SetDefault(s.enforcer)
 	s.registerRoutes(s.engine)
 	return s
 }

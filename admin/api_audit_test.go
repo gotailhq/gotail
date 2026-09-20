@@ -94,7 +94,7 @@ func TestAuditRecordsAdminActions(t *testing.T) {
 	if w, _ := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Ada"}); w.Code != http.StatusCreated {
 		t.Fatalf("create snippet: %d", w.Code)
 	}
-	if w, _ := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{"name": "auditors", "permissions": []string{rbac.PermAuditView}}); w.Code != http.StatusCreated {
+	if w, _ := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{"name": "auditors", "permissions": []string{rbac.PermAuditView.Key()}}); w.Code != http.StatusCreated {
 		t.Fatalf("create group: %d", w.Code)
 	}
 	if w, _ := doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{

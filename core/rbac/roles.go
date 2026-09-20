@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -47,7 +46,7 @@ type Role struct {
 	IsBuiltIn   bool      `gorm:"not null;default:false" json:"is_built_in"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
-	Permissions []string  `gorm:"-" json:"permissions"` // from role_permissions; never a column
+	Permissions []Perm    `gorm:"-" json:"permissions"` // from role_permissions; never a column
 }
 
 // TableName pins the table name.
@@ -154,7 +153,7 @@ func builtInRoles() []Role {
 			DisplayName: "Editor",
 			Description: "Create, edit, publish and delete content; no user or site settings.",
 			IsBuiltIn:   true,
-			Permissions: []string{
+			Permissions: []Perm{
 				PermPageView, PermPageCreate, PermPageEdit, PermPagePublish,
 				PermPageUnpublish, PermPageDelete, PermPageMove,
 				PermSnippetView, PermSnippetCreate, PermSnippetEdit, PermSnippetDelete,
@@ -166,7 +165,7 @@ func builtInRoles() []Role {
 			DisplayName: "Moderator",
 			Description: "Everything an editor can do, plus approving or rejecting submitted content.",
 			IsBuiltIn:   true,
-			Permissions: []string{
+			Permissions: []Perm{
 				PermPageView, PermPageCreate, PermPageEdit, PermPagePublish,
 				PermPageUnpublish, PermPageDelete, PermPageMove, PermPageApprove, PermPageReject,
 				PermSnippetView, PermSnippetCreate, PermSnippetEdit, PermSnippetDelete,
@@ -178,7 +177,7 @@ func builtInRoles() []Role {
 			DisplayName: "Viewer",
 			Description: "Read-only access to pages, snippets, media and settings.",
 			IsBuiltIn:   true,
-			Permissions: []string{
+			Permissions: []Perm{
 				PermPageView, PermSnippetView, PermMediaView,
 				PermUserView, PermSettingsView, PermAuditView,
 			},
@@ -268,12 +267,12 @@ func (s *Store) adoptSeeded() (bool, error) {
 	return true, nil
 }
 
-// sameSet reports whether two permission lists hold the same keys.
-func sameSet(a, b []string) bool {
+// sameSet reports whether two permission lists hold the same permissions.
+func sameSet(a, b []Perm) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	have := make(map[string]bool, len(a))
+	have := make(map[Perm]bool, len(a))
 	for _, k := range a {
 		have[k] = true
 	}
@@ -294,7 +293,7 @@ func (s *Store) seedBuiltIns() error {
 		}
 		rows := make([]RolePermission, 0, len(want.Permissions))
 		for _, p := range want.Permissions {
-			rows = append(rows, RolePermission{RoleName: want.Name, Permission: p})
+			rows = append(rows, RolePermission{RoleName: want.Name, Permission: p.Key()})
 		}
 		if len(rows) > 0 {
 			if err := s.db.Create(&rows).Error; err != nil {
@@ -315,12 +314,12 @@ func (s *Store) Reload() error {
 	if err := s.db.Find(&rows).Error; err != nil {
 		return fmt.Errorf("rbac: loading policies: %w", err)
 	}
-	policies := make(map[string][]string)
+	policies := make(map[string][]Perm)
 	for _, row := range rows {
 		if !IsPermission(row.Permission) {
 			continue // a retired or hand-edited key grants nothing
 		}
-		policies[row.RoleName] = append(policies[row.RoleName], row.Permission)
+		policies[row.RoleName] = append(policies[row.RoleName], Perm(row.Permission))
 	}
 	s.en.ReloadPolicies(policies)
 	return nil
@@ -412,7 +411,7 @@ func (s *Store) CountUsers(name string) (int64, error) {
 }
 
 // CreateRole adds a group with the given permissions.
-func (s *Store) CreateRole(role Role, perms []string) error {
+func (s *Store) CreateRole(role Role, perms []Perm) error {
 	role.Name = NormalizeRoleName(role.Name)
 	if msg := ValidateRoleName(role.Name); msg != "" {
 		return errors.New(msg)
@@ -447,7 +446,7 @@ func (s *Store) reload() error { return s.Reload() }
 // same transaction it renames the group when newName differs, carrying the
 // accounts that hold it over to the new name. A group goTail seeded is an
 // ordinary group here: renaming it is allowed like any other.
-func (s *Store) UpdateRole(name string, role Role, perms []string) error {
+func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 	existing, err := s.Role(name)
 	if err != nil {
 		return err
@@ -518,16 +517,12 @@ func (s *Store) moveAccounts(from, to string) error {
 		return fmt.Errorf("rbac: loading accounts of role %q: %w", to, err)
 	}
 	for _, u := range users {
-		if err := s.en.SetRole(userKeyOf(u.ID), to); err != nil {
+		if err := s.en.SetRole(UserKey(u.ID), to); err != nil {
 			return err
 		}
 	}
 	return nil
 }
-
-// userKeyOf is the Casbin subject form for an account id. It mirrors the admin
-// package's userKey, which cannot be imported here.
-func userKeyOf(id uint) string { return "user:" + strconv.FormatUint(uint64(id), 10) }
 
 // DeleteRole removes a group, including one goTail seeded: a project that has no
 // use for the default groups can delete them, and they do not come back (the
@@ -559,10 +554,10 @@ func (s *Store) DeleteRole(name string) error {
 // savePermissions makes the stored permissions of a group exactly perms: rows
 // no longer wanted are removed, new ones inserted. It runs inside the caller's
 // transaction, so a failure leaves the group as it was.
-func (s *Store) savePermissions(tx *gorm.DB, roleName string, perms []string) error {
+func (s *Store) savePermissions(tx *gorm.DB, roleName string, perms []Perm) error {
 	keep := map[string]bool{}
 	for _, p := range perms {
-		keep[p] = true
+		keep[p.Key()] = true
 	}
 	var current []RolePermission
 	if err := tx.Where("role_name = ?", roleName).Find(&current).Error; err != nil {
@@ -578,10 +573,10 @@ func (s *Store) savePermissions(tx *gorm.DB, roleName string, perms []string) er
 		delete(keep, row.Permission)
 	}
 	for _, p := range perms {
-		if !keep[p] {
+		if !keep[p.Key()] {
 			continue
 		}
-		if err := tx.Create(&RolePermission{RoleName: roleName, Permission: p}).Error; err != nil {
+		if err := tx.Create(&RolePermission{RoleName: roleName, Permission: p.Key()}).Error; err != nil {
 			return err
 		}
 	}
@@ -589,29 +584,28 @@ func (s *Store) savePermissions(tx *gorm.DB, roleName string, perms []string) er
 }
 
 // permissionsByRole loads every granted permission grouped by group name.
-func (s *Store) permissionsByRole() (map[string][]string, error) {
+func (s *Store) permissionsByRole() (map[string][]Perm, error) {
 	var rows []RolePermission
 	if err := s.db.Order("role_name ASC, permission ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make(map[string][]string)
+	out := make(map[string][]Perm)
 	for _, row := range rows {
-		out[row.RoleName] = append(out[row.RoleName], row.Permission)
+		out[row.RoleName] = append(out[row.RoleName], Perm(row.Permission))
 	}
 	return out, nil
 }
 
 // uniquePermissions drops duplicates and unknown keys, keeping catalog order,
 // so what the admin submits is always a subset of the permission catalog.
-func uniquePermissions(perms []string) []string {
-	want := map[string]bool{}
+func uniquePermissions(perms []Perm) []Perm {
+	want := map[Perm]bool{}
 	for _, p := range perms {
-		p = strings.TrimSpace(p)
-		if IsPermission(p) {
+		if IsPermission(p.Key()) {
 			want[p] = true
 		}
 	}
-	out := make([]string, 0, len(want))
+	out := make([]Perm, 0, len(want))
 	for _, p := range AllPermissions() {
 		if want[p] {
 			out = append(out, p)
