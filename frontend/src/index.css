@@ -90,3 +90,42 @@ body {
   background-color: color-mix(in oklab, var(--background) 94%, transparent);
   backdrop-filter: blur(6px);
 }
+
+/* StreamField block cards (frontend/src/blocks/editor.tsx). State changes —
+   the drop-highlight ring, the picked-up look while dragging — ease in
+   instead of snapping. */
+.stream-card {
+  transition:
+    border-color 150ms var(--ease-out-quad),
+    box-shadow 150ms var(--ease-out-quad),
+    opacity 150ms var(--ease-out-quad);
+}
+
+/* Enter and exit motion for block cards, built on HeroUI's generic
+   enter/exit keyframes — the same mechanism its modals and popovers use.
+   The keyframes read the --tw-enter-* / --tw-exit-* variables set here, so
+   no new animation definitions are needed. */
+.block-enter {
+  animation: enter 200ms var(--ease-out-quart) both;
+  --tw-enter-opacity: 0;
+  --tw-enter-translate-y: -8px;
+  --tw-enter-scale: 97%;
+}
+
+.block-exit {
+  animation: exit 150ms var(--ease-out-quart) both;
+  --tw-exit-opacity: 0;
+  --tw-exit-translate-y: -8px;
+  --tw-exit-scale: 97%;
+}
+
+/* Users who ask for less motion get the same interactions without any of it. */
+@media (prefers-reduced-motion: reduce) {
+  .stream-card {
+    transition: none;
+  }
+  .block-enter,
+  .block-exit {
+    animation: none;
+  }
+}
