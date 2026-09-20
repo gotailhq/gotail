@@ -245,7 +245,7 @@ export function StreamEditor({
               }}
               className={`rounded-xl border bg-surface p-3 shadow-sm ${isOver ? "border-accent ring-2 ring-accent-soft" : "border-border"}`}
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
                   <span
                     className={`shrink-0 select-none text-muted ${dragIndex === i ? "cursor-grabbing" : "cursor-grab"}`}
@@ -265,7 +265,7 @@ export function StreamEditor({
                     isDisabled={i === items.length - 1}
                     onPress={() => move(i, i + 1)}
                   />
-                  <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} variant="danger-soft" onPress={() => removeAt(i)} />
+                  <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} onPress={() => removeAt(i)} />
                 </span>
               </div>
               {view ? (
