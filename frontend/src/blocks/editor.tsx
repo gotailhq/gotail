@@ -176,6 +176,9 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
 
 const FLIP_MS = 250;
 const EXIT_MS = 160;
+// Keep in step with the collapse/expand transition on the card body and the
+// header's margin (see the classes in the JSX).
+const COLLAPSE_MS = 200;
 // How far past a boundary midpoint the pointer must get before the snap
 // commits (hysteresis — see snapToPointer).
 const SNAP_MARGIN = 10;
@@ -212,6 +215,9 @@ export function StreamEditor({
   // Uids mid exit animation: the card stays mounted (fading out) until the
   // timeout commits the actual removal.
   const [leaving, setLeaving] = useState<Set<number>>(new Set());
+  // Collapsed blocks show only their header. Like the uids this is client-side
+  // editor state keyed by uid and never part of the saved stream value.
+  const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
 
   // Stable per-item uids kept in parallel with `items`. Client-side only —
   // never serialized into the stream value — and they give React keys that
@@ -246,14 +252,40 @@ export function StreamEditor({
   // Order snapshot taken when the drag engages; cleared on a commit. Esc
   // restores from it and the cards glide back home.
   const dragSnapshot = useRef<{ uids: number[]; items: StreamItem[] } | null>(null);
+  // While a collapse/expand transition runs, FLIP stops animating (see
+  // toggleCollapsed); collapseToken invalidates the resync of a superseded one.
+  const collapseAnimUntil = useRef(0);
+  const collapseToken = useRef(0);
 
   // Resync when the list is replaced wholesale (fresh load, form reset):
   // fresh uids, and no animation is owed because every card remounts.
   useEffect(() => {
     if (uids.length !== items.length) {
       setUids(items.map(() => ++uidCounter.current));
+      setCollapsed(new Set()); // the old uids are gone with them
     }
   }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleCollapsed = (uid: number) => {
+    // Collapse/expand moves the cards below with a CSS transition, which FLIP
+    // cannot see. Left alone, the next render would measure them mid-animation
+    // and "correct" a position that is already moving (the small jump on the
+    // first collapse). So FLIP stands down for the duration, then the baselines
+    // are resynced once the layout has settled.
+    const token = ++collapseToken.current;
+    collapseAnimUntil.current = performance.now() + COLLAPSE_MS;
+    window.setTimeout(() => {
+      if (token !== collapseToken.current) return; // superseded by a newer toggle
+      collapseAnimUntil.current = 0;
+      resyncPrevTops();
+    }, COLLAPSE_MS + 40);
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  };
 
   // FLIP: after every commit, compare each card's position with where it was
   // *visually* before the change and animate the delta. Document-relative tops
@@ -272,6 +304,9 @@ export function StreamEditor({
     }
     // Its placeholder stands in for it in the list, and animates like the rest.
     for (const [uid, el] of placeholderEls.current) entries.push([uid, el]);
+    // A collapse/expand transition is moving everything below: only record
+    // positions while it runs, never animate (see toggleCollapsed).
+    const holdFlip = performance.now() < collapseAnimUntil.current;
     for (const [uid, el] of entries) {
       if (!el.isConnected) continue;
       const top = el.getBoundingClientRect().top + window.scrollY;
@@ -279,7 +314,7 @@ export function StreamEditor({
       // cards glide from their current spot, which is what keeps fast drag
       // sweeps smooth instead of strobing.
       const prev = flipOrigins.current.get(uid) ?? prevTops.current.get(uid);
-      if (!firstPass.current && !reduceMotion) {
+      if (!firstPass.current && !reduceMotion && !holdFlip) {
         if (prev !== undefined && Math.abs(prev - top) > 0.5) {
           // Position changed: jump back to the old spot, then glide forward.
           const pending = flipRafs.current.get(uid);
@@ -321,6 +356,17 @@ export function StreamEditor({
     if (!el || !s || !p) return;
     el.style.transform = `translate3d(${p.x - s.dx}px, ${p.y - s.dy}px, 0)`;
   });
+
+  // Put the FLIP baselines back in line with the current layout without
+  // animating anything. Used once a CSS-driven layout change has settled, so
+  // the next render sees no bogus delta to "correct".
+  const resyncPrevTops = () => {
+    flipOrigins.current.clear();
+    for (const [uid, el] of cardEls.current) {
+      if (uid === dragUid || !el.isConnected) continue;
+      prevTops.current.set(uid, el.getBoundingClientRect().top + window.scrollY);
+    }
+  };
 
   // Record where every card visually is right now, so the FLIP pass that
   // follows a mutation animates from the true current position.
@@ -551,6 +597,7 @@ export function StreamEditor({
           const view = allowed.find((b) => b.type === item.type);
           const isDragging = dragUid === uid;
           const isLeaving = leaving.has(uid);
+          const isCollapsed = collapsed.has(uid);
           const grab = dragStart.current;
           const pos = dragPos.current;
           return (
@@ -609,23 +656,41 @@ export function StreamEditor({
                     : "border-border bg-surface shadow-sm"
                 } ${isLeaving ? "block-exit" : ""}`}
               >
-              <div data-block-header className="mb-2 flex items-center justify-between gap-2">
+              {/* The gap below the header belongs to the expanded state only:
+                  keeping it while collapsed would leave dead space under the
+                  header. It animates alongside the body so folding the block
+                  stays smooth. */}
+              <div
+                data-block-header
+                className={`flex items-center justify-between gap-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
+                  isCollapsed ? "" : "mb-2"
+                }`}
+              >
                 <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
                   <span
                     data-drag-grip
                     // The press that starts a drag must not also begin a text
-                    // selection; the padding is a slightly larger hit area for
-                    // the 16px icon.
+                    // selection; the box is a slightly larger hit area for the
+                    // 16px icon.
                     onMouseDown={(e) => e.preventDefault()}
-                    className={`-m-1 grid size-6 shrink-0 cursor-grab place-items-center rounded text-muted select-none ${
+                    className={`grid size-6 shrink-0 cursor-grab place-items-center rounded text-muted select-none ${
                       dragUid === uid ? "cursor-grabbing" : ""
                     }`}
                     title="Drag to reorder"
                   >
                     <GripIcon className="size-4" />
                   </span>
-                  <span className="truncate">{view?.label ?? item.type}</span>
-                  {view?.category && <span className="shrink-0 text-xs font-normal text-muted">{view.category}</span>}
+                  {/* The block title is the disclosure control, so folding a
+                      block needs no extra icon in the header. */}
+                  <button
+                    type="button"
+                    onClick={() => toggleCollapsed(uid)}
+                    aria-expanded={!isCollapsed}
+                    title={isCollapsed ? "Expand block" : "Collapse block"}
+                    className="min-w-0 cursor-pointer truncate text-left hover:text-accent"
+                  >
+                    {view?.label ?? item.type}
+                  </button>
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
                   <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={i === 0} onPress={() => move(uid, uids[i - 1] ?? uid)} />
@@ -638,19 +703,33 @@ export function StreamEditor({
                   <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} onPress={() => removeAt(uid)} />
                 </span>
               </div>
-              {view ? (
-                <BlockEditor
-                  view={view}
-                  value={item.value ?? initialBlockValue(view)}
-                  onChange={(nv) => {
-                    const next = [...items];
-                    next[i] = { type: item.type, value: nv };
-                    onChange(next);
-                  }}
-                />
-              ) : (
-                <p className="mt-2 text-xs text-danger">Unknown block type “{item.type}”</p>
-              )}
+              {/* Collapsible body. The grid row animates between 1fr and 0fr so
+                  the card eases down to its header instead of snapping, and the
+                  content stays mounted so edits, focus and scroll position
+                  survive a collapse. `inert` keeps a collapsed block out of the
+                  tab order and off the accessibility tree. */}
+              <div
+                className={`grid transition-[grid-template-rows] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
+                  isCollapsed ? "grid-rows-[0fr]" : "grid-rows-[1fr]"
+                }`}
+                inert={isCollapsed || undefined}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  {view ? (
+                    <BlockEditor
+                      view={view}
+                      value={item.value ?? initialBlockValue(view)}
+                      onChange={(nv) => {
+                        const next = [...items];
+                        next[i] = { type: item.type, value: nv };
+                        onChange(next);
+                      }}
+                    />
+                  ) : (
+                    <p className="mt-2 text-xs text-danger">Unknown block type “{item.type}”</p>
+                  )}
+                </div>
+              </div>
               </li>
             </Fragment>
           );
