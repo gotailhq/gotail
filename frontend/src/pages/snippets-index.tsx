@@ -98,14 +98,14 @@ export function SnippetsIndexPage() {
                         <Table.Cell style={{ textAlign: "right" }}>
                           <div className="flex items-center justify-end gap-2">
                             <IconLink
-                              to={`/snippets/${t.table}/new`}
-                              label={`Add ${singularName(t.display_name) || "snippet"}`}
-                              icon={<PlusIcon className="size-4" />}
-                            />
-                            <IconLink
                               to={`/snippets/${t.table}`}
                               label={`Manage ${t.display_name}`}
                               icon={<ChevronRightIcon className="size-4" />}
+                            />
+                            <IconLink
+                              to={`/snippets/${t.table}/new`}
+                              label={`Add ${singularName(t.display_name) || "snippet"}`}
+                              icon={<PlusIcon className="size-4" />}
                             />
                           </div>
                         </Table.Cell>
