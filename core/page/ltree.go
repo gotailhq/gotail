@@ -3,6 +3,7 @@ package page
 import (
 	"database/sql/driver"
 	"fmt"
+	"strings"
 )
 
 // Ltree is a custom GORM type for the PostgreSQL ltree materialized-path
@@ -16,18 +17,20 @@ func (l Ltree) String() string { return string(l) }
 
 // Segments splits the path into its dot-separated segments.
 func (l Ltree) Segments() []string {
-	out := []string{}
-	cur := ""
-	for i := 0; i < len(l); i++ {
-		if l[i] == '.' {
-			out = append(out, cur)
-			cur = ""
-		} else {
-			cur += string(l[i])
+	if l == "" {
+		return nil
+	}
+	s := string(l)
+	n := strings.Count(s, ".") + 1
+	out := make([]string, 0, n)
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '.' {
+			out = append(out, s[start:i])
+			start = i + 1
 		}
 	}
-	out = append(out, cur)
-	return out
+	return append(out, s[start:])
 }
 
 // Depth is the number of segments minus one: "root" has depth 0.

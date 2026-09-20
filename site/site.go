@@ -3,6 +3,7 @@
 package site
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"io"
@@ -28,6 +29,10 @@ type Handler struct {
 	staticDir  string
 	baseURL    string
 	templates  sync.Map // path -> *template.Template (cached parsed templates)
+	// roots caches the site → root page resolution per request hostname:
+	// hostname -> *rootEntry. Entries expire when page.Store.SiteVersion
+	// changes, so editing a site in the admin takes effect on the next request.
+	roots sync.Map
 }
 
 // New builds the public site handler. staticDir is the on-disk directory of
@@ -80,20 +85,18 @@ func (h *Handler) ServePage(c *gin.Context) { h.servePage(c) }
 // template file, executed with the page as data. The site for the request
 // host is found first; the URL is resolved by walking down from that site's
 // root page (an empty path serves the root page itself).
+//
+// The site → root page lookup is cached per hostname (see siteRoot), because
+// it is the same answer for every request to that host; a site or root page
+// changed in the admin is picked up on the next request.
 func (h *Handler) servePage(c *gin.Context) {
 	ctx := c.Request.Context()
-	site, err := h.pages.FindSiteForRequest(ctx, c.Request.Host)
-	if err != nil {
+	rootPath, ok := h.siteRoot(ctx, c.Request.Host)
+	if !ok {
 		h.notFound(c)
 		return
 	}
-	root, err := h.pages.GetPage(ctx, site.RootPageID)
-	if err != nil || page.IsRoot(root) {
-		// A site must point at a real page; the abstract root serves nothing.
-		h.notFound(c)
-		return
-	}
-	path := root.Path
+	path := rootPath
 	for _, seg := range strings.Split(strings.Trim(c.Request.URL.Path, "/"), "/") {
 		if seg == "" {
 			continue
@@ -101,7 +104,7 @@ func (h *Handler) servePage(c *gin.Context) {
 		path = path.ChildPath(seg)
 	}
 	base, err := h.pages.GetPageByPath(ctx, path)
-	if err != nil || !base.Live {
+	if err != nil || base.Live == false {
 		h.notFound(c)
 		return
 	}
@@ -120,6 +123,52 @@ func (h *Handler) servePage(c *gin.Context) {
 	if err := t.Execute(c.Writer, obj); err != nil {
 		h.serverError(c)
 	}
+}
+
+// siteRoot resolves the materialized path of the page serving / for host. The
+// answer is cached per hostname, because it is the same for every request; a
+// site edited in the admin bumps page.Store.SiteVersion, which expires the
+// entry, so the cache cannot outlive the data it was derived from.
+func (h *Handler) siteRoot(ctx context.Context, host string) (page.Ltree, bool) {
+	key := strings.ToLower(strings.TrimSpace(host))
+	if i := strings.IndexByte(key, ':'); i >= 0 {
+		key = key[:i] // the port does not take part in matching
+	}
+	version := h.pages.SiteVersion()
+	if cached, ok := h.roots.Load(key); ok {
+		if e, stale := cached.(*rootEntry); !stale || e.version != version {
+			h.roots.Delete(key)
+		} else {
+			return e.path, e.path != ""
+		}
+	}
+	root, err := h.toRootPath(ctx, host)
+	if err != nil {
+		return "", false
+	}
+	h.roots.Store(key, &rootEntry{version: version, path: root})
+	return root, root != ""
+}
+
+// rootEntry is one cached host -> root path resolution, tagged with the
+// SiteVersion it was read at.
+type rootEntry struct {
+	version int64
+	path    page.Ltree
+}
+
+// toRootPath looks the site up and returns its root page's path.
+func (h *Handler) toRootPath(ctx context.Context, host string) (page.Ltree, error) {
+	site, err := h.pages.FindSiteForRequest(ctx, host)
+	if err != nil {
+		return "", err
+	}
+	root, err := h.pages.GetPage(ctx, site.RootPageID)
+	if err != nil || page.IsRoot(root) {
+		// A site must point at a real page; the abstract root serves nothing.
+		return "", page.ErrNotFound
+	}
+	return root.Path, nil
 }
 
 // pageTemplate loads and caches the page's HTML template file (resolved

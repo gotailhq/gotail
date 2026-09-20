@@ -24,10 +24,50 @@ var ErrInvalidSlug = errors.New("page: invalid slug")
 // live database.
 type Store struct {
 	db *gorm.DB
+	// baseURL is the configured public base URL, used by BasePage
+	// .GetAbsoluteURL. Empty means URLs stay relative.
+	baseURL string
 }
 
 // NewStore creates a page Store on db.
 func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
+
+// SetBaseURL sets the public base URL (e.g. "https://example.com") that
+// BasePage.GetAbsoluteURL prefixes. Relative URLs work without it.
+func (s *Store) SetBaseURL(baseURL string) { s.baseURL = strings.TrimRight(baseURL, "/") }
+
+// stampURLBases fills in each page's URL base, resolving the site root once
+// for the whole batch rather than once per page. A page whose site cannot be
+// resolved is returned unchanged; GetURL then falls back to the process-wide
+// default (see defaults.go).
+func (s *Store) stampURLBases(ctx context.Context, pages ...*BasePage) {
+	if len(pages) == 0 {
+		return
+	}
+	root, err := defaultRootPath(ctx, s.db)
+	if err != nil {
+		return
+	}
+	for _, p := range pages {
+		if p != nil {
+			*p = p.WithURLBase(root, s.baseURL)
+		}
+	}
+}
+
+// stampURLs is stampURLBases for a slice of pages.
+func (s *Store) stampURLs(ctx context.Context, pages []BasePage) {
+	if len(pages) == 0 {
+		return
+	}
+	root, err := defaultRootPath(ctx, s.db)
+	if err != nil {
+		return
+	}
+	for i := range pages {
+		pages[i] = pages[i].WithURLBase(root, s.baseURL)
+	}
+}
 
 // DB exposes the underlying GORM handle.
 func (s *Store) DB() *gorm.DB { return s.db }
@@ -94,12 +134,14 @@ func (s *Store) subtreeQuery(ctx context.Context, tx *gorm.DB, path Ltree) *gorm
 	return tx.Model(&BasePage{}).Where("path = ? OR path LIKE ?", string(path), prefix+"%")
 }
 
-// GetPage loads a BasePage by ID.
+// GetPage loads a BasePage by ID. The returned page carries the site root it
+// was loaded under, so GetURL works on it.
 func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
 	var p BasePage
 	if err := s.db.WithContext(ctx).First(&p, id).Error; err != nil {
 		return nil, ErrNotFound
 	}
+	s.stampURLBases(ctx, &p)
 	return &p, nil
 }
 
@@ -109,6 +151,7 @@ func (s *Store) GetPageByPath(ctx context.Context, path Ltree) (*BasePage, error
 	if err := s.db.WithContext(ctx).Where("path = ?", string(path)).First(&p).Error; err != nil {
 		return nil, ErrNotFound
 	}
+	s.stampURLBases(ctx, &p)
 	return &p, nil
 }
 

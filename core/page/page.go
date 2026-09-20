@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -53,6 +54,74 @@ type BasePage struct {
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+
+	// urlBase is where GetURL measures from. Store fills it in as it reads
+	// pages, so a plain BasePage value — in a template, a loop, anywhere —
+	// knows its public URL without the caller resolving the site. Unexported,
+	// so it is not a column and never persisted.
+	urlBase urlBase
+}
+
+// urlBase is where a page's public URL is measured from: the site root the
+// page belongs to, and the configured public base URL.
+type urlBase struct {
+	root  Ltree  // path of the site's root page
+	base  string // configured public base URL, e.g. "https://example.com"
+	known bool
+}
+
+// WithURLBase returns a copy of the page whose GetURL/GetAbsoluteURL resolve
+// against the given site root and public base URL. The Store applies it to
+// every page it reads; application code needs it only for a BasePage built by
+// hand.
+func (p BasePage) WithURLBase(root Ltree, baseURL string) BasePage {
+	p.urlBase = urlBase{root: root, base: strings.TrimRight(baseURL, "/"), known: true}
+	return p
+}
+
+// GetURL returns the page's public URL: its path relative to the site root it
+// was loaded under ("/" for that root).
+//
+// A page read through a Store already knows its root, so this is string work
+// only. A page read with plain GORM, or built by hand, falls back to the
+// process-wide default — one query the first time, cached afterwards (see
+// defaults.go). It returns "" only when there is no site to measure from at
+// all, so a caller can tell "no URL" from "/".
+//
+//	children, _ := store.GetLiveChildren(ctx, home)
+//	for _, c := range children {
+//	    fmt.Println(c.Title, c.GetURL())
+//	}
+//
+//	var article models.ArticlePage
+//	db.Table("page_article_pages").First(&article)
+//	article.GetURL()
+func (p BasePage) GetURL() string {
+	if p.urlBase.known {
+		return RelativeURL(p.urlBase.root, p.Path)
+	}
+	root, err := defaultRootPath(context.Background(), nil)
+	if err != nil {
+		return ""
+	}
+	return RelativeURL(root, p.Path)
+}
+
+// GetAbsoluteURL returns GetURL with the configured public base URL prefixed,
+// or the relative URL when no base URL is configured.
+func (p BasePage) GetAbsoluteURL() string {
+	rel := p.GetURL()
+	if rel == "" {
+		return ""
+	}
+	base := p.urlBase.base
+	if !p.urlBase.known {
+		base = baseURLDefault()
+	}
+	if base == "" {
+		return rel
+	}
+	return base + rel
 }
 
 // TableName is the single shared table for all page types.

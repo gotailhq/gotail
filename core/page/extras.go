@@ -222,12 +222,14 @@ func extrasChanged(ctx context.Context, tx *gorm.DB, base *BasePage, p PageInter
 	return !reflect.DeepEqual(row, existing), nil
 }
 
-// MigrateExtras migrates the storage tables of all registered page types.
+// MigrateExtras migrates the storage tables of all registered page types and
+// (re)creates their read views. Both live here so that a caller preparing the
+// page schema gets the plain-GORM read path from the same call.
 func MigrateExtras(db *gorm.DB) error {
 	for ct, model := range AllExtrasModels() {
 		if err := db.Table(ExtrasTableName(ct)).AutoMigrate(model); err != nil {
 			return fmt.Errorf("page: migrating extras for %s: %w", ct, err)
 		}
 	}
-	return nil
+	return CreateViews(db)
 }

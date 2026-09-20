@@ -208,19 +208,40 @@ type crumb struct {
 	Last  bool   `json:"last,omitempty"`
 }
 
+// urlBase returns the path that public URLs are computed against: the default
+// site's root page, or the tree root when no site exists yet (a project that
+// has not been given a site still gets sensible URLs). The answer is cached
+// for the life of the server, since it is the same for every row and every
+// request until a site is edited.
+func (s *Server) urlBase(ctx context.Context) page.Ltree {
+	if v := s.urlBasePath.Load(); v != nil {
+		return page.Ltree(*v)
+	}
+	out := page.Ltree(page.RootPath)
+	if site, err := s.pages.FindDefaultSite(ctx); err == nil {
+		if root, err := s.pages.GetPage(ctx, site.RootPageID); err == nil {
+			out = root.Path
+		}
+	}
+	p := string(out)
+	s.urlBasePath.Store(&p)
+	return out
+}
+
 // pageBreadcrumbs builds the edit-page trail from the ltree path: "Pages",
-// every ancestor (looked up by prefix path), and the page itself. The hidden
-// abstract root is never shown; missing ancestors (orphans) are skipped.
+// every ancestor, and the page itself. The hidden abstract root is never
+// shown; a missing ancestor (an orphan) is skipped rather than failing the
+// request. The ancestors come from one query, not one per path segment.
 func (s *Server) pageBreadcrumbs(ctx context.Context, base *page.BasePage) []crumb {
 	out := []crumb{{Label: "Pages", URL: "/pages"}}
-	segs := base.Path.Segments()
-	for i := 2; i < len(segs); i++ { // segs[0] is the hidden abstract root
-		ancestorPath := strings.Join(segs[:i], ".")
-		var a page.BasePage
-		if err := s.db.WithContext(ctx).Where("path = ?", ancestorPath).First(&a).Error; err != nil {
-			continue
+	if ancestors, err := s.pages.GetAncestors(ctx, base); err == nil {
+		for i := range ancestors {
+			a := &ancestors[i]
+			if page.IsRoot(a) {
+				continue // segs[0] is the hidden abstract root
+			}
+			out = append(out, crumb{Label: a.Title, URL: "/pages/" + strconv.FormatUint(uint64(a.ID), 10)})
 		}
-		out = append(out, crumb{Label: a.Title, URL: "/pages/" + strconv.FormatUint(uint64(a.ID), 10)})
 	}
 	out = append(out, crumb{Label: base.Title})
 	if n := len(out); n > 0 {

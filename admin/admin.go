@@ -7,6 +7,7 @@ package admin
 
 import (
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/gin-gonic/gin"
 
@@ -40,6 +41,9 @@ type Server struct {
 	logger     *slog.Logger
 	siteName   string
 	setupToken string // one-time first-admin setup token; empty disables /admin/setup
+	// urlBasePath caches the default site's root path, which every page row's
+	// public URL is computed against (see Server.urlBase).
+	urlBasePath atomic.Pointer[string]
 }
 
 // NewServer builds the admin server on its own Gin engine. The caller is

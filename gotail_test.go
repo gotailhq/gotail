@@ -1,6 +1,7 @@
 package gotail_test
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -258,5 +259,129 @@ func TestCreateSuperuser(t *testing.T) {
 
 	if _, err := app.CreateSuperuser("other@example.com", "pw", "O", "T"); !errors.Is(err, gotail.ErrSuperuserExists) {
 		t.Fatalf("second create: %v (want ErrSuperuserExists)", err)
+	}
+}
+
+// The app, the public site and the admin all cache the default site's root
+// page, because it is the same answer for every request. These two tests pin
+// down that a site edited in the admin is still picked up: a cache that
+// survived a change would serve the wrong tree, which is worse than the query
+// it saves.
+
+// newCacheEnv builds an app with the e2e page type and returns it with the page
+// the default site points at.
+func newCacheEnv(t *testing.T) (*gotail.App, *page.Store, *page.BasePage) {
+	t.Helper()
+	page.ResetPageTypes()
+	page.RegisterPageType(&e2ePage{})
+
+	app, err := gotail.New(gotail.Config{DatabaseURL: ":memory:", SiteName: "Cache"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	app.SetupAdmin()
+	app.SetupSite()
+
+	store := page.NewStore(app.DB())
+	// The default site points at the auto-created homepage, not at the abstract
+	// root, so pages are created under that homepage for their URLs to resolve.
+	site, err := store.FindDefaultSite(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteHome, err := store.GetPage(context.Background(), site.RootPageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app, store, siteHome
+}
+
+// mkPage creates and publishes a page, then reads it back the way a handler
+// does: a page carries its URL base only once the Store has resolved the site
+// for it.
+func mkPage(t *testing.T, store *page.Store, parent *page.BasePage, title, slug string) *page.BasePage {
+	t.Helper()
+	p := &e2ePage{}
+	p.Title, p.Slug = title, slug
+	if err := store.CreatePage(context.Background(), parent, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Publish(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetPage(context.Background(), p.GetBasePage().ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestPageURLReflectsSiteChange(t *testing.T) {
+	_, store, home := newCacheEnv(t)
+	ctx := context.Background()
+	other := mkPage(t, store, home, "Other", "other")
+
+	// Prime the cache.
+	if got := other.GetURL(); got != "/other" {
+		t.Fatalf("initial URL = %q, want /other", got)
+	}
+
+	// Point the default site at the new page.
+	site, err := store.FindDefaultSite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.RootPageID = other.ID
+	if err := store.UpdateSite(ctx, *site); err != nil {
+		t.Fatal(err)
+	}
+
+	// The site's root is now the page itself, so it serves "/".
+	reloaded, err := store.GetPage(ctx, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.GetURL(); got != "/" {
+		t.Errorf("URL after re-pointing the default site = %q, want / — the "+
+			"cached site was not invalidated", got)
+	}
+}
+
+func TestServingReflectsSiteChange(t *testing.T) {
+	app, store, home := newCacheEnv(t)
+	app.SetupNoRoute()
+	ctx := context.Background()
+
+	section := mkPage(t, store, home, "Section", "section")
+
+	get := func(path string) int {
+		w := httptest.NewRecorder()
+		app.Engine().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w.Code
+	}
+
+	// Warm the site cache through a real request.
+	if code := get("/section"); code != http.StatusOK {
+		t.Fatalf("GET /section = %d, want 200", code)
+	}
+
+	// Re-point the site at the section: it now serves "/", and /section is no
+	// longer a URL on this site, because the page is no longer under the site
+	// root's subtree.
+	site, err := store.FindDefaultSite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.RootPageID = section.ID
+	if err := store.UpdateSite(ctx, *site); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := get("/"); code != http.StatusOK {
+		t.Errorf("GET / = %d after re-pointing the site, want 200", code)
+	}
+	if code := get("/section"); code == http.StatusOK {
+		t.Errorf("GET /section still serves after the site root moved to it")
 	}
 }

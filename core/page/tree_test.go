@@ -299,6 +299,37 @@ func TestTreeQueries(t *testing.T) {
 		t.Errorf("siblings of d = %d, want 2", len(sibs))
 	}
 
+	// GetLiveChildren filters in SQL, so a draft child never reaches the
+	// caller. Publishing B makes only B live; C stays a draft.
+	if err := s.Publish(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	liveKids, err := s.GetLiveChildren(ctx, a.GetBasePage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(liveKids) != 1 || liveKids[0].Slug != "b" {
+		t.Errorf("live children of a = %+v, want only b", liveKids)
+	}
+	all, err := s.GetChildren(ctx, a.GetBasePage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].Slug != "b" {
+		t.Errorf("children of a = %+v", all)
+	}
+	// With the child a draft again, the live read returns nothing.
+	if err := s.Unpublish(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	liveDrafts, err := s.GetLiveChildren(ctx, a.GetBasePage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(liveDrafts) != 0 {
+		t.Errorf("live children of a = %+v, want none", liveDrafts)
+	}
+
 	children, err := s.GetChildren(ctx, root)
 	if err != nil {
 		t.Fatal(err)

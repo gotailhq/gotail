@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 
 	"gorm.io/gorm"
 )
@@ -25,6 +26,21 @@ type Site struct {
 
 // TableName is the shared table for all sites.
 func (Site) TableName() string { return "sites" }
+
+// siteVersion changes whenever any Store mutates the sites table. It is
+// process-wide rather than per-Store on purpose: several Store values
+// routinely share one database (the app's, an admin's, an application's), and
+// a site edited through one must invalidate the caches held by another.
+var siteVersion atomic.Int64
+
+// SiteVersion returns a counter that changes whenever a site is created,
+// edited or deleted. Serving layers cache "which page serves / for this host",
+// because that is the same answer for every request; they compare this version
+// to learn when the cached answer is stale. Reading it is one atomic load.
+func (s *Store) SiteVersion() int64 { return siteVersion.Load() }
+
+// bumpSiteVersion invalidates every cache derived from the sites table.
+func (s *Store) bumpSiteVersion() { siteVersion.Add(1) }
 
 // FindSiteForRequest resolves the site serving a request host: an exact
 // hostname match wins, then the default site. Port is not part of the match.
@@ -113,7 +129,11 @@ func (s *Store) CreateSite(ctx context.Context, site *Site) error {
 	if site.Port == 0 {
 		site.Port = 80
 	}
-	return s.db.WithContext(ctx).Create(site).Error
+	if err := s.db.WithContext(ctx).Create(site).Error; err != nil {
+		return err
+	}
+	s.bumpSiteVersion() // cached host -> root resolutions are stale now
+	return nil
 }
 
 // UpdateSite persists the given site's fields (hostname stays unique).
@@ -137,7 +157,11 @@ func (s *Store) UpdateSite(ctx context.Context, site Site) error {
 		"root_page_id":    site.RootPageID,
 		"is_default_site": site.IsDefaultSite,
 	}
-	return s.db.WithContext(ctx).Model(&Site{}).Where("id = ?", site.ID).Updates(updates).Error
+	if err := s.db.WithContext(ctx).Model(&Site{}).Where("id = ?", site.ID).Updates(updates).Error; err != nil {
+		return err
+	}
+	s.bumpSiteVersion() // cached host -> root resolutions are stale now
+	return nil
 }
 
 // DeleteSite removes a site by ID.
@@ -149,5 +173,6 @@ func (s *Store) DeleteSite(ctx context.Context, id uint) error {
 	if res.RowsAffected == 0 {
 		return ErrNotFound
 	}
+	s.bumpSiteVersion()
 	return nil
 }

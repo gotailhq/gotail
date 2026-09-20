@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -95,6 +96,9 @@ type App struct {
 	siteH      *site.Handler
 	logger     *slog.Logger
 	stopAudit  chan struct{} // closes to stop the audit retention job
+	// defaultSite caches the default site and its root page (see siteAndRoot),
+	// which every URL-producing path needs.
+	defaultSite atomic.Pointer[siteRoot]
 }
 
 // New opens the database, migrates all core tables, and builds the stores
@@ -146,6 +150,12 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("gotail: building enforcer: %w", err)
 	}
 	pages := page.NewStore(db)
+	// Pages know their own public URL (BasePage.GetURL / GetAbsoluteURL). A
+	// page read through the store resolves the site root as it is read; a page
+	// read with plain GORM falls back to these process-wide defaults.
+	pages.SetBaseURL(cfg.BaseURL)
+	page.UseDefaultDB(db)
+	page.SetDefaultBaseURL(cfg.BaseURL)
 	mediaStore := media.NewStore(db, media.NewLocalStorage(cfg.MediaDir))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{i18n.DefaultLocale: {}})
 
@@ -383,6 +393,57 @@ func (a *App) renderSnippet(ctx context.Context, typ string, id uint) (template.
 	return snippet.RenderHTML(inst), nil
 }
 
+// ReloadSite drops the cached default site and root page. It is called for you
+// when a site changes through page.Store (see Site.SiteVersion); it exists for
+// code that edits the sites table directly with SQL, which bypasses that
+// counter.
+func (a *App) ReloadSite() {
+	a.defaultSite.Store(nil)
+}
+
+// SiteRoot returns the default site and the page that serves "/" for it. A
+// project with several sites resolves the site per request instead
+// (page.Store.FindSiteForRequest); this is the single-site case, which is what
+// the public site, the admin's URLs and the JSON API all need.
+//
+// Pages read through the store already know their own URL
+// (BasePage.GetURL); SiteRoot is for code that needs the root page itself —
+// listing its children, for instance.
+func (a *App) SiteRoot(ctx context.Context) (*page.Site, *page.BasePage, error) {
+	return a.siteAndRoot(ctx)
+}
+
+// siteAndRoot resolves and caches the default site's root page. Both are
+// process-stable in practice — a site's root is set in the admin, not per
+// request — and every URL-producing path needs them, so a hit costs one atomic
+// load. The cache is keyed by page.Store.SiteVersion, so a site created,
+// edited or deleted in the admin is picked up on the next call rather than
+// serving stale URLs.
+func (a *App) siteAndRoot(ctx context.Context) (*page.Site, *page.BasePage, error) {
+	version := a.pages.SiteVersion()
+	if v := a.defaultSite.Load(); v != nil && v.version == version {
+		return &v.site, &v.root, nil
+	}
+	site, err := a.pages.FindDefaultSite(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	root, err := a.pages.GetPage(ctx, site.RootPageID)
+	if err != nil {
+		return nil, nil, err
+	}
+	a.defaultSite.Store(&siteRoot{version: version, site: *site, root: *root})
+	return site, root, nil
+}
+
+// siteRoot is the cached default site and its root page, tagged with the
+// SiteVersion it was read at.
+type siteRoot struct {
+	version int64
+	site    page.Site
+	root    page.BasePage
+}
+
 // resolvePageURL resolves a page ID to its public URL path (relative to the
 // default site's root).
 func (a *App) resolvePageURL(ctx context.Context, id uint) (string, error) {
@@ -390,15 +451,11 @@ func (a *App) resolvePageURL(ctx context.Context, id uint) (string, error) {
 	if err != nil || !base.Live {
 		return "", fmt.Errorf("page %d is not live", id)
 	}
-	site, err := a.pages.FindDefaultSite(ctx)
-	if err != nil {
-		return "", err
+	if _, root, err := a.siteAndRoot(ctx); err == nil {
+		return page.RelativeURL(root.Path, base.Path), nil
 	}
-	root, err := a.pages.GetPage(ctx, site.RootPageID)
-	if err != nil {
-		return "", err
-	}
-	return page.RelativeURL(root.Path, base.Path), nil
+	// No site yet: measure from the top of the tree, as GetURL does.
+	return page.RelativeURL(page.Ltree(page.RootPath), base.Path), nil
 }
 
 // ensureRootAndSite prepares the tree for serving: it registers the abstract

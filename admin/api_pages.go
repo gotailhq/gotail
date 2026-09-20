@@ -39,12 +39,7 @@ func (s *Server) apiPagesList(c *gin.Context) {
 			apiError(c, http.StatusInternalServerError, "listing pages: "+err.Error())
 			return
 		}
-		urlBase := page.Ltree(page.RootPath)
-		if site, err := s.pages.FindDefaultSite(ctx); err == nil {
-			if root, err2 := s.pages.GetPage(ctx, site.RootPageID); err2 == nil {
-				urlBase = root.Path
-			}
-		}
+		urlBase := s.urlBase(ctx)
 		rows := make([]pageRow, 0, len(pages))
 		for i := range pages {
 			pg := &pages[i]
@@ -89,12 +84,7 @@ func (s *Server) apiPagesList(c *gin.Context) {
 
 	// Public URLs are relative to the default site's root page; fall back to
 	// the tree root when no site exists.
-	urlBase := page.Ltree(page.RootPath)
-	if site, err := s.pages.FindDefaultSite(ctx); err == nil {
-		if root, err2 := s.pages.GetPage(ctx, site.RootPageID); err2 == nil {
-			urlBase = root.Path
-		}
-	}
+	urlBase := s.urlBase(ctx)
 
 	var children []page.BasePage
 	var err error

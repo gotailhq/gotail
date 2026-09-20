@@ -66,7 +66,7 @@ func registerTestTypes(t *testing.T) {
 func newTestStore(t *testing.T) (*page.Store, *page.BasePage) {
 	t.Helper()
 	registerTestTypes(t)
-	db := testutil.NewTestDB(t, &page.BasePage{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
