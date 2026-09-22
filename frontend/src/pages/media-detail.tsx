@@ -114,8 +114,13 @@ export function MediaDetailPage() {
               alt={image.alt_text ?? ""}
               className="w-full rounded-lg border border-border bg-surface-secondary object-contain"
             />
-            <div className="flex items-center justify-between gap-2">
-              <MutedText className="break-all">{image.file_url}</MutedText>
+            {/* A nested row: Card.Content lays its children out in a column, so
+                the path and its action get their own flex row here. */}
+            <div className="flex items-center justify-between gap-2" title={image.file_url}>
+              <div className="min-w-0">
+                <p className="text-sm font-medium">Stored file</p>
+                <MutedText className="truncate">{image.file_url}</MutedText>
+              </div>
               <IconAction label="Open the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={image.file_url} />
             </div>
           </Card.Content>
@@ -136,7 +141,7 @@ export function MediaDetailPage() {
               {fields.map((f) => (
                 <Field key={f.name} field={f} form={form} />
               ))}
-              <MutedText>Thumbnails and crops are made from this file on demand; editing these fields never touches them.</MutedText>
+              <MutedText>Thumbnails and crops are generated from this file; editing these fields never touches it.</MutedText>
             </Card.Content>
           </form>
         </Card>

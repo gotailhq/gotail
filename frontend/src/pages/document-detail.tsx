@@ -98,17 +98,18 @@ export function DocumentDetailPage() {
 
       {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
 
-      <Card className="mb-6">
-        <Card.Content className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-surface-secondary text-muted">
-              <FileIcon className="size-5" />
-            </span>
-            <MutedText className="break-all">{doc.file_url}</MutedText>
-          </div>
-          <IconAction label="Download the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
-        </Card.Content>
-      </Card>
+      <div className="mb-6 flex max-w-3xl items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-secondary text-muted">
+          <FileIcon className="size-4" />
+        </span>
+        {/* The path is long and has no meaning on its own, so it is muted,
+            truncated and carries the full value as a tooltip. */}
+        <div className="min-w-0 flex-1" title={doc.file_url}>
+          <p className="text-sm font-medium">Stored file</p>
+          <MutedText className="truncate">{doc.file_url}</MutedText>
+        </div>
+        <IconAction label="Download the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
+      </div>
 
       <Card className="max-w-3xl">
         <Card.Header>
@@ -125,7 +126,7 @@ export function DocumentDetailPage() {
             {fields.map((f) => (
               <Field key={f.name} field={f} form={form} />
             ))}
-            <MutedText>The stored file is never modified: only the record's own fields change here.</MutedText>
+            <MutedText>Editing these fields never touches the stored file.</MutedText>
           </Card.Content>
         </form>
       </Card>
