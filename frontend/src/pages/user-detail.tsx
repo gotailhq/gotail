@@ -150,16 +150,12 @@ export function UserDetailPage() {
         </form>
       </Card>
 
-      <FormActionBar hint={form.dirty ? "Unsaved edits" : "Ctrl/⌘+S saves."}>
-        <Button type="submit" form="user-detail-form" isPending={busy}>
-          Save
-        </Button>
-        <ActionButton to="/users" variant="outline">
-          Cancel
-        </ActionButton>
-        {!user.is_self && (
-          <>
-            <div className="flex-1" />
+      <FormActionBar
+        hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
+        destructive={
+          // Nobody deletes their own account: the API refuses it, and the card
+          // above says so.
+          !user.is_self ? (
             <ConfirmAction
               title="Delete this account?"
               body={
@@ -173,8 +169,15 @@ export function UserDetailPage() {
               icon={<TrashIcon className="size-4" />}
               action={del}
             />
-          </>
-        )}
+          ) : undefined
+        }
+      >
+        <Button type="submit" form="user-detail-form" isPending={busy}>
+          Save
+        </Button>
+        <ActionButton to="/users" variant="outline">
+          Cancel
+        </ActionButton>
       </FormActionBar>
 
       <UnsavedChangesDialog guard={guard} />

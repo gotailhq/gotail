@@ -2,7 +2,8 @@
 // These replace the old hand-rolled Tailwind class strings so every page uses
 // the same accessible, theme-aware controls.
 
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { Alert, AlertDialog, Breadcrumbs, Button, Card, Chip, Heading, Link as HeroLink, Pagination, SearchField, TypographyRoot } from "@heroui/react";
 import type { Crumb } from "./types";
@@ -518,15 +519,84 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
   );
 }
 
-// The pinned bar at the bottom of every editing screen (see .action-bar in
-// index.css): primary action on the left, secondary/destructive on the right,
-// identical across page, snippet and site forms.
-export function FormActionBar({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
-  return (
-    <div className="action-bar sticky bottom-0 z-20 mt-6 flex flex-wrap items-center gap-2 border-t border-border py-3">
-      {children}
-      {hint && <span className="w-full text-xs text-muted sm:ml-2 sm:w-auto">{hint}</span>}
-    </div>
+// ActionBarSlotContext carries the node the shell renders below its content
+// column, so FormActionBar can mount the bottom bar there: full width of the
+// content area, and on the bottom edge of the screen whatever the page length.
+export const ActionBarSlotContext = createContext<HTMLElement | null>(null);
+
+export function useActionBarSlot() {
+  return useContext(ActionBarSlotContext);
+}
+
+// The bar at the bottom of every editing screen (see .action-bar in index.css).
+// One component for pages, snippets, settings, sites, groups and accounts, so
+// the order of actions is the same everywhere:
+//
+//	[primary …] [hint]          [secondary …] [destructive]
+//
+// The bar mounts into the shell's action-bar slot, which the shell renders below
+// the content column. That is what makes it span the whole content area (the
+// column's own max width would box it in) and what keeps it on the bottom edge
+// of a short screen, or pinned there while a long one scrolls. Only the buttons
+// come from the screen, so every editing form reads the same. The inner row
+// re-applies the gutter and the same --admin-content-width, lining the actions
+// up with the form above.
+//
+// One row, always: the two button groups never shrink, and the hint between them
+// absorbs whatever space is left, truncating instead of pushing a button onto a
+// line of its own (its full text stays in the tooltip). It is dropped entirely
+// below xl, where the row belongs to the buttons. Narrower than that and the
+// groups wrap as whole units, which still reads as a bar and not as an orphan.
+//
+// Outside a shell (a test render) it falls back to rendering where it stands.
+export function FormActionBar({
+  children,
+  hint,
+  secondary,
+  destructive,
+}: {
+  children: ReactNode;
+  hint?: ReactNode;
+  secondary?: ReactNode;
+  destructive?: ReactNode;
+}) {
+  const slot = useActionBarSlot();
+  const row = (
+    <>
+      <span className="flex shrink-0 flex-wrap items-center gap-2">{children}</span>
+      {hint ? (
+        <span
+          className="hidden min-w-0 flex-1 truncate text-xs text-muted xl:block"
+          title={typeof hint === "string" ? hint : undefined}
+        >
+          {hint}
+        </span>
+      ) : (
+        <span className="flex-1" />
+      )}
+      {(secondary || destructive) && (
+        <span className="flex shrink-0 flex-wrap items-center gap-2">
+          {secondary}
+          {destructive}
+        </span>
+      )}
+    </>
+  );
+
+  if (!slot) {
+    return (
+      <div className="action-bar mt-6 border-t border-border">
+        <div className="flex w-full flex-wrap items-center gap-2 py-3">{row}</div>
+      </div>
+    );
+  }
+  return createPortal(
+    <div className="action-bar border-t border-border">
+      <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-2 px-4 py-3 sm:px-6 lg:px-8">
+        {row}
+      </div>
+    </div>,
+    slot
   );
 }
 

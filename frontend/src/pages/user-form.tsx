@@ -82,7 +82,7 @@ export function UserFormPage() {
       )}
 
       {data && (
-        <FormActionBar>
+        <FormActionBar hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="user-new-form" isPending={busy}>
             Create user
           </Button>

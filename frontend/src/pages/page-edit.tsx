@@ -53,9 +53,11 @@ export function PageEditPage() {
   useDocumentTitle(title);
 
   const publicPath = index.data?.find((p) => String(p.id) === String(id))?.url;
-  // "Republish" only makes sense when the live page already matches what is
-  // stored; with pending changes the button publishes them.
-  const isLive = !!data?.page.live && !data?.page.has_unpublished_changes && !form.dirty;
+  // The wording follows the page's own state, not the form's: a page that is
+  // already live is being published over, so the action reads "Republish"
+  // whether or not there are pending changes. Pending changes decide only
+  // whether the button is enabled.
+  const isLive = !!data?.page.live;
 
   async function save() {
     if (!data || busy) return;
@@ -89,7 +91,7 @@ export function PageEditPage() {
         await api.put(`/pages/${id}`, formPayload(data.fields, form));
       }
       await api.post(`/pages/${id}/publish`, undefined);
-      toast("ok", "Page published");
+      toast("ok", isLive ? "Page republished" : "Page published");
       form.reset();
       load();
     } catch (err) {
@@ -179,10 +181,32 @@ export function PageEditPage() {
       </Card>
 
       <FormActionBar
-        hint={
-          form.dirty
-            ? "Save draft stores your edits without touching the live page; Publish saves and pushes them live. Ctrl/⌘+S saves the draft."
-            : "Ctrl/⌘+S saves the draft."
+        hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
+        secondary={
+          <>
+            {publicPath !== undefined && (
+              <ExternalButton href={publicPath || "/"} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
+                View live
+              </ExternalButton>
+            )}
+            <ActionButton to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
+              Revisions
+            </ActionButton>
+          </>
+        }
+        destructive={
+          <ConfirmAction
+            title="Delete this page?"
+            body={
+              <>
+                <strong>{title}</strong> and everything under it will be removed from the site. This cannot be undone.
+              </>
+            }
+            label="Delete"
+            confirmLabel="Delete page"
+            icon={<TrashIcon className="size-4" />}
+            action={del}
+          />
         }
       >
         <Button type="button" isPending={busy} onPress={save}>
@@ -205,27 +229,6 @@ export function PageEditPage() {
             Unpublish
           </Button>
         )}
-        <div className="flex-1" />
-        {publicPath !== undefined && (
-          <ExternalButton href={publicPath || "/"} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
-            View live
-          </ExternalButton>
-        )}
-        <ActionButton to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
-          Revisions
-        </ActionButton>
-        <ConfirmAction
-          title="Delete this page?"
-          body={
-            <>
-              <strong>{title}</strong> and everything under it will be removed from the site. This cannot be undone.
-            </>
-          }
-          label="Delete"
-          confirmLabel="Delete page"
-          icon={<TrashIcon className="size-4" />}
-          action={del}
-        />
       </FormActionBar>
 
       <UnsavedChangesDialog guard={guard} />

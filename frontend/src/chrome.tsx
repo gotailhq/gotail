@@ -3,7 +3,7 @@
 // JSON API exposes — pages, media, every registered snippet type, users,
 // settings — minus whatever the signed-in account's group cannot open.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { api } from "./api";
@@ -11,6 +11,7 @@ import { hasPermission, logout, PERM, useAuth, type User } from "./auth";
 import { mark } from "./brand";
 import { initials } from "./format";
 import { fetchSnippetTypes, type SnippetType } from "./blocks/chooserdata";
+import { ActionBarSlotContext } from "./ui";
 import {
   CloseIcon,
   FileIcon,
@@ -115,11 +116,15 @@ function AccountRow({ user, onLogout }: { user: User; onLogout: () => void }) {
   );
 }
 
-export function Shell({ children, contentClass = "max-w-6xl" }: { children: ReactNode; contentClass?: string }) {
+// contentWidth is published as --admin-content-width, the measure the content
+// column and the action bar's inner row both align to (the bar's strip itself is
+// full width). One value, so the two can never drift apart.
+export function Shell({ children, contentWidth = "72rem" }: { children: ReactNode; contentWidth?: string }) {
   const { user, siteName } = useAuth();
   const loc = useLocation();
   const nav = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
+  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const [snippetTypes, setSnippetTypes] = useState<SnippetType[]>([]);
   const [settingTypes, setSettingTypes] = useState<SettingType[]>([]);
 
@@ -328,8 +333,23 @@ export function Shell({ children, contentClass = "max-w-6xl" }: { children: Reac
           {siteName && <span className="truncate text-sm text-muted">{siteName}</span>}
         </header>
 
-        <main id="admin-main" className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <div className={`mx-auto w-full ${contentClass}`}>{children}</div>
+        {/* A flex column: the content column takes the free space, so the action
+            bar's slot below it sits on the bottom edge of a short screen and
+            sticks there while a long one scrolls. No padding here — the bar is
+            full width; the column inside carries the gutter. */}
+        <main
+          id="admin-main"
+          className="flex flex-1 flex-col"
+          style={{ "--admin-content-width": contentWidth } as CSSProperties}
+        >
+          <ActionBarSlotContext.Provider value={barSlot}>
+            <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">
+              {children}
+            </div>
+            {/* Rendered by the shell, filled by the page (FormActionBar). Empty
+                and hidden on screens that have no bar. */}
+            <div ref={setBarSlot} className="sticky bottom-0 z-20 empty:hidden" />
+          </ActionBarSlotContext.Provider>
         </main>
       </div>
     </div>

@@ -262,7 +262,7 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
       )}
 
       {data && (
-        <FormActionBar hint={dirty ? "Unsaved edits" : "Ctrl/⌘+S saves."}>
+        <FormActionBar hint={dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="group-form" isPending={busy}>
             {mode === "new" ? "Create group" : "Save group"}
           </Button>

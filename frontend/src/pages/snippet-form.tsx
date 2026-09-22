@@ -6,7 +6,8 @@ import { Field } from "../fields";
 import { singularName } from "../format";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
-import { ActionButton, ErrorBanner, FormActionBar, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
@@ -77,6 +78,16 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
 
   useSaveShortcut(save);
 
+  // Delete only makes sense for a stored snippet: there is nothing to remove
+  // while the "new" form is open.
+  async function del() {
+    if (mode !== "edit" || !id) return;
+    await api.del(`/snippets/${snippetTable}/${id}`);
+    toast("ok", `${name} deleted`);
+    guard.allow();
+    nav(listPath);
+  }
+
   return (
     <div>
       <PageHeader
@@ -117,7 +128,25 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
       )}
 
       {data && (
-        <FormActionBar hint={form.dirty ? "Unsaved edits" : undefined}>
+        <FormActionBar
+          hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
+          destructive={
+            mode === "edit" ? (
+              <ConfirmAction
+                title={`Delete this ${singularName(name) || name}?`}
+                body={
+                  <>
+                    <strong>{name}</strong> will be removed, along with anything that references it. This cannot be undone.
+                  </>
+                }
+                label="Delete"
+                confirmLabel="Delete"
+                icon={<TrashIcon className="size-4" />}
+                action={del}
+              />
+            ) : undefined
+          }
+        >
           <Button type="submit" form="snippet-form" isPending={busy}>
             Save
           </Button>

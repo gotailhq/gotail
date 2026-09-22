@@ -135,7 +135,7 @@ export function PageNewPage() {
       )}
 
       {data && (
-        <FormActionBar>
+        <FormActionBar hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="page-new-form" isPending={busy}>
             Create page
           </Button>

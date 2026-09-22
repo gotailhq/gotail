@@ -5,7 +5,7 @@ import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
-import { ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
@@ -24,7 +24,7 @@ export function SettingFormPage() {
   const guard = useUnsavedChanges(form.dirty);
 
   const name = data?.type_name ?? "settings";
-  useDocumentTitle(`Settings — ${name}`);
+  useDocumentTitle(`Settings â ${name}`);
 
   useEffect(() => {
     // Clear the previous record before loading another one (history
@@ -84,10 +84,13 @@ export function SettingFormPage() {
             </form>
           </Card>
 
-          <FormActionBar hint={form.dirty ? "Unsaved edits" : undefined}>
+          <FormActionBar hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
             <Button type="submit" form="setting-form" isPending={busy}>
               Save
             </Button>
+            <ActionButton to="/settings" variant="outline">
+              Cancel
+            </ActionButton>
           </FormActionBar>
         </>
       )}
