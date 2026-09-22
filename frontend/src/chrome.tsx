@@ -167,6 +167,24 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
+  // Ctrl/Cmd+S never reaches the browser inside the admin, so "Save page as" does
+  // not open over a screen that saves things itself. A form screen owns the
+  // shortcut (its own listener, registered by useSaveShortcut, still runs and
+  // saves); everywhere else — the list screens, whose fields save when they lose
+  // focus — the shortcut leaves the field being edited, which is what saving
+  // means there.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (document.querySelector(".action-bar")) return; // a form screen owns it
+      const el = document.activeElement as HTMLElement | null;
+      if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) el.blur();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // A section the account's group cannot open is left out of the sidebar: the
   // API answers 403 for it anyway, so offering the entry would only lead to a
   // dead screen. The permissions come from /me (a superuser holds all of them).
