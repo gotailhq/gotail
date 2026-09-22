@@ -2,7 +2,7 @@
 
 <img src="frontend/src/assets/gotail-logo.webp" alt="GoTail" width="180" align="right" />
 
-GoTail is a content management system for Go, inspired heavily by Wagtail & Django. It provides a page tree with materialized paths, a StreamField block editor model, snippets, media handling with image renditions, versioning/revisions, search, i18n, RBAC via Casbin, and a React SPA admin (Vite bundle embedded via `go:embed`) — all in a single deployable binary.
+GoTail is a content management system for Go, inspired heavily by Wagtail & Django. It provides a page tree with materialized paths, a StreamField block editor model, snippets, media handling with image renditions, versioning/revisions, search, i18n, groups and permissions, and an admin interface to manage them — all in a single deployable binary.
 
 ## Requirements
 
@@ -321,7 +321,7 @@ core/search/       portable content index backend (+ isolated Postgres FTS backe
 core/i18n/         message catalog, language negotiation, URL variants
 core/auth/         users (bcrypt), session store, session middleware
 core/audit/        the admin audit log: entries, filters, retention purge
-core/rbac/         Casbin v3 model; groups and their permissions (roles + role_permissions tables, editable in the admin); permission catalog; enforcer
+core/rbac/         groups and their permissions (roles + role_permissions tables, editable in the admin); permission catalog; enforcer
 core/seo/          SEO fields (meta title/description/og image)
 core/hooks/        hook registration + execution (first error aborts)
 internal/testutil/ SQLite test-DB helper

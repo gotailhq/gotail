@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"html"
 	"html/template"
-	"io"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -32,7 +31,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/a-h/templ"
 	"github.com/microcosm-cc/bluemonday"
 
 	"github.com/gotailhq/gotail/core/richtext"
@@ -58,16 +56,6 @@ func RegisterAll() {
 			streamfield.RegisterBlock(b)
 		}
 	}
-}
-
-// formFragment wraps a static HTML fragment as a templ.Component. Block admin
-// forms are simple field fragments; the StreamField editor composes them into
-// block cards.
-func formFragment(inner string) templ.Component {
-	return templ.ComponentFunc(func(_ context.Context, rw io.Writer) error {
-		_, err := io.WriteString(rw, inner)
-		return err
-	})
 }
 
 // humanize turns a type ID like "struct.blog_card" into "Blog Card".
@@ -105,7 +93,7 @@ type CharBlock struct {
 	MaxLength int    `json:"max_length,omitempty"`
 }
 
-func (b CharBlock) Type() string { return "char" }
+func (b CharBlock) Type() string       { return "char" }
 func (b CharBlock) DefaultKey() string { return "value" }
 func (b CharBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Char", Icon: "text", Description: "Short text field", Category: "Field"}
@@ -123,20 +111,13 @@ func (b CharBlock) Validate() error {
 func (b CharBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
-func (b CharBlock) AdminForm() templ.Component {
-	max := b.MaxLength
-	if max <= 0 {
-		max = defaultCharMaxLength
-	}
-	return formFragment(fmt.Sprintf(`<div class="block-form"><label>Value <input type="text" name="value" maxlength="%d"></label></div>`, max))
-}
 
 // TextBlock is a long text field with no length limit.
 type TextBlock struct {
 	Value string `json:"value"`
 }
 
-func (b TextBlock) Type() string { return "text" }
+func (b TextBlock) Type() string       { return "text" }
 func (b TextBlock) DefaultKey() string { return "value" }
 func (b TextBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Text", Icon: "align-left", Description: "Long text field", Category: "Field"}
@@ -144,9 +125,6 @@ func (b TextBlock) Meta() streamfield.BlockMeta {
 func (b TextBlock) Validate() error { return nil }
 func (b TextBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
-}
-func (b TextBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <textarea name="value" rows="4"></textarea></label></div>`)
 }
 
 var emailRe = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
@@ -156,7 +134,7 @@ type EmailBlock struct {
 	Value string `json:"value"`
 }
 
-func (b EmailBlock) Type() string { return "email" }
+func (b EmailBlock) Type() string       { return "email" }
 func (b EmailBlock) DefaultKey() string { return "value" }
 func (b EmailBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Email", Icon: "at", Description: "Email address", Category: "Field"}
@@ -173,16 +151,13 @@ func (b EmailBlock) Validate() error {
 func (b EmailBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
-func (b EmailBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <input type="email" name="value"></label></div>`)
-}
 
 // IntegerBlock is a signed 64-bit integer field.
 type IntegerBlock struct {
 	Value int64 `json:"value"`
 }
 
-func (b IntegerBlock) Type() string { return "integer" }
+func (b IntegerBlock) Type() string       { return "integer" }
 func (b IntegerBlock) DefaultKey() string { return "value" }
 func (b IntegerBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Integer", Icon: "hash", Description: "Whole number", Category: "Field"}
@@ -191,16 +166,13 @@ func (b IntegerBlock) Validate() error { return nil }
 func (b IntegerBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(strconv.FormatInt(b.Value, 10)), nil
 }
-func (b IntegerBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <input type="number" step="1" name="value"></label></div>`)
-}
 
 // FloatBlock is an IEEE-754 float field.
 type FloatBlock struct {
 	Value float64 `json:"value"`
 }
 
-func (b FloatBlock) Type() string { return "float" }
+func (b FloatBlock) Type() string       { return "float" }
 func (b FloatBlock) DefaultKey() string { return "value" }
 func (b FloatBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Float", Icon: "sigma", Description: "Decimal number (binary precision)", Category: "Field"}
@@ -208,9 +180,6 @@ func (b FloatBlock) Meta() streamfield.BlockMeta {
 func (b FloatBlock) Validate() error { return nil }
 func (b FloatBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(strconv.FormatFloat(b.Value, 'f', -1, 64)), nil
-}
-func (b FloatBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <input type="number" step="any" name="value"></label></div>`)
 }
 
 var decimalRe = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
@@ -221,7 +190,7 @@ type DecimalBlock struct {
 	Value string `json:"value"`
 }
 
-func (b DecimalBlock) Type() string { return "decimal" }
+func (b DecimalBlock) Type() string       { return "decimal" }
 func (b DecimalBlock) DefaultKey() string { return "value" }
 func (b DecimalBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Decimal", Icon: "circle-dot", Description: "Exact decimal number", Category: "Field"}
@@ -237,9 +206,6 @@ func (b DecimalBlock) Validate() error {
 }
 func (b DecimalBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
-}
-func (b DecimalBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <input type="text" name="value" placeholder="123.45"></label></div>`)
 }
 
 // RegexBlock is a string validated against a regular expression.
@@ -269,11 +235,6 @@ func (b RegexBlock) Validate() error {
 func (b RegexBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
-func (b RegexBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form">` +
-		`<label>Pattern <input type="text" name="pattern"></label>` +
-		`<label>Value <input type="text" name="value"></label></div>`)
-}
 
 // URLBlock is a validated URL (absolute http(s) or relative path).
 type URLBlock struct {
@@ -296,16 +257,13 @@ func (b URLBlock) Validate() error {
 func (b URLBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(b.Value), html.EscapeString(b.Value))), nil
 }
-func (b URLBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <input type="url" name="value"></label></div>`)
-}
 
 // BooleanBlock is a true/false field.
 type BooleanBlock struct {
 	Value bool `json:"value"`
 }
 
-func (b BooleanBlock) Type() string { return "boolean" }
+func (b BooleanBlock) Type() string       { return "boolean" }
 func (b BooleanBlock) DefaultKey() string { return "value" }
 func (b BooleanBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Boolean", Icon: "toggle-right", Description: "Yes / No", Category: "Field"}
@@ -317,16 +275,13 @@ func (b BooleanBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	}
 	return template.HTML("false"), nil
 }
-func (b BooleanBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label><input type="checkbox" name="value"> Yes</label></div>`)
-}
 
 // DateBlock is a calendar date stored as "2006-01-02".
 type DateBlock struct {
 	Value string `json:"value"`
 }
 
-func (b DateBlock) Type() string { return "date" }
+func (b DateBlock) Type() string       { return "date" }
 func (b DateBlock) DefaultKey() string { return "value" }
 func (b DateBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Date", Icon: "calendar", Description: "Calendar date", Category: "Field"}
@@ -343,16 +298,13 @@ func (b DateBlock) Validate() error {
 func (b DateBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
-func (b DateBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <input type="date" name="value"></label></div>`)
-}
 
 // TimeBlock is a time of day stored as "15:04" or "15:04:05".
 type TimeBlock struct {
 	Value string `json:"value"`
 }
 
-func (b TimeBlock) Type() string { return "time" }
+func (b TimeBlock) Type() string       { return "time" }
 func (b TimeBlock) DefaultKey() string { return "value" }
 func (b TimeBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Time", Icon: "clock", Description: "Time of day", Category: "Field"}
@@ -371,16 +323,13 @@ func (b TimeBlock) Validate() error {
 func (b TimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
-func (b TimeBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <input type="time" name="value"></label></div>`)
-}
 
 // DateTimeBlock is a full timestamp stored as RFC 3339.
 type DateTimeBlock struct {
 	Value string `json:"value"`
 }
 
-func (b DateTimeBlock) Type() string { return "datetime" }
+func (b DateTimeBlock) Type() string       { return "datetime" }
 func (b DateTimeBlock) DefaultKey() string { return "value" }
 func (b DateTimeBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "DateTime", Icon: "calendar-clock", Description: "Date and time", Category: "Field"}
@@ -401,9 +350,6 @@ func (b DateTimeBlock) Validate() error {
 func (b DateTimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
-func (b DateTimeBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Value <input type="datetime-local" name="value"></label></div>`)
-}
 
 // ---------------------------------------------------------------------------
 // Rich text and raw HTML
@@ -415,7 +361,7 @@ type RichTextBlock struct {
 	HTML string `json:"html"`
 }
 
-func (b RichTextBlock) Type() string { return "rich_text" }
+func (b RichTextBlock) Type() string       { return "rich_text" }
 func (b RichTextBlock) DefaultKey() string { return "html" }
 func (b RichTextBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Rich Text", Icon: "type", Description: "Formatted text with links and media", Category: "Text"}
@@ -423,10 +369,6 @@ func (b RichTextBlock) Meta() streamfield.BlockMeta {
 func (b RichTextBlock) Validate() error { return nil }
 func (b RichTextBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return richtext.RichText(b.HTML).HTML(), nil
-}
-func (b RichTextBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>Content <textarea name="html" rows="6"></textarea></label>` +
-		`<script type="text/plain" data-richtext="true">rich text editor mounts here</script></div>`)
 }
 
 var rawHTMLPolicy = func() *bluemonday.Policy {
@@ -453,7 +395,7 @@ type RawHTMLBlock struct {
 	HTML string `json:"html"`
 }
 
-func (b RawHTMLBlock) Type() string { return "raw_html" }
+func (b RawHTMLBlock) Type() string       { return "raw_html" }
 func (b RawHTMLBlock) DefaultKey() string { return "html" }
 func (b RawHTMLBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Raw HTML", Icon: "code-2", Description: "Dangerous: raw HTML, admin only", Category: "Advanced"}
@@ -461,11 +403,6 @@ func (b RawHTMLBlock) Meta() streamfield.BlockMeta {
 func (b RawHTMLBlock) Validate() error { return nil }
 func (b RawHTMLBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(rawHTMLPolicy.Sanitize(b.HTML)), nil
-}
-func (b RawHTMLBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form danger">` +
-		`<p class="hint">Dangerous: HTML is stored as written and sanitized on render.</p>` +
-		`<label>HTML <textarea name="html" rows="6" spellcheck="false"></textarea></label></div>`)
 }
 
 // ---------------------------------------------------------------------------
@@ -496,11 +433,6 @@ func (b BlockQuoteBlock) RenderPublic(_ context.Context) (template.HTML, error) 
 	}
 	return template.HTML(out + "</blockquote>"), nil
 }
-func (b BlockQuoteBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form">` +
-		`<label>Content <textarea name="content" rows="3"></textarea></label>` +
-		`<label>Citation <input type="text" name="citation"></label></div>`)
-}
 
 // ---------------------------------------------------------------------------
 // Choice blocks (configurable, registered by name)
@@ -518,7 +450,7 @@ type choiceInstance struct {
 	Value   string         `json:"value"`
 }
 
-func (c *choiceInstance) Type() string { return c.TypeID }
+func (c *choiceInstance) Type() string       { return c.TypeID }
 func (c *choiceInstance) DefaultKey() string { return "value" }
 func (c *choiceInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list", Description: "Single choice field", Category: "Field"}
@@ -542,15 +474,6 @@ func (c *choiceInstance) RenderPublic(_ context.Context) (template.HTML, error) 
 	}
 	return "", nil
 }
-func (c *choiceInstance) AdminForm() templ.Component {
-	var sb strings.Builder
-	sb.WriteString(`<div class="block-form"><label>Value <select name="value">`)
-	for _, o := range c.Options {
-		fmt.Fprintf(&sb, `<option value="%s">%s</option>`, html.EscapeString(o.Value), html.EscapeString(o.Label))
-	}
-	sb.WriteString("</select></label></div>")
-	return formFragment(sb.String())
-}
 
 // RegisterChoiceBlock registers a named ChoiceBlock
 // under typeID with the given options. The returned block is the registered
@@ -569,7 +492,7 @@ type multiChoiceInstance struct {
 	Values  []string       `json:"values"`
 }
 
-func (c *multiChoiceInstance) Type() string { return c.TypeID }
+func (c *multiChoiceInstance) Type() string       { return c.TypeID }
 func (c *multiChoiceInstance) DefaultKey() string { return "values" }
 func (c *multiChoiceInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list-checks", Description: "Multiple choice field", Category: "Field"}
@@ -596,15 +519,6 @@ func (c *multiChoiceInstance) RenderPublic(_ context.Context) (template.HTML, er
 		}
 	}
 	return template.HTML(strings.Join(labels, ", ")), nil
-}
-func (c *multiChoiceInstance) AdminForm() templ.Component {
-	var sb strings.Builder
-	sb.WriteString(`<div class="block-form"><label>Values <select name="values" multiple>`)
-	for _, o := range c.Options {
-		fmt.Fprintf(&sb, `<option value="%s">%s</option>`, html.EscapeString(o.Value), html.EscapeString(o.Label))
-	}
-	sb.WriteString("</select></label></div>")
-	return formFragment(sb.String())
 }
 
 // RegisterMultipleChoiceBlock registers a named MultipleChoiceBlock
@@ -770,17 +684,6 @@ func (s *structInstance) RenderPublic(_ context.Context) (template.HTML, error) 
 	return "", nil
 }
 
-func (s *structInstance) AdminForm() templ.Component {
-	var sb strings.Builder
-	sb.WriteString(`<div class="block-form struct-editor">`)
-	for _, f := range s.fields {
-		fmt.Fprintf(&sb, `<div class="field" data-field="%s" data-block-type="%s"></div>`,
-			html.EscapeString(f.Name), html.EscapeString(f.Block.Type()))
-	}
-	sb.WriteString("</div>")
-	return formFragment(sb.String())
-}
-
 // RegisterStructBlock registers a named StructBlock
 // under typeID with the given fields. The field definitions are captured by
 // the registration closure; only the field values are serialized. Declared
@@ -869,10 +772,6 @@ func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error
 	return template.HTML(sb.String()), nil
 }
 
-func (s *streamInstance) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form stream-editor"><div class="nested-stream"></div></div>`)
-}
-
 // RegisterStreamBlock registers a named StreamBlock
 // under typeID allowing the given block prototypes. The allowed set is
 // captured by the registration closure; only the items are serialized.
@@ -918,11 +817,6 @@ func (b PageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, erro
 	}
 	return template.HTML(fmt.Sprintf(`<a class="page-link" href="%s">View page</a>`, html.EscapeString(href))), nil
 }
-func (b PageChooserBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form">` +
-		`<button type="button" class="page-chooser" data-block-page-id="">Choose page…</button>` +
-		`<input type="hidden" name="page_id" value=""></div>`)
-}
 
 // DocumentChooserBlock references a media library document by ID.
 // The public URL is resolved through the context
@@ -954,11 +848,6 @@ func (b DocumentChooserBlock) RenderPublic(ctx context.Context) (template.HTML, 
 	}
 	return template.HTML(fmt.Sprintf(`<a class="document-link" href="%s">%s</a>`, html.EscapeString(href), html.EscapeString(label))), nil
 }
-func (b DocumentChooserBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form">` +
-		`<button type="button" class="document-chooser" data-block-document-id="">Choose document…</button>` +
-		`<input type="hidden" name="document_id" value=""></div>`)
-}
 
 // ImageChooserBlock references a media library image by ID.
 // The public URL is resolved through the context
@@ -986,11 +875,6 @@ func (b ImageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, err
 	}
 	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s">`, html.EscapeString(src), html.EscapeString(alt))), nil
 }
-func (b ImageChooserBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form">` +
-		`<button type="button" class="media-chooser" data-block-image-id="">Choose image…</button>` +
-		`<input type="hidden" name="image_id" value=""></div>`)
-}
 
 // SnippetRefBlock references exactly one snippet type: the table is fixed at
 // registration time, the same way snippet.Ref[T] fixes it at compile time.
@@ -1005,8 +889,8 @@ type snippetRefInstance struct {
 	SnippetID   uint   `json:"snippet_id"`
 }
 
-func (c *snippetRefInstance) Type() string        { return c.TypeID }
-func (c *snippetRefInstance) DefaultKey() string  { return "snippet_id" }
+func (c *snippetRefInstance) Type() string       { return c.TypeID }
+func (c *snippetRefInstance) DefaultKey() string { return "snippet_id" }
 func (c *snippetRefInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "boxes", Description: "Reference to one snippet of the registered type", Category: "Chooser"}
 }
@@ -1025,11 +909,6 @@ func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, e
 		return "", errors.New("snippet ref requires a snippet renderer in the render context")
 	}
 	return renderer(ctx, c.SnippetType, c.SnippetID)
-}
-func (c *snippetRefInstance) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form">` +
-		`<button type="button" class="snippet-chooser" data-block-snippet-id="">Choose snippet…</button>` +
-		`<input type="hidden" name="snippet_type" value=""><input type="hidden" name="snippet_id" value=""></div>`)
 }
 
 // RegisterSnippetRefBlock registers a named snippet reference block pinned to
@@ -1052,7 +931,7 @@ type EmbedBlock struct {
 	URL string `json:"url"`
 }
 
-func (b EmbedBlock) Type() string { return "embed" }
+func (b EmbedBlock) Type() string       { return "embed" }
 func (b EmbedBlock) DefaultKey() string { return "url" }
 func (b EmbedBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Embed", Icon: "video", Description: "Embedded video or media", Category: "Media"}
@@ -1108,9 +987,6 @@ func (b EmbedBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 			html.EscapeString(src))), nil
 	}
 	return template.HTML(fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(b.URL), html.EscapeString(b.URL))), nil
-}
-func (b EmbedBlock) AdminForm() templ.Component {
-	return formFragment(`<div class="block-form"><label>URL <input type="url" name="url"></label></div>`)
 }
 
 // ---------------------------------------------------------------------------

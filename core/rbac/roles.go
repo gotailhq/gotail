@@ -32,8 +32,8 @@ var ErrRoleExists = errors.New("rbac: role already exists")
 // Settings → Groups, so a project can shape its own set of groups instead of
 // choosing from a fixed list.
 //
-// The name doubles as the Casbin subject the enforcer links accounts to, which
-// is why it is the primary key.
+// The name is also the subject the enforcer links accounts to, which is why it
+// is the primary key.
 type Role struct {
 	Name string `gorm:"primarykey;size:50" json:"name"`
 	// DisplayName is the group's label in the admin; it falls back to Name.
@@ -107,8 +107,8 @@ func (s *Store) markSeeded() error {
 	return s.db.Create(&roleSeed{Name: "built-in", CreatedAt: time.Now().UTC()}).Error
 }
 
-// roleNamePattern is what a group name may contain. Names become Casbin
-// subjects and are stored on every user row.
+// roleNamePattern is what a group name may contain. The name is stored on every
+// user row and used as a permission subject.
 var roleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 // MaxRoleNameLength matches the size of the roles.name column.

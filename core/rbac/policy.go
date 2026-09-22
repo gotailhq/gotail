@@ -1,34 +1,9 @@
 package rbac
 
 import (
-	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
-
-	casbin "github.com/casbin/casbin/v3"
-	"github.com/casbin/casbin/v3/model"
 )
-
-// Model is the Casbin RBAC model the enforcer is built from. Permissions are
-// stored as (role, object, action) policies and accounts are linked to a role
-// by a grouping rule, exactly as the model describes.
-const Model = `
-[request_definition]
-r = sub, obj, act
-
-[policy_definition]
-p = sub, obj, act
-
-[role_definition]
-g = _, _
-
-[policy_effect]
-e = some(where (p.eft == allow))
-
-[matchers]
-m = g(r.sub, p.sub) && keyMatch(r.obj, p.obj) && r.act == p.act
-`
 
 // permSet is an immutable snapshot of the whole policy set: the permissions
 // granted to each role, the roles linked to each user, and the permissions
@@ -73,33 +48,22 @@ func (p *permSet) clone() *permSet {
 }
 
 // Enforcer answers permission questions for the admin. Its rules come from the
-// database (see Store): Store.Reload replaces them all at once, and the
-// admin mirrors each account's stored role in on creation, edit, sign-in and
-// startup.
+// database (see Store): Store.Reload replaces them all at once, and the admin
+// mirrors each account's stored role in on creation, edit, sign-in and startup.
 //
-// Checks are answered from an immutable in-memory snapshot, while a Casbin
-// enforcer built from the same model and rules is kept alongside as the
-// framework's public facade (its own Enforce is what unit tests compare
-// against).
+// The rules live in one immutable snapshot that a write swaps atomically, so a
+// check either sees the whole old rule set or the whole new one. Callers use
+// Perm.Allows or HasPerm; both end up in the map lookups below.
 type Enforcer struct {
-	e   *casbin.Enforcer
 	set atomic.Pointer[permSet]
 	mu  sync.Mutex // serializes policy writes and reloads
 }
 
 // NewEnforcer builds an empty enforcer: every permission comes from the stored
-// groups, so no rule exists until the policies are loaded (Store.EnsureStorage
-// / Store.Reload).
+// groups, so no rule exists until the policies are loaded (Store.EnsureStorage /
+// Store.Reload).
 func NewEnforcer() (*Enforcer, error) {
-	m, err := model.NewModelFromString(Model)
-	if err != nil {
-		return nil, fmt.Errorf("rbac: loading model: %w", err)
-	}
-	e, err := casbin.NewEnforcer(m)
-	if err != nil {
-		return nil, fmt.Errorf("rbac: creating enforcer: %w", err)
-	}
-	en := &Enforcer{e: e}
+	en := &Enforcer{}
 	en.set.Store(newPermSet())
 	return en, nil
 }
@@ -121,43 +85,37 @@ func (en *Enforcer) ReloadPolicies(policies map[string][]Perm) {
 	en.install(policies)
 }
 
-// install swaps in the new rule set and rebuilds the Casbin facade. It must be
-// called with en.mu held.
+// install swaps in the new rule set. Role links and direct user grants are kept;
+// it must be called with en.mu held.
 func (en *Enforcer) install(policies map[string][]Perm) {
-	next := en.snapshot().clone() // keeps role links and direct user policies
+	next := en.snapshot().clone()
 	next.rolePerms = make(map[string]map[string]bool, len(policies))
-	// Casbin's facade is rebuilt from the same rules so Enforce keeps agreeing
-	// with the snapshot.
-	_, _ = en.e.RemoveFilteredPolicy(0)
 	for role, perms := range policies {
 		cp := make(map[string]bool, len(perms))
 		for _, perm := range perms {
-			obj, act := SplitPerm(perm.Key())
-			if act == "" {
+			// A key without an action is not a usable permission: the (obj, act)
+			// split has nothing to grant.
+			if _, act := SplitPerm(perm.Key()); act == "" {
 				continue
 			}
 			cp[perm.Key()] = true
-			_, _ = en.e.AddPolicy(role, obj, act)
 		}
 		next.rolePerms[role] = cp
 	}
 	en.set.Store(next)
 }
 
-// AssignRole links a user id to a role (Casbin g rule).
+// AssignRole links a user id to a role. Linking a role the user already holds
+// changes nothing.
 func (en *Enforcer) AssignRole(userID, role string) error {
 	if role == "" {
 		return nil
 	}
 	en.mu.Lock()
 	defer en.mu.Unlock()
-	if _, err := en.e.AddRoleForUser(userID, role); err != nil {
-		return fmt.Errorf("rbac: assigning role %q to %q: %w", role, userID, err)
-	}
 	next := en.snapshot().clone()
 	for _, existing := range next.userRoles[userID] {
 		if existing == role {
-			en.set.Store(next)
 			return nil
 		}
 	}
@@ -203,12 +161,9 @@ func (en *Enforcer) RolesOf(userID string) []string {
 func (en *Enforcer) AddPolicy(sub, obj, act string) error {
 	en.mu.Lock()
 	defer en.mu.Unlock()
-	if _, err := en.e.AddPolicy(sub, obj, act); err != nil {
-		return fmt.Errorf("rbac: adding policy: %w", err)
-	}
 	next := en.snapshot().clone()
 	perm := obj + ":" + act
-	if strings.HasPrefix(sub, "user:") {
+	if IsUserKey(sub) {
 		if next.userPerms[sub] == nil {
 			next.userPerms[sub] = map[string]bool{}
 		}
@@ -223,13 +178,10 @@ func (en *Enforcer) AddPolicy(sub, obj, act string) error {
 	return nil
 }
 
-// RemoveRole unlinks a user from a role (removes the g rule).
+// RemoveRole unlinks a user from a role.
 func (en *Enforcer) RemoveRole(userID, role string) error {
 	en.mu.Lock()
 	defer en.mu.Unlock()
-	if _, err := en.e.RemoveGroupingPolicy(userID, role); err != nil {
-		return fmt.Errorf("rbac: removing role %q from %q: %w", role, userID, err)
-	}
 	next := en.snapshot().clone()
 	kept := next.userRoles[userID][:0]
 	for _, r := range next.userRoles[userID] {

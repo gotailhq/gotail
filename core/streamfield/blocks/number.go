@@ -8,8 +8,6 @@ import (
 	"html/template"
 	"strconv"
 
-	"github.com/a-h/templ"
-
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
@@ -56,8 +54,8 @@ type numberInstance struct {
 	Value  any          `json:"value"`
 }
 
-func (n *numberInstance) Type() string        { return n.TypeID }
-func (n *numberInstance) DefaultKey() string  { return "value" }
+func (n *numberInstance) Type() string       { return n.TypeID }
+func (n *numberInstance) DefaultKey() string { return "value" }
 func (n *numberInstance) Meta() streamfield.BlockMeta {
 	m := numberMeta[n.kind]
 	return streamfield.BlockMeta{Label: humanize(n.TypeID), Icon: m.icon, Description: m.desc, Category: "Field"}
@@ -163,14 +161,6 @@ func (n *numberInstance) RenderPublic(_ context.Context) (template.HTML, error) 
 		s, _ := n.Value.(string)
 		return template.HTML(html.EscapeString(s)), nil
 	}
-}
-
-func (n *numberInstance) AdminForm() templ.Component {
-	step := "any"
-	if n.Params.Step != nil {
-		step = strconv.FormatFloat(*n.Params.Step, 'f', -1, 64)
-	}
-	return formFragment(fmt.Sprintf(`<div class="block-form"><label>Value <input type="number" step="%s" name="value"></label></div>`, step))
 }
 
 // Describe exposes the declared params to the admin UI: the SPA renders a

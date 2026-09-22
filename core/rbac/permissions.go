@@ -1,4 +1,4 @@
-// Package rbac implements role-based access control with Casbin.
+// Package rbac implements role-based access control.
 //
 // A group is a named set of permissions (see roles.go) and a permission is an
 // "object:action" key. The permission catalog lives in a process-wide registry:
@@ -25,8 +25,8 @@
 //
 // The permission rules themselves live in the database (see roles.go and
 // Store): every group has a row in `roles` and one `role_permissions` row per
-// granted permission, and the in-memory Casbin enforcer is rebuilt from those
-// rows whenever a group changes and once at startup. The built-in groups
+// granted permission, and the in-memory rule set is rebuilt from those rows
+// whenever a group changes and once at startup. The built-in groups
 // (admin, editor, moderator, viewer) are seeded with their default permissions
 // the first time the store is opened, and from then on they are ordinary
 // editable rows.
@@ -332,8 +332,7 @@ func IsPermission(key string) bool {
 	return ok
 }
 
-// SplitPerm splits a permission key like "page:create" into ("page", "create")
-// for use with the Casbin (obj, act) request shape.
+// SplitPerm splits a permission key like "page:create" into ("page", "create").
 func SplitPerm(perm string) (obj, act string) {
 	i := strings.IndexByte(perm, ':')
 	if i < 0 {

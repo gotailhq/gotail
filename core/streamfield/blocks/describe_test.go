@@ -5,19 +5,20 @@ import (
 	"html/template"
 	"testing"
 
-	"github.com/a-h/templ"
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // customBlock is a block without a Describer: it must fall back to raw_json.
-type customBlock struct{ Value string `json:"value"` }
+type customBlock struct {
+	Value string `json:"value"`
+}
 
-func (b customBlock) Type() string                                    { return "custom" }
-func (b customBlock) Meta() streamfield.BlockMeta                     { return streamfield.BlockMeta{Label: "Custom", Category: "Field"} }
-func (b customBlock) Validate() error                               { return nil }
+func (b customBlock) Type() string { return "custom" }
+func (b customBlock) Meta() streamfield.BlockMeta {
+	return streamfield.BlockMeta{Label: "Custom", Category: "Field"}
+}
+func (b customBlock) Validate() error                                       { return nil }
 func (b customBlock) RenderPublic(_ context.Context) (template.HTML, error) { return "", nil }
-func (b customBlock) AdminForm() templ.Component                           { panic("unused") }
-
 func TestDescribeBlocks(t *testing.T) {
 	streamfield.ResetBlocks()
 	RegisterAll()
@@ -29,28 +30,28 @@ func TestDescribeBlocks(t *testing.T) {
 	choiceB := RegisterChoiceBlock("choice.status", ChoiceOption{Value: "draft", Label: "Draft"}, ChoiceOption{Value: "live", Label: "Live"})
 
 	cases := map[string]string{
-		"char":            "text",
-		"text":            "textarea",
-		"email":           "email",
-		"integer":         "number",
-		"float":           "number",
-		"decimal":         "number",
-		"regex":           "regex",
-		"url":             "url",
-		"boolean":         "checkbox",
-		"date":            "date",
-		"time":            "time",
-		"datetime":        "datetime",
-		"rich_text":       "rich_text",
-		"raw_html":        "raw_html",
-		"block_quote":     "struct",
-		"struct.card":     "struct",
-		"stream.gallery":  "stream",
-		"choice.status":   "choice",
-		"page_chooser":    "page_chooser",
+		"char":             "text",
+		"text":             "textarea",
+		"email":            "email",
+		"integer":          "number",
+		"float":            "number",
+		"decimal":          "number",
+		"regex":            "regex",
+		"url":              "url",
+		"boolean":          "checkbox",
+		"date":             "date",
+		"time":             "time",
+		"datetime":         "datetime",
+		"rich_text":        "rich_text",
+		"raw_html":         "raw_html",
+		"block_quote":      "struct",
+		"struct.card":      "struct",
+		"stream.gallery":   "stream",
+		"choice.status":    "choice",
+		"page_chooser":     "page_chooser",
 		"document_chooser": "document_chooser",
-		"image_chooser":   "image_chooser",
-		"embed":           "embed",
+		"image_chooser":    "image_chooser",
+		"embed":            "embed",
 	}
 	for typeID, wantKind := range cases {
 		b, ok := streamfield.LookupBlock(typeID)

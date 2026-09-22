@@ -2,6 +2,7 @@ package rbac
 
 import (
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -42,10 +43,17 @@ func SetDefault(en *Enforcer) { defaultEnforcer.Store(en) }
 // grant this?", "is this account in that group?" — work with this directly.
 func Default() *Enforcer { return defaultEnforcer.Load() }
 
+// userPrefix marks a subject key as an account rather than a group.
+const userPrefix = "user:"
+
 // UserKey is the subject form of an account, "user:<id>": the key permission
 // rules are stored and linked against. It is exported because a project's own
 // code may hold an account id where the framework expects a subject.
-func UserKey(id uint) string { return "user:" + strconv.FormatUint(uint64(id), 10) }
+func UserKey(id uint) string { return userPrefix + strconv.FormatUint(uint64(id), 10) }
+
+// IsUserKey reports whether a subject key names an account, as UserKey builds it,
+// rather than a group name.
+func IsUserKey(key string) bool { return strings.HasPrefix(key, userPrefix) }
 
 // Allows reports whether the account holds this permission.
 //

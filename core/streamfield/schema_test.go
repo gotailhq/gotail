@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-h/templ"
-
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
@@ -42,8 +40,6 @@ func (b limitedBlock) Validate() error { return nil }
 func (b limitedBlock) RenderPublic(context.Context) (template.HTML, error) {
 	return template.HTML(b.Text), nil
 }
-func (b limitedBlock) AdminForm() templ.Component { return nil }
-
 func setupRegistry(t *testing.T) {
 	t.Helper()
 	streamfield.ResetBlocks()
