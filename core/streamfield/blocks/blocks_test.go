@@ -14,20 +14,84 @@ import (
 
 // authorTestSnippet is the smallest snippet model for RegisterSnippetRefBlock
 // tests.
-type authorTestSnippet struct{ ID uint `json:"id"` }
+type authorTestSnippet struct {
+	ID uint `json:"id"`
+}
 
-func (authorTestSnippet) TableName() string                    { return "author_snippets" }
-func (authorTestSnippet) DisplayName() string                  { return "Authors" }
-func (authorTestSnippet) ListFields() []string                 { return []string{"ID"} }
-func (authorTestSnippet) SearchFields() []string               { return []string{"ID"} }
-func (authorTestSnippet) EditFields() []snippet.FieldGroup     { return nil }
-func (authorTestSnippet) Meta() snippet.SnippetMeta            { return snippet.SnippetMeta{} }
-func (authorTestSnippet) Defaults() map[string]any             { return nil }
+func (authorTestSnippet) TableName() string                { return "author_snippets" }
+func (authorTestSnippet) DisplayName() string              { return "Authors" }
+func (authorTestSnippet) ListFields() []string             { return []string{"ID"} }
+func (authorTestSnippet) SearchFields() []string           { return []string{"ID"} }
+func (authorTestSnippet) EditFields() []snippet.FieldGroup { return nil }
+func (authorTestSnippet) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+func (authorTestSnippet) Defaults() map[string]any         { return nil }
 
 func setup(t *testing.T) {
 	t.Helper()
 	streamfield.ResetBlocks()
 	blocks.RegisterAll()
+}
+
+// TestDecimalBlockAcceptsNumberAndString covers the shape a decimal arrives in:
+// what is stored is a string (exact decimals, no float rounding), while the
+// admin's number control submits a JSON number. Both have to decode, and a
+// number keeps its digits rather than going through a float.
+func TestDecimalBlockAcceptsNumberAndString(t *testing.T) {
+	cases := []struct {
+		stored string
+		want   string
+	}{
+		{`{"value":20}`, "20"},
+		{`{"value":19.99}`, "19.99"},
+		{`{"value":19.990}`, "19.990"},
+		{`{"value":-12.5}`, "-12.5"},
+		{`{"value":"19.99"}`, "19.99"},
+		{`{"value":""}`, ""},
+		{`{"value":null}`, ""},
+		{`{}`, ""},
+	}
+	for _, c := range cases {
+		var b blocks.DecimalBlock
+		if err := json.Unmarshal([]byte(c.stored), &b); err != nil {
+			t.Errorf("%s: %v", c.stored, err)
+			continue
+		}
+		if b.Value != c.want {
+			t.Errorf("%s decoded to %q, want %q", c.stored, b.Value, c.want)
+		}
+		if err := b.Validate(); err != nil {
+			t.Errorf("%s: %v", c.stored, err)
+		}
+	}
+
+	// What is not a number is still refused.
+	var b blocks.DecimalBlock
+	if err := json.Unmarshal([]byte(`{"value":"12.5.7"}`), &b); err != nil {
+		t.Fatalf("string value: %v", err)
+	}
+	if err := b.Validate(); err == nil {
+		t.Error("12.5.7 was accepted")
+	}
+}
+
+// TestNumberBlockDecimalAcceptsNumber is the same for a registered decimal number
+// block (the configurable kind behind RegisterNumberBlock).
+func TestNumberBlockDecimalAcceptsNumber(t *testing.T) {
+	setup(t)
+	proto := blocks.RegisterNumberBlock("number.price", blocks.NumberDecimal, blocks.NumberParams{Min: blocks.F64(0)})
+	if err := json.Unmarshal([]byte(`{"value":20}`), proto); err != nil {
+		t.Fatalf("number value: %v", err)
+	}
+	if err := proto.Validate(); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	out, err := proto.RenderPublic(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "20" {
+		t.Errorf("rendered %q, want %q", out, "20")
+	}
 }
 
 func TestRegisterAll(t *testing.T) {
@@ -79,8 +143,8 @@ func TestCharBlockMaxLength(t *testing.T) {
 func TestFieldValidationTable(t *testing.T) {
 	setup(t)
 	cases := []struct {
-		name string
-		b    streamfield.Block
+		name    string
+		b       streamfield.Block
 		wantErr bool
 	}{
 		{"email ok", blocks.EmailBlock{Value: "a@b.co"}, false},

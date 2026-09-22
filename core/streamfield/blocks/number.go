@@ -92,9 +92,11 @@ func (n *numberInstance) UnmarshalJSON(data []byte) error {
 		}
 		n.Value = f
 	case NumberDecimal:
-		var s string
-		if err := json.Unmarshal(wire.Value, &s); err != nil {
-			return fmt.Errorf("invalid decimal %q", string(wire.Value))
+		// A decimal is stored as a string, but the number control in the admin
+		// submits a JSON number.
+		s, err := decimalFromJSON(wire.Value)
+		if err != nil {
+			return err
 		}
 		n.Value = s
 	}

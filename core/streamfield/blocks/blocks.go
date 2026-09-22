@@ -184,10 +184,47 @@ func (b FloatBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 
 var decimalRe = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
 
+// decimalFromJSON reads an exact decimal from a stored value. It arrives either
+// as a JSON string — how a decimal is stored, so no float rounding can creep in —
+// or as a JSON number, which is what the admin's number control submits. A
+// number keeps the digits as written (19.990 stays 19.990).
+func decimalFromJSON(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s, nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return "", fmt.Errorf("invalid decimal number %s", string(raw))
+	}
+	return n.String(), nil
+}
+
 // DecimalBlock is an exact decimal number stored as a string.
 // String storage avoids binary float rounding.
 type DecimalBlock struct {
 	Value string `json:"value"`
+}
+
+// UnmarshalJSON takes the value as a string or as a number. Both shapes reach
+// this: stored values are strings, and the admin's number control sends a number
+// for whatever the editor typed.
+func (b *DecimalBlock) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	v, err := decimalFromJSON(wire.Value)
+	if err != nil {
+		return err
+	}
+	b.Value = v
+	return nil
 }
 
 func (b DecimalBlock) Type() string       { return "decimal" }
