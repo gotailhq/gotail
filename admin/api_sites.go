@@ -314,8 +314,8 @@ func (s *Server) apiDashboard(c *gin.Context) {
 
 	var livePages, images, documents int64
 	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("live = ?", true).Count(&livePages).Error
-	_ = s.db.WithContext(ctx).Model(&media.Image{}).Count(&images).Error
-	_ = s.db.WithContext(ctx).Model(&media.Document{}).Count(&documents).Error
+	_ = s.db.WithContext(ctx).Model(media.NewImage()).Count(&images).Error
+	_ = s.db.WithContext(ctx).Model(media.NewDocument()).Count(&documents).Error
 
 	type snippetRow struct {
 		Name  string `json:"name"`

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
+import { useNavigate } from "react-router-dom";
 import { api, ApiError, uploadMedia } from "../api";
 import type { MediaImage } from "../types";
 import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
-import { ExternalLinkIcon, ImageIcon, TrashIcon, UploadIcon } from "../icons";
+import { ExternalLinkIcon, ImageIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
 import { fileSize } from "../format";
@@ -23,6 +24,7 @@ export function MediaListPage() {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const toast = useToast();
+  const nav = useNavigate();
   useDocumentTitle("Images");
 
   const load = useCallback((search: string, p: number) => {
@@ -247,6 +249,11 @@ export function MediaListPage() {
                             <Table.Cell className="text-muted">{img.size_kb}</Table.Cell>
                             <Table.Cell style={{ textAlign: "right" }}>
                               <div className="flex items-center justify-end gap-2">
+                                <IconAction
+                                  label={`Edit ${img.title}`}
+                                  icon={<PencilIcon className="size-4" />}
+                                  onPress={() => nav(`/media/${img.id}`)}
+                                />
                                 <IconAction label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
                                 <ConfirmAction
                                   title="Delete image"

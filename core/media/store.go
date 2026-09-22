@@ -60,7 +60,10 @@ func webpDecodeHeader(data []byte) (image.Image, error) {
 }
 
 // Upload stores a new image and records it in the media library. The file is
-// stored under media/<yyyy>/<mm>/<hash>.<ext>.
+// stored under media/<yyyy>/<mm>/<hash>.<ext>. The record is allocated from the
+// registered image model (see model.go), so a project that brought its own gets
+// its row — with the fields it added left at their zero values, to be filled in
+// on the edit screen.
 func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedBy uint) (*Image, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
@@ -79,37 +82,81 @@ func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedB
 		return nil, err
 	}
 
-	img := &Image{
-		Title:      title,
-		File:       path,
-		Width:      w,
-		Height:     h,
-		FileSize:   int64(len(data)),
-		MimeType:   mime,
-		UploadedBy: uploadedBy,
-	}
-	if err := s.db.WithContext(ctx).Create(img).Error; err != nil {
+	record := NewImage()
+	img := record.Base()
+	img.Title = title
+	img.File = path
+	img.Width = w
+	img.Height = h
+	img.FileSize = int64(len(data))
+	img.MimeType = mime
+	img.UploadedBy = uploadedBy
+	if err := s.CreateImage(ctx, record); err != nil {
 		_ = s.storage.Delete(ctx, path) // roll back the file
 		return nil, fmt.Errorf("media: recording image: %w", err)
 	}
 	return img, nil
 }
 
-// GetImage loads an image record.
-func (s *Store) GetImage(ctx context.Context, id uint) (*Image, error) {
-	var img Image
-	if err := s.db.WithContext(ctx).First(&img, id).Error; err != nil {
+// CreateImage stores a new image record of the registered model.
+func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
+	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
+		return fmt.Errorf("media: recording image: %w", err)
+	}
+	return nil
+}
+
+// SaveImage writes an image record back, base fields and a project's own alike.
+func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
+	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
+		return fmt.Errorf("media: saving image: %w", err)
+	}
+	return nil
+}
+
+// Images lists image records, newest first, matching where (empty lists every
+// image). The rows are the registered model's base records; a project that needs
+// its own fields reads them with ImageByID.
+func (s *Store) Images(ctx context.Context, where string, args ...any) ([]Image, error) {
+	q := s.db.WithContext(ctx).Model(NewImage()).Order("id DESC")
+	if where != "" {
+		q = q.Where(where, args...)
+	}
+	var out []Image
+	if err := q.Find(&out).Error; err != nil {
 		return nil, err
 	}
-	return &img, nil
+	return out, nil
+}
+
+// ImageByID loads an image of the registered model — the whole row, so a
+// project's own fields come with it.
+func (s *Store) ImageByID(ctx context.Context, id uint) (ImageModel, error) {
+	m := NewImage()
+	if err := s.db.WithContext(ctx).First(m, id).Error; err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// GetImage loads an image record's base fields.
+func (s *Store) GetImage(ctx context.Context, id uint) (*Image, error) {
+	m, err := s.ImageByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return m.Base(), nil
 }
 
 // UpdateImage updates an image record's title and alt text.
 func (s *Store) UpdateImage(ctx context.Context, id uint, title, altText string) error {
-	return s.db.WithContext(ctx).Model(&Image{}).Where("id = ?", id).Updates(map[string]any{
-		"title":    title,
-		"alt_text": altText,
-	}).Error
+	m, err := s.ImageByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	m.Base().Title = title
+	m.Base().AltText = altText
+	return s.SaveImage(ctx, m)
 }
 
 // Rendition returns the rendition for spec, generating and caching it on
@@ -207,7 +254,9 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	if err := s.db.WithContext(ctx).Delete(&Rendition{}, "image_id = ?", id).Error; err != nil {
 		return err
 	}
-	return s.db.WithContext(ctx).Delete(&Image{}, id).Error
+	// Deleting through a fresh instance of the registered model keeps the
+	// condition explicit: the row address is the one the caller asked for.
+	return s.db.WithContext(ctx).Where("id = ?", id).Delete(NewImage()).Error
 }
 
 // documentMimes maps the file extensions accepted by UploadDocument to their
@@ -261,34 +310,78 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 		return nil, err
 	}
 
-	doc := &Document{
-		Title:      title,
-		File:       path,
-		FileSize:   int64(len(data)),
-		MimeType:   mime,
-		UploadedBy: uploadedBy,
-	}
-	if err := s.db.WithContext(ctx).Create(doc).Error; err != nil {
+	doc := NewDocument()
+	base := doc.Base()
+	base.Title = title
+	base.File = path
+	base.FileSize = int64(len(data))
+	base.MimeType = mime
+	base.UploadedBy = uploadedBy
+	if err := s.CreateDocument(ctx, doc); err != nil {
 		_ = s.storage.Delete(ctx, path) // roll back the file
 		return nil, fmt.Errorf("media: recording document: %w", err)
 	}
-	return doc, nil
+	return base, nil
 }
 
-// GetDocument loads a document record.
-func (s *Store) GetDocument(ctx context.Context, id uint) (*Document, error) {
-	var doc Document
-	if err := s.db.WithContext(ctx).First(&doc, id).Error; err != nil {
+// CreateDocument stores a new document record of the registered model.
+func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
+	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
+		return fmt.Errorf("media: recording document: %w", err)
+	}
+	return nil
+}
+
+// SaveDocument writes a document record back, base fields and a project's own
+// alike.
+func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
+	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
+		return fmt.Errorf("media: saving document: %w", err)
+	}
+	return nil
+}
+
+// Documents lists document records, newest first, matching where (empty lists
+// every document).
+func (s *Store) Documents(ctx context.Context, where string, args ...any) ([]Document, error) {
+	q := s.db.WithContext(ctx).Model(NewDocument()).Order("id DESC")
+	if where != "" {
+		q = q.Where(where, args...)
+	}
+	var out []Document
+	if err := q.Find(&out).Error; err != nil {
 		return nil, err
 	}
-	return &doc, nil
+	return out, nil
+}
+
+// DocumentByID loads a document of the registered model — the whole row, so a
+// project's own fields come with it.
+func (s *Store) DocumentByID(ctx context.Context, id uint) (DocumentModel, error) {
+	m := NewDocument()
+	if err := s.db.WithContext(ctx).First(m, id).Error; err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// GetDocument loads a document record's base fields.
+func (s *Store) GetDocument(ctx context.Context, id uint) (*Document, error) {
+	m, err := s.DocumentByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return m.Base(), nil
 }
 
 // UpdateDocument updates a document record's title.
 func (s *Store) UpdateDocument(ctx context.Context, id uint, title string) error {
-	return s.db.WithContext(ctx).Model(&Document{}).Where("id = ?", id).Updates(map[string]any{
-		"title": title,
-	}).Error
+	m, err := s.DocumentByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	m.Base().Title = title
+	return s.SaveDocument(ctx, m)
 }
 
 // DeleteDocument removes a document record and its stored file.
@@ -298,19 +391,19 @@ func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 		return err
 	}
 	_ = s.storage.Delete(ctx, doc.File)
-	return s.db.WithContext(ctx).Delete(&Document{}, id).Error
+	return s.db.WithContext(ctx).Where("id = ?", id).Delete(NewDocument()).Error
 }
 
 // TitleForFile returns the title of the document or image stored at path;
 // empty when no record matches (for example a rendition file).
 func (s *Store) TitleForFile(ctx context.Context, path string) string {
-	var doc Document
-	if err := s.db.WithContext(ctx).Where("file = ?", path).First(&doc).Error; err == nil {
-		return doc.Title
+	doc := NewDocument()
+	if err := s.db.WithContext(ctx).Where("file = ?", path).First(doc).Error; err == nil {
+		return doc.Base().Title
 	}
-	var img Image
-	if err := s.db.WithContext(ctx).Where("file = ?", path).First(&img).Error; err == nil {
-		return img.Title
+	img := NewImage()
+	if err := s.db.WithContext(ctx).Where("file = ?", path).First(img).Error; err == nil {
+		return img.Base().Title
 	}
 	return ""
 }

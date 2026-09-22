@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
+import { useNavigate } from "react-router-dom";
 import { api, ApiError, uploadDocument } from "../api";
 import type { MediaDocument } from "../types";
 import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
-import { ExternalLinkIcon, FileIcon, TrashIcon, UploadIcon } from "../icons";
+import { ExternalLinkIcon, FileIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
 import { fileSize } from "../format";
@@ -27,6 +28,7 @@ export function DocumentsListPage() {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const toast = useToast();
+  const nav = useNavigate();
   useDocumentTitle("Documents");
 
   const load = useCallback((search: string, p: number) => {
@@ -236,6 +238,11 @@ export function DocumentsListPage() {
                             <Table.Cell className="text-muted">{doc.size_kb}</Table.Cell>
                             <Table.Cell style={{ textAlign: "right" }}>
                               <div className="flex items-center justify-end gap-2">
+                                <IconAction
+                                  label={`Edit ${doc.title}`}
+                                  icon={<PencilIcon className="size-4" />}
+                                  onPress={() => nav(`/documents/${doc.id}`)}
+                                />
                                 <IconAction label={`Download ${doc.title}`} icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
                                 <ConfirmAction
                                   title="Delete document"

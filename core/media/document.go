@@ -18,3 +18,7 @@ type Document struct {
 
 // TableName pins the table name.
 func (Document) TableName() string { return "documents" }
+
+// Base returns the document record itself, promoted into a project's own
+// document model the same way Image.Base is (see model.go).
+func (d *Document) Base() *Document { return d }

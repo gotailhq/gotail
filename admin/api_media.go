@@ -3,6 +3,7 @@ package admin
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,45 @@ type mediaRow struct {
 	FileURL string `json:"file_url"`
 }
 
+// imageFieldNames are the names the image form owns: the fields every image has
+// (see core/media.Image). A project's image model is read for the fields it adds,
+// and one that shadows a base field is left to the base definition.
+var imageFieldNames = map[string]bool{
+	"id": true, "ID": true,
+	"title": true, "Title": true,
+	"alt_text": true, "AltText": true,
+	"file": true, "File": true,
+	"width": true, "Width": true,
+	"height": true, "Height": true,
+	"file_size": true, "FileSize": true,
+	"mime_type": true, "MimeType": true,
+	"focal_point_x": true, "FocalPointX": true,
+	"focal_point_y": true, "FocalPointY": true,
+	"uploaded_by": true, "UploadedBy": true,
+	"created_at": true, "CreatedAt": true,
+	"updated_at": true, "UpdatedAt": true,
+}
+
+// imageFormFields describes the image edit form: the fields every image has,
+// followed by the fields the registered image model adds (Config.ImageModel). A
+// project's own fields need no form code — they are rendered by the same
+// reflective builder pages and snippets use. Focal points stay API-only for now:
+// they steer cropping but no screen offers them yet.
+func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
+	img := m.Base()
+	fields := []FieldView{
+		{Name: "title", Label: "Title", Kind: "text", Value: img.Title, Required: true},
+		{
+			Name:     "alt_text",
+			Label:    "Alt text",
+			Kind:     "text",
+			Value:    img.AltText,
+			HelpText: "Describes the picture for screen readers; rendered as the alt attribute wherever the image appears.",
+		},
+	}
+	return append(fields, modelExtraFields(m, imageFieldNames)...)
+}
+
 func mediaRowFrom(img *media.Image, store *media.Store) mediaRow {
 	return mediaRow{
 		ID:      img.ID,
@@ -39,15 +79,17 @@ func mediaRowFrom(img *media.Image, store *media.Store) mediaRow {
 // title and alt text; ?page/?per_page paginate; ?id returns a single item.
 func (s *Server) apiMediaList(c *gin.Context) {
 	p := parseListPaging(c)
-	db := s.db.Order("id DESC")
+	where := ""
+	var args []any
 	if p.ID != 0 {
-		db = db.Where("id = ?", p.ID)
+		where, args = "id = ?", []any{p.ID}
 	} else if p.Query != "" {
 		like := likePattern(p.Query)
-		db = db.Where("title LIKE ? ESCAPE '\\' OR alt_text LIKE ? ESCAPE '\\'", like, like)
+		where = `title LIKE ? ESCAPE '\' OR alt_text LIKE ? ESCAPE '\'`
+		args = []any{like, like}
 	}
-	var imgs []media.Image
-	if err := db.Find(&imgs).Error; err != nil {
+	imgs, err := s.mediaStore.Images(c.Request.Context(), where, args...)
+	if err != nil {
 		apiError(c, http.StatusInternalServerError, "listing images: "+err.Error())
 		return
 	}
@@ -106,36 +148,70 @@ func (s *Server) apiMediaUpload(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"image": mediaRowFrom(img, s.mediaStore)})
 }
 
-// apiMediaUpdate edits an image record's title and alt text.
+// apiMediaGet returns the image edit form for one image: the fields every image
+// has, plus whatever the registered image model adds. It is what the image
+// screen renders, and the reason a custom image model needs no screen of its
+// own.
+func (s *Server) apiMediaGet(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id == 0 {
+		apiError(c, http.StatusBadRequest, "invalid image id")
+		return
+	}
+	m, err := s.mediaStore.ImageByID(c.Request.Context(), uint(id))
+	if err != nil {
+		apiError(c, http.StatusNotFound, "image not found")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"image":  mediaRowFrom(m.Base(), s.mediaStore),
+		"fields": s.imageFormFields(m),
+	})
+}
+
+// apiMediaUpdate edits an image. The edit screen submits the whole form; the
+// library's inline alt-text save submits one field. An update therefore writes
+// only the fields the body carries, so either caller is safe — and a required
+// title, or a required field the project's model declares, is refused when it is
+// submitted empty.
 func (s *Server) apiMediaUpdate(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id == 0 {
 		apiError(c, http.StatusBadRequest, "invalid image id")
 		return
 	}
-	var in struct {
-		Title   string `json:"title"`
-		AltText string `json:"alt_text"`
-	}
+	var in map[string]string
 	if err := c.ShouldBindJSON(&in); err != nil {
 		apiError(c, http.StatusBadRequest, "invalid body")
 		return
 	}
-	img, err := s.mediaStore.GetImage(c.Request.Context(), uint(id))
+	m, err := s.mediaStore.ImageByID(c.Request.Context(), uint(id))
 	if err != nil {
 		apiError(c, http.StatusNotFound, "image not found")
 		return
 	}
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		title = img.Title
+	img := m.Base()
+	if title, carried := in["title"]; carried {
+		title = strings.TrimSpace(title)
+		if title == "" {
+			apiError(c, http.StatusBadRequest, "field Title is required")
+			return
+		}
+		img.Title = title
 	}
-	if err := s.mediaStore.UpdateImage(c.Request.Context(), img.ID, title, strings.TrimSpace(in.AltText)); err != nil {
-		apiError(c, http.StatusInternalServerError, "saving image: "+err.Error())
+	if alt, carried := in["alt_text"]; carried {
+		img.AltText = strings.TrimSpace(alt)
+	}
+	// The project's own fields, through the same reflective binder the rest of
+	// the admin uses. Only the fields this body carries are written.
+	if err := bindFormValues(reflect.ValueOf(m), in, formBindOptions{skip: imageFieldNames, present: true}); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	img.Title = title
-	img.AltText = strings.TrimSpace(in.AltText)
+	if err := s.mediaStore.SaveImage(c.Request.Context(), m); err != nil {
+		apiError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"image": mediaRowFrom(img, s.mediaStore)})
 }
 

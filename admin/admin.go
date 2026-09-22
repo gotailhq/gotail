@@ -27,6 +27,7 @@ type Server struct {
 	db         *gorm.DB
 	engine     *gin.Engine
 	sessions   *auth.Store
+	users      *auth.UserStore
 	enforcer   *rbac.Enforcer
 	roles      *rbac.Store
 	pages      *page.Store
@@ -64,6 +65,7 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 		db:         db,
 		engine:     gin.New(),
 		sessions:   sessions,
+		users:      auth.NewUserStore(db),
 		enforcer:   enforcer,
 		roles:      roleStore,
 		pages:      pages,

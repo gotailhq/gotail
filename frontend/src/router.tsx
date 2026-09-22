@@ -4,11 +4,13 @@ import { Shell } from "./chrome";
 import { RequirePermission } from "./guard";
 import { AuditLogPage } from "./pages/audit-log";
 import { DashboardPage } from "./pages/dashboard";
+import { DocumentDetailPage } from "./pages/document-detail";
 import { DocumentsListPage } from "./pages/documents-list";
 import { GroupFormPage } from "./pages/group-form";
 import { GroupsListPage } from "./pages/groups-list";
 import { LoginPage } from "./pages/login";
 import { SetupPage } from "./pages/setup";
+import { MediaDetailPage } from "./pages/media-detail";
 import { MediaListPage } from "./pages/media-list";
 import { NotFoundPage } from "./pages/not-found";
 import { PageEditPage } from "./pages/page-edit";
@@ -58,7 +60,9 @@ export const router = createBrowserRouter(
         { path: "snippets/:table/:id", element: gate(PERM.snippetView, <SnippetFormPage mode="edit" />) },
         { path: "snippets/:table/:id/revisions", element: gate(PERM.snippetView, <SnippetRevisionsPage />) },
         { path: "media", element: gate(PERM.mediaView, <MediaListPage />) },
+        { path: "media/:id", element: gate(PERM.mediaView, <MediaDetailPage />) },
         { path: "documents", element: gate(PERM.mediaView, <DocumentsListPage />) },
+        { path: "documents/:id", element: gate(PERM.mediaView, <DocumentDetailPage />) },
         { path: "users", element: gate(PERM.userManage, <UsersListPage />) },
         { path: "users/new", element: gate(PERM.userManage, <UserFormPage />) },
         // Not gated: every account may open its own profile. The API allows

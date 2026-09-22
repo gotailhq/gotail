@@ -82,6 +82,20 @@ export type MediaDocument = {
   file_url: string;
 };
 
+// One document on the document detail screen (Go: admin/api_documents.go).
+export type DocumentDetailData = {
+  document: MediaDocument;
+  fields: FieldView[];
+};
+
+// One image on the image detail screen (Go: admin/api_media.go). The fields are
+// described by the API, so a project's own image model adds its fields here
+// without a line of frontend code.
+export type MediaDetailData = {
+  image: MediaImage;
+  fields: FieldView[];
+};
+
 export type UserRow = {
   id: number;
   email: string;

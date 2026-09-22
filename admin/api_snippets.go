@@ -194,31 +194,7 @@ func (s *Server) apiSnippetGet(c *gin.Context) {
 // applyFormValues copies JSON form values into a page or snippet instance.
 // The binding is generic over struct fields, so the settings API reuses it.
 func applyFormValues(inst reflect.Value, vals map[string]string) error {
-	v := inst.Elem()
-	for i := 0; i < v.NumField(); i++ {
-		f := v.Type().Field(i)
-		if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
-			continue
-		}
-		name := f.Name
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-			name = tag
-		}
-		form := vals[name]
-		if isRequiredField(f) && form == "" {
-			return fmt.Errorf("field %s is required", f.Name)
-		}
-		fv := v.Field(i)
-		kind, _, _, _ := describeField(f, fv)
-		var min, max *float64
-		if kind == kindNumber || kind == kindFloat {
-			min, max, _ = numberParams(f)
-		}
-		if err := setFieldValue(fv, kind, form, min, max); err != nil {
-			return fmt.Errorf("field %s: %w", f.Name, err)
-		}
-	}
-	return nil
+	return bindFormValues(inst, vals, formBindOptions{})
 }
 
 // apiSnippetNew creates a snippet from raw form values.

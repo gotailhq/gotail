@@ -240,13 +240,13 @@ func (s *Server) revisionAuthorName(ctx context.Context, userID uint) string {
 	if userID == 0 {
 		return ""
 	}
-	var u auth.User
-	if s.db.WithContext(ctx).First(&u, userID).Error != nil {
+	u := auth.NewUser() // the registered account model, so a project's own table resolves
+	if s.db.WithContext(ctx).Select("first_name", "last_name", "email").First(u, userID).Error != nil {
 		return ""
 	}
-	name := strings.TrimSpace(u.FirstName + " " + u.LastName)
+	name := strings.TrimSpace(u.Base().FirstName + " " + u.Base().LastName)
 	if name == "" {
-		return u.Email
+		return u.Base().Email
 	}
 	return name
 }

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/core/auth"
 )
 
 // Built-in role names. These are the groups seeded the first time the store is
@@ -372,7 +374,7 @@ func (s *Store) Assignments() (map[uint]string, error) {
 		Role string
 	}
 	var rows []row
-	if err := s.db.Table("users").Select("id, role").Where("role IS NOT NULL AND role <> ''").Scan(&rows).Error; err != nil {
+	if err := s.db.Table(auth.UserTable()).Select("id, role").Where("role IS NOT NULL AND role <> ''").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[uint]string, len(rows))
@@ -389,7 +391,7 @@ func (s *Store) UserCounts() (map[string]int64, error) {
 		Total int64
 	}
 	var rows []row
-	if err := s.db.Table("users").Select("role, COUNT(*) AS total").Group("role").Scan(&rows).Error; err != nil {
+	if err := s.db.Table(auth.UserTable()).Select("role, COUNT(*) AS total").Group("role").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[string]int64, len(rows))
@@ -404,7 +406,7 @@ func (s *Store) UserCounts() (map[string]int64, error) {
 // CountUsers returns how many accounts hold the group.
 func (s *Store) CountUsers(name string) (int64, error) {
 	var n int64
-	if err := s.db.Table("users").Where("role = ?", name).Count(&n).Error; err != nil {
+	if err := s.db.Table(auth.UserTable()).Where("role = ?", name).Count(&n).Error; err != nil {
 		return 0, err
 	}
 	return n, nil
@@ -477,7 +479,7 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 				return fmt.Errorf("rbac: renaming role permissions: %w", err)
 			}
 			// Accounts follow the rename: the role column stores the name.
-			if err := tx.Table("users").Where("role = ?", existing.Name).
+			if err := tx.Table(auth.UserTable()).Where("role = ?", existing.Name).
 				Update("role", newName).Error; err != nil {
 				return fmt.Errorf("rbac: moving users to role %q: %w", newName, err)
 			}
@@ -513,7 +515,7 @@ func (s *Store) moveAccounts(from, to string) error {
 		ID uint
 	}
 	var users []row
-	if err := s.db.Table("users").Select("id").Where("role = ?", to).Scan(&users).Error; err != nil {
+	if err := s.db.Table(auth.UserTable()).Select("id").Where("role = ?", to).Scan(&users).Error; err != nil {
 		return fmt.Errorf("rbac: loading accounts of role %q: %w", to, err)
 	}
 	for _, u := range users {

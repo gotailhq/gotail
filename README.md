@@ -66,6 +66,9 @@ Configuration is explicit in your code — the `gotail.Config` struct passed to 
 | `AuditRetentionDays` | How long the audit log is kept (7 days by default, -1 = keep forever) | `7` |
 | `DisableAudit` | Turns the audit log off: nothing is recorded, Settings hides it, the audit API answers 404 | `false` |
 | `RevisionMaxPerObject` | How many revisions are kept per page or snippet; the newest win (-1 = keep every revision) | `50` |
+| `AuthUserModel` | The project's own account model, embedding `auth.User` (see Custom user model) | built-in `users` table |
+| `ImageModel` | The project's own image model, embedding `media.Image` (see Custom image and document models) | built-in `images` table |
+| `DocumentModel` | The project's own document model, embedding `media.Document` | built-in `documents` table |
 
 
 Every page save and publish, and every snippet save, is a revision you can compare and restore — which grows, so history is capped: fifty versions per page or snippet. The cap is applied as each revision is recorded (and once at startup, for rows written before it was set), and nothing ages out on its own: an object's history is its newest fifty versions, however old they are. Raise the number for a longer memory, or set it negative to keep everything.
@@ -197,6 +200,56 @@ if err := db.First(&user).Error; err != nil {
 if permissions.PermProductPublish.Allows(&user) {
     // publish the product
 }
+```
+
+
+## Custom user model
+
+You can define your own account model, embedding `auth.User` and adding extra fields. The admin will use it for sign-in and user management, and the RBAC enforcer will check it for permissions:
+
+```go
+type Account struct {
+    auth.User `gorm:"embedded"`
+    JobTitle string         `json:"job_title" label:"Job title"`
+    Timezone *string        `json:"timezone" gorm:"size:64"`
+    Avatar   media.ImageRef `json:"avatar"`
+}
+
+func (Account) TableName() string { return "accounts" }
+
+app, err := gotail.New(gotail.Config{
+    DatabaseURL:   "demo.db",
+    AuthUserModel: &models.Account{},
+})
+```
+
+
+## Custom image and document models
+
+The built-in `media.Image` and `media.Document` models can also be extended with extra fields. The admin will use your model instead of the built-in one, and the media chooser will return your model type:
+
+```go
+type MediaImage struct {
+    media.Image `gorm:"embedded"`
+    Credit  *string `json:"credit" label:"Credit"`
+    Licence *string `json:"license" gorm:"size:64"`
+}
+
+func (MediaImage) TableName() string { return "media_images" }
+
+type MediaDocument struct {
+    media.Document `gorm:"embedded"`
+    Category     *string `json:"category"`
+    Confidential bool    `json:"confidential"`
+}
+
+func (MediaDocument) TableName() string { return "media_documents" }
+
+app, err := gotail.New(gotail.Config{
+    DatabaseURL:   "demo.db",
+    ImageModel:    &models.MediaImage{},
+    DocumentModel: &models.MediaDocument{},
+})
 ```
 
 

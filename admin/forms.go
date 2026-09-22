@@ -95,6 +95,58 @@ var skipFieldNames = map[string]bool{
 	"BasePage": true, "SEOFields": true, "Data": true,
 }
 
+// formBindOptions tunes how a submitted body is written onto a model.
+type formBindOptions struct {
+	// skip names the fields the caller writes itself (its own base fields), in
+	// both JSON and Go spelling.
+	skip map[string]bool
+	// present writes only the fields the body actually carries. A form screen
+	// submits every field, so the default (false) means "an absent field is
+	// empty"; a partial update — the media library's inline alt-text save —
+	// sets it so one field can be edited without clearing the rest.
+	present bool
+}
+
+// bindFormValues copies JSON form values into a model instance, one struct field
+// at a time. It is generic over models, so pages, snippets, settings, accounts,
+// images and documents all bind their forms with it. Values arrive as strings
+// (the SPA submits raw form values; checkboxes send "1" when checked and "" when
+// unchecked); a required field — a plain string, by the gorm-style nullability
+// convention — is refused when empty.
+func bindFormValues(inst reflect.Value, vals map[string]string, opt formBindOptions) error {
+	v := inst.Elem()
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Type().Field(i)
+		if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
+			continue
+		}
+		name := f.Name
+		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
+			name = tag
+		}
+		if opt.skip[name] || opt.skip[f.Name] {
+			continue
+		}
+		form, carried := vals[name]
+		if opt.present && !carried {
+			continue
+		}
+		if isRequiredField(f) && form == "" {
+			return fmt.Errorf("field %s is required", f.Name)
+		}
+		fv := v.Field(i)
+		kind, _, _, _ := describeField(f, fv)
+		var min, max *float64
+		if kind == kindNumber || kind == kindFloat {
+			min, max, _ = numberParams(f)
+		}
+		if err := setFieldValue(fv, kind, form, min, max); err != nil {
+			return fmt.Errorf("field %s: %w", f.Name, err)
+		}
+	}
+	return nil
+}
+
 // objectFields extracts the editable fields of v (a concrete page or snippet
 // struct) for generic form rendering. Embedded BasePage/SEOFields and
 // bookkeeping fields are skipped; SEO is handled explicitly by callers.
@@ -225,7 +277,17 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 		return kindFloat, strconv.FormatFloat(fv.Float(), 'f', -1, 64), nil, ""
 	case reflect.Struct:
 		if t == reflect.TypeOf(time.Time{}) {
-			tv := fv.Interface().(time.Time)
+			// The field may be *time.Time (an optional date, like an account's
+			// last sign-in), in which case a nil pointer is simply empty.
+			var tv time.Time
+			if fv.Kind() == reflect.Pointer {
+				if fv.IsNil() {
+					return kindTime, "", nil, ""
+				}
+				tv = fv.Elem().Interface().(time.Time)
+			} else {
+				tv = fv.Interface().(time.Time)
+			}
 			if tv.IsZero() {
 				return kindTime, "", nil, ""
 			}
@@ -432,6 +494,28 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 		return fmt.Errorf("unknown field kind")
 	}
 	return nil
+}
+
+// modelExtraFields returns the fields a project's own model adds to one of the
+// framework's screens (accounts, images, documents), in declaration order. The
+// model embeds the framework's struct, and objectFields skips anonymous fields,
+// so only the project's own fields come back; names the screen's base form
+// already owns are left to it, so nothing is offered twice.
+func modelExtraFields(model any, reserved map[string]bool) []FieldView {
+	var out []FieldView
+	for _, f := range objectFields(reflect.ValueOf(model)) {
+		if reserved[f.Name] || reserved[f.GoName] {
+			continue
+		}
+		out = append(out, fieldViewFromSpec(f))
+	}
+	return out
+}
+
+// applyModelFields writes a project's own model fields from a submitted body,
+// leaving the base fields to the handler that owns them.
+func applyModelFields(model any, vals map[string]string, reserved map[string]bool) error {
+	return bindFormValues(reflect.ValueOf(model), vals, formBindOptions{skip: reserved})
 }
 
 // assignDefault writes one validated default value onto a field. It is only

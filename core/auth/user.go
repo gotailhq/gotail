@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -34,6 +35,11 @@ type User struct {
 // TableName pins the table name.
 func (User) TableName() string { return "users" }
 
+// Base returns the account record itself. A project's own account model embeds
+// User, which promotes this method: that is what lets such a model satisfy
+// UserModel without writing a line (see model.go).
+func (u *User) Base() *User { return u }
+
 // HashPassword returns the bcrypt hash of password.
 func HashPassword(password string) (string, error) {
 	b, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -61,28 +67,19 @@ func NormalizeEmail(email string) string {
 	return strings.TrimSpace(strings.ToLower(email))
 }
 
-// Authenticate verifies email/password and returns the active user.
+// Authenticate verifies email/password and returns the active account's record.
+// It reads through the registered account model (see model.go), so a project
+// that brought its own finds its accounts where it put them.
 func Authenticate(db *gorm.DB, email, password string) (*User, error) {
-	email = NormalizeEmail(email)
-	var u User
-	if err := db.Where("email = ?", email).First(&u).Error; err != nil {
-		return nil, ErrInvalidCredentials
+	u, err := NewUserStore(db).Authenticate(context.Background(), email, password)
+	if err != nil {
+		return nil, err
 	}
-	if !CheckPassword(u.PasswordHash, password) {
-		return nil, ErrInvalidCredentials
-	}
-	if !u.IsActive {
-		return nil, ErrInactiveUser
-	}
-	now := time.Now().UTC()
-	u.LastLoginAt = &now
-	_ = db.Model(&u).Update("last_login_at", now).Error
-	return &u, nil
+	return u.Base(), nil
 }
 
 // CreateSuperuser creates the first admin account (the createsuperuser
-// command). It returns an error if a user with that email
-// already exists.
+// command), of the registered account model, and returns its account record.
 func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (*User, error) {
 	email = NormalizeEmail(email)
 	if email == "" || password == "" {
@@ -92,16 +89,24 @@ func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (
 	if err != nil {
 		return nil, err
 	}
-	u := &User{
-		Email:        email,
-		PasswordHash: hash,
-		FirstName:    firstName,
-		LastName:     lastName,
-		IsActive:     true,
-		IsSuperuser:  true,
-	}
-	if err := db.Create(u).Error; err != nil {
+	u := NewUser()
+	b := u.Base()
+	b.Email = email
+	b.PasswordHash = hash
+	b.FirstName = firstName
+	b.LastName = lastName
+	b.IsActive = true
+	b.IsSuperuser = true
+	if err := NewUserStore(db).Create(context.Background(), u); err != nil {
 		return nil, fmt.Errorf("auth: creating superuser: %w", err)
 	}
-	return u, nil
+	return b, nil
+}
+
+// CountSuperusers counts the superuser accounts of the registered model. Both
+// the framework (the first-admin setup link) and the admin (the last-superuser
+// guard) ask this of the table accounts actually live in, so it goes through the
+// registry rather than naming a model.
+func CountSuperusers(ctx context.Context, db *gorm.DB) (int64, error) {
+	return NewUserStore(db).Count(ctx, "is_superuser = ?", true)
 }

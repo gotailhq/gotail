@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/gotailhq/gotail/core/audit"
+	"github.com/gotailhq/gotail/core/auth"
 )
 
 // auditRow is one entry in the Audit log list. The actor's email is resolved
@@ -257,7 +258,7 @@ func (s *Server) actorsByWord(c *gin.Context, query string) map[string][]uint {
 func (s *Server) actorIDsMatching(c *gin.Context, word string) []uint {
 	var ids []uint
 	err := s.db.WithContext(c.Request.Context()).
-		Table("users").
+		Table(auth.UserTable()).
 		Where(`email LIKE ? ESCAPE '\'`, likePattern(word)).
 		Limit(200). // enough accounts to match a person's name; not a user directory
 		Pluck("id", &ids).Error
@@ -322,7 +323,7 @@ func (s *Server) auditRowOf(c *gin.Context, e audit.Entry) auditRow {
 // account has been deleted (the log outlives the account it names).
 func (s *Server) emailOf(c *gin.Context, id uint) string {
 	var row struct{ Email string }
-	if err := s.db.WithContext(c.Request.Context()).Table("users").Select("email").Where("id = ?", id).Scan(&row).Error; err != nil || row.Email == "" {
+	if err := s.db.WithContext(c.Request.Context()).Table(auth.UserTable()).Select("email").Where("id = ?", id).Scan(&row).Error; err != nil || row.Email == "" {
 		return "#" + strconv.FormatUint(uint64(id), 10)
 	}
 	return row.Email

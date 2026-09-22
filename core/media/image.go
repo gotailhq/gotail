@@ -24,6 +24,11 @@ type Image struct {
 // TableName pins the table name.
 func (Image) TableName() string { return "images" }
 
+// Base returns the image record itself. A project's own image model embeds
+// Image, which promotes this method: that is what lets such a model satisfy
+// ImageModel without writing a line (see model.go).
+func (i *Image) Base() *Image { return i }
+
 // Rendition is a derived image variant for a filter spec.
 type Rendition struct {
 	ID         uint   `gorm:"primarykey"`

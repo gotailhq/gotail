@@ -123,12 +123,12 @@ func (s *Server) apiMe(c *gin.Context) {
 // accountOf returns the stored account, for the parts of it the session does not
 // carry: the group that decides its permissions, and the name the chrome shows
 // in place of an address.
-func (s *Server) accountOf(userID uint) auth.User {
-	var u auth.User
-	if err := s.db.Select("role", "first_name", "last_name").First(&u, userID).Error; err != nil {
-		return auth.User{}
+func (s *Server) accountOf(userID uint) *auth.User {
+	u := auth.NewUser() // allocated from the registered model, not a hardcoded one
+	if err := s.db.Select("role", "first_name", "last_name").First(u, userID).Error; err != nil {
+		return &auth.User{}
 	}
-	return u
+	return u.Base()
 }
 
 // currentPermissions lists the permissions the session holds.

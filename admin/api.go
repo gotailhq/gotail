@@ -158,11 +158,13 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 		api.POST("/snippets/:table/:id/revisions/:revId/restore", s.requirePerm(rbac.PermSnippetEdit), s.apiSnippetRevisionRestore)
 
 		api.GET("/media", s.apiMediaList)
+		api.GET("/media/:id", s.apiMediaGet)
 		api.POST("/media/upload", s.requirePerm(rbac.PermMediaUpload), s.apiMediaUpload)
 		api.PUT("/media/:id", s.requirePerm(rbac.PermMediaEdit), s.apiMediaUpdate)
 		api.DELETE("/media/:id", s.requirePerm(rbac.PermMediaDelete), s.apiMediaDelete)
 
 		api.GET("/documents", s.apiDocumentList)
+		api.GET("/documents/:id", s.apiDocumentGet)
 		api.POST("/documents/upload", s.requirePerm(rbac.PermMediaUpload), s.apiDocumentUpload)
 		api.PUT("/documents/:id", s.requirePerm(rbac.PermMediaEdit), s.apiDocumentUpdate)
 		api.DELETE("/documents/:id", s.requirePerm(rbac.PermMediaDelete), s.apiDocumentDelete)

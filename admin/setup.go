@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -46,7 +47,6 @@ func (s *Server) setupValid(token string) bool {
 	if s.setupToken == "" || token != s.setupToken {
 		return false
 	}
-	var n int64
-	s.db.Model(&auth.User{}).Where("is_superuser = ?", true).Count(&n)
-	return n == 0
+	n, err := auth.CountSuperusers(context.Background(), s.db)
+	return err == nil && n == 0
 }

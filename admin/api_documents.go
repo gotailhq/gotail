@@ -3,6 +3,7 @@ package admin
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,30 @@ type documentRow struct {
 	FileURL string `json:"file_url"`
 }
 
+// documentFieldNames are the names the document form owns (see
+// core/media.Document); a project's document model is read for the fields it
+// adds.
+var documentFieldNames = map[string]bool{
+	"id": true, "ID": true,
+	"title": true, "Title": true,
+	"file": true, "File": true,
+	"file_size": true, "FileSize": true,
+	"mime_type": true, "MimeType": true,
+	"uploaded_by": true, "UploadedBy": true,
+	"created_at": true, "CreatedAt": true,
+	"updated_at": true, "UpdatedAt": true,
+}
+
+// documentFormFields describes the document edit form: the fields every document
+// has, followed by the fields the registered document model adds
+// (Config.DocumentModel).
+func (s *Server) documentFormFields(m media.DocumentModel) []FieldView {
+	fields := []FieldView{
+		{Name: "title", Label: "Title", Kind: "text", Value: m.Base().Title, Required: true},
+	}
+	return append(fields, modelExtraFields(m, documentFieldNames)...)
+}
+
 func documentRowFrom(doc *media.Document, store *media.Store) documentRow {
 	return documentRow{
 		ID:      doc.ID,
@@ -33,14 +58,15 @@ func documentRowFrom(doc *media.Document, store *media.Store) documentRow {
 // searches titles; ?page/?per_page paginate; ?id returns a single item.
 func (s *Server) apiDocumentList(c *gin.Context) {
 	p := parseListPaging(c)
-	db := s.db.Order("id DESC")
+	where := ""
+	var args []any
 	if p.ID != 0 {
-		db = db.Where("id = ?", p.ID)
+		where, args = "id = ?", []any{p.ID}
 	} else if p.Query != "" {
-		db = db.Where("title LIKE ? ESCAPE '\\'", likePattern(p.Query))
+		where, args = `title LIKE ? ESCAPE '\'`, []any{likePattern(p.Query)}
 	}
-	var docs []media.Document
-	if err := db.Find(&docs).Error; err != nil {
+	docs, err := s.mediaStore.Documents(c.Request.Context(), where, args...)
+	if err != nil {
 		apiError(c, http.StatusInternalServerError, "listing documents: "+err.Error())
 		return
 	}
@@ -81,35 +107,60 @@ func (s *Server) apiDocumentUpload(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"document": documentRowFrom(doc, s.mediaStore)})
 }
 
-// apiDocumentUpdate edits a document record's title.
+// apiDocumentGet returns the document edit form for one document: the fields
+// every document has, plus whatever the registered document model adds.
+func (s *Server) apiDocumentGet(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id == 0 {
+		apiError(c, http.StatusBadRequest, "invalid document id")
+		return
+	}
+	m, err := s.mediaStore.DocumentByID(c.Request.Context(), uint(id))
+	if err != nil {
+		apiError(c, http.StatusNotFound, "document not found")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"document": documentRowFrom(m.Base(), s.mediaStore),
+		"fields":   s.documentFormFields(m),
+	})
+}
+
+// apiDocumentUpdate edits a document. Only the fields the body carries are
+// written, so a caller that sends the title alone leaves everything else alone.
 func (s *Server) apiDocumentUpdate(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id == 0 {
 		apiError(c, http.StatusBadRequest, "invalid document id")
 		return
 	}
-	var in struct {
-		Title string `json:"title"`
-	}
+	var in map[string]string
 	if err := c.ShouldBindJSON(&in); err != nil {
 		apiError(c, http.StatusBadRequest, "invalid body")
 		return
 	}
-	doc, err := s.mediaStore.GetDocument(c.Request.Context(), uint(id))
+	m, err := s.mediaStore.DocumentByID(c.Request.Context(), uint(id))
 	if err != nil {
 		apiError(c, http.StatusNotFound, "document not found")
 		return
 	}
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		title = doc.Title
+	if title, carried := in["title"]; carried {
+		title = strings.TrimSpace(title)
+		if title == "" {
+			apiError(c, http.StatusBadRequest, "field Title is required")
+			return
+		}
+		m.Base().Title = title
 	}
-	if err := s.mediaStore.UpdateDocument(c.Request.Context(), doc.ID, title); err != nil {
-		apiError(c, http.StatusInternalServerError, "saving document: "+err.Error())
+	if err := bindFormValues(reflect.ValueOf(m), in, formBindOptions{skip: documentFieldNames, present: true}); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	doc.Title = title
-	c.JSON(http.StatusOK, gin.H{"document": documentRowFrom(doc, s.mediaStore)})
+	if err := s.mediaStore.SaveDocument(c.Request.Context(), m); err != nil {
+		apiError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"document": documentRowFrom(m.Base(), s.mediaStore)})
 }
 
 // apiDocumentDelete removes a document record and its file.

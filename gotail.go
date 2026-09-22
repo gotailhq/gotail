@@ -79,6 +79,49 @@ type Config struct {
 	// a snippet): the newest ones win and the rest are deleted. Unset (0) uses
 	// DefaultRevisionMaxPerObject; a negative value keeps every revision.
 	RevisionMaxPerObject int
+	// AuthUserModel lets the project bring its own account model: embed
+	// auth.User, add the fields the project needs and name the table.
+	//
+	//	type Account struct {
+	//	    auth.User
+	//	    JobTitle string         `json:"job_title"`
+	//	    Avatar   media.ImageRef `json:"avatar"`
+	//	}
+	//
+	//	func (Account) TableName() string { return "accounts" }
+	//
+	//	gotail.New(gotail.Config{..., AuthUserModel: &Account{}})
+	//
+	// The model decides which table accounts live in, so it has to be named
+	// here, before the database is migrated. Sign-in, sessions, groups and
+	// every account screen follow it; the base fields (email, password, name,
+	// role, flags, timestamps) keep their meaning, and fields the model adds are
+	// edited on the account screens through the same reflective form builder
+	// that pages and snippets use. Without one, accounts stay in the built-in
+	// users table. Changing it on a project that already has accounts is a data
+	// migration, not a config change.
+	AuthUserModel auth.UserModel
+	// ImageModel lets the project bring its own image model. Embed media.Image,
+	// add the fields the project needs and name the table:
+	//
+	//	type MediaImage struct {
+	//	    media.Image `gorm:"embedded"`
+	//	    Credit      *string `json:"credit" label:"Credit"`
+	//	}
+	//
+	//	func (MediaImage) TableName() string { return "media_images" }
+	//
+	//	gotail.New(gotail.Config{..., ImageModel: &MediaImage{}})
+	//
+	// Uploads, the library screens, image choosers and ImageRef fields all follow
+	// it, and the fields it adds are edited on the image screen through the same
+	// reflective form builder pages and snippets use. Renditions need nothing:
+	// they are image id + filter spec rows in the framework's table, so they keep
+	// working with whatever model is registered.
+	ImageModel media.ImageModel
+	// DocumentModel is the same arrangement for the document library: embed
+	// media.Document, add fields, name the table.
+	DocumentModel media.DocumentModel
 }
 
 // DefaultAuditRetentionDays is how long audit entries are kept when Config does
@@ -128,6 +171,24 @@ func New(cfg Config) (*App, error) {
 	if cfg.StaticDir == "" {
 		cfg.StaticDir = "static"
 	}
+	// The account, image and document models decide which tables their rows live
+	// in, so they are settled before anything is migrated. Naming none restores
+	// the built-in ones, which is also what keeps a process that builds several
+	// apps (a test suite) from inheriting the previous app's models.
+	if cfg.AuthUserModel != nil {
+		auth.RegisterUserModel(cfg.AuthUserModel)
+	} else {
+		auth.ResetUserModel()
+	}
+	if cfg.ImageModel != nil {
+		media.RegisterImageModel(cfg.ImageModel)
+	}
+	if cfg.DocumentModel != nil {
+		media.RegisterDocumentModel(cfg.DocumentModel)
+	}
+	if cfg.ImageModel == nil && cfg.DocumentModel == nil {
+		media.ResetModels()
+	}
 
 	db, err := openDB(cfg.DatabaseURL)
 	if err != nil {
@@ -138,10 +199,10 @@ func New(cfg Config) (*App, error) {
 	coreModels := []any{
 		&page.BasePage{},
 		&page.Site{},
-		&media.Image{},
+		media.ImagePrototype(), // the built-in images table, or the project's model
 		&media.Rendition{},
-		&media.Document{},
-		&auth.User{},
+		media.DocumentPrototype(),
+		auth.UserPrototype(), // the built-in users table, or the project's model
 		&versioning.Revision{},
 		&search.ContentIndex{},
 	}
@@ -339,8 +400,8 @@ var ErrSuperuserExists = errors.New("gotail: superuser already exists")
 // A successful creation also clears the one-time setup token, so the
 // /admin/setup endpoint can never outlive the first admin.
 func (a *App) CreateSuperuser(email, password, firstName, lastName string) (*auth.User, error) {
-	var n int64
-	if err := a.db.Model(&auth.User{}).Where("is_superuser = ?", true).Count(&n).Error; err != nil {
+	n, err := auth.CountSuperusers(context.Background(), a.db)
+	if err != nil {
 		return nil, err
 	}
 	if n > 0 {
@@ -418,11 +479,11 @@ func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error)
 }
 
 // resolveDocument resolves a document ID to its public file URL and title.
-// Documents live in their own table; image records are accepted as a
-// fallback for media records referenced before the Document model landed.
+// Documents live in their own table — the registered document model's — and
+// image records are accepted as a fallback for media referenced before the
+// Document model landed.
 func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, error) {
-	var doc media.Document
-	if err := a.db.WithContext(ctx).First(&doc, id).Error; err == nil {
+	if doc, err := a.mediaStore.GetDocument(ctx, id); err == nil {
 		return a.mediaStore.FileURL(doc.File), doc.Title, nil
 	}
 	img, err := a.mediaStore.GetImage(ctx, id)
@@ -637,8 +698,8 @@ func (a *App) setupLink(addr string) string {
 	if a.adminSrv == nil {
 		return ""
 	}
-	var n int64
-	if err := a.db.Model(&auth.User{}).Where("is_superuser = ?", true).Count(&n).Error; err != nil || n > 0 {
+	n, err := auth.CountSuperusers(context.Background(), a.db)
+	if err != nil || n > 0 {
 		return ""
 	}
 	token := randomToken()
