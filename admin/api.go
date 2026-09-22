@@ -82,15 +82,12 @@ func likePattern(q string) string {
 // requests get a 401 (the SPA navigates to /login) instead of an HTTP
 // redirect. (See middleware.go.)
 
-// api registers one JSON API route on the mux being filled. Every route runs the
-// same chain the API used to be built from — the session, then the audit
-// middleware, then (when a permission is named) the permission check — so a
-// handler only says what it does, and forgetting to authenticate or to audit is
-// impossible.
+// api registers one JSON API route: the session middleware, the audit
+// middleware, and the permission checks it is given, in that order.
 func (s *Server) api(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
 	handler := http.Handler(h)
-	// Permissions are checked innermost-last: the audit middleware has to see a
-	// refusal, so it wraps the permission check rather than the other way round.
+	// Permissions are checked inside the audit middleware, so a refusal is
+	// recorded by it.
 	for i := len(perms) - 1; i >= 0; i-- {
 		handler = s.requirePerm(perms[i])(handler)
 	}

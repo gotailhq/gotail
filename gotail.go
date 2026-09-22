@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -78,6 +79,9 @@ type Config struct {
 	// a snippet): the newest ones win and the rest are deleted. Unset (0) uses
 	// DefaultRevisionMaxPerObject; a negative value keeps every revision.
 	RevisionMaxPerObject int
+	// Debug prints a line to stdout for every request: method, path, status and
+	// duration.
+	Debug bool
 	// AuthUserModel lets the project bring its own account model: embed
 	// auth.User, add the fields the project needs and name the table.
 	//
@@ -133,8 +137,6 @@ const DefaultAuditRetentionDays = 7
 // fifty versions of one object is far more than an editor scrolls through.
 const DefaultRevisionMaxPerObject = 50
 
-
-
 // App is a running GoTail application.
 type App struct {
 	cfg        Config
@@ -150,6 +152,9 @@ type App struct {
 	siteH      *site.Handler
 	logger     *slog.Logger
 	stopAudit  chan struct{} // closes to stop the audit retention job
+	// addr is the address Run was told to listen on, used by the startup report
+	// to name the public URL.
+	addr string
 	// fallbacksWired records that the SPA's routes are registered, so SetupNoRoute
 	// can be called more than once (Run calls it, and so may an application).
 	fallbacksWired atomic.Bool
@@ -668,22 +673,92 @@ func (a *App) SetupNoRoute() {
 	a.mux.HandleFunc("/admin", serveSPA)
 }
 
-// Run starts the HTTP server on addr and blocks until SIGINT/SIGTERM. When no
-// superuser exists yet, it prints a one-time setup link to stdout; opening it
-// shows the welcome page where the first admin account is created.
+// printStartup prints the site and admin URLs and how to stop the server.
+func (a *App) printStartup(w io.Writer, addr string) {
+	base := a.publicBase(addr)
+	fmt.Fprintf(w, "%s is running at %s/ — the admin is at %s/admin/\n", a.cfg.SiteName, base, base)
+	fmt.Fprintln(w, "Press Ctrl+C to stop.")
+}
+
+// publicBase is the URL the server is reachable at: Config.BaseURL when it is
+// set, otherwise the address it listens on.
+func (a *App) publicBase(addr string) string {
+	if base := strings.TrimRight(a.cfg.BaseURL, "/"); base != "" {
+		return base
+	}
+	host, port := "localhost", addr
+	if i := strings.LastIndex(addr, ":"); i >= 0 {
+		if h := addr[:i]; h != "" {
+			host = h // ":8081" and "8081" both mean localhost
+		}
+		port = addr[i+1:]
+	}
+	return "http://" + host + ":" + port
+}
+
+// logRequests prints one line per request to w: time, method, path, status and
+// duration. The path is logged without its query string.
+func logRequests(h http.Handler, w io.Writer) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: rw}
+		h.ServeHTTP(rec, r)
+		status := rec.status
+		if status == 0 {
+			status = http.StatusOK // nothing was written: the default is 200
+		}
+		fmt.Fprintf(w, "[%s] %q %d %s\n", start.Format("15:04:05"), r.Method+" "+r.URL.Path, status,
+			time.Since(start).Round(time.Millisecond))
+	})
+}
+
+// statusRecorder records the status a handler wrote.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusRecorder) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusRecorder) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap exposes the underlying writer to http.ResponseController.
+func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Run starts the HTTP server on addr and blocks until SIGINT/SIGTERM. It says
+// where to go (the site, the admin, and the one-time setup link for the first
+// admin account when there is none yet), and with Config.Debug set it logs every
+// request.
 func (a *App) Run(addr string) error {
 	a.SetupNoRoute()
 	a.StartAuditRetention()
 	a.PruneRevisions()
-	if link := a.setupLink(addr); link != "" {
-		fmt.Println("First admin setup: " + link)
+	link := a.setupLink(addr)
+	a.printStartup(os.Stdout, addr)
+	if link != "" {
+		fmt.Println("No account exists yet: create the first admin at " + link)
 	}
-	srv := &http.Server{Addr: addr, Handler: a.mux}
+	handler := a.Handler()
+	if a.cfg.Debug {
+		handler = logRequests(handler, os.Stdout)
+	}
+	srv := &http.Server{Addr: addr, Handler: handler}
 
 	go func() {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 		<-sig
+		fmt.Println("Stopping the server…")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
@@ -712,17 +787,7 @@ func (a *App) setupLink(addr string) string {
 	token := randomToken()
 	a.adminSrv.SetSetupToken(token)
 
-	base := a.cfg.BaseURL
-	if base == "" {
-		host, port := "localhost", addr
-		if strings.HasPrefix(addr, ":") {
-			port = addr[1:]
-		} else if i := strings.LastIndex(addr, ":"); i >= 0 {
-			host, port = addr[:i], addr[i+1:]
-		}
-		base = "http://" + host + ":" + port
-	}
-	return base + "/admin/setup?token=" + token
+	return a.publicBase(addr) + "/admin/setup?token=" + token
 }
 
 func randomToken() string {

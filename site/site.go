@@ -42,16 +42,14 @@ func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir, bas
 }
 
 // Register mounts the public routes on mux: media and static files, the SEO
-// endpoints, and page serving for everything else (any unmatched path is a page
-// URL). It is plain net/http routing, so the site runs under whatever mux — or
-// router — the application uses.
+// endpoints, and page serving for everything else — any path nothing else
+// claims is a page URL. More specific patterns (the admin's /admin/, media
+// above) win over it, so "/" only sees what is left.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /media/{path...}", h.serveMedia)
 	mux.HandleFunc("GET /static/{path...}", h.serveStatic)
 	mux.HandleFunc("GET /sitemap.xml", h.sitemap)
 	mux.HandleFunc("GET /robots.txt", h.robots)
-	// More specific patterns (the admin's /admin/, media above) win over this
-	// one, so "/" only sees what nothing else claimed: a page URL.
 	mux.HandleFunc("/", h.ServePage)
 }
 

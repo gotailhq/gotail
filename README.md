@@ -69,6 +69,10 @@ Configuration is explicit in your code — the `gotail.Config` struct passed to 
 | `AuthUserModel` | The project's own account model, embedding `auth.User` (see Custom user model) | built-in `users` table |
 | `ImageModel` | The project's own image model, embedding `media.Image` (see Custom image and document models) | built-in `images` table |
 | `DocumentModel` | The project's own document model, embedding `media.Document` | built-in `documents` table |
+| `Debug` | If true, prints every request (method, path, status, duration) to console for debugging purposes | `false` |
+
+
+Starting a server says where it is: the site URL, the admin URL, and the one-time setup link for the first admin account when there is none yet.
 
 
 Every page save and publish, and every snippet save, is a revision you can compare and restore — which grows, so history is capped: fifty versions per page or snippet. The cap is applied as each revision is recorded (and once at startup, for rows written before it was set), and nothing ages out on its own: an object's history is its newest fifty versions, however old they are. Raise the number for a longer memory, or set it negative to keep everything.

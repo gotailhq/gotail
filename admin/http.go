@@ -9,14 +9,9 @@ import (
 	"strings"
 )
 
-// This file is the admin's plumbing on net/http: the handful of things every
-// handler needs (write a JSON response, read a path parameter, decode a body),
-// and the two small types that replace what the router used to provide — the
-// middleware shape and a response writer that remembers its status.
-//
-// Handlers are plain http.HandlerFunc throughout: (w, r) in, JSON out. Nothing
-// here is a framework, so a project can mount the admin (or its own routes)
-// under whatever router it likes.
+// Helpers shared by the admin's handlers: writing a JSON response, reading a
+// path parameter, decoding a body, and the middleware type the routes are
+// wrapped in.
 
 // H is a JSON object, the shape the API answers with.
 type H = map[string]any
