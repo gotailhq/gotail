@@ -14,7 +14,7 @@ import { NotFoundPage } from "./pages/not-found";
 import { PageEditPage } from "./pages/page-edit";
 import { PageNewPage } from "./pages/page-new";
 import { PagesListPage } from "./pages/pages-list";
-import { PageRevisionsPage } from "./pages/revisions";
+import { PageRevisionsPage, SnippetRevisionsPage } from "./pages/revisions";
 import { SettingFormPage } from "./pages/setting-form";
 import { SettingsPage } from "./pages/settings";
 import { SiteFormPage } from "./pages/site-form";
@@ -56,6 +56,7 @@ export const router = createBrowserRouter(
         { path: "snippets/:table", element: gate(PERM.snippetView, <SnippetsListPage />) },
         { path: "snippets/:table/new", element: gate(PERM.snippetView, <SnippetFormPage mode="new" />) },
         { path: "snippets/:table/:id", element: gate(PERM.snippetView, <SnippetFormPage mode="edit" />) },
+        { path: "snippets/:table/:id/revisions", element: gate(PERM.snippetView, <SnippetRevisionsPage />) },
         { path: "media", element: gate(PERM.mediaView, <MediaListPage />) },
         { path: "documents", element: gate(PERM.mediaView, <DocumentsListPage />) },
         { path: "users", element: gate(PERM.userManage, <UsersListPage />) },

@@ -206,8 +206,12 @@ export type FieldDiff = {
   new: unknown;
 };
 
+// Revisions belong to a page or a snippet, so the id field that comes back
+// depends on which history was asked for.
 export type RevisionListData = {
-  page_id: number;
+  page_id?: number;
+  snippet_id?: number;
+  snippet_table?: string;
   latest_revision_id?: number;
   revisions: RevisionRow[];
 };

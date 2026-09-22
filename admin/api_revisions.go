@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,36 @@ func contentSnapshot(fields []FieldView) map[string]interface{} {
 		m[f.Name] = f.Value
 	}
 	return m
+}
+
+// snippetContentType is the revision key of a snippet type: its table name,
+// namespaced so it can never collide with a page type's content type (those are
+// "models.ArticlePage" style). It is what tells a snippet revision from a page
+// revision everywhere the history is read.
+func snippetContentType(table string) string { return "snippet:" + table }
+
+// snippetTableFromContentType reports the table a revision key belongs to, and
+// whether the key is a snippet at all.
+func snippetTableFromContentType(contentType string) (string, bool) {
+	table, ok := strings.CutPrefix(contentType, "snippet:")
+	return table, ok && table != ""
+}
+
+// liveReader answers CompareWithLive for any content type: snippets read their
+// own row, everything else is a page.
+func (s *Server) liveReader(ctx context.Context, contentType string, objectID uint) (map[string]interface{}, error) {
+	if table, ok := snippetTableFromContentType(contentType); ok {
+		return s.snippetLiveReader(ctx, table, objectID)
+	}
+	return s.pageLiveReader(ctx, contentType, objectID)
+}
+
+// liveWriter applies a restored snapshot for any content type.
+func (s *Server) liveWriter(ctx context.Context, contentType string, objectID uint, data map[string]interface{}) error {
+	if table, ok := snippetTableFromContentType(contentType); ok {
+		return s.snippetRestoreWriter(ctx, table, objectID, data)
+	}
+	return s.pageRestoreWriter(ctx, contentType, objectID, data)
 }
 
 // pageLiveReader serializes the page's current content for CompareWithLive.
@@ -78,7 +109,22 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 		b.MetaDescription = md
 	}
 
-	v := reflectValueOf(obj)
+	if err := applySnapshotValues(reflectValueOf(obj), data); err != nil {
+		return err
+	}
+
+	if err := s.pages.SavePage(ctx, obj); err != nil {
+		return err
+	}
+	return s.pages.Publish(ctx, obj)
+}
+
+// applySnapshotValues writes a revision snapshot back onto an object, field by
+// field, using the same conversion the edit forms use — the snapshot is the form
+// shape, so restoring is the reverse of saving. Fields the snapshot does not
+// mention keep their current value, and embedded base structs are skipped: the
+// caller handles those (pages do; snippets have none).
+func applySnapshotValues(v reflect.Value, data map[string]interface{}) error {
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i)
 		if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
@@ -106,11 +152,7 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 			return fmt.Errorf("field %s: %w", f.Name, err)
 		}
 	}
-
-	if err := s.pages.SavePage(ctx, obj); err != nil {
-		return err
-	}
-	return s.pages.Publish(ctx, obj)
+	return nil
 }
 
 // snapshotValueToString renders one snapshot value in the string form that

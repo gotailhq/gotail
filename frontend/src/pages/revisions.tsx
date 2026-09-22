@@ -41,8 +41,24 @@ function short(s: string, n = 160): string {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
+// The history screen, for pages and snippets alike: the API is the same four
+// calls under a different base path, and the only wording that changes is the
+// noun — plus what restoring means, since a page is published and a snippet is
+// simply live.
 export function PageRevisionsPage() {
-  const { id } = useParams();
+  return <RevisionsPage kind="page" />;
+}
+
+export function SnippetRevisionsPage() {
+  return <RevisionsPage kind="snippet" />;
+}
+
+function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
+  const { id, table } = useParams();
+  const isSnippet = kind === "snippet";
+  const base = isSnippet ? `/snippets/${table}/${id}/revisions` : `/pages/${id}/revisions`;
+  const backTo = isSnippet ? `/snippets/${table}/${id}` : `/pages/${id}`;
+  const noun = isSnippet ? "snippet" : "page";
   const [data, setData] = useState<RevisionListData | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -57,15 +73,15 @@ export function PageRevisionsPage() {
     setError("");
     setNotice("");
     setDiff(null);
-    // Revision ids belong to one page: the pair selectors must not survive a
-    // move to another page's history.
+    // Revision ids belong to one object: the pair selectors must not survive a
+    // move to another one's history.
     setFromSel("0");
     setToSel("0");
     api
-      .get<RevisionListData>(`/pages/${id}/revisions`)
+      .get<RevisionListData>(base)
       .then(setData)
       .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load revisions"));
-  }, [id]);
+  }, [base]);
 
   useEffect(() => {
     load();
@@ -74,7 +90,7 @@ export function PageRevisionsPage() {
   const compare = (revId: number) => {
     setBusy(true);
     api
-      .get<DiffResult>(`/pages/${id}/revisions/${revId}/compare`)
+      .get<DiffResult>(`${base}/${revId}/compare`)
       .then((d) => {
         setDiff(d);
         setDiffMode(`Revision ${revId} vs the current content`);
@@ -89,7 +105,7 @@ export function PageRevisionsPage() {
     if (!from || !to) return;
     setBusy(true);
     api
-      .get<DiffResult>(`/pages/${id}/revisions/diff?from=${from}&to=${to}`)
+      .get<DiffResult>(`${base}/diff?from=${from}&to=${to}`)
       .then((d) => {
         setDiff(d);
         setDiffMode(`Revision ${from} → revision ${to}`);
@@ -101,9 +117,9 @@ export function PageRevisionsPage() {
   const restore = (revId: number) => {
     setBusy(true);
     return api
-      .post<{ message: string }>(`/pages/${id}/revisions/${revId}/restore`)
+      .post<{ message: string }>(`${base}/${revId}/restore`)
       .then(() => {
-        setNotice(`Revision #${revId} restored and published.`);
+        setNotice(isSnippet ? `Revision #${revId} restored.` : `Revision #${revId} restored and published.`);
         load();
       })
       .catch((e) => {
@@ -120,10 +136,10 @@ export function PageRevisionsPage() {
       <PageHeader
         title="Revisions"
         description="Every save is kept. Compare versions to see what changed, and restore one to bring it back."
-        crumbs={[{ label: "Pages", url: "/pages" }, { label: "Revisions" }]}
+        crumbs={[{ label: isSnippet ? "Snippets" : "Pages", url: isSnippet ? "/snippets" : "/pages" }, { label: "Revisions" }]}
       >
-        <ActionButton to={`/pages/${id}`} variant="outline">
-          Back to page
+        <ActionButton to={backTo} variant="outline">
+          {`Back to ${noun}`}
         </ActionButton>
       </PageHeader>
 
@@ -134,10 +150,10 @@ export function PageRevisionsPage() {
         <EmptyState
           icon={<HistoryIcon className="size-5" />}
           title="No revisions yet"
-          description="Revisions appear as soon as this page is saved or published."
+          description={isSnippet ? "Revisions appear as soon as this snippet is saved." : "Revisions appear as soon as this page is saved or published."}
           action={
-            <ActionButton to={`/pages/${id}`} variant="outline">
-              Back to page
+            <ActionButton to={backTo} variant="outline">
+              {`Back to ${noun}`}
             </ActionButton>
           }
         />
@@ -243,11 +259,11 @@ export function PageRevisionsPage() {
                                     title="Restore this revision?"
                                     body={
                                       <>
-                                        The page content will be replaced with revision <strong>#{r.id}</strong> and published.
+                                        {isSnippet ? (<>The snippet will be replaced with revision <strong>#{r.id}</strong>. Every page using it shows the new content immediately.</>) : (<>The page content will be replaced with revision <strong>#{r.id}</strong> and published.</>)}
                                       </>
                                     }
                                     label="Restore"
-                                    confirmLabel="Restore & publish"
+                                    confirmLabel={isSnippet ? "Restore" : "Restore & publish"}
                                     action={() => restore(r.id)}
                                   />
                                 )}
@@ -261,7 +277,7 @@ export function PageRevisionsPage() {
                 </Table.ScrollContainer>
               </Table>
             </TableSurface>
-            <MutedText className="mt-3">The latest revision is what the page currently holds.</MutedText>
+            <MutedText className="mt-3">{`The latest revision is what the ${noun} currently holds.`}</MutedText>
           </div>
 
           {diff && (

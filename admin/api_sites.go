@@ -342,7 +342,11 @@ func (s *Server) apiDashboard(c *gin.Context) {
 	}
 	var revs []versioning.Revision
 	revRows := []revisionRow{} // non-nil so the JSON is [] when no revisions exist
-	if err := s.db.WithContext(ctx).Order("created_at DESC, id DESC").Limit(5).Find(&revs).Error; err == nil {
+	// Page revisions only: snippets share the revisions table, but this feed
+	// links to a page and resolves each row as one.
+	err := s.db.WithContext(ctx).Where("content_type NOT LIKE ?", "snippet:%").
+		Order("created_at DESC, id DESC").Limit(5).Find(&revs).Error
+	if err == nil {
 		for _, r := range revs {
 			row := revisionRow{PageID: r.ObjectID, CreatedBy: s.revisionAuthorName(ctx, r.CreatedBy), Status: s.revisionDisplayStatus(r), CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")}
 			var p page.BasePage

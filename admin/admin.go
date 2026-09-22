@@ -44,6 +44,9 @@ type Server struct {
 	// urlBasePath caches the default site's root path, which every page row's
 	// public URL is computed against (see Server.urlBase).
 	urlBasePath atomic.Pointer[string]
+	// revisionMax caps how many revisions are kept per page or snippet; zero or
+	// negative keeps every one (see SetRevisionMaxPerObject).
+	revisionMax int
 }
 
 // NewServer builds the admin server on its own Gin engine. The caller is
@@ -71,8 +74,11 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 		logger:     slog.Default(),
 		siteName:   siteName,
 	}
-	s.revisions.SetLiveReader(s.pageLiveReader)
-	s.revisions.SetLiveWriter(s.pageRestoreWriter)
+	// One reader/writer pair serves every content type: the two dispatch on the
+	// revision's content type key, which is a page type for pages and
+	// "snippet:<table>" for snippets.
+	s.revisions.SetLiveReader(s.liveReader)
+	s.revisions.SetLiveWriter(s.liveWriter)
 	// Roles live on the user rows but are enforced from memory, so re-apply them
 	// whenever the server starts.
 	s.syncRoles()
@@ -118,6 +124,14 @@ func (s *Server) AuditStore() *audit.Store { return s.audit }
 // The store is kept: the routes are registered either way and check this flag,
 // which is why the switch works at any time rather than only before Mount.
 func (s *Server) SetAuditEnabled(enabled bool) { s.auditOff = !enabled }
+
+// SetRevisionMaxPerObject caps how many revisions are kept per page or snippet:
+// the newest ones win, the rest are deleted as each revision is recorded. A zero
+// or negative value keeps every revision, so a project that wants the whole
+// history sets it that way; gotail.App resolves the default
+// (gotail.DefaultRevisionMaxPerObject) before calling this, and prunes whatever
+// is already stored once at startup.
+func (s *Server) SetRevisionMaxPerObject(max int) { s.revisionMax = max }
 
 // Mount registers the admin JSON API routes on an external engine (used by
 // gotail.App to serve /admin/api/* alongside the public site). The route

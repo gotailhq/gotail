@@ -151,6 +151,12 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 		api.PUT("/snippets/:table/:id", s.requirePerm(rbac.PermSnippetEdit), s.apiSnippetUpdate)
 		api.DELETE("/snippets/:table/:id", s.requirePerm(rbac.PermSnippetDelete), s.apiSnippetDelete)
 
+		// A snippet's history, the same four as a page's (api_snippet_revisions.go).
+		api.GET("/snippets/:table/:id/revisions", s.apiSnippetRevisions)
+		api.GET("/snippets/:table/:id/revisions/diff", s.apiSnippetRevisionDiff)
+		api.GET("/snippets/:table/:id/revisions/:revId/compare", s.apiSnippetRevisionCompare)
+		api.POST("/snippets/:table/:id/revisions/:revId/restore", s.requirePerm(rbac.PermSnippetEdit), s.apiSnippetRevisionRestore)
+
 		api.GET("/media", s.apiMediaList)
 		api.POST("/media/upload", s.requirePerm(rbac.PermMediaUpload), s.apiMediaUpload)
 		api.PUT("/media/:id", s.requirePerm(rbac.PermMediaEdit), s.apiMediaUpdate)

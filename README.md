@@ -65,6 +65,10 @@ Configuration is explicit in your code — the `gotail.Config` struct passed to 
 | `BaseURL` | Public base URL (sitemap/robots) | — |
 | `AuditRetentionDays` | How long the audit log is kept (7 days by default, -1 = keep forever) | `7` |
 | `DisableAudit` | Turns the audit log off: nothing is recorded, Settings hides it, the audit API answers 404 | `false` |
+| `RevisionMaxPerObject` | How many revisions are kept per page or snippet; the newest win (-1 = keep every revision) | `50` |
+
+
+Every page save and publish, and every snippet save, is a revision you can compare and restore — which grows, so history is capped: fifty versions per page or snippet. The cap is applied as each revision is recorded (and once at startup, for rows written before it was set), and nothing ages out on its own: an object's history is its newest fifty versions, however old they are. Raise the number for a longer memory, or set it negative to keep everything.
 
 
 ## Defining page types

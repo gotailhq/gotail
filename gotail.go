@@ -75,11 +75,23 @@ type Config struct {
 	// trail; entries already stored are left untouched, so turning it back on
 	// shows them again. AuditRetentionDays is ignored while it is set.
 	DisableAudit bool
+	// RevisionMaxPerObject is how many revisions are kept per object (a page or
+	// a snippet): the newest ones win and the rest are deleted. Unset (0) uses
+	// DefaultRevisionMaxPerObject; a negative value keeps every revision.
+	RevisionMaxPerObject int
 }
 
 // DefaultAuditRetentionDays is how long audit entries are kept when Config does
 // not say otherwise (Config.AuditRetentionDays of 0).
 const DefaultAuditRetentionDays = 7
+
+// DefaultRevisionMaxPerObject is how many revisions are kept per page or snippet
+// when Config does not say otherwise (Config.RevisionMaxPerObject of 0). Every
+// save of every page and snippet adds a row, so history is bounded by default:
+// fifty versions of one object is far more than an editor scrolls through.
+const DefaultRevisionMaxPerObject = 50
+
+
 
 // App is a running GoTail application.
 type App struct {
@@ -243,6 +255,43 @@ func (a *App) StartAuditRetention() {
 	}()
 }
 
+// revisionMaxPerObject resolves the configured per-object cap, applying the
+// default when Config says nothing. It is what both the startup pass and the
+// admin (which trims as each revision is recorded) use, so the two agree.
+func (a *App) revisionMaxPerObject() int {
+	if a.cfg.RevisionMaxPerObject == 0 {
+		return DefaultRevisionMaxPerObject
+	}
+	return a.cfg.RevisionMaxPerObject
+}
+
+// PruneRevisions brings stored history within the configured limit: each object
+// keeps at most RevisionMaxPerObject revisions, newest first. Run calls it once at
+// startup, which is when it matters — rows written before the limit was set (or
+// before this feature existed) are brought in line. From then on the admin
+// applies the same cap as each revision is recorded, so it holds without a
+// background job.
+//
+// There is one limit, a count, and nothing ages out on its own: a project that
+// wants every revision keeps DefaultRevisionMaxPerObject raised or set negative
+// (which makes this a no-op).
+func (a *App) PruneRevisions() {
+	maxPerObject := a.revisionMaxPerObject()
+	if a.db == nil || maxPerObject <= 0 {
+		return // told to keep everything
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	n, err := versioning.NewStore(a.db).PruneToMaxPerObject(ctx, maxPerObject)
+	if err != nil {
+		a.logger.Error("gotail: trimming revisions", "error", err)
+		return
+	}
+	if n > 0 {
+		a.logger.Info("gotail: trimmed revisions", "revisions", n, "kept_per_object", maxPerObject)
+	}
+}
+
 // DB exposes the underlying database (for application migrations and
 // programmatic access).
 func (a *App) DB() *gorm.DB { return a.db }
@@ -325,6 +374,9 @@ func (a *App) SetupAdmin() {
 	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName)
 	srv.SetLogger(a.logger)
 	srv.SetAuditEnabled(!a.cfg.DisableAudit)
+	// Resolved here, not raw: the admin trims each object as revisions are
+	// recorded, so it needs the default applied too.
+	srv.SetRevisionMaxPerObject(a.revisionMaxPerObject())
 	srv.Mount(a.engine)
 	a.adminSrv = srv
 }
@@ -554,6 +606,7 @@ func (a *App) SetupNoRoute() {
 func (a *App) Run(addr string) error {
 	a.SetupNoRoute()
 	a.StartAuditRetention()
+	a.PruneRevisions()
 	if link := a.setupLink(addr); link != "" {
 		fmt.Println("First admin setup: " + link)
 	}

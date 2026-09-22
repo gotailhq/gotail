@@ -16,6 +16,7 @@ import (
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/versioning"
 )
 
 // e2eTemplatePath is the template file served by e2ePage; it is written to
@@ -105,6 +106,71 @@ func TestAppEndToEnd(t *testing.T) {
 	app.Engine().ServeHTTP(w, httptest.NewRequest("GET", "/robots.txt", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "User-agent: *") {
 		t.Fatalf("robots: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// TestRevisionLimit checks the revision cap: the default keeps fifty versions of
+// an object, an explicit setting wins, and a negative one keeps everything.
+func TestRevisionLimit(t *testing.T) {
+	seed := func(t *testing.T, app *gotail.App, count int) {
+		t.Helper()
+		store := versioning.NewStore(app.DB())
+		ctx := context.Background()
+		for i := 0; i < count; i++ {
+			if err := store.CreateRevision(ctx, "test.Page", 1, map[string]any{"n": i}, 1, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	countRevisions := func(t *testing.T, app *gotail.App) int64 {
+		t.Helper()
+		var n int64
+		if err := app.DB().Model(&versioning.Revision{}).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// Unset: the default cap applies.
+	app, err := gotail.New(gotail.Config{DatabaseURL: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, app, gotail.DefaultRevisionMaxPerObject+10)
+	app.PruneRevisions()
+	if n := countRevisions(t, app); n != int64(gotail.DefaultRevisionMaxPerObject) {
+		t.Errorf("the default cap kept %d revisions, want %d", n, gotail.DefaultRevisionMaxPerObject)
+	}
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// An explicit cap.
+	app2, err := gotail.New(gotail.Config{DatabaseURL: ":memory:", RevisionMaxPerObject: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, app2, 12)
+	app2.PruneRevisions()
+	if n := countRevisions(t, app2); n != 5 {
+		t.Errorf("configured cap kept %d revisions, want 5", n)
+	}
+	if err := app2.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A negative cap keeps everything.
+	app3, err := gotail.New(gotail.Config{DatabaseURL: ":memory:", RevisionMaxPerObject: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, app3, 12)
+	app3.PruneRevisions()
+	if n := countRevisions(t, app3); n != 12 {
+		t.Errorf("a negative cap pruned anyway: %d revisions left, want 12", n)
+	}
+	if err := app3.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

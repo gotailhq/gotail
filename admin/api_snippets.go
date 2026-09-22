@@ -246,6 +246,8 @@ func (s *Server) apiSnippetNew(c *gin.Context) {
 	if idVal.IsValid() {
 		id = uint(idVal.Uint())
 	}
+	// The new snippet starts its history (see api_snippet_revisions.go).
+	s.recordSnippetRevision(c.Request.Context(), reg, inst, sessionUserIDValue(c), "Created")
 	c.JSON(http.StatusCreated, gin.H{"id": id})
 }
 
@@ -278,6 +280,9 @@ func (s *Server) apiSnippetUpdate(c *gin.Context) {
 		apiError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// Every save is a revision; identical content is skipped there, so pressing
+	// Save twice does not pad the history.
+	s.recordSnippetRevision(c.Request.Context(), reg, inst, sessionUserIDValue(c), "")
 	c.JSON(http.StatusOK, gin.H{"message": "Snippet saved"})
 }
 

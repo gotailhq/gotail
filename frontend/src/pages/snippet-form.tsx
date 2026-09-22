@@ -7,7 +7,7 @@ import { singularName } from "../format";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
-import { TrashIcon } from "../icons";
+import { HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
@@ -130,6 +130,19 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
       {data && (
         <FormActionBar
           hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
+          secondary={
+            // History exists once the snippet does; the same action sits in the
+            // same place on a page.
+            mode === "edit" ? (
+              <ActionButton
+                to={`/snippets/${snippetTable}/${id}/revisions`}
+                variant="tertiary"
+                icon={<HistoryIcon className="size-4" />}
+              >
+                Revisions
+              </ActionButton>
+            ) : undefined
+          }
           destructive={
             mode === "edit" ? (
               <ConfirmAction
