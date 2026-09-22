@@ -8,16 +8,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/gotailhq/gotail/core/snippet"
 )
 
 // snippetReg looks up the snippet registration for :table, answering 404.
-func (s *Server) snippetReg(c *gin.Context) (*snippet.Registration, bool) {
-	reg, ok := snippet.LookupSnippet(c.Param("table"))
+func (s *Server) snippetReg(w http.ResponseWriter, r *http.Request) (*snippet.Registration, bool) {
+	reg, ok := snippet.LookupSnippet(r.PathValue("table"))
 	if !ok {
-		apiError(c, http.StatusNotFound, "unknown snippet type")
+		apiError(w, http.StatusNotFound, "unknown snippet type")
 		return nil, false
 	}
 	return reg, true
@@ -29,8 +27,8 @@ func (s *Server) snippetReg(c *gin.Context) (*snippet.Registration, bool) {
 // glyph), "" when the icon was explicitly disabled, and a /static/<path> URL
 // when a custom icon was registered. direct marks types that get their own
 // sidebar entry instead of being listed under Snippets.
-func (s *Server) apiSnippetTypes(c *gin.Context) {
-	types := make([]gin.H, 0, len(snippet.AllSnippets()))
+func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
+	types := make([]H, 0, len(snippet.AllSnippets()))
 	for _, reg := range snippet.AllSnippets() {
 		var icon interface{} = nil
 		switch {
@@ -39,14 +37,14 @@ func (s *Server) apiSnippetTypes(c *gin.Context) {
 		case reg.Meta.Icon != "":
 			icon = "/static/" + reg.Meta.Icon
 		}
-		types = append(types, gin.H{
+		types = append(types, H{
 			"table":        reg.Proto.TableName(),
 			"display_name": reg.DisplayName,
 			"icon":         icon,
 			"direct":       reg.Meta.Direct,
 		})
 	}
-	c.JSON(http.StatusOK, gin.H{"types": types})
+	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
 // freshInstance allocates a new *T for the registration.
@@ -92,13 +90,13 @@ func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldVie
 // ?q searches every displayed cell; ?page/?per_page paginate; ?id returns a
 // single item. Rows are built reflectively, so search and paging happen in
 // memory over the fetched set.
-func (s *Server) apiSnippetList(c *gin.Context) {
-	reg, ok := s.snippetReg(c)
+func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.snippetReg(w, r)
 	if !ok {
 		return
 	}
-	ctx := c.Request.Context()
-	p := parseListPaging(c)
+	ctx := r.Context()
+	p := parseListPaging(r)
 
 	t := reflect.TypeOf(reg.Proto)
 	if t.Kind() == reflect.Pointer {
@@ -106,7 +104,7 @@ func (s *Server) apiSnippetList(c *gin.Context) {
 	}
 	slicePtr := reflect.New(reflect.SliceOf(t)) // *[]T
 	if err := s.db.WithContext(ctx).Model(reg.Proto).Order("id ASC").Find(slicePtr.Interface()).Error; err != nil {
-		apiError(c, http.StatusInternalServerError, "listing snippets: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing snippets: "+err.Error())
 		return
 	}
 	slice := slicePtr.Elem()
@@ -150,7 +148,7 @@ func (s *Server) apiSnippetList(c *gin.Context) {
 	}
 
 	total, start, end := slicePage(rows, p)
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"type_name": reg.DisplayName,
 		"headers":   headers,
 		"rows":      rows[start:end],
@@ -162,33 +160,33 @@ func (s *Server) apiSnippetList(c *gin.Context) {
 
 // apiSnippetNewForm returns the edit form fields for a fresh snippet, with
 // any declared defaults pre-filled.
-func (s *Server) apiSnippetNewForm(c *gin.Context) {
-	reg, ok := s.snippetReg(c)
+func (s *Server) apiSnippetNewForm(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.snippetReg(w, r)
 	if !ok {
 		return
 	}
 	inst := freshInstance(reg)
 	applyDefaults(reg.Proto.Defaults(), inst)
-	c.JSON(http.StatusOK, gin.H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
+	writeJSON(w, http.StatusOK, H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
 // apiSnippetGet returns the edit form fields with the stored values.
-func (s *Server) apiSnippetGet(c *gin.Context) {
-	reg, ok := s.snippetReg(c)
+func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.snippetReg(w, r)
 	if !ok {
 		return
 	}
-	id, err := strconv.Atoi(c.Param("id"))
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid snippet id")
+		apiError(w, http.StatusBadRequest, "invalid snippet id")
 		return
 	}
 	inst := freshInstance(reg)
-	if err := s.db.WithContext(c.Request.Context()).First(inst.Interface(), id).Error; err != nil {
-		apiError(c, http.StatusNotFound, "snippet not found")
+	if err := s.db.WithContext(r.Context()).First(inst.Interface(), id).Error; err != nil {
+		apiError(w, http.StatusNotFound, "snippet not found")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"id": id, "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
+	writeJSON(w, http.StatusOK, H{"id": id, "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
 // applyFormValues copies JSON form values into a page or snippet instance.
@@ -198,23 +196,23 @@ func applyFormValues(inst reflect.Value, vals map[string]string) error {
 }
 
 // apiSnippetNew creates a snippet from raw form values.
-func (s *Server) apiSnippetNew(c *gin.Context) {
-	reg, ok := s.snippetReg(c)
+func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.snippetReg(w, r)
 	if !ok {
 		return
 	}
 	inst := freshInstance(reg)
 	var vals map[string]string
-	if err := c.ShouldBindJSON(&vals); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid JSON body")
+	if err := decodeJSON(r, &vals); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	if err := applyFormValues(inst, vals); err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.db.WithContext(c.Request.Context()).Create(inst.Interface()).Error; err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+	if err := s.db.WithContext(r.Context()).Create(inst.Interface()).Error; err != nil {
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	idVal := inst.Elem().FieldByName("ID")
@@ -223,62 +221,62 @@ func (s *Server) apiSnippetNew(c *gin.Context) {
 		id = uint(idVal.Uint())
 	}
 	// The new snippet starts its history (see api_snippet_revisions.go).
-	s.recordSnippetRevision(c.Request.Context(), reg, inst, sessionUserIDValue(c), "Created")
-	c.JSON(http.StatusCreated, gin.H{"id": id})
+	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "Created")
+	writeJSON(w, http.StatusCreated, H{"id": id})
 }
 
 // apiSnippetUpdate saves a snippet from raw form values.
-func (s *Server) apiSnippetUpdate(c *gin.Context) {
-	reg, ok := s.snippetReg(c)
+func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.snippetReg(w, r)
 	if !ok {
 		return
 	}
-	id, err := strconv.Atoi(c.Param("id"))
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid snippet id")
+		apiError(w, http.StatusBadRequest, "invalid snippet id")
 		return
 	}
 	inst := freshInstance(reg)
-	if err := s.db.WithContext(c.Request.Context()).First(inst.Interface(), id).Error; err != nil {
-		apiError(c, http.StatusNotFound, "snippet not found")
+	if err := s.db.WithContext(r.Context()).First(inst.Interface(), id).Error; err != nil {
+		apiError(w, http.StatusNotFound, "snippet not found")
 		return
 	}
 	var vals map[string]string
-	if err := c.ShouldBindJSON(&vals); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid JSON body")
+	if err := decodeJSON(r, &vals); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	if err := applyFormValues(inst, vals); err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.db.WithContext(c.Request.Context()).Save(inst.Interface()).Error; err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+	if err := s.db.WithContext(r.Context()).Save(inst.Interface()).Error; err != nil {
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	// Every save is a revision; identical content is skipped there, so pressing
 	// Save twice does not pad the history.
-	s.recordSnippetRevision(c.Request.Context(), reg, inst, sessionUserIDValue(c), "")
-	c.JSON(http.StatusOK, gin.H{"message": "Snippet saved"})
+	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "")
+	writeJSON(w, http.StatusOK, H{"message": "Snippet saved"})
 }
 
 // apiSnippetDelete removes a snippet.
-func (s *Server) apiSnippetDelete(c *gin.Context) {
-	reg, ok := s.snippetReg(c)
+func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.snippetReg(w, r)
 	if !ok {
 		return
 	}
-	id, err := strconv.Atoi(c.Param("id"))
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid snippet id")
+		apiError(w, http.StatusBadRequest, "invalid snippet id")
 		return
 	}
 	inst := freshInstance(reg)
-	if err := s.db.WithContext(c.Request.Context()).Delete(inst.Interface(), id).Error; err != nil {
-		apiError(c, http.StatusInternalServerError, "delete: "+err.Error())
+	if err := s.db.WithContext(r.Context()).Delete(inst.Interface(), id).Error; err != nil {
+		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
-	c.Status(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // fieldDisplay stringifies a struct field for table display.

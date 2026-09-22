@@ -4,8 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/gotailhq/gotail/core/auth"
 )
 
@@ -13,7 +11,7 @@ import (
 // gated twice: the token must match the one App.Run printed to stdout, and no
 // superuser may exist yet — so once an admin exists, the endpoint 404s
 // forever. The welcome form itself lives in the React SPA (/admin/setup).
-func (s *Server) apiSetup(c *gin.Context) {
+func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token     string `json:"token"`
 		Email     string `json:"email"`
@@ -21,24 +19,24 @@ func (s *Server) apiSetup(c *gin.Context) {
 		FirstName string `json:"first_name"`
 		LastName  string `json:"last_name"`
 	}
-	if err := c.ShouldBindJSON(&in); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid JSON body")
+	if err := decodeJSON(r, &in); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	if !s.setupValid(in.Token) {
-		c.Status(http.StatusNotFound)
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	if in.Email == "" || in.Password == "" {
-		apiError(c, http.StatusBadRequest, "email and password are required")
+		apiError(w, http.StatusBadRequest, "email and password are required")
 		return
 	}
 	if _, err := auth.CreateSuperuser(s.db, in.Email, in.Password, in.FirstName, in.LastName); err != nil {
-		apiError(c, http.StatusConflict, "could not create superuser")
+		apiError(w, http.StatusConflict, "could not create superuser")
 		return
 	}
 	s.setupToken = "" // setup is one-shot; the endpoint disappears from here on.
-	c.Status(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // setupValid reports whether the token matches the current setup token and no

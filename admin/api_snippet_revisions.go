@@ -8,8 +8,6 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/versioning"
 )
@@ -31,8 +29,8 @@ import (
 // sessionUserIDValue is the signed-in account's id, or 0 when there is no
 // session — a revision recorded with 0 shows an empty author rather than
 // failing.
-func sessionUserIDValue(c *gin.Context) uint {
-	if id := sessionUserID(c); id != nil {
+func sessionUserIDValue(w http.ResponseWriter, r *http.Request) uint {
+	if id := sessionUserID(r); id != nil {
 		return *id
 	}
 	return 0
@@ -152,24 +150,24 @@ func (s *Server) trimRevisions(ctx context.Context, contentType string, id uint)
 
 // loadSnippetTarget resolves :table and :id for the revision routes, answering
 // 404 for an unknown type or a missing row.
-func (s *Server) loadSnippetTarget(c *gin.Context) (*snippet.Registration, uint, bool) {
-	reg, ok := s.snippetReg(c)
+func (s *Server) loadSnippetTarget(w http.ResponseWriter, r *http.Request) (*snippet.Registration, uint, bool) {
+	reg, ok := s.snippetReg(w, r)
 	if !ok {
 		return nil, 0, false
 	}
-	id, err := strconv.Atoi(c.Param("id"))
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid snippet id")
+		apiError(w, http.StatusBadRequest, "invalid snippet id")
 		return nil, 0, false
 	}
 	var found int64
-	err = s.db.WithContext(c.Request.Context()).Model(reg.Proto).Where("id = ?", id).Count(&found).Error
+	err = s.db.WithContext(r.Context()).Model(reg.Proto).Where("id = ?", id).Count(&found).Error
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "looking up snippet: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "looking up snippet: "+err.Error())
 		return nil, 0, false
 	}
 	if found == 0 {
-		apiError(c, http.StatusNotFound, "snippet not found")
+		apiError(w, http.StatusNotFound, "snippet not found")
 		return nil, 0, false
 	}
 	return reg, uint(id), true
@@ -178,26 +176,26 @@ func (s *Server) loadSnippetTarget(c *gin.Context) (*snippet.Registration, uint,
 // snippetRevision loads a revision and checks it belongs to this snippet, which
 // is what stops one snippet's history being read or restored through another's
 // route.
-func (s *Server) snippetRevision(c *gin.Context, contentType string, id uint, revID int) (*versioning.Revision, bool) {
-	rev, err := s.revisions.GetRevision(c.Request.Context(), uint(revID))
+func (s *Server) snippetRevision(w http.ResponseWriter, r *http.Request, contentType string, id uint, revID int) (*versioning.Revision, bool) {
+	rev, err := s.revisions.GetRevision(r.Context(), uint(revID))
 	if err != nil || rev.ContentType != contentType || rev.ObjectID != id {
-		apiError(c, http.StatusBadRequest, "Revision does not belong to this snippet.")
+		apiError(w, http.StatusBadRequest, "Revision does not belong to this snippet.")
 		return nil, false
 	}
 	return rev, true
 }
 
 // apiSnippetRevisions lists a snippet's revisions, newest first.
-func (s *Server) apiSnippetRevisions(c *gin.Context) {
-	reg, id, ok := s.loadSnippetTarget(c)
+func (s *Server) apiSnippetRevisions(w http.ResponseWriter, r *http.Request) {
+	reg, id, ok := s.loadSnippetTarget(w, r)
 	if !ok {
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := r.Context()
 	contentType := snippetContentType(reg.Proto.TableName())
 	revs, err := s.revisions.ListRevisions(ctx, contentType, id)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "listing revisions: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing revisions: "+err.Error())
 		return
 	}
 	rows := make([]revisionRow, 0, len(revs))
@@ -214,7 +212,7 @@ func (s *Server) apiSnippetRevisions(c *gin.Context) {
 	if len(revs) > 0 {
 		latest = revs[0].ID
 	}
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"snippet_id":         id,
 		"snippet_table":      reg.Proto.TableName(),
 		"latest_revision_id": latest,
@@ -223,87 +221,87 @@ func (s *Server) apiSnippetRevisions(c *gin.Context) {
 }
 
 // apiSnippetRevisionDiff diffs two revisions of the same snippet.
-func (s *Server) apiSnippetRevisionDiff(c *gin.Context) {
-	reg, id, ok := s.loadSnippetTarget(c)
+func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) {
+	reg, id, ok := s.loadSnippetTarget(w, r)
 	if !ok {
 		return
 	}
-	fromID, err1 := strconv.Atoi(c.Query("from"))
-	toID, err2 := strconv.Atoi(c.Query("to"))
+	fromID, err1 := strconv.Atoi(r.URL.Query().Get("from"))
+	toID, err2 := strconv.Atoi(r.URL.Query().Get("to"))
 	if err1 != nil || err2 != nil || fromID == 0 || toID == 0 {
-		apiError(c, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
+		apiError(w, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := r.Context()
 	contentType := snippetContentType(reg.Proto.TableName())
 	for _, rid := range []int{fromID, toID} {
-		if _, ok := s.snippetRevision(c, contentType, id, rid); !ok {
+		if _, ok := s.snippetRevision(w, r, contentType, id, rid); !ok {
 			return
 		}
 	}
 	diffs, err := s.revisions.DiffRevisions(ctx, uint(fromID), uint(toID))
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "diff: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "diff: "+err.Error())
 		return
 	}
-	fields := make([]gin.H, 0, len(diffs))
+	fields := make([]H, 0, len(diffs))
 	for _, d := range diffs {
-		fields = append(fields, gin.H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
+		fields = append(fields, H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
 	}
-	c.JSON(http.StatusOK, gin.H{"from": fromID, "to": toID, "fields": fields})
+	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": fields})
 }
 
 // apiSnippetRevisionCompare diffs one revision against the snippet's current
 // content: what restoring it would change.
-func (s *Server) apiSnippetRevisionCompare(c *gin.Context) {
-	reg, id, ok := s.loadSnippetTarget(c)
+func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Request) {
+	reg, id, ok := s.loadSnippetTarget(w, r)
 	if !ok {
 		return
 	}
-	revID, err := strconv.Atoi(c.Param("revId"))
+	revID, err := strconv.Atoi(r.PathValue("revId"))
 	if err != nil || revID == 0 {
-		apiError(c, http.StatusBadRequest, "invalid revision id")
+		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
 	contentType := snippetContentType(reg.Proto.TableName())
-	if _, ok := s.snippetRevision(c, contentType, id, revID); !ok {
+	if _, ok := s.snippetRevision(w, r, contentType, id, revID); !ok {
 		return
 	}
-	res, err := s.revisions.CompareWithLive(c.Request.Context(), uint(revID))
+	res, err := s.revisions.CompareWithLive(r.Context(), uint(revID))
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "compare: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "compare: "+err.Error())
 		return
 	}
-	fields := make([]gin.H, 0, len(res.Fields))
+	fields := make([]H, 0, len(res.Fields))
 	for _, d := range res.Fields {
-		fields = append(fields, gin.H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
+		fields = append(fields, H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
 	}
-	c.JSON(http.StatusOK, gin.H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
+	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
 }
 
 // apiSnippetRevisionRestore makes a revision the snippet's current content
 // again. Unlike a page there is nothing to publish: the row is the live one.
-func (s *Server) apiSnippetRevisionRestore(c *gin.Context) {
-	reg, id, ok := s.loadSnippetTarget(c)
+func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Request) {
+	reg, id, ok := s.loadSnippetTarget(w, r)
 	if !ok {
 		return
 	}
-	revID, err := strconv.Atoi(c.Param("revId"))
+	revID, err := strconv.Atoi(r.PathValue("revId"))
 	if err != nil || revID == 0 {
-		apiError(c, http.StatusBadRequest, "invalid revision id")
+		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := r.Context()
 	contentType := snippetContentType(reg.Proto.TableName())
-	rev, ok := s.snippetRevision(c, contentType, id, revID)
+	rev, ok := s.snippetRevision(w, r, contentType, id, revID)
 	if !ok {
 		return
 	}
 	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
-		apiError(c, http.StatusInternalServerError, "restore: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "restore: "+err.Error())
 		return
 	}
 	s.stampLatestRevision(ctx, contentType, id, "published")
-	Audit(c, fmt.Sprintf("Restored revision #%d of %s #%d", rev.ID, reg.Proto.TableName(), id))
-	c.JSON(http.StatusOK, gin.H{"message": "Revision restored"})
+	Audit(r, fmt.Sprintf("Restored revision #%d of %s #%d", rev.ID, reg.Proto.TableName(), id))
+	writeJSON(w, http.StatusOK, H{"message": "Revision restored"})
 }

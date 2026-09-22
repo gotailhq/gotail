@@ -3,17 +3,17 @@ package auth
 import (
 	"context"
 	"net/http"
-
-	"github.com/gin-gonic/gin"
 )
 
 type contextKey int
 
 const sessionContextKey contextKey = iota
 
-// SessionContextKey is the Gin context key under which RequireAuth stores
-// the session (for handlers that read via c.Get).
-const SessionContextKey = "gotail.session"
+// WithSession returns a context carrying the signed-in session. Middleware that
+// authenticates a request stores it here; SessionFrom reads it back.
+func WithSession(ctx context.Context, s *Session) context.Context {
+	return context.WithValue(ctx, sessionContextKey, s)
+}
 
 // SessionFrom returns the session stored in the request context, or nil.
 func SessionFrom(ctx context.Context) *Session {
@@ -21,39 +21,48 @@ func SessionFrom(ctx context.Context) *Session {
 	return s
 }
 
-// RequireAuth is a Gin middleware that loads the session from the cookie and
-// stores it in both the Gin context and the request context. Requests without
-// a valid session receive 401.
-func RequireAuth(store *Store) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		token, err := c.Cookie(SessionCookieName)
-		if err != nil {
-			abortUnauthenticated(c)
-			return
-		}
-		sess, ok := store.Get(token)
-		if !ok {
-			abortUnauthenticated(c)
-			return
-		}
-		c.Set(SessionContextKey, sess)
-		ctx := context.WithValue(c.Request.Context(), sessionContextKey, sess)
-		c.Request = c.Request.WithContext(ctx)
-		c.Next()
+// RequireAuth is middleware that loads the session from the cookie and stores it
+// on the request context. Requests without a valid session receive 401.
+//
+// It is a plain func(http.Handler) http.Handler, so it composes with the
+// standard library and with whatever router a project uses.
+func RequireAuth(store *Store) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cookie, err := r.Cookie(SessionCookieName)
+			if err != nil {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			sess, ok := store.Get(cookie.Value)
+			if !ok {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(WithSession(r.Context(), sess)))
+		})
 	}
 }
 
 // SetSessionCookie writes the session cookie for a new/refreshed session.
-func SetSessionCookie(c *gin.Context, token string) {
-	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(SessionCookieName, token, int(DefaultSessionTTL.Seconds()), "/", "", false, true)
+func SetSessionCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(DefaultSessionTTL.Seconds()),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 
 // ClearSessionCookie removes the session cookie (logout).
-func ClearSessionCookie(c *gin.Context) {
-	c.SetCookie(SessionCookieName, "", -1, "/", "", false, true)
-}
-
-func abortUnauthenticated(c *gin.Context) {
-	c.AbortWithStatus(http.StatusUnauthorized)
+func ClearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+	})
 }

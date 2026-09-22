@@ -1,11 +1,10 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/gin-gonic/gin"
 
 	"github.com/gotailhq/gotail/core/audit"
 )
@@ -16,50 +15,59 @@ import (
 // API, not in the handlers: every state-changing request is therefore audited
 // the moment its route is registered, and a handler that forgets to log cannot
 // exist. A handler that knows something worth keeping (a page title, the account
-// it just deleted) adds one line — Audit(c, "…", details) — and the middleware
+// it just deleted) adds one line — Audit(r, "…", details) — and the middleware
 // picks that up when it writes the row.
 //
 // The action name is derived from the route, so the vocabulary is visible in
 // one place: routeAction below.
 
-// auditCtxKey carries the summary a handler attached to the request.
-const auditCtxKey = "gotail.audit"
+// auditState is the per-request scratch space between handlers and the audit
+// middleware: a handler records what it did, or marks the request as already
+// recorded or skipped, and the middleware reads it once the handler has run.
+// It travels as a pointer on the request context, so what a handler writes is
+// what the middleware that created it sees.
+type auditState struct {
+	summary  string
+	details  string
+	recorded bool // a row was already written where the event happened
+	skip     bool
+}
 
-// auditRecordedKey marks that the middleware already wrote a row for this
-// request, so a failure recorded where it happens (a failed sign-in, a refused
-// permission) is not written twice.
-const auditRecordedKey = "gotail.audit.recorded"
-
-// auditSkipKey marks a request that must not be audited by the middleware.
-const auditSkipKey = "gotail.audit.skip"
+// auditStateOf returns the audit scratch space for a request, or nil when the
+// request is not being audited (the sign-in routes, say).
+func auditStateOf(r *http.Request) *auditState {
+	st, _ := r.Context().Value(auditStateKey).(*auditState)
+	return st
+}
 
 // Audit attaches a human-readable summary (and optional extra JSON) to the
 // audit row the middleware will write for the current request. Calling it is
 // optional and only ever adds detail: the action, who, when and the outcome are
 // recorded either way.
 //
-//	admin.Audit(c, "Published “Home”")
-//	admin.Audit(c, "Deleted account "+u.Email, `{"email":"`+u.Email+`"}`)
-func Audit(c *gin.Context, summary string, details ...string) {
-	if c == nil {
+//	admin.Audit(r, "Published “Home”")
+//	admin.Audit(r, "Deleted account "+u.Email, `{"email":"`+u.Email+`"}`)
+func Audit(r *http.Request, summary string, details ...string) {
+	if r == nil {
 		return
 	}
-	rec := auditRecord{Summary: summary}
-	if len(details) > 0 {
-		rec.Details = strings.Join(details, " ")
+	st := auditStateOf(r)
+	if st == nil {
+		return
 	}
-	c.Set(auditCtxKey, rec)
+	st.summary = summary
+	if len(details) > 0 {
+		st.details = strings.Join(details, " ")
+	}
 }
 
 // skipped marks the current request as not to be audited (used by sign-in and
 // sign-out, which are recorded where they happen because no session-based
 // middleware can see them).
-func skipped(c *gin.Context) { c.Set(auditSkipKey, true) }
-
-// auditRecord is what a handler attached to the request.
-type auditRecord struct {
-	Summary string
-	Details string
+func skipped(r *http.Request) {
+	if st := auditStateOf(r); st != nil {
+		st.skip = true
+	}
 }
 
 // record writes one audit entry, ignoring failures: an audit write must never
@@ -67,24 +75,29 @@ type auditRecord struct {
 //
 // Every entry in the log is written here, so the audit switch (SetAuditEnabled)
 // is checked in this one place.
-func (s *Server) record(c *gin.Context, e audit.Entry) {
+func (s *Server) record(r *http.Request, e audit.Entry) {
 	if s.audit == nil || s.auditOff {
 		return
 	}
-	e.IPAddress = c.ClientIP()
-	if err := s.audit.Record(c.Request.Context(), e); err != nil {
+	e.IPAddress = clientIP(r)
+	if err := s.audit.Record(r.Context(), e); err != nil {
 		s.logf("audit: %v", err)
 	}
-	c.Set(auditRecordedKey, true)
+	if st := auditStateOf(r); st != nil {
+		st.recorded = true
+	}
 }
 
 // recordAction writes an entry where it happens, for the events no middleware
 // sees: a failed sign-in (no session yet), a sign-out (the session is gone by
 // the time the response is written) and a refused permission check. The status
-// is passed in because inside a middleware or handler c.Writer.Status() is
-// still the default until the response is written.
-func (s *Server) recordAction(c *gin.Context, userID *uint, action, objectType string, objectID *uint, status int, summary string) {
-	if s.audit == nil || s.auditOff || c.GetBool(auditRecordedKey) {
+// is passed in because inside a middleware or handler the response has not been
+// written yet.
+func (s *Server) recordAction(r *http.Request, userID *uint, action, objectType string, objectID *uint, status int, summary string) {
+	if st := auditStateOf(r); st != nil && st.recorded {
+		return
+	}
+	if s.audit == nil || s.auditOff {
 		return
 	}
 	entry := audit.Entry{
@@ -97,7 +110,7 @@ func (s *Server) recordAction(c *gin.Context, userID *uint, action, objectType s
 	if summary != "" {
 		entry.Details = jsonDetails(summary, "")
 	}
-	s.record(c, entry)
+	s.record(r, entry)
 }
 
 // jsonDetails builds the Details column: a summary plus optional extra JSON.
@@ -114,42 +127,47 @@ func jsonDetails(summary, extra string) string {
 
 // auditMiddleware records every state-changing admin request once the handler
 // has finished, so the row carries the real outcome (including a refusal).
-func (s *Server) auditMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Next()
+func (s *Server) auditMiddleware() middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			st := &auditState{}
+			r = r.WithContext(context.WithValue(r.Context(), auditStateKey, st))
+			wrapped := &statusWriter{ResponseWriter: w}
 
-		if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead || c.Request.Method == http.MethodOptions {
-			return // reads are not audited
-		}
-		if c.GetBool(auditSkipKey) || c.GetBool(auditRecordedKey) {
-			return // sign-in/out or an event already recorded where it happened
-		}
-		sess := currentSession(c)
-		if sess == nil {
-			return // unauthenticated: nothing to attribute
-		}
-		info := routeInfoFor(c)
-		if info.Action == "" {
-			return
-		}
+			next.ServeHTTP(wrapped, r)
 
-		var userID *uint
-		id := sess.UserID
-		userID = &id
-
-		entry := audit.Entry{
-			UserID:     userID,
-			Action:     info.Action,
-			ObjectType: info.ObjectType,
-			ObjectID:   info.ObjectID,
-			Status:     c.Writer.Status(),
-		}
-		if rec, ok := c.Get(auditCtxKey); ok {
-			if r, ok := rec.(auditRecord); ok {
-				entry.Details = jsonDetails(r.Summary, r.Details)
+			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+				return // reads are not audited
 			}
-		}
-		s.record(c, entry)
+			if st.skip || st.recorded {
+				return // sign-in/out or an event already recorded where it happened
+			}
+			sess := currentSession(r)
+			if sess == nil {
+				return // unauthenticated: nothing to attribute
+			}
+			info := routeInfoFor(r)
+			if info.Action == "" {
+				return
+			}
+
+			id := sess.UserID
+			status := wrapped.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+			entry := audit.Entry{
+				UserID:     &id,
+				Action:     info.Action,
+				ObjectType: info.ObjectType,
+				ObjectID:   info.ObjectID,
+				Status:     status,
+			}
+			if st.summary != "" || st.details != "" {
+				entry.Details = jsonDetails(st.summary, st.details)
+			}
+			s.record(r, entry)
+		})
 	}
 }
 
@@ -165,38 +183,39 @@ type routeInfo struct {
 // rather than logic per handler, so the whole vocabulary can be read (and
 // reviewed) in one place.
 //
-// The key is the path with its parameter segments written as ":id" / ":name",
-// which is what c.FullPath() returns inside a group. A route missing from the
-// table still gets an entry: the action falls back to <first segment>.<verb>
-// and the object id is read from the body when the path has none.
+// The key is the route pattern with its parameter segments written as "{id}" /
+// "{name}", without the method — which is what the mux matched and what
+// routePattern returns. A route missing from the table still gets an entry: the
+// action falls back to <first segment>.<verb> and the object id is read from the
+// body when the path has none.
 var routeAction = map[string]routeInfo{
-	"/admin/api/pages":                                        {Action: "page.create", ObjectType: "page"},
-	"/admin/api/pages/:id":                                    {Action: "page.update", ObjectType: "page"},
-	"/admin/api/pages/:id/publish":                            {Action: "page.publish", ObjectType: "page"},
-	"/admin/api/pages/:id/unpublish":                          {Action: "page.unpublish", ObjectType: "page"},
-	"/admin/api/pages/:id/revisions/:revId/restore":           {Action: "page.revision.restore", ObjectType: "page"},
-	"/admin/api/snippets/:table":                              {Action: "snippet.create", ObjectType: "snippet"},
-	"/admin/api/snippets/:table/:id":                          {Action: "snippet.update", ObjectType: "snippet"},
-	"/admin/api/snippets/:table/:id/revisions/:revId/restore": {Action: "snippet.revision.restore", ObjectType: "snippet"},
-	"/admin/api/media":                                        {Action: "media.create", ObjectType: "media"},
-	"/admin/api/media/upload":                                 {Action: "media.upload", ObjectType: "media"},
-	"/admin/api/media/:id":                                    {Action: "media.update", ObjectType: "media"},
-	"/admin/api/documents":                                    {Action: "document.create", ObjectType: "document"},
-	"/admin/api/documents/upload":                             {Action: "document.upload", ObjectType: "document"},
-	"/admin/api/documents/:id":                                {Action: "document.update", ObjectType: "document"},
-	"/admin/api/users":                                        {Action: "user.create", ObjectType: "user"},
-	"/admin/api/users/:id":                                    {Action: "user.update", ObjectType: "user"},
-	"/admin/api/users/:id/toggle-active":                      {Action: "user.toggle_active", ObjectType: "user"},
-	"/admin/api/users/:id/toggle-superuser":                   {Action: "user.toggle_superuser", ObjectType: "user"},
-	"/admin/api/roles":                                        {Action: "group.create", ObjectType: "group"},
-	"/admin/api/roles/:name":                                  {Action: "group.update", ObjectType: "group"},
-	"/admin/api/settings/:table":                              {Action: "setting.update", ObjectType: "setting"},
-	"/admin/api/sites":                                        {Action: "site.create", ObjectType: "site"},
-	"/admin/api/sites/:id":                                    {Action: "site.update", ObjectType: "site"},
+	"/admin/api/pages":                                           {Action: "page.create", ObjectType: "page"},
+	"/admin/api/pages/{id}":                                      {Action: "page.update", ObjectType: "page"},
+	"/admin/api/pages/{id}/publish":                              {Action: "page.publish", ObjectType: "page"},
+	"/admin/api/pages/{id}/unpublish":                            {Action: "page.unpublish", ObjectType: "page"},
+	"/admin/api/pages/{id}/revisions/{revId}/restore":            {Action: "page.revision.restore", ObjectType: "page"},
+	"/admin/api/snippets/{table}":                                {Action: "snippet.create", ObjectType: "snippet"},
+	"/admin/api/snippets/{table}/{id}":                           {Action: "snippet.update", ObjectType: "snippet"},
+	"/admin/api/snippets/{table}/{id}/revisions/{revId}/restore": {Action: "snippet.revision.restore", ObjectType: "snippet"},
+	"/admin/api/media":                                           {Action: "media.create", ObjectType: "media"},
+	"/admin/api/media/upload":                                    {Action: "media.upload", ObjectType: "media"},
+	"/admin/api/media/{id}":                                      {Action: "media.update", ObjectType: "media"},
+	"/admin/api/documents":                                       {Action: "document.create", ObjectType: "document"},
+	"/admin/api/documents/upload":                                {Action: "document.upload", ObjectType: "document"},
+	"/admin/api/documents/{id}":                                  {Action: "document.update", ObjectType: "document"},
+	"/admin/api/users":                                           {Action: "user.create", ObjectType: "user"},
+	"/admin/api/users/{id}":                                      {Action: "user.update", ObjectType: "user"},
+	"/admin/api/users/{id}/toggle-active":                        {Action: "user.toggle_active", ObjectType: "user"},
+	"/admin/api/users/{id}/toggle-superuser":                     {Action: "user.toggle_superuser", ObjectType: "user"},
+	"/admin/api/roles":                                           {Action: "group.create", ObjectType: "group"},
+	"/admin/api/roles/{name}":                                    {Action: "group.update", ObjectType: "group"},
+	"/admin/api/settings/{table}":                                {Action: "setting.update", ObjectType: "setting"},
+	"/admin/api/sites":                                           {Action: "site.create", ObjectType: "site"},
+	"/admin/api/sites/{id}":                                      {Action: "site.update", ObjectType: "site"},
 }
 
 // deleteActions overrides the verb for deletions, which share a route with
-// updates (DELETE /pages/:id).
+// updates (DELETE /pages/{id}).
 func deleteAction(info routeInfo) routeInfo {
 	verb := info.Action
 	if i := strings.LastIndex(verb, "."); i >= 0 {
@@ -210,25 +229,35 @@ func deleteAction(info routeInfo) routeInfo {
 // on when the path carries no id (a create).
 var objectBodyKeys = []string{"parent", "page_id", "user_id", "id"}
 
+// routePattern is the matched route without its method: net/http stores
+// "GET /admin/api/pages/{id}" in Request.Pattern, while the vocabulary above
+// (and the log) wants the path alone.
+func routePattern(r *http.Request) string {
+	if i := strings.IndexByte(r.Pattern, ' '); i >= 0 {
+		return r.Pattern[i+1:]
+	}
+	return r.Pattern
+}
+
 // routeInfoFor derives the audit action, object type and object id for a
 // request. Parameters are read from the matched route, never from the raw path,
 // so /admin/api/pages/12/revisions/3/compare cannot be mistaken for page 12.
-func routeInfoFor(c *gin.Context) routeInfo {
-	full := c.FullPath()
+func routeInfoFor(r *http.Request) routeInfo {
+	full := routePattern(r)
 	info, known := routeAction[full]
 	if !known {
-		info = deriveAction(full, c.Request.Method)
+		info = deriveAction(full, r.Method)
 	}
-	if c.Request.Method == http.MethodDelete {
+	if r.Method == http.MethodDelete {
 		info = deleteAction(info)
 	}
 
 	// The object id is the id segment that belongs to the object itself: the
-	// first :id before any sub-resource (:revId, a literal like "revisions").
+	// first {id} before any sub-resource ({revId}, a literal like "revisions").
 	if info.ObjectType != "" {
-		if id, ok := firstEntityID(c, full); ok {
+		if id, ok := firstEntityID(r); ok {
 			info.ObjectID = &id
-		} else if id := bodyEntityID(c); id != 0 {
+		} else if id := bodyEntityID(r); id != 0 {
 			info.ObjectID = &id
 		}
 	}
@@ -251,10 +280,10 @@ func deriveAction(fullPath, method string) routeInfo {
 	}
 	object := segments[0]
 	action := object + "." + verb
-	// A literal sub-resource names the action: /pages/:id/revisions → page.revisions.
+	// A literal sub-resource names the action: /pages/{id}/revisions → page.revisions.
 	params := 0
 	for _, seg := range segments[1:] {
-		if strings.HasPrefix(seg, ":") {
+		if strings.HasPrefix(seg, "{") {
 			params++
 			continue
 		}
@@ -266,17 +295,12 @@ func deriveAction(fullPath, method string) routeInfo {
 	return routeInfo{Action: action, ObjectType: object}
 }
 
-// firstEntityID returns the value of the first ":id" path parameter.
-func firstEntityID(c *gin.Context, fullPath string) (uint, bool) {
-	// Only the id of the object itself is used: for /pages/:id/revisions/:revId
-	// the revision id must not be mistaken for the page id, and c.Param("id")
-	// already resolves to the first ":id" because the parameter names differ.
-	for _, seg := range strings.Split(fullPath, "/") {
-		if seg == ":id" {
-			break
-		}
-	}
-	v := c.Param("id")
+// firstEntityID returns the value of the "{id}" path parameter. Only the id of
+// the object itself is used: for /pages/{id}/revisions/{revId} the revision id
+// must not be mistaken for the page id, and the parameter names differ, so
+// asking for "id" resolves to the object's own.
+func firstEntityID(r *http.Request) (uint, bool) {
+	v := r.PathValue("id")
 	if v == "" {
 		return 0, false
 	}
@@ -289,9 +313,9 @@ func firstEntityID(c *gin.Context, fullPath string) (uint, bool) {
 
 // bodyEntityID reads the object id from a create's body (its parent document,
 // for instance), when the route has no id of its own.
-func bodyEntityID(c *gin.Context) uint {
+func bodyEntityID(r *http.Request) uint {
 	for _, key := range objectBodyKeys {
-		v := c.PostForm(key)
+		v := r.PostFormValue(key)
 		if v == "" {
 			continue
 		}
@@ -306,8 +330,8 @@ func bodyEntityID(c *gin.Context) uint {
 func userIDPtr(id uint) *uint { return &id }
 
 // sessionUserID is the signed-in account for the current request, or nil.
-func sessionUserID(c *gin.Context) *uint {
-	if sess := currentSession(c); sess != nil {
+func sessionUserID(r *http.Request) *uint {
+	if sess := currentSession(r); sess != nil {
 		return userIDPtr(sess.UserID)
 	}
 	return nil

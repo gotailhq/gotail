@@ -89,7 +89,7 @@ func uploadFile(t *testing.T, env *testEnv, path, filename string, data []byte) 
 	req.Header.Set("Content-Type", contentType)
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: env.admin})
 	w := httptest.NewRecorder()
-	env.server.Engine().ServeHTTP(w, req)
+	env.server.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("upload %s: %d %s", path, w.Code, w.Body.String())
 	}

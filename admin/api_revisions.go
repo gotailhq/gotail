@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/versioning"
@@ -265,15 +263,15 @@ func (s *Server) revisionDisplayStatus(r versioning.Revision) string {
 }
 
 // apiPageRevisions lists the page's revisions, newest first, with author names.
-func (s *Server) apiPageRevisions(c *gin.Context) {
-	base, _, ok := s.loadPage(c)
+func (s *Server) apiPageRevisions(w http.ResponseWriter, r *http.Request) {
+	base, _, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := r.Context()
 	revs, err := s.revisions.ListRevisions(ctx, base.ContentType, base.ID)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "listing revisions: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing revisions: "+err.Error())
 		return
 	}
 	rows := make([]revisionRow, 0, len(revs))
@@ -285,91 +283,91 @@ func (s *Server) apiPageRevisions(c *gin.Context) {
 			Status:    s.revisionDisplayStatus(r),
 		})
 	}
-	c.JSON(http.StatusOK, gin.H{"page_id": base.ID, "latest_revision_id": base.LatestRevisionID, "revisions": rows})
+	writeJSON(w, http.StatusOK, H{"page_id": base.ID, "latest_revision_id": base.LatestRevisionID, "revisions": rows})
 }
 
 // apiPageRevisionDiff diffs two revisions of the same page (from = older side).
-func (s *Server) apiPageRevisionDiff(c *gin.Context) {
-	base, _, ok := s.loadPage(c)
+func (s *Server) apiPageRevisionDiff(w http.ResponseWriter, r *http.Request) {
+	base, _, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	fromID, err1 := strconv.Atoi(c.Query("from"))
-	toID, err2 := strconv.Atoi(c.Query("to"))
+	fromID, err1 := strconv.Atoi(r.URL.Query().Get("from"))
+	toID, err2 := strconv.Atoi(r.URL.Query().Get("to"))
 	if err1 != nil || err2 != nil || fromID == 0 || toID == 0 {
-		apiError(c, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
+		apiError(w, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := r.Context()
 	for _, id := range []uint{uint(fromID), uint(toID)} {
 		rev, err := s.revisions.GetRevision(ctx, id)
 		if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
-			apiError(c, http.StatusBadRequest, "Revision does not belong to this page.")
+			apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
 			return
 		}
 	}
 	diffs, err := s.revisions.DiffRevisions(ctx, uint(fromID), uint(toID))
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "diff: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "diff: "+err.Error())
 		return
 	}
-	fields := make([]gin.H, 0, len(diffs))
+	fields := make([]H, 0, len(diffs))
 	for _, d := range diffs {
-		fields = append(fields, gin.H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
+		fields = append(fields, H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
 	}
-	c.JSON(http.StatusOK, gin.H{"from": fromID, "to": toID, "fields": fields})
+	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": fields})
 }
 
 // apiPageRevisionCompare diffs one revision against the page's current
 // content (what would change if the revision were restored).
-func (s *Server) apiPageRevisionCompare(c *gin.Context) {
-	base, _, ok := s.loadPage(c)
+func (s *Server) apiPageRevisionCompare(w http.ResponseWriter, r *http.Request) {
+	base, _, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	revID, err := strconv.Atoi(c.Param("revId"))
+	revID, err := strconv.Atoi(r.PathValue("revId"))
 	if err != nil || revID == 0 {
-		apiError(c, http.StatusBadRequest, "invalid revision id")
+		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := r.Context()
 	rev, err := s.revisions.GetRevision(ctx, uint(revID))
 	if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
-		apiError(c, http.StatusBadRequest, "Revision does not belong to this page.")
+		apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
 		return
 	}
 	res, err := s.revisions.CompareWithLive(ctx, uint(revID))
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "compare: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "compare: "+err.Error())
 		return
 	}
-	fields := make([]gin.H, 0, len(res.Fields))
+	fields := make([]H, 0, len(res.Fields))
 	for _, d := range res.Fields {
-		fields = append(fields, gin.H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
+		fields = append(fields, H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
 	}
-	c.JSON(http.StatusOK, gin.H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
+	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
 }
 
 // apiPageRevisionRestore restores a revision: its content becomes the page's
 // current version and is published.
-func (s *Server) apiPageRevisionRestore(c *gin.Context) {
-	base, _, ok := s.loadPage(c)
+func (s *Server) apiPageRevisionRestore(w http.ResponseWriter, r *http.Request) {
+	base, _, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	revID, err := strconv.Atoi(c.Param("revId"))
+	revID, err := strconv.Atoi(r.PathValue("revId"))
 	if err != nil || revID == 0 {
-		apiError(c, http.StatusBadRequest, "invalid revision id")
+		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := r.Context()
 	rev, err := s.revisions.GetRevision(ctx, uint(revID))
 	if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
-		apiError(c, http.StatusBadRequest, "Revision does not belong to this page.")
+		apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
 		return
 	}
 	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
-		apiError(c, http.StatusInternalServerError, "restore: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "restore: "+err.Error())
 		return
 	}
 	id := rev.ID
@@ -377,5 +375,5 @@ func (s *Server) apiPageRevisionRestore(c *gin.Context) {
 		Update("status", "published").Error
 	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
 		Update("latest_revision_id", &id).Error
-	c.JSON(http.StatusOK, gin.H{"message": "Revision restored and published"})
+	writeJSON(w, http.StatusOK, H{"message": "Revision restored and published"})
 }

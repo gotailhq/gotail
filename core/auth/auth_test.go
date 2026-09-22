@@ -3,10 +3,10 @@ package auth_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -108,27 +108,29 @@ func TestSessionStore(t *testing.T) {
 }
 
 func TestRequireAuthMiddleware(t *testing.T) {
-	gin.SetMode(gin.ReleaseMode)
 	store := auth.NewStore(time.Hour)
 	token, err := store.Create(1, "a@b.co", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	r := gin.New()
-	r.Use(auth.RequireAuth(store))
-	r.GET("/protected", func(c *gin.Context) {
-		sess := auth.SessionFrom(c.Request.Context())
+	mux := http.NewServeMux()
+	mux.Handle("GET /protected", auth.RequireAuth(store)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess := auth.SessionFrom(r.Context())
 		if sess == nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"err": "no session in context"})
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"err":"no session in context"}`))
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"user_id": sess.UserID})
-	})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"user_id":` + strconv.FormatUint(uint64(sess.UserID), 10) + `}`))
+	})))
 
 	// No cookie -> 401.
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("no cookie status = %d", w.Code)
 	}
@@ -137,7 +139,7 @@ func TestRequireAuthMiddleware(t *testing.T) {
 	req := httptest.NewRequest("GET", "/protected", nil)
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
 	w2 := httptest.NewRecorder()
-	r.ServeHTTP(w2, req)
+	mux.ServeHTTP(w2, req)
 	if w2.Code != http.StatusOK {
 		t.Errorf("valid cookie status = %d, body = %s", w2.Code, w2.Body.String())
 	}

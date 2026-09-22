@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -16,20 +14,20 @@ import (
 // Sign-in and failed sign-in are recorded here rather than by the audit
 // middleware: a failure has no session to attribute the attempt to, which is
 // exactly the case the log exists for, so the attempted email is kept instead.
-func (s *Server) apiLogin(c *gin.Context) {
-	skipped(c) // recorded below; the middleware must not write a second row
+func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
+	skipped(r) // recorded below; the middleware must not write a second row
 	var in struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if err := c.ShouldBindJSON(&in); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid JSON body")
+	if err := decodeJSON(r, &in); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	user, err := auth.Authenticate(s.db, in.Email, in.Password)
 	if err != nil {
-		s.recordFailedLogin(c, auth.NormalizeEmail(in.Email), err)
-		apiError(c, http.StatusUnauthorized, "Invalid credentials or inactive account.")
+		s.recordFailedLogin(w, r, auth.NormalizeEmail(in.Email), err)
+		apiError(w, http.StatusUnauthorized, "Invalid credentials or inactive account.")
 		return
 	}
 	// The role is enforced from memory, so re-apply the stored one on sign-in:
@@ -38,11 +36,11 @@ func (s *Server) apiLogin(c *gin.Context) {
 	s.applyRole(user)
 	token, err := s.sessions.Create(user.ID, user.Email, user.IsSuperuser)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "session error")
+		apiError(w, http.StatusInternalServerError, "session error")
 		return
 	}
-	auth.SetSessionCookie(c, token)
-	s.record(c, audit.Entry{
+	auth.SetSessionCookie(w, token)
+	s.record(r, audit.Entry{
 		UserID:     userIDPtr(user.ID),
 		Action:     audit.ActionLogin,
 		ObjectType: "user",
@@ -50,7 +48,7 @@ func (s *Server) apiLogin(c *gin.Context) {
 		Status:     http.StatusOK,
 		Details:    jsonDetails("Signed in", ""),
 	})
-	c.JSON(http.StatusOK, gin.H{"user": gin.H{
+	writeJSON(w, http.StatusOK, H{"user": H{
 		"id":           user.ID,
 		"email":        user.Email,
 		"is_superuser": user.IsSuperuser,
@@ -60,12 +58,12 @@ func (s *Server) apiLogin(c *gin.Context) {
 // recordFailedLogin logs an attempt that did not get in: the email that was
 // tried, the address it came from, and why it failed. The password is never
 // part of it — not even hashed.
-func (s *Server) recordFailedLogin(c *gin.Context, email string, cause error) {
+func (s *Server) recordFailedLogin(w http.ResponseWriter, r *http.Request, email string, cause error) {
 	reason := "wrong email or password"
 	if errors.Is(cause, auth.ErrInactiveUser) {
 		reason = "account is inactive"
 	}
-	s.record(c, audit.Entry{
+	s.record(r, audit.Entry{
 		Action:     audit.ActionLoginFailed,
 		ObjectType: "user",
 		Status:     http.StatusUnauthorized,
@@ -76,11 +74,11 @@ func (s *Server) recordFailedLogin(c *gin.Context, email string, cause error) {
 // apiLogout ends the session and clears the cookie. The sign-out is recorded
 // before the session goes, because afterwards there is nobody to attribute it
 // to.
-func (s *Server) apiLogout(c *gin.Context) {
-	skipped(c)
-	if sess := currentSession(c); sess != nil {
+func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
+	skipped(r)
+	if sess := currentSession(r); sess != nil {
 		id := sess.UserID
-		s.record(c, audit.Entry{
+		s.record(r, audit.Entry{
 			UserID:     &id,
 			Action:     audit.ActionLogout,
 			ObjectType: "user",
@@ -89,25 +87,27 @@ func (s *Server) apiLogout(c *gin.Context) {
 			Details:    jsonDetails("Signed out", ""),
 		})
 	}
-	token, _ := c.Cookie(auth.SessionCookieName)
-	s.sessions.Destroy(token)
-	auth.ClearSessionCookie(c)
-	c.Status(http.StatusNoContent)
+	token, _ := r.Cookie(auth.SessionCookieName)
+	if token != nil {
+		s.sessions.Destroy(token.Value)
+	}
+	auth.ClearSessionCookie(w)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // apiMe returns the current user and the site name for the SPA chrome, plus
 // the permissions the account holds (its group's matrix, or every permission
 // for a superuser) so the admin can hide the sections it is not allowed to
 // open instead of failing them one by one.
-func (s *Server) apiMe(c *gin.Context) {
-	sess := currentSession(c)
+func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
+	sess := currentSession(r)
 	if sess == nil {
-		apiError(c, http.StatusUnauthorized, "not authenticated")
+		apiError(w, http.StatusUnauthorized, "not authenticated")
 		return
 	}
 	account := s.accountOf(sess.UserID)
-	c.JSON(http.StatusOK, gin.H{
-		"user": gin.H{
+	writeJSON(w, http.StatusOK, H{
+		"user": H{
 			"id":           sess.UserID,
 			"email":        sess.Email,
 			"is_superuser": sess.Superuser,

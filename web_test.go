@@ -55,7 +55,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 	app.SetupSite()
 	app.SetupNoRoute() // what App.Run wires before serving
 
-	engine := app.Engine()
+	engine := app.Handler()
 
 	doGet := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

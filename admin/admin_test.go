@@ -290,7 +290,7 @@ func doJSON(t *testing.T, env *testEnv, method, path string, cookie string, body
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
 	}
 	w := httptest.NewRecorder()
-	env.server.Engine().ServeHTTP(w, req)
+	env.server.Handler().ServeHTTP(w, req)
 	var out map[string]any
 	if b := w.Body.String(); b != "" {
 		if err := json.Unmarshal([]byte(b), &out); err != nil {
@@ -849,7 +849,7 @@ func TestMediaUploadAndDelete(t *testing.T) {
 	req.Header.Set("Content-Type", contentType)
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: env.admin})
 	w := httptest.NewRecorder()
-	env.server.Engine().ServeHTTP(w, req)
+	env.server.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("upload: %d %s", w.Code, w.Body.String())
 	}
@@ -1250,7 +1250,7 @@ func TestSetupFlow(t *testing.T) {
 
 	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site")
 	srv.SetSetupToken("tok-123")
-	e := srv.Engine()
+	e := srv.Handler()
 
 	post := func(body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

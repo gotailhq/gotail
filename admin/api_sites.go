@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
@@ -28,11 +27,11 @@ type siteRow struct {
 }
 
 // apiSitesList returns all sites with their root page titles.
-func (s *Server) apiSitesList(c *gin.Context) {
-	ctx := c.Request.Context()
+func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	sites, err := s.pages.ListSites(ctx)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "listing sites: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing sites: "+err.Error())
 		return
 	}
 	rows := make([]siteRow, 0, len(sites))
@@ -49,7 +48,7 @@ func (s *Server) apiSitesList(c *gin.Context) {
 		}
 		rows = append(rows, row)
 	}
-	c.JSON(http.StatusOK, gin.H{"sites": rows})
+	writeJSON(w, http.StatusOK, H{"sites": rows})
 }
 
 // siteFormFields builds the site form fields (shared by new and edit). The
@@ -82,95 +81,95 @@ func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, 
 }
 
 // apiSiteNewForm returns the site form fields for a new site.
-func (s *Server) apiSiteNewForm(c *gin.Context) {
-	fields, err := s.siteFormFields(c.Request.Context(), nil, "", "", false, "")
+func (s *Server) apiSiteNewForm(w http.ResponseWriter, r *http.Request) {
+	fields, err := s.siteFormFields(r.Context(), nil, "", "", false, "")
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"fields": fields})
+	writeJSON(w, http.StatusOK, H{"fields": fields})
 }
 
 // apiSiteGet returns the site form fields with the stored values.
-func (s *Server) apiSiteGet(c *gin.Context) {
-	id, ok := s.idParam(c)
+func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.idParam(w, r)
 	if !ok {
 		return
 	}
-	site, err := s.pages.GetSite(c.Request.Context(), id)
+	site, err := s.pages.GetSite(r.Context(), id)
 	if err != nil {
-		apiError(c, http.StatusNotFound, "site not found")
+		apiError(w, http.StatusNotFound, "site not found")
 		return
 	}
-	fields, err := s.siteFormFields(c.Request.Context(), site, site.Hostname, site.SiteName, site.IsDefaultSite, strconv.FormatUint(uint64(site.RootPageID), 10))
+	fields, err := s.siteFormFields(r.Context(), site, site.Hostname, site.SiteName, site.IsDefaultSite, strconv.FormatUint(uint64(site.RootPageID), 10))
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"id": id, "fields": fields})
+	writeJSON(w, http.StatusOK, H{"id": id, "fields": fields})
 }
 
 // apiSiteNew creates a site.
-func (s *Server) apiSiteNew(c *gin.Context) {
-	site, err := s.siteFromBody(c)
+func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
+	site, err := s.siteFromBody(w, r)
 	if err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.pages.CreateSite(c.Request.Context(), &site); err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+	if err := s.pages.CreateSite(r.Context(), &site); err != nil {
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"id": site.ID})
+	writeJSON(w, http.StatusCreated, H{"id": site.ID})
 }
 
 // apiSiteUpdate saves a site (the port is never edited in the form).
-func (s *Server) apiSiteUpdate(c *gin.Context) {
-	id, ok := s.idParam(c)
+func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.idParam(w, r)
 	if !ok {
 		return
 	}
-	existing, err := s.pages.GetSite(c.Request.Context(), id)
+	existing, err := s.pages.GetSite(r.Context(), id)
 	if err != nil {
-		apiError(c, http.StatusNotFound, "site not found")
+		apiError(w, http.StatusNotFound, "site not found")
 		return
 	}
-	site, err := s.siteFromBody(c)
+	site, err := s.siteFromBody(w, r)
 	if err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	site.ID = id
 	site.Port = existing.Port // port is not edited in the form
-	if err := s.pages.UpdateSite(c.Request.Context(), site); err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+	if err := s.pages.UpdateSite(r.Context(), site); err != nil {
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Site saved"})
+	writeJSON(w, http.StatusOK, H{"message": "Site saved"})
 }
 
 // apiSiteDelete removes a site.
-func (s *Server) apiSiteDelete(c *gin.Context) {
-	id, ok := s.idParam(c)
+func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.idParam(w, r)
 	if !ok {
 		return
 	}
-	if err := s.pages.DeleteSite(c.Request.Context(), id); err != nil {
-		apiError(c, http.StatusNotFound, "site not found")
+	if err := s.pages.DeleteSite(r.Context(), id); err != nil {
+		apiError(w, http.StatusNotFound, "site not found")
 		return
 	}
-	c.Status(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // siteFromBody reads and validates the site JSON body.
-func (s *Server) siteFromBody(c *gin.Context) (page.Site, error) {
+func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site, error) {
 	var in struct {
 		Hostname      string `json:"hostname"`
 		SiteName      string `json:"site_name"`
 		RootPage      string `json:"root_page"`
 		IsDefaultSite bool   `json:"is_default_site"`
 	}
-	if err := c.ShouldBindJSON(&in); err != nil {
+	if err := decodeJSON(r, &in); err != nil {
 		return page.Site{}, errors.New("invalid JSON body")
 	}
 	host := strings.TrimSpace(in.Hostname)
@@ -182,7 +181,7 @@ func (s *Server) siteFromBody(c *gin.Context) (page.Site, error) {
 		return page.Site{}, errors.New("Root page is required.")
 	}
 	var root page.BasePage
-	if err := s.db.WithContext(c.Request.Context()).First(&root, uint(rootID)).Error; err != nil {
+	if err := s.db.WithContext(r.Context()).First(&root, uint(rootID)).Error; err != nil {
 		return page.Site{}, errors.New("Unknown root page.")
 	}
 	if page.IsRoot(&root) {
@@ -197,10 +196,10 @@ func (s *Server) siteFromBody(c *gin.Context) (page.Site, error) {
 }
 
 // idParam parses the :id route parameter.
-func (s *Server) idParam(c *gin.Context) (uint, bool) {
-	id, err := strconv.Atoi(c.Param("id"))
+func (s *Server) idParam(w http.ResponseWriter, r *http.Request) (uint, bool) {
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid site id")
+		apiError(w, http.StatusBadRequest, "invalid site id")
 		return 0, false
 	}
 	return uint(id), true
@@ -210,14 +209,14 @@ func (s *Server) idParam(c *gin.Context) (uint, bool) {
 // sections the signed-in user may open, and the ordered list of sub-sections
 // (Sites, Groups, then every setting type that is not Direct) both the Settings
 // page and the sidebar render.
-func (s *Server) apiSettings(c *gin.Context) {
-	sess := currentSession(c)
+func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
+	sess := currentSession(r)
 	canView := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermSettingsView))
 	// The section is offered only when there is a log to read: a project that
 	// turned auditing off (Config.DisableAudit) would otherwise be shown an
 	// empty screen that looks like lost data.
 	canAudit := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermAuditView)) && !s.auditOff
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"locales":     strings.Join(s.catalog.Locales(), ", "),
 		"show_sites":  canView,
 		"show_groups": canView,
@@ -286,8 +285,8 @@ func (s *Server) settingsSections(canView bool) []settingsSection {
 // default glyph), "" when the icon was explicitly disabled, and a
 // /static/<path> URL when a custom icon was registered. direct marks types that
 // get their own sidebar entry instead of the Settings directory.
-func (s *Server) apiSettingsTypes(c *gin.Context) {
-	types := make([]gin.H, 0, len(setting.AllSettings()))
+func (s *Server) apiSettingsTypes(w http.ResponseWriter, r *http.Request) {
+	types := make([]H, 0, len(setting.AllSettings()))
 	for _, reg := range setting.AllSettings() {
 		var icon interface{} = nil
 		switch {
@@ -296,7 +295,7 @@ func (s *Server) apiSettingsTypes(c *gin.Context) {
 		case reg.Meta.Icon != "":
 			icon = "/static/" + reg.Meta.Icon
 		}
-		types = append(types, gin.H{
+		types = append(types, H{
 			"table":        reg.Proto.TableName(),
 			"display_name": reg.Proto.DisplayName(),
 			"description":  reg.Meta.Description,
@@ -304,13 +303,13 @@ func (s *Server) apiSettingsTypes(c *gin.Context) {
 			"direct":       reg.Meta.Direct,
 		})
 	}
-	c.JSON(http.StatusOK, gin.H{"types": types})
+	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
 // apiDashboard returns the dashboard overview: counts, snippet totals, and
 // the five most recent revisions.
-func (s *Server) apiDashboard(c *gin.Context) {
-	ctx := c.Request.Context()
+func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 
 	var livePages, images, documents int64
 	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("live = ?", true).Count(&livePages).Error
@@ -360,7 +359,7 @@ func (s *Server) apiDashboard(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"live_pages": livePages,
 		"images":     images,
 		"documents":  documents,

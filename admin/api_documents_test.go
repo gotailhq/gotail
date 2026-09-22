@@ -26,7 +26,7 @@ func TestDocumentsCRUD(t *testing.T) {
 	req.Header.Set("Content-Type", contentType)
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: env.admin})
 	w = httptest.NewRecorder()
-	env.server.Engine().ServeHTTP(w, req)
+	env.server.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("upload: %d %s", w.Code, w.Body.String())
 	}
@@ -50,7 +50,7 @@ func TestDocumentsCRUD(t *testing.T) {
 	req.Header.Set("Content-Type", contentType)
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: env.admin})
 	w = httptest.NewRecorder()
-	env.server.Engine().ServeHTTP(w, req)
+	env.server.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("image upload should be 400, got %d %s", w.Code, w.Body.String())
 	}

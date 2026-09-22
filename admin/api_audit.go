@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 )
@@ -36,40 +34,40 @@ type auditRow struct {
 // audit endpoints behave as if they did not exist (which is what a project that
 // disabled auditing wants: no screen, no API, no data). It returns true when it
 // has answered.
-func (s *Server) auditDisabled(c *gin.Context) bool {
+func (s *Server) auditDisabled(w http.ResponseWriter, r *http.Request) bool {
 	if !s.auditOff {
 		return false
 	}
-	apiError(c, http.StatusNotFound, "The audit log is disabled.")
+	apiError(w, http.StatusNotFound, "The audit log is disabled.")
 	return true
 }
 
 // apiAuditList returns one page of audit entries, newest first, with the total
 // count so the SPA can paginate. Filters: q, action, object_type, user_id and
 // failed=1.
-func (s *Server) apiAuditList(c *gin.Context) {
-	if s.auditDisabled(c) {
+func (s *Server) apiAuditList(w http.ResponseWriter, r *http.Request) {
+	if s.auditDisabled(w, r) {
 		return
 	}
 	if s.audit == nil {
-		apiError(c, http.StatusInternalServerError, "audit log is not available")
+		apiError(w, http.StatusInternalServerError, "audit log is not available")
 		return
 	}
-	filter, ok := s.auditFilter(c)
+	filter, ok := s.auditFilter(w, r)
 	if !ok {
 		return
 	}
 
-	entries, total, err := s.audit.List(c.Request.Context(), filter)
+	entries, total, err := s.audit.List(r.Context(), filter)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	rows := make([]auditRow, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, s.auditRowOf(c, e))
+		rows = append(rows, s.auditRowOf(r, e))
 	}
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"rows":        rows,
 		"total":       total,
 		"page":        filter.Page,
@@ -79,20 +77,20 @@ func (s *Server) apiAuditList(c *gin.Context) {
 }
 
 // apiAuditActions lists the distinct actions recorded, for the filter dropdown.
-func (s *Server) apiAuditActions(c *gin.Context) {
-	if s.auditDisabled(c) {
+func (s *Server) apiAuditActions(w http.ResponseWriter, r *http.Request) {
+	if s.auditDisabled(w, r) {
 		return
 	}
 	if s.audit == nil {
-		apiError(c, http.StatusInternalServerError, "audit log is not available")
+		apiError(w, http.StatusInternalServerError, "audit log is not available")
 		return
 	}
-	actions, err := s.audit.Actions(c.Request.Context())
+	actions, err := s.audit.Actions(r.Context())
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"actions": actions})
+	writeJSON(w, http.StatusOK, H{"actions": actions})
 }
 
 // apiAuditExport streams the selected entries as a CSV file. The same filters as
@@ -102,45 +100,45 @@ func (s *Server) apiAuditActions(c *gin.Context) {
 // It streams: rows are read and written one at a time, so exporting a large log
 // does not load it into memory. Nothing is written to the response until the
 // entries are fetched, so a failure still answers with JSON.
-func (s *Server) apiAuditExport(c *gin.Context) {
-	if s.auditDisabled(c) {
+func (s *Server) apiAuditExport(w http.ResponseWriter, r *http.Request) {
+	if s.auditDisabled(w, r) {
 		return
 	}
 	if s.audit == nil {
-		apiError(c, http.StatusInternalServerError, "audit log is not available")
+		apiError(w, http.StatusInternalServerError, "audit log is not available")
 		return
 	}
-	filter, ok := s.auditFilter(c)
+	filter, ok := s.auditFilter(w, r)
 	if !ok {
 		return
 	}
 	filter.Page, filter.PerPage = 0, 0 // everything that matches
 
-	entries, total, err := s.audit.List(c.Request.Context(), filter)
+	entries, total, err := s.audit.List(r.Context(), filter)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.recordAction(c, sessionUserID(c), "audit.export", "audit", nil, http.StatusOK,
+	s.recordAction(r, sessionUserID(r), "audit.export", "audit", nil, http.StatusOK,
 		fmt.Sprintf("Exported %d audit entries", total))
 
-	c.Header("Content-Type", "text/csv; charset=utf-8")
-	c.Header("Content-Disposition", `attachment; filename="`+auditFileName()+`"`)
-	c.Header("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+auditFileName()+`"`)
+	w.Header().Set("Cache-Control", "no-store")
 
-	w := csv.NewWriter(c.Writer)
-	if err := w.Write(csvHeader); err != nil {
+	csvOut := csv.NewWriter(w)
+	if err := csvOut.Write(csvHeader); err != nil {
 		s.logf("audit export: writing header: %v", err)
 		return
 	}
 	for _, e := range entries {
-		if err := w.Write(s.csvRow(c, e)); err != nil {
+		if err := csvOut.Write(s.csvRow(r, e)); err != nil {
 			s.logf("audit export: writing row: %v", err)
 			return
 		}
 	}
-	w.Flush()
-	if err := w.Error(); err != nil {
+	csvOut.Flush()
+	if err := csvOut.Error(); err != nil {
 		s.logf("audit export: %v", err)
 	}
 }
@@ -150,10 +148,10 @@ func (s *Server) apiAuditExport(c *gin.Context) {
 var csvHeader = []string{"created_at", "user", "action", "object_type", "object_id", "summary", "details", "status", "result", "ip_address"}
 
 // csvRow renders one entry as CSV fields.
-func (s *Server) csvRow(c *gin.Context, e audit.Entry) []string {
+func (s *Server) csvRow(r *http.Request, e audit.Entry) []string {
 	user := ""
 	if e.UserID != nil {
-		user = s.emailOf(c, *e.UserID)
+		user = s.emailOf(r, *e.UserID)
 	}
 	objectID := ""
 	if e.ObjectID != nil {
@@ -186,41 +184,41 @@ func auditFileName() string {
 // auditFilter reads the list filters shared by the list and the export. A date
 // that cannot be understood is refused rather than ignored: silently dropping a
 // bound would answer a narrower question with a wider log.
-func (s *Server) auditFilter(c *gin.Context) (audit.Filter, bool) {
-	paging := parseListPaging(c)
+func (s *Server) auditFilter(w http.ResponseWriter, r *http.Request) (audit.Filter, bool) {
+	paging := parseListPaging(r)
 	filter := audit.Filter{
 		Query:      paging.Query,
-		Action:     strings.TrimSpace(c.Query("action")),
-		ObjectType: strings.TrimSpace(c.Query("object_type")),
-		FailedOnly: c.Query("failed") == "1",
+		Action:     strings.TrimSpace(r.URL.Query().Get("action")),
+		ObjectType: strings.TrimSpace(r.URL.Query().Get("object_type")),
+		FailedOnly: r.URL.Query().Get("failed") == "1",
 		Page:       paging.Page,
 		PerPage:    paging.PerPage,
 	}
-	if id := c.Query("user_id"); id != "" {
+	if id := r.URL.Query().Get("user_id"); id != "" {
 		if n, err := strconv.Atoi(id); err == nil && n > 0 {
 			filter.UserID = uint(n)
 		}
 	}
 
 	// from is inclusive, to is inclusive of the whole day it names.
-	if raw := strings.TrimSpace(c.Query("from")); raw != "" {
+	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
 		from, err := parseAuditTime(raw, false)
 		if err != nil {
-			apiError(c, http.StatusBadRequest, "Invalid from date: use 2026-09-18 or a full timestamp.")
+			apiError(w, http.StatusBadRequest, "Invalid from date: use 2026-09-18 or a full timestamp.")
 			return filter, false
 		}
 		filter.From = from
 	}
-	if raw := strings.TrimSpace(c.Query("to")); raw != "" {
+	if raw := strings.TrimSpace(r.URL.Query().Get("to")); raw != "" {
 		to, err := parseAuditTime(raw, true)
 		if err != nil {
-			apiError(c, http.StatusBadRequest, "Invalid to date: use 2026-09-18 or a full timestamp.")
+			apiError(w, http.StatusBadRequest, "Invalid to date: use 2026-09-18 or a full timestamp.")
 			return filter, false
 		}
 		filter.To = to
 	}
 	if !filter.From.IsZero() && !filter.To.IsZero() && !filter.From.Before(filter.To) {
-		apiError(c, http.StatusBadRequest, "The start of the range must be before its end.")
+		apiError(w, http.StatusBadRequest, "The start of the range must be before its end.")
 		return filter, false
 	}
 	// "What did Anna do?" is one of the first questions an audit log is asked, so
@@ -228,7 +226,7 @@ func (s *Server) auditFilter(c *gin.Context) (audit.Filter, bool) {
 	// The accounts are resolved here because the audit store deliberately knows
 	// nothing about them.
 	if filter.Query != "" {
-		filter.ActorsByWord = s.actorsByWord(c, filter.Query)
+		filter.ActorsByWord = s.actorsByWord(r, filter.Query)
 	}
 	return filter, true
 }
@@ -240,10 +238,10 @@ func (s *Server) auditFilter(c *gin.Context) (audit.Filter, bool) {
 // work: "anna.svensson" finds her entries because the word matches her address,
 // and "anna publish" finds what she published because "anna" matches her as an
 // actor while "publish" matches the action.
-func (s *Server) actorsByWord(c *gin.Context, query string) map[string][]uint {
+func (s *Server) actorsByWord(r *http.Request, query string) map[string][]uint {
 	out := make(map[string][]uint)
 	for _, word := range audit.QueryWords(query) {
-		if ids := s.actorIDsMatching(c, word); len(ids) > 0 {
+		if ids := s.actorIDsMatching(r, word); len(ids) > 0 {
 			out[word] = ids
 		}
 	}
@@ -255,9 +253,9 @@ func (s *Server) actorsByWord(c *gin.Context, query string) map[string][]uint {
 
 // actorIDsMatching returns the ids of the accounts whose email contains the
 // searched word.
-func (s *Server) actorIDsMatching(c *gin.Context, word string) []uint {
+func (s *Server) actorIDsMatching(r *http.Request, word string) []uint {
 	var ids []uint
-	err := s.db.WithContext(c.Request.Context()).
+	err := s.db.WithContext(r.Context()).
 		Table(auth.UserTable()).
 		Where(`email LIKE ? ESCAPE '\'`, likePattern(word)).
 		Limit(200). // enough accounts to match a person's name; not a user directory
@@ -297,7 +295,7 @@ func parseAuditTime(raw string, upper bool) (time.Time, error) {
 
 // auditRowOf resolves one entry for the API: the actor's email, the summary a
 // handler attached to the request, and whether the action was refused.
-func (s *Server) auditRowOf(c *gin.Context, e audit.Entry) auditRow {
+func (s *Server) auditRowOf(r *http.Request, e audit.Entry) auditRow {
 	row := auditRow{
 		ID:         e.ID,
 		Action:     e.Action,
@@ -310,7 +308,7 @@ func (s *Server) auditRowOf(c *gin.Context, e audit.Entry) auditRow {
 	}
 	if e.UserID != nil {
 		row.UserID = *e.UserID
-		row.User = s.emailOf(c, *e.UserID)
+		row.User = s.emailOf(r, *e.UserID)
 	}
 	if e.ObjectID != nil {
 		row.ObjectID = *e.ObjectID
@@ -321,9 +319,9 @@ func (s *Server) auditRowOf(c *gin.Context, e audit.Entry) auditRow {
 
 // emailOf resolves an account id to its email, falling back to "#id" when the
 // account has been deleted (the log outlives the account it names).
-func (s *Server) emailOf(c *gin.Context, id uint) string {
+func (s *Server) emailOf(r *http.Request, id uint) string {
 	var row struct{ Email string }
-	if err := s.db.WithContext(c.Request.Context()).Table(auth.UserTable()).Select("email").Where("id = ?", id).Scan(&row).Error; err != nil || row.Email == "" {
+	if err := s.db.WithContext(r.Context()).Table(auth.UserTable()).Select("email").Where("id = ?", id).Scan(&row).Error; err != nil || row.Email == "" {
 		return "#" + strconv.FormatUint(uint64(id), 10)
 	}
 	return row.Email

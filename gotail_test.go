@@ -71,7 +71,7 @@ func TestAppEndToEnd(t *testing.T) {
 
 	// Public site serves the auto-created homepage (child of the hidden root).
 	w := httptest.NewRecorder()
-	app.Engine().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("root: %d %s", w.Code, w.Body.String())
 	}
@@ -83,7 +83,7 @@ func TestAppEndToEnd(t *testing.T) {
 	// including the login screen.
 	for _, p := range []string{"/admin/", "/admin/login"} {
 		w = httptest.NewRecorder()
-		app.Engine().ServeHTTP(w, httptest.NewRequest("GET", p, nil))
+		app.Handler().ServeHTTP(w, httptest.NewRequest("GET", p, nil))
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<div id="root">`) {
 			t.Fatalf("SPA %s: %d %s", p, w.Code, w.Body.String())
 		}
@@ -91,19 +91,19 @@ func TestAppEndToEnd(t *testing.T) {
 
 	// Unauthenticated API access gets a JSON 401 (the SPA redirects to /login).
 	w = httptest.NewRecorder()
-	app.Engine().ServeHTTP(w, httptest.NewRequest("GET", "/admin/api/dashboard", nil))
+	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/admin/api/dashboard", nil))
 	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error"`) {
 		t.Fatalf("unauth api: %d %s", w.Code, w.Body.String())
 	}
 
 	// Sitemap and robots.
 	w = httptest.NewRecorder()
-	app.Engine().ServeHTTP(w, httptest.NewRequest("GET", "/sitemap.xml", nil))
+	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/sitemap.xml", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<urlset") {
 		t.Fatalf("sitemap: %d %s", w.Code, w.Body.String())
 	}
 	w = httptest.NewRecorder()
-	app.Engine().ServeHTTP(w, httptest.NewRequest("GET", "/robots.txt", nil))
+	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/robots.txt", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "User-agent: *") {
 		t.Fatalf("robots: %d %s", w.Code, w.Body.String())
 	}
@@ -265,7 +265,7 @@ func TestDisableAuditConfig(t *testing.T) {
 	login := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/admin/api/login", strings.NewReader(`{"email":"admin@test.dev","password":"pw-admin-1"}`))
 	req.Header.Set("Content-Type", "application/json")
-	app.Engine().ServeHTTP(login, req)
+	app.Handler().ServeHTTP(login, req)
 	if login.Code != http.StatusOK {
 		t.Fatalf("sign-in: %d %s", login.Code, login.Body.String())
 	}
@@ -283,7 +283,7 @@ func TestDisableAuditConfig(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", path, nil)
 		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
-		app.Engine().ServeHTTP(w, r)
+		app.Handler().ServeHTTP(w, r)
 		return w
 	}
 
@@ -423,7 +423,7 @@ func TestServingReflectsSiteChange(t *testing.T) {
 
 	get := func(path string) int {
 		w := httptest.NewRecorder()
-		app.Engine().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		return w.Code
 	}
 

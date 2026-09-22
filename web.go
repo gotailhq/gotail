@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-
-	"github.com/gin-gonic/gin"
 )
 
 // webFS embeds the compiled React admin SPA. The bundle is produced by
@@ -19,12 +17,11 @@ import (
 var webFS embed.FS
 
 // serveSPA serves the embedded SPA for /admin/* paths. A request matching an
-// asset (JS, CSS, fonts, images) is served directly; anything else falls
-// back to index.html so the client-side router can handle it.
-func serveSPA(c *gin.Context) {
-	p := c.Request.URL.Path
+// asset (JS, CSS, fonts, images) is served directly; anything else falls back
+// to index.html so the client-side router can handle it.
+func serveSPA(w http.ResponseWriter, r *http.Request) {
 	rel := ""
-	switch {
+	switch p := r.URL.Path; {
 	case p == "/admin" || p == "/admin/":
 		rel = "index.html"
 	case strings.HasPrefix(p, "/admin/"):
@@ -35,48 +32,67 @@ func serveSPA(c *gin.Context) {
 		f, err := webFS.Open("frontend/dist/" + rel)
 		if err == nil {
 			defer f.Close()
-			ext := strings.ToLower(filepath.Ext(rel))
-			mime := ""
-			switch ext {
-			case ".js", ".mjs":
-				mime = "text/javascript; charset=utf-8"
-			case ".css":
-				mime = "text/css; charset=utf-8"
-			case ".svg":
-				mime = "image/svg+xml"
-			case ".png":
-				mime = "image/png"
-			case ".jpg", ".jpeg":
-				mime = "image/jpeg"
-			case ".woff2":
-				mime = "font/woff2"
-			default:
+			mime := assetMime(rel)
+			if mime == "" {
+				// Unknown extension: let the content decide.
 				b, err := io.ReadAll(f)
 				if err != nil {
-					http.Error(c.Writer, "reading asset", http.StatusInternalServerError)
+					http.Error(w, "reading asset", http.StatusInternalServerError)
 					return
 				}
-				c.Data(http.StatusOK, http.DetectContentType(b), b)
+				w.Header().Set("Content-Type", http.DetectContentType(b))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(b)
 				return
 			}
 			// Vite emits content-hashed asset names, so they can be cached
 			// aggressively; index.html is never cached (it references them).
 			if rel != "index.html" {
-				c.Header("Cache-Control", "public, max-age=31536000, immutable")
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			}
-			// gin pre-sets 404 for NoRoute requests; reset it.
-			c.Status(http.StatusOK)
-			c.Header("Content-Type", mime)
-			_, _ = io.Copy(c.Writer, f)
+			w.Header().Set("Content-Type", mime)
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.Copy(w, f)
 			return
 		}
 	}
 
 	b, err := webFS.ReadFile("frontend/dist/index.html")
 	if err != nil {
-		http.Error(c.Writer, "admin SPA not built: run `npm run build` in frontend/", http.StatusInternalServerError)
+		http.Error(w, "admin SPA not built: run `npm run build` in frontend/", http.StatusInternalServerError)
 		return
 	}
-	c.Header("Cache-Control", "no-cache")
-	c.Data(http.StatusOK, "text/html; charset=utf-8", b)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
+}
+
+// assetMime is the content type for an embedded asset by extension; empty for
+// an unknown extension, which is served by sniffing the bytes instead.
+func assetMime(rel string) string {
+	switch strings.ToLower(filepath.Ext(rel)) {
+	case ".js", ".mjs":
+		return "text/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".html":
+		return "text/html; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".ico":
+		return "image/x-icon"
+	case ".woff2":
+		return "font/woff2"
+	case ".json":
+		return "application/json"
+	default:
+		return ""
+	}
 }

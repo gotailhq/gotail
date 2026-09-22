@@ -7,9 +7,8 @@ package admin
 
 import (
 	"log/slog"
+	"net/http"
 	"sync/atomic"
-
-	"github.com/gin-gonic/gin"
 
 	"gorm.io/gorm"
 
@@ -24,8 +23,11 @@ import (
 
 // Server is the admin application.
 type Server struct {
-	db         *gorm.DB
-	engine     *gin.Engine
+	db  *gorm.DB
+	mux *http.ServeMux
+	// routes is the mux the route table is being registered on: the server's own
+	// while NewServer builds it, the application's while Mount fills it.
+	routes     *http.ServeMux
 	sessions   *auth.Store
 	users      *auth.UserStore
 	enforcer   *rbac.Enforcer
@@ -50,10 +52,9 @@ type Server struct {
 	revisionMax int
 }
 
-// NewServer builds the admin server on its own Gin engine. The caller is
+// NewServer builds the admin server on its own http.ServeMux. The caller is
 // responsible for creating the stores (typically via gotail.New).
 func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string) *Server {
-	gin.SetMode(gin.ReleaseMode)
 	roleStore := rbac.NewStore(db, enforcer)
 	// Groups and their permissions live in the database, so the permission
 	// matrix is loaded (and the built-in groups seeded on first run) before any
@@ -63,7 +64,7 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 	}
 	s := &Server{
 		db:         db,
-		engine:     gin.New(),
+		mux:        http.NewServeMux(),
 		sessions:   sessions,
 		users:      auth.NewUserStore(db),
 		enforcer:   enforcer,
@@ -88,12 +89,19 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 	// ask rbac.Perm.Allows(&user) without wiring an enforcer of its own — and
 	// gets the same, always-current rules the admin's routes are judged by.
 	rbac.SetDefault(s.enforcer)
-	s.registerRoutes(s.engine)
+	s.registerRoutes(s.mux)
 	return s
 }
 
-// Engine exposes the underlying Gin engine (for gotail.App wiring).
-func (s *Server) Engine() *gin.Engine { return s.engine }
+// Handler exposes the admin as a plain http.Handler, so a project can mount it
+// under its own router (chi, echo, gin, the standard library's mux):
+//
+//	mux.Handle("/admin/", adminServer.Handler())
+func (s *Server) Handler() http.Handler { return s.mux }
+
+// Mux exposes the underlying ServeMux, for code that registers additional
+// routes next to the admin's own (gotail.App does).
+func (s *Server) Mux() *http.ServeMux { return s.mux }
 
 // SetLogger replaces the logger used for internal failures (an audit write that
 // could not be stored, for instance). The app wires its configured logger in;
@@ -135,10 +143,10 @@ func (s *Server) SetAuditEnabled(enabled bool) { s.auditOff = !enabled }
 // is already stored once at startup.
 func (s *Server) SetRevisionMaxPerObject(max int) { s.revisionMax = max }
 
-// Mount registers the admin JSON API routes on an external engine (used by
-// gotail.App to serve /admin/api/* alongside the public site). The route
-// table itself lives in api.go.
-func (s *Server) Mount(engine *gin.Engine) { s.registerRoutes(engine) }
+// Mount registers the admin JSON API routes on an external mux (used by
+// gotail.App to serve /admin/api/* alongside the public site). The route table
+// itself lives in api.go.
+func (s *Server) Mount(mux *http.ServeMux) { s.registerRoutes(mux) }
 
 // SetSetupToken enables the first-admin welcome page at /admin/setup with the
 // given one-time token. App.Run calls it when no superuser exists yet and

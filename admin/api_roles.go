@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/rbac"
@@ -171,27 +170,27 @@ func (s *Server) roleFormOf(role rbac.Role) (roleForm, error) {
 }
 
 // apiRolesList returns every group with its member count.
-func (s *Server) apiRolesList(c *gin.Context) {
+func (s *Server) apiRolesList(w http.ResponseWriter, r *http.Request) {
 	roles, err := s.roles.Roles()
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "listing groups: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing groups: "+err.Error())
 		return
 	}
 	counts, err := s.roles.UserCounts()
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "counting accounts: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "counting accounts: "+err.Error())
 		return
 	}
 	rows := make([]roleRow, 0, len(roles))
 	for _, r := range roles {
 		rows = append(rows, s.roleSummary(r, counts[r.Name]))
 	}
-	c.JSON(http.StatusOK, gin.H{"roles": rows})
+	writeJSON(w, http.StatusOK, H{"roles": rows})
 }
 
 // apiRoleNewForm describes the create form: an empty group with no permissions.
-func (s *Server) apiRoleNewForm(c *gin.Context) {
-	c.JSON(http.StatusOK, roleForm{
+func (s *Server) apiRoleNewForm(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, roleForm{
 		Fields: []FieldView{
 			{
 				Name:     "name",
@@ -218,17 +217,17 @@ func (s *Server) apiRoleNewForm(c *gin.Context) {
 }
 
 // apiRoleGet returns one group's form.
-func (s *Server) apiRoleGet(c *gin.Context) {
-	role, ok := s.loadRole(c)
+func (s *Server) apiRoleGet(w http.ResponseWriter, r *http.Request) {
+	role, ok := s.loadRole(w, r)
 	if !ok {
 		return
 	}
 	form, err := s.roleFormOf(*role)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, form)
+	writeJSON(w, http.StatusOK, form)
 }
 
 // roleInput is the submitted group form: the editable text fields plus the
@@ -241,8 +240,8 @@ type roleInput struct {
 }
 
 // apiRoleCreate adds a group.
-func (s *Server) apiRoleCreate(c *gin.Context) {
-	in, ok := bindRoleInput(c)
+func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
+	in, ok := bindRoleInput(w, r)
 	if !ok {
 		return
 	}
@@ -251,26 +250,26 @@ func (s *Server) apiRoleCreate(c *gin.Context) {
 		DisplayName: in.DisplayName,
 		Description: in.Description,
 	}, rbac.Perms(in.Permissions)); err != nil {
-		apiError(c, http.StatusBadRequest, roleError(err))
+		apiError(w, http.StatusBadRequest, roleError(err))
 		return
 	}
-	form, ok := s.roleFormAfterWrite(c, in.Name)
+	form, ok := s.roleFormAfterWrite(w, r, in.Name)
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusCreated, form)
+	writeJSON(w, http.StatusCreated, form)
 }
 
 // apiRoleUpdate saves a group. The permissions take effect immediately: the
 // store rebuilds the enforcer's rules, so the next request is already judged by
 // the new matrix. A rename moves the accounts that hold the group along with
 // it.
-func (s *Server) apiRoleUpdate(c *gin.Context) {
-	name := c.Param("name")
-	if _, ok := s.loadRole(c); !ok {
+func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if _, ok := s.loadRole(w, r); !ok {
 		return
 	}
-	in, ok := bindRoleInput(c)
+	in, ok := bindRoleInput(w, r)
 	if !ok {
 		return
 	}
@@ -279,27 +278,27 @@ func (s *Server) apiRoleUpdate(c *gin.Context) {
 		DisplayName: in.DisplayName,
 		Description: in.Description,
 	}, rbac.Perms(in.Permissions)); err != nil {
-		apiError(c, http.StatusBadRequest, roleError(err))
+		apiError(w, http.StatusBadRequest, roleError(err))
 		return
 	}
-	form, ok := s.roleFormAfterWrite(c, in.Name)
+	form, ok := s.roleFormAfterWrite(w, r, in.Name)
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, form)
+	writeJSON(w, http.StatusOK, form)
 }
 
 // roleFormAfterWrite describes a group that was just written; the name is the
 // one it ended up with.
-func (s *Server) roleFormAfterWrite(c *gin.Context, name string) (roleForm, bool) {
+func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name string) (roleForm, bool) {
 	role, err := s.roles.Role(rbac.NormalizeRoleName(name))
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return roleForm{}, false
 	}
 	form, err := s.roleFormOf(*role)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return roleForm{}, false
 	}
 	return form, true
@@ -309,59 +308,59 @@ func (s *Server) roleFormAfterWrite(c *gin.Context, name string) (roleForm, bool
 // may have no use for the default groups. A group that accounts still hold is
 // refused, so no account is ever left without access by accident; a deleted
 // default group is not created again on the next start.
-func (s *Server) apiRoleDelete(c *gin.Context) {
-	role, ok := s.loadRole(c)
+func (s *Server) apiRoleDelete(w http.ResponseWriter, r *http.Request) {
+	role, ok := s.loadRole(w, r)
 	if !ok {
 		return
 	}
 	if err := s.roles.DeleteRole(role.Name); err != nil {
-		apiError(c, http.StatusBadRequest, roleError(err))
+		apiError(w, http.StatusBadRequest, roleError(err))
 		return
 	}
-	c.Status(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // apiPermissions returns the permission catalog: every section of the admin and
 // the permissions it offers, including the ones a project registered with
 // rbac.RegisterGroupsSection. It is the static half of the groups matrix, so the
 // SPA can label a permission without loading a group.
-func (s *Server) apiPermissions(c *gin.Context) {
+func (s *Server) apiPermissions(w http.ResponseWriter, r *http.Request) {
 	groups := rbac.PermissionGroups()
-	out := make([]gin.H, 0, len(groups))
+	out := make([]H, 0, len(groups))
 	for _, g := range groups {
-		perms := make([]gin.H, 0, len(g.Permissions))
+		perms := make([]H, 0, len(g.Permissions))
 		for _, p := range g.Permissions {
-			perms = append(perms, gin.H{"key": p.Key, "label": p.Label, "description": p.Description, "section": p.SectionSlug})
+			perms = append(perms, H{"key": p.Key, "label": p.Label, "description": p.Description, "section": p.SectionSlug})
 		}
-		out = append(out, gin.H{"slug": g.Slug, "name": g.Label, "description": g.Description, "permissions": perms})
+		out = append(out, H{"slug": g.Slug, "name": g.Label, "description": g.Description, "permissions": perms})
 	}
-	c.JSON(http.StatusOK, gin.H{"groups": out})
+	writeJSON(w, http.StatusOK, H{"groups": out})
 }
 
 // loadRole resolves the :name route parameter.
-func (s *Server) loadRole(c *gin.Context) (*rbac.Role, bool) {
-	name := rbac.NormalizeRoleName(c.Param("name"))
+func (s *Server) loadRole(w http.ResponseWriter, r *http.Request) (*rbac.Role, bool) {
+	name := rbac.NormalizeRoleName(r.PathValue("name"))
 	if name == "" {
-		apiError(c, http.StatusBadRequest, "invalid group name")
+		apiError(w, http.StatusBadRequest, "invalid group name")
 		return nil, false
 	}
 	role, err := s.roles.Role(name)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			apiError(c, http.StatusNotFound, "group not found")
+			apiError(w, http.StatusNotFound, "group not found")
 			return nil, false
 		}
-		apiError(c, http.StatusInternalServerError, err.Error())
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return nil, false
 	}
 	return role, true
 }
 
 // bindRoleInput reads the submitted group form.
-func bindRoleInput(c *gin.Context) (roleInput, bool) {
+func bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
 	var in roleInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid JSON body")
+	if err := decodeJSON(r, &in); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return in, false
 	}
 	in.Name = rbac.NormalizeRoleName(in.Name)

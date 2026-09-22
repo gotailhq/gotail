@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 
 	"github.com/gotailhq/gotail/core/page"
 )
@@ -29,14 +28,14 @@ type pageRow struct {
 //
 // With flat=true it instead returns every page in the tree as simple rows
 // (id, title, url), which is what chooser pickers need.
-func (s *Server) apiPagesList(c *gin.Context) {
-	ctx := c.Request.Context()
+func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 
-	if c.Query("flat") == "true" {
-		p := parseListPaging(c)
+	if r.URL.Query().Get("flat") == "true" {
+		p := parseListPaging(r)
 		pages, err := s.pages.ListPages(ctx, "")
 		if err != nil {
-			apiError(c, http.StatusInternalServerError, "listing pages: "+err.Error())
+			apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
 			return
 		}
 		urlBase := s.urlBase(ctx)
@@ -58,7 +57,7 @@ func (s *Server) apiPagesList(c *gin.Context) {
 			})
 		}
 		total, start, end := slicePage(rows, p)
-		c.JSON(http.StatusOK, gin.H{
+		writeJSON(w, http.StatusOK, H{
 			"rows":     rows[start:end],
 			"total":    total,
 			"page":     p.Page,
@@ -68,15 +67,15 @@ func (s *Server) apiPagesList(c *gin.Context) {
 	}
 
 	var section *page.BasePage
-	if q := c.Query("parent_id"); q != "" {
+	if q := r.URL.Query().Get("parent_id"); q != "" {
 		id, err := strconv.ParseUint(q, 10, 64)
 		if err != nil || id == 0 {
-			apiError(c, http.StatusBadRequest, "invalid parent_id")
+			apiError(w, http.StatusBadRequest, "invalid parent_id")
 			return
 		}
 		var p page.BasePage
 		if err := s.db.WithContext(ctx).First(&p, id).Error; err != nil {
-			apiError(c, http.StatusNotFound, "page not found")
+			apiError(w, http.StatusNotFound, "page not found")
 			return
 		}
 		section = &p
@@ -97,7 +96,7 @@ func (s *Server) apiPagesList(c *gin.Context) {
 		}
 	}
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "listing pages: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
 		return
 	}
 
@@ -130,16 +129,16 @@ func (s *Server) apiPagesList(c *gin.Context) {
 		crumbs[n-1].Last = true
 	}
 
-	c.JSON(http.StatusOK, gin.H{"rows": rows, "crumbs": crumbs})
+	writeJSON(w, http.StatusOK, H{"rows": rows, "crumbs": crumbs})
 }
 
 // apiPageNewForm returns the create form: parent select, page-type select,
 // title and slug.
-func (s *Server) apiPageNewForm(c *gin.Context) {
-	ctx := c.Request.Context()
+func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	pages, err := s.pages.ListPages(ctx, "")
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "listing pages: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
 		return
 	}
 	parents := make([]Option, 0, len(pages))
@@ -157,7 +156,7 @@ func (s *Server) apiPageNewForm(c *gin.Context) {
 	if len(typeOptions) > 0 {
 		typeOptions[0].Selected = true
 	}
-	c.JSON(http.StatusOK, gin.H{"fields": []FieldView{
+	writeJSON(w, http.StatusOK, H{"fields": []FieldView{
 		{Name: "parent", Label: "Parent page", Kind: "select", Options: parents, Required: true},
 		{Name: "content_type", Label: "Page type", Kind: "select", Options: typeOptions, Required: true},
 		{Name: "title", Label: "Title", Kind: "text", Required: true},
@@ -166,70 +165,70 @@ func (s *Server) apiPageNewForm(c *gin.Context) {
 }
 
 // apiPageNew creates a page under the given parent with the given type.
-func (s *Server) apiPageNew(c *gin.Context) {
+func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Parent      string `json:"parent"`
 		ContentType string `json:"content_type"`
 		Title       string `json:"title"`
 		Slug        string `json:"slug"`
 	}
-	if err := c.ShouldBindJSON(&in); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid JSON body")
+	if err := decodeJSON(r, &in); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
 	in.Slug = strings.TrimSpace(in.Slug)
 	parentID, err := strconv.Atoi(in.Parent)
 	if err != nil || parentID == 0 || in.ContentType == "" || in.Title == "" || in.Slug == "" {
-		apiError(c, http.StatusBadRequest, "Parent, page type, title and slug are required.")
+		apiError(w, http.StatusBadRequest, "Parent, page type, title and slug are required.")
 		return
 	}
 	if in.ContentType == page.RootPageContentType {
-		apiError(c, http.StatusBadRequest, "The root page type cannot be created.")
+		apiError(w, http.StatusBadRequest, "The root page type cannot be created.")
 		return
 	}
-	ctx := c.Request.Context()
+	ctx := r.Context()
 	var parent page.BasePage
 	if err := s.db.WithContext(ctx).First(&parent, uint(parentID)).Error; err != nil {
-		apiError(c, http.StatusBadRequest, "Unknown parent page.")
+		apiError(w, http.StatusBadRequest, "Unknown parent page.")
 		return
 	}
 	p, err := page.NewPageInstance(in.ContentType)
 	if err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	base := p.GetBasePage()
 	base.Title = in.Title
 	base.Slug = in.Slug
 	if err := s.pages.CreatePage(ctx, &parent, p); err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if sess := currentSession(c); sess != nil {
+	if sess := currentSession(r); sess != nil {
 		status := "draft"
 		if p.GetBasePage().Live {
 			status = "published"
 		}
 		s.recordPageRevision(ctx, p, sess.UserID, "Created", status)
 	}
-	c.JSON(http.StatusCreated, gin.H{"id": base.ID})
+	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }
 
 // apiPageGet returns the edit view: page metadata (breadcrumbs, live state)
 // and the full field list with current values.
-func (s *Server) apiPageGet(c *gin.Context) {
-	base, obj, ok := s.loadPage(c)
+func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
+	base, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"page": gin.H{
+	writeJSON(w, http.StatusOK, H{
+		"page": H{
 			"id":                      base.ID,
 			"path":                    string(base.Path),
 			"live":                    base.Live,
 			"has_unpublished_changes": base.HasUnpublishedChanges,
-			"breadcrumbs":             s.pageBreadcrumbs(c.Request.Context(), base),
+			"breadcrumbs":             s.pageBreadcrumbs(r.Context(), base),
 		},
 		"fields": pageFormFields(obj),
 	})
@@ -237,14 +236,14 @@ func (s *Server) apiPageGet(c *gin.Context) {
 
 // apiPageUpdate saves the draft: title/slug/SEO plus the content-type
 // specific fields, submitted as raw form values keyed by field name.
-func (s *Server) apiPageUpdate(c *gin.Context) {
-	_, obj, ok := s.loadPage(c)
+func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
+	_, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
 	var vals map[string]string
-	if err := c.ShouldBindJSON(&vals); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid JSON body")
+	if err := decodeJSON(r, &vals); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	b := obj.GetBasePage()
@@ -267,7 +266,7 @@ func (s *Server) apiPageUpdate(c *gin.Context) {
 		}
 		form := vals[name]
 		if isRequiredField(f) && form == "" {
-			apiError(c, http.StatusBadRequest, fmt.Sprintf("field %s is required", f.Name))
+			apiError(w, http.StatusBadRequest, fmt.Sprintf("field %s is required", f.Name))
 			return
 		}
 		fv := v.Field(i)
@@ -277,66 +276,66 @@ func (s *Server) apiPageUpdate(c *gin.Context) {
 			min, max, _ = numberParams(f)
 		}
 		if err := setFieldValue(fv, kind, form, min, max); err != nil {
-			apiError(c, http.StatusBadRequest, fmt.Sprintf("Field %s: %v", f.Name, err))
+			apiError(w, http.StatusBadRequest, fmt.Sprintf("Field %s: %v", f.Name, err))
 			return
 		}
 	}
 
-	if err := s.pages.SavePage(c.Request.Context(), obj); err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+	if err := s.pages.SavePage(r.Context(), obj); err != nil {
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if sess := currentSession(c); sess != nil {
+	if sess := currentSession(r); sess != nil {
 		status := "draft"
 		if obj.GetBasePage().Live {
 			// Saving on top of a live page: the page was published when this
 			// revision was made.
 			status = "published + draft"
 		}
-		s.recordPageRevision(c.Request.Context(), obj, sess.UserID, "Draft saved", status)
+		s.recordPageRevision(r.Context(), obj, sess.UserID, "Draft saved", status)
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Draft saved"})
+	writeJSON(w, http.StatusOK, H{"message": "Draft saved"})
 }
 
 // apiPagePublish publishes the current draft as live.
-func (s *Server) apiPagePublish(c *gin.Context) {
-	_, obj, ok := s.loadPage(c)
+func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
+	_, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	if err := s.pages.Publish(c.Request.Context(), obj); err != nil {
-		apiError(c, http.StatusInternalServerError, "publish: "+err.Error())
+	if err := s.pages.Publish(r.Context(), obj); err != nil {
+		apiError(w, http.StatusInternalServerError, "publish: "+err.Error())
 		return
 	}
-	s.markLatestRevisionPublished(c.Request.Context(), obj)
-	c.JSON(http.StatusOK, gin.H{"message": "Page published"})
+	s.markLatestRevisionPublished(r.Context(), obj)
+	writeJSON(w, http.StatusOK, H{"message": "Page published"})
 }
 
 // apiPageUnpublish takes the live page back to draft state.
-func (s *Server) apiPageUnpublish(c *gin.Context) {
-	_, obj, ok := s.loadPage(c)
+func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
+	_, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	if err := s.pages.Unpublish(c.Request.Context(), obj); err != nil {
-		apiError(c, http.StatusInternalServerError, "unpublish: "+err.Error())
+	if err := s.pages.Unpublish(r.Context(), obj); err != nil {
+		apiError(w, http.StatusInternalServerError, "unpublish: "+err.Error())
 		return
 	}
-	if sess := currentSession(c); sess != nil {
-		s.recordPageRevision(c.Request.Context(), obj, sess.UserID, "Unpublished", "unpublished")
+	if sess := currentSession(r); sess != nil {
+		s.recordPageRevision(r.Context(), obj, sess.UserID, "Unpublished", "unpublished")
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Page unpublished"})
+	writeJSON(w, http.StatusOK, H{"message": "Page unpublished"})
 }
 
 // apiPageDelete removes the page and its subtree.
-func (s *Server) apiPageDelete(c *gin.Context) {
-	base, _, ok := s.loadPage(c)
+func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
+	base, _, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	if err := s.pages.DeletePage(c.Request.Context(), base, true); err != nil {
-		apiError(c, http.StatusInternalServerError, "delete: "+err.Error())
+	if err := s.pages.DeletePage(r.Context(), base, true); err != nil {
+		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
-	c.Status(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent)
 }

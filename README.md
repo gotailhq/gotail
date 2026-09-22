@@ -167,7 +167,7 @@ If DisableAudit is false (the default), every change made in the admin is record
 Helpful for debugging, compliance, and security audits, the log is available in **Settings → Audit log**. You can also write your own entries from your code:
 
 ```go
-admin.Audit(c, "Published “Home”")
+admin.Audit(r, "Published “Home”")
 ```
 
 ## Custom permissions
@@ -300,9 +300,9 @@ In public templates, `{{.Body.Content}}` renders every block in order; choosers 
 ## Architecture
 
 ```
-gotail/            top-level wiring: Config, App, New(cfg), RegisterPageType/RegisterSnippet (on App), SetupAdmin, SetupSite, SetupNoRoute, Run; web.go embeds the SPA bundle
+gotail/            top-level wiring: Config, App, New(cfg), RegisterPageType/RegisterSnippet (on App), SetupAdmin, SetupSite, SetupNoRoute, Run; net/http throughout (App.Mux(), App.Handler()); web.go embeds the SPA bundle
 cmd/gotail/        CLI: init (scaffolds a new project)
-admin/             JSON admin API under /admin/api/* (session auth + RBAC middleware; forms described as FieldView JSON)
+admin/             JSON admin API under /admin/api/* on net/http (session auth + RBAC middleware; forms described as FieldView JSON)
 frontend/          React SPA (Vite + React Router), built to frontend/dist and embedded by web.go; served at /admin/*
 site/              public site handler (pages by URL path, media serving, sitemap/robots)
 core/page/         BasePage, PageInterface registry, tree ops (create/move/delete/reorder), queries
@@ -312,7 +312,7 @@ core/media/        storage backends, image filters/renditions (jpeg/png/gif/webp
 core/versioning/   revisions, field + stream diffs, restore
 core/search/       portable content index backend (+ isolated Postgres FTS backend)
 core/i18n/         message catalog, language negotiation, URL variants
-core/auth/         users (bcrypt), session store, gin middleware
+core/auth/         users (bcrypt), session store, session middleware
 core/audit/        the admin audit log: entries, filters, retention purge
 core/rbac/         Casbin v3 model; groups and their permissions (roles + role_permissions tables, editable in the admin); permission catalog; enforcer
 core/seo/          SEO fields (meta title/description/og image)

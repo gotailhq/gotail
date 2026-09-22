@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/gotailhq/gotail/core/media"
 )
 
@@ -56,8 +54,8 @@ func documentRowFrom(doc *media.Document, store *media.Store) documentRow {
 
 // apiDocumentList returns the document library, newest first. Optional ?q
 // searches titles; ?page/?per_page paginate; ?id returns a single item.
-func (s *Server) apiDocumentList(c *gin.Context) {
-	p := parseListPaging(c)
+func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
+	p := parseListPaging(r)
 	where := ""
 	var args []any
 	if p.ID != 0 {
@@ -65,9 +63,9 @@ func (s *Server) apiDocumentList(c *gin.Context) {
 	} else if p.Query != "" {
 		where, args = `title LIKE ? ESCAPE '\'`, []any{likePattern(p.Query)}
 	}
-	docs, err := s.mediaStore.Documents(c.Request.Context(), where, args...)
+	docs, err := s.mediaStore.Documents(r.Context(), where, args...)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "listing documents: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing documents: "+err.Error())
 		return
 	}
 	rows := make([]documentRow, 0, len(docs))
@@ -75,7 +73,7 @@ func (s *Server) apiDocumentList(c *gin.Context) {
 		rows = append(rows, documentRowFrom(&docs[i], s.mediaStore))
 	}
 	total, start, end := slicePage(rows, p)
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"documents": rows[start:end],
 		"total":     total,
 		"page":      p.Page,
@@ -84,43 +82,43 @@ func (s *Server) apiDocumentList(c *gin.Context) {
 }
 
 // apiDocumentUpload accepts a multipart upload (fields: file, optional title).
-func (s *Server) apiDocumentUpload(c *gin.Context) {
-	file, header, err := c.Request.FormFile("file")
+func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
+	file, header, err := r.FormFile("file")
 	if err != nil {
-		apiError(c, http.StatusBadRequest, "No file uploaded.")
+		apiError(w, http.StatusBadRequest, "No file uploaded.")
 		return
 	}
 	defer file.Close()
-	title := strings.TrimSpace(c.PostForm("title"))
+	title := strings.TrimSpace(r.PostFormValue("title"))
 	if title == "" {
 		title = header.Filename
 	}
 	userID := uint(0)
-	if sess := currentSession(c); sess != nil {
+	if sess := currentSession(r); sess != nil {
 		userID = sess.UserID
 	}
-	doc, err := s.mediaStore.UploadDocument(c.Request.Context(), title, header.Filename, file, userID)
+	doc, err := s.mediaStore.UploadDocument(r.Context(), title, header.Filename, file, userID)
 	if err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"document": documentRowFrom(doc, s.mediaStore)})
+	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(doc, s.mediaStore)})
 }
 
 // apiDocumentGet returns the document edit form for one document: the fields
 // every document has, plus whatever the registered document model adds.
-func (s *Server) apiDocumentGet(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
+func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid document id")
+		apiError(w, http.StatusBadRequest, "invalid document id")
 		return
 	}
-	m, err := s.mediaStore.DocumentByID(c.Request.Context(), uint(id))
+	m, err := s.mediaStore.DocumentByID(r.Context(), uint(id))
 	if err != nil {
-		apiError(c, http.StatusNotFound, "document not found")
+		apiError(w, http.StatusNotFound, "document not found")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"document": documentRowFrom(m.Base(), s.mediaStore),
 		"fields":   s.documentFormFields(m),
 	})
@@ -128,51 +126,51 @@ func (s *Server) apiDocumentGet(c *gin.Context) {
 
 // apiDocumentUpdate edits a document. Only the fields the body carries are
 // written, so a caller that sends the title alone leaves everything else alone.
-func (s *Server) apiDocumentUpdate(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
+func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid document id")
+		apiError(w, http.StatusBadRequest, "invalid document id")
 		return
 	}
 	var in map[string]string
-	if err := c.ShouldBindJSON(&in); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid body")
+	if err := decodeJSON(r, &in); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	m, err := s.mediaStore.DocumentByID(c.Request.Context(), uint(id))
+	m, err := s.mediaStore.DocumentByID(r.Context(), uint(id))
 	if err != nil {
-		apiError(c, http.StatusNotFound, "document not found")
+		apiError(w, http.StatusNotFound, "document not found")
 		return
 	}
 	if title, carried := in["title"]; carried {
 		title = strings.TrimSpace(title)
 		if title == "" {
-			apiError(c, http.StatusBadRequest, "field Title is required")
+			apiError(w, http.StatusBadRequest, "field Title is required")
 			return
 		}
 		m.Base().Title = title
 	}
 	if err := bindFormValues(reflect.ValueOf(m), in, formBindOptions{skip: documentFieldNames, present: true}); err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.mediaStore.SaveDocument(c.Request.Context(), m); err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+	if err := s.mediaStore.SaveDocument(r.Context(), m); err != nil {
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"document": documentRowFrom(m.Base(), s.mediaStore)})
+	writeJSON(w, http.StatusOK, H{"document": documentRowFrom(m.Base(), s.mediaStore)})
 }
 
 // apiDocumentDelete removes a document record and its file.
-func (s *Server) apiDocumentDelete(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
+func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid document id")
+		apiError(w, http.StatusBadRequest, "invalid document id")
 		return
 	}
-	if err := s.mediaStore.DeleteDocument(c.Request.Context(), uint(id)); err != nil {
-		apiError(c, http.StatusInternalServerError, "delete: "+err.Error())
+	if err := s.mediaStore.DeleteDocument(r.Context(), uint(id)); err != nil {
+		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
-	c.Status(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent)
 }

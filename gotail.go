@@ -21,7 +21,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -140,7 +139,7 @@ const DefaultRevisionMaxPerObject = 50
 type App struct {
 	cfg        Config
 	db         *gorm.DB
-	engine     *gin.Engine
+	mux        *http.ServeMux
 	sessions   *auth.Store
 	enforcer   *rbac.Enforcer
 	pages      *page.Store
@@ -151,6 +150,9 @@ type App struct {
 	siteH      *site.Handler
 	logger     *slog.Logger
 	stopAudit  chan struct{} // closes to stop the audit retention job
+	// fallbacksWired records that the SPA's routes are registered, so SetupNoRoute
+	// can be called more than once (Run calls it, and so may an application).
+	fallbacksWired atomic.Bool
 	// defaultSite caches the default site and its root page (see siteAndRoot),
 	// which every URL-producing path needs.
 	defaultSite atomic.Pointer[siteRoot]
@@ -232,11 +234,10 @@ func New(cfg Config) (*App, error) {
 	mediaStore := media.NewStore(db, media.NewLocalStorage(cfg.MediaDir))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{i18n.DefaultLocale: {}})
 
-	gin.SetMode(gin.ReleaseMode) // before engine creation to avoid debug-mode warning
 	app := &App{
 		cfg:        cfg,
 		db:         db,
-		engine:     gin.New(),
+		mux:        http.NewServeMux(),
 		sessions:   sessions,
 		enforcer:   enforcer,
 		pages:      pages,
@@ -361,8 +362,19 @@ func (a *App) DB() *gorm.DB { return a.db }
 // stores that must share the app's storage location).
 func (a *App) MediaDir() string { return a.cfg.MediaDir }
 
-// Engine exposes the Gin engine after setup (mainly for tests).
-func (a *App) Engine() *gin.Engine { return a.engine }
+// Mux exposes the application's router after setup. It is a plain
+// http.ServeMux, so a project registers its own routes with the standard
+// library's patterns and mounts whatever it likes — including a router of its
+// own, since every router is an http.Handler:
+//
+//	mux := app.Mux()
+//	mux.HandleFunc("GET /api/articles/{id}", getArticle)
+//	mux.Handle("/api/", ginEngine) // gin's engine is an http.Handler too
+func (a *App) Mux() *http.ServeMux { return a.mux }
+
+// Handler exposes the whole application as an http.Handler (used by Run, and by
+// an application that serves goTail under its own server).
+func (a *App) Handler() http.Handler { return a.mux }
 
 // Config returns the configuration the App was built with.
 func (a *App) Config() Config { return a.cfg }
@@ -438,7 +450,7 @@ func (a *App) SetupAdmin() {
 	// Resolved here, not raw: the admin trims each object as revisions are
 	// recorded, so it needs the default applied too.
 	srv.SetRevisionMaxPerObject(a.revisionMaxPerObject())
-	srv.Mount(a.engine)
+	srv.Mount(a.mux)
 	a.adminSrv = srv
 }
 
@@ -454,7 +466,7 @@ func (a *App) SetupSite() {
 		panic(fmt.Sprintf("gotail: %v", err))
 	}
 	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL)
-	h.Register(a.engine)
+	h.Register(a.mux)
 	a.siteH = h
 
 	// Install process-wide fallback resolvers so template rendering
@@ -642,23 +654,18 @@ func hostFromBaseURL(baseURL string) string {
 	return u.Hostname()
 }
 
-// SetupNoRoute wires the final fallback for unmatched routes: /admin/* is
-// served by the embedded React SPA (client-side routing), and everything else
-// falls through to public page serving. It must run after SetupSite so it
-// overrides the site's own NoRoute handler; App.Run calls it automatically.
+// SetupNoRoute wires the fallback route that is not part of the API: the
+// embedded React SPA under /admin/, which then routes client-side. The mux
+// picks the most specific pattern, so the API and media routes are unaffected by
+// the order things are registered in — no fallback juggling needed. It is
+// idempotent, since App.Run calls it and an application that serves the handler
+// itself may call it too.
 func (a *App) SetupNoRoute() {
-	a.engine.NoRoute(func(c *gin.Context) {
-		p := c.Request.URL.Path
-		if p == "/admin" || strings.HasPrefix(p, "/admin/") {
-			serveSPA(c)
-			return
-		}
-		if a.siteH != nil {
-			a.siteH.ServePage(c)
-			return
-		}
-		c.Status(http.StatusNotFound)
-	})
+	if !a.fallbacksWired.CompareAndSwap(false, true) {
+		return
+	}
+	a.mux.HandleFunc("/admin/", serveSPA)
+	a.mux.HandleFunc("/admin", serveSPA)
 }
 
 // Run starts the HTTP server on addr and blocks until SIGINT/SIGTERM. When no
@@ -671,7 +678,7 @@ func (a *App) Run(addr string) error {
 	if link := a.setupLink(addr); link != "" {
 		fmt.Println("First admin setup: " + link)
 	}
-	srv := &http.Server{Addr: addr, Handler: a.engine}
+	srv := &http.Server{Addr: addr, Handler: a.mux}
 
 	go func() {
 		sig := make(chan os.Signal, 1)

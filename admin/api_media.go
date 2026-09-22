@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/gotailhq/gotail/core/media"
 )
 
@@ -77,8 +75,8 @@ func mediaRowFrom(img *media.Image, store *media.Store) mediaRow {
 
 // apiMediaList returns the media library, newest first. Optional ?q searches
 // title and alt text; ?page/?per_page paginate; ?id returns a single item.
-func (s *Server) apiMediaList(c *gin.Context) {
-	p := parseListPaging(c)
+func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
+	p := parseListPaging(r)
 	where := ""
 	var args []any
 	if p.ID != 0 {
@@ -88,9 +86,9 @@ func (s *Server) apiMediaList(c *gin.Context) {
 		where = `title LIKE ? ESCAPE '\' OR alt_text LIKE ? ESCAPE '\'`
 		args = []any{like, like}
 	}
-	imgs, err := s.mediaStore.Images(c.Request.Context(), where, args...)
+	imgs, err := s.mediaStore.Images(r.Context(), where, args...)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "listing images: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "listing images: "+err.Error())
 		return
 	}
 	rows := make([]mediaRow, 0, len(imgs))
@@ -98,7 +96,7 @@ func (s *Server) apiMediaList(c *gin.Context) {
 		rows = append(rows, mediaRowFrom(&imgs[i], s.mediaStore))
 	}
 	total, start, end := slicePage(rows, p)
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"images":   rows[start:end],
 		"total":    total,
 		"page":     p.Page,
@@ -117,53 +115,53 @@ func effectivePerPage(p listPaging, total int) int {
 
 // apiMediaUpload accepts a multipart upload (fields: file, optional title,
 // optional alt_text).
-func (s *Server) apiMediaUpload(c *gin.Context) {
-	file, header, err := c.Request.FormFile("file")
+func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
+	file, header, err := r.FormFile("file")
 	if err != nil {
-		apiError(c, http.StatusBadRequest, "No file uploaded.")
+		apiError(w, http.StatusBadRequest, "No file uploaded.")
 		return
 	}
 	defer file.Close()
-	title := strings.TrimSpace(c.PostForm("title"))
+	title := strings.TrimSpace(r.PostFormValue("title"))
 	if title == "" {
 		title = header.Filename
 	}
-	altText := strings.TrimSpace(c.PostForm("alt_text"))
+	altText := strings.TrimSpace(r.PostFormValue("alt_text"))
 	userID := uint(0)
-	if sess := currentSession(c); sess != nil {
+	if sess := currentSession(r); sess != nil {
 		userID = sess.UserID
 	}
-	img, err := s.mediaStore.Upload(c.Request.Context(), title, file, userID)
+	img, err := s.mediaStore.Upload(r.Context(), title, file, userID)
 	if err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if altText != "" {
-		if err := s.mediaStore.UpdateImage(c.Request.Context(), img.ID, img.Title, altText); err != nil {
-			apiError(c, http.StatusInternalServerError, "saving image: "+err.Error())
+		if err := s.mediaStore.UpdateImage(r.Context(), img.ID, img.Title, altText); err != nil {
+			apiError(w, http.StatusInternalServerError, "saving image: "+err.Error())
 			return
 		}
 		img.AltText = altText
 	}
-	c.JSON(http.StatusCreated, gin.H{"image": mediaRowFrom(img, s.mediaStore)})
+	writeJSON(w, http.StatusCreated, H{"image": mediaRowFrom(img, s.mediaStore)})
 }
 
 // apiMediaGet returns the image edit form for one image: the fields every image
 // has, plus whatever the registered image model adds. It is what the image
 // screen renders, and the reason a custom image model needs no screen of its
 // own.
-func (s *Server) apiMediaGet(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
+func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid image id")
+		apiError(w, http.StatusBadRequest, "invalid image id")
 		return
 	}
-	m, err := s.mediaStore.ImageByID(c.Request.Context(), uint(id))
+	m, err := s.mediaStore.ImageByID(r.Context(), uint(id))
 	if err != nil {
-		apiError(c, http.StatusNotFound, "image not found")
+		apiError(w, http.StatusNotFound, "image not found")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
+	writeJSON(w, http.StatusOK, H{
 		"image":  mediaRowFrom(m.Base(), s.mediaStore),
 		"fields": s.imageFormFields(m),
 	})
@@ -174,27 +172,27 @@ func (s *Server) apiMediaGet(c *gin.Context) {
 // only the fields the body carries, so either caller is safe — and a required
 // title, or a required field the project's model declares, is refused when it is
 // submitted empty.
-func (s *Server) apiMediaUpdate(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
+func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid image id")
+		apiError(w, http.StatusBadRequest, "invalid image id")
 		return
 	}
 	var in map[string]string
-	if err := c.ShouldBindJSON(&in); err != nil {
-		apiError(c, http.StatusBadRequest, "invalid body")
+	if err := decodeJSON(r, &in); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	m, err := s.mediaStore.ImageByID(c.Request.Context(), uint(id))
+	m, err := s.mediaStore.ImageByID(r.Context(), uint(id))
 	if err != nil {
-		apiError(c, http.StatusNotFound, "image not found")
+		apiError(w, http.StatusNotFound, "image not found")
 		return
 	}
 	img := m.Base()
 	if title, carried := in["title"]; carried {
 		title = strings.TrimSpace(title)
 		if title == "" {
-			apiError(c, http.StatusBadRequest, "field Title is required")
+			apiError(w, http.StatusBadRequest, "field Title is required")
 			return
 		}
 		img.Title = title
@@ -205,26 +203,26 @@ func (s *Server) apiMediaUpdate(c *gin.Context) {
 	// The project's own fields, through the same reflective binder the rest of
 	// the admin uses. Only the fields this body carries are written.
 	if err := bindFormValues(reflect.ValueOf(m), in, formBindOptions{skip: imageFieldNames, present: true}); err != nil {
-		apiError(c, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.mediaStore.SaveImage(c.Request.Context(), m); err != nil {
-		apiError(c, http.StatusInternalServerError, err.Error())
+	if err := s.mediaStore.SaveImage(r.Context(), m); err != nil {
+		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"image": mediaRowFrom(img, s.mediaStore)})
+	writeJSON(w, http.StatusOK, H{"image": mediaRowFrom(img, s.mediaStore)})
 }
 
 // apiMediaDelete removes an image record and its files.
-func (s *Server) apiMediaDelete(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
+func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid image id")
+		apiError(w, http.StatusBadRequest, "invalid image id")
 		return
 	}
-	if err := s.mediaStore.Delete(c.Request.Context(), uint(id)); err != nil {
-		apiError(c, http.StatusInternalServerError, "delete: "+err.Error())
+	if err := s.mediaStore.Delete(r.Context(), uint(id)); err != nil {
+		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
-	c.Status(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent)
 }

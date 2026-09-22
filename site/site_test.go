@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
@@ -111,8 +110,7 @@ func TestServePageSeeded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gin.SetMode(gin.ReleaseMode)
-	r := gin.New()
+	r := http.NewServeMux()
 	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
 	h.Register(r)
 
@@ -166,8 +164,7 @@ func TestServePageNoSite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gin.SetMode(gin.ReleaseMode)
-	r := gin.New()
+	r := http.NewServeMux()
 	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
 	h.Register(r)
 
@@ -191,8 +188,7 @@ func TestServeMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gin.SetMode(gin.ReleaseMode)
-	r := gin.New()
+	r := http.NewServeMux()
 	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
 	h.Register(r)
 
@@ -251,8 +247,7 @@ func TestSitemapAndRobots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gin.SetMode(gin.ReleaseMode)
-	r := gin.New()
+	r := http.NewServeMux()
 	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
 	h.Register(r)
 
@@ -294,8 +289,7 @@ func TestServeStatic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gin.SetMode(gin.ReleaseMode)
-	r := gin.New()
+	r := http.NewServeMux()
 	h := site.New(db, pages, ms, staticDir, "https://example.com")
 	h.Register(r)
 
@@ -317,9 +311,28 @@ func TestServeStatic(t *testing.T) {
 		t.Fatalf("missing static status = %d", w2.Code)
 	}
 
+	// A traversal attempt never reaches the file handler: net/http's mux cleans
+	// the path before routing, answering with a redirect to the cleaned path
+	// (which lands on the site's page handler and 404s). Either way the file
+	// outside the static directory is not served.
 	w3 := httptest.NewRecorder()
 	r.ServeHTTP(w3, httptest.NewRequest("GET", "/static/../secret.txt", nil))
-	if w3.Code != http.StatusNotFound {
-		t.Fatalf("traversal status = %d (must be 404)", w3.Code)
+	switch {
+	case w3.Code == http.StatusNotFound:
+	case w3.Code >= 300 && w3.Code < 400:
+		loc := w3.Header().Get("Location")
+		if loc == "" {
+			t.Fatalf("traversal redirect without a Location: %d", w3.Code)
+		}
+		w4 := httptest.NewRecorder()
+		r.ServeHTTP(w4, httptest.NewRequest("GET", loc, nil))
+		if w4.Code != http.StatusNotFound {
+			t.Fatalf("traversal followed to %s = %d (must be 404)", loc, w4.Code)
+		}
+	default:
+		t.Fatalf("traversal status = %d (must be 404 or a redirect)", w3.Code)
+	}
+	if strings.Contains(w3.Body.String(), "nope") {
+		t.Fatal("traversal served the file outside the static directory")
 	}
 }

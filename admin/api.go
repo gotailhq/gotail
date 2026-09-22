@@ -7,17 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
-
-	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 )
-
-// apiError writes a JSON error response: {"error": "..."}.
-func apiError(c *gin.Context, status int, msg string) {
-	c.JSON(status, gin.H{"error": msg})
-}
 
 // listPaging is the parsed ?q / ?page / ?per_page / ?id query params shared
 // by the list endpoints. Without page or per_page the caller returns the full
@@ -33,15 +25,16 @@ type listPaging struct {
 
 const defaultPerPage = 20
 
-func parseListPaging(c *gin.Context) listPaging {
-	p := listPaging{Query: strings.TrimSpace(c.Query("q")), Page: 1}
-	if q := c.Query("page"); q != "" {
-		if n, err := strconv.Atoi(q); err == nil && n > 0 {
+func parseListPaging(r *http.Request) listPaging {
+	q := r.URL.Query()
+	p := listPaging{Query: strings.TrimSpace(q.Get("q")), Page: 1}
+	if v := q.Get("page"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			p.Page = n
 		}
 	}
-	if q := c.Query("per_page"); q != "" {
-		if n, err := strconv.Atoi(q); err == nil && n > 0 {
+	if v := q.Get("per_page"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			p.PerPage = n
 		} else {
 			p.PerPage = defaultPerPage
@@ -50,8 +43,8 @@ func parseListPaging(c *gin.Context) listPaging {
 	if (p.Page > 1 || p.PerPage > 0) && p.PerPage == 0 {
 		p.PerPage = defaultPerPage
 	}
-	if q := c.Query("id"); q != "" {
-		if n, err := strconv.Atoi(q); err == nil && n > 0 {
+	if v := q.Get("id"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			p.ID = uint(n)
 		}
 	}
@@ -87,125 +80,122 @@ func likePattern(q string) string {
 
 // requireAuthJSON is the API variant of session auth: unauthenticated
 // requests get a 401 (the SPA navigates to /login) instead of an HTTP
-// redirect.
-func (s *Server) requireAuthJSON() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		token, err := c.Cookie(auth.SessionCookieName)
-		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
-			return
-		}
-		sess, ok := s.sessions.Get(token)
-		if !ok {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
-			return
-		}
-		c.Set(auth.SessionContextKey, sess)
-		c.Next()
+// redirect. (See middleware.go.)
+
+// api registers one JSON API route on the mux being filled. Every route runs the
+// same chain the API used to be built from — the session, then the audit
+// middleware, then (when a permission is named) the permission check — so a
+// handler only says what it does, and forgetting to authenticate or to audit is
+// impossible.
+func (s *Server) api(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
+	handler := http.Handler(h)
+	// Permissions are checked innermost-last: the audit middleware has to see a
+	// refusal, so it wraps the permission check rather than the other way round.
+	for i := len(perms) - 1; i >= 0; i-- {
+		handler = s.requirePerm(perms[i])(handler)
 	}
+	handler = s.auditMiddleware()(handler)
+	handler = s.requireAuthJSON()(handler)
+	s.routes.Handle(method+" "+pattern, handler)
 }
 
 // registerRoutes mounts the admin JSON API under /admin/api/*. The React SPA
 // is served for every other /admin/* path by the go:embed fallback in the
 // root package (client-side routing); authentication is enforced here on the
 // API, not on the HTML shell.
-func (s *Server) registerRoutes(engine *gin.Engine) {
-	r := engine.Group("/admin")
+func (s *Server) registerRoutes(mux *http.ServeMux) {
+	// The route table below is registered on whichever mux is being filled: the
+	// server's own (NewServer) or the application's (Mount). Registration is a
+	// startup, single-threaded affair, so one field is enough and keeps the
+	// table readable.
+	s.routes = mux
 
-	// Auth (no session required).
-	r.POST("/api/login", s.apiLogin)
-	r.POST("/api/setup", s.apiSetup) // first-admin creation; token-gated, one-shot
+	// Auth (no session required; recorded where it happens, not by the
+	// middleware).
+	mux.Handle("POST /admin/api/login", http.HandlerFunc(s.apiLogin))
+	mux.Handle("POST /admin/api/setup", http.HandlerFunc(s.apiSetup)) // first-admin creation; token-gated, one-shot
 
-	// Protected JSON API.
-	api := r.Group("/api")
-	api.Use(s.requireAuthJSON())
-	// Audit recording wraps every authenticated request, so a state change is
-	// recorded no matter which handler performed it. It runs after the session
-	// middleware (it needs to know who acted) and after the handler (it needs the
-	// outcome).
-	api.Use(s.auditMiddleware())
-	{
-		api.GET("/me", s.apiMe)
-		api.POST("/logout", s.apiLogout)
-		api.GET("/dashboard", s.apiDashboard)
+	s.api("GET", "/admin/api/me", s.apiMe)
+	s.api("POST", "/admin/api/logout", s.apiLogout)
+	s.api("GET", "/admin/api/dashboard", s.apiDashboard)
 
-		api.GET("/pages", s.apiPagesList)
-		api.GET("/pages/new", s.apiPageNewForm)
-		api.POST("/pages", s.requirePerm(rbac.PermPageCreate), s.apiPageNew)
-		api.GET("/pages/:id", s.apiPageGet)
-		api.PUT("/pages/:id", s.requirePerm(rbac.PermPageEdit), s.apiPageUpdate)
-		api.POST("/pages/:id/publish", s.requirePerm(rbac.PermPagePublish), s.apiPagePublish)
-		api.POST("/pages/:id/unpublish", s.requirePerm(rbac.PermPageUnpublish), s.apiPageUnpublish)
-		api.DELETE("/pages/:id", s.requirePerm(rbac.PermPageDelete), s.apiPageDelete)
+	s.api("GET", "/admin/api/pages", s.apiPagesList)
+	s.api("GET", "/admin/api/pages/new", s.apiPageNewForm)
+	s.api("POST", "/admin/api/pages", s.apiPageNew, rbac.PermPageCreate)
+	s.api("GET", "/admin/api/pages/{id}", s.apiPageGet)
+	s.api("PUT", "/admin/api/pages/{id}", s.apiPageUpdate, rbac.PermPageEdit)
+	s.api("POST", "/admin/api/pages/{id}/publish", s.apiPagePublish, rbac.PermPagePublish)
+	s.api("POST", "/admin/api/pages/{id}/unpublish", s.apiPageUnpublish, rbac.PermPageUnpublish)
+	s.api("DELETE", "/admin/api/pages/{id}", s.apiPageDelete, rbac.PermPageDelete)
 
-		api.GET("/pages/:id/revisions", s.apiPageRevisions)
-		api.GET("/pages/:id/revisions/diff", s.apiPageRevisionDiff)
-		api.GET("/pages/:id/revisions/:revId/compare", s.apiPageRevisionCompare)
-		api.POST("/pages/:id/revisions/:revId/restore", s.requirePerm(rbac.PermPageEdit), s.apiPageRevisionRestore)
+	s.api("GET", "/admin/api/pages/{id}/revisions", s.apiPageRevisions)
+	s.api("GET", "/admin/api/pages/{id}/revisions/diff", s.apiPageRevisionDiff)
+	s.api("GET", "/admin/api/pages/{id}/revisions/{revId}/compare", s.apiPageRevisionCompare)
+	s.api("POST", "/admin/api/pages/{id}/revisions/{revId}/restore", s.apiPageRevisionRestore, rbac.PermPageEdit)
 
-		api.GET("/snippet-types", s.apiSnippetTypes)
-		api.GET("/snippets/:table", s.apiSnippetList)
-		api.GET("/snippets/:table/new", s.apiSnippetNewForm)
-		api.POST("/snippets/:table", s.requirePerm(rbac.PermSnippetCreate), s.apiSnippetNew)
-		api.GET("/snippets/:table/:id", s.apiSnippetGet)
-		api.PUT("/snippets/:table/:id", s.requirePerm(rbac.PermSnippetEdit), s.apiSnippetUpdate)
-		api.DELETE("/snippets/:table/:id", s.requirePerm(rbac.PermSnippetDelete), s.apiSnippetDelete)
+	s.api("GET", "/admin/api/snippet-types", s.apiSnippetTypes)
+	s.api("GET", "/admin/api/snippets/{table}", s.apiSnippetList)
+	s.api("GET", "/admin/api/snippets/{table}/new", s.apiSnippetNewForm)
+	s.api("POST", "/admin/api/snippets/{table}", s.apiSnippetNew, rbac.PermSnippetCreate)
+	s.api("GET", "/admin/api/snippets/{table}/{id}", s.apiSnippetGet)
+	s.api("PUT", "/admin/api/snippets/{table}/{id}", s.apiSnippetUpdate, rbac.PermSnippetEdit)
+	s.api("DELETE", "/admin/api/snippets/{table}/{id}", s.apiSnippetDelete, rbac.PermSnippetDelete)
 
-		// A snippet's history, the same four as a page's (api_snippet_revisions.go).
-		api.GET("/snippets/:table/:id/revisions", s.apiSnippetRevisions)
-		api.GET("/snippets/:table/:id/revisions/diff", s.apiSnippetRevisionDiff)
-		api.GET("/snippets/:table/:id/revisions/:revId/compare", s.apiSnippetRevisionCompare)
-		api.POST("/snippets/:table/:id/revisions/:revId/restore", s.requirePerm(rbac.PermSnippetEdit), s.apiSnippetRevisionRestore)
+	// A snippet's history, the same four as a page's (api_snippet_revisions.go).
+	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions", s.apiSnippetRevisions)
+	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/diff", s.apiSnippetRevisionDiff)
+	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/{revId}/compare", s.apiSnippetRevisionCompare)
+	s.api("POST", "/admin/api/snippets/{table}/{id}/revisions/{revId}/restore", s.apiSnippetRevisionRestore, rbac.PermSnippetEdit)
 
-		api.GET("/media", s.apiMediaList)
-		api.GET("/media/:id", s.apiMediaGet)
-		api.POST("/media/upload", s.requirePerm(rbac.PermMediaUpload), s.apiMediaUpload)
-		api.PUT("/media/:id", s.requirePerm(rbac.PermMediaEdit), s.apiMediaUpdate)
-		api.DELETE("/media/:id", s.requirePerm(rbac.PermMediaDelete), s.apiMediaDelete)
+	s.api("GET", "/admin/api/media", s.apiMediaList)
+	s.api("GET", "/admin/api/media/{id}", s.apiMediaGet)
+	s.api("POST", "/admin/api/media/upload", s.apiMediaUpload, rbac.PermMediaUpload)
+	s.api("PUT", "/admin/api/media/{id}", s.apiMediaUpdate, rbac.PermMediaEdit)
+	s.api("DELETE", "/admin/api/media/{id}", s.apiMediaDelete, rbac.PermMediaDelete)
 
-		api.GET("/documents", s.apiDocumentList)
-		api.GET("/documents/:id", s.apiDocumentGet)
-		api.POST("/documents/upload", s.requirePerm(rbac.PermMediaUpload), s.apiDocumentUpload)
-		api.PUT("/documents/:id", s.requirePerm(rbac.PermMediaEdit), s.apiDocumentUpdate)
-		api.DELETE("/documents/:id", s.requirePerm(rbac.PermMediaDelete), s.apiDocumentDelete)
+	s.api("GET", "/admin/api/documents", s.apiDocumentList)
+	s.api("GET", "/admin/api/documents/{id}", s.apiDocumentGet)
+	s.api("POST", "/admin/api/documents/upload", s.apiDocumentUpload, rbac.PermMediaUpload)
+	s.api("PUT", "/admin/api/documents/{id}", s.apiDocumentUpdate, rbac.PermMediaEdit)
+	s.api("DELETE", "/admin/api/documents/{id}", s.apiDocumentDelete, rbac.PermMediaDelete)
 
-		api.GET("/users", s.requirePerm(rbac.PermUserManage), s.apiUsersList)
-		api.GET("/users/new", s.requirePerm(rbac.PermUserManage), s.apiUserNewForm)
-		api.POST("/users", s.requirePerm(rbac.PermUserManage), s.apiUserNew)
-		// Reading and editing one account also covers your own profile, which
-		// every signed-in user may open (the sidebar links to it); see
-		// apiUserGet/apiUserUpdate.
-		api.GET("/users/:id", s.apiUserGet)
-		api.PUT("/users/:id", s.apiUserUpdate)
-		api.DELETE("/users/:id", s.requirePerm(rbac.PermUserManage), s.apiUserDelete)
-		api.POST("/users/:id/toggle-active", s.requirePerm(rbac.PermUserManage), s.apiUserToggleActive)
-		api.POST("/users/:id/toggle-superuser", s.requirePerm(rbac.PermUserManage), s.apiUserToggleSuperuser)
+	s.api("GET", "/admin/api/users", s.apiUsersList, rbac.PermUserManage)
+	s.api("GET", "/admin/api/users/new", s.apiUserNewForm, rbac.PermUserManage)
+	s.api("POST", "/admin/api/users", s.apiUserNew, rbac.PermUserManage)
+	// Reading and editing one account also covers your own profile, which every
+	// signed-in user may open (the sidebar links to it); see apiUserGet and
+	// apiUserUpdate, which check self-access themselves.
+	s.api("GET", "/admin/api/users/{id}", s.apiUserGet)
+	s.api("PUT", "/admin/api/users/{id}", s.apiUserUpdate)
+	s.api("DELETE", "/admin/api/users/{id}", s.apiUserDelete, rbac.PermUserManage)
+	s.api("POST", "/admin/api/users/{id}/toggle-active", s.apiUserToggleActive, rbac.PermUserManage)
+	s.api("POST", "/admin/api/users/{id}/toggle-superuser", s.apiUserToggleSuperuser, rbac.PermUserManage)
 
-		// Groups (the role matrix), managed from Settings → Groups.
-		api.GET("/roles", s.requirePerm(rbac.PermSettingsView), s.apiRolesList)
-		api.GET("/roles/new", s.requirePerm(rbac.PermSettingsEdit), s.apiRoleNewForm)
-		api.POST("/roles", s.requirePerm(rbac.PermSettingsEdit), s.apiRoleCreate)
-		api.GET("/permissions", s.requirePerm(rbac.PermSettingsView), s.apiPermissions)
-		api.GET("/roles/:name", s.requirePerm(rbac.PermSettingsView), s.apiRoleGet)
-		api.PUT("/roles/:name", s.requirePerm(rbac.PermSettingsEdit), s.apiRoleUpdate)
-		api.DELETE("/roles/:name", s.requirePerm(rbac.PermSettingsEdit), s.apiRoleDelete)
+	// Groups (the role matrix), managed from Settings → Groups.
+	s.api("GET", "/admin/api/roles", s.apiRolesList, rbac.PermSettingsView)
+	s.api("GET", "/admin/api/roles/new", s.apiRoleNewForm, rbac.PermSettingsEdit)
+	s.api("POST", "/admin/api/roles", s.apiRoleCreate, rbac.PermSettingsEdit)
+	s.api("GET", "/admin/api/permissions", s.apiPermissions, rbac.PermSettingsView)
+	s.api("GET", "/admin/api/roles/{name}", s.apiRoleGet, rbac.PermSettingsView)
+	s.api("PUT", "/admin/api/roles/{name}", s.apiRoleUpdate, rbac.PermSettingsEdit)
+	s.api("DELETE", "/admin/api/roles/{name}", s.apiRoleDelete, rbac.PermSettingsEdit)
 
-		api.GET("/settings", s.apiSettings)
-		api.GET("/settings-types", s.apiSettingTypes)
-		api.GET("/settings/:table", s.requirePerm(rbac.PermSettingsView), s.apiSettingGet)
-		api.PUT("/settings/:table", s.requirePerm(rbac.PermSettingsEdit), s.apiSettingSave)
+	s.api("GET", "/admin/api/settings", s.apiSettings)
+	s.api("GET", "/admin/api/settings-types", s.apiSettingTypes)
+	s.api("GET", "/admin/api/settings/{table}", s.apiSettingGet, rbac.PermSettingsView)
+	s.api("PUT", "/admin/api/settings/{table}", s.apiSettingSave, rbac.PermSettingsEdit)
 
-		// Audit log (read-only; the log itself is written by the middleware).
-		api.GET("/audit", s.requirePerm(rbac.PermAuditView), s.apiAuditList)
-		api.GET("/audit/actions", s.requirePerm(rbac.PermAuditView), s.apiAuditActions)
-		api.GET("/audit/export.csv", s.requirePerm(rbac.PermAuditView), s.apiAuditExport)
-		api.GET("/sites", s.requirePerm(rbac.PermSettingsView), s.apiSitesList)
-		api.GET("/sites/new", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteNewForm)
-		api.POST("/sites", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteNew)
-		api.GET("/sites/:id", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteGet)
-		api.PUT("/sites/:id", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteUpdate)
-		api.DELETE("/sites/:id", s.requirePerm(rbac.PermSettingsEdit), s.apiSiteDelete)
-	}
+	// Audit log (read-only; the log itself is written by the middleware).
+	s.api("GET", "/admin/api/audit", s.apiAuditList, rbac.PermAuditView)
+	s.api("GET", "/admin/api/audit/actions", s.apiAuditActions, rbac.PermAuditView)
+	s.api("GET", "/admin/api/audit/export.csv", s.apiAuditExport, rbac.PermAuditView)
+
+	s.api("GET", "/admin/api/sites", s.apiSitesList, rbac.PermSettingsView)
+	s.api("GET", "/admin/api/sites/new", s.apiSiteNewForm, rbac.PermSettingsEdit)
+	s.api("POST", "/admin/api/sites", s.apiSiteNew, rbac.PermSettingsEdit)
+	s.api("GET", "/admin/api/sites/{id}", s.apiSiteGet, rbac.PermSettingsEdit)
+	s.api("PUT", "/admin/api/sites/{id}", s.apiSiteUpdate, rbac.PermSettingsEdit)
+	s.api("DELETE", "/admin/api/sites/{id}", s.apiSiteDelete, rbac.PermSettingsEdit)
 }
 
 // crumb is one breadcrumb item in the JSON API. URLs are SPA-relative (the
@@ -288,24 +278,24 @@ func pageFormFields(p page.PageInterface) []FieldView {
 
 // loadPage loads the page by path param and materializes its concrete type.
 // The hidden abstract root is not addressable from any page route.
-func (s *Server) loadPage(c *gin.Context) (*page.BasePage, page.PageInterface, bool) {
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil || id == 0 {
-		apiError(c, http.StatusBadRequest, "invalid page id")
+func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePage, page.PageInterface, bool) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		apiError(w, http.StatusBadRequest, "invalid page id")
 		return nil, nil, false
 	}
 	var base page.BasePage
-	if err := s.db.WithContext(c.Request.Context()).First(&base, id).Error; err != nil {
-		apiError(c, http.StatusNotFound, "page not found")
+	if err := s.db.WithContext(r.Context()).First(&base, id).Error; err != nil {
+		apiError(w, http.StatusNotFound, "page not found")
 		return nil, nil, false
 	}
 	if page.IsRoot(&base) {
-		apiError(c, http.StatusNotFound, "page not found")
+		apiError(w, http.StatusNotFound, "page not found")
 		return nil, nil, false
 	}
-	obj, err := page.MaterializePage(c.Request.Context(), s.db, &base)
+	obj, err := page.MaterializePage(r.Context(), s.db, &base)
 	if err != nil {
-		apiError(c, http.StatusInternalServerError, "materialize: "+err.Error())
+		apiError(w, http.StatusInternalServerError, "materialize: "+err.Error())
 		return nil, nil, false
 	}
 	return &base, obj, true

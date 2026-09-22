@@ -25,7 +25,7 @@ func doRaw(t *testing.T, env *testEnv, method, path, cookie string) *httptest.Re
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
 	}
 	w := httptest.NewRecorder()
-	env.server.Engine().ServeHTTP(w, req)
+	env.server.Handler().ServeHTTP(w, req)
 	return w
 }
 
