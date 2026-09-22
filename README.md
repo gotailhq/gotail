@@ -48,7 +48,10 @@ app.RegisterSetting(&models.SiteSettings{}) // before SetupAdmin
 
 app.SetupAdmin() // /admin/* (migrates registered snippet tables)
 app.SetupSite()  // /* (public, incl. /media/*, /static/*, /sitemap.xml, /robots.txt)
-log.Fatal(app.Run(":8080"))
+
+if err := app.Run(":8080"); err != nil {
+    log.Fatal(err)
+}
 ```
 
 ## Configuration

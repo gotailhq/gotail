@@ -33,9 +33,9 @@ func runInit(args []string) error {
 	}
 
 	files := map[string]string{
-		"go.mod":                            goModTemplate(name, modulePath, version, root),
-		"main.go":                           mainTemplate(name, modulePath),
-		filepath.Join("models", "page.go"):  pageTemplate(modulePath),
+		"go.mod":                           goModTemplate(name, modulePath, version, root),
+		"main.go":                          mainTemplate(name, modulePath),
+		filepath.Join("models", "page.go"): pageTemplate(modulePath),
 		filepath.Join("templates", "home_page.html"): homePageHTML,
 	}
 	for path, content := range files {
@@ -201,7 +201,10 @@ func main() {
 
 	app.SetupAdmin() // /admin/*
 	app.SetupSite()  // /* (public, incl. /media/*, /sitemap.xml, /robots.txt)
-	log.Fatal(app.Run("localhost:8080"))
+
+	if err := app.Run("localhost:8080"); err != nil {
+		log.Fatal(err)
+	}
 }
 `, modulePath, name)
 }
@@ -219,8 +222,8 @@ import (
 )
 
 type HomePage struct {
-	page.BasePage ` + bt + `gorm:"embedded"` + bt + `
-	Body          string ` + bt + `json:"body" gorm:"size:2000;index"` + bt + `
+	page.BasePage `+bt+`gorm:"embedded"`+bt+`
+	Body          string `+bt+`json:"body" gorm:"size:2000;index"`+bt+`
 }
 
 func (p HomePage) ContentType() string          { return "models.HomePage" }
