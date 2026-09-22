@@ -221,10 +221,7 @@ func newEnv(t *testing.T) *testEnv {
 	}
 
 	sessions := auth.NewStore(0)
-	enforcer, err := rbac.NewEnforcer()
-	if err != nil {
-		t.Fatal(err)
-	}
+	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {"admin.save": "Save"}})
@@ -245,9 +242,7 @@ func newEnv(t *testing.T) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := enforcer.AssignRole(fmt.Sprintf("user:%d", editorUser.ID), rbac.RoleEditor); err != nil {
-		t.Fatal(err)
-	}
+	enforcer.AssignRole(fmt.Sprintf("user:%d", editorUser.ID), rbac.RoleEditor)
 
 	adminTok, err := sessions.Create(adminUser.ID, adminUser.Email, true)
 	if err != nil {
@@ -1240,10 +1235,7 @@ func TestSetupFlow(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &auth.User{}, &versioning.Revision{})
 
 	sessions := auth.NewStore(0)
-	enforcer, err := rbac.NewEnforcer()
-	if err != nil {
-		t.Fatal(err)
-	}
+	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})

@@ -461,7 +461,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_ = s.enforcer.SetRole(rbac.UserKey(b.ID), "") // drop the stale role assignment
+	s.enforcer.SetRole(rbac.UserKey(b.ID), "") // drop the stale role assignment
 	s.sessions.DestroyUser(b.ID)              // and any live session
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -587,7 +587,7 @@ func (s *Server) applyRole(u *auth.User) {
 	if s.enforcer == nil || u.ID == 0 {
 		return
 	}
-	_ = s.enforcer.SetRole(rbac.UserKey(u.ID), u.Role)
+	s.enforcer.SetRole(rbac.UserKey(u.ID), u.Role)
 }
 
 // syncRoles loads every account's group into the enforcer at startup.
@@ -600,7 +600,7 @@ func (s *Server) syncRoles() {
 		return // e.g. the users table does not exist yet
 	}
 	for id, role := range assignments {
-		_ = s.enforcer.SetRole(rbac.UserKey(id), role)
+		s.enforcer.SetRole(rbac.UserKey(id), role)
 	}
 }
 

@@ -167,9 +167,7 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 	if err := env.db.Model(&editor).Updates(map[string]any{"is_superuser": false, "role": rbac.RoleViewer}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := env.enforcer.SetRole(fmt.Sprintf("user:%d", editor.ID), rbac.RoleViewer); err != nil {
-		t.Fatal(err)
-	}
+	env.enforcer.SetRole(fmt.Sprintf("user:%d", editor.ID), rbac.RoleViewer)
 	var root struct{ ID uint }
 	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
 		t.Fatal(err)

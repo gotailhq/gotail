@@ -225,10 +225,7 @@ func New(cfg Config) (*App, error) {
 	}
 
 	sessions := auth.NewStore(0)
-	enforcer, err := rbac.NewEnforcer()
-	if err != nil {
-		return nil, fmt.Errorf("gotail: building enforcer: %w", err)
-	}
+	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	// Pages know their own public URL (BasePage.GetURL / GetAbsoluteURL). A
 	// page read through the store resolves the site root as it is read; a page

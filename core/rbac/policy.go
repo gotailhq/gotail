@@ -62,10 +62,10 @@ type Enforcer struct {
 // NewEnforcer builds an empty enforcer: every permission comes from the stored
 // groups, so no rule exists until the policies are loaded (Store.EnsureStorage /
 // Store.Reload).
-func NewEnforcer() (*Enforcer, error) {
+func NewEnforcer() *Enforcer {
 	en := &Enforcer{}
 	en.set.Store(newPermSet())
-	return en, nil
+	return en
 }
 
 // snapshot returns the current policy set.
@@ -107,21 +107,20 @@ func (en *Enforcer) install(policies map[string][]Perm) {
 
 // AssignRole links a user id to a role. Linking a role the user already holds
 // changes nothing.
-func (en *Enforcer) AssignRole(userID, role string) error {
+func (en *Enforcer) AssignRole(userID, role string) {
 	if role == "" {
-		return nil
+		return
 	}
 	en.mu.Lock()
 	defer en.mu.Unlock()
 	next := en.snapshot().clone()
 	for _, existing := range next.userRoles[userID] {
 		if existing == role {
-			return nil
+			return
 		}
 	}
 	next.userRoles[userID] = append(next.userRoles[userID], role)
 	en.set.Store(next)
-	return nil
 }
 
 // HasPermission reports whether userID may perform act on obj.
@@ -158,7 +157,7 @@ func (en *Enforcer) RolesOf(userID string) []string {
 
 // AddPolicy grants a permission to a subject directly — a role name or a user
 // id, without a role link.
-func (en *Enforcer) AddPolicy(sub, obj, act string) error {
+func (en *Enforcer) AddPolicy(sub, obj, act string) {
 	en.mu.Lock()
 	defer en.mu.Unlock()
 	next := en.snapshot().clone()
@@ -175,11 +174,10 @@ func (en *Enforcer) AddPolicy(sub, obj, act string) error {
 		next.rolePerms[sub][perm] = true
 	}
 	en.set.Store(next)
-	return nil
 }
 
 // RemoveRole unlinks a user from a role.
-func (en *Enforcer) RemoveRole(userID, role string) error {
+func (en *Enforcer) RemoveRole(userID, role string) {
 	en.mu.Lock()
 	defer en.mu.Unlock()
 	next := en.snapshot().clone()
@@ -195,19 +193,16 @@ func (en *Enforcer) RemoveRole(userID, role string) error {
 		next.userRoles[userID] = kept
 	}
 	en.set.Store(next)
-	return nil
 }
 
 // SetRole makes role the user's only role, clearing anything assigned before.
 // An empty role revokes every role the user holds.
-func (en *Enforcer) SetRole(userID, role string) error {
+func (en *Enforcer) SetRole(userID, role string) {
 	for _, existing := range en.RolesOf(userID) {
-		if err := en.RemoveRole(userID, existing); err != nil {
-			return err
-		}
+		en.RemoveRole(userID, existing)
 	}
 	if role == "" {
-		return nil
+		return
 	}
-	return en.AssignRole(userID, role)
+	en.AssignRole(userID, role)
 }

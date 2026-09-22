@@ -23,10 +23,7 @@ type storeEnv struct {
 func setup(t *testing.T) *storeEnv {
 	t.Helper()
 	db := testutil.NewTestDB(t, &auth.User{})
-	en, err := rbac.NewEnforcer()
-	if err != nil {
-		t.Fatal(err)
-	}
+	en := rbac.NewEnforcer()
 	sto := rbac.NewStore(db, en)
 	if err := sto.EnsureStorage(); err != nil {
 		t.Fatal(err)
@@ -44,13 +41,8 @@ func TestSplitPerm(t *testing.T) {
 // TestNoPoliciesWithoutStore: the enforcer starts empty, so a project that
 // never opens a role store grants nothing.
 func TestNoPoliciesWithoutStore(t *testing.T) {
-	en, err := rbac.NewEnforcer()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := en.AssignRole("user:1", rbac.RoleAdmin); err != nil {
-		t.Fatal(err)
-	}
+	en := rbac.NewEnforcer()
+	en.AssignRole("user:1", rbac.RoleAdmin)
 	if en.HasPerm("user:1", rbac.PermPageCreate) {
 		t.Error("admin has permissions without stored groups")
 	}
@@ -92,9 +84,7 @@ func TestBuiltInRolesSeeded(t *testing.T) {
 
 func TestAdminFullAccess(t *testing.T) {
 	env := setup(t)
-	if err := env.en.AssignRole("user:1", rbac.RoleAdmin); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AssignRole("user:1", rbac.RoleAdmin)
 	for _, perm := range rbac.AllPermissions() {
 		if !env.en.HasPerm("user:1", perm) {
 			t.Errorf("admin missing %q", perm)
@@ -104,9 +94,7 @@ func TestAdminFullAccess(t *testing.T) {
 
 func TestEditorScope(t *testing.T) {
 	env := setup(t)
-	if err := env.en.AssignRole("user:2", rbac.RoleEditor); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AssignRole("user:2", rbac.RoleEditor)
 	for _, want := range []rbac.Perm{
 		rbac.PermPageCreate, rbac.PermPageEdit, rbac.PermPagePublish,
 		rbac.PermPageUnpublish, rbac.PermPageDelete, rbac.PermSnippetCreate,
@@ -128,9 +116,7 @@ func TestEditorScope(t *testing.T) {
 
 func TestModeratorExtra(t *testing.T) {
 	env := setup(t)
-	if err := env.en.AssignRole("user:3", rbac.RoleModerator); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AssignRole("user:3", rbac.RoleModerator)
 	if !env.en.HasPerm("user:3", rbac.PermPageApprove) || !env.en.HasPerm("user:3", rbac.PermPageReject) {
 		t.Error("moderator should approve/reject")
 	}
@@ -141,9 +127,7 @@ func TestModeratorExtra(t *testing.T) {
 
 func TestViewerReadOnly(t *testing.T) {
 	env := setup(t)
-	if err := env.en.AssignRole("user:4", rbac.RoleViewer); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AssignRole("user:4", rbac.RoleViewer)
 	for _, want := range []rbac.Perm{rbac.PermPageView, rbac.PermSnippetView, rbac.PermAuditView} {
 		if !env.en.HasPerm("user:4", want) {
 			t.Errorf("viewer should have %q", want)
@@ -169,9 +153,7 @@ func TestNoRoleNoAccess(t *testing.T) {
 func TestCustomPolicy(t *testing.T) {
 	env := setup(t)
 	// Direct per-user policy (no role link needed).
-	if err := env.en.AddPolicy("user:9", "page", "publish"); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AddPolicy("user:9", "page", "publish")
 	if !env.en.HasPerm("user:9", rbac.PermPagePublish) {
 		t.Error("custom direct policy not effective")
 	}
@@ -180,12 +162,8 @@ func TestCustomPolicy(t *testing.T) {
 	}
 
 	// A direct policy survives role changes: it is not stored as a role link.
-	if err := env.en.SetRole("user:9", rbac.RoleViewer); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.en.SetRole("user:9", ""); err != nil {
-		t.Fatal(err)
-	}
+	env.en.SetRole("user:9", rbac.RoleViewer)
+	env.en.SetRole("user:9", "")
 	if !env.en.HasPerm("user:9", rbac.PermPagePublish) {
 		t.Error("direct policy lost when the role was cleared")
 	}
@@ -212,9 +190,7 @@ func TestCustomGroup(t *testing.T) {
 	if role.Label() != "Publisher" || len(role.Permissions) != 2 {
 		t.Fatalf("stored group = %+v", role)
 	}
-	if err := env.en.AssignRole("user:10", "publisher"); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AssignRole("user:10", "publisher")
 	if !env.en.HasPerm("user:10", rbac.PermPagePublish) {
 		t.Error("custom group policy not effective")
 	}
@@ -231,9 +207,7 @@ func TestCustomGroup(t *testing.T) {
 // its members may do on the next check, without restarting anything.
 func TestGroupPermissionUpdateIsImmediate(t *testing.T) {
 	env := setup(t)
-	if err := env.en.AssignRole("user:11", rbac.RoleEditor); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AssignRole("user:11", rbac.RoleEditor)
 	if env.en.HasPerm("user:11", rbac.PermPageApprove) {
 		t.Fatal("editor should not approve content yet")
 	}
@@ -363,10 +337,7 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	en, err := rbac.NewEnforcer()
-	if err != nil {
-		t.Fatal(err)
-	}
+	en := rbac.NewEnforcer()
 	sto := rbac.NewStore(db, en)
 	// Opening the store is the migration: it must not try to insert the
 	// defaults over the existing rows.
@@ -408,15 +379,11 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 		t.Error("the project's own group was labelled as a default")
 	}
 	// The enforcer picked the stored matrix up.
-	if err := en.AssignRole("user:1", rbac.RoleAdmin); err != nil {
-		t.Fatal(err)
-	}
+	en.AssignRole("user:1", rbac.RoleAdmin)
 	if !en.HasPerm("user:1", rbac.PermPageCreate) {
 		t.Error("policies were not loaded from an existing project")
 	}
-	if err := en.AssignRole("user:2", rbac.RoleViewer); err != nil {
-		t.Fatal(err)
-	}
+	en.AssignRole("user:2", rbac.RoleViewer)
 	if !en.HasPerm("user:2", rbac.PermPageView) || en.HasPerm("user:2", rbac.PermPageEdit) {
 		t.Error("a stored matrix was not enforced as stored")
 	}
@@ -473,9 +440,7 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 	if len(editor.Permissions) != 15 || !editor.IsBuiltIn {
 		t.Errorf("editor after reopening = %+v", editor)
 	}
-	if err := env.en.AssignRole("user:1", rbac.RoleEditor); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AssignRole("user:1", rbac.RoleEditor)
 	if !env.en.HasPerm("user:1", rbac.PermPagePublish) {
 		t.Error("policies were lost while reopening the store")
 	}
@@ -528,9 +493,7 @@ func TestGroupRenameMovesAccounts(t *testing.T) {
 	if err := env.db.Create(u).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := env.en.SetRole(fmt.Sprintf("user:%d", u.ID), "author"); err != nil {
-		t.Fatal(err)
-	}
+	env.en.SetRole(fmt.Sprintf("user:%d", u.ID), "author")
 	if err := env.sto.UpdateRole("author", rbac.Role{Name: "writers", DisplayName: "Writers"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
@@ -681,9 +644,7 @@ func TestRegisterGroupsSection(t *testing.T) {
 	if len(stored.Permissions) != 2 {
 		t.Fatalf("stored permissions = %v: a registered key was dropped", stored.Permissions)
 	}
-	if err := env.en.AssignRole("user:7", "product_manager"); err != nil {
-		t.Fatal(err)
-	}
+	env.en.AssignRole("user:7", "product_manager")
 	if !env.en.HasPerm("user:7", publish) {
 		t.Error("a registered permission is not enforced")
 	}

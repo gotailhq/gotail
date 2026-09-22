@@ -28,12 +28,8 @@ func TestPermAllows(t *testing.T) {
 	}
 	// The account's group has to be mirrored into the enforcer, exactly as the
 	// admin does when an account is saved.
-	if err := env.en.SetRole(rbac.UserKey(member.ID), member.Role); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.en.SetRole(rbac.UserKey(outsider.ID), outsider.Role); err != nil {
-		t.Fatal(err)
-	}
+	env.en.SetRole(rbac.UserKey(member.ID), member.Role)
+	env.en.SetRole(rbac.UserKey(outsider.ID), outsider.Role)
 
 	for _, tc := range []struct {
 		name string

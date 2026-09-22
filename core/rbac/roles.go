@@ -519,9 +519,7 @@ func (s *Store) moveAccounts(from, to string) error {
 		return fmt.Errorf("rbac: loading accounts of role %q: %w", to, err)
 	}
 	for _, u := range users {
-		if err := s.en.SetRole(UserKey(u.ID), to); err != nil {
-			return err
-		}
+		s.en.SetRole(UserKey(u.ID), to)
 	}
 	return nil
 }
