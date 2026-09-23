@@ -30,7 +30,7 @@
 
 ## Features
 
-- **Pages**: where your content lives, tree-structured, with a revision history and a diff between any two versions.
+- **Pages**: where your content lives, tree-structured, with a revision history and publishing workflow.
 - **Snippets**: reusable content, something that appears in more than one place.
 - **Settings**: site-wide values, like contact details, footer text, and feature flags. Things you would otherwise hardcode.
 - **Media library**: images and documents, with a file pickers & drag-and-drop uploads. No more URL pasting from shady file hosts.
