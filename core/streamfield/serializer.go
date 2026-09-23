@@ -11,11 +11,13 @@ import (
 // work without dialect-specific SQL.
 func (s Schema[T]) GormDataType() string { return "jsonb" }
 
-// Value serializes the stream as {"items":[...]} for storage.
+// Value serializes the stream as {"items":[...]} for storage, with every payload
+// in its canonical shape — so a row written before the bare shape existed is
+// rewritten canonical the next time it is saved.
 func (s Schema[T]) Value() (driver.Value, error) {
 	wire := struct {
 		Items []TypedBlock `json:"items"`
-	}{Items: s.Items}
+	}{Items: s.canonicalItems()}
 	if wire.Items == nil {
 		wire.Items = []TypedBlock{}
 	}
@@ -26,9 +28,25 @@ func (s Schema[T]) Value() (driver.Value, error) {
 	return b, nil
 }
 
-// Scan deserializes a stored payload into the schema's items. Disallowed
-// block types are rejected immediately (allowed types are enforced at
-// storage boundaries too).
+// canonicalItems returns the schema's items with every payload in its canonical
+// shape, leaving the schema itself untouched.
+func (s Schema[T]) canonicalItems() []TypedBlock {
+	if s.Items == nil {
+		return nil
+	}
+	out := make([]TypedBlock, len(s.Items))
+	copy(out, s.Items)
+	for i := range out {
+		if b, ok := s.blockFor(out[i].Type); ok {
+			out[i].Value = FlatPayload(b, out[i].Value)
+		}
+	}
+	return out
+}
+
+// Scan deserializes a stored payload into the schema's items, in canonical
+// shape. Disallowed block types are rejected immediately (allowed types are
+// enforced at storage boundaries too).
 func (s *Schema[T]) Scan(value any) error {
 	if value == nil {
 		s.Items = nil
@@ -54,9 +72,11 @@ func (s *Schema[T]) Scan(value any) error {
 		return fmt.Errorf("streamfield: decoding items: %w", err)
 	}
 	for i, item := range wire.Items {
-		if !s.Allowed(item.Type) {
+		b, ok := s.blockFor(item.Type)
+		if !ok {
 			return fmt.Errorf("streamfield: item %d has disallowed block type %q", i, item.Type)
 		}
+		wire.Items[i].Value = FlatPayload(b, item.Value)
 	}
 	s.Items = wire.Items
 	return nil

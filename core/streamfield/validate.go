@@ -14,7 +14,7 @@ func (s Schema[T]) Validate() error {
 		if !s.Allowed(item.Type) {
 			return fmt.Errorf("streamfield: item %d has disallowed block type %q", i, item.Type)
 		}
-		b, err := item.Resolved()
+		b, err := s.resolveItem(item)
 		if err != nil {
 			return err
 		}
@@ -51,7 +51,7 @@ func (s Schema[T]) ValidateItem(i int) error {
 	if !s.Allowed(item.Type) {
 		return fmt.Errorf("streamfield: item %d has disallowed block type %q", i, item.Type)
 	}
-	b, err := item.Resolved()
+	b, err := s.resolveItem(item)
 	if err != nil {
 		return err
 	}
@@ -60,13 +60,14 @@ func (s Schema[T]) ValidateItem(i int) error {
 
 // ValidateValue validates a raw JSON payload for one concrete block (used by
 // the admin form when editing a single item before saving the whole stream).
+// The payload may be in either shape: bare or the block's object form.
 func ValidateValue(blockType string, raw json.RawMessage) error {
 	b, ok := LookupBlock(blockType)
 	if !ok {
 		return fmt.Errorf("streamfield: unknown block type %q", blockType)
 	}
 	if len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, b); err != nil {
+		if err := json.Unmarshal(ObjectPayload(b, raw), b); err != nil {
 			return fmt.Errorf("streamfield: decoding block %q: %w", blockType, err)
 		}
 	}

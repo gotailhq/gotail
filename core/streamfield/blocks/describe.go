@@ -130,8 +130,9 @@ func (s *structInstance) Describe() streamfield.BlockView {
 		}
 		// Defaults are resolved per form description, so a func() any is
 		// re-evaluated on every request — the same dynamic semantics as
-		// snippet/setting Defaults(). The SPA receives the stored JSON shape:
-		// bare values are wrapped under the block's DefaultKey.
+		// snippet/setting Defaults(). The SPA receives the stored shape: a
+		// single-value block is served its bare value, a composite block its
+		// object.
 		if d, ok := resolveDefault(f.Default); ok {
 			bf.Default = defaultPayload(f.Block, d)
 		}

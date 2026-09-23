@@ -28,6 +28,14 @@ func (limitedSchema) Blocks() []streamfield.Block {
 	return []streamfield.Block{limitedBlock{}, blocks.BooleanBlock{}}
 }
 
+// limitedCharSchema declares a configured CharBlock, which is where a block's
+// own settings (MaxLength) live now that a payload holds nothing but its value.
+type limitedCharSchema struct{}
+
+func (limitedCharSchema) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.CharBlock{MaxLength: 5}}
+}
+
 type limitedBlock struct {
 	Text string `json:"text"`
 }
@@ -199,5 +207,69 @@ func TestAllowedBlockTypes(t *testing.T) {
 		if !labels[want] {
 			t.Errorf("missing label %q in %v", want, labels)
 		}
+	}
+}
+
+// TestPayloadShapes covers the canonical stored shape: a block that holds a
+// single value is stored bare, a block that holds several keeps its object, and
+// a custom block is left alone. Payloads in the object shape — what rows held
+// before the bare shape existed — are read and rewritten canonical.
+func TestPayloadShapes(t *testing.T) {
+	setupRegistry(t)
+
+	s := streamfield.Schema[testSchema]{}
+	s.Items = []streamfield.TypedBlock{
+		{Type: "char", Value: json.RawMessage(`{"value":"Hello"}`)},
+		{Type: "rich_text", Value: json.RawMessage(`{"html":"<p>World</p>"}`)},
+		{Type: "block_quote", Value: json.RawMessage(`{"content":"Quoted","citation":"me"}`)},
+		{Type: "limited", Value: json.RawMessage(`{"text":"kept"}`)},
+	}
+	raw, err := s.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`{"type":"char","value":"Hello"}`,
+		`{"type":"rich_text","value":"\u003cp\u003eWorld\u003c/p\u003e"}`, // json.Marshal escapes HTML in a raw payload
+		`{"type":"block_quote","value":{"content":"Quoted","citation":"me"}}`,
+		`{"type":"limited","value":{"text":"kept"}}`,
+	} {
+		if !strings.Contains(string(raw.([]byte)), want) {
+			t.Errorf("stored shape %s missing %s", raw, want)
+		}
+	}
+
+	// The bare shape decodes and renders, and the schema's own items are left
+	// as they were: canonicalising happens on the way out.
+	var bare streamfield.Schema[testSchema]
+	if err := bare.Scan([]byte(`{"items":[{"type":"char","value":"Hello"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(bare.Items[0].Value); got != `"Hello"` {
+		t.Errorf("scanned payload = %s", got)
+	}
+	if out := string(bare.Content()); !strings.Contains(out, "Hello") {
+		t.Errorf("bare payload did not render: %s", out)
+	}
+	if got := string(s.Items[0].Value); got != `{"value":"Hello"}` {
+		t.Errorf("Value() rewrote the schema's items: %s", got)
+	}
+}
+
+// TestDeclaredPrototypeGovernsValidation covers the configuration that lives on
+// the block instance the marker type declares: the payload carries the value, not
+// the block's own settings.
+func TestDeclaredPrototypeGovernsValidation(t *testing.T) {
+	setupRegistry(t)
+
+	s := streamfield.Schema[limitedCharSchema]{}
+	s.Items = []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`"too long"`)}}
+	if err := s.Validate(); err == nil {
+		t.Error("Validate should apply the declared CharBlock MaxLength")
+	}
+
+	s.Items = []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`"ok"`)}}
+	if err := s.Validate(); err != nil {
+		t.Errorf("value within the declared MaxLength rejected: %v", err)
 	}
 }

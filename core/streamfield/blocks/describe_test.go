@@ -106,8 +106,8 @@ func TestStructFieldDefaults(t *testing.T) {
 	RegisterAll()
 	defer streamfield.ResetBlocks()
 
-	// Bare values are wrapped into the block's stored shape (what is served
-	// and what would be saved), e.g. Default: true becomes {"value": true}.
+	// A single-value block stores the bare value, so that is what a bare
+	// Default: true is served as.
 	sv := RegisterStructBlock("struct.defaults",
 		StructField{Name: "title", Block: CharBlock{}, Default: "Hello"},
 		StructField{Name: "featured", Block: BooleanBlock{}, Default: true},
@@ -116,14 +116,14 @@ func TestStructFieldDefaults(t *testing.T) {
 	if len(v.Fields) != 2 {
 		t.Fatalf("fields = %+v", v.Fields)
 	}
-	if d, ok := v.Fields[0].Default.(map[string]any); !ok || d["value"] != "Hello" {
+	if v.Fields[0].Default != "Hello" {
 		t.Errorf("title default = %v", v.Fields[0].Default)
 	}
-	if d, ok := v.Fields[1].Default.(map[string]any); !ok || d["value"] != true {
+	if v.Fields[1].Default != true {
 		t.Errorf("featured default = %v", v.Fields[1].Default)
 	}
 
-	// Blocks without a single raw key take defaults in their full stored JSON
+	// Blocks that store an object take defaults in their full stored JSON
 	// shape (the map form passes through unchanged).
 	sv2 := RegisterStructBlock("struct.payload",
 		StructField{Name: "quote", Block: BlockQuoteBlock{}, Default: map[string]any{"content": "Hello", "citation": "World"}},
@@ -142,10 +142,10 @@ func TestStructFieldDefaults(t *testing.T) {
 	)
 	v1 := streamfield.DescribeBlock(fn)
 	v2 := streamfield.DescribeBlock(fn)
-	d1, _ := v1.Fields[0].Default.(map[string]any)
-	d2, _ := v2.Fields[0].Default.(map[string]any)
-	if d1["value"].(int64)+1 != d2["value"].(int64) {
-		t.Errorf("fn defaults not re-evaluated per description: %v, %v", d1["value"], d2["value"])
+	d1, _ := v1.Fields[0].Default.(int64)
+	d2, _ := v2.Fields[0].Default.(int64)
+	if d1+1 != d2 {
+		t.Errorf("fn defaults not re-evaluated per description: %v, %v", d1, d2)
 	}
 }
 

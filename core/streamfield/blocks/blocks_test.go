@@ -285,12 +285,13 @@ func TestStructBlock(t *testing.T) {
 		t.Error("invalid datetime inside struct should fail")
 	}
 
-	// Round-trip serialization (json.Marshal invokes the block's MarshalJSON).
+	// Round-trip serialization (json.Marshal invokes the block's MarshalJSON):
+	// a field holding a single-value block is emitted bare.
 	b, err := json.Marshal(proto)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"title":{"value":"Hello"}`) {
+	if !strings.Contains(string(b), `"title":"Hello"`) || !strings.Contains(string(b), `"published":"2024-05-01T10:00:00Z"`) {
 		t.Errorf("marshal = %s", b)
 	}
 }
@@ -323,6 +324,49 @@ func TestStreamBlock(t *testing.T) {
 	_ = json.Unmarshal([]byte(`{"items":[{"type":"image","value":{"image_id":1}}]}`), bad)
 	if err := bad.Validate(); err == nil {
 		t.Error("disallowed block in stream should fail validation")
+	}
+
+	// Items are emitted with bare payloads: the object shape above is read, the
+	// bare shape is written.
+	b, err := json.Marshal(proto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `{"type":"char","value":"Hi"}`) {
+		t.Errorf("stream marshal = %s", b)
+	}
+}
+
+// TestNestedPayloadsAreCanonical covers the payloads inside a composite block:
+// they follow the same shape as a top-level one, at any depth.
+func TestNestedPayloadsAreCanonical(t *testing.T) {
+	setup(t)
+
+	structBlock := blocks.RegisterStructBlock("card",
+		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "quote", Block: blocks.BlockQuoteBlock{}},
+	)
+	raw := json.RawMessage(`{"title":{"value":"Hello"},"quote":{"content":"Q","citation":"c"}}`)
+	want := `{"quote":{"content":"Q","citation":"c"},"title":"Hello"}`
+	if got := string(streamfield.FlatPayload(structBlock, raw)); got != want {
+		t.Errorf("struct payload = %s, want %s", got, want)
+	}
+
+	streamBlock := blocks.RegisterStreamBlock("callouts", blocks.CharBlock{}, blocks.RichTextBlock{})
+	raw = json.RawMessage(`{"items":[{"type":"char","value":{"value":"Hi"}},{"type":"rich_text","value":{"html":"x"}}]}`)
+	want = `{"items":[{"type":"char","value":"Hi"},{"type":"rich_text","value":"x"}]}`
+	if got := string(streamfield.FlatPayload(streamBlock, raw)); got != want {
+		t.Errorf("stream payload = %s, want %s", got, want)
+	}
+
+	// A struct nested in a struct is canonicalised all the way down.
+	outer := blocks.RegisterStructBlock("wrapper",
+		blocks.StructField{Name: "card", Block: structBlock},
+	)
+	raw = json.RawMessage(`{"card":{"title":{"value":"Hi"},"quote":{"content":"Q","citation":"c"}}}`)
+	want = `{"card":{"quote":{"content":"Q","citation":"c"},"title":"Hi"}}`
+	if got := string(streamfield.FlatPayload(outer, raw)); got != want {
+		t.Errorf("nested struct payload = %s, want %s", got, want)
 	}
 }
 

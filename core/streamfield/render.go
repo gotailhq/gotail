@@ -11,7 +11,7 @@ import (
 func (s Schema[T]) RenderPublic(ctx context.Context) (template.HTML, error) {
 	var sb strings.Builder
 	for i := range s.Items {
-		b, err := s.Items[i].Resolved()
+		b, err := s.resolveItem(s.Items[i])
 		if err != nil {
 			return "", err
 		}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // Diff statuses used in the diff display.
@@ -147,7 +149,9 @@ func diffMaps(old, new map[string]interface{}) []FieldDiff {
 	return out
 }
 
-// streamItems extracts the block list from a StreamField wire value.
+// streamItems extracts the block list from a StreamField wire value, with every
+// payload in its canonical shape: a revision written before single-value blocks
+// were stored bare then compares equal to the same content written after.
 func streamItems(v interface{}) ([]map[string]interface{}, bool) {
 	obj, ok := v.(map[string]interface{})
 	if !ok {
@@ -163,9 +167,37 @@ func streamItems(v interface{}) ([]map[string]interface{}, bool) {
 		if !ok {
 			return nil, false
 		}
-		items = append(items, m)
+		items = append(items, canonicalItem(m))
 	}
 	return items, true
+}
+
+// canonicalItem returns one stream item with its payload in canonical shape. A
+// block type that is not registered is left as it is.
+func canonicalItem(item map[string]interface{}) map[string]interface{} {
+	typeID, _ := item["type"].(string)
+	b, ok := streamfield.LookupBlock(typeID)
+	if !ok {
+		return item
+	}
+	raw, err := json.Marshal(item["value"])
+	if err != nil {
+		return item
+	}
+	flat := streamfield.FlatPayload(b, raw)
+	if string(flat) == string(raw) {
+		return item
+	}
+	var value interface{}
+	if err := json.Unmarshal(flat, &value); err != nil {
+		return item
+	}
+	canonical := make(map[string]interface{}, len(item))
+	for k, v := range item {
+		canonical[k] = v
+	}
+	canonical["value"] = value
+	return canonical
 }
 
 // diffStreamBlocks compares two block lists: added/removed blocks are

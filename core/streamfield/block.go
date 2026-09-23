@@ -30,14 +30,32 @@ type BlockMeta struct {
 	MinCount    int    // 0 = no minimum
 }
 
-// RawDefaulter is implemented by blocks whose stored value is a single raw
-// payload under one JSON key. It lets a StructField default be given as the
-// bare value (Default: true) instead of the full stored shape
-// (Default: map[string]any{"value": true}); the value is wrapped under
-// DefaultKey before validation. Blocks without a single raw key (e.g.
-// block_quote, nested struct/stream fields) take defaults in their full
-// stored JSON shape only.
+// ScalarBlock is implemented by blocks whose stored payload is one JSON value
+// instead of an object of named fields: CharBlock, RichTextBlock, the choosers.
+// Such a payload is stored and emitted bare —
+//
+//	{"type":"char","value":"A short char field value"}
+//
+// — while a composite block keeps its object:
+//
+//	{"type":"block_quote","value":{"content":"…","citation":"…"}}
+//
+// ScalarKey names the JSON key that held the value in the object form
+// ({"value":"…"}), which is what payloads stored before the bare shape existed
+// decode from; both shapes are accepted on read.
+type ScalarBlock interface {
+	// ScalarKey is the JSON key holding this block's single value.
+	ScalarKey() string
+}
+
+// RawDefaulter is implemented by blocks whose StructField default may be given
+// as the bare value (Default: 3) instead of the full stored shape
+// (Default: map[string]any{"snippet_id": 3}); the value is wrapped under
+// DefaultKey before validation. Blocks that store a single value declare
+// ScalarBlock instead — for them the bare value already is the stored shape.
+// Blocks with neither (e.g. block_quote, nested struct/stream fields) take
+// defaults in their full stored JSON shape only.
 type RawDefaulter interface {
-	// DefaultKey is the JSON key holding this block's raw value.
+	// DefaultKey is the JSON key a bare default is wrapped under.
 	DefaultKey() string
 }

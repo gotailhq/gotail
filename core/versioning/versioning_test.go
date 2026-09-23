@@ -7,6 +7,8 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/core/versioning"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
@@ -153,6 +155,41 @@ func TestDiffRevisions(t *testing.T) {
 	}
 	if added != 1 || removed != 1 {
 		t.Errorf("stream add/remove = %d/%d (full: %+v)", added, removed, diffs)
+	}
+}
+
+// TestDiffIgnoresPayloadShape covers revisions written before a single-value
+// block was stored bare: the same content in either shape is not a change.
+func TestDiffIgnoresPayloadShape(t *testing.T) {
+	streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	defer streamfield.ResetBlocks()
+
+	s, _ := setup(t)
+	ctx := context.Background()
+
+	legacy := map[string]interface{}{
+		"body": streamBody(map[string]interface{}{"type": "char", "value": map[string]interface{}{"value": "one"}}),
+	}
+	bare := map[string]interface{}{
+		"body": streamBody(map[string]interface{}{"type": "char", "value": "one"}),
+	}
+	if err := s.CreateRevision(ctx, ct, 5, legacy, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateRevision(ctx, ct, 5, bare, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListRevisions(ctx, ct, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffs, err := s.DiffRevisions(ctx, list[1].ID, list[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diffs) != 0 {
+		t.Errorf("payload shape alone reported as a change: %+v", diffs)
 	}
 }
 

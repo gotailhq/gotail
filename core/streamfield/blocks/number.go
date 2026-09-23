@@ -54,8 +54,8 @@ type numberInstance struct {
 	Value  any          `json:"value"`
 }
 
-func (n *numberInstance) Type() string       { return n.TypeID }
-func (n *numberInstance) DefaultKey() string { return "value" }
+func (n *numberInstance) Type() string      { return n.TypeID }
+func (n *numberInstance) ScalarKey() string { return "value" }
 func (n *numberInstance) Meta() streamfield.BlockMeta {
 	m := numberMeta[n.kind]
 	return streamfield.BlockMeta{Label: humanize(n.TypeID), Icon: m.icon, Description: m.desc, Category: "Field"}

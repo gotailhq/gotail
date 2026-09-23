@@ -17,6 +17,7 @@
 package blocks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -93,8 +94,8 @@ type CharBlock struct {
 	MaxLength int    `json:"max_length,omitempty"`
 }
 
-func (b CharBlock) Type() string       { return "char" }
-func (b CharBlock) DefaultKey() string { return "value" }
+func (b CharBlock) Type() string      { return "char" }
+func (b CharBlock) ScalarKey() string { return "value" }
 func (b CharBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Char", Icon: "text", Description: "Short text field", Category: "Field"}
 }
@@ -117,8 +118,8 @@ type TextBlock struct {
 	Value string `json:"value"`
 }
 
-func (b TextBlock) Type() string       { return "text" }
-func (b TextBlock) DefaultKey() string { return "value" }
+func (b TextBlock) Type() string      { return "text" }
+func (b TextBlock) ScalarKey() string { return "value" }
 func (b TextBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Text", Icon: "align-left", Description: "Long text field", Category: "Field"}
 }
@@ -134,8 +135,8 @@ type EmailBlock struct {
 	Value string `json:"value"`
 }
 
-func (b EmailBlock) Type() string       { return "email" }
-func (b EmailBlock) DefaultKey() string { return "value" }
+func (b EmailBlock) Type() string      { return "email" }
+func (b EmailBlock) ScalarKey() string { return "value" }
 func (b EmailBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Email", Icon: "at", Description: "Email address", Category: "Field"}
 }
@@ -157,8 +158,8 @@ type IntegerBlock struct {
 	Value int64 `json:"value"`
 }
 
-func (b IntegerBlock) Type() string       { return "integer" }
-func (b IntegerBlock) DefaultKey() string { return "value" }
+func (b IntegerBlock) Type() string      { return "integer" }
+func (b IntegerBlock) ScalarKey() string { return "value" }
 func (b IntegerBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Integer", Icon: "hash", Description: "Whole number", Category: "Field"}
 }
@@ -172,8 +173,8 @@ type FloatBlock struct {
 	Value float64 `json:"value"`
 }
 
-func (b FloatBlock) Type() string       { return "float" }
-func (b FloatBlock) DefaultKey() string { return "value" }
+func (b FloatBlock) Type() string      { return "float" }
+func (b FloatBlock) ScalarKey() string { return "value" }
 func (b FloatBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Float", Icon: "sigma", Description: "Decimal number (binary precision)", Category: "Field"}
 }
@@ -227,8 +228,8 @@ func (b *DecimalBlock) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (b DecimalBlock) Type() string       { return "decimal" }
-func (b DecimalBlock) DefaultKey() string { return "value" }
+func (b DecimalBlock) Type() string      { return "decimal" }
+func (b DecimalBlock) ScalarKey() string { return "value" }
 func (b DecimalBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Decimal", Icon: "circle-dot", Description: "Exact decimal number", Category: "Field"}
 }
@@ -278,7 +279,8 @@ type URLBlock struct {
 	Value string `json:"value"`
 }
 
-func (b URLBlock) Type() string { return "url" }
+func (b URLBlock) Type() string      { return "url" }
+func (b URLBlock) ScalarKey() string { return "value" }
 func (b URLBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "URL", Icon: "link", Description: "Web address", Category: "Field"}
 }
@@ -300,8 +302,8 @@ type BooleanBlock struct {
 	Value bool `json:"value"`
 }
 
-func (b BooleanBlock) Type() string       { return "boolean" }
-func (b BooleanBlock) DefaultKey() string { return "value" }
+func (b BooleanBlock) Type() string      { return "boolean" }
+func (b BooleanBlock) ScalarKey() string { return "value" }
 func (b BooleanBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Boolean", Icon: "toggle-right", Description: "Yes / No", Category: "Field"}
 }
@@ -318,8 +320,8 @@ type DateBlock struct {
 	Value string `json:"value"`
 }
 
-func (b DateBlock) Type() string       { return "date" }
-func (b DateBlock) DefaultKey() string { return "value" }
+func (b DateBlock) Type() string      { return "date" }
+func (b DateBlock) ScalarKey() string { return "value" }
 func (b DateBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Date", Icon: "calendar", Description: "Calendar date", Category: "Field"}
 }
@@ -341,8 +343,8 @@ type TimeBlock struct {
 	Value string `json:"value"`
 }
 
-func (b TimeBlock) Type() string       { return "time" }
-func (b TimeBlock) DefaultKey() string { return "value" }
+func (b TimeBlock) Type() string      { return "time" }
+func (b TimeBlock) ScalarKey() string { return "value" }
 func (b TimeBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Time", Icon: "clock", Description: "Time of day", Category: "Field"}
 }
@@ -366,8 +368,8 @@ type DateTimeBlock struct {
 	Value string `json:"value"`
 }
 
-func (b DateTimeBlock) Type() string       { return "datetime" }
-func (b DateTimeBlock) DefaultKey() string { return "value" }
+func (b DateTimeBlock) Type() string      { return "datetime" }
+func (b DateTimeBlock) ScalarKey() string { return "value" }
 func (b DateTimeBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "DateTime", Icon: "calendar-clock", Description: "Date and time", Category: "Field"}
 }
@@ -398,8 +400,8 @@ type RichTextBlock struct {
 	HTML string `json:"html"`
 }
 
-func (b RichTextBlock) Type() string       { return "rich_text" }
-func (b RichTextBlock) DefaultKey() string { return "html" }
+func (b RichTextBlock) Type() string      { return "rich_text" }
+func (b RichTextBlock) ScalarKey() string { return "html" }
 func (b RichTextBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Rich Text", Icon: "type", Description: "Formatted text with links and media", Category: "Text"}
 }
@@ -432,8 +434,8 @@ type RawHTMLBlock struct {
 	HTML string `json:"html"`
 }
 
-func (b RawHTMLBlock) Type() string       { return "raw_html" }
-func (b RawHTMLBlock) DefaultKey() string { return "html" }
+func (b RawHTMLBlock) Type() string      { return "raw_html" }
+func (b RawHTMLBlock) ScalarKey() string { return "html" }
 func (b RawHTMLBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Raw HTML", Icon: "code-2", Description: "Dangerous: raw HTML, admin only", Category: "Advanced"}
 }
@@ -487,8 +489,8 @@ type choiceInstance struct {
 	Value   string         `json:"value"`
 }
 
-func (c *choiceInstance) Type() string       { return c.TypeID }
-func (c *choiceInstance) DefaultKey() string { return "value" }
+func (c *choiceInstance) Type() string      { return c.TypeID }
+func (c *choiceInstance) ScalarKey() string { return "value" }
 func (c *choiceInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list", Description: "Single choice field", Category: "Field"}
 }
@@ -529,8 +531,8 @@ type multiChoiceInstance struct {
 	Values  []string       `json:"values"`
 }
 
-func (c *multiChoiceInstance) Type() string       { return c.TypeID }
-func (c *multiChoiceInstance) DefaultKey() string { return "values" }
+func (c *multiChoiceInstance) Type() string      { return c.TypeID }
+func (c *multiChoiceInstance) ScalarKey() string { return "values" }
 func (c *multiChoiceInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list-checks", Description: "Multiple choice field", Category: "Field"}
 }
@@ -612,13 +614,16 @@ func isChooserType(typeID string) bool {
 	return strings.HasPrefix(typeID, "snippet_ref.")
 }
 
-// defaultPayload converts a resolved default to the block's stored JSON
-// shape: map values are already payloads and pass through; bare values are
-// wrapped under the block's DefaultKey (Default: true becomes
-// {"value": true}). Blocks without a single raw key must be given their full
-// stored shape, which is what the map form is for.
+// defaultPayload converts a resolved default to the block's stored JSON shape:
+// map values are already payloads and pass through, a single-value block stores
+// the bare value (Default: true stays true), and a block that declares a
+// DefaultKey (the snippet ref) wraps it under that key. Blocks with neither must
+// be given their full stored shape, which is what the map form is for.
 func defaultPayload(b streamfield.Block, val any) any {
 	if _, isPayload := val.(map[string]any); isPayload {
+		return val
+	}
+	if _, scalar := b.(streamfield.ScalarBlock); scalar {
 		return val
 	}
 	if key, ok := b.(streamfield.RawDefaulter); ok {
@@ -645,6 +650,9 @@ func checkStructDefaults(typeID string, fields []StructField) {
 		if err != nil {
 			panic(fmt.Sprintf("streamfield: block %q field %q Default does not marshal to JSON: %v", typeID, f.Name, err))
 		}
+		// A stored payload is read through the block's object form, and a
+		// default is checked the same way.
+		raw = streamfield.ObjectPayload(f.Block, raw)
 		fresh, found := streamfield.LookupBlock(f.Block.Type())
 		if !found {
 			// Built-in blocks may be registered before RegisterAll runs (e.g.
@@ -679,11 +687,52 @@ func (s *structInstance) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (s structInstance) MarshalJSON() ([]byte, error) {
-	if s.vals == nil {
-		s.vals = map[string]json.RawMessage{}
+// fieldBlock returns the block declared for a field name, if any.
+func (s *structInstance) fieldBlock(name string) streamfield.Block {
+	for _, f := range s.fields {
+		if f.Name == name {
+			return f.Block
+		}
 	}
-	return json.Marshal(s.vals)
+	return nil
+}
+
+// CanonicaliseNested brings every declared field's payload into its canonical
+// shape, so a field holding a single-value block is stored bare like a
+// top-level block. Undeclared keys are left as they are.
+func (s *structInstance) CanonicaliseNested(raw json.RawMessage, canonicalise streamfield.CanonicaliseFunc) json.RawMessage {
+	var vals map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &vals); err != nil {
+		return raw
+	}
+	changed := false
+	for name, value := range vals {
+		next := canonicalise(s.fieldBlock(name), value)
+		if !bytes.Equal(next, value) {
+			vals[name] = next
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(vals)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+func (s structInstance) MarshalJSON() ([]byte, error) {
+	vals := s.vals
+	if vals == nil {
+		vals = map[string]json.RawMessage{}
+	}
+	raw, err := json.Marshal(vals)
+	if err != nil {
+		return nil, err
+	}
+	return s.CanonicaliseNested(raw, streamfield.FlatPayload), nil
 }
 
 func (s *structInstance) Type() string { return s.typeID }
@@ -704,7 +753,7 @@ func (s *structInstance) Validate() error {
 		if !found {
 			return fmt.Errorf("struct field %q: unknown block type %q", f.Name, f.Block.Type())
 		}
-		if err := json.Unmarshal(raw, b); err != nil {
+		if err := json.Unmarshal(streamfield.ObjectPayload(b, raw), b); err != nil {
 			return fmt.Errorf("struct field %q: %w", f.Name, err)
 		}
 		if err := b.Validate(); err != nil {
@@ -744,20 +793,67 @@ type streamInstance struct {
 	items   []streamfield.TypedBlock
 }
 
-func (s *streamInstance) UnmarshalJSON(data []byte) error {
+// itemsFromWire parses a stream block's payload: {"items":[...]}, or a bare
+// array, which is tolerated.
+func itemsFromWire(data []byte) ([]streamfield.TypedBlock, error) {
 	var wire struct {
 		Items []streamfield.TypedBlock `json:"items"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
-		// Tolerate a bare array.
 		var items []streamfield.TypedBlock
 		if aerr := json.Unmarshal(data, &items); aerr != nil {
-			return err
+			return nil, err
 		}
 		wire.Items = items
 	}
-	s.items = wire.Items
+	return wire.Items, nil
+}
+
+// canonicalItems brings every nested item payload into its canonical shape,
+// reporting whether anything changed.
+func canonicalItems(items []streamfield.TypedBlock, canonicalise streamfield.CanonicaliseFunc) ([]streamfield.TypedBlock, bool) {
+	changed := false
+	for i := range items {
+		b, found := streamfield.LookupBlock(items[i].Type)
+		if !found {
+			continue
+		}
+		next := canonicalise(b, items[i].Value)
+		if !bytes.Equal(next, items[i].Value) {
+			items[i].Value = next
+			changed = true
+		}
+	}
+	return items, changed
+}
+
+func (s *streamInstance) UnmarshalJSON(data []byte) error {
+	items, err := itemsFromWire(data)
+	if err != nil {
+		return err
+	}
+	s.items, _ = canonicalItems(items, streamfield.FlatPayload)
 	return nil
+}
+
+// CanonicaliseNested brings every nested item payload into its canonical shape,
+// so a stream block's items are stored and emitted like top-level ones.
+func (s *streamInstance) CanonicaliseNested(raw json.RawMessage, canonicalise streamfield.CanonicaliseFunc) json.RawMessage {
+	items, err := itemsFromWire(raw)
+	if err != nil {
+		return raw
+	}
+	items, changed := canonicalItems(items, canonicalise)
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(struct {
+		Items []streamfield.TypedBlock `json:"items"`
+	}{Items: items})
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 func (s streamInstance) MarshalJSON() ([]byte, error) {
@@ -835,7 +931,8 @@ type PageChooserBlock struct {
 	PageID uint `json:"page_id"`
 }
 
-func (b PageChooserBlock) Type() string { return "page_chooser" }
+func (b PageChooserBlock) Type() string      { return "page_chooser" }
+func (b PageChooserBlock) ScalarKey() string { return "page_id" }
 func (b PageChooserBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Page Chooser", Icon: "link", Description: "Link to a page", Category: "Chooser"}
 }
@@ -862,7 +959,8 @@ type DocumentChooserBlock struct {
 	DocumentID uint `json:"document_id"`
 }
 
-func (b DocumentChooserBlock) Type() string { return "document_chooser" }
+func (b DocumentChooserBlock) Type() string      { return "document_chooser" }
+func (b DocumentChooserBlock) ScalarKey() string { return "document_id" }
 func (b DocumentChooserBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Document Chooser", Icon: "file", Description: "Downloadable document", Category: "Chooser"}
 }
@@ -893,7 +991,8 @@ type ImageChooserBlock struct {
 	ImageID uint `json:"image_id"`
 }
 
-func (b ImageChooserBlock) Type() string { return "image_chooser" }
+func (b ImageChooserBlock) Type() string      { return "image_chooser" }
+func (b ImageChooserBlock) ScalarKey() string { return "image_id" }
 func (b ImageChooserBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Image Chooser", Icon: "image", Description: "Image from the media library", Category: "Chooser"}
 }
@@ -968,8 +1067,8 @@ type EmbedBlock struct {
 	URL string `json:"url"`
 }
 
-func (b EmbedBlock) Type() string       { return "embed" }
-func (b EmbedBlock) DefaultKey() string { return "url" }
+func (b EmbedBlock) Type() string      { return "embed" }
+func (b EmbedBlock) ScalarKey() string { return "url" }
 func (b EmbedBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Embed", Icon: "video", Description: "Embedded video or media", Category: "Media"}
 }

@@ -3,6 +3,7 @@ package streamfield
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // BlockList is a marker type that declares which block types a StreamField
@@ -53,13 +54,50 @@ func (tb *TypedBlock) Resolved() (Block, error) {
 	if !ok {
 		return nil, fmt.Errorf("streamfield: unknown block type %q", tb.Type)
 	}
-	if len(tb.Value) > 0 && string(tb.Value) != "null" {
-		if err := json.Unmarshal(tb.Value, b); err != nil {
-			return nil, fmt.Errorf("streamfield: decoding block %q: %w", tb.Type, err)
-		}
+	b, err := decodeBlock(b, tb.Value)
+	if err != nil {
+		return nil, fmt.Errorf("streamfield: decoding block %q: %w", tb.Type, err)
 	}
 	tb.resolved = b
 	return b, nil
+}
+
+// decodeBlock unmarshals a stored payload — in either shape — into b, which is
+// returned unchanged when there is no payload.
+func decodeBlock(b Block, raw json.RawMessage) (Block, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return b, nil
+	}
+	if err := json.Unmarshal(ObjectPayload(b, raw), b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// resolveItem returns the concrete block for a stored item, configured like the
+// schema's declared prototype of that type — so a declared
+// blocks.CharBlock{MaxLength: 5} governs the field — falling back to the
+// registry for a type the marker type declares but nothing registered.
+func (s Schema[T]) resolveItem(item TypedBlock) (Block, error) {
+	if proto, ok := s.blockFor(item.Type); ok {
+		return decodeBlock(cloneBlock(proto), item.Value)
+	}
+	return item.Resolved()
+}
+
+// cloneBlock returns a fresh instance of a prototype's concrete type with the
+// prototype's configuration copied, so decoding never writes into a prototype
+// the schema shares across requests.
+func cloneBlock(proto Block) Block {
+	t := concreteType(proto)
+	if reflect.TypeOf(proto).Kind() == reflect.Pointer {
+		fresh := reflect.New(t)
+		fresh.Elem().Set(reflect.ValueOf(proto).Elem())
+		return fresh.Interface().(Block)
+	}
+	fresh := reflect.New(t)
+	fresh.Elem().Set(reflect.ValueOf(proto))
+	return fresh.Interface().(Block)
 }
 
 // allowedBlocks returns the allowed block prototypes declared by T (cached).
@@ -76,14 +114,20 @@ func (s *Schema[T]) allowedBlocks() []Block {
 // Value receiver: form description works on non-pointer struct fields.
 func (s Schema[T]) AllowedBlocks() []Block { return s.allowedBlocks() }
 
-// Allowed reports whether blockType is one of the schema's allowed types.
-func (s Schema[T]) Allowed(blockType string) bool {
+// blockFor returns the schema's declared prototype for a block type.
+func (s Schema[T]) blockFor(blockType string) (Block, bool) {
 	for _, b := range s.allowedBlocks() {
 		if b.Type() == blockType {
-			return true
+			return b, true
 		}
 	}
-	return false
+	return nil, false
+}
+
+// Allowed reports whether blockType is one of the schema's allowed types.
+func (s Schema[T]) Allowed(blockType string) bool {
+	_, ok := s.blockFor(blockType)
+	return ok
 }
 
 // AllowedBlockTypes returns metadata for all allowed blocks (for the admin
@@ -106,7 +150,7 @@ func (s *Schema[T]) ResetCached() {
 }
 
 // Append adds a concrete block to the stream, rejecting types not allowed by
-// the schema. The block is marshaled into its stored TypedBlock form.
+// the schema. The block is marshaled into its canonical stored TypedBlock form.
 func (s *Schema[T]) Append(b Block) error {
 	if !s.Allowed(b.Type()) {
 		return fmt.Errorf("streamfield: disallowed block type %q", b.Type())
@@ -115,6 +159,6 @@ func (s *Schema[T]) Append(b Block) error {
 	if err != nil {
 		return err
 	}
-	s.Items = append(s.Items, TypedBlock{Type: b.Type(), Value: v})
+	s.Items = append(s.Items, TypedBlock{Type: b.Type(), Value: FlatPayload(b, v)})
 	return nil
 }

@@ -36,20 +36,23 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
     case "text":
     case "email":
     case "url":
-    case "regex":
     case "textarea":
     case "number":
     case "checkbox":
     case "date":
     case "time":
     case "datetime":
+      // These blocks store one value, so the payload is the value itself.
       // `view` carries declared min/max/step for number blocks.
+      return <PrimitiveEditor kind={view.kind} value={value} onChange={onChange} view={view} />;
+    case "regex":
+      // pattern + value: this payload stays an object.
       return <PrimitiveEditor kind={view.kind} value={v.value} onChange={(nv) => onChange({ ...v, value: nv })} view={view} />;
     case "rich_text":
       return (
         <RichTextEditor
-          html={typeof v.html === "string" ? v.html : ""}
-          onChange={(h) => onChange({ ...v, html: h })}
+          html={typeof v === "string" ? v : ""}
+          onChange={onChange}
         />
       );
     case "raw_html":
@@ -57,8 +60,8 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
         <textarea
           aria-label="Raw HTML"
           className="mt-1 min-h-24 w-full rounded-lg border border-border bg-field p-3 font-mono text-xs text-foreground"
-          value={typeof v.html === "string" ? v.html : ""}
-          onChange={(e) => onChange({ ...v, html: e.target.value })}
+          value={typeof v === "string" ? v : ""}
+          onChange={(e) => onChange(e.target.value)}
         />
       );
     case "embed":
@@ -68,13 +71,13 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
           aria-label="Embed URL"
           className="mt-1 w-full"
           placeholder="https://www.youtube.com/watch?v=…"
-          value={typeof v.url === "string" ? v.url : ""}
-          onChange={(e) => onChange({ ...v, url: e.target.value })}
+          value={typeof v === "string" ? v : ""}
+          onChange={(e) => onChange(e.target.value)}
         />
       );
     case "choice":
       return (
-        <Select className="mt-1 w-full" name={`choice-${view.type}`} value={typeof v.value === "string" ? v.value : ""} placeholder="— Choose —" onChange={(nv) => onChange({ ...v, value: String(nv ?? "") })}>
+        <Select className="mt-1 w-full" name={`choice-${view.type}`} value={typeof v === "string" ? v : ""} placeholder="— Choose —" onChange={(nv) => onChange(String(nv ?? ""))}>
           <Select.Trigger>
             <Select.Value />
             <Select.Indicator />
@@ -92,13 +95,13 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
         </Select>
       );
     case "multi_choice": {
-      const values: string[] = Array.isArray(v.values) ? v.values : [];
+      const values: string[] = Array.isArray(v) ? v : [];
       return (
         <div className="mt-1 flex flex-wrap gap-3">
           {(view.options ?? []).map((o) => (
             <Checkbox key={o.value} isSelected={values.includes(o.value)} onChange={(b) => {
               const next = b ? [...values, o.value] : values.filter((x) => x !== o.value);
-              onChange({ ...v, values: next });
+              onChange(next);
             }}>
               <Checkbox.Content>
                 <Checkbox.Control>
@@ -112,11 +115,11 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
       );
     }
     case "page_chooser":
-      return <PageChooser value={v.page_id ?? 0} onChange={(id) => onChange({ ...v, page_id: id })} />;
+      return <PageChooser value={typeof v === "number" ? v : 0} onChange={onChange} />;
     case "document_chooser":
-      return <MediaChooser kind="document" value={v.document_id ?? 0} onChange={(id) => onChange({ ...v, document_id: id })} />;
+      return <MediaChooser kind="document" value={typeof v === "number" ? v : 0} onChange={onChange} />;
     case "image_chooser":
-      return <MediaChooser value={v.image_id ?? 0} onChange={(id) => onChange({ ...v, image_id: id })} />;
+      return <MediaChooser value={typeof v === "number" ? v : 0} onChange={onChange} />;
     case "snippet_chooser":
       return (
         <SnippetChooser

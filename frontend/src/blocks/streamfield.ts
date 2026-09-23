@@ -1,6 +1,8 @@
 // Shared StreamField data model: the JSON wire shape of a stream value
 // ({items: [{type, value}]}) plus helpers to move between the form's raw
-// string and structured items.
+// string and structured items. A block that stores one value keeps it bare
+// ({"type":"char","value":"text"}); a block with several fields keeps an object
+// ({"type":"block_quote","value":{"content":"…","citation":"…"}}).
 
 import type { BlockField } from "../types";
 
@@ -12,32 +14,27 @@ export function defaultBlockValue(kind: string): any {
     case "text":
     case "email":
     case "url":
-    case "regex":
     case "textarea":
-      return { value: "" };
-    case "number":
-      return { value: null };
-    case "checkbox":
-      return { value: false };
+    case "rich_text":
+    case "raw_html":
+    case "embed":
+    case "choice":
     case "date":
     case "time":
     case "datetime":
-      return { value: "" };
-    case "rich_text":
-    case "raw_html":
-      return { html: "" };
-    case "embed":
-      return { url: "" };
-    case "choice":
-      return { value: "" };
+      return "";
+    case "number":
+      return null;
+    case "checkbox":
+      return false;
     case "multi_choice":
-      return { values: [] };
+      return [];
     case "page_chooser":
-      return { page_id: 0 };
     case "document_chooser":
-      return { document_id: 0 };
     case "image_chooser":
-      return { image_id: 0 };
+      return 0;
+    case "regex":
+      return { value: "" };
     case "snippet_chooser":
       return { snippet_type: "", snippet_id: 0 };
     case "struct":
