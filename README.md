@@ -33,7 +33,7 @@
 - **Pages**: where your content lives, tree-structured, with a revision history and a diff between any two versions.
 - **Snippets**: reusable content, something that appears in more than one place.
 - **Settings**: site-wide values, like contact details, footer text, and feature flags. Things you would otherwise hardcode.
-- **Media library**: images and documents, with a file pickers & drag-and-drop upload. No more URL pasting from shady file hosts.
+- **Media library**: images and documents, with a file pickers & drag-and-drop uploads. No more URL pasting from shady file hosts.
 - **Accounts and groups**: sign-in, user management, and permissions.
 - **Audit log**: every change in the admin is recorded — content, accounts, groups, sites, settings — with who, when, from where, and whether it succeeded. Sign-ins, failed sign-ins and refused attempts ("tried to publish, was not allowed") are in there too. Passwords are never written. Can be disabled.
 - **Sitemap and robots.txt**: are generated automatically, and stay up to date as pages change.
