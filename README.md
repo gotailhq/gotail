@@ -1,83 +1,103 @@
-# GoTail
+<p align="center">
+  <br />
+  <img alt="GoTail" src="frontend/src/assets/gotail-logo.webp" height="128">
+</p>
+<p align="center">
+    <strong>A content management system for Go.</strong>
+    <br />
+    Your content types are Go code. Your editors get a real admin, not just whatever you managed to cobble together in one evening. Deployment is one file.
+</p>
+<p align="center">
+    <a href="#about">About</a>
+    ·
+    <a href="#installation">Installation</a>
+    ·
+    <a href="#usage">Usage</a>
+    ·
+    <a href="#configuration">Configuration</a>
+    ·
+    <a href="#development">Development</a>
+</p>
 
-<img src="frontend/src/assets/gotail-mark.webp" alt="GoTail" width="80" align="left" />
+<br />
+<hr id="about" />
+<br />
 
-A content management system for Go, inspired by Wagtail & Django and built with a focus on simplicity and performance. It provides a page tree, a StreamField editor, snippets, media with image renditions, versioning/revisions, search, i18n, groups and permissions, and an admin interface to manage it all — everything in a single deployable binary.
+**Go** is incredible at building APIs and background services, it's fast and easy to deploy, and it has a great standard library. You can do a lot with it, and a lot of people do, but the moment your project is more than just a JSON API, your content is more than just a database table, and your client needs more than just a text area and a "Save" button, you switch to Django, Rails, or WordPress and tell yourself that Go is just not for that.
 
-## Requirements
+<b>Well, GoTail is for that.</b> It is a CMS framework for Go, you declare your content as structs, and get an admin for managing it. If you build something simple, you can use templates have it render your pages. If your need is more complex, those structs are just GORM models under the hood, so you can use them in your own APIs and services. <em>Fun, fast, and Go all the way down.</em>
+<br />
 
-- Go 1.26+
-- SQLite (default; zero setup) or PostgreSQL (runtime only — see [Databases](#databases))
+## Features
+
+- **Pages**: where your content lives, tree-structured, with a revision history and a diff between any two versions.
+- **Snippets**: reusable content, something that appears in more than one place.
+- **Settings**: site-wide values, like contact details, footer text, and feature flags. Things you would otherwise hardcode.
+- **Media library**: images and documents, with a file pickers & drag-and-drop upload. No more URL pasting from shady file hosts.
+- **Accounts and groups**: sign-in, user management, and permissions.
+- **Audit log**: every change in the admin is recorded — content, accounts, groups, sites, settings — with who, when, from where, and whether it succeeded. Sign-ins, failed sign-ins and refused attempts ("tried to publish, was not allowed") are in there too. Passwords are never written. Can be disabled.
+- **Sitemap and robots.txt**: are generated automatically, and stay up to date as pages change.
+- **Extensible**: your own user, image and document models, your own permissions, your own content blocks.
+
 
 ## Installation
 
-Install the `gotail` CLI tool (for creating new projects) with:
+Go 1.26 or newer is the only requirement.
 
-```bash
+Install the CLI, which scaffolds new projects:
+
+```sh
 go install github.com/gotailhq/gotail/cmd/gotail@latest
 ```
 
-And then generate a new project anywhere with:
+Then:
 
-```bash
+```sh
 gotail init mysite
 cd mysite
 go mod tidy
-
-go run .  
+go run .
 ```
 
-## Quickstart
+The first start prints a one-shot setup link. Open it, create the first account, and you are in the admin at [http://localhost:8080/admin/](http://localhost:8080/admin/).
 
-Open `main.go` and edit the `gotail.Config` struct to your liking. Some example:
+## Usage
+
+Open `main.go` and edit the gotail.Config struct to your liking. Some example:
 
 ```go
-app, err := gotail.New(gotail.Config{
-    DatabaseURL: "sqlite.db",
-    SiteName:    "My Blog",
-    SecretKey:   "change-me",
-    MediaDir:    "media",
-    StaticDir:   "static",
-    BaseURL:     "",
-})
-if err != nil { log.Fatal(err) }
+func main() {
+	app, err := gotail.New(gotail.Config{
+		DatabaseURL: "gotail.db", // SQLite by default; postgres://... also works
+		SiteName:    "My Site",
+		SecretKey:   "change-me",
+		MediaDir:    "media",
+		StaticDir:   "static",
+		BaseURL:     "",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
 
-app.RegisterPageType(&models.HomePage{}) // before SetupSite
-app.RegisterSnippet(&models.Author{}) // before SetupAdmin
-app.RegisterSetting(&models.SiteSettings{}) // before SetupAdmin
+	app.RegisterPageType(&models.HomePage{})    // before SetupSite
+	app.RegisterSnippet(&models.Author{})       // before SetupAdmin
+	app.RegisterSetting(&models.SiteSettings{}) // before SetupAdmin
 
-app.SetupAdmin() // /admin/* (migrates registered snippet tables)
-app.SetupSite()  // /* (public, incl. /media/*, /static/*, /sitemap.xml, /robots.txt)
+	app.SetupAdmin() // /admin/* (migrates the registered snippet and setting tables)
+	app.SetupSite()  // /* (public, incl. /media/*, /static/*, /sitemap.xml, /robots.txt)
 
-if err := app.Run(":8080"); err != nil {
-    log.Fatal(err)
+	if err := app.Run("localhost:8080"); err != nil {
+		log.Fatal(err)
+	}
 }
 ```
 
-## Configuration
-
-Configuration is explicit in your code — the `gotail.Config` struct passed to `gotail.New`:
-
-| Field | Meaning | Default when empty |
-|---|---|---|
-| `DatabaseURL` | SQLite path/DSN or `postgres://...` | `:memory:` |
-| `SiteName` | Name shown in admin chrome | `GoTail` |
-| `SecretKey` | Reserved for signed tokens | — |
-| `MediaDir` | Upload directory on disk | `media` |
-| `StaticDir` | Project static assets, served at `/static/*` | `static` |
-| `BaseURL` | Public base URL (sitemap/robots) | — |
-| `AuditRetentionDays` | How long the audit log is kept (7 days by default, -1 = keep forever) | `7` |
-| `DisableAudit` | Turns the audit log off: nothing is recorded, Settings hides it, the audit API answers 404 | `false` |
-| `RevisionMaxPerObject` | How many revisions are kept per page or snippet; the newest win (-1 = keep every revision) | `50` |
-| `AuthUserModel` | The project's own account model, embedding `auth.User` (see Custom user model) | built-in `users` table |
-| `ImageModel` | The project's own image model, embedding `media.Image` (see Custom image and document models) | built-in `images` table |
-| `DocumentModel` | The project's own document model, embedding `media.Document` | built-in `documents` table |
-| `Debug` | If true, prints every request (method, path, status, duration) to console for debugging purposes | `false` |
+Every field of `Config` is listed under [Configuration](#configuration).
 
 
-## Defining page types
+### Page types
 
-A page type embeds `page.BasePage` and implements `page.PageInterface`:
+A page type embeds `page.BasePage` and answers four questions. Mine usually look like this:
 
 ```go
 type HomePage struct {
@@ -90,173 +110,75 @@ func (p HomePage) TemplatePath() string         { return "templates/home_page.ht
 func (p HomePage) AllowedParentTypes() []string { return nil }
 func (p HomePage) AllowedChildTypes() []string  { return nil }
 
-// GetBasePage exposes the embedded BasePage to the core code; PageInterface cannot access fields directly.
+// GetBasePage exposes the embedded BasePage; core code only has the interface.
 func (p *HomePage) GetBasePage() *page.BasePage { return &p.BasePage }
 ```
 
-Register with `page.RegisterPageType(&models.HomePage{})` **before** `SetupSite`. All page types share the single `pages` table; extra fields are stored as JSON in the `data` column and decoded via `page.MaterializePage`.
+Register it before `SetupSite`. The page tree and the fields every page shares live in `pages`; a type's own fields live in a table of its own, and GoTail generates a view per type (`page_article_pages`) that reads both as one table, so `db.Table("page_article_pages").First(&article)` just works. Public templates render the page value directly.
 
-## Snippets
 
-Any model implementing `snippet.SnippetInterface` gets a generic admin CRUD UI plus a typed repository:
+### Reusable content
+
+Fragments that appear in more than one place — an author, a testimonial, a contact block — are "snippets" in the code. Any model implementing `snippet.SnippetInterface` gets its own screen in the admin, to list, create, edit and delete them, plus a typed repository in your code:
 
 ```go
 type Author struct {
-    ID   uint   `gorm:"primarykey"`
-    Name string  `json:"name" gorm:"size:200;index" label:"Full name" help:"The author's full name."`
-    Bio  *string `json:"bio" gorm:"type:text" label:"Biography"`
-}
-func (Author) TableName() string              { return "authors" }
-func (Author) DisplayName() string            { return "Authors" }
-func (a Author) ListFields() []string         { return []string{"Name"} }
-func (a Author) SearchFields() []string       { return []string{"Name", "Bio"} }
-
-// EditFields lets you group fields into panels for the edit form; field names in display order; any field not listed is hidden from the form. If no panels are declared, every field is offered flat in struct order.
-func (Author) EditFields() []snippet.FieldGroup  {
-    return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
+	ID   uint    `gorm:"primarykey"`
+	Name string  `json:"name" gorm:"size:200;index" label:"Full name" help:"The author's full name."`
+	Bio  *string `json:"bio" gorm:"type:text" label:"Biography"`
 }
 
-func (Author) Defaults() map[string]any {
-    return map[string]any{"bio": "A short biography."}
+func (Author) TableName() string        { return "authors" }
+func (Author) DisplayName() string      { return "Authors" }
+func (a Author) ListFields() []string   { return []string{"Name"} }
+func (a Author) SearchFields() []string { return []string{"Name", "Bio"} }
+
+// EditFields groups the form into panels, in display order. Unlisted fields are
+// hidden; with no panels declared, every field is offered flat in struct order.
+func (Author) EditFields() []snippet.FieldGroup {
+	return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
 }
-func (Author) Meta() snippet.SnippetMeta      { return snippet.SnippetMeta{Description: "Reusable byline cards"} }
+
+func (Author) Defaults() map[string]any  { return map[string]any{"bio": "A short biography."} }
+func (Author) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{Description: "Reusable byline cards"} }
 ```
 
-Register it in `main.go` before `SetupAdmin`:
+Then `app.RegisterSnippet(&Author{})`, before `SetupAdmin`.
 
-```go
-app.RegisterSnippet(&Author{})
-```
 
-## Settings
+### Settings
 
-A setting type is a singleton: at most one editable row per registered type, managed under **Settings** in the admin — the place for project-specific configuration values (contact details, footer text, feature flags):
+A site-wide configuration, like contact details, footer text, and feature flags, is a "setting" in the code. Any model implementing `setting.SettingInterface` appears in the admin under **Settings → DisplayName**:
 
 ```go
 type SiteSettings struct {
-    ID                uint   `gorm:"primarykey"`
-    ContactEmail      string  `json:"contact_email" gorm:"size:255" label:"Contact email"`
-    FooterText        *string `json:"footer_text" gorm:"type:text" label:"Footer text"`
-    NewsletterEnabled bool    `json:"newsletter_enabled"`
+	ID                uint    `gorm:"primarykey"`
+	ContactEmail      string  `json:"contact_email" gorm:"size:255" label:"Contact email"`
+	FooterText        *string `json:"footer_text" gorm:"type:text" label:"Footer text"`
+	NewsletterEnabled bool    `json:"newsletter_enabled"`
 }
 
-func (SiteSettings) TableName() string  { return "site_settings" }
+func (SiteSettings) TableName() string   { return "site_settings" }
 func (SiteSettings) DisplayName() string { return "Site settings" }
 
-// Icon is a path relative to the project's static directory (PNG or SVG);
-// set DisableIcon to true to hide the icon in the admin. Direct makes the description appear in the
-// sidebar directly; otherwise it appears in inside Settings.
+// Icon is a path relative to the static directory; Direct puts the entry in the
+// sidebar instead of nesting it under Settings.
 func (SiteSettings) Meta() setting.SettingMeta {
-    return setting.SettingMeta{Icon: "settings/site.png", Description: "Site-wide contact details and flags."}
+	return setting.SettingMeta{Icon: "settings/site.png", Description: "Site-wide contact details and flags."}
 }
 
 func (SiteSettings) Defaults() map[string]any {
-    return map[string]any{"newsletter_enabled": true}
+	return map[string]any{"newsletter_enabled": true}
 }
 ```
 
-Register it in `main.go` before `SetupAdmin`:
-
-```go
-app.RegisterSetting(&SiteSettings{})
-```
-
-## Audit log
-
-If DisableAudit is false (the default), every change made in the admin is recorded: content, accounts, groups, sites, settings — with who did it, when, from which address, and whether it succeeded. Sign-ins, failed sign-ins and sign-outs are recorded too, as are refused attempts ("tried to publish, was not allowed"). Passwords are never written.
-
-Helpful for debugging, compliance, and security audits, the log is available in **Settings → Audit log**. You can also write your own entries from your code:
-
-```go
-admin.Audit(r, "Published “Home”")
-```
-
-## Custom permissions
-
-A project can add its own permissions that you can use in your APIs, in cases if you have a custom screen or feature that is not covered by the built-in permissions. Declare the section with `rbac.RegisterGroupsSection`, then add its permissions to it:
-
-```go
-// permissions/permissions.go
-package permissions
-
-import "github.com/gotailhq/gotail/core/rbac"
-
-var Products = rbac.RegisterGroupsSection("products", "Products",
-    "The product catalogue and its publishing screen.")
-
-var (
-    PermProductView    = Products.Add("product:view", "See products.")
-    PermProductPublish = Products.Add("product:publish", "Publish products.")
-)
-```
-
-Then check the permission in your code:
-
-```go
-var user auth.User
-if err := db.First(&user).Error; err != nil {
-    // no account to check
-}
-
-if permissions.PermProductPublish.Allows(&user) {
-    // publish the product
-}
-```
+Register with `app.RegisterSetting(&SiteSettings{})`, before `SetupAdmin`.
 
 
-## Custom user model
+### StreamField
 
-You can define your own account model, embedding `auth.User` and adding extra fields. The admin will use it for sign-in and user management, and the RBAC enforcer will check it for permissions:
+Some fields are more than just a string or a number. A long-form article might have an image, a blockquote, and a callout in the middle of the text, and you want to let the editor add, remove and reorder those blocks however they like. Streamfield is perfect for that:
 
-```go
-type Account struct {
-    auth.User `gorm:"embedded"`
-    JobTitle string         `json:"job_title" label:"Job title"`
-    Timezone *string        `json:"timezone" gorm:"size:64"`
-    Avatar   media.ImageRef `json:"avatar"`
-}
-
-func (Account) TableName() string { return "accounts" }
-
-app, err := gotail.New(gotail.Config{
-    DatabaseURL:   "demo.db",
-    AuthUserModel: &models.Account{},
-})
-```
-
-
-## Custom image and document models
-
-The built-in `media.Image` and `media.Document` models can also be extended with extra fields. The admin will use your model instead of the built-in one, and the media chooser will return your model type:
-
-```go
-type MediaImage struct {
-    media.Image `gorm:"embedded"`
-    Credit  *string `json:"credit" label:"Credit"`
-    Licence *string `json:"license" gorm:"size:64"`
-}
-
-func (MediaImage) TableName() string { return "media_images" }
-
-type MediaDocument struct {
-    media.Document `gorm:"embedded"`
-    Category     *string `json:"category"`
-    Confidential bool    `json:"confidential"`
-}
-
-func (MediaDocument) TableName() string { return "media_documents" }
-
-app, err := gotail.New(gotail.Config{
-    DatabaseURL:   "demo.db",
-    ImageModel:    &models.MediaImage{},
-    DocumentModel: &models.MediaDocument{},
-})
-```
-
-
-## StreamField
-
-A StreamField is an ordered list of typed blocks. A page type declares which blocks it allows with a marker schema; the field itself is `streamfield.Schema[YourSchema]`:
 
 ```go
 type ArticleBody struct{}
@@ -265,7 +187,7 @@ func (ArticleBody) Blocks() []streamfield.Block {
 	return []streamfield.Block{
 		blocks.RichTextBlock{},
 		blocks.ImageChooserBlock{},
-		authorCard, // custom block, registered below
+		authorCard, // registered below
 	}
 }
 
@@ -275,85 +197,139 @@ type ArticlePage struct {
 }
 ```
 
-Custom composition and choice blocks are registered by name (once per process):
+Define your own blocks:
 
 ```go
 var authorCard = blocks.RegisterStructBlock("struct.author_card",
 	blocks.StructField{Name: "name", Block: blocks.CharBlock{}},
-	blocks.StructField{Name: "featured", Block: blocks.BooleanBlock{}, Default: true}, // or func() any { return true }
+	blocks.StructField{Name: "featured", Block: blocks.BooleanBlock{}, Default: true}, // or func() any
 )
 
-var callouts = blocks.RegisterStreamBlock("stream.callouts",
-	blocks.RichTextBlock{},
-	blocks.BlockQuoteBlock{},
+```
+
+
+### Audit log
+
+On by default, every change in the admin is recorded — content, accounts, groups, sites, settings — with who, when, from where, and whether it succeeded. Helpful for debugging, compliance, and security audits.
+
+Read it under **Settings → Audit log**, or write an entry from your own code:
+
+```go
+admin.Audit(r, "Published “Home”")
+```
+
+`AuditRetentionDays` decides how long entries are kept, `DisableAudit` turns the whole thing off and hides the screen.
+
+
+### Your own permissions
+
+A project can add its own permissions that you can use in your APIs, in cases if you have a custom screen or feature that is not covered by the built-in permissions. Declare the section with rbac.RegisterGroupsSection, then add its permissions to it:
+
+```go
+// permissions/permissions.go
+var Products = rbac.RegisterGroupsSection("products", "Products",
+	"The product catalogue and its publishing screen.")
+
+var (
+	PermProductView    = Products.Add("product:view", "See products.")
+	PermProductPublish = Products.Add("product:publish", "Publish products.")
 )
 ```
 
-Built-in blocks: field primitives (char, text, email, integer, float, decimal, regex, url, boolean, date, time, datetime, rich text, raw HTML, block quote), choosers (page, document, image, snippet, embed), and the configurable struct / stream / choice / multiple-choice blocks.
+Then check the permission in your code:
 
-In public templates, `{{.Body.Content}}` renders every block in order; choosers resolve through resolvers installed by `SetupSite`, so no extra wiring is needed.
+```go
+// account is the signed-in *auth.User — or *models.Account, which embeds it.
+if permissions.PermProductPublish.Allows(account) {
+	// publish the product
+}
+```
+
+
+### Custom account, image and document models
+
+The three built-in models can all be extended, and the admin will use yours instead: sign-in and user management, the media library and the permission checks all follow the model you pass in.
+
+```go
+type Account struct {
+	auth.User `gorm:"embedded"`
+	JobTitle  string         `json:"job_title" label:"Job title"`
+	Timezone  *string        `json:"timezone" gorm:"size:64"`
+	Avatar    media.ImageRef `json:"avatar"`
+}
+
+func (Account) TableName() string { return "accounts" }
+
+type MediaImage struct {
+	media.Image `gorm:"embedded"`
+	Credit      *string `json:"credit" label:"Credit"`
+	Licence     *string `json:"license" gorm:"size:64"`
+}
+
+func (MediaImage) TableName() string { return "media_images" }
+
+type MediaDocument struct {
+	media.Document `gorm:"embedded"`
+	Category       *string `json:"category"`
+	Confidential   bool    `json:"confidential"`
+}
+
+func (MediaDocument) TableName() string { return "media_documents" }
+```
+
+```go
+app, err := gotail.New(gotail.Config{
+	DatabaseURL:   "gotail.db",
+	AuthUserModel: &models.Account{},
+	ImageModel:    &models.MediaImage{},
+	DocumentModel: &models.MediaDocument{},
+})
+```
+
+
+## Configuration
+
+Everything is explicit, in your code — the framework reads no environment variables of its own:
+
+| Field | Meaning | Default |
+|---|---|---|
+| `DatabaseURL` | SQLite path/DSN, or `postgres://...` | `:memory:` |
+| `SiteName` | Name shown across the admin | `GoTail` |
+| `SecretKey` | Reserved for signed tokens | — |
+| `MediaDir` | Upload directory on disk | `media` |
+| `StaticDir` | Project static assets, served at `/static/*` | `static` |
+| `BaseURL` | Public base URL, used for sitemap and robots | — |
+| `AuditRetentionDays` | How long the audit log is kept | `7` (`-1` keeps everything) |
+| `DisableAudit` | Records nothing, hides the screen, answers 404 on the audit API | `false` |
+| `RevisionMaxPerObject` | Revisions kept per page or snippet, newest win | `50` (`-1` keeps all) |
+| `AuthUserModel` | Your account model, embedding `auth.User` | built-in `users` |
+| `ImageModel` | Your image model, embedding `media.Image` | built-in `images` |
+| `DocumentModel` | Your document model, embedding `media.Document` | built-in `documents` |
+| `Debug` | Prints every request: method, path, status, duration | `false` |
+
 
 ## Databases
 
-- **SQLite** is the default and the database used by all tests: no server, fully portable SQL only in core paths.
-- **PostgreSQL** works at runtime via `DATABASE_URL=postgres://...`. Postgres-only features are isolated and never exercised by tests: full-text search (`core/search/postgres_fts.go`, tsvector + GIN) and ltree indexes for the page tree.
+SQLite is the default, but you can use `:memory:` for temporary (clears on every re-run) or `postgres://` link if you have Postgres set up.
 
-## Architecture
 
-```
-gotail/            top-level wiring: Config, App, New(cfg), RegisterPageType/RegisterSnippet (on App), SetupAdmin, SetupSite, SetupNoRoute, Run; net/http throughout (App.Mux(), App.Handler()); web.go embeds the SPA bundle
-cmd/gotail/        CLI: init (scaffolds a new project)
-admin/             JSON admin API under /admin/api/* on net/http (session auth + RBAC middleware; forms described as FieldView JSON)
-frontend/          React SPA (Vite + React Router), built to frontend/dist and embedded by web.go; served at /admin/*
-site/              public site handler (pages by URL path, media serving, sitemap/robots)
-core/page/         BasePage, PageInterface registry, tree ops (create/move/delete/reorder), queries
-core/streamfield/  StreamField Schema[T BlockList], blocks package (Wagtail primitives + choosers)
-core/snippet/      snippet registry + generic repository
-core/media/        storage backends, image filters/renditions (jpeg/png/gif/webp)
-core/versioning/   revisions, field + stream diffs, restore
-core/search/       portable content index backend (+ isolated Postgres FTS backend)
-core/i18n/         message catalog, language negotiation, URL variants
-core/auth/         users (bcrypt), session store, session middleware
-core/audit/        the admin audit log: entries, filters, retention purge
-core/rbac/         groups and their permissions (roles + role_permissions tables, editable in the admin); permission catalog; enforcer
-core/seo/          SEO fields (meta title/description/og image)
-core/hooks/        hook registration + execution (first error aborts)
-internal/testutil/ SQLite test-DB helper
+## Development
+
+```sh
+go test ./...                                      # everything
+go test ./core/streamfield/...                     # one package tree, while working in it
+go test ./admin -run TestDescribeFieldRichText -v  # one test, verbose
+go test ./core/page -run TestValidateSlug -v       # another one
+go test ./... -race                                # with the race detector
+go test ./... -count=1                             # ignore cached results
 ```
 
-## Testing
+The admin UI is a React app in `frontend/`. Its compiled bundle in `frontend/dist` is committed and embedded into the Go binary, so it only needs rebuilding when the UI changes:
 
-All tests run on in-memory/file SQLite:
-
-```bash
-go test ./...
+```sh
+cd frontend
+npm install
+npm run build   # tsc --noEmit && vite build
 ```
 
-Three scripts exercise the running application end to end. Start the demo
-(`cd demo && go run .`), then:
-
-```powershell
-# JSON API + SPA shell smoke test (override the base with $env:GOTAIL_VERIFY_BASE)
-frontend/verify-pages.ps1
-
-# Renders the real admin in headless Chrome and asserts on the DOM
-node frontend/ui-smoke.mjs http://localhost:8081
-
-# Signs in as a media-only account and asserts that the sidebar hides what the
-# group cannot open and that gated routes show the "No access" screen
-node frontend/ui-permissions.mjs http://localhost:8081
-
-# Drives the audit log screen: the date filter row and its calendar popover
-node frontend/ui-audit.mjs http://localhost:8081
-
-# The same script against a server built with Config.DisableAudit: Settings must
-# not offer the log and the audit API must answer 404
-$env:UI_AUDIT_DISABLED = "1"; node frontend/ui-audit.mjs http://localhost:8082
-```
-
-The three `ui-*.mjs` scripts need Chrome listening on port 9333:
-
-```powershell
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new `
-  --remote-debugging-port=9333 --user-data-dir="$env:TEMP\gotail-cdp" about:blank
-```
+Then compile the server again (`go build`, or restart `go run .`) so the new bundle is embedded.
