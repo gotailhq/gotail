@@ -5,7 +5,7 @@
 <p align="center">
     <strong>A content management system for Go.</strong>
     <br />
-    Your content types are Go code. Your editors get a real admin, not just whatever you managed to cobble together in one evening. Deployment is one file.
+	Turn your structs into content and give your editors a real admin, not just whatever you managed to cobble together in one evening. Deployment is one file.
 </p>
 <p align="center">
     <a href="#about">About</a>
@@ -31,7 +31,7 @@
 ## 🔥Features
 
 - **Pages**: where your content lives, tree-structured, with a revision history and publishing workflow.
-- **Snippets**: reusable content, something that appears in more than one place.
+- **Snippets**: reusable content, something that appears in more than one place. Authors, books, movies, and everything in between.
 - **Settings**: site-wide values, like contact details, footer text, and feature flags. Things you would otherwise hardcode.
 - **Media library**: images and documents, with a file pickers & drag-and-drop uploads. No more URL pasting from shady file hosts.
 - **Accounts and groups**: sign-in, user management, and permissions.
