@@ -25,7 +25,7 @@
 
 **Go** is incredible at building APIs and background services, it's fast and easy to deploy, and it has a great standard library. You can do a lot with it, and a lot of people do, but the moment your project is more than just a JSON API, your content is more than just a database table, and your client needs more than just a text area and a "Save" button, you switch to Django, Rails, or WordPress and tell yourself that Go is just not for that.
 
-<b>Well, GoTail is for that.</b> It is a CMS framework for Go, you declare your content as structs, and get an admin for managing it. If you build something simple, you can use templates have it render your pages. If your need is more complex, those structs are just GORM models under the hood, so you can use them in your own APIs and services. <em>Fun, fast, and Go all the way down.</em>
+<b>Well, GoTail is for that.</b> It is a CMS framework for Go, you declare your content as structs, and get an admin for managing it. If you build something simple, you can use templates (simple .html files) and have it render your pages. If your needs is more complex, those structs are just GORM models under the hood, so you can use them in your own APIs and services. <em>Fun, fast, and Go all the way down.</em>
 <br />
 
 ## Features
@@ -42,9 +42,7 @@
 
 ## Installation
 
-Go 1.26 or newer is the only requirement.
-
-Install the CLI, which scaffolds new projects:
+Install the CLI, which starts new projects. Go 1.26 or newer is required:
 
 ```sh
 go install github.com/gotailhq/gotail/cmd/gotail@latest
@@ -59,7 +57,7 @@ go mod tidy
 go run .
 ```
 
-The first start prints a one-shot setup link. Open it, create the first account, and you are in the admin at [http://localhost:8080/admin/](http://localhost:8080/admin/).
+The first start gives you a one-shot setup link. Open it, and create a superuser account, then use it to login into the admin at [http://localhost:8080/admin/](http://localhost:8080/admin/).
 
 ## Usage
 
