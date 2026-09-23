@@ -2,7 +2,7 @@
 
 <img src="frontend/src/assets/gotail-mark.webp" alt="GoTail" width="80" align="left" />
 
-A content management system for Go, inspired heavily by Wagtail & Django. It provides a page tree with materialized paths, a StreamField block editor model, snippets, media handling with image renditions, versioning/revisions, search, i18n, groups and permissions, and an admin interface to manage them — all in a single deployable binary.
+A content management system for Go, inspired by Wagtail & Django and built with a focus on simplicity and performance. It provides a page tree, a StreamField editor, snippets, media with image renditions, versioning/revisions, search, i18n, groups and permissions, and an admin interface to manage it all — everything in a single deployable binary.
 
 ## Requirements
 
