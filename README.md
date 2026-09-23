@@ -5,7 +5,7 @@
 <p align="center">
     <strong>A content management system for Go.</strong>
     <br />
-    Made for developers who want it fast and editors who need it simple.
+    Made for both developers who want it fast and editors who need it simple.
 </p>
 <p align="center">
     <a href="#about">About</a>
