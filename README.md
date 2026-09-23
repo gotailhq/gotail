@@ -1,6 +1,6 @@
 <p align="center">
   <br />
-  <img alt="GoTail" src="frontend/src/assets/gotail-logo.webp" height="128">
+  <img alt="GoTail" src="frontend/src/assets/gotail-logo.webp" height="190">
 </p>
 <p align="center">
     <strong>A content management system for Go.</strong>
