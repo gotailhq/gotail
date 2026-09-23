@@ -28,7 +28,7 @@
 <b>Well, GoTail is for that.</b> It is a CMS framework for Go, you declare your content as structs, and get an admin for managing it. If you build something simple, you can use templates (simple .html files) and have it render your pages. If your needs are more complex, those structs are just GORM models under the hood, so you can use them in your own APIs and services. <em>Fun, fast, and Go all the way down.</em>
 <br />
 
-## Features
+## 🔥Features
 
 - **Pages**: where your content lives, tree-structured, with a revision history and publishing workflow.
 - **Snippets**: reusable content, something that appears in more than one place.
@@ -40,7 +40,7 @@
 - **Extensible**: your own user, image and document models, your own permissions, your own content blocks.
 
 
-## Installation
+## ⚙️Installation
 
 Install the CLI, which starts new projects. Go 1.26 or newer is required:
 
