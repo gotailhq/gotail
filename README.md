@@ -5,7 +5,7 @@
 <p align="center">
     <strong>A content management system for Go.</strong>
     <br />
-	Turn your structs into content and give your editors a real admin, not just whatever you managed to cobble together in one evening. Deployment is one file.
+    Made for developers who want it fast and editors who need it simple.
 </p>
 <p align="center">
     <a href="#about">About</a>
