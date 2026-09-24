@@ -1,7 +1,7 @@
 // Package gotail is the top-level wiring for a GoTail application: one
-// Config, one App, and SetupAdmin/SetupSite/Run. Application code registers
-// its page types and snippets on the app before calling the setup methods;
-// everything else (database, stores, routes) is handled here.
+// Config, one App, and Setup/Run. Application code registers its page types,
+// snippets and settings on the app before calling Setup; everything else
+// (database, stores, routes) is handled here.
 package gotail
 
 import (
@@ -155,18 +155,23 @@ type App struct {
 	// addr is the address Run was told to listen on, used by the startup report
 	// to name the public URL.
 	addr string
-	// fallbacksWired records that the SPA's routes are registered, so SetupNoRoute
-	// can be called more than once (Run calls it, and so may an application).
+	// fallbacksWired records that the SPA's routes are registered, so the
+	// fallback is wired once even though Setup and Run both ask for it.
 	fallbacksWired atomic.Bool
+	// setupDone records that Setup ran, which makes it safe to call from both
+	// the application and Run.
+	setupDone atomic.Bool
+	// publicSite reports whether the public site is mounted, i.e. whether at
+	// least one registered page type declared a template (see Setup).
+	publicSite atomic.Bool
 	// defaultSite caches the default site and its root page (see siteAndRoot),
 	// which every URL-producing path needs.
 	defaultSite atomic.Pointer[siteRoot]
 }
 
 // New opens the database, migrates all core tables, and builds the stores
-// from the explicit Config. Register page types and snippets on the app
-// before calling SetupAdmin/SetupSite; SetupAdmin migrates registered snippet
-// tables alongside the admin setup.
+// from the explicit Config. Register page types, snippets and settings on the
+// app before calling Setup, which migrates the tables they own.
 func New(cfg Config) (*App, error) {
 	blocks.RegisterAll() // built-in StreamField block types
 	if cfg.SiteName == "" {
@@ -381,20 +386,26 @@ func (a *App) Handler() http.Handler { return a.mux }
 // Config returns the configuration the App was built with.
 func (a *App) Config() Config { return a.cfg }
 
-// RegisterPageType registers a page type on this app; call it before
-// SetupSite, which bootstraps the homepage from the first registered type.
+// RegisterPageType registers a page type on this app; call it before Setup,
+// which migrates the type's own storage table, rebuilds the view that reads it
+// as one table, and bootstraps the homepage from the first registered type.
+//
+// A type that declares no TemplatePath renders nothing (see
+// page.HasPublicTemplate): the admin edits it and the project's code reads it,
+// and if no registered type declares one, Setup leaves the public site off
+// altogether.
 func (a *App) RegisterPageType(p page.PageInterface) { page.RegisterPageType(p) }
 
-// RegisterSnippet registers a snippet type on this app; call it before
-// SetupAdmin, which migrates the registered snippet tables. All admin
-// presentation metadata (display name, icon, description) comes from the model
-// itself via DisplayName() and Meta() (see snippet.SnippetMeta).
+// RegisterSnippet registers a snippet type on this app; call it before Setup,
+// which migrates the registered snippet tables. All admin presentation
+// metadata (display name, icon, description) comes from the model itself via
+// DisplayName() and Meta() (see snippet.SnippetMeta).
 func (a *App) RegisterSnippet(s snippet.SnippetInterface) {
 	snippet.RegisterSnippet(s)
 }
 
 // RegisterSetting registers a singleton setting type on this app; call it
-// before SetupAdmin, which migrates the registered setting tables. Each
+// before Setup, which migrates the registered setting tables. Each
 // registered type has at most one editable row, managed under Settings in the
 // admin — the place for project-specific configuration values. All admin
 // presentation metadata (display name, icon, description) comes from the model
@@ -431,11 +442,37 @@ func (a *App) CreateSuperuser(email, password, firstName, lastName string) (*aut
 	return u, nil
 }
 
-// SetupAdmin migrates registered snippet and setting tables, then mounts the
-// admin JSON API at /admin/api/*. The React SPA that consumes it is served for
-// every other /admin/* path from the embedded bundle (frontend/dist) by
-// App.Run's NoRoute fallback.
-func (a *App) SetupAdmin() {
+// Setup prepares the application to serve, from what has been registered on
+// it: it migrates the tables of the registered snippet and setting types, the
+// per-type storage table of every registered page type and the views that read
+// a page as one flat table, builds and mounts the admin JSON API at
+// /admin/api/*, prepares the page tree (an abstract root, a homepage when the
+// tree is empty, a default site pointing at it), and wires the public site and
+// the embedded React SPA on the same router.
+//
+// It is the one call an application makes after registering, and it is
+// explicit on purpose: this is where the database is migrated, so it happens
+// because the application said so and not as a side effect of Run listening.
+// Calling it twice is a no-op.
+//
+// Registration is the whole input: Setup mounts public page rendering only
+// when at least one registered page type declares a template (see
+// HasPublicSite). A project whose page types all leave TemplatePath empty is
+// served by its own JSON API — the admin still mounts, the tree and site are
+// still bootstrapped so pages keep their URLs, and /media/* and /static/*
+// stay served — but nothing claims the root path, so the project's own routes
+// decide what the public sees. That is the point of registering no template:
+// goTail stops rendering your site and leaves it to you.
+//
+// Order matters in one direction only: page types, snippets and settings have
+// to be registered first, and routes the project registers itself are best
+// added after Setup, when the framework's own are in place.
+func (a *App) Setup() {
+	if !a.setupDone.CompareAndSwap(false, true) {
+		return
+	}
+
+	// Tables owned by the registered types.
 	for _, reg := range snippet.AllSnippets() {
 		if err := a.db.AutoMigrate(reg.Proto); err != nil {
 			panic(fmt.Sprintf("gotail: migrating %T: %v", reg.Proto, err))
@@ -446,6 +483,26 @@ func (a *App) SetupAdmin() {
 			panic(fmt.Sprintf("gotail: migrating %T: %v", reg.Proto, err))
 		}
 	}
+	if err := page.MigrateExtras(a.db); err != nil {
+		panic(fmt.Sprintf("gotail: %v", err))
+	}
+
+	// The tree and the default site are not part of the public site: the
+	// admin needs them to list and edit pages and to print their URLs, and an
+	// API-only project needs them for the same reason.
+	if err := a.ensureRootAndSite(); err != nil {
+		panic(fmt.Sprintf("gotail: %v", err))
+	}
+
+	a.mountAdmin()
+	a.mountPublicSite()
+	a.setupNoRoute() // the SPA under /admin/, after the API's own routes
+}
+
+// mountAdmin builds the admin server and mounts its JSON API. The React SPA
+// that consumes it is served for every other /admin/* path from the embedded
+// bundle (frontend/dist) by setupNoRoute.
+func (a *App) mountAdmin() {
 	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName)
 	srv.SetLogger(a.logger)
 	srv.SetAuditEnabled(!a.cfg.DisableAudit)
@@ -456,31 +513,52 @@ func (a *App) SetupAdmin() {
 	a.adminSrv = srv
 }
 
-// SetupSite mounts the public site at /* (including media and sitemap). It
-// migrates the page extras tables, then prepares the tree: an abstract root,
-// a default homepage child when the tree is empty, and a default site
-// pointing at the homepage.
-func (a *App) SetupSite() {
-	if err := page.MigrateExtras(a.db); err != nil {
-		panic(fmt.Sprintf("gotail: %v", err))
-	}
-	if err := a.ensureRootAndSite(); err != nil {
-		panic(fmt.Sprintf("gotail: %v", err))
-	}
+// mountPublicSite wires what the public site serves, and only what it serves:
+//
+//   - always, /media/* and /static/*, because the admin's own screens point
+//     at stored media and a project's own handlers and pages reference its
+//     static files;
+//   - only when a registered page type renders a page, the SEO endpoints, page
+//     serving at every remaining path, and the process-wide resolvers that
+//     template rendering needs to turn a stored snippet, image or page id into
+//     something printable.
+//
+// The result is recorded in publicSite; nothing else in the framework switches
+// on it, so a project that changes its mind later is a project that gives a
+// page type a template and restarts.
+func (a *App) mountPublicSite() {
 	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL)
-	h.Register(a.mux)
-	a.siteH = h
+	if page.AnyPublicTemplate() {
+		h.Register(a.mux)
+		a.publicSite.Store(true)
 
-	// Install process-wide fallback resolvers so template rendering
-	// ({{.Body.Content}}), which cannot carry a request context, can still
-	// resolve media, documents, snippets and pages referenced by blocks.
-	streamfield.SetDefaultResolvers(streamfield.DefaultResolvers{
-		Media:    a.resolveMedia,
-		Document: a.resolveDocument,
-		Snippet:  a.renderSnippet,
-		Page:     a.resolvePageURL,
-	})
+		// Install process-wide fallback resolvers so template rendering
+		// ({{.Body.Content}}), which cannot carry a request context, can still
+		// resolve media, documents, snippets and pages referenced by blocks.
+		streamfield.SetDefaultResolvers(streamfield.DefaultResolvers{
+			Media:    a.resolveMedia,
+			Document: a.resolveDocument,
+			Snippet:  a.renderSnippet,
+			Page:     a.resolvePageURL,
+		})
+	} else {
+		h.RegisterAssets(a.mux)
+	}
+	a.siteH = h
 }
+
+// HasPublicSite reports whether Setup mounted public page rendering, which it
+// does when at least one registered page type declares a template. When it is
+// false the process is API-only: the admin, the project's own routes and the
+// JSON API answer, and pages have no public URL — GetURL still returns the
+// path a template would have been served at, for a client that renders the
+// content itself.
+func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
+
+// APIOnly is the inverse of HasPublicSite, named for the case it describes: no
+// registered page type declared a template, so goTail serves the admin and the
+// project's own routes and leaves public rendering to the project.
+func (a *App) APIOnly() bool { return !a.publicSite.Load() }
 
 // resolveMedia resolves an image ID to its public file URL and the alt text
 // stored on the record.
@@ -588,13 +666,20 @@ func (a *App) resolvePageURL(ctx context.Context, id uint) (string, error) {
 // ensureRootAndSite prepares the tree for serving: it registers the abstract
 // root type, migrates legacy trees to the abstract-root layout, ensures the
 // abstract root and (when no top-level page exists yet) a published homepage
-// of the first registered app page type, and creates the default site
-// pointing at that homepage when no site exists yet.
+// of the first registered page type that renders one, and creates the default
+// site pointing at that homepage when no site exists yet.
+//
+// It runs for every project, API-only ones included, because the tree and the
+// site are what pages are stored in and what their URLs are measured from —
+// the admin's page screens and a project's own queries need both, whether or
+// not goTail serves the pages itself. A project that registers no page type at
+// all gets the root and nothing else: there is nothing to put under it, and no
+// homepage to point a site at.
 func (a *App) ensureRootAndSite() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	page.RegisterPageType(&page.RootPage{})
+	registerRootPageType()
 	if err := a.pages.MigrateToAbstractRoot(ctx); err != nil && !errors.Is(err, page.ErrNotFound) {
 		return err
 	}
@@ -609,15 +694,12 @@ func (a *App) ensureRootAndSite() error {
 		return err
 	}
 	if count == 0 {
-		homeType := ""
-		for _, t := range page.PageTypesInRegistrationOrder() {
-			if t != page.RootPageContentType {
-				homeType = t
-				break
-			}
-		}
+		homeType := bootstrapPageType()
 		if homeType == "" {
-			return errors.New("no page types registered; register at least one before SetupSite")
+			// No app page type is registered: the project manages snippets,
+			// settings or its own tables and has no content tree. The root is
+			// still there for the day it registers one.
+			return nil
 		}
 		p, err := page.NewPageInstance(homeType)
 		if err != nil {
@@ -640,7 +722,48 @@ func (a *App) ensureRootAndSite() error {
 		}
 		homeID = home.ID
 	}
+	if homeID == 0 {
+		// Nothing to point a site at: an abstract root is not servable, and a
+		// Site whose root is not a real page is what site.toRootPath rejects.
+		return nil
+	}
 	return a.pages.EnsureDefaultSite(ctx, hostFromBaseURL(a.cfg.BaseURL), homeID)
+}
+
+// registerRootPageType registers the hidden abstract root once per process.
+//
+// The registry holds one prototype per content type and refuses a second
+// registration, while the root is registered by whichever app prepares the
+// shared tree first — a process that builds two apps (a test suite, mostly)
+// must not panic over the framework's own type. Registering a page type twice
+// on purpose stays an error: that one is the application's.
+func registerRootPageType() {
+	if _, ok := page.LookupPageType(page.RootPageContentType); ok {
+		return
+	}
+	page.RegisterPageType(&page.RootPage{})
+}
+
+// bootstrapPageType picks the type of the homepage the first start creates:
+// the first registered type that renders a page, so a project that also
+// registers API-only types still gets a homepage it can look at. When no type
+// renders one, the first registered type wins anyway — an API-only project
+// still gets a homepage to read through its own API and to hang its other
+// pages under.
+func bootstrapPageType() string {
+	first := ""
+	for _, t := range page.PageTypesInRegistrationOrder() {
+		if t == page.RootPageContentType {
+			continue
+		}
+		if first == "" {
+			first = t
+		}
+		if page.HasTemplate(t) {
+			return t
+		}
+	}
+	return first
 }
 
 // hostFromBaseURL extracts the hostname from a base URL like
@@ -656,13 +779,13 @@ func hostFromBaseURL(baseURL string) string {
 	return u.Hostname()
 }
 
-// SetupNoRoute wires the fallback route that is not part of the API: the
+// setupNoRoute wires the fallback route that is not part of the API: the
 // embedded React SPA under /admin/, which then routes client-side. The mux
 // picks the most specific pattern, so the API and media routes are unaffected by
 // the order things are registered in — no fallback juggling needed. It is
-// idempotent, since App.Run calls it and an application that serves the handler
-// itself may call it too.
-func (a *App) SetupNoRoute() {
+// idempotent, and Setup wires it once the admin's own routes are in place: it
+// has to come after them, or the SPA would answer for the API too.
+func (a *App) setupNoRoute() {
 	if !a.fallbacksWired.CompareAndSwap(false, true) {
 		return
 	}
@@ -732,12 +855,17 @@ func (w *statusRecorder) Write(b []byte) (int, error) {
 // Unwrap exposes the underlying writer to http.ResponseController.
 func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// Run starts the HTTP server on addr and blocks until SIGINT/SIGTERM. It says
-// where to go (the site, the admin, and the one-time setup link for the first
-// admin account when there is none yet), and with Config.Debug set it logs every
-// request.
+// Run starts the HTTP server on addr and blocks until SIGINT/SIGTERM. Setup
+// has to have run: Run serves what Setup prepared and fails loudly when
+// nothing did, rather than migrating tables and bootstrapping a tree as a side
+// effect of listening. It says where to go — the site, the admin, and the
+// one-time setup link for the first admin account when there is none yet — and
+// with Config.Debug set it logs every request.
 func (a *App) Run(addr string) error {
-	a.SetupNoRoute()
+	if !a.setupDone.Load() {
+		panic("gotail: Run needs a prepared app; call app.Setup() before app.Run()")
+	}
+	a.addr = addr
 	a.StartAuditRetention()
 	a.PruneRevisions()
 	link := a.setupLink(addr)

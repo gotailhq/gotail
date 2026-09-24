@@ -45,12 +45,31 @@ func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir, bas
 // endpoints, and page serving for everything else — any path nothing else
 // claims is a page URL. More specific patterns (the admin's /admin/, media
 // above) win over it, so "/" only sees what is left.
+//
+// It is RegisterAssets plus page serving. A project that renders no public
+// pages — every registered page type leaves TemplatePath empty, so its content
+// is served by its own JSON API instead — mounts only RegisterAssets and keeps
+// the root path for its own routes: a catch-all here would answer for /api/...
+// with a 404 from the page lookup.
 func (h *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /media/{path...}", h.serveMedia)
-	mux.HandleFunc("GET /static/{path...}", h.serveStatic)
+	h.RegisterAssets(mux)
 	mux.HandleFunc("GET /sitemap.xml", h.sitemap)
 	mux.HandleFunc("GET /robots.txt", h.robots)
 	mux.HandleFunc("/", h.ServePage)
+}
+
+// RegisterAssets mounts the routes that serve files rather than pages: stored
+// media at /media/* and the project's static directory at /static/*. Neither
+// is a catch-all, so they coexist with an application's own routes and with
+// the admin's.
+//
+// They stay served even when no page type renders a public page: the admin's
+// media library points its thumbnails at /media/*, and a project's own
+// handlers and templates reference /static/*. The SEO endpoints are not here —
+// a sitemap describes pages — and neither is page serving.
+func (h *Handler) RegisterAssets(mux *http.ServeMux) {
+	mux.HandleFunc("GET /media/{path...}", h.serveMedia)
+	mux.HandleFunc("GET /static/{path...}", h.serveStatic)
 }
 
 // serveStatic serves a file from the project's static directory (e.g.
@@ -113,7 +132,18 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w)
 		return
 	}
-	t, err := h.pageTemplate(obj.TemplatePath())
+	// A type with no template is not servable: it is managed in the admin and
+	// read by the project's own code, and its content reaches the public
+	// through that code rather than through a URL. This is a 404, not a 500 —
+	// nothing is broken, the page simply has no public rendering. It has to be
+	// answered before the template file is read, because reading an empty path
+	// is what used to turn this into a server error.
+	templatePath := strings.TrimSpace(obj.TemplatePath())
+	if templatePath == "" {
+		h.notFound(w)
+		return
+	}
+	t, err := h.pageTemplate(templatePath)
 	if err != nil {
 		h.serverError(w)
 		return

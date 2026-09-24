@@ -65,9 +65,7 @@ func TestAppEndToEnd(t *testing.T) {
 	}
 	defer app.Close()
 
-	app.SetupAdmin()
-	app.SetupSite()
-	app.SetupNoRoute()
+	app.Setup()
 
 	// Public site serves the auto-created homepage (child of the hidden root).
 	w := httptest.NewRecorder()
@@ -258,7 +256,7 @@ func TestDisableAuditConfig(t *testing.T) {
 	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
 		t.Fatal(err)
 	}
-	app.SetupAdmin()
+	app.Setup()
 
 	// Sign in, both to get a session and because a sign-in is one of the events
 	// recorded where it happens rather than by the middleware.
@@ -346,8 +344,7 @@ func newCacheEnv(t *testing.T) (*gotail.App, *page.Store, *page.BasePage) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { app.Close() })
-	app.SetupAdmin()
-	app.SetupSite()
+	app.Setup()
 
 	store := page.NewStore(app.DB())
 	// The default site points at the auto-created homepage, not at the abstract
@@ -416,7 +413,6 @@ func TestPageURLReflectsSiteChange(t *testing.T) {
 
 func TestServingReflectsSiteChange(t *testing.T) {
 	app, store, home := newCacheEnv(t)
-	app.SetupNoRoute()
 	ctx := context.Background()
 
 	section := mkPage(t, store, home, "Section", "section")

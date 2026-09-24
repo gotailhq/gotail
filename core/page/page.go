@@ -184,6 +184,53 @@ func RegisterPageType(proto PageInterface) {
 	registrationOrder = append(registrationOrder, ct)
 }
 
+// HasTemplate reports whether a registered type renders a public page: its
+// TemplatePath names the HTML template the site executes with the page as
+// data. A type that answers with nothing but whitespace is API-only — the
+// admin edits it and the project's own code reads it, but no URL serves it —
+// which is what an application that renders its content through its own JSON
+// API wants.
+//
+// It is asked about registered types, so an unregistered contentType or an
+// empty one answers false.
+func HasTemplate(contentType string) bool {
+	proto, ok := LookupPageType(contentType)
+	if !ok {
+		return false
+	}
+	return HasPublicTemplate(proto)
+}
+
+// HasPublicTemplate reports whether this type's own TemplatePath names a
+// template.
+func HasPublicTemplate(p PageInterface) bool {
+	if p == nil {
+		return false
+	}
+	return strings.TrimSpace(p.TemplatePath()) != ""
+}
+
+// AnyPublicTemplate reports whether any registered type renders a public page
+// — whether the process has a public site at all. The abstract root is left
+// out: it is a container and never served, and its own TemplatePath is empty
+// for that reason rather than as a statement about the project.
+//
+// It is what gotail.App.Setup asks to decide between mounting the public site
+// and leaving the process to the project's own routes (an API-only project).
+func AnyPublicTemplate() bool {
+	typeMu.RLock()
+	defer typeMu.RUnlock()
+	for ct, e := range pageTypes {
+		if ct == RootPageContentType {
+			continue
+		}
+		if HasPublicTemplate(e.proto) {
+			return true
+		}
+	}
+	return false
+}
+
 // LookupPageType returns the registered prototype for contentType.
 func LookupPageType(contentType string) (PageInterface, bool) {
 	typeMu.RLock()

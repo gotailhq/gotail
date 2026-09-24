@@ -199,8 +199,10 @@ func main() {
 
 	app.RegisterPageType(&models.HomePage{})
 
-	app.SetupAdmin() // /admin/*
-	app.SetupSite()  // /* (public, incl. /media/*, /sitemap.xml, /robots.txt)
+	// Migrates what was registered, mounts the admin at /admin/* and the
+	// public site at /* (incl. /media/*, /sitemap.xml, /robots.txt). A page
+	// type with no TemplatePath would turn the public site off instead.
+	app.Setup()
 
 	if err := app.Run("localhost:8080"); err != nil {
 		log.Fatal(err)

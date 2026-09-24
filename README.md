@@ -77,12 +77,11 @@ func main() {
 		log.Fatal(err)
 	}
 
-	app.RegisterPageType(&models.HomePage{})    // before SetupSite
-	`EditFields` is optional. With no groups, every editable exported field is shown in struct order. Once groups are declared, they control both order and visibility, so list every required field. Use either the Go field name or its `json` name in `ListFields`, `SearchFields`, `EditFields`, and `Defaults`. The `label` and `help` struct tags customize form labels and help text; a plain string is required, while `*string` is optional.
-	app.RegisterSetting(&models.SiteSettings{}) // before SetupAdmin
+	app.RegisterPageType(&models.HomePage{})    // before Setup
+	app.RegisterSnippet(&models.Author{})       // before Setup
+	app.RegisterSetting(&models.SiteSettings{}) // before Setup
 
-	app.SetupAdmin() // /admin/* (migrates the registered snippet and setting tables)
-	app.SetupSite()  // /* (public, incl. /media/*, /static/*, /sitemap.xml, /robots.txt)
+	app.Setup() // migrates what is registered, then wires /admin/*, sitemap.xml, robots.txt and public site (if at least one page have .html path in them, otherwise headless).
 
 	if err := app.Run("localhost:8080"); err != nil {
 		log.Fatal(err)
@@ -93,9 +92,9 @@ func main() {
 Every field of `Config` is listed under [Configuration](#configuration).
 
 
-### Page types
+### Pages
 
-A page type embeds `page.BasePage` and answers four questions. Mine usually look like this:
+Pages are the content of your website. A page must embed `page.BasePage` and add the fields it needs. `BasePage` provides common fields such as the title, slug, URL, publish state, SEO fields, and page order.
 
 ```go
 type HomePage struct {
@@ -108,12 +107,15 @@ func (p HomePage) TemplatePath() string         { return "templates/home_page.ht
 func (p HomePage) AllowedParentTypes() []string { return nil }
 func (p HomePage) AllowedChildTypes() []string  { return nil }
 
-// GetBasePage exposes the embedded BasePage; core code only has the interface.
 func (p *HomePage) GetBasePage() *page.BasePage { return &p.BasePage }
 ```
 
-Register it before `SetupSite`. The page tree and the fields every page shares live in `pages`; a type's own fields live in a table of its own, and GoTail generates a view per type (`page_article_pages`) that reads both as one table, so `db.Table("page_article_pages").First(&article)` just works. Public templates render the page value directly.
+Then register each page type before calling `Setup`:
 
+```go
+app.RegisterPageType(&models.HomePage{})
+app.Setup()
+```
 
 ### Snippets
 
@@ -146,7 +148,7 @@ func (Author) Meta() snippet.SnippetMeta {
 }
 ```
 
-Then `app.RegisterSnippet(&Author{})`, before `SetupAdmin`.
+Then `app.RegisterSnippet(&Author{})`, before `Setup`.
 
 
 ### Settings
@@ -175,7 +177,7 @@ func (SiteSettings) Defaults() map[string]any {
 }
 ```
 
-Register with `app.RegisterSetting(&SiteSettings{})`, before `SetupAdmin`.
+Register with `app.RegisterSetting(&SiteSettings{})`, before `Setup`.
 
 
 ### StreamField
