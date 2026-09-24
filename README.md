@@ -77,11 +77,11 @@ func main() {
 		log.Fatal(err)
 	}
 
-	app.RegisterPageType(&models.HomePage{})    // before Setup
-	app.RegisterSnippet(&models.Author{})       // before Setup
-	app.RegisterSetting(&models.SiteSettings{}) // before Setup
+	app.RegisterPageType(&models.HomePage{})
+	app.RegisterSnippet(&models.Author{})
+	app.RegisterSetting(&models.SiteSettings{})
 
-	app.Setup() // migrates what is registered, then wires /admin/*, sitemap.xml, robots.txt and the public site (if at least one page type has a template, otherwise the project is API-only).
+	app.Setup() // migrates what is registered, then wires /admin/*, sitemap.xml, robots.txt and the public site (if at least one page type has a template, otherwise headless).
 
 	if err := app.Run("localhost:8080"); err != nil {
 		log.Fatal(err)
