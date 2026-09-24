@@ -78,7 +78,7 @@ func main() {
 	}
 
 	app.RegisterPageType(&models.HomePage{})    // before SetupSite
-	app.RegisterSnippet(&models.Author{})       // before SetupAdmin
+	`EditFields` is optional. With no groups, every editable exported field is shown in struct order. Once groups are declared, they control both order and visibility, so list every required field. Use either the Go field name or its `json` name in `ListFields`, `SearchFields`, `EditFields`, and `Defaults`. The `label` and `help` struct tags customize form labels and help text; a plain string is required, while `*string` is optional.
 	app.RegisterSetting(&models.SiteSettings{}) // before SetupAdmin
 
 	app.SetupAdmin() // /admin/* (migrates the registered snippet and setting tables)
@@ -115,9 +115,9 @@ func (p *HomePage) GetBasePage() *page.BasePage { return &p.BasePage }
 Register it before `SetupSite`. The page tree and the fields every page shares live in `pages`; a type's own fields live in a table of its own, and GoTail generates a view per type (`page_article_pages`) that reads both as one table, so `db.Table("page_article_pages").First(&article)` just works. Public templates render the page value directly.
 
 
-### Reusable content
+### Snippets
 
-Fragments that appear in more than one place — an author, a testimonial, a contact block — are "snippets" in the code. Any model implementing `snippet.SnippetInterface` gets its own screen in the admin, to list, create, edit and delete them, plus a typed repository in your code:
+Snippets are reusable, multi-row content records that can be edited in the admin and referenced by pages or StreamField blocks. An example:
 
 ```go
 type Author struct {
@@ -128,8 +128,8 @@ type Author struct {
 
 func (Author) TableName() string        { return "authors" }
 func (Author) DisplayName() string      { return "Authors" }
-func (a Author) ListFields() []string   { return []string{"Name"} }
-func (a Author) SearchFields() []string { return []string{"Name", "Bio"} }
+func (Author) ListFields() []string     { return []string{"Name"} }
+func (Author) SearchFields() []string   { return []string{"Name", "Bio"} }
 
 // EditFields groups the form into panels, in display order. Unlisted fields are
 // hidden; with no panels declared, every field is offered flat in struct order.
@@ -137,8 +137,13 @@ func (Author) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
 }
 
-func (Author) Defaults() map[string]any  { return map[string]any{"bio": "A short biography."} }
-func (Author) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{Description: "Reusable byline cards"} }
+func (Author) Defaults() map[string]any {
+	return map[string]any{"bio": "A short biography."}
+}
+
+func (Author) Meta() snippet.SnippetMeta {
+	return snippet.SnippetMeta{Description: "Reusable byline cards"}
+}
 ```
 
 Then `app.RegisterSnippet(&Author{})`, before `SetupAdmin`.
@@ -146,7 +151,7 @@ Then `app.RegisterSnippet(&Author{})`, before `SetupAdmin`.
 
 ### Settings
 
-A site-wide configuration, like contact details, footer text, and feature flags, is a "setting" in the code. Any model implementing `setting.SettingInterface` appears in the admin under **Settings → DisplayName**:
+Settings store values for the whole project, such as contact details or feature flags. Each setting type has only one record (singleton). Example:
 
 ```go
 type SiteSettings struct {
