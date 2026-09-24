@@ -44,7 +44,6 @@ type testPage struct {
 func (p testPage) ContentType() string          { return "test.TestPage" }
 func (p testPage) AllowedParentTypes() []string { return nil }
 func (p testPage) AllowedChildTypes() []string  { return nil }
-func (p *testPage) GetBasePage() *page.BasePage { return &p.BasePage }
 
 // The admin tests only exercise /admin/api/* routes, so the template path is
 // never resolved.
@@ -67,7 +66,6 @@ type testStreamPage struct {
 func (p testStreamPage) ContentType() string          { return "test.StreamPage" }
 func (p testStreamPage) AllowedParentTypes() []string  { return nil }
 func (p testStreamPage) AllowedChildTypes() []string   { return nil }
-func (p *testStreamPage) GetBasePage() *page.BasePage  { return &p.BasePage }
 func (p testStreamPage) TemplatePath() string         { return "" }
 
 // reqPage carries a plain string field to exercise required-field
@@ -81,7 +79,6 @@ type reqPage struct {
 func (p reqPage) ContentType() string          { return "test.ReqPage" }
 func (p reqPage) AllowedParentTypes() []string { return nil }
 func (p reqPage) AllowedChildTypes() []string  { return nil }
-func (p *reqPage) GetBasePage() *page.BasePage { return &p.BasePage }
 func (p reqPage) TemplatePath() string         { return "" }
 
 // The author fixture declares EditFields with a panel that omits Active, so

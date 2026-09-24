@@ -20,7 +20,6 @@ type webTestPage struct {
 func (p webTestPage) ContentType() string          { return "webtest.WebTestPage" }
 func (p webTestPage) AllowedParentTypes() []string { return nil }
 func (p webTestPage) AllowedChildTypes() []string  { return nil }
-func (p *webTestPage) GetBasePage() *page.BasePage { return &p.BasePage }
 
 // TemplatePath points at a template file created by TestSPAServingAndSiteFallback.
 func (p webTestPage) TemplatePath() string { return "home.html" }
@@ -35,7 +34,6 @@ type apiOnlyPage struct {
 func (p apiOnlyPage) ContentType() string          { return "webtest.APIOnlyPage" }
 func (p apiOnlyPage) AllowedParentTypes() []string { return nil }
 func (p apiOnlyPage) AllowedChildTypes() []string  { return nil }
-func (p *apiOnlyPage) GetBasePage() *page.BasePage { return &p.BasePage }
 
 // TemplatePath is empty: this type renders nothing, so a project that
 // registers only types like this one is API-only.

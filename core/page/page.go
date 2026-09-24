@@ -127,6 +127,26 @@ func (p BasePage) GetAbsoluteURL() string {
 // TableName is the single shared table for all page types.
 func (BasePage) TableName() string { return "pages" }
 
+// GetBasePage returns the page's shared BasePage — the embedded one, not a
+// copy. A page type does not implement it: it inherits it from the BasePage it
+// embeds, which is how the framework reaches the base fields through
+// PageInterface without the application writing an accessor.
+//
+// It is a pointer-receiver method, so it is promoted to *HomePage and never to
+// the HomePage value: page types are used through pointers (that is what
+// registration, loading and editing hand around), and a value would return a
+// copy whose changes go nowhere. That is also the reason a page type's own
+// methods take pointer receivers.
+//
+// A type that cannot embed BasePage (it stores one elsewhere) may define
+// GetBasePage itself; the framework calls whatever the type provides.
+func (b *BasePage) GetBasePage() *BasePage {
+	if b == nil {
+		return nil
+	}
+	return b
+}
+
 // PageInterface must be implemented by all page types.
 type PageInterface interface {
 	// ContentType returns the unique identifier, e.g. "blog.BlogPage".
@@ -137,7 +157,8 @@ type PageInterface interface {
 	// AllowedChildTypes returns content types that can be children of this
 	// page. An empty slice means any child is allowed.
 	AllowedChildTypes() []string
-	// GetBasePage returns the embedded BasePage.
+	// GetBasePage returns the embedded BasePage. Embedding BasePage provides
+	// it, so a page type does not declare it (see BasePage.GetBasePage).
 	GetBasePage() *BasePage
 	// TemplatePath returns the path of the HTML template file used for
 	// public rendering. The site serves it as an html/template with the page

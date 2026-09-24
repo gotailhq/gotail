@@ -14,5 +14,4 @@ type RootPage struct {
 func (RootPage) ContentType() string            { return RootPageContentType }
 func (p RootPage) AllowedParentTypes() []string { return nil }
 func (p RootPage) AllowedChildTypes() []string  { return nil } // any type may be a top-level page
-func (p *RootPage) GetBasePage() *BasePage      { return &p.BasePage }
 func (RootPage) TemplatePath() string           { return "" }

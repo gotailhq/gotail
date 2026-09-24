@@ -66,10 +66,6 @@ func (p testPage) ContentType() string          { return "test.TestPage" }
 func (p testPage) AllowedParentTypes() []string { return nil }
 func (p testPage) AllowedChildTypes() []string  { return nil }
 
-// Pointer receiver: GetBasePage must return the actual embedded BasePage,
-// not a copy (otherwise GORM's Create would set the ID on a throwaway).
-func (p *testPage) GetBasePage() *page.BasePage { return &p.BasePage }
-
 func (p testPage) TemplatePath() string { return testTemplatePath }
 
 func TestServePageSeeded(t *testing.T) {

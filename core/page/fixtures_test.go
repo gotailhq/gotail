@@ -17,7 +17,6 @@ type RootPage struct {
 func (RootPage) ContentType() string            { return "root.RootPage" }
 func (p RootPage) AllowedParentTypes() []string { return nil }
 func (p RootPage) AllowedChildTypes() []string  { return nil } // any type may be a top-level page
-func (p *RootPage) GetBasePage() *page.BasePage { return &p.BasePage }
 func (p RootPage) TemplatePath() string         { return "" }
 
 // SectionPage is a container page that can hold sections or blog posts.
@@ -33,7 +32,6 @@ func (p SectionPage) AllowedParentTypes() []string {
 func (p SectionPage) AllowedChildTypes() []string {
 	return []string{"section.SectionPage", "blog.BlogPostPage"}
 }
-func (p *SectionPage) GetBasePage() *page.BasePage { return &p.BasePage }
 func (p SectionPage) TemplatePath() string         { return "" }
 
 // BlogPostPage is a leaf page with content-type-specific fields, used to test
@@ -50,7 +48,6 @@ func (p BlogPostPage) AllowedParentTypes() []string {
 	return []string{"section.SectionPage"}
 }
 func (p BlogPostPage) AllowedChildTypes() []string  { return nil }
-func (p *BlogPostPage) GetBasePage() *page.BasePage { return &p.BasePage }
 func (p BlogPostPage) TemplatePath() string         { return "" }
 
 // registerTestTypes resets the registry and registers the test page types.

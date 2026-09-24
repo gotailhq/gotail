@@ -106,8 +106,6 @@ func (p HomePage) ContentType() string          { return "models.HomePage" }
 func (p HomePage) TemplatePath() string         { return "templates/home_page.html" }
 func (p HomePage) AllowedParentTypes() []string { return nil }
 func (p HomePage) AllowedChildTypes() []string  { return nil }
-
-func (p *HomePage) GetBasePage() *page.BasePage { return &p.BasePage }
 ```
 
 Then register each page type before calling `Setup`:
@@ -200,6 +198,11 @@ type ArticlePage struct {
 	page.BasePage `gorm:"embedded"`
 	Body          streamfield.Schema[ArticleBody] `json:"body"`
 }
+
+func (p ArticlePage) ContentType() string          { return "models.ArticlePage" }
+func (p ArticlePage) TemplatePath() string         { return "templates/article_page.html" }
+func (p ArticlePage) AllowedParentTypes() []string { return nil }
+func (p ArticlePage) AllowedChildTypes() []string  { return nil }
 ```
 
 Define your own blocks:

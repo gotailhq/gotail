@@ -47,7 +47,6 @@ type e2ePage struct {
 func (p e2ePage) ContentType() string          { return "e2e.E2EPage" }
 func (p e2ePage) AllowedParentTypes() []string { return nil }
 func (p e2ePage) AllowedChildTypes() []string  { return nil }
-func (p *e2ePage) GetBasePage() *page.BasePage { return &p.BasePage }
 
 func (p e2ePage) TemplatePath() string { return e2eTemplatePath }
 

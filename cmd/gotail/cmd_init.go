@@ -232,8 +232,6 @@ func (p HomePage) ContentType() string          { return "models.HomePage" }
 func (p HomePage) TemplatePath() string 		{ return "templates/home_page.html" }
 func (p HomePage) AllowedParentTypes() []string { return nil }
 func (p HomePage) AllowedChildTypes() []string  { return nil }
-// GetBasePage exposes the embedded BasePage to the core code; PageInterface cannot access fields directly.
-func (p *HomePage) GetBasePage() *page.BasePage { return &p.BasePage }
 `, modulePath)
 }
 
