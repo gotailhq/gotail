@@ -27,6 +27,13 @@ export type BlockView = {
   fields?: BlockField[]; // kind == "struct"
   allowed?: BlockView[]; // kind == "stream"
   snippet_types?: string[]; // kind == "snippet_chooser": the registered snippet table(s)
+  // The restriction a registered chooser was declared with
+  // (Go: blocks.RegisterPageChooser and friends). Absent/empty means it
+  // accepts anything, which is what the plain choosers do.
+  page_types?: string[]; // kind == "page_chooser": allowed content types
+  document_types?: string[]; // kind == "document_chooser": allowed file types
+  image_types?: string[]; // kind == "image_chooser": allowed image formats
+  live_only?: boolean; // kind == "page_chooser": published pages only
   min?: number; // kind == "number": declared bounds (server-enforced on save)
   max?: number;
   step?: number; // stepper step (UI-only)

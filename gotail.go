@@ -671,6 +671,11 @@ func (a *App) mountPublicSite() {
 			Document: a.resolveDocument,
 			Snippet:  a.renderSnippet,
 			Page:     a.resolvePageURL,
+			// Answers about a reference, for the choosers that declare what
+			// they accept (see blocks.RegisterPageChooser).
+			PageInfo:     a.resolvePageInfo,
+			DocumentType: a.resolveDocumentType,
+			ImageType:    a.resolveImageType,
 		})
 	} else {
 		h.RegisterAssets(a.mux)
@@ -727,6 +732,42 @@ func (a *App) renderSnippet(ctx context.Context, typ string, id uint) (template.
 		return "", fmt.Errorf("loading snippet: %w", err)
 	}
 	return snippet.RenderHTML(inst), nil
+}
+
+// resolveAnswer resolvers: what a reference points at, rather than where it
+// goes. A constrained chooser checks a stored id against its own rules before
+// emitting anything, and these are where the answer comes from.
+
+// resolvePageInfo reports a page's content type and whether it is published.
+func (a *App) resolvePageInfo(ctx context.Context, id uint) (string, bool, error) {
+	base, err := a.pages.GetPage(ctx, id)
+	if err != nil {
+		return "", false, err
+	}
+	return base.ContentType, base.Live, nil
+}
+
+// resolveDocumentType reports a document's MIME type. Documents live in their
+// own table; an image record is accepted as a fallback, the same way
+// resolveDocument accepts one.
+func (a *App) resolveDocumentType(ctx context.Context, id uint) (string, error) {
+	if doc, err := a.mediaStore.GetDocument(ctx, id); err == nil {
+		return doc.MimeType, nil
+	}
+	img, err := a.mediaStore.GetImage(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return img.MimeType, nil
+}
+
+// resolveImageType reports an image's MIME type.
+func (a *App) resolveImageType(ctx context.Context, id uint) (string, error) {
+	img, err := a.mediaStore.GetImage(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return img.MimeType, nil
 }
 
 // ReloadSite drops the cached default site and root page. It is called for you

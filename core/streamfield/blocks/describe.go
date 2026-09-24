@@ -175,6 +175,29 @@ func (b ImageChooserBlock) Describe() streamfield.BlockView {
 	return metaView(b, "image_chooser")
 }
 
+// A registered chooser describes its restriction on top of its kind, so the
+// admin's picker offers only what the block accepts. An empty list is left out
+// of the response (omitempty): "no list" is "anything", not "nothing".
+
+func (p *pageChooserInstance) Describe() streamfield.BlockView {
+	v := metaView(p, "page_chooser")
+	v.PageTypes = p.allowed.PageTypes
+	v.LiveOnly = p.allowed.LiveOnly
+	return v
+}
+
+func (d *documentChooserInstance) Describe() streamfield.BlockView {
+	v := metaView(d, "document_chooser")
+	v.DocumentTypes = d.allowed.DocumentTypes
+	return v
+}
+
+func (i *imageChooserInstance) Describe() streamfield.BlockView {
+	v := metaView(i, "image_chooser")
+	v.ImageTypes = i.allowed.ImageTypes
+	return v
+}
+
 // snippetRefInstance describes itself with the single registered table, so
 // the SPA modal offers only that type's snippets.
 func (c *snippetRefInstance) Describe() streamfield.BlockView {

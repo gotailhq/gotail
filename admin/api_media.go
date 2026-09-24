@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 type mediaRow struct {
@@ -74,9 +75,12 @@ func mediaRowFrom(img *media.Image, store *media.Store) mediaRow {
 }
 
 // apiMediaList returns the media library, newest first. Optional ?q searches
-// title and alt text; ?page/?per_page paginate; ?id returns a single item.
+// title and alt text; ?page/?per_page paginate; ?id returns a single item;
+// ?formats=png,jpeg keeps only those image formats, which is how a chooser that
+// accepts only certain ones narrows its picker.
 func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
+	formats := listFilter(r.URL.Query().Get("formats"))
 	where := ""
 	var args []any
 	if p.ID != 0 {
@@ -93,7 +97,12 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]mediaRow, 0, len(imgs))
 	for i := range imgs {
-		rows = append(rows, mediaRowFrom(&imgs[i], s.mediaStore))
+		// A format filter compares the stored MIME type through the same
+		// mapping the block's own render check uses, so the picker offers
+		// exactly what the block would accept.
+		if row := mediaRowFrom(&imgs[i], s.mediaStore); matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
+			rows = append(rows, row)
+		}
 	}
 	total, start, end := slicePage(rows, p)
 	writeJSON(w, http.StatusOK, H{

@@ -129,11 +129,28 @@ export function BlockEditor({
       );
     }
     case "page_chooser":
-      return <PageChooser value={typeof v === "number" ? v : 0} onChange={onChange} excludeId={excludePageId} />;
+      // view carries what a registered chooser accepts, so the picker offers
+      // nothing the block would refuse to render (Go: page_types/live_only).
+      return (
+        <PageChooser
+          value={typeof v === "number" ? v : 0}
+          onChange={onChange}
+          excludeId={excludePageId}
+          types={view.page_types}
+          liveOnly={view.live_only}
+        />
+      );
     case "document_chooser":
-      return <MediaChooser kind="document" value={typeof v === "number" ? v : 0} onChange={onChange} />;
+      return (
+        <MediaChooser
+          kind="document"
+          value={typeof v === "number" ? v : 0}
+          onChange={onChange}
+          formats={view.document_types}
+        />
+      );
     case "image_chooser":
-      return <MediaChooser value={typeof v === "number" ? v : 0} onChange={onChange} />;
+      return <MediaChooser value={typeof v === "number" ? v : 0} onChange={onChange} formats={view.image_types} />;
     case "snippet_chooser":
       return (
         <SnippetChooser

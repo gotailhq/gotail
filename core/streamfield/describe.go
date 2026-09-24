@@ -28,19 +28,25 @@ type BlockField struct {
 // document_chooser, image_chooser, image, snippet_chooser, struct (Fields),
 // stream (Allowed) or raw_json (fallback for blocks without a description).
 type BlockView struct {
-	Type        string        `json:"type"`
-	Label       string        `json:"label"`
-	Icon        string        `json:"icon,omitempty"`
-	Description string        `json:"description,omitempty"`
-	Category    string        `json:"category,omitempty"`
-	Kind        string        `json:"kind"`
-	Options      []BlockOption `json:"options,omitempty"`         // choice, multi_choice
-	Fields       []BlockField  `json:"fields,omitempty"`          // struct
-	Allowed      []BlockView   `json:"allowed,omitempty"`         // stream
-	SnippetTypes []string      `json:"snippet_types,omitempty"`   // snippet_chooser: the registered snippet table(s)
-	Min          *float64      `json:"min,omitempty"`             // number blocks: declared bounds (server-enforced)
-	Max          *float64      `json:"max,omitempty"`             // number blocks: declared bounds (server-enforced)
-	Step         *float64      `json:"step,omitempty"`            // number blocks: stepper step (UI-only)
+	Type         string        `json:"type"`
+	Label        string        `json:"label"`
+	Icon         string        `json:"icon,omitempty"`
+	Description  string        `json:"description,omitempty"`
+	Category     string        `json:"category,omitempty"`
+	Kind         string        `json:"kind"`
+	Options      []BlockOption `json:"options,omitempty"`       // choice, multi_choice
+	Fields       []BlockField  `json:"fields,omitempty"`        // struct
+	Allowed      []BlockView   `json:"allowed,omitempty"`       // stream
+	SnippetTypes []string      `json:"snippet_types,omitempty"` // snippet_chooser: the registered snippet table(s)
+	// A configured chooser's restriction, so the picker offers nothing the
+	// block would refuse. Empty/absent means unconstrained.
+	PageTypes     []string `json:"page_types,omitempty"`     // page_chooser: allowed content types
+	DocumentTypes []string `json:"document_types,omitempty"` // document_chooser: allowed extensions
+	ImageTypes    []string `json:"image_types,omitempty"`    // image_chooser: allowed formats
+	LiveOnly      bool     `json:"live_only,omitempty"`      // page_chooser: published pages only
+	Min           *float64 `json:"min,omitempty"`            // number blocks: declared bounds (server-enforced)
+	Max           *float64 `json:"max,omitempty"`            // number blocks: declared bounds (server-enforced)
+	Step          *float64 `json:"step,omitempty"`           // number blocks: stepper step (UI-only)
 }
 
 // Describer is implemented by blocks that know how to describe their own

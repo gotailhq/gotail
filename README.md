@@ -81,7 +81,7 @@ func main() {
 	app.RegisterSnippet(&models.Author{})       // before Setup
 	app.RegisterSetting(&models.SiteSettings{}) // before Setup
 
-	app.Setup() // migrates what is registered, then wires /admin/*, sitemap.xml, robots.txt and public site (if at least one page have .html path in them, otherwise headless).
+	app.Setup() // migrates what is registered, then wires /admin/*, sitemap.xml, robots.txt and the public site (if at least one page type has a template, otherwise the project is API-only).
 
 	if err := app.Run("localhost:8080"); err != nil {
 		log.Fatal(err)
@@ -189,8 +189,10 @@ type ArticleBody struct{}
 func (ArticleBody) Blocks() []streamfield.Block {
 	return []streamfield.Block{
 		blocks.RichTextBlock{},
-		blocks.ImageChooserBlock{},
-		authorCard, // registered below
+		blocks.ImageChooserBlock{}, // any image
+		articleCard,                // registered below: any article
+		heroImage,                  // registered below: specified formats only
+		authorCard,                 // registered below
 	}
 }
 
@@ -208,11 +210,21 @@ func (p ArticlePage) AllowedChildTypes() []string  { return nil }
 Define your own blocks:
 
 ```go
-var authorCard = blocks.RegisterStructBlock("struct.author_card",
-	blocks.StructField{Name: "name", Block: blocks.CharBlock{}},
-	blocks.StructField{Name: "featured", Block: blocks.BooleanBlock{}, Default: true}, // or func() any
-)
+var (
+	// Choosers that accept only certain targets. One name covers one set: the
+	// editor's picker offers nothing else, and a reference outside the set
+	// renders nothing rather than a link to the wrong thing.
+	articleCard = blocks.RegisterPageChooser("page_chooser.article", &ArticlePage{}) // or use blocks.PageChooserBlock{} for all types
+	heroImage   = blocks.RegisterImageChooser("image_chooser.raster", "jpeg", "png", "webp") // or use blocks.ImageChooserBlock{} for all formats
+	pdfFile     = blocks.RegisterDocumentChooser("document_chooser.pdf", "pdf") // or use blocks.DocumentChooserBlock{} for all formats
+	authorRef   = blocks.RegisterSnippetChooser("snippet_ref.author", &Author{})
 
+	authorCard = blocks.RegisterStructBlock("struct.author_card",
+		blocks.StructField{Name: "name", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "featured", Block: blocks.BooleanBlock{}, Default: true}, // or func() any
+	)
+	 // or just use blocks.PageChooserBlock{}, blocks.DocumentChooserBlock{},  directly
+)
 ```
 
 
@@ -247,8 +259,9 @@ var (
 Then check the permission in your code:
 
 ```go
-// account is the signed-in *auth.User — or *models.Account, which embeds it.
-if permissions.PermProductPublish.Allows(account) {
+// user is the signed-in *auth.User — or &account.User, where account is your
+// own model embedding it.
+if permissions.PermProductPublish.Allows(user) {
 	// publish the product
 }
 ```

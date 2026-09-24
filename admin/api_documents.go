@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 type documentRow struct {
@@ -53,9 +54,12 @@ func documentRowFrom(doc *media.Document, store *media.Store) documentRow {
 }
 
 // apiDocumentList returns the document library, newest first. Optional ?q
-// searches titles; ?page/?per_page paginate; ?id returns a single item.
+// searches titles; ?page/?per_page paginate; ?id returns a single item;
+// ?formats=pdf,docx keeps only those file types, which is how a chooser that
+// accepts only certain ones narrows its picker.
 func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
+	formats := listFilter(r.URL.Query().Get("formats"))
 	where := ""
 	var args []any
 	if p.ID != 0 {
@@ -70,7 +74,10 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]documentRow, 0, len(docs))
 	for i := range docs {
-		rows = append(rows, documentRowFrom(&docs[i], s.mediaStore))
+		// Same mapping as the block's render check (see apiMediaList).
+		if row := documentRowFrom(&docs[i], s.mediaStore); matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
+			rows = append(rows, row)
+		}
 	}
 	total, start, end := slicePage(rows, p)
 	writeJSON(w, http.StatusOK, H{

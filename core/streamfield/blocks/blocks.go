@@ -5,11 +5,14 @@
 //     FloatBlock, DecimalBlock, RegexBlock, URLBlock, BooleanBlock, DateBlock,
 //     TimeBlock, DateTimeBlock, RichTextBlock, RawHTMLBlock, BlockQuoteBlock.
 //   - Chooser blocks: PageChooserBlock, DocumentChooserBlock,
-//     ImageChooserBlock, EmbedBlock. Snippet references are registered by
-//     name against exactly one snippet type (RegisterSnippetRefBlock).
+//     ImageChooserBlock, EmbedBlock. One that accepts only certain targets is
+//     registered by name against the set it accepts
+//     (RegisterPageChooser, RegisterDocumentChooser, RegisterImageChooser,
+//     RegisterSnippetChooser).
 //   - Composition blocks (registered by name): StructBlock and StreamBlock.
 //   - Configurable choice blocks (registered by name): ChoiceBlock and
 //     MultipleChoiceBlock.
+//   - Configurable number blocks (registered by name): RegisterNumberBlock.
 //
 // Self-describing blocks are registered with RegisterAll; configurable blocks
 // carry per-instance configuration (fields, allowed types, choices) that is
@@ -603,15 +606,18 @@ func resolveDefault(d any) (any, bool) {
 	return d, true
 }
 
-// isChooserType reports whether a block type stores a reference to another
-// record. Defaults must not point at records: a pre-filled chooser ID would
-// silently select real data the author never chose.
-func isChooserType(typeID string) bool {
-	switch typeID {
+// isChooserType reports whether a block stores a reference to another record.
+// Defaults must not point at records: a pre-filled chooser ID would silently
+// select real data the author never chose.
+func isChooserType(b streamfield.Block) bool {
+	switch b.Type() {
 	case "page_chooser", "document_chooser", "image_chooser":
 		return true
 	}
-	return strings.HasPrefix(typeID, "snippet_ref.")
+	if _, constrained := streamfield.BlockConstraints(b); constrained {
+		return true // a registered chooser, whatever it was named
+	}
+	return strings.HasPrefix(b.Type(), "snippet_ref.")
 }
 
 // defaultPayload converts a resolved default to the block's stored JSON shape:
@@ -642,7 +648,7 @@ func checkStructDefaults(typeID string, fields []StructField) {
 		if !ok {
 			continue
 		}
-		if isChooserType(f.Block.Type()) {
+		if isChooserType(f.Block) {
 			panic(fmt.Sprintf("streamfield: block %q field %q is a chooser; defaults must not point at records", typeID, f.Name))
 		}
 		val = defaultPayload(f.Block, val)
@@ -1012,8 +1018,9 @@ func (b ImageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, err
 	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s">`, html.EscapeString(src), html.EscapeString(alt))), nil
 }
 
-// SnippetRefBlock references exactly one snippet type: the table is fixed at
-// registration time, the same way snippet.Ref[T] fixes it at compile time.
+// The snippet chooser (RegisterSnippetChooser) references exactly one snippet
+// type: the table is fixed at registration time, the same way snippet.Ref[T]
+// fixes it at compile time.
 // The stored value keeps the {snippet_type, snippet_id} shape so public
 // rendering and existing streams are unaffected; validation pins the type to
 // the registered table and requires a non-zero ID. Public rendering delegates
@@ -1047,11 +1054,16 @@ func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, e
 	return renderer(ctx, c.SnippetType, c.SnippetID)
 }
 
-// RegisterSnippetRefBlock registers a named snippet reference block pinned to
+// RegisterSnippetChooser registers a named snippet reference block pinned to
 // one snippet type (the block-level equivalent of snippet.Ref[T]). The table
 // comes from the proto model's TableName(); the returned block is the
 // registered prototype.
-func RegisterSnippetRefBlock(typeID string, proto snippet.SnippetInterface) streamfield.Block {
+//
+// The type ID keeps its historical "snippet_ref.<table>" spelling: it is what
+// stored streams were saved under, so renaming it would orphan existing
+// content. The name of the function and the name of the stored type are
+// separate things — the first is read by a developer, the second by a renderer.
+func RegisterSnippetChooser(typeID string, proto snippet.SnippetInterface) streamfield.Block {
 	table := proto.TableName()
 	inst := &snippetRefInstance{TypeID: typeID, Table: table}
 	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {

@@ -71,6 +71,39 @@ function extOf(url: string) {
   return i > 0 ? url.slice(i + 1).toUpperCase() : "";
 }
 
+// The extension of a file name, the way the server spells constraints: lower
+// case, no dot, and the second common spelling of a format folded onto the
+// first (Go: streamfield.CanonicalExt).
+function canonicalExt(name: string): string {
+  const i = name.lastIndexOf(".");
+  const ext = (i > 0 ? name.slice(i + 1) : name).toLowerCase();
+  if (ext === "jpg") return "jpeg";
+  if (ext === "tif") return "tiff";
+  return ext;
+}
+
+// acceptsFile reports whether a file the editor picked is one the block
+// accepts. The dialog's accept attribute only filters what it lists, so a
+// dragged file (or "All files") still arrives here, and uploading one would
+// leave the modal holding a reference the block refuses to render.
+function acceptsFile(name: string, formats: string[]): boolean {
+  return formats.length === 0 || formats.includes(canonicalExt(name));
+}
+
+// fileAccept turns the block's allowed extensions into what the file dialog
+// lists. The dialog matches on the file name, so the other spelling of a format
+// has to be listed too, or a "jpeg" rule would hide every .jpg.
+function fileAccept(formats: string[]): string | undefined {
+  if (formats.length === 0) return undefined;
+  const out: string[] = [];
+  for (const f of formats) {
+    out.push("." + f);
+    if (f === "jpeg") out.push(".jpg");
+    if (f === "tiff") out.push(".tif");
+  }
+  return out.join(",");
+}
+
 // Resolves the currently chosen item so the card can show its title and
 // context without loading the whole library.
 function useSelectedItem(value: number, loader: (id: number) => Promise<unknown>): unknown {
@@ -96,8 +129,17 @@ function useSelectedItem(value: number, loader: (id: number) => Promise<unknown>
 // Inline upload area for the image/document chooser modals: a compact drag-&-
 // drop zone that is always visible; once a file is chosen, the title (and alt
 // text for images) fields appear below it. On upload the modal selects the
-// new record and the panel resets for the next file.
-function MediaUploadPanel({ kind, onCreated }: { kind: "image" | "document"; onCreated: (id: number) => void }) {
+// new record and the panel resets for the next file. formats are the types the
+// block accepts (empty = any), which the dialog and the drop zone both honour.
+function MediaUploadPanel({
+  kind,
+  formats = [],
+  onCreated,
+}: {
+  kind: "image" | "document";
+  formats?: string[];
+  onCreated: (id: number) => void;
+}) {
   const isDoc = kind === "document";
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
@@ -106,8 +148,16 @@ function MediaUploadPanel({ kind, onCreated }: { kind: "image" | "document"; onC
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
 
-  // Prefill the title from the file name, unless the editor typed one.
+  // Prefill the title from the file name, unless the editor typed one. A file
+  // the block does not accept is refused here rather than uploaded: the new
+  // record would be filtered out of the very list the modal is browsing.
   const pickFile = (f: File | null) => {
+    if (f && !acceptsFile(f.name, formats)) {
+      setFile(null);
+      setError(`${f.name} is not one of the types this field accepts (${formats.join(", ")}).`);
+      return;
+    }
+    setError("");
     setFile(f);
     if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
   };
@@ -163,6 +213,8 @@ function MediaUploadPanel({ kind, onCreated }: { kind: "image" | "document"; onC
               <span className="font-medium">{file.name}</span>{" "}
               <span className="text-muted">({fileSize(file.size)})</span>
             </>
+          ) : formats.length > 0 ? (
+            `Drag a ${noun} here, or choose a file (${formats.join(", ")} only)`
           ) : (
             `Drag a ${noun} here, or choose a file`
           )}
@@ -173,11 +225,16 @@ function MediaUploadPanel({ kind, onCreated }: { kind: "image" | "document"; onC
         <input
           id={`chooser-file-${kind}`}
           type="file"
-          accept={isDoc ? undefined : "image/*"}
+          // A constrained block lists exactly what it accepts; otherwise the
+          // image library is offered images and the document library anything.
+          accept={isDoc ? fileAccept(formats) : (fileAccept(formats) ?? "image/*")}
           className="sr-only"
           onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
         />
       </div>
+      {/* A refusal from pickFile, which also covers the drop zone: the file
+          dialog's accept attribute is a filter, not a rule. */}
+      {!file && error && <p className="text-xs text-danger">{error}</p>}
       {file && (
         <>
           <TextField className="w-full" value={title} onChange={setTitle}>
@@ -261,6 +318,8 @@ export function PageChooser({
   value,
   onChange,
   excludeId = 0,
+  types,
+  liveOnly = false,
 }: {
   value: number;
   onChange: (id: number) => void;
@@ -269,17 +328,25 @@ export function PageChooser({
   // rather than the pick hidden, so the count the modal pages through stays
   // right.
   excludeId?: number;
+  // What a registered page chooser accepts (Go: page_types/live_only in the
+  // block description). Empty means any page, which is the plain chooser.
+  types?: string[];
+  liveOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const sel = useSelectedItem(value, fetchPageItem) as PageChoice | null;
 
+  // The restriction is asked of the server, so the counts the modal pages
+  // through describe the filtered set; the one exclusion the server does not
+  // know about (the page being edited) is applied here.
+  const typesKey = types?.join(",") ?? "";
   const fetcher = useMemo(
     () => (q: string, page: number) =>
-      fetchPagesPaged(q, page).then((res) => {
+      fetchPagesPaged(q, page, { types, liveOnly }).then((res) => {
         const items = excludeId ? res.items.filter((i) => i.id !== excludeId) : res.items;
         return { items, total: res.total - (res.items.length - items.length) };
       }),
-    [excludeId]
+    [excludeId, typesKey, liveOnly] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   return (
@@ -302,6 +369,7 @@ export function PageChooser({
         initialId={value}
         emptyHint={
           <span className="mt-1 block">
+            {types?.length ? "No pages of the types this block accepts yet. " : ""}
             <Link to="/pages" className="text-accent hover:underline">
               Add a page from the Pages section.
             </Link>
@@ -319,10 +387,14 @@ export function MediaChooser({
   value,
   onChange,
   kind = "image",
+  formats,
 }: {
   value: number;
   onChange: (id: number) => void;
   kind?: "image" | "document";
+  // What a registered chooser accepts (Go: image_types/document_types in the
+  // block description: "pdf", "jpeg"). Empty means any file.
+  formats?: string[];
 }) {
   const isDoc = kind === "document";
   const noun = isDoc ? "document" : "image";
@@ -331,7 +403,9 @@ export function MediaChooser({
   const sel = useSelectedItem(value, loader) as MediaChoice | null;
 
   // kind decides the library and the wording: a document field must not offer
-  // to "choose image", and vice versa.
+  // to "choose image", and vice versa. formats narrows the listing server-side,
+  // through the same MIME mapping the block's render check uses.
+  const formatsKey = formats?.join(",") ?? "";
   const fetcher = useMemo(() => {
     const toItem = (i: MediaImage | MediaDocument) => ({
       id: i.id,
@@ -340,10 +414,12 @@ export function MediaChooser({
       thumbnail: isDoc ? undefined : i.file_url,
     });
     if (isDoc) {
-      return (q: string, page: number) => fetchDocumentsPaged(q, page).then((res) => ({ items: res.items.map(toItem), total: res.total }));
+      return (q: string, page: number) =>
+        fetchDocumentsPaged(q, page, formats).then((res) => ({ items: res.items.map(toItem), total: res.total }));
     }
-    return (q: string, page: number) => fetchMediaPaged(q, page).then((res) => ({ items: res.items.map(toItem), total: res.total }));
-  }, [isDoc, noun]);
+    return (q: string, page: number) =>
+      fetchMediaPaged(q, page, formats).then((res) => ({ items: res.items.map(toItem), total: res.total }));
+  }, [isDoc, noun, formatsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -373,10 +449,11 @@ export function MediaChooser({
         fetcher={fetcher}
         initialId={value}
         inlineCreate={{
-          render: (onCreated) => <MediaUploadPanel kind={kind} onCreated={onCreated} />,
+          render: (onCreated) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} />,
         }}
         emptyHint={
           <span className="mt-1 block">
+            {formats?.length ? `No ${noun}s of the types this block accepts yet. ` : ""}
             <Link to={isDoc ? "/documents" : "/media"} className="text-accent hover:underline">
               Upload from the {isDoc ? "Documents" : "Images"} section.
             </Link>
@@ -398,7 +475,7 @@ export function SnippetChooser({
   types?: string[];
 }) {
   // Registered snippet ref blocks pin exactly one table (Go:
-  // RegisterSnippetRefBlock): the modal offers no type picker at all and the
+  // RegisterSnippetChooser): the modal offers no type picker at all and the
   // type is fixed before anything is fetched. Without `types` the chooser
   // falls back to offering every registered snippet type.
   const pinned = types && types.length > 0 ? types : undefined;

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // listPaging is the parsed ?q / ?page / ?per_page / ?id query params shared
@@ -49,6 +50,29 @@ func parseListPaging(r *http.Request) listPaging {
 		}
 	}
 	return p
+}
+
+// listFilter parses a comma-separated list parameter ("types=shop.ProductPage",
+// "formats=pdf,docx") into a set of canonical values. An empty value returns
+// nil, which callers read as "no filter" — an unconstrained chooser asks for
+// everything, and its request carries no such parameter at all.
+func listFilter(raw string) map[string]bool {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		if part = streamfield.CanonicalExt(strings.TrimSpace(part)); part != "" {
+			out[part] = true
+		}
+	}
+	return out
+}
+
+// matchesFilter reports whether a canonical value is in the set, treating an
+// empty set as "everything".
+func matchesFilter(set map[string]bool, value string) bool {
+	return len(set) == 0 || set[streamfield.CanonicalExt(value)]
 }
 
 // slicePage reports the total count and the [start:end) slice of rows for

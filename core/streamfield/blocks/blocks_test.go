@@ -12,7 +12,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
 
-// authorTestSnippet is the smallest snippet model for RegisterSnippetRefBlock
+// authorTestSnippet is the smallest snippet model for RegisterSnippetChooser
 // tests.
 type authorTestSnippet struct {
 	ID uint `json:"id"`
@@ -417,7 +417,7 @@ func TestChooserBlocks(t *testing.T) {
 
 	// Snippet ref blocks are registered per type: the table is pinned, the ID
 	// is required, and the view carries the single allowed table.
-	ref := blocks.RegisterSnippetRefBlock("snippet_ref.author", authorTestSnippet{})
+	ref := blocks.RegisterSnippetChooser("snippet_ref.author", authorTestSnippet{})
 	v := streamfield.DescribeBlock(ref)
 	if v.Kind != "snippet_chooser" || len(v.SnippetTypes) != 1 || v.SnippetTypes[0] != "author_snippets" {
 		t.Errorf("snippet ref view = %+v", v)

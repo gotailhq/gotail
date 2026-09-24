@@ -45,6 +45,12 @@ const (
 	documentResolverKey
 	snippetRendererKey
 	pageResolverKey
+	// The resolvers a constrained chooser needs to check a stored reference:
+	// each reports what the target *is*, where the resolvers above only
+	// produce its address.
+	pageInfoResolverKey
+	documentTypeResolverKey
+	imageTypeResolverKey
 )
 
 // DefaultResolvers holds resolvers used as a fallback when the rendering
@@ -52,11 +58,21 @@ const (
 // a request context, so the serving layer installs process-wide defaults at
 // startup; blocks keep their database-free design because resolution still
 // happens through plain functions.
+//
+// The first four produce output. The last three answer questions about a
+// reference — what type the target is — and are needed only by chooser blocks
+// that declare constraints (see Constraints); an application that sets none of
+// them still renders unconstrained choosers exactly as before.
 type DefaultResolvers struct {
 	Media    MediaResolver
 	Document DocumentResolver
 	Snippet  SnippetRenderer
 	Page     PageResolver
+	// PageInfo, DocumentType and ImageType let a constrained chooser verify a
+	// stored reference before emitting it.
+	PageInfo     PageInfoResolver
+	DocumentType DocumentTypeResolver
+	ImageType    ImageTypeResolver
 }
 
 var defaultResolvers atomic.Pointer[DefaultResolvers]

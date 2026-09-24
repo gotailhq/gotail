@@ -27,12 +27,16 @@ type pageRow struct {
 // numchild > 0 so the SPA can offer a drill-down link.
 //
 // With flat=true it instead returns every page in the tree as simple rows
-// (id, title, url), which is what chooser pickers need.
+// (id, title, url), which is what chooser pickers need. A constrained chooser
+// narrows that here rather than in the browser: types=shop.ProductPage,news.NewsPage
+// keeps only those content types, and live_only=true keeps only published pages.
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	if r.URL.Query().Get("flat") == "true" {
 		p := parseListPaging(r)
+		wanted := listFilter(r.URL.Query().Get("types"))
+		liveOnly := r.URL.Query().Get("live_only") == "true"
 		pages, err := s.pages.ListPages(ctx, "")
 		if err != nil {
 			apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
@@ -46,6 +50,12 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if p.Query != "" && !strings.Contains(strings.ToLower(pg.Title), strings.ToLower(p.Query)) {
+				continue
+			}
+			if !matchesFilter(wanted, pg.ContentType) {
+				continue
+			}
+			if liveOnly && !pg.Live {
 				continue
 			}
 			rows = append(rows, pageRow{

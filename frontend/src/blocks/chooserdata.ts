@@ -29,14 +29,33 @@ const ROOT_CONTENT_TYPE = "root.RootPage";
 // here is a mistake waiting to happen — a second "?" makes the server read the
 // whole tail as the value of the first parameter, so "flat=true?q=&page=1"
 // leaves `flat` unset and the endpoint answers with its other shape.
-function listParams(q: string, page: number): string {
-  const p = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
+// extra carries a chooser's declared restriction (types=, formats=,
+// live_only=), which the server applies to the whole listing rather than to one
+// page of it: filtering in the browser would narrow a page and leave the count
+// the modal pages through wrong.
+function listParams(q: string, page: number, extra?: Record<string, string>): string {
+  const p = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE), ...extra });
   return p.toString();
 }
 
-export function fetchPagesPaged(q: string, page: number): Promise<Paged<PageChoice>> {
+// The query parameters for a chooser that accepts only certain targets. An empty
+// list is left out entirely: no parameter is how the server reads "anything",
+// which is what an unconstrained chooser sends.
+function restrictionParams(opts?: { types?: string[]; formats?: string[]; liveOnly?: boolean }): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (opts?.types?.length) out.types = opts.types.join(",");
+  if (opts?.formats?.length) out.formats = opts.formats.join(",");
+  if (opts?.liveOnly) out.live_only = "true";
+  return out;
+}
+
+export function fetchPagesPaged(
+  q: string,
+  page: number,
+  opts?: { types?: string[]; liveOnly?: boolean }
+): Promise<Paged<PageChoice>> {
   return api
-    .get<{ rows: PageRow[]; total: number }>(`/pages?flat=true&${listParams(q, page)}`)
+    .get<{ rows: PageRow[]; total: number }>(`/pages?flat=true&${listParams(q, page, restrictionParams(opts))}`)
     .then((d) => {
       // The flat listing carries the abstract root, which is what the tree
       // hangs from rather than a page anyone can open — the Pages screen hides
@@ -60,22 +79,26 @@ export function fetchPageIndex(): Promise<PageChoice[]> {
   return api.get<{ rows: PageRow[] }>("/pages?flat=true").then((d) => d.rows);
 }
 
-export function fetchMediaPaged(q: string, page: number): Promise<Paged<MediaImage>> {
-  return api.get<{ images: MediaImage[]; total: number }>(`/media?${listParams(q, page)}`).then((d) => ({
-    items: d.images,
-    total: d.total,
-  }));
+export function fetchMediaPaged(q: string, page: number, formats?: string[]): Promise<Paged<MediaImage>> {
+  return api
+    .get<{ images: MediaImage[]; total: number }>(`/media?${listParams(q, page, restrictionParams({ formats }))}`)
+    .then((d) => ({
+      items: d.images,
+      total: d.total,
+    }));
 }
 
 export function fetchMediaItem(id: number): Promise<MediaImage | null> {
   return api.get<{ images: MediaImage[] }>(`/media?id=${id}`).then((d) => d.images[0] ?? null);
 }
 
-export function fetchDocumentsPaged(q: string, page: number): Promise<Paged<MediaDocument>> {
-  return api.get<{ documents: MediaDocument[]; total: number }>(`/documents?${listParams(q, page)}`).then((d) => ({
-    items: d.documents,
-    total: d.total,
-  }));
+export function fetchDocumentsPaged(q: string, page: number, formats?: string[]): Promise<Paged<MediaDocument>> {
+  return api
+    .get<{ documents: MediaDocument[]; total: number }>(`/documents?${listParams(q, page, restrictionParams({ formats }))}`)
+    .then((d) => ({
+      items: d.documents,
+      total: d.total,
+    }));
 }
 
 export function fetchDocumentItem(id: number): Promise<MediaDocument | null> {
