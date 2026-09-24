@@ -19,16 +19,33 @@ export type Paged<T> = { items: T[]; total: number };
 // Page size shared by the chooser modals and the library list pages.
 export const CHOOSER_PER_PAGE = 20;
 
+// The content type of the hidden abstract root (Go: page.RootPageContentType).
+// It anchors the tree and serves nothing, so no picker offers it.
+const ROOT_CONTENT_TYPE = "root.RootPage";
+
+// The paging and search parameters of a list request, without a leading "?":
+// the "?" is the caller's, because some endpoints carry a parameter of their
+// own already ("/pages?flat=true") and some do not ("/media"). Building it in
+// here is a mistake waiting to happen — a second "?" makes the server read the
+// whole tail as the value of the first parameter, so "flat=true?q=&page=1"
+// leaves `flat` unset and the endpoint answers with its other shape.
 function listParams(q: string, page: number): string {
   const p = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
-  return `?${p.toString()}`;
+  return p.toString();
 }
 
 export function fetchPagesPaged(q: string, page: number): Promise<Paged<PageChoice>> {
-  return api.get<{ rows: PageRow[]; total: number }>(`/pages?flat=true${listParams(q, page)}`).then((d) => ({
-    items: d.rows,
-    total: d.total,
-  }));
+  return api
+    .get<{ rows: PageRow[]; total: number }>(`/pages?flat=true&${listParams(q, page)}`)
+    .then((d) => {
+      // The flat listing carries the abstract root, which is what the tree
+      // hangs from rather than a page anyone can open — the Pages screen hides
+      // it, and offering it here would put a link to nowhere in the picker. The
+      // total is corrected with it, or the modal would page towards a row it
+      // never shows.
+      const rows = d.rows.filter((r) => r.type !== ROOT_CONTENT_TYPE);
+      return { items: rows, total: d.total - (d.rows.length - rows.length) };
+    });
 }
 
 // Single page by id (trigger-card resolution).
@@ -44,7 +61,7 @@ export function fetchPageIndex(): Promise<PageChoice[]> {
 }
 
 export function fetchMediaPaged(q: string, page: number): Promise<Paged<MediaImage>> {
-  return api.get<{ images: MediaImage[]; total: number }>(`/media${listParams(q, page)}`).then((d) => ({
+  return api.get<{ images: MediaImage[]; total: number }>(`/media?${listParams(q, page)}`).then((d) => ({
     items: d.images,
     total: d.total,
   }));
@@ -55,7 +72,7 @@ export function fetchMediaItem(id: number): Promise<MediaImage | null> {
 }
 
 export function fetchDocumentsPaged(q: string, page: number): Promise<Paged<MediaDocument>> {
-  return api.get<{ documents: MediaDocument[]; total: number }>(`/documents${listParams(q, page)}`).then((d) => ({
+  return api.get<{ documents: MediaDocument[]; total: number }>(`/documents?${listParams(q, page)}`).then((d) => ({
     items: d.documents,
     total: d.total,
   }));
@@ -77,7 +94,7 @@ export function fetchSnippetTypes(): Promise<SnippetType[]> {
 // first cell is usually the title).
 export function fetchSnippetRowsPaged(table: string, q: string, page: number): Promise<Paged<SnippetRow>> {
   return api
-    .get<{ rows: { id: number; cells: string[] }[]; total: number }>(`/snippets/${table}${listParams(q, page)}`)
+    .get<{ rows: { id: number; cells: string[] }[]; total: number }>(`/snippets/${table}?${listParams(q, page)}`)
     .then((d) => ({
       items: d.rows.map((r) => ({ id: r.id, label: r.cells.join(" ") || `#${r.id}` })),
       total: d.total,

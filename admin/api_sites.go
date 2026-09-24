@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -20,7 +19,7 @@ import (
 type siteRow struct {
 	ID            uint   `json:"id"`
 	Hostname      string `json:"hostname"`
-	SiteName      string   `json:"site_name"`
+	SiteName      string `json:"site_name"`
 	Port          int    `json:"port"`
 	IsDefaultSite bool   `json:"is_default_site"`
 	RootPageTitle string `json:"root_page_title,omitempty"`
@@ -216,12 +215,16 @@ func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	// turned auditing off (Config.DisableAudit) would otherwise be shown an
 	// empty screen that looks like lost data.
 	canAudit := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermAuditView)) && !s.auditOff
+	// Redirects are offered only when the feature is on: a project that turned
+	// them off should not be shown a screen whose every request would 404.
+	canRedirects := canView && s.redirects != nil
 	writeJSON(w, http.StatusOK, H{
-		"locales":     strings.Join(s.catalog.Locales(), ", "),
-		"show_sites":  canView,
-		"show_groups": canView,
-		"show_audit":  canAudit,
-		"items":       s.settingsSections(canView),
+		"locales":        strings.Join(s.catalog.Locales(), ", "),
+		"show_sites":     canView,
+		"show_groups":    canView,
+		"show_audit":     canAudit,
+		"show_redirects": canRedirects,
+		"items":          s.settingsSections(canView),
 	})
 }
 
@@ -236,9 +239,13 @@ type settingsSection struct {
 	Icon interface{} `json:"icon"`
 }
 
-// settingsSections builds the ordered Settings sub-sections: the two built-in
-// screens first (Sites for users who may see them), then every registered
-// setting type that is not Direct.
+// settingsSections builds the ordered Settings sub-sections: the built-in
+// screens first (Sites and Groups, for the users who may see them), then every
+// registered setting type that is not Direct.
+//
+// Redirects are deliberately not in this list. A section here is a row on the
+// Settings page, and the redirects screen has its own card beside the audit log
+// instead.
 func (s *Server) settingsSections(canView bool) []settingsSection {
 	items := make([]settingsSection, 0, len(setting.AllSettings())+1)
 	if canView {

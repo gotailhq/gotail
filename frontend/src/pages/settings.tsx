@@ -4,15 +4,19 @@
 //     side on one line, each a card with a one-line explanation and its actions;
 //  2. the project's own setting types, one editable row each (Wagtail-style
 //     singletons: no list, create or delete screen);
-//  3. nothing else — registered types that claim their own sidebar entry are
-//     listed in the sidebar instead of here.
+//  3. the read-only-ish sections — the audit log and redirects — below that,
+//     as two cards of the same shape, because neither is about a hostname or a
+//     permission the way the row above is.
+//
+// Nothing else: registered types that claim their own sidebar entry are listed
+// in the sidebar instead of here.
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Card, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import type { SettingsSection } from "../types";
 import { ActionButton, EmptyState, ErrorBanner, IconLink, LinkButton, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
-import { GlobeIcon, GroupsIcon, HistoryIcon, PencilIcon, PlusIcon, SettingsIcon } from "../icons";
+import { GlobeIcon, GroupsIcon, HistoryIcon, LinkIcon, PencilIcon, PlusIcon, SettingsIcon } from "../icons";
 import { useDocumentTitle } from "../hooks";
 
 type SettingsData = {
@@ -20,6 +24,9 @@ type SettingsData = {
   show_sites: boolean;
   show_groups: boolean;
   show_audit: boolean;
+  // Absent when the project turned redirects off, which the API reports by
+  // leaving the flag out: no card, because every screen behind it would 404.
+  show_redirects?: boolean;
   items: SettingsSection[];
 };
 
@@ -81,8 +88,8 @@ export function SettingsPage() {
       .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load settings"));
   }, []);
 
-  // Site management and groups sit on one line; a user who may not open
-  // Settings at all sees neither.
+  // The admin's own sections sit on one line — as many of them as the project
+  // has turned on, and as the signed-in user may open Settings at all.
   const sections = [
     data?.show_sites && (
       <SectionCard
@@ -110,14 +117,15 @@ export function SettingsPage() {
     ),
   ].filter(Boolean);
 
-  // Everything the project registered with app.RegisterSetting; the built-in
-  // Sites and Groups screens are the cards above.
-  const builtIn = new Set(["sites", "groups"]);
+  // Everything the project registered with app.RegisterSetting. The built-in
+  // screens are cards, not rows: the API lists them in the same array, so they
+  // are filtered back out here.
+  const builtIn = new Set(["sites", "groups", "redirects"]);
   const types = (data?.items ?? []).filter((s) => !builtIn.has(s.key));
 
   return (
     <div>
-      <PageHeader title="Settings" description="Project configuration: sites, groups and editable setting types." />
+      <PageHeader title="Settings" description="Project configuration: sites, groups, redirects and editable setting types." />
 
       {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
 
@@ -177,28 +185,66 @@ export function SettingsPage() {
           </>
         )}
 
-        {data?.show_audit && (
-          <Card>
-            <Card.Header>
-              <SectionTitle>
-                <span className="flex items-center gap-2">
-                  <HistoryIcon className="size-4" />
-                  Audit log
-                </span>
-              </SectionTitle>
-            </Card.Header>
-            <Card.Content className="space-y-3">
-              <p className="text-sm text-muted">
-                Everything that changed in the admin: content, accounts, groups and settings, with who did it, when, and from
-                which address. Refused attempts are recorded too. The log is read-only.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <ActionButton to="/audit" icon={<HistoryIcon className="size-4" />}>
-                  Open the audit log
-                </ActionButton>
-              </div>
-            </Card.Content>
-          </Card>
+        {/* The audit log and redirects share a row: both are sections you open
+            and read rather than hostnames or permissions to manage, and both
+            disappear when the project turns them off. */}
+        {(data?.show_audit || data?.show_redirects) && (
+          <div className="grid items-start gap-4 sm:grid-cols-2">
+            {data?.show_audit && (
+              <Card key="audit" className="h-full">
+                <Card.Header>
+                  <SectionTitle>
+                    <span className="flex items-center gap-2">
+                      <span className="text-muted">
+                        <HistoryIcon className="size-4" />
+                      </span>
+                      Audit log
+                    </span>
+                  </SectionTitle>
+                </Card.Header>
+                <Card.Content className="flex flex-1 flex-col gap-3">
+                  <p className="text-sm text-muted">
+                    Everything that changed in the admin: content, accounts, groups and settings, with who did it, when, and from
+                    which address. Refused attempts are recorded too. The log is read-only.
+                  </p>
+                  <div className="mt-auto flex flex-wrap gap-2">
+                    <ActionButton to="/audit" icon={<HistoryIcon className="size-4" />}>
+                      Open the audit log
+                    </ActionButton>
+                  </div>
+                </Card.Content>
+              </Card>
+            )}
+
+            {data?.show_redirects && (
+              <Card key="redirects" className="h-full">
+                <Card.Header>
+                  <SectionTitle>
+                    <span className="flex items-center gap-2">
+                      <span className="text-muted">
+                        <LinkIcon className="size-4" />
+                      </span>
+                      Redirects
+                    </span>
+                  </SectionTitle>
+                </Card.Header>
+                <Card.Content className="flex flex-1 flex-col gap-3">
+                  <p className="text-sm text-muted">
+                    An old path, and where a visitor to it is sent now: to a page, which keeps working when that page moves
+                    again, or to a URL. Redirects are added by hand, so every one of them is there on purpose.
+                  </p>
+                  <div className="mt-auto flex flex-wrap gap-2">
+                    <ActionButton to="/settings/redirects" icon={<LinkIcon className="size-4" />}>
+                      Manage redirects
+                    </ActionButton>
+                    <ActionButton to="/settings/redirects/new" variant="outline" icon={<PlusIcon className="size-4" />}>
+                      Add redirect
+                    </ActionButton>
+                  </div>
+                </Card.Content>
+              </Card>
+            )}
+          </div>
         )}
       </div>
     </div>

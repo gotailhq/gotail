@@ -229,7 +229,7 @@ func TestSearchWithoutIndexer(t *testing.T) {
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})
 
-	srv := admin.NewServer(db, sessions, enforcer, page.NewStore(db), ms, catalog, "Test Site", nil)
+	srv := admin.NewServer(db, sessions, enforcer, page.NewStore(db), ms, catalog, "Test Site", nil, nil)
 	user, err := auth.CreateSuperuser(db, "admin@test.dev", "pw-admin", "Admin", "User")
 	if err != nil {
 		t.Fatal(err)

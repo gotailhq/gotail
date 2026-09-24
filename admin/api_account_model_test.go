@@ -52,7 +52,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {"admin.save": "Save"}})
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site", nil)
+	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site", nil, nil)
 
 	if _, err := pages.EnsureAbstractRoot(context.Background()); err != nil {
 		t.Fatal(err)

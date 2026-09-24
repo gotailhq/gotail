@@ -233,10 +233,12 @@ export function SearchButton({ onOpen }: { onOpen?: () => void }) {
         variant="outline"
         // The sidebar is dark and the outline variant is not: it draws the
         // light theme's near-black text and border, which disappear here — so
-        // both are restated in the terms the nav entries above are drawn in.
-        // rounded-lg matches those entries, and the small gap separates the
-        // button from the section heading below it.
-        className="mb-1 w-full justify-start rounded-lg border-white/15 font-light text-zinc-300 hover:border-white/25 hover:bg-white/10 hover:text-white"
+        // both are restated in the terms the nav entries are drawn in.
+        //
+        // rounded-xl is the field radius (calc(var(--radius) * 1.5)), which is
+        // what the sign-in form's button picks up from the field tokens; the
+        // bare .button rule is twice that and reads as a pill in a sidebar row.
+        className="mb-1 w-full justify-start rounded-xl border-white/15 font-light text-zinc-300 hover:border-white/25 hover:bg-white/10 hover:text-white"
         onPress={show}
       >
         <SearchIcon className="size-4 shrink-0" />

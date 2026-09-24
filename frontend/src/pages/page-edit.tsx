@@ -21,7 +21,10 @@ export function PageEditPage() {
   const [data, setData] = useState<EditData | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const form = useFormState(data?.fields ?? []);
+  // The page being edited is kept out of every page chooser inside its own
+  // blocks: pointing a page at itself is a loop, and it is the one page an
+  // editor is sure to find in the picker.
+  const form = useFormState(data?.fields ?? [], { excludePageId: Number(id) || 0 });
   const index = usePageIndex();
   const nav = useNavigate();
   const toast = useToast();

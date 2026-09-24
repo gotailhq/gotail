@@ -17,6 +17,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/redirect"
 	"github.com/gotailhq/gotail/core/seo"
 )
 
@@ -28,6 +29,9 @@ type Handler struct {
 	staticDir  string
 	baseURL    string
 	templates  sync.Map // path -> *template.Template (cached parsed templates)
+	// redirects answers for a path no live page serves. Nil means the project
+	// does not use redirects, and the lookup is skipped entirely.
+	redirects *redirect.Store
 	// roots caches the site → root page resolution per request hostname:
 	// hostname -> *rootEntry. Entries expire when page.Store.SiteVersion
 	// changes, so editing a site in the admin takes effect on the next request.
@@ -39,6 +43,14 @@ type Handler struct {
 // origin used for sitemap URLs (e.g. "https://example.com").
 func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir, baseURL string) *Handler {
 	return &Handler{db: db, pages: pages, mediaStore: mediaStore, staticDir: staticDir, baseURL: baseURL}
+}
+
+// WithRedirects makes the handler serve redirects for paths no live page
+// answers. Without one it does not consult any: a project with redirects turned
+// off pays nothing for the feature, not a query that returns nothing.
+func (h *Handler) WithRedirects(store *redirect.Store) *Handler {
+	h.redirects = store
+	return h
 }
 
 // Register mounts the public routes on mux: media and static files, the SEO
@@ -105,17 +117,23 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) { h.servePag
 // host is found first; the URL is resolved by walking down from that site's
 // root page (an empty path serves the root page itself).
 //
+// A path that resolves to nothing is not automatically a 404: a redirect may
+// answer for it, which is the whole reason the table exists — an old URL that
+// should still take a visitor somewhere. The page is looked up first, so a live
+// page always beats a redirect (and the admin refuses to create the collision in
+// the first place).
+//
 // The site → root page lookup is cached per hostname (see siteRoot), because
 // it is the same answer for every request to that host; a site or root page
 // changed in the admin is picked up on the next request.
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	rootPath, ok := h.siteRoot(ctx, r.Host)
+	site, ok := h.siteRoot(ctx, r.Host)
 	if !ok {
 		h.notFound(w)
 		return
 	}
-	path := rootPath
+	path := site.path
 	for _, seg := range strings.Split(strings.Trim(r.URL.Path, "/"), "/") {
 		if seg == "" {
 			continue
@@ -124,6 +142,9 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	base, err := h.pages.GetPageByPath(ctx, path)
 	if err != nil || !base.Live {
+		if h.serveRedirect(w, r, site.id) {
+			return
+		}
 		h.notFound(w)
 		return
 	}
@@ -155,11 +176,41 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// serveRedirect answers the request with a redirect when the path has one, and
+// reports whether it did. The status code is the redirect's own: 301 for a
+// permanent move, which clients and crawlers are entitled to remember, 302 for a
+// temporary one, which they are not.
+//
+// A path with no redirect, one that leads to a page which is gone, and one that
+// loops all land in the same place — the 404 the caller was about to serve — so a
+// broken redirect degrades instead of failing the request.
+func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID uint) bool {
+	if h.redirects == nil || siteID == 0 {
+		return false
+	}
+	res, ok := h.redirects.Resolve(r.Context(), siteID, r.URL.Path)
+	if !ok {
+		return false
+	}
+	target := res.Target()
+	if target == "" {
+		return false
+	}
+	status := http.StatusMovedPermanently
+	if res.Temporary {
+		status = http.StatusFound
+	}
+	// A relative Location is what the standard library expects and what a
+	// client resolves against the request; an absolute URL passes through.
+	http.Redirect(w, r, target, status)
+	return true
+}
+
 // siteRoot resolves the materialized path of the page serving / for host. The
 // answer is cached per hostname, because it is the same for every request; a
 // site edited in the admin bumps page.Store.SiteVersion, which expires the
 // entry, so the cache cannot outlive the data it was derived from.
-func (h *Handler) siteRoot(ctx context.Context, host string) (page.Ltree, bool) {
+func (h *Handler) siteRoot(ctx context.Context, host string) (rootEntryValue, bool) {
 	key := strings.ToLower(strings.TrimSpace(host))
 	if i := strings.IndexByte(key, ':'); i >= 0 {
 		key = key[:i] // the port does not take part in matching
@@ -169,15 +220,24 @@ func (h *Handler) siteRoot(ctx context.Context, host string) (page.Ltree, bool) 
 		if e, stale := cached.(*rootEntry); !stale || e.version != version {
 			h.roots.Delete(key)
 		} else {
-			return e.path, e.path != ""
+			return rootEntryValue{path: e.path, id: e.siteID}, e.path != ""
 		}
 	}
-	root, err := h.toRootPath(ctx, host)
+	resolved, err := h.toRootPath(ctx, host)
 	if err != nil {
-		return "", false
+		return rootEntryValue{}, false
 	}
-	h.roots.Store(key, &rootEntry{version: version, path: root})
-	return root, root != ""
+	h.roots.Store(key, &rootEntry{version: version, path: resolved.path, siteID: resolved.id})
+	return resolved, resolved.path != ""
+}
+
+// rootEntryValue is the resolved answer for one host: the path its root page
+// lives at, and the site it belongs to. The site id is carried because a
+// redirect is stored per site, and the same path means different things on
+// different hosts.
+type rootEntryValue struct {
+	path page.Ltree
+	id   uint
 }
 
 // rootEntry is one cached host -> root path resolution, tagged with the
@@ -185,20 +245,21 @@ func (h *Handler) siteRoot(ctx context.Context, host string) (page.Ltree, bool) 
 type rootEntry struct {
 	version int64
 	path    page.Ltree
+	siteID  uint
 }
 
 // toRootPath looks the site up and returns its root page's path.
-func (h *Handler) toRootPath(ctx context.Context, host string) (page.Ltree, error) {
+func (h *Handler) toRootPath(ctx context.Context, host string) (rootEntryValue, error) {
 	site, err := h.pages.FindSiteForRequest(ctx, host)
 	if err != nil {
-		return "", err
+		return rootEntryValue{}, err
 	}
 	root, err := h.pages.GetPage(ctx, site.RootPageID)
 	if err != nil || page.IsRoot(root) {
 		// A site must point at a real page; the abstract root serves nothing.
-		return "", page.ErrNotFound
+		return rootEntryValue{}, page.ErrNotFound
 	}
-	return root.Path, nil
+	return rootEntryValue{path: root.Path, id: site.ID}, nil
 }
 
 // pageTemplate loads and caches the page's HTML template file (resolved

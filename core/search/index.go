@@ -63,7 +63,7 @@ type Entry struct {
 	Type string
 	// ID is the object's row id. A setting is a singleton, so its id is
 	// whatever its row carries.
-	ID uint
+	ID    uint
 	Title string
 	// Body is the object's own text, flattened: every searchable field but the
 	// title. See Text.

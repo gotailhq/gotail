@@ -9,7 +9,7 @@ import type { FormState } from "./fields";
 
 type Snapshot = { values: Record<string, string>; checked: Record<string, boolean> };
 
-export function useFormState(fields: FieldView[]): FormState {
+export function useFormState(fields: FieldView[], opts: { excludePageId?: number } = {}): FormState {
   const [values, setValues] = useState<Record<string, string>>({});
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   // Tracks the field description we last initialized from, so re-renders that
@@ -56,6 +56,9 @@ export function useFormState(fields: FieldView[]): FormState {
     setValue: (name, value) => setValues((s) => ({ ...s, [name]: value })),
     setCheckedValue: (name, b) => setChecked((s) => ({ ...s, [name]: b })),
     reset,
+    // Carried rather than consumed here: the field renderer needs it to keep a
+    // page out of its own block choosers (see FieldView's page_chooser kind).
+    excludePageId: opts.excludePageId,
   };
 }
 

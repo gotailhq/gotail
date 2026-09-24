@@ -18,6 +18,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/redirect"
 	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/core/versioning"
 )
@@ -42,6 +43,10 @@ type Server struct {
 	// box. It may be nil — a server built without one simply has no search —
 	// so every use is guarded.
 	search *search.Indexer
+	// redirects is the redirects table, managed under Settings. Nil means the
+	// project turned redirects off (Config.DisableRedirects): the screens are
+	// not offered and the API answers 404.
+	redirects *redirect.Store
 	// auditOff disables the log entirely: nothing is written, the Settings
 	// overview leaves the Audit log section out, and the audit API answers 404.
 	// The zero value keeps the log on (see SetAuditEnabled).
@@ -58,10 +63,10 @@ type Server struct {
 }
 
 // NewServer builds the admin server on its own http.ServeMux. The caller is
-// responsible for creating the stores (typically via gotail.New). indexer may
-// be nil, in which case the server has no search: the route is not registered
-// and saving content updates no index.
-func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string, indexer *search.Indexer) *Server {
+// responsible for creating the stores (typically via gotail.New). indexer and
+// redirects may be nil, in which case the server has no search or no redirects:
+// those routes are not registered, and saving content touches no search index.
+func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string, indexer *search.Indexer, redirects *redirect.Store) *Server {
 	roleStore := rbac.NewStore(db, enforcer)
 	// Groups and their permissions live in the database, so the permission
 	// matrix is loaded (and the built-in groups seeded on first run) before any
@@ -82,6 +87,7 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 		revisions:  versioning.NewStore(db),
 		audit:      audit.NewStore(db),
 		search:     indexer,
+		redirects:  redirects,
 		logger:     slog.Default(),
 		siteName:   siteName,
 	}
@@ -142,6 +148,17 @@ func (s *Server) AuditStore() *audit.Store { return s.audit }
 // The store is kept: the routes are registered either way and check this flag,
 // which is why the switch works at any time rather than only before Mount.
 func (s *Server) SetAuditEnabled(enabled bool) { s.auditOff = !enabled }
+
+// SetRedirectsEnabled turns the redirects section on or off. It is on by
+// default; gotail.Config.DisableRedirects calls this with false, and then the
+// Settings overview offers no Redirects section, the redirects API answers 404,
+// and the public site does not consult them at all (the app hands it no store).
+// Redirects already stored are left alone.
+func (s *Server) SetRedirectsEnabled(enabled bool) {
+	if !enabled {
+		s.redirects = nil
+	}
+}
 
 // SetRevisionMaxPerObject caps how many revisions are kept per page or snippet:
 // the newest ones win, the rest are deleted as each revision is recorded. A zero

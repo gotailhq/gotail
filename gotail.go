@@ -36,6 +36,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/redirect"
 	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
@@ -76,6 +77,13 @@ type Config struct {
 	// trail; entries already stored are left untouched, so turning it back on
 	// shows them again. AuditRetentionDays is ignored while it is set.
 	DisableAudit bool
+	// DisableRedirects turns redirects off: nothing consults them when a path
+	// resolves to no live page, Settings offers no Redirects section, and the
+	// redirects API answers 404. The zero value keeps them on. Stored redirects
+	// are left untouched, so turning the feature back on serves them again —
+	// which also means a project that never creates any pays for one table and
+	// nothing else.
+	DisableRedirects bool
 	// RevisionMaxPerObject is how many revisions are kept per object (a page or
 	// a snippet): the newest ones win and the rest are deleted. Unset (0) uses
 	// DefaultRevisionMaxPerObject; a negative value keeps every revision.
@@ -232,6 +240,11 @@ func New(cfg Config) (*App, error) {
 	// The audit log: every admin action is recorded here (see admin/audit.go for
 	// what is written and Settings → Audit log for reading it).
 	if err := audit.Migrate(db); err != nil {
+		return nil, fmt.Errorf("gotail: %w", err)
+	}
+	// The redirects table is migrated either way, so turning the feature off and
+	// on again does not take the stored redirects with it.
+	if err := redirect.Migrate(db); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 
@@ -512,15 +525,32 @@ func (a *App) Setup() {
 // that consumes it is served for every other /admin/* path from the embedded
 // bundle (frontend/dist) by setupNoRoute.
 func (a *App) mountAdmin() {
-	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName, a.searchIndexer())
+	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName,
+		a.searchIndexer(), a.redirects())
 	srv.SetLogger(a.logger)
 	srv.SetAuditEnabled(!a.cfg.DisableAudit)
+	srv.SetRedirectsEnabled(!a.cfg.DisableRedirects)
 	// Resolved here, not raw: the admin trims each object as revisions are
 	// recorded, so it needs the default applied too.
 	srv.SetRevisionMaxPerObject(a.revisionMaxPerObject())
 	srv.Mount(a.mux)
 	a.adminSrv = srv
 }
+
+// redirects returns the redirect store, or nil when the project turned the
+// feature off — which is what makes every other layer's "no store, no lookups"
+// check work without a flag of its own.
+func (a *App) redirects() *redirect.Store {
+	if a.cfg.DisableRedirects {
+		return nil
+	}
+	return redirect.NewStore(a.db)
+}
+
+// Redirects exposes the redirect store for a project's own routes: resolving a
+// path by hand is what a headless project needs, since nothing serves URLs for
+// it. It is nil when Config.DisableRedirects is set.
+func (a *App) Redirects() *redirect.Store { return a.redirects() }
 
 // Search exposes the application's search backend, so a project's own screens
 // can search the same index the admin does (SearchIndexer is what writes it).
@@ -628,7 +658,7 @@ func (a *App) rebuildSearchIndex() {
 // on it, so a project that changes its mind later is a project that gives a
 // page type a template and restarts.
 func (a *App) mountPublicSite() {
-	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL)
+	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL).WithRedirects(a.redirects())
 	if page.AnyPublicTemplate() {
 		h.Register(a.mux)
 		a.publicSite.Store(true)

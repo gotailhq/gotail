@@ -23,6 +23,10 @@ export type FormState = {
   setValue: (name: string, value: string) => void;
   setCheckedValue: (name: string, checked: boolean) => void;
   reset: () => void;
+  // The record this form edits, when it is a page: a block's page chooser keeps
+  // it out of the picker, because a page pointing at itself is a loop and, on
+  // the page an editor is looking at, an easy mistake (see formstate.ts).
+  excludePageId?: number;
 };
 
 // Typed snippet ref field: the same card + modal picker as the streamfield
@@ -158,6 +162,7 @@ export function Field({
               allowed={field.allowed_blocks}
               items={items}
               onChange={(next) => set(serializeStreamItems(next))}
+              excludePageId={form.excludePageId}
             />
             {help}
             {hint}

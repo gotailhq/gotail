@@ -1,11 +1,11 @@
 package admin
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
-
 
 	"github.com/gotailhq/gotail/core/page"
 )
@@ -17,7 +17,7 @@ type pageRow struct {
 	Type                  string `json:"type"`
 	URL                   string `json:"url,omitempty"`
 	Live                  bool   `json:"live"`
-	HasUnpublishedChanges bool  `json:"has_unpublished_changes,omitempty"`
+	HasUnpublishedChanges bool   `json:"has_unpublished_changes,omitempty"`
 	NumChild              int    `json:"numchild"`
 }
 
@@ -328,14 +328,41 @@ func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiPageDelete removes the page and its subtree.
+//
+// Redirects that point at the page go with it: a redirect promises a
+// destination, and one whose destination no longer exists is worse than no
+// redirect at all — a visitor lands on a 404 they were told would not happen.
 func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
-	base, _, ok := s.loadPage(w, r)
+	base, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
+	}
+	// Every page in the subtree, so a redirect pointing at a child is caught
+	// too: the child's path is part of the page being deleted.
+	if s.redirects != nil {
+		ids := append([]uint{base.ID}, s.subtreeIDs(r.Context(), obj)...)
+		for _, id := range ids {
+			if _, err := s.redirects.DeleteByPage(r.Context(), id); err != nil {
+				s.logf("redirects: cleaning up after page %d: %v", id, err)
+			}
+		}
 	}
 	if err := s.pages.DeletePage(r.Context(), base, true); err != nil {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// subtreeIDs lists the ids of a page's descendants, for the cleanup above.
+func (s *Server) subtreeIDs(ctx context.Context, obj page.PageInterface) []uint {
+	descendants, err := s.pages.GetDescendants(ctx, obj.GetBasePage())
+	if err != nil {
+		return nil
+	}
+	ids := make([]uint, 0, len(descendants))
+	for i := range descendants {
+		ids = append(ids, descendants[i].ID)
+	}
+	return ids
 }

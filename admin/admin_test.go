@@ -26,6 +26,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/redirect"
 	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
@@ -208,7 +209,7 @@ type testEnv struct {
 
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &author{}, &testDirectSnippet{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +226,7 @@ func newEnv(t *testing.T) *testEnv {
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {"admin.save": "Save"}})
 
 	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site",
-		search.NewIndexer(db, search.NewPortableBackend(db)))
+		search.NewIndexer(db, search.NewPortableBackend(db)), redirect.NewStore(db))
 
 	// Abstract root page.
 	ctx := context.Background()
@@ -262,7 +263,7 @@ func newEnv(t *testing.T) *testEnv {
 func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
 	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, e.catalog, "Test Site",
-		search.NewIndexer(e.db, search.NewPortableBackend(e.db)))
+		search.NewIndexer(e.db, search.NewPortableBackend(e.db)), redirect.NewStore(e.db))
 }
 
 // doJSON sends a request with an optional JSON body and returns the recorder
@@ -1240,7 +1241,7 @@ func TestSetupFlow(t *testing.T) {
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})
 
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site", nil)
+	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site", nil, nil)
 	srv.SetSetupToken("tok-123")
 	e := srv.Handler()
 

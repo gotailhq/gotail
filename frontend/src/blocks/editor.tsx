@@ -30,7 +30,21 @@ import { IconAction } from "../ui";
 // One block's editor, dispatched on its BlockView kind
 // ---------------------------------------------------------------------------
 
-export function BlockEditor({ view, value, onChange }: { view: BlockView; value: any; onChange: (v: any) => void }) {
+// excludePageId is threaded down from the form that owns the page (a page's own
+// editor): a page chooser inside its blocks must not offer the page it is on.
+// It is optional everywhere, so a stream edited outside a page — a snippet
+// form, the chooser modals — needs nothing.
+export function BlockEditor({
+  view,
+  value,
+  onChange,
+  excludePageId = 0,
+}: {
+  view: BlockView;
+  value: any;
+  onChange: (v: any) => void;
+  excludePageId?: number;
+}) {
   const v = value ?? {};
   switch (view.kind) {
     case "text":
@@ -115,7 +129,7 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
       );
     }
     case "page_chooser":
-      return <PageChooser value={typeof v === "number" ? v : 0} onChange={onChange} />;
+      return <PageChooser value={typeof v === "number" ? v : 0} onChange={onChange} excludeId={excludePageId} />;
     case "document_chooser":
       return <MediaChooser kind="document" value={typeof v === "number" ? v : 0} onChange={onChange} />;
     case "image_chooser":
@@ -150,6 +164,7 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
                   view={f.block}
                   value={fieldValues[i]}
                   onChange={(nv) => onChange({ ...v, [f.name]: nv })}
+                  excludePageId={excludePageId}
                 />
               ) : null}
             </div>
@@ -163,6 +178,7 @@ export function BlockEditor({ view, value, onChange }: { view: BlockView; value:
           items={Array.isArray(v.items) ? v.items : []}
           onChange={(items) => onChange({ ...v, items })}
           nested
+          excludePageId={excludePageId}
         />
       );
     default:
@@ -198,11 +214,14 @@ export function StreamEditor({
   items,
   onChange,
   nested = false,
+  excludePageId = 0,
 }: {
   allowed: BlockView[];
   items: StreamItem[];
   onChange: (items: StreamItem[]) => void;
   nested?: boolean;
+  // Passed to every page chooser in the stream; see BlockEditor.
+  excludePageId?: number;
 }) {
   const [pickType, setPickType] = useState(allowed[0]?.type ?? "");
   // Live-sortable drag: the grabbed card lifts out of the list and follows the
@@ -722,6 +741,7 @@ export function StreamEditor({
                     <BlockEditor
                       view={view}
                       value={item.value ?? initialBlockValue(view)}
+                      excludePageId={excludePageId}
                       onChange={(nv) => {
                         const next = [...items];
                         next[i] = { type: item.type, value: nv };

@@ -309,6 +309,7 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `BaseURL` | Public base URL, used for sitemap and robots | — |
 | `AuditRetentionDays` | How long the audit log is kept | `7` (`-1` keeps everything) |
 | `DisableAudit` | Records nothing, hides the screen, answers 404 on the audit API | `false` |
+| `DisableRedirects` | Serves no redirects, hides the screen, answers 404 on the redirects API | `false` |
 | `RevisionMaxPerObject` | Revisions kept per page or snippet, newest win | `50` (`-1` keeps all) |
 | `AuthUserModel` | Your account model, embedding `auth.User` | built-in `users` |
 | `ImageModel` | Your image model, embedding `media.Image` | built-in `images` |

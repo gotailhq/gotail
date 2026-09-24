@@ -200,6 +200,19 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("GET", "/admin/api/sites/{id}", s.apiSiteGet, rbac.PermSettingsEdit)
 	s.api("PUT", "/admin/api/sites/{id}", s.apiSiteUpdate, rbac.PermSettingsEdit)
 	s.api("DELETE", "/admin/api/sites/{id}", s.apiSiteDelete, rbac.PermSettingsEdit)
+
+	// Redirects (Settings → Redirects). Like the audit log, the whole section
+	// disappears when a project turns it off (Config.DisableRedirects): the
+	// routes are not registered at all, so they answer 404 rather than refusing
+	// for lack of a permission.
+	if s.redirects != nil {
+		s.api("GET", "/admin/api/redirects", s.apiRedirectsList, rbac.PermSettingsView)
+		s.api("GET", "/admin/api/redirects/new", s.apiRedirectNewForm, rbac.PermSettingsEdit)
+		s.api("POST", "/admin/api/redirects", s.apiRedirectCreate, rbac.PermSettingsEdit)
+		s.api("GET", "/admin/api/redirects/{id}", s.apiRedirectEditForm, rbac.PermSettingsEdit)
+		s.api("PUT", "/admin/api/redirects/{id}", s.apiRedirectUpdate, rbac.PermSettingsEdit)
+		s.api("DELETE", "/admin/api/redirects/{id}", s.apiRedirectDelete, rbac.PermSettingsEdit)
+	}
 }
 
 // crumb is one breadcrumb item in the JSON API. URLs are SPA-relative (the

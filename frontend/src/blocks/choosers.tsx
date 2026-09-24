@@ -257,17 +257,38 @@ function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (i
   );
 }
 
-export function PageChooser({ value, onChange }: { value: number; onChange: (id: number) => void }) {
+export function PageChooser({
+  value,
+  onChange,
+  excludeId = 0,
+}: {
+  value: number;
+  onChange: (id: number) => void;
+  // A page that must not be offered — the one being edited, on screens where
+  // pointing at itself is only a way to make a mistake. The list is filtered
+  // rather than the pick hidden, so the count the modal pages through stays
+  // right.
+  excludeId?: number;
+}) {
   const [open, setOpen] = useState(false);
   const sel = useSelectedItem(value, fetchPageItem) as PageChoice | null;
 
-  const fetcher = useMemo(() => (q: string, page: number) => fetchPagesPaged(q, page).then((res) => ({ items: res.items, total: res.total })), []);
+  const fetcher = useMemo(
+    () => (q: string, page: number) =>
+      fetchPagesPaged(q, page).then((res) => {
+        const items = excludeId ? res.items.filter((i) => i.id !== excludeId) : res.items;
+        return { items, total: res.total - (res.items.length - items.length) };
+      }),
+    [excludeId]
+  );
 
   return (
     <div>
       <ChooserCard
         icon={<PagesIcon className="size-5" />}
-        title={sel?.title ?? `Page #${value}`}
+        // With nothing chosen the card says so: "Page #0" is an id nobody has,
+        // and it is what an empty field used to read as.
+        title={sel ? sel.title : value ? `Page #${value}` : "No page chosen"}
         subtitle={sel?.url}
         actionLabel={value ? "Change page" : "Choose page"}
         onOpen={() => setOpen(true)}
@@ -329,7 +350,7 @@ export function MediaChooser({
       <ChooserCard
         icon={<FileIcon className="size-5" />}
         thumbnail={isDoc ? undefined : sel?.file_url}
-        title={sel ? sel.title || `${noun} #${value}` : `${noun[0].toUpperCase()} #${value}`}
+        title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()} #${value}` : `No ${noun} chosen`}
         subtitle={
           isDoc
             ? sel

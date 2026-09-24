@@ -17,6 +17,8 @@ import { PageEditPage } from "./pages/page-edit";
 import { PageNewPage } from "./pages/page-new";
 import { PagesListPage } from "./pages/pages-list";
 import { PageRevisionsPage, SnippetRevisionsPage } from "./pages/revisions";
+import { RedirectFormPage } from "./pages/redirect-form";
+import { RedirectsPage } from "./pages/redirects";
 import { SettingFormPage } from "./pages/setting-form";
 import { SettingsPage } from "./pages/settings";
 import { SiteFormPage } from "./pages/site-form";
@@ -75,7 +77,10 @@ export const router = createBrowserRouter(
         { path: "settings/groups", element: gate(PERM.settingsView, <GroupsListPage />) },
         { path: "settings/groups/new", element: gate(PERM.settingsView, <GroupFormPage mode="new" />) },
         { path: "settings/groups/:name", element: gate(PERM.settingsView, <GroupFormPage mode="edit" />) },
-        // Declared after the static sites/groups routes so those win.
+        { path: "settings/redirects", element: gate(PERM.settingsView, <RedirectsPage />) },
+        { path: "settings/redirects/new", element: gate(PERM.settingsView, <RedirectFormPage mode="new" />) },
+        { path: "settings/redirects/:id", element: gate(PERM.settingsView, <RedirectFormPage mode="edit" />) },
+        // Declared after the static sites/groups/redirects routes so those win.
         { path: "settings/:table", element: gate(PERM.settingsView, <SettingFormPage />) },
         // The audit log is readable by anyone with audit:view, including groups
         // that cannot open Settings itself.
