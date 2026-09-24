@@ -223,7 +223,6 @@ var (
 		blocks.StructField{Name: "name", Block: blocks.CharBlock{}},
 		blocks.StructField{Name: "featured", Block: blocks.BooleanBlock{}, Default: true}, // or func() any
 	)
-	 // or just use blocks.PageChooserBlock{}, blocks.DocumentChooserBlock{},  directly
 )
 ```
 
