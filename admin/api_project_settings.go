@@ -113,5 +113,6 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "saving setting: "+err.Error())
 		return
 	}
+	s.searchSetting(ctx, reg.Proto.TableName())
 	writeJSON(w, http.StatusOK, H{"message": "Settings saved"})
 }

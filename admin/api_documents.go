@@ -102,6 +102,7 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.searchDocument(r.Context(), doc.ID)
 	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(doc, s.mediaStore)})
 }
 
@@ -158,6 +159,7 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.searchDocument(r.Context(), m.Base().ID)
 	writeJSON(w, http.StatusOK, H{"document": documentRowFrom(m.Base(), s.mediaStore)})
 }
 
@@ -172,5 +174,6 @@ func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
+	s.searchDocumentRemoved(r.Context(), uint(id))
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -25,6 +25,14 @@ func RunBeforePublish(ctx context.Context, p *BasePage) error { return runHooks(
 // RunAfterPublish executes after_page_publish hooks.
 func RunAfterPublish(ctx context.Context, p *BasePage) error { return runHooks(ctx, hooks.HookAfterPagePublish, p) }
 
+// RunAfterUnpublish executes after_page_unpublish hooks. Taking a page offline
+// is its own event rather than a save: it changes nothing about the content, but
+// it does change the page, so anything that mirrors a page — a search index, a
+// cache — has to hear about it.
+func RunAfterUnpublish(ctx context.Context, p *BasePage) error {
+	return runHooks(ctx, hooks.HookAfterPageUnpublish, p)
+}
+
 // RunBeforeDelete executes before_page_delete hooks.
 func RunBeforeDelete(ctx context.Context, p *BasePage) error { return runHooks(ctx, hooks.HookBeforePageDelete, p) }
 

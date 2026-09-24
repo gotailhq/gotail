@@ -469,6 +469,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 		return err
 	}
 	base.Live = false
+	RunAfterUnpublish(ctx, base)
 	return nil
 }
 

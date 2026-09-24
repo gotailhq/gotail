@@ -222,6 +222,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	}
 	// The new snippet starts its history (see api_snippet_revisions.go).
 	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "Created")
+	s.searchSnippet(r.Context(), reg.Proto.TableName(), id)
 	writeJSON(w, http.StatusCreated, H{"id": id})
 }
 
@@ -257,6 +258,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 	// Every save is a revision; identical content is skipped there, so pressing
 	// Save twice does not pad the history.
 	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "")
+	s.searchSnippet(r.Context(), reg.Proto.TableName(), uint(id))
 	writeJSON(w, http.StatusOK, H{"message": "Snippet saved"})
 }
 
@@ -276,6 +278,7 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
+	s.searchSnippetRemoved(r.Context(), reg.Proto.TableName(), uint(id))
 	w.WriteHeader(http.StatusNoContent)
 }
 

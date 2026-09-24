@@ -143,6 +143,7 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		img.AltText = altText
 	}
+	s.searchImage(r.Context(), img.ID)
 	writeJSON(w, http.StatusCreated, H{"image": mediaRowFrom(img, s.mediaStore)})
 }
 
@@ -210,6 +211,7 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.searchImage(r.Context(), img.ID)
 	writeJSON(w, http.StatusOK, H{"image": mediaRowFrom(img, s.mediaStore)})
 }
 
@@ -224,5 +226,6 @@ func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
+	s.searchImageRemoved(r.Context(), uint(id))
 	w.WriteHeader(http.StatusNoContent)
 }

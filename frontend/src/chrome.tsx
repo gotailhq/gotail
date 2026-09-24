@@ -15,7 +15,6 @@ import { ActionBarSlotContext } from "./ui";
 import {
   CloseIcon,
   FileIcon,
-  HomeIcon,
   ImageIcon,
   LogoutIcon,
   MenuIcon,
@@ -24,6 +23,7 @@ import {
   SnippetIcon,
   UsersIcon,
 } from "./icons";
+import { SearchButton } from "./search";
 
 // A nav entry carries the permission that reveals it; entries without one (the
 // dashboard) are always shown.
@@ -190,7 +190,6 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   // dead screen. The permissions come from /me (a superuser holds all of them).
   const can = (perm?: string) => !perm || hasPermission(user, perm);
 
-  const dashboardItem: NavItem = { to: "/", label: "Dashboard", icon: <HomeIcon className="size-4" /> };
   const contentItems: NavItem[] = [
     { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" />, perm: PERM.pageView },
     { to: "/media", label: "Images", icon: <ImageIcon className="size-4" />, perm: PERM.mediaView },
@@ -248,15 +247,25 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
       }`}
     >
       <div className="flex items-center gap-2.5 px-2">
-        <img src={mark} alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg object-contain" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-base font-semibold tracking-tight text-white">goTail</span>
-          {siteName && (
-            <span className="block truncate text-xs text-zinc-400" title={siteName}>
-              {siteName}
-            </span>
-          )}
-        </span>
+        {/* The mark is the way home: the dashboard needs no entry of its own in
+            the list below, which is about sections rather than one screen. */}
+        <Link
+          to="/"
+          onClick={() => setNavOpen(false)}
+          aria-label="Dashboard"
+          title="Dashboard"
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          <img src={mark} alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg object-contain" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-base font-semibold tracking-tight text-white">goTail</span>
+            {siteName && (
+              <span className="block truncate text-xs text-zinc-400" title={siteName}>
+                {siteName}
+              </span>
+            )}
+          </span>
+        </Link>
         <Button
           size="sm"
           variant="ghost"
@@ -270,7 +279,10 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
 
       <nav className="mt-3 flex-1 space-y-1" aria-label="Admin sections">
         <NavGroup>
-          <NavLink item={dashboardItem} active={isActive(loc.pathname, dashboardItem.to)} onNavigate={() => setNavOpen(false)} />
+          {/* Shown to every signed-in account — search is not a section the group
+              permissions gate. Opening it also drops the off-canvas sidebar, so
+              a narrow screen does not get the drawer back when the modal closes. */}
+          <SearchButton onOpen={() => setNavOpen(false)} />
         </NavGroup>
         {visibleContent.length > 0 && (
           <NavGroup title="Content">

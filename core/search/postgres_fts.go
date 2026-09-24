@@ -91,12 +91,17 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 	tsquery := strings.Join(tsq, " & ")
 
 	q := b.db.WithContext(ctx).Raw(
-		`SELECT content_type, object_id, title, body_text, url,
-		        ts_rank(tsv, to_tsquery($1)) AS score
-		 FROM search_fts
-		 WHERE tsv @@ to_tsquery($1)`, tsquery)
+		`SELECT f.content_type, f.object_id, f.title, f.body_text, f.url,
+		        coalesce(i.type_label, '') AS type_label,
+		        coalesce(i.page, false)   AS page,
+		        coalesce(i.live, false)   AS live,
+		        ts_rank(f.tsv, to_tsquery($1)) AS score
+		 FROM search_fts f
+		 LEFT JOIN content_index i
+		        ON i.content_type = f.content_type AND i.object_id = f.object_id
+		 WHERE f.tsv @@ to_tsquery($1)`, tsquery)
 	if len(opts.ContentTypes) > 0 {
-		q = q.Where("content_type IN ?", opts.ContentTypes)
+		q = q.Where("f.content_type IN ?", opts.ContentTypes)
 	}
 	if opts.Limit > 0 {
 		q = q.Limit(opts.Limit)
@@ -123,6 +128,9 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 			Snippet:     snippet,
 			Score:       r.Score,
 			URL:         r.URL,
+			TypeLabel:   r.TypeLabel,
+			Page:        r.Page,
+			Live:        r.Live,
 		})
 	}
 	return out, nil
@@ -153,10 +161,13 @@ func (b *PostgresFTSBackend) RebuildIndex(ctx context.Context) error {
 }
 
 type ftsRow struct {
-	ContentType string `gorm:"column:content_type"`
-	ObjectID    uint   `gorm:"column:object_id"`
-	Title       string `gorm:"column:title"`
-	BodyText    string `gorm:"column:body_text"`
-	URL         string `gorm:"column:url"`
+	ContentType string  `gorm:"column:content_type"`
+	ObjectID    uint    `gorm:"column:object_id"`
+	Title       string  `gorm:"column:title"`
+	BodyText    string  `gorm:"column:body_text"`
+	URL         string  `gorm:"column:url"`
+	TypeLabel   string  `gorm:"column:type_label"`
+	Page        bool    `gorm:"column:page"`
+	Live        bool    `gorm:"column:live"`
 	Score       float64 `gorm:"column:score"`
 }

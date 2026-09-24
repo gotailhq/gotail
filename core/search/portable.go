@@ -8,18 +8,33 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ContentIndex is the flat, searchable content table maintained by the
 // backends. Portable SQL only (LIKE-based), so it runs on SQLite and Postgres.
+//
+// It carries the words and, beside them, the little the admin needs to render a
+// result: what type the object is, and whether a page is live. Those are context
+// rather than text, which is why they are their own columns instead of part of
+// the body.
 type ContentIndex struct {
-	ID          uint      `gorm:"primarykey"`
-	ContentType string    `gorm:"size:100;index;not null"`
-	ObjectID    uint      `gorm:"index;not null"`
-	Title       string    `gorm:"size:500"`
-	BodyText    string    `gorm:"type:text"`
-	URL         string    `gorm:"size:500"`
-	UpdatedAt   time.Time
+	ID uint `gorm:"primarykey"`
+	// The pair is unique: one object, one row. The indexer upserts on it, so a
+	// second save replaces the row instead of adding one, and search relies on
+	// it to scan an object once.
+	ContentType string `gorm:"size:100;uniqueIndex:idx_content_index_object;not null"`
+	ObjectID    uint   `gorm:"uniqueIndex:idx_content_index_object;not null"`
+	Title       string `gorm:"size:500"`
+	BodyText    string `gorm:"type:text"`
+	URL         string `gorm:"size:500"`
+	// TypeLabel names the type for a reader ("Page", "Snippet: Authors").
+	TypeLabel string `gorm:"size:120"`
+	// Page marks a page, the only type whose result says whether it is live.
+	Page bool
+	// Live is a page's publish state, refreshed on every save.
+	Live      bool
+	UpdatedAt time.Time
 }
 
 // TableName pins the table name.
@@ -36,7 +51,12 @@ func NewPortableBackend(db *gorm.DB) *PortableBackend {
 }
 
 // Index upserts the searchable representation of an object. data may contain
-// "title", "body_text" (plain text), and "url".
+// "title", "body_text" (plain text), "url", "type_label", "page" and "live".
+//
+// The upsert is on (content_type, object_id), so indexing an object again
+// replaces its row rather than adding a second one — which is what makes it
+// safe to call from a save, twice, or from a rebuild that runs over content
+// already indexed.
 func (b *PortableBackend) Index(ctx context.Context, contentType string, id uint, data map[string]interface{}) error {
 	row := ContentIndex{
 		ContentType: contentType,
@@ -44,14 +64,21 @@ func (b *PortableBackend) Index(ctx context.Context, contentType string, id uint
 		Title:       strOf(data["title"]),
 		BodyText:    strOf(data["body_text"]),
 		URL:         strOf(data["url"]),
+		TypeLabel:   strOf(data["type_label"]),
+		Page:        boolOf(data["page"]),
+		Live:        boolOf(data["live"]),
 		UpdatedAt:   time.Now().UTC(),
 	}
-	res := b.db.WithContext(ctx).
-		Where("content_type = ? AND object_id = ?", contentType, id).
-		Assign(row).
-		FirstOrCreate(&row)
-	if res.Error != nil {
-		return fmt.Errorf("search: indexing %s/%d: %w", contentType, id, res.Error)
+	err := b.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "content_type"}, {Name: "object_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"title", "body_text", "url", "type_label", "page", "live", "updated_at",
+			}),
+		}).
+		Create(&row).Error
+	if err != nil {
+		return fmt.Errorf("search: indexing %s/%d: %w", contentType, id, err)
 	}
 	return nil
 }
@@ -136,6 +163,9 @@ func (b *PortableBackend) Search(ctx context.Context, query string, opts SearchO
 			Snippet:     excerpt(h.row.BodyText, query, 160),
 			Score:       h.score,
 			URL:         h.row.URL,
+			TypeLabel:   h.row.TypeLabel,
+			Page:        h.row.Page,
+			Live:        h.row.Live,
 		})
 	}
 	return out, nil
@@ -211,4 +241,9 @@ func excerpt(body, query string, max int) string {
 func strOf(v interface{}) string {
 	s, _ := v.(string)
 	return s
+}
+
+func boolOf(v interface{}) bool {
+	b, _ := v.(bool)
+	return b
 }

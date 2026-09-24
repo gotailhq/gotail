@@ -15,16 +15,18 @@ import (
 type HookType string
 
 const (
-	HookBeforePageSave    HookType = "before_page_save"
-	HookAfterPageSave     HookType = "after_page_save"
-	HookBeforePagePublish HookType = "before_page_publish"
-	HookAfterPagePublish  HookType = "after_page_publish"
-	HookBeforePageDelete  HookType = "before_page_delete"
-	HookAfterPageDelete   HookType = "after_page_delete"
-	HookConstructPageMenu HookType = "construct_page_menu"
-	HookRegisterAdminURL  HookType = "register_admin_url"
-	HookRegisterAdminMenu HookType = "register_admin_menu"
-	HookRegisterSettings  HookType = "register_settings"
+	HookBeforePageSave      HookType = "before_page_save"
+	HookAfterPageSave       HookType = "after_page_save"
+	HookBeforePagePublish   HookType = "before_page_publish"
+	HookAfterPagePublish    HookType = "after_page_publish"
+	HookBeforePageUnpublish HookType = "before_page_unpublish"
+	HookAfterPageUnpublish  HookType = "after_page_unpublish"
+	HookBeforePageDelete    HookType = "before_page_delete"
+	HookAfterPageDelete     HookType = "after_page_delete"
+	HookConstructPageMenu   HookType = "construct_page_menu"
+	HookRegisterAdminURL    HookType = "register_admin_url"
+	HookRegisterAdminMenu   HookType = "register_admin_menu"
+	HookRegisterSettings    HookType = "register_settings"
 )
 
 // Handler is a hook handler. It receives the hook context and the arguments

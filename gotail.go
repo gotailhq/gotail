@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -152,6 +153,11 @@ type App struct {
 	siteH      *site.Handler
 	logger     *slog.Logger
 	stopAudit  chan struct{} // closes to stop the audit retention job
+	// indexer is the search index's writer, built on first use (see
+	// searchIndexer) because the admin server wants it while the app is still
+	// being assembled.
+	indexOnce sync.Once
+	indexer   *search.Indexer
 	// addr is the address Run was told to listen on, used by the startup report
 	// to name the public URL.
 	addr string
@@ -494,6 +500,9 @@ func (a *App) Setup() {
 		panic(fmt.Sprintf("gotail: %v", err))
 	}
 
+	a.watchContentForSearch()
+	a.rebuildSearchIndex()
+
 	a.mountAdmin()
 	a.mountPublicSite()
 	a.setupNoRoute() // the SPA under /admin/, after the API's own routes
@@ -503,7 +512,7 @@ func (a *App) Setup() {
 // that consumes it is served for every other /admin/* path from the embedded
 // bundle (frontend/dist) by setupNoRoute.
 func (a *App) mountAdmin() {
-	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName)
+	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName, a.searchIndexer())
 	srv.SetLogger(a.logger)
 	srv.SetAuditEnabled(!a.cfg.DisableAudit)
 	// Resolved here, not raw: the admin trims each object as revisions are
@@ -511,6 +520,98 @@ func (a *App) mountAdmin() {
 	srv.SetRevisionMaxPerObject(a.revisionMaxPerObject())
 	srv.Mount(a.mux)
 	a.adminSrv = srv
+}
+
+// Search exposes the application's search backend, so a project's own screens
+// can search the same index the admin does (SearchIndexer is what writes it).
+func (a *App) Search() search.SearchBackend { return a.searchB }
+
+// SearchIndexer exposes the writer half of search: it indexes one object, drops
+// one, or rebuilds the whole index. The admin uses it as content is saved; a
+// project that writes content through its own code should too, or its rows go
+// unindexed until the next start.
+func (a *App) SearchIndexer() *search.Indexer { return a.searchIndexer() }
+
+// searchIndexer returns the app's indexer, building it on first use. Lazy
+// because the admin server needs it while the app is being assembled, which is
+// before the page tree it indexes has been prepared.
+func (a *App) searchIndexer() *search.Indexer {
+	a.indexOnce.Do(func() {
+		a.indexer = search.NewIndexer(a.db, a.searchB)
+	})
+	return a.indexer
+}
+
+// watchContentForSearch keeps the search index in step with the content the
+// admin saves.
+//
+// Pages need no per-handler code: every write to the page tree goes through
+// page.Store, which already runs hooks, so one registration covers the admin, a
+// project's own code and anything else that saves a page. The other content
+// types are written by their own handlers (core has no common save path for
+// them), so those call the indexer themselves.
+//
+// A page's own fields are not on the *BasePage the hook carries — they live in
+// the type's extras table — which is why the indexer materializes the page
+// rather than reading the argument.
+func (a *App) watchContentForSearch() {
+	index := func(ctx context.Context, args ...any) any {
+		base, ok := args[0].(*page.BasePage)
+		if !ok {
+			return nil
+		}
+		if err := a.searchIndexer().IndexPage(ctx, base); err != nil {
+			// Search is a convenience: content that saved successfully must not
+			// be reported as failed because indexing it was not.
+			a.logger.Error("gotail: indexing a page for search", "error", err)
+		}
+		return nil
+	}
+	remove := func(ctx context.Context, args ...any) any {
+		base, ok := args[0].(*page.BasePage)
+		if !ok || base.ContentType == "" || base.ID == 0 {
+			return nil
+		}
+		// Removal works from the row's own type and id, so it still works for a
+		// page that can no longer be loaded.
+		if err := a.searchIndexer().Remove(ctx, base.ContentType, base.ID); err != nil {
+			a.logger.Error("gotail: dropping a page from the search index", "error", err)
+		}
+		return nil
+	}
+	for _, hook := range []hooks.HookType{
+		hooks.HookAfterPageSave,
+		hooks.HookAfterPagePublish,
+		// Unpublishing changes nothing about the content and everything about
+		// the page, so a mirrored copy has to be rewritten here too — a page
+		// taken offline would otherwise still be reported as live.
+		hooks.HookAfterPageUnpublish,
+	} {
+		hooks.RegisterHook(hook, index)
+	}
+	hooks.RegisterHook(hooks.HookAfterPageDelete, remove)
+}
+
+// rebuildSearchIndex fills an empty index. A project that had content before
+// search existed has none, so the first start after upgrading does the work;
+// afterwards the index is kept current as content is saved, and a start costs
+// one count query. A start that finds an empty index — a fresh database, or a
+// project that deleted everything — is the one place a full pass can run
+// without a request waiting on it.
+func (a *App) rebuildSearchIndex() {
+	var n int64
+	if err := a.db.Model(&search.ContentIndex{}).Count(&n).Error; err != nil {
+		a.logger.Error("gotail: reading the search index", "error", err)
+		return
+	}
+	if n > 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := a.searchIndexer().Rebuild(ctx); err != nil {
+		a.logger.Error("gotail: building the search index", "error", err)
+	}
 }
 
 // mountPublicSite wires what the public site serves, and only what it serves:

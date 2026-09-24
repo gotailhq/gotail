@@ -18,6 +18,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/core/versioning"
 )
 
@@ -37,6 +38,10 @@ type Server struct {
 	catalog    *i18n.MessageCatalog
 	revisions  *versioning.Store
 	audit      *audit.Store
+	// search indexes content as it is saved, and answers the admin's search
+	// box. It may be nil — a server built without one simply has no search —
+	// so every use is guarded.
+	search *search.Indexer
 	// auditOff disables the log entirely: nothing is written, the Settings
 	// overview leaves the Audit log section out, and the audit API answers 404.
 	// The zero value keeps the log on (see SetAuditEnabled).
@@ -53,8 +58,10 @@ type Server struct {
 }
 
 // NewServer builds the admin server on its own http.ServeMux. The caller is
-// responsible for creating the stores (typically via gotail.New).
-func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string) *Server {
+// responsible for creating the stores (typically via gotail.New). indexer may
+// be nil, in which case the server has no search: the route is not registered
+// and saving content updates no index.
+func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string, indexer *search.Indexer) *Server {
 	roleStore := rbac.NewStore(db, enforcer)
 	// Groups and their permissions live in the database, so the permission
 	// matrix is loaded (and the built-in groups seeded on first run) before any
@@ -74,6 +81,7 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 		catalog:    catalog,
 		revisions:  versioning.NewStore(db),
 		audit:      audit.NewStore(db),
+		search:     indexer,
 		logger:     slog.Default(),
 		siteName:   siteName,
 	}

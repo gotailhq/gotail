@@ -21,12 +21,23 @@ type SearchOptions struct {
 	Fuzzy        bool
 }
 
-// SearchResult is one hit from the search backend.
+// SearchResult is one hit from the search backend. It carries what a result
+// list shows and what a click needs, and nothing else: the caller resolves the
+// object itself when it needs more.
 type SearchResult struct {
 	ContentType string
 	ID          uint
 	Title       string
-	Snippet     string // Highlighted excerpt
+	Snippet     string // excerpt of the body around the match
 	Score       float64
-	URL         string
+	// URL is the object's public URL, for the types that have one. It is not
+	// the admin's own link to the object; the admin builds that from the type
+	// and the id.
+	URL string
+	// TypeLabel names the content type for a reader: "Page", "Snippet: Authors".
+	TypeLabel string
+	// Page marks a page, the only type whose result says whether it is live.
+	Page bool
+	// Live is a page's publish state; meaningful only when Page is set.
+	Live bool
 }

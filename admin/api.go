@@ -116,6 +116,13 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("POST", "/admin/api/logout", s.apiLogout)
 	s.api("GET", "/admin/api/dashboard", s.apiDashboard)
 
+	// The search box. It is not gated on a permission of its own: every account
+	// may search, and apiSearch filters the results to the sections the
+	// account's group can open.
+	if s.search != nil {
+		s.api("GET", "/admin/api/search", s.apiSearch)
+	}
+
 	s.api("GET", "/admin/api/pages", s.apiPagesList)
 	s.api("GET", "/admin/api/pages/new", s.apiPageNewForm)
 	s.api("POST", "/admin/api/pages", s.apiPageNew, rbac.PermPageCreate)
