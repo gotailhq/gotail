@@ -8,6 +8,11 @@
     <meta name="color-scheme" content="light" />
     <meta name="description" content="goTail content management admin" />
     <meta name="robots" content="noindex" />
+    <!-- The site's name, filled in by the Go server (see theShell in web.go). It
+         travels in the shell because the sign-in screen is the one screen that
+         needs it before anyone has a session, and the API cannot answer then.
+         Empty when Vite serves this file in dev, where /me supplies it. -->
+    <meta name="gotail-site" content="" />
     <!-- Favicon: frontend/public/favicon.ico. -->
     <link rel="icon" href="/favicon.ico" />
     <title>goTail admin</title>

@@ -95,6 +95,12 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 	}
 	buildID := versioned[1]
 
+	// The shell carries the site's name, because the sign-in screen is the one
+	// screen that needs it before anyone has a session.
+	if site := regexp.MustCompile(`name="gotail-site" content="([^"]*)"`).FindStringSubmatch(shell.Body.String()); site == nil || site[1] != "Web Test" {
+		t.Errorf("the shell does not carry the site name: %s", shell.Body.String())
+	}
+
 	// An asset is served directly with its MIME type. Asked for under the build
 	// id it is immutable; a chunk inherits the id from the entry that imports
 	// it, so nothing has to be revalidated on a second visit.
@@ -260,6 +266,29 @@ func TestAPIOnlyMode(t *testing.T) {
 	}
 	if w := doGet("/static/style.css"); w.Code != http.StatusOK || w.Body.String() != "body{color:red}" {
 		t.Errorf("static files are not served in API-only mode: %d %q", w.Code, w.Body.String())
+	}
+}
+
+// TestShellEscapesSiteName: the site's name is configuration and it lands in an
+// attribute, so a name that contains markup must not become markup.
+func TestShellEscapesSiteName(t *testing.T) {
+	page.ResetPageTypes()
+
+	app, err := New(Config{DatabaseURL: ":memory:", SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("shell status = %d", w.Code)
+	}
+	const want = `name="gotail-site" content="Bob&#39;s &#34;Site&#34; &lt;b&gt;"`
+	if !strings.Contains(w.Body.String(), want) {
+		t.Errorf("the site name is not escaped into the shell:\n%s", w.Body.String())
 	}
 }
 

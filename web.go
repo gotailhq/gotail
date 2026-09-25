@@ -1,10 +1,12 @@
 package gotail
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"fmt"
+	"html/template"
 	"io"
 	"io/fs"
 	"net/http"
@@ -27,15 +29,25 @@ var webFS embed.FS
 var assetETags sync.Map // path -> `"…"`
 
 // theBundle is the embedded admin build: the digest that versions its URLs, and
-// index.html with that digest in its asset paths. Both are computed once.
+// index.html with that digest in its asset paths. The digest is computed once;
+// the shell is built once per site name, because the name is what distinguishes
+// two apps served by one process.
 var (
 	bundleOnce sync.Once
 	buildID    string
-	shellHTML  []byte
+	shellBase  []byte
+	shells     sync.Map // site name -> shell
 )
 
-// buildBundle derives the build id and the shell that carries it. The id is a
-// digest of the embedded files, so it changes when the bundle does and only
+// shell is index.html as one app serves it, with the ETag of those exact bytes:
+// two apps in one process do not answer with each other's shell.
+type shell struct {
+	html []byte
+	etag string
+}
+
+// buildBundle derives the build id and the base shell that carries it. The id is
+// a digest of the embedded files, so it changes when the bundle does and only
 // then, and it is what makes an asset URL mean one set of bytes forever.
 //
 // It goes in the URL *path* rather than a query string, and that is the whole
@@ -63,20 +75,38 @@ func buildBundle() {
 	if err != nil {
 		return
 	}
-	shellHTML = []byte(strings.ReplaceAll(string(html), `"/admin/assets/`, `"/admin/assets/`+buildID+`/`))
+	shellBase = []byte(strings.ReplaceAll(string(html), `"/admin/assets/`, `"/admin/assets/`+buildID+`/`))
 }
 
-// theShell returns index.html with this build's asset URLs in it, and the build
-// id those URLs carry.
-func theShell() (string, []byte) {
+// The empty meta the site's name goes into (frontend/index.html). Replacing
+// exactly this keeps the injected name out of every other attribute's way.
+const siteMeta = `name="gotail-site" content=""`
+
+// theShell returns index.html with this build's asset URLs in it, the build id
+// those URLs carry, and the ETag of the bytes it returns.
+//
+// The site's name goes in too. It is the one piece of site information the
+// client needs before it has a session — the sign-in screen says which site it
+// is signing into — and every API route that could answer is behind one.
+func theShell(siteName string) (string, []byte, string) {
 	bundleOnce.Do(buildBundle)
-	return buildID, shellHTML
+	if v, ok := shells.Load(siteName); ok {
+		s := v.(shell)
+		return buildID, s.html, s.etag
+	}
+	html := bytes.Replace(shellBase, []byte(siteMeta),
+		[]byte(`name="gotail-site" content="`+template.HTMLEscapeString(siteName)+`"`), 1)
+	sum := sha256.Sum256(html)
+	s := shell{html: html, etag: `"` + hex.EncodeToString(sum[:8]) + `"`}
+	shells.Store(siteName, s)
+	return buildID, s.html, s.etag
 }
 
 // serveSPA serves the embedded SPA for /admin/* paths. A request matching an
 // asset (JS, CSS, fonts, images) is served directly; anything else falls back
-// to index.html so the client-side router can handle it.
-func serveSPA(w http.ResponseWriter, r *http.Request) {
+// to index.html so the client-side router can handle it. siteName is the name
+// the shell carries for the sign-in screen.
+func serveSPA(w http.ResponseWriter, r *http.Request, siteName string) {
 	rel := ""
 	switch p := r.URL.Path; {
 	case p == "/admin" || p == "/admin/":
@@ -84,7 +114,7 @@ func serveSPA(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/admin/"):
 		rel = strings.TrimPrefix(p, "/admin/")
 	}
-	id, shell := theShell()
+	id, html, etag := theShell(siteName)
 
 	if rel != "" && rel != "index.html" && !strings.Contains(rel, "..") {
 		path, versioned := assetPath(rel, id)
@@ -124,19 +154,22 @@ func serveSPA(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if len(shell) == 0 {
+	if len(html) == 0 {
 		http.Error(w, "admin SPA not built: run `npm run build` in frontend/", http.StatusInternalServerError)
 		return
 	}
 	// The shell is the one file that must never be stale: it is what points at
-	// the current build.
-	if setETag(w, "frontend/dist/index.html", r) {
+	// the current build. Its ETag is the digest of the bytes about to be sent,
+	// site name included, so a revalidation over it is honest.
+	w.Header().Set("ETag", etag)
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(shell)
+	_, _ = w.Write(html)
 }
 
 // assetPath maps a requested path onto the embedded file. /admin/assets/<id>/x

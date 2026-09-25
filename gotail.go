@@ -987,8 +987,9 @@ func (a *App) setupNoRoute() {
 	if !a.fallbacksWired.CompareAndSwap(false, true) {
 		return
 	}
-	a.mux.HandleFunc("/admin/", serveSPA)
-	a.mux.HandleFunc("/admin", serveSPA)
+	spa := func(w http.ResponseWriter, r *http.Request) { serveSPA(w, r, a.cfg.SiteName) }
+	a.mux.HandleFunc("/admin/", spa)
+	a.mux.HandleFunc("/admin", spa)
 }
 
 // printStartup prints the site and admin URLs and how to stop the server.

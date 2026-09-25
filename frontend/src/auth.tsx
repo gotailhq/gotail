@@ -29,6 +29,15 @@ export type User = {
 
 type Me = { user: User; site_name: string };
 
+// The site's name also travels in the shell the server sent (a meta tag, filled
+// in by theShell in web.go). The sign-in screen is why: it names the site before
+// anyone has a session, which is exactly when /me cannot answer. /me stays the
+// fallback for the one case the shell cannot cover — the Vite dev server, where
+// that meta is empty.
+function shellSiteName(): string {
+  return document.querySelector('meta[name="gotail-site"]')?.getAttribute("content")?.trim() ?? "";
+}
+
 type AuthState = { user: User | null; siteName: string; loading: boolean };
 
 // refresh() re-resolves the session so pages can update auth state after
@@ -82,7 +91,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // An error is "not signed in", which is what RequireAuth turns into the login
   // screen; until the first answer arrives nothing is painted (loading).
   const state = useMemo<AuthState>(
-    () => ({ user: me.data?.user ?? null, siteName: me.data?.site_name ?? "", loading: me.isPending }),
+    () => ({
+      user: me.data?.user ?? null,
+      siteName: shellSiteName() || me.data?.site_name || "",
+      loading: me.isPending,
+    }),
     [me.data, me.isPending]
   );
 
