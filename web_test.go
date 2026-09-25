@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -84,7 +85,19 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		}
 	}
 
-	// A hashed asset is served directly with its MIME type.
+	// The shell points at a versioned build: its asset URLs carry the id of the
+	// bundle, which is what lets every asset be cached forever without hashing
+	// the file names (see serveSPA and vite.config.ts).
+	shell := doGet("/admin")
+	versioned := regexp.MustCompile(`/admin/assets/([0-9a-f]+)/index\.js`).FindStringSubmatch(shell.Body.String())
+	if versioned == nil {
+		t.Fatalf("the shell does not reference a versioned entry: %s", shell.Body.String())
+	}
+	buildID := versioned[1]
+
+	// An asset is served directly with its MIME type. Asked for under the build
+	// id it is immutable; a chunk inherits the id from the entry that imports
+	// it, so nothing has to be revalidated on a second visit.
 	entries, err := webFS.ReadDir("frontend/dist/assets")
 	if err != nil {
 		t.Fatalf("embedded dist missing: %v (run `npm run build` in frontend/)", err)
@@ -99,12 +112,63 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 	if jsName == "" {
 		t.Fatal("no JS asset in embedded dist")
 	}
-	w := doGet("/admin/assets/" + jsName)
+	w := doGet("/admin/assets/" + buildID + "/" + jsName)
 	if w.Code != http.StatusOK {
 		t.Fatalf("asset %s: %d", jsName, w.Code)
 	}
 	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
 		t.Errorf("asset content-type = %q", ct)
+	}
+	if cc := w.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("versioned asset cache-control = %q, want immutable", cc)
+	}
+	if body := w.Body.Len(); body == 0 {
+		t.Error("asset body is empty")
+	}
+
+	// The same file without the id is answered too — an image referenced by an
+	// absolute path, or a tab left open across a deploy — but only revalidated:
+	// that URL promises nothing about which build it means.
+	w = doGet("/admin/assets/" + jsName)
+	if w.Code != http.StatusOK {
+		t.Fatalf("unversioned asset %s: %d", jsName, w.Code)
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("unversioned asset cache-control = %q, want no-cache", cc)
+	}
+	etag := w.Header().Get("ETag")
+	if etag == "" {
+		t.Error("unversioned asset has no ETag")
+	}
+
+	// Revalidating with the ETag answers 304 and no body.
+	if etag != "" {
+		req := httptest.NewRequest("GET", "/admin/assets/"+jsName, nil)
+		req.Header.Set("If-None-Match", etag)
+		w = httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		if w.Code != http.StatusNotModified {
+			t.Errorf("revalidation = %d, want 304", w.Code)
+		}
+		if w.Body.Len() != 0 {
+			t.Errorf("304 carried %d bytes", w.Body.Len())
+		}
+	}
+
+	// A build id that is no longer current still resolves: the file names are
+	// stable, so a stale tab is answered rather than broken, and without an
+	// immutability promise it cannot poison that URL for later.
+	w = doGet("/admin/assets/deadbeef00/" + jsName)
+	if w.Code != http.StatusOK {
+		t.Errorf("an old build id = %d, want the current file", w.Code)
+	}
+	if cc := w.Header().Get("Cache-Control"); strings.Contains(cc, "immutable") {
+		t.Error("a stale build id was served as immutable")
+	}
+
+	// The shell itself is never cached: it is what points at the current build.
+	if cc := shell.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("shell cache-control = %q, want no-cache", cc)
 	}
 
 	// Unknown asset under /admin falls back to index.html (client routing).

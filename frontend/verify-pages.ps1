@@ -40,17 +40,39 @@ Check "SPA has #root div" ($p.Body -match '<div id="root">')
 $p = Get-Page "$base/admin/pages" $false
 Check "SPA client route /admin/pages falls back to index.html" ($p.Code -eq "200" -and $p.Body -match '<div id="root">')
 
-# --- hashed assets are served with the right MIME type ---
+# --- assets are served under the build id and cached immutably ---
+# File names on disk are stable (no content hash: the committed bundle is
+# embedded, and a hash per build would churn the repository — see vite.config.ts),
+# so the *URL* carries a digest of the bundle instead: index.html is no-cache and
+# points at …/assets/<id>/…, which the browser may keep forever. A URL without the
+# id is answered too — an open tab from before a deploy — but only revalidated.
 $p = Get-Page "$base/admin" $false
-if (-not ($p.Body -match 'src="(/admin/assets/index-[^"]+\.js)"')) { throw "no JS asset reference in index.html" }
+if (-not ($p.Body -match 'src="(/admin/assets/([0-9a-f]+)/index\.js)"')) { throw "no versioned JS asset reference in index.html" }
 $jsAsset = $Matches[1]
+$buildID = $Matches[2]
 $raw = (& curl.exe -s -o NUL -w "%{http_code} %{content_type}" $base$jsAsset) -join " "
 Check "JS asset 200 + text/javascript" ($raw -match "^200 text/javascript")
 
-if (-not ($p.Body -match 'href="(/admin/assets/index-[^"]+\.css)"')) { throw "no CSS asset reference in index.html" }
+if (-not ($p.Body -match 'href="(/admin/assets/[0-9a-f]+/index\.css)"')) { throw "no versioned CSS asset reference in index.html" }
 $cssAsset = $Matches[1]
 $raw = (& curl.exe -s -o NUL -w "%{http_code} %{content_type}" $base$cssAsset) -join " "
 Check "CSS asset 200 + text/css" ($raw -match "^200 text/css")
+
+$headers = (& curl.exe -s -D - -o NUL $base$jsAsset) -join "`n"
+Check "versioned JS asset is immutable" ($headers -match "(?im)^cache-control:\s*public, max-age=\d+, immutable")
+
+$headers = (& curl.exe -s -D - -o NUL "$base/admin/assets/index.js") -join "`n"
+Check "unversioned JS asset is revalidated" ($headers -match "(?im)^cache-control:\s*no-cache")
+Check "unversioned JS asset carries an ETag" ($headers -match "(?im)^etag:")
+
+# A deferred asset is embedded too: the date/number controls are fetched the
+# first time a screen renders one (see lazy-controls.tsx). It is resolved
+# relative to the entry, so it inherits the same build id.
+$controls = Join-Path $PSScriptRoot "dist/assets/shared-controls.js"
+if (Test-Path $controls) {
+    $raw = (& curl.exe -s -o NUL -w "%{http_code} %{content_type}" "$base/admin/assets/$buildID/shared-controls.js") -join " "
+    Check "deferred controls 200 + text/javascript" ($raw -match "^200 text/javascript")
+}
 
 # --- unauthenticated API gets JSON 401 (no redirect) ---
 $p = Get-Json "$base/admin/api/me" $false

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Checkbox, Chip, Description } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
+import { invalidateApi, useApiQuery } from "../query";
 import type { PermissionGroupView, RoleForm } from "../types";
 import {
   ActionButton,
@@ -99,11 +100,20 @@ function samePermissions(a: string[], b: string[]): boolean {
 // single request.
 export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
   const { name } = useParams();
-  const [data, setData] = useState<RoleForm | null>(null);
+  // The group is part of the path — and the permission catalog travels with its
+  // answer, so one query serves both (see query.tsx).
+  const path = mode === "new" ? "/roles/new" : `/roles/${name}`;
+  const { data } = useApiQuery<RoleForm>(path);
   const [selected, setSelected] = useState<string[]>([]);
   // The matrix as it was loaded, so a tick counts as an unsaved edit just like
   // a typed field does.
   const [loaded, setLoaded] = useState<string[]>([]);
+  // The path of the current query and whether its answer has seeded the boxes.
+  // The record at the head of this query seeds the matrix once, and a later
+  // revalidation of the same record must not undo ticks that have not been
+  // saved yet.
+  const flag = useRef(path);
+  const seeded = useRef(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
@@ -115,25 +125,17 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
   useDocumentTitle(mode === "new" ? "Add group" : "Edit group");
   useSaveShortcut(save);
 
-  const load = useCallback(() => {
-    // Clear the previous group before loading another one (history
-    // back/forward between two groups): a stale matrix must never be editable.
-    setData(null);
-    setSelected([]);
-    setLoaded([]);
-    setError("");
-    const path = mode === "new" ? "/roles/new" : `/roles/${name}`;
-    api
-      .get<RoleForm>(path)
-      .then((d) => {
-        setData(d);
-        setSelected(d.permissions.selected ?? []);
-        setLoaded(d.permissions.selected ?? []);
-      })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the form"));
-  }, [mode, name]);
-
-  useEffect(load, [load]);
+  if (path !== flag.current) {
+    // A different group is a different query: start its own matrix.
+    flag.current = path;
+    seeded.current = false;
+  }
+  if (data && !seeded.current) {
+    seeded.current = true;
+    const current = data.permissions.selected ?? [];
+    setSelected(current);
+    setLoaded(current);
+  }
 
   function toggle(key: string, on: boolean) {
     setSelected((s) => (on ? (s.includes(key) ? s : [...s, key]) : s.filter((k) => k !== key)));
@@ -163,6 +165,9 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
       // The ticked matrix is the new baseline: nothing is unsaved any more.
       setLoaded(selected);
       guard.allow();
+      // The groups list and every account form that offers the group as a
+      // choice are now out of date.
+      await invalidateApi("/roles", "/users");
       nav("/settings/groups");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the group");

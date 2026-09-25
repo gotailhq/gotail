@@ -11,9 +11,10 @@
 // Nothing else: registered types that claim their own sidebar entry are listed
 // in the sidebar instead of here.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Card, Table } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { ApiError } from "../api";
+import { useApiQuery } from "../query";
 import type { SettingsSection } from "../types";
 import { ActionButton, EmptyState, ErrorBanner, IconLink, LinkButton, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
 import { GlobeIcon, GroupsIcon, HistoryIcon, LinkIcon, PencilIcon, PlusIcon, SettingsIcon } from "../icons";
@@ -77,16 +78,15 @@ function SectionCard({
 }
 
 export function SettingsPage() {
-  const [data, setData] = useState<SettingsData | null>(null);
-  const [error, setError] = useState("");
   useDocumentTitle("Settings");
 
-  useEffect(() => {
-    api
-      .get<SettingsData>("/settings")
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load settings"));
-  }, []);
+  // One cached answer for the settings screen (see query.tsx): the overview and
+  // every setting form read /settings, and a save revalidates the whole prefix.
+  const { data, error, refetch } = useApiQuery<SettingsData>("/settings");
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+  const failed = error ? (error instanceof ApiError ? error.message : "Failed to load settings") : "";
+  const message = failed === dismissed ? "" : failed;
 
   // The admin's own sections sit on one line — as many of them as the project
   // has turned on, and as the signed-in user may open Settings at all.
@@ -127,7 +127,14 @@ export function SettingsPage() {
     <div>
       <PageHeader title="Settings" description="Project configuration: sites, groups, redirects and editable setting types." />
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && (
+        <ErrorBanner onDismiss={() => setDismissed(message)}>
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
+            Retry
+          </button>
+        </ErrorBanner>
+      )}
 
       <div className="max-w-5xl space-y-6">
         {sections.length > 0 && (

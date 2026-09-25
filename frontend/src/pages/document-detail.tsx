@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { DocumentDetailData } from "../types";
@@ -15,29 +16,21 @@ import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 // by whatever the project's own document model adds (Config.DocumentModel).
 export function DocumentDetailPage() {
   const { id } = useParams();
-  const [data, setData] = useState<DocumentDetailData | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+
+  // The id is the cache key: opening another document is another query, and the
+  // one for this document is still there when the editor comes back to it.
+  const { data, error: loadError } = useApiQuery<DocumentDetailData>(`/documents/${id}`);
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the document") : error;
+  const message = failed === dismissed ? "" : failed;
+
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
-
-  const load = useCallback(() => {
-    api
-      .get<DocumentDetailData>(`/documents/${id}`)
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the document"));
-  }, [id]);
-
-  useEffect(() => {
-    setData(null);
-    setError("");
-    load();
-  }, [load]);
 
   const title = data?.document.title || "Document";
   useDocumentTitle(title);
@@ -54,7 +47,8 @@ export function DocumentDetailPage() {
       await api.put(`/documents/${id}`, formPayload(data.fields, form));
       toast("ok", "Document saved");
       form.reset();
-      load();
+      // This document and every listing of the library it appears in.
+      await invalidateApi("/documents");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the document");
     } finally {
@@ -68,14 +62,15 @@ export function DocumentDetailPage() {
     if (!data) return;
     await api.del(`/documents/${id}`);
     toast("ok", `“${data.document.title}” deleted`);
+    await invalidateApi("/documents");
     guard.allow();
     nav("/documents");
   }
 
-  if (error && !data) {
+  if (loadError && !data) {
     return (
       <div>
-        <ErrorBanner>{error}</ErrorBanner>
+        <ErrorBanner>{failed}</ErrorBanner>
         <ActionButton to="/documents" variant="outline">
           Back to documents
         </ActionButton>
@@ -96,7 +91,7 @@ export function DocumentDetailPage() {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
 
       <div className="mb-6 flex max-w-3xl items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-secondary text-muted">

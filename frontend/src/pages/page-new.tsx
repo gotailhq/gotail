@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Card } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
-import type { FieldView } from "../types";
+import type { FieldView, PageRow } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
 import { useToast } from "../toast";
-import { usePageIndex } from "../pagelookup";
+import { pageIndexPath } from "../blocks/chooserdata";
 import { humanizeContentType, joinPath, slugify } from "../format";
 import { useDocumentTitle, useSaveShortcut } from "../hooks";
 
@@ -20,11 +21,15 @@ type Form = { fields: FieldView[] };
 export function PageNewPage() {
   const [params] = useSearchParams();
   const parentParam = params.get("parent") ?? "";
-  const [data, setData] = useState<Form | null>(null);
+  // The form description is a cached answer keyed by its path (see query.tsx).
+  const { data, error: loadError } = useApiQuery<Form>("/pages/new");
+  // The parent picker's options are the whole page index, which is its own
+  // cached answer: the page screens read the same one.
+  const index = useApiQuery<{ rows: PageRow[] }>(pageIndexPath());
   const [error, setError] = useState("");
+  const [dismissed, setDismissed] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
-  const index = usePageIndex();
   const nav = useNavigate();
   const toast = useToast();
   // The slug follows the title until the editor edits it themselves.
@@ -32,16 +37,10 @@ export function PageNewPage() {
 
   useDocumentTitle("New page");
 
-  const load = useCallback(() => {
-    api
-      .get<Form>("/pages/new")
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the form"));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
+  // A load error the editor dismissed stays dismissed until it changes; a write
+  // error is cleared by the next attempt.
+  const message = failed === dismissed ? "" : failed;
 
   // Preselect the parent requested in the URL (e.g. from a section listing).
   useEffect(() => {
@@ -61,7 +60,7 @@ export function PageNewPage() {
   );
 
   const parentId = Number(form.values["parent"] ?? "0");
-  const parent = useMemo(() => index.data?.find((p) => p.id === parentId), [index.data, parentId]);
+  const parent = useMemo(() => index.data?.rows.find((p) => p.id === parentId), [index.data, parentId]);
   const slug = form.values["slug"] ?? "";
   const publicUrl = parent ? joinPath(parent.url, slug) : undefined;
 
@@ -78,6 +77,8 @@ export function PageNewPage() {
     try {
       const created = await api.post<{ id: number }>("/pages", formPayload(data.fields, form));
       toast("ok", "Page created — add content and publish when ready");
+      // The new page belongs in the tree and in every listing of it.
+      await invalidateApi("/pages");
       nav("/pages/" + created.id, { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create the page");
@@ -95,7 +96,7 @@ export function PageNewPage() {
         crumbs={[{ label: "Pages", url: "/pages" }, { label: "New page" }]}
       />
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
       
       {data && (
         <Card className="max-w-3xl">

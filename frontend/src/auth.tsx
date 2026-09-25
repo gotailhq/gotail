@@ -2,10 +2,15 @@
 // the Go server; /admin/api/me resolves it on load, together with the
 // permissions the account's group grants — the admin hides what it may not
 // open instead of failing section by section.
+//
+// It is a cached query like every other read (see query.tsx), which is what
+// makes it cheap: the chrome, the guards and the login screen all ask for the
+// same thing, and one request answers them all.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api } from "./api";
+import { queryClient, resetApiCache, useApiQuery } from "./query";
 
 export type User = {
   id: number;
@@ -21,6 +26,8 @@ export type User = {
   // all of them.
   permissions?: string[];
 };
+
+type Me = { user: User; site_name: string };
 
 type AuthState = { user: User | null; siteName: string; loading: boolean };
 
@@ -63,20 +70,21 @@ export const PERM = {
 } as const;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AuthState>({ user: null, siteName: "", loading: true });
+  // No retry and a long staleTime: a 401 is the login screen rather than a
+  // hiccup, and the session only changes when the SPA itself changes it
+  // (sign-in, sign-out), both of which invalidate this query.
+  const me = useApiQuery<Me>("/me", { retry: false, staleTime: 5 * 60_000 });
 
   const refresh = useCallback(async () => {
-    try {
-      const d = await api.get<{ user: User; site_name: string }>("/me");
-      setState({ user: d.user, siteName: d.site_name, loading: false });
-    } catch {
-      setState({ user: null, siteName: "", loading: false });
-    }
+    await queryClient.invalidateQueries({ queryKey: ["api", "/me"] });
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  // An error is "not signed in", which is what RequireAuth turns into the login
+  // screen; until the first answer arrives nothing is painted (loading).
+  const state = useMemo<AuthState>(
+    () => ({ user: me.data?.user ?? null, siteName: me.data?.site_name ?? "", loading: me.isPending }),
+    [me.data, me.isPending]
+  );
 
   const value = useMemo<AuthValue>(() => ({ ...state, refresh }), [state, refresh]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -100,4 +108,7 @@ export async function logout() {
   } catch {
     // ignore — the client navigates to /login regardless
   }
+  // Signing out forgets every cached screen: the next account must not be shown
+  // what this one had open.
+  resetApiCache();
 }

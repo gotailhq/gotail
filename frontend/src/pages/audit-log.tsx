@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Chip, Table } from "@heroui/react";
-import { api, ApiError, download } from "../api";
+import { keepPreviousData } from "@tanstack/react-query";
+import { ApiError, download } from "../api";
+import { useApiQuery } from "../query";
 import type { AuditRow } from "../types";
 import {
   EmptyState,
@@ -12,7 +14,7 @@ import {
   TableSurface,
 } from "../ui";
 import { HistoryIcon, UploadIcon } from "../icons";
-import { DateRangeControl, type DayRange } from "../shared-controls";
+import { DateRangeControl, type DayRange } from "../lazy-controls";
 import { useDocumentTitle } from "../hooks";
 import { useToast } from "../toast";
 import { formatDateTime, parseServerTime } from "../format";
@@ -35,11 +37,8 @@ const PER_PAGE = 25;
 // The audit log: everything that changed in the admin, newest first. Read-only,
 // and only reachable with audit:view (the API refuses it otherwise).
 export function AuditLogPage() {
-  const [data, setData] = useState<ListData | null>(null);
-  const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [action, setAction] = useState("");
-  const [actions, setActions] = useState<string[]>([]);
   const [failedOnly, setFailedOnly] = useState(false);
   // The date range is empty by default: with entries purged after a while, the
   // list is short enough to read whole, and a hidden default range would make it
@@ -48,6 +47,10 @@ export function AuditLogPage() {
   const [customOpen, setCustomOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
+  // The download is a write of sorts — it leaves through api, not the cache —
+  // so its own failure is reported beside the list's.
+  const [exportError, setExportError] = useState("");
+  const [dismissed, setDismissed] = useState("");
   const toast = useToast();
   useDocumentTitle("Audit log");
 
@@ -63,42 +66,44 @@ export function AuditLogPage() {
     return params;
   }, [query, action, failedOnly, range]);
 
-  const load = useCallback(() => {
-    const params = new URLSearchParams(filterParams);
-    params.set("page", String(page));
-    params.set("per_page", String(PER_PAGE));
-    api
-      .get<ListData>(`/audit?${params.toString()}`)
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the audit log"));
-  }, [filterParams, page]);
+  // One page of the log: the filters and the page number are in the path, so
+  // each distinct URL is its own cached answer (see query.tsx) and going back to
+  // a page already read paints it from the cache. The previous page stays on
+  // screen while the next one arrives, so paging does not flash an empty table.
+  const listParams = new URLSearchParams(filterParams);
+  listParams.set("page", String(page));
+  listParams.set("per_page", String(PER_PAGE));
+  const { data, error: loadError, refetch } = useApiQuery<ListData>(`/audit?${listParams.toString()}`, {
+    placeholderData: keepPreviousData,
+  });
+  // A load error the editor dismissed stays dismissed until it changes. A
+  // download failure is the more recent event and is shown ahead of it.
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the audit log") : "";
+  const message = exportError || (failed === dismissed ? "" : failed);
 
-  // Debounced so typing in the search box does not fire a request per keystroke.
+  // The action filter's own list of choices. It is the whole set of recorded
+  // actions and does not depend on the page below, so it is fetched once.
+  const { data: actionData } = useApiQuery<{ actions: string[] }>("/audit/actions");
+  const actions = actionData?.actions ?? [];
+
+  // Debounced so typing in the search box does not fire a request per keystroke:
+  // the tick the timer leaves behind is what re-asks for the current path, and
+  // the effect's own dependencies are the filters that path is built from.
   useEffect(() => {
-    const t = window.setTimeout(load, query ? 250 : 0);
+    const t = window.setTimeout(() => void refetch(), query ? 250 : 0);
     return () => window.clearTimeout(t);
-  }, [load, query]);
-
-  useEffect(() => {
-    api
-      .get<{ actions: string[] }>("/audit/actions")
-      .then((r) => setActions(r.actions ?? []))
-      .catch(() => undefined);
-  }, []);
+  }, [filterParams, page, refetch]);
 
   async function exportCSV() {
     if (exporting) return;
     setExporting(true);
-    setError("");
+    setExportError("");
     try {
       const params = new URLSearchParams(filterParams);
       await download(`/audit/export.csv?${params.toString()}`);
       toast("ok", "Audit log downloaded");
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not download the audit log");
+      setExportError(e instanceof ApiError ? e.message : "Could not download the audit log");
     } finally {
       setExporting(false);
     }
@@ -125,10 +130,15 @@ export function AuditLogPage() {
         </Button>
       </PageHeader>
 
-      {error && (
-        <ErrorBanner onDismiss={() => setError("")}>
-          {error}
-          <button type="button" onClick={load} className="ml-2 cursor-pointer underline">
+      {message && (
+        <ErrorBanner
+          onDismiss={() => {
+            setExportError("");
+            setDismissed(failed);
+          }}
+        >
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
             Retry
           </button>
         </ErrorBanner>

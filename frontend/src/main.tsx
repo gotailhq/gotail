@@ -6,6 +6,7 @@ import { Alert, Toast } from "@heroui/react";
 
 import "./index.css";
 import { AuthProvider } from "./auth";
+import { QueryProvider } from "./query";
 import { router } from "./router";
 
 // Catches render errors so a broken page shows a message instead of a blank
@@ -42,9 +43,11 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary>
       <Toast.Provider placement="bottom" />
-      <AuthProvider>
-        <RouterProvider router={router} />
-      </AuthProvider>
+      <QueryProvider>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </QueryProvider>
     </ErrorBoundary>
   </StrictMode>
 );

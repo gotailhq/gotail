@@ -30,6 +30,15 @@ import { UserDetailPage } from "./pages/user-detail";
 import { UserFormPage } from "./pages/user-form";
 import { UsersListPage } from "./pages/users-list";
 
+// Every screen is in the bundle. They were split per route for a while, and the
+// numbers did not support it: a screen is 1.6–6.7 kB, so splitting saved about
+// 54 kB gzipped on a cold load while adding a request the first time each screen
+// is opened in a session — a round trip at the exact moment someone is waiting.
+// With the assets cached immutably under a build id (see web.go), a returning
+// visitor fetches only index.html either way, so the split bought almost
+// nothing. The weight that is worth deferring is not a screen: it is the
+// date/number pickers behind the form controls (see fields.tsx).
+
 // Permission keys the screens are gated on come from auth.tsx (PERM), the same
 // ones the sidebar hides entries with: a section is hidden and refused by the
 // same key. gate wraps a screen in its permission check.

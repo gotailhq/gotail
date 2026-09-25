@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { MediaDetailData } from "../types";
@@ -18,31 +19,21 @@ import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 // model looks like.
 export function MediaDetailPage() {
   const { id } = useParams();
-  const [data, setData] = useState<MediaDetailData | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+
+  // The id is the cache key: opening another image is another query, and the
+  // one for this image is still there when the editor comes back to it.
+  const { data, error: loadError } = useApiQuery<MediaDetailData>(`/media/${id}`);
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the image") : error;
+  const message = failed === dismissed ? "" : failed;
+
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
-
-  const load = useCallback(() => {
-    api
-      .get<MediaDetailData>(`/media/${id}`)
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the image"));
-  }, [id]);
-
-  useEffect(() => {
-    // Clear the previous record before loading another one, so a stale form is
-    // never editable.
-    setData(null);
-    setError("");
-    load();
-  }, [load]);
 
   const title = data?.image.title || "Image";
   useDocumentTitle(title);
@@ -59,7 +50,8 @@ export function MediaDetailPage() {
       await api.put(`/media/${id}`, formPayload(data.fields, form));
       toast("ok", "Image saved");
       form.reset();
-      load();
+      // This image and every listing of the library it appears in.
+      await invalidateApi("/media");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the image");
     } finally {
@@ -73,14 +65,15 @@ export function MediaDetailPage() {
     if (!data) return;
     await api.del(`/media/${id}`);
     toast("ok", `“${data.image.title}” deleted`);
+    await invalidateApi("/media");
     guard.allow();
     nav("/media");
   }
 
-  if (error && !data) {
+  if (loadError && !data) {
     return (
       <div>
-        <ErrorBanner>{error}</ErrorBanner>
+        <ErrorBanner>{failed}</ErrorBanner>
         <ActionButton to="/media" variant="outline">
           Back to images
         </ActionButton>
@@ -101,7 +94,7 @@ export function MediaDetailPage() {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
 
       <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
         <Card>

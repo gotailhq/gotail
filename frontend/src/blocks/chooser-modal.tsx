@@ -3,30 +3,46 @@
 // Cancel/Select footer. Built on HeroUI v3 Modal, SearchField, Button and
 // Spinner primitives; data comes from the server-paginated list endpoints
 // (?q + ?page/?per_page).
+//
+// The list is a cached query keyed by the path it asks for (see query.tsx), so
+// the same page of the same search is one request shared with any screen asking
+// the same thing, and paging back to a page already visited paints from the
+// cache while it revalidates. Nothing here has to sequence requests by hand: the
+// key does that.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Modal, Spinner } from "@heroui/react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { PlusIcon } from "../icons";
-import { CHOOSER_PER_PAGE } from "./chooserdata";
+import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { CheckIcon } from "../icons";
+import { invalidateApi, useApiQuery } from "../query";
 import { Pager, SearchInput } from "../ui";
-
-export type ChooserItem = {
-  id: number;
-  title: string;
-  subtitle?: string;
-  thumbnail?: string;
-};
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
+// How one chooser reads its endpoint: the path to ask for one page of results,
+// and how to turn that answer into rows. The path is the cache key, so the same
+// function may be built inline on every render.
+export type ChooserList<T> = {
+  path: (q: string, page: number) => string;
+  items: (data: T) => FetchResult;
+};
+
 const SEARCH_DEBOUNCE_MS = 300;
 
-export function ChooseModal({
+// The resource a list path belongs to ("/pages?flat=true&q=…" -> "/pages"):
+// what creating something inside the modal invalidates, so the new record
+// appears here and on every other screen reading the same list.
+function resourcePath(path: string): string {
+  return path.split("?")[0];
+}
+
+export function ChooseModal<T>({
   open,
   onOpenChange,
   noun,
-  fetcher,
+  list,
   initialId = 0,
   toolbar,
   create,
@@ -38,9 +54,9 @@ export function ChooseModal({
   onOpenChange: (open: boolean) => void;
   // Singular noun for the heading and search placeholder ("page", "image", …).
   noun: string;
-  // (search, page) -> one page of results. Must be referentially stable
-  // (useMemo in the parent); a new function each render would refetch.
-  fetcher: (q: string, page: number) => Promise<FetchResult>;
+  // The endpoint behind the list: path(q, page) is both what is fetched and the
+  // query key, and items() maps its answer to rows.
+  list: ChooserList<T>;
   // The field's current value; highlighted if it appears in the loaded list.
   initialId?: number;
   // Optional row above the search box (e.g. the snippet type selector).
@@ -63,12 +79,8 @@ export function ChooseModal({
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  const [items, setItems] = useState<ChooserItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
-  const loadSeq = useRef(0);
 
   // Reset every time the modal opens.
   useEffect(() => {
@@ -90,37 +102,22 @@ export function ChooseModal({
     return () => clearTimeout(t);
   }, [query]);
 
-  const load = useCallback(
-    (qq: string, p: number) => {
-      const seq = ++loadSeq.current;
-      setLoading(true);
-      fetcher(qq, p)
-        .then((res) => {
-          if (seq !== loadSeq.current) return; // superseded by a newer request
-          setItems(res.items);
-          // A missing total (older server shape) must not poison the pager:
-          // fall back to the loaded page's own size.
-          setTotal(Number.isFinite(res.total) ? res.total : res.items.length);
-        })
-        .catch(() => {
-          if (seq === loadSeq.current) {
-            setItems([]);
-            setTotal(0);
-          }
-        })
-        .finally(() => {
-          if (seq === loadSeq.current) setLoading(false);
-        });
-    },
-    [fetcher]
-  );
-
-  useEffect(() => {
-    if (open) load(q, page);
-  }, [open, q, page, load]);
+  // One page of results. Nothing is fetched until the modal is open, and the
+  // previous page stays on screen while the next one arrives, so paging does
+  // not flash an empty list.
+  const { data, isPending } = useApiQuery<T>(list.path(q, page), {
+    enabled: open,
+    placeholderData: keepPreviousData,
+  });
+  const loaded: FetchResult = data ? list.items(data) : { items: [], total: 0 };
+  // A missing total (older server shape) must not poison the pager: fall back
+  // to the loaded page's own size.
+  const items = loaded.items;
+  const total = Number.isFinite(loaded.total) ? loaded.total : items.length;
+  const loading = open && isPending;
 
   // A created item becomes the selection: clear the search so it is visible
-  // on page one, then refresh.
+  // on page one, then drop the cached list so it shows up.
   const handleCreated = useCallback(
     (id: number) => {
       setCreating(false);
@@ -128,9 +125,9 @@ export function ChooseModal({
       setQ("");
       setPage(1);
       setSelected(id);
-      load("", 1);
+      void invalidateApi(resourcePath(list.path("", 1)));
     },
-    [load]
+    [list]
   );
 
   // Highlight the current selection when it is on the loaded page.

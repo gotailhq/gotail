@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Table } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { ApiError } from "../api";
+import { useApiQuery } from "../query";
 import { EmptyState, ErrorBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { ChevronRightIcon, PlusIcon, SnippetIcon } from "../icons";
 import { singularName } from "../format";
-import { fetchSnippetTypes, type SnippetType } from "../blocks/chooserdata";
+import { SNIPPET_TYPES_PATH, type SnippetType } from "../blocks/chooserdata";
 import { useDocumentTitle } from "../hooks";
 
 type Dash = { snippets: { name: string; count: number }[] };
@@ -14,32 +15,24 @@ type Dash = { snippets: { name: string; count: number }[] };
 // Go code, so this screen is built from the API: one row per type, each opening
 // its own list at /snippets/<table>.
 export function SnippetsIndexPage() {
-  const [types, setTypes] = useState<SnippetType[] | null>(null);
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [error, setError] = useState("");
+  // The registered types are one cached answer (see query.tsx): the sidebar, the
+  // dashboard and every snippet picker read the same path. The screen keeps the
+  // request's state, because it tells "not loaded" apart from "none registered".
+  const { data: typesData, error: typesError, refetch } = useApiQuery<{ types: SnippetType[] }>(SNIPPET_TYPES_PATH);
+  // The entry counts are a nice-to-have (they come from the dashboard summary,
+  // keyed by display name), so a failure to load them shows nothing.
+  const { data: dash } = useApiQuery<Dash>("/dashboard");
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
   useDocumentTitle("Snippets");
 
   // Direct types live in the sidebar, so only the rest are listed here; when
   // none remain, the table is hidden entirely.
+  const types = typesData?.types;
   const listed = (types ?? []).filter((t) => !t.direct);
-
-  useEffect(() => {
-    let alive = true;
-    // The list of types is required; the entry counts are a nice-to-have (they
-    // come from the dashboard summary, keyed by display name).
-    Promise.all([fetchSnippetTypes(), api.get<Dash>("/dashboard").catch(() => null)])
-      .then(([list, dash]) => {
-        if (!alive) return;
-        setTypes(list);
-        if (dash) setCounts(Object.fromEntries(dash.snippets.map((s) => [s.name, s.count])));
-      })
-      .catch((e) => {
-        if (alive) setError(e instanceof ApiError ? e.message : "Failed to load snippet types");
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const failed = typesError ? (typesError instanceof ApiError ? typesError.message : "Failed to load snippet types") : "";
+  const message = failed === dismissed ? "" : failed;
+  const counts: Record<string, number> = Object.fromEntries((dash?.snippets ?? []).map((s) => [s.name, s.count]));
 
   const total = listed.length;
 
@@ -54,7 +47,14 @@ export function SnippetsIndexPage() {
         }
       />
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && (
+        <ErrorBanner onDismiss={() => setDismissed(message)}>
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
+            Retry
+          </button>
+        </ErrorBanner>
+      )}
       
       {types && types.length === 0 && (
         <EmptyState

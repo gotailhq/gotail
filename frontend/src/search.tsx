@@ -5,8 +5,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Button, Chip, Modal, Spinner } from "@heroui/react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError } from "./api";
+import { ApiError } from "./api";
+import { useApiQuery } from "./query";
 import { SearchIcon } from "./icons";
 import { SearchInput } from "./ui";
 
@@ -34,11 +36,7 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
   const nav = useNavigate();
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
   const [active, setActive] = useState(-1);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const loadSeq = useRef(0);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
   // Reset every time the modal opens: the last search must not greet the next
@@ -47,9 +45,7 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
     if (!open) return;
     setQuery("");
     setQ("");
-    setResults([]);
     setActive(-1);
-    setError("");
   }, [open]);
 
   // Typing starts in the search box, not on the dialog's first tabbable element
@@ -68,37 +64,31 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
     return () => clearTimeout(t);
   }, [query]);
 
+  // The term is part of the path, so each one is its own cached answer (see
+  // query.tsx). A blank query is never sent — the modal shows a hint in its
+  // place — and the previous term's rows stay on screen while the next ones
+  // arrive. A reply to a superseded term cannot land in the list: the query it
+  // belongs to is a different cache entry.
+  const path = `/search?q=${encodeURIComponent(q)}&limit=${RESULT_LIMIT}`;
+  const { data, error, isPending, isFetching } = useApiQuery<SearchResponse>(path, {
+    enabled: !!q,
+    placeholderData: keepPreviousData,
+  });
+  const results = useMemo(() => (Array.isArray(data?.results) ? data.results : []), [data]);
+  // Pending or in flight: the old term's rows are still on screen under the
+  // spinner, which is why the list is not emptied while a new term loads.
+  const loading = !!q && (isPending || isFetching);
+
+  // The first row of a new answer is the highlighted one; an answer with no rows
+  // — and a failed one — leaves nothing to open with Enter.
   useEffect(() => {
-    const seq = ++loadSeq.current;
-    // A blank query is never sent — the modal shows a hint in its place. The
-    // sequence still advances, so a reply to the text that was just cleared
-    // cannot land in the emptied list.
-    if (!q) {
-      setResults([]);
-      setActive(-1);
-      setLoading(false);
-      setError("");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    api.get<SearchResponse>(`/search?q=${encodeURIComponent(q)}&limit=${RESULT_LIMIT}`)
-      .then((res) => {
-        if (seq !== loadSeq.current) return; // superseded by a newer query
-        const rows = Array.isArray(res.results) ? res.results : [];
-        setResults(rows);
-        setActive(rows.length > 0 ? 0 : -1);
-      })
-      .catch((e) => {
-        if (seq !== loadSeq.current) return;
-        setResults([]);
-        setActive(-1);
-        setError(e instanceof ApiError ? e.message : "Search failed");
-      })
-      .finally(() => {
-        if (seq === loadSeq.current) setLoading(false);
-      });
-  }, [q]);
+    setActive(results.length > 0 ? 0 : -1);
+  }, [results]);
+
+  useEffect(() => {
+    if (!error) return;
+    setActive(-1);
+  }, [error]);
 
   const openResult = useCallback(
     (r: SearchResult) => {
@@ -146,7 +136,9 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
                     <span className="text-sm">Searching…</span>
                   </div>
                 ) : error ? (
-                  <div className="py-8 text-center text-sm text-danger">{error}</div>
+                  <div className="py-8 text-center text-sm text-danger">
+                    {error instanceof ApiError ? error.message : "Search failed"}
+                  </div>
                 ) : results.length === 0 ? (
                   <div className="py-8 text-center text-sm text-muted">
                     {q ? `No matches for “${q}”.` : "Type to search pages, snippets, images and documents."}

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Chip, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import type { SiteRow } from "../types";
 import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { GlobeIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
@@ -10,26 +11,22 @@ import { useDocumentTitle } from "../hooks";
 type ListData = { sites: SiteRow[] };
 
 export function SitesListPage() {
-  const [data, setData] = useState<ListData | null>(null);
-  const [error, setError] = useState("");
   const toast = useToast();
   useDocumentTitle("Sites");
 
-  const load = useCallback(() => {
-    api
-      .get<ListData>("/sites")
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load sites"));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  // One cached answer for the sites screen (see query.tsx): the site form's
+  // choosers and this list read /sites, and one request answers them all.
+  const { data, error, refetch } = useApiQuery<ListData>("/sites");
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+  const failed = error ? (error instanceof ApiError ? error.message : "Failed to load sites") : "";
+  const message = failed === dismissed ? "" : failed;
 
   const del = (id: number) =>
-    api.del(`/sites/${id}`).then(() => {
+    api.del(`/sites/${id}`).then(async () => {
       toast("ok", "Site deleted");
-      load();
+      // Every screen reading the sites resource is now out of date.
+      await invalidateApi("/sites");
     });
 
   const sites = data?.sites ?? [];
@@ -50,7 +47,14 @@ export function SitesListPage() {
         </ActionButton>
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && (
+        <ErrorBanner onDismiss={() => setDismissed(message)}>
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
+            Retry
+          </button>
+        </ErrorBanner>
+      )}
       
       {data && sites.length === 0 && (
         <EmptyState

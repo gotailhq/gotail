@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError, uploadMedia } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import type { MediaImage } from "../types";
 import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
 import { ExternalLinkIcon, ImageIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
@@ -13,7 +14,6 @@ import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
 type ListData = { images: MediaImage[]; total: number };
 
 export function MediaListPage() {
-  const [data, setData] = useState<ListData | null>(null);
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
@@ -23,21 +23,19 @@ export function MediaListPage() {
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
   const toast = useToast();
   const nav = useNavigate();
   useDocumentTitle("Images");
 
-  const load = useCallback((search: string, p: number) => {
-    const params = new URLSearchParams({ q: search, page: String(p), per_page: String(CHOOSER_PER_PAGE) });
-    api
-      .get<ListData>(`/media?${params.toString()}`)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load images"));
-  }, []);
-
-  useEffect(() => {
-    load(q, page);
-  }, [q, page, load]);
+  // One cached answer per URL — ?q=…&page=… — so the search box and the pager
+  // each address their own entry, and a page already visited paints from the
+  // cache while it revalidates. A write invalidates the resource (see below).
+  const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
+  const { data, error: loadError } = useApiQuery<ListData>(`/media?${params.toString()}`);
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load images") : error;
+  const message = failed === dismissed ? "" : failed;
 
   // Debounced search: typing settles into q, which restarts at page 1.
   useEffect(() => {
@@ -73,7 +71,8 @@ export function MediaListPage() {
       setFile(null);
       setTitle("");
       setAltText("");
-      load(q, page);
+      // Every listing of the library — this page included — is now out of date.
+      await invalidateApi("/media");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Upload failed");
     } finally {
@@ -85,7 +84,9 @@ export function MediaListPage() {
     try {
       await api.put(`/media/${id}`, { alt_text: alt });
       toast("ok", "Alt text saved");
-      load(q, page);
+      // The cached listing the editor is looking at would otherwise keep the
+      // old alt text.
+      await invalidateApi("/media");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save alt text");
     }
@@ -95,7 +96,7 @@ export function MediaListPage() {
     try {
       await api.del(`/media/${id}`);
       toast("ok", "Image deleted");
-      load(q, page);
+      await invalidateApi("/media");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Delete failed");
     }
@@ -115,7 +116,7 @@ export function MediaListPage() {
         }
       />
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
       
       {data && (
         <>

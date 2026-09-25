@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
+import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { LinkIcon } from "../icons";
@@ -25,7 +26,11 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
   // A caller that knows which URL just stopped working can link here with it in
   // the query string; the API turns it into the form's pre-filled old path.
   const pathParam = params.get("path") ?? "";
-  const [data, setData] = useState<Form | null>(null);
+  // The record — and the path the caller pre-filled — are part of the URL the
+  // API is asked for, so each pair is its own cached answer (see query.tsx).
+  const query = mode === "new" && pathParam ? `?path=${encodeURIComponent(pathParam)}` : "";
+  const path = mode === "new" ? `/redirects/new${query}` : `/redirects/${id}`;
+  const { data } = useApiQuery<Form>(path);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
@@ -36,19 +41,6 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
   useSaveShortcut(save);
 
   useDocumentTitle(mode === "new" ? "Add redirect" : "Edit redirect");
-
-  useEffect(() => {
-    // Clear the previous record before loading another one (history
-    // back/forward between two redirects): a stale form must never be editable.
-    setData(null);
-    setError("");
-    const query = mode === "new" && pathParam ? `?path=${encodeURIComponent(pathParam)}` : "";
-    const path = mode === "new" ? `/redirects/new${query}` : `/redirects/${id}`;
-    api
-      .get<Form>(path)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the form"));
-  }, [mode, id, pathParam]);
 
   async function save() {
     if (!data || busy) return;
@@ -67,6 +59,8 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
       toast("ok", mode === "new" ? "Redirect added" : "Redirect saved");
       form.reset();
       guard.allow();
+      // The redirects list reads the resource that was just written.
+      await invalidateApi("/redirects");
       nav("/settings/redirects");
     } catch (err) {
       // A path that is already taken — by another redirect or by a live page —

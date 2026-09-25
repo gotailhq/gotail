@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Table } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, LinkButton, MutedText, PageHeader, Pager, SearchInput, TableSurface } from "../ui";
 import { PencilIcon, PlusIcon, SnippetIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
@@ -12,28 +13,19 @@ type ListData = { type_name: string; headers: string[]; rows: { id: number; cell
 
 export function SnippetsListPage() {
   const { table: snippetTable } = useParams();
-  const [data, setData] = useState<ListData | null>(null);
-  const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  // One search and one page is one URL, so each is its own cached answer (see
+  // query.tsx) and going back to a page paints from the cache.
+  const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
+  const { data, error: loadError, refetch } = useApiQuery<ListData>(`/snippets/${snippetTable}?${params.toString()}`);
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load snippets") : "";
+  const message = failed === dismissed ? "" : failed;
   const toast = useToast();
   useDocumentTitle(data?.type_name ?? "Snippets");
-
-  const load = useCallback(
-    (search: string, p: number) => {
-      const params = new URLSearchParams({ q: search, page: String(p), per_page: String(CHOOSER_PER_PAGE) });
-      api
-        .get<ListData>(`/snippets/${snippetTable}?${params.toString()}`)
-        .then(setData)
-        .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load snippets"));
-    },
-    [snippetTable]
-  );
-
-  useEffect(() => {
-    load(q, page);
-  }, [q, page, load]);
 
   // Debounced search: typing settles into q, which restarts at page 1.
   useEffect(() => {
@@ -48,9 +40,10 @@ export function SnippetsListPage() {
   }, [query, q]);
 
   const del = (id: number) =>
-    api.del(`/snippets/${snippetTable}/${id}`).then(() => {
+    api.del(`/snippets/${snippetTable}/${id}`).then(async () => {
       toast("ok", "Snippet deleted");
-      load(q, page);
+      // Every entry count and listing of this type is now out of date.
+      await invalidateApi("/snippets");
     });
 
   const rows = data?.rows ?? [];
@@ -74,7 +67,14 @@ export function SnippetsListPage() {
         </ActionButton>
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && (
+        <ErrorBanner onDismiss={() => setDismissed(message)}>
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
+            Retry
+          </button>
+        </ErrorBanner>
+      )}
       
       {data && total === 0 && (
         <EmptyState

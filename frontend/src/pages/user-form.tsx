@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, Card } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
@@ -14,20 +15,21 @@ type Form = { fields: FieldView[] };
 // Create an account. The form is described by the API (GET /users/new), so the
 // role picker and its wording come from the same place the detail screen uses.
 export function UserFormPage() {
-  const [data, setData] = useState<Form | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+
+  // The form description is a GET like any other, so it is cached by its path
+  // (see query.tsx) and shares the answer with any other reader of it.
+  const { data, error: loadError } = useApiQuery<Form>("/users/new");
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
+  const message = failed === dismissed ? "" : failed;
+
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
   const toast = useToast();
   useDocumentTitle("Add user");
-
-  useEffect(() => {
-    api
-      .get<Form>("/users/new")
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the form"));
-  }, []);
 
   async function save() {
     if (!data || busy) return;
@@ -40,6 +42,9 @@ export function UserFormPage() {
     try {
       const created = await api.post<{ id: number }>("/users", formPayload(data.fields, form));
       toast("ok", `${form.values["email"]} can now sign in`);
+      // The account list, and the groups screen counting the accounts holding
+      // each group.
+      await invalidateApi("/users", "/roles");
       nav(`/users/${created.id}`, { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create the user");
@@ -57,7 +62,7 @@ export function UserFormPage() {
         crumbs={[{ label: "Users", url: "/users" }, { label: "Add user" }]}
       />
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
 
       {data && (
         <Card className="max-w-3xl">

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Table } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { ApiError } from "../api";
+import { useApiQuery } from "../query";
 import type { PageRow } from "../types";
 import {
   ActionButton,
@@ -28,21 +29,14 @@ type ListData = { rows: PageRow[]; crumbs?: { label: string; url?: string; last?
 export function PagesListPage() {
   const [params] = useSearchParams();
   const section = params.get("section");
-  const [data, setData] = useState<ListData | null>(null);
-  const [error, setError] = useState("");
 
-  const load = useCallback(() => {
-    api
-      .get<ListData>(`/pages${section ? `?parent_id=${section}` : ""}`)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load pages"));
-  }, [section]);
-
-  useEffect(() => {
-    setData(null);
-    setError("");
-    load();
-  }, [load]);
+  // One level of the tree is one URL, so each level is its own cached answer
+  // (see query.tsx): drilling in and coming back paints from the cache.
+  const { data, error: loadError, refetch } = useApiQuery<ListData>(`/pages${section ? `?parent_id=${section}` : ""}`);
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load pages") : "";
+  const message = failed === dismissed ? "" : failed;
 
   const crumbs = data?.crumbs ?? [];
   const sectionCrumb = crumbs.length > 0 ? crumbs[crumbs.length - 1] : undefined;
@@ -62,7 +56,14 @@ export function PagesListPage() {
         </ActionButton>
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && (
+        <ErrorBanner onDismiss={() => setDismissed(message)}>
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
+            Retry
+          </button>
+        </ErrorBanner>
+      )}
       
       {data && data.rows.length === 0 && (
         <EmptyState

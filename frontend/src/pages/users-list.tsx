@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Table } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { ApiError } from "../api";
+import { useApiQuery } from "../query";
 import type { UserRow } from "../types";
 import { ActionButton, EmptyState, ErrorBanner, IconLink, LinkButton, MutedText, PageHeader, TableSurface } from "../ui";
 import { PencilIcon, PlusIcon, UsersIcon } from "../icons";
@@ -21,24 +22,16 @@ function roleLabel(u: UserRow): string {
 // Accounts are opened, not toggled: each row leads to the detail screen that
 // holds the name, role, password and active state.
 export function UsersListPage() {
-  const [data, setData] = useState<ListData | null>(null);
-  const [error, setError] = useState("");
   const { user: me } = useAuth();
   useDocumentTitle("Users");
 
-  const load = useCallback(() => {
-    api
-      .get<ListData>("/users")
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load users"));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  // One cached answer for the account list (see query.tsx): every screen that
+  // lists accounts reads /users, and an account write revalidates it.
+  const { data, error, refetch } = useApiQuery<ListData>("/users");
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+  const failed = error ? (error instanceof ApiError ? error.message : "Failed to load users") : "";
+  const message = failed === dismissed ? "" : failed;
 
   const users = data?.users ?? [];
   const active = users.filter((u) => u.is_active).length;
@@ -58,10 +51,10 @@ export function UsersListPage() {
         </ActionButton>
       </PageHeader>
 
-      {error && (
-        <ErrorBanner onDismiss={() => setError("")}>
-          {error}
-          <button type="button" onClick={load} className="ml-2 cursor-pointer underline">
+      {message && (
+        <ErrorBanner onDismiss={() => setDismissed(message)}>
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
             Retry
           </button>
         </ErrorBanner>

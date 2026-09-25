@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
+import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { useToast } from "../toast";
@@ -16,7 +17,10 @@ type SettingForm = { type_name: string; description: string; fields: FieldView[]
 // stays on this screen.
 export function SettingFormPage() {
   const { table } = useParams();
-  const [data, setData] = useState<SettingForm | null>(null);
+  // The setting type is part of the path, so its own answer is cached under it
+  // (see query.tsx): moving between two types is two queries, and neither shows
+  // the other's form.
+  const { data } = useApiQuery<SettingForm>(`/settings/${table}`);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
@@ -25,17 +29,6 @@ export function SettingFormPage() {
 
   const name = data?.type_name ?? "settings";
   useDocumentTitle(`Settings â ${name}`);
-
-  useEffect(() => {
-    // Clear the previous record before loading another one (history
-    // back/forward between setting types): a stale form must never be editable.
-    setData(null);
-    setError("");
-    api
-      .get<SettingForm>(`/settings/${table}`)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the settings"));
-  }, [table]);
 
   async function save() {
     if (!data || busy) return;
@@ -46,6 +39,8 @@ export function SettingFormPage() {
       toast("ok", `${name} saved`);
       form.reset();
       guard.allow();
+      // The settings overview reads the same resource.
+      await invalidateApi("/settings");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save");
       setBusy(false);

@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Table } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { ApiError } from "../api";
+import { useApiQuery } from "../query";
 import { ActionButton, EmptyState, ErrorBanner, MutedText, PageHeader, RevisionStatus, SectionTitle, StatCard, TableSurface } from "../ui";
 import { FileIcon, HistoryIcon, ImageIcon, PagesIcon, SnippetIcon } from "../icons";
 import { useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
 import { parseServerTime, humanizeContentType, timeAgo } from "../format";
-import { fetchSnippetTypes, type SnippetType } from "../blocks/chooserdata";
+import { useSnippetTypes } from "../blocks/chooserdata";
 
 type Dash = {
   live_pages: number;
@@ -18,34 +18,17 @@ type Dash = {
 };
 
 export function DashboardPage() {
-  const [data, setData] = useState<Dash | null>(null);
-  const [error, setError] = useState("");
-  const [snippetTypes, setSnippetTypes] = useState<SnippetType[]>([]);
   const { user, siteName } = useAuth();
   useDocumentTitle("Dashboard");
 
-  const load = () => {
-    api
-      .get<Dash>("/dashboard")
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the dashboard"));
-  };
-
-  useEffect(load, []);
-
+  // The dashboard summary is server state like any other screen's (see
+  // query.tsx): the path is the cache key, and the snippets screen reads the
+  // same one.
+  const { data, error: loadError } = useApiQuery<Dash>("/dashboard");
   // Snippet counts arrive as display names; the registered types add the table
   // an editor can click through to.
-  useEffect(() => {
-    let alive = true;
-    fetchSnippetTypes()
-      .then((types) => {
-        if (alive) setSnippetTypes(types);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const snippetTypes = useSnippetTypes();
+  const error = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the dashboard") : "";
 
   if (error) return <ErrorBanner>{error}</ErrorBanner>;
   if (!data) return null;

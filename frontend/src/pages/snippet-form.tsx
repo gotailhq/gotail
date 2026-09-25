@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
 import { singularName } from "../format";
 import { formPayload, useFormState } from "../formstate";
@@ -30,8 +31,14 @@ function sections(fields: FieldView[]): { title: string; fields: FieldView[] }[]
 
 export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   const { table: snippetTable, id } = useParams();
-  const [data, setData] = useState<Form | null>(null);
+  // The form description is one cached answer per path (see query.tsx): the
+  // "new" form and one record are different queries, so moving from one snippet
+  // to another never shows the previous one's form.
+  const { data, error: loadError } = useApiQuery<Form>(
+    mode === "new" ? `/snippets/${snippetTable}/new` : `/snippets/${snippetTable}/${id}`
+  );
   const [error, setError] = useState("");
+  const [dismissed, setDismissed] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -44,17 +51,10 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   const hasGroups = secs.some((s) => s.title !== "");
   useDocumentTitle(`${mode === "new" ? "New" : "Edit"} ${name}`);
 
-  useEffect(() => {
-    // Clear the previous record before loading another one (history
-    // back/forward between two snippets): a stale form must never be editable.
-    setData(null);
-    setError("");
-    const path = mode === "new" ? `/snippets/${snippetTable}/new` : `/snippets/${snippetTable}/${id}`;
-    api
-      .get<Form>(path)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the form"));
-  }, [mode, snippetTable, id]);
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
+  // A load error the editor dismissed stays dismissed until it changes; a write
+  // error is cleared by the next attempt.
+  const message = failed === dismissed ? "" : failed;
 
   async function save() {
     if (!data || busy) return;
@@ -69,6 +69,8 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
       toast("ok", `${name} saved`);
       form.reset();
       guard.allow();
+      // Every listing and count of this type is now out of date.
+      await invalidateApi("/snippets");
       nav(listPath);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save");
@@ -85,6 +87,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
     await api.del(`/snippets/${snippetTable}/${id}`);
     toast("ok", `${name} deleted`);
     guard.allow();
+    await invalidateApi("/snippets");
     nav(listPath);
   }
 
@@ -97,7 +100,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
       
       {data && (
         <Card className="max-w-3xl">

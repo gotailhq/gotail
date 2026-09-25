@@ -9,21 +9,24 @@ import { Button, Input, Label, ListBox, ScrollShadow, Select, TextField } from "
 import { api, ApiError, uploadDocument, uploadMedia } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
-import type { FieldView, MediaDocument, MediaImage } from "../types";
+import type { FieldView, MediaDocument, MediaImage, PageRow } from "../types";
 import {
-  fetchDocumentItem,
-  fetchDocumentsPaged,
-  fetchMediaItem,
-  fetchMediaPaged,
-  fetchPageItem,
-  fetchPagesPaged,
-  fetchSnippetItem,
-  fetchSnippetRowsPaged,
-  fetchSnippetTypes,
+  documentItemPath,
+  documentsPath,
+  mediaItemPath,
+  mediaPath,
+  pageChoices,
+  pageItemPath,
+  pagesPath,
+  snippetChoice,
+  snippetChoices,
+  snippetItemPath,
+  snippetRowsPath,
+  useSnippetTypes,
   type PageChoice,
   type SnippetRow,
-  type SnippetType,
 } from "./chooserdata";
+import { useApiQuery } from "../query";
 import { ChooseModal } from "./chooser-modal";
 import { CloseIcon, FileIcon, PagesIcon, SnippetIcon, UploadIcon } from "../icons";
 import { fileSize, singularName } from "../format";
@@ -105,25 +108,12 @@ function fileAccept(formats: string[]): string | undefined {
 }
 
 // Resolves the currently chosen item so the card can show its title and
-// context without loading the whole library.
-function useSelectedItem(value: number, loader: (id: number) => Promise<unknown>): unknown {
-  const [sel, setSel] = useState<unknown>(null);
-  useEffect(() => {
-    if (!value) {
-      setSel(null);
-      return;
-    }
-    let alive = true;
-    loader(value)
-      .then((p) => {
-        if (alive) setSel(p);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [value, loader]);
-  return sel;
+// context without loading the whole library. It is a cached query like every
+// other read (see query.tsx): two cards showing the same record, or the same
+// card reopened, cost one request. An empty path (nothing chosen) asks nothing.
+function useSelected<T>(path: string, pick: (data: T) => unknown): unknown {
+  const { data } = useApiQuery<T>(path, { enabled: path !== "", staleTime: 5 * 60_000 });
+  return data ? pick(data) : null;
 }
 
 // Inline upload area for the image/document chooser modals: a compact drag-&-
@@ -264,25 +254,18 @@ function MediaUploadPanel({
 // modal's footer submits this form via its id, so the panel has no button
 // row of its own. It reports the new record's id on save.
 function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (id: number) => void }) {
-  const [data, setData] = useState<{ type_name: string; fields: FieldView[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The type's new-record form is a cached read like every other: opening the
+  // panel for the same type twice costs one request.
+  const { data, error: loadError } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
+    `/snippets/${table}/new`,
+    { staleTime: 5 * 60_000 }
+  );
   const form = useFormState(data?.fields ?? []);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .get<{ type_name: string; fields: FieldView[] }>(`/snippets/${table}/new`)
-      .then((d) => {
-        if (alive) setData(d);
-      })
-      .catch((e) => {
-        if (alive) setError(e instanceof ApiError ? e.message : "Failed to load the form");
-      });
-    return () => {
-      alive = false;
-    };
-  }, [table]);
+  // A failed load and a failed save both speak through the one line above the
+  // fields.
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -300,7 +283,7 @@ function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (i
 
   return (
     <form id="snippet-create-form" onSubmit={submit} className="space-y-3">
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {failed && <p className="text-xs text-danger">{failed}</p>}
       {/* Snippet forms have no fixed length: the fields scroll in place and
           ScrollShadow fades the edges while more content is off-screen. */}
       <ScrollShadow.Root className="max-h-90 space-y-3 pr-1">
@@ -334,20 +317,9 @@ export function PageChooser({
   liveOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const sel = useSelectedItem(value, fetchPageItem) as PageChoice | null;
-
-  // The restriction is asked of the server, so the counts the modal pages
-  // through describe the filtered set; the one exclusion the server does not
-  // know about (the page being edited) is applied here.
-  const typesKey = types?.join(",") ?? "";
-  const fetcher = useMemo(
-    () => (q: string, page: number) =>
-      fetchPagesPaged(q, page, { types, liveOnly }).then((res) => {
-        const items = excludeId ? res.items.filter((i) => i.id !== excludeId) : res.items;
-        return { items, total: res.total - (res.items.length - items.length) };
-      }),
-    [excludeId, typesKey, liveOnly] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const sel = useSelected<{ rows: PageRow[] }>(value ? pageItemPath(value) : "", (d) => d.rows[0] ?? null) as
+    | PageChoice
+    | null;
 
   return (
     <div>
@@ -365,7 +337,13 @@ export function PageChooser({
         open={open}
         onOpenChange={setOpen}
         noun="page"
-        fetcher={fetcher}
+        // The restriction is asked of the server, so the counts the modal pages
+        // through describe the filtered set; the one exclusion the server does
+        // not know about (the page being edited) is applied to the rows.
+        list={{
+          path: (q, page) => pagesPath(q, page, { types, liveOnly }),
+          items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, excludeId),
+        }}
         initialId={value}
         emptyHint={
           <span className="mt-1 block">
@@ -399,27 +377,20 @@ export function MediaChooser({
   const isDoc = kind === "document";
   const noun = isDoc ? "document" : "image";
   const [open, setOpen] = useState(false);
-  const loader = useMemo(() => (isDoc ? fetchDocumentItem : fetchMediaItem), [isDoc]);
-  const sel = useSelectedItem(value, loader) as MediaChoice | null;
+  const sel = useSelected<{ images?: MediaImage[]; documents?: MediaDocument[] }>(
+    value ? (isDoc ? documentItemPath(value) : mediaItemPath(value)) : "",
+    (d) => d.documents?.[0] ?? d.images?.[0] ?? null
+  ) as MediaChoice | null;
 
   // kind decides the library and the wording: a document field must not offer
   // to "choose image", and vice versa. formats narrows the listing server-side,
   // through the same MIME mapping the block's render check uses.
-  const formatsKey = formats?.join(",") ?? "";
-  const fetcher = useMemo(() => {
-    const toItem = (i: MediaImage | MediaDocument) => ({
-      id: i.id,
-      title: i.title || `${noun} #${i.id}`,
-      subtitle: isDoc ? `${extOf(i.file_url)} · ${i.size_kb}` : "width" in i && i.width ? `${i.width}×${i.height} · ${i.size_kb}` : i.size_kb,
-      thumbnail: isDoc ? undefined : i.file_url,
-    });
-    if (isDoc) {
-      return (q: string, page: number) =>
-        fetchDocumentsPaged(q, page, formats).then((res) => ({ items: res.items.map(toItem), total: res.total }));
-    }
-    return (q: string, page: number) =>
-      fetchMediaPaged(q, page, formats).then((res) => ({ items: res.items.map(toItem), total: res.total }));
-  }, [isDoc, noun, formatsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toItem = (i: MediaImage | MediaDocument) => ({
+    id: i.id,
+    title: i.title || `${noun} #${i.id}`,
+    subtitle: isDoc ? `${extOf(i.file_url)} · ${i.size_kb}` : "width" in i && i.width ? `${i.width}×${i.height} · ${i.size_kb}` : i.size_kb,
+    thumbnail: isDoc ? undefined : i.file_url,
+  });
 
   return (
     <div>
@@ -446,7 +417,14 @@ export function MediaChooser({
         open={open}
         onOpenChange={setOpen}
         noun={noun}
-        fetcher={fetcher}
+        list={{
+          path: (q, page) => (isDoc ? documentsPath(q, page, formats) : mediaPath(q, page, formats)),
+          // The two endpoints answer under their own key ("images" / "documents").
+          items: (d: { images?: MediaImage[]; documents?: MediaDocument[]; total: number }) => ({
+            items: (d.documents ?? d.images ?? []).map(toItem),
+            total: d.total,
+          }),
+        }}
         initialId={value}
         inlineCreate={{
           render: (onCreated) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} />,
@@ -487,21 +465,12 @@ export function SnippetChooser({
     if (open) setType(pinned?.length === 1 ? pinned[0] : value.type);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loader = useMemo(() => (id: number) => fetchSnippetItem(value.type, id), [value.type]);
-  const sel = useSelectedItem(value.id, loader) as SnippetRow | null;
+  const sel = useSelected<{ rows: { id: number; cells: string[] }[] }>(
+    value.id && value.type ? snippetItemPath(value.type, value.id) : "",
+    snippetChoice
+  ) as SnippetRow | null;
 
-  const [allTypes, setAllTypes] = useState<SnippetType[]>([]);
-  useEffect(() => {
-    let alive = true;
-    fetchSnippetTypes()
-      .then((t) => {
-        if (alive) setAllTypes(t);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const allTypes = useSnippetTypes();
 
   const typesList = useMemo(
     () => (pinned ? allTypes.filter((t) => pinned.includes(t.table)) : allTypes),
@@ -509,18 +478,6 @@ export function SnippetChooser({
   );
 
   const typeName = useMemo(() => typesList.find((t) => t.table === type)?.display_name ?? "", [typesList, type]);
-
-  const fetcher = useMemo(
-    () =>
-      (q: string, page: number) =>
-        type
-          ? fetchSnippetRowsPaged(type, q, page).then((res) => ({
-              items: res.items.map((r) => ({ id: r.id, title: r.label })),
-              total: res.total,
-            }))
-          : Promise.resolve({ items: [], total: 0 }),
-    [type]
-  );
 
   const pickType = (t: string) => {
     setType(t);
@@ -546,7 +503,12 @@ export function SnippetChooser({
         open={open}
         onOpenChange={setOpen}
         noun="snippet"
-        fetcher={fetcher}
+        // No type chosen yet means nothing to ask for: the modal holds the
+        // request until the path is real.
+        list={{
+          path: (q, page) => (type ? snippetRowsPath(type, q, page) : ""),
+          items: snippetChoices,
+        }}
         initialId={value.id}
         toolbar={
           showTypePicker ? (
@@ -590,30 +552,13 @@ export function SnippetChooser({
 // Fixed-type picker for typed snippet ref fields in page/snippet forms.
 export function SnippetPicker({ table, value, onChange }: { table: string; value: number; onChange: (id: number) => void }) {
   const [open, setOpen] = useState(false);
-  const loader = useMemo(() => (id: number) => fetchSnippetItem(table, id), [table]);
-  const sel = useSelectedItem(value, loader) as SnippetRow | null;
+  const sel = useSelected<{ rows: { id: number; cells: string[] }[] }>(
+    value ? snippetItemPath(table, value) : "",
+    snippetChoice
+  ) as SnippetRow | null;
 
-  const [typeName, setTypeName] = useState("");
-  useEffect(() => {
-    let alive = true;
-    fetchSnippetTypes()
-      .then((types) => {
-        if (alive) setTypeName(types.find((t) => t.table === table)?.display_name ?? "");
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [table]);
-
-  const fetcher = useMemo(
-    () => (q: string, page: number) =>
-      fetchSnippetRowsPaged(table, q, page).then((res) => ({
-        items: res.items.map((r) => ({ id: r.id, title: r.label })),
-        total: res.total,
-      })),
-    [table]
-  );
+  const allTypes = useSnippetTypes();
+  const typeName = allTypes.find((t) => t.table === table)?.display_name ?? "";
 
   return (
     <div>
@@ -629,7 +574,10 @@ export function SnippetPicker({ table, value, onChange }: { table: string; value
         open={open}
         onOpenChange={setOpen}
         noun="snippet"
-        fetcher={fetcher}
+        list={{
+          path: (q, page) => snippetRowsPath(table, q, page),
+          items: snippetChoices,
+        }}
         initialId={value}
         create={{
           label: `Add ${singularName(typeName) || "snippet"}`,

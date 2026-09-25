@@ -1,12 +1,14 @@
 // Read-only index of every page (id → title, public URL, live state), used
 // wherever a screen needs to show where a page lives or link to it live.
 //
-// The data comes from `GET /pages?flat=true`, fetched fresh on mount so a
-// just-renamed slug is not shown stale (the session-wide cache in
-// blocks/chooserdata.ts is for pickers, where that hardly matters).
+// The data comes from `GET /pages?flat=true`, which is a cached query like
+// every other read (see query.tsx). A short staleTime is what keeps a
+// just-renamed slug from being shown stale, while two screens on one page (the
+// editor and its URL preview) share the single answer.
 
-import { useEffect, useState } from "react";
-import { fetchPageIndex, type PageChoice } from "./blocks/chooserdata";
+import { useApiQuery } from "./query";
+import { pageIndexPath, type PageChoice } from "./blocks/chooserdata";
+import type { PageRow } from "./types";
 
 export type PageIndex = {
   data: PageChoice[] | null;
@@ -14,22 +16,10 @@ export type PageIndex = {
 };
 
 export function usePageIndex(): PageIndex {
-  const [data, setData] = useState<PageChoice[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetchPageIndex()
-      .then((rows) => {
-        if (alive) setData(rows);
-      })
-      .catch((e: Error) => {
-        if (alive) setError(e.message);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  return { data, error };
+  const { data, error } = useApiQuery<{ rows: PageRow[] }>(pageIndexPath(), { staleTime: 10_000 });
+  if (error) return { data: null, error: error.message };
+  if (!data) return { data: null, error: null };
+  // Every page, including the hidden abstract root: a caller matches by id, and
+  // dropping a row would only make an absence mean two different things.
+  return { data: data.rows, error: null };
 }

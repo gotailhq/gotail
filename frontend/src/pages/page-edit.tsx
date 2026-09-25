@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { Crumb, FieldView } from "../types";
@@ -18,9 +19,17 @@ type EditData = {
 
 export function PageEditPage() {
   const { id } = useParams();
-  const [data, setData] = useState<EditData | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+
+  // The id is the cache key: opening another page is another query, and the one
+  // for this page is still there when the editor comes back to it.
+  const { data, error: loadError } = useApiQuery<EditData>(`/pages/${id}`);
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the page") : error;
+  const message = failed === dismissed ? "" : failed;
+
   // The page being edited is kept out of every page chooser inside its own
   // blocks: pointing a page at itself is a loop, and it is the one page an
   // editor is sure to find in the picker.
@@ -29,25 +38,6 @@ export function PageEditPage() {
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
-
-  const load = useCallback(() => {
-    api
-      .get<EditData>(`/pages/${id}`)
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the page"));
-  }, [id]);
-
-  useEffect(() => {
-    // Clearing first matters when the route moves to another page id (history
-    // back/forward): otherwise the previous record's form stays on screen and
-    // its values would be written to the new id.
-    setData(null);
-    setError("");
-    load();
-  }, [load]);
 
   // Ctrl/Cmd+S saves the draft without leaving the keyboard.
   useSaveShortcut(save);
@@ -76,7 +66,9 @@ export function PageEditPage() {
       await api.put(`/pages/${id}`, formPayload(data.fields, form));
       toast("ok", "Draft saved");
       form.reset();
-      load(); // refresh live/has_unpublished_changes so the action bar stays accurate
+      // Refreshes live/has_unpublished_changes so the action bar stays accurate,
+      // and the listings the page now appears in.
+      await invalidateApi("/pages");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the draft");
     } finally {
@@ -96,7 +88,7 @@ export function PageEditPage() {
       await api.post(`/pages/${id}/publish`, undefined);
       toast("ok", isLive ? "Page republished" : "Page published");
       form.reset();
-      load();
+      await invalidateApi("/pages");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to publish");
     } finally {
@@ -112,7 +104,7 @@ export function PageEditPage() {
       toast("ok", "Page unpublished");
       // Deliberately no form.reset(): unsaved edits must survive taking the
       // page offline, since unpublishing does not touch the stored draft.
-      load();
+      await invalidateApi("/pages");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to unpublish");
     } finally {
@@ -125,13 +117,15 @@ export function PageEditPage() {
     await api.del(`/pages/${id}`);
     toast("ok", "Page deleted");
     guard.allow();
+    // The tree and its listings no longer hold this page.
+    await invalidateApi("/pages");
     nav("/pages");
   }
 
-  if (error && !data) {
+  if (loadError && !data) {
     return (
       <div>
-        <ErrorBanner>{error}</ErrorBanner>
+        <ErrorBanner>{failed}</ErrorBanner>
         <ActionButton to="/pages" variant="outline">
           Back to pages
         </ActionButton>
@@ -165,7 +159,7 @@ export function PageEditPage() {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
 
       <Card className={form.dirty ? "max-w-3xl border-accent" : "max-w-3xl"}>
         <form

@@ -10,7 +10,7 @@
 import { type ReactNode } from "react";
 import { Description, Input, Label, ListBox, Select, Switch, TextArea, TextField } from "@heroui/react";
 import type { FieldView, Option } from "./types";
-import { DateControl, NumberControl } from "./shared-controls";
+import { DateControl, NumberControl } from "./lazy-controls";
 import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
 import { MediaChooser, PageChooser, SnippetPicker } from "./blocks/choosers";
 import { RichTextEditor } from "./blocks/richtext";

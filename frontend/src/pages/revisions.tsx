@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Button, Card, Chip, ListBox, Select, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { fetchApiQuery, invalidateApi, useApiQuery } from "../query";
 import type { DiffResult, RevisionListData } from "../types";
 import {
   ActionButton,
@@ -59,7 +60,6 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
   const base = isSnippet ? `/snippets/${table}/${id}/revisions` : `/pages/${id}/revisions`;
   const backTo = isSnippet ? `/snippets/${table}/${id}` : `/pages/${id}`;
   const noun = isSnippet ? "snippet" : "page";
-  const [data, setData] = useState<RevisionListData | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,30 +67,35 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
   const [diffMode, setDiffMode] = useState("");
   const [fromSel, setFromSel] = useState("0");
   const [toSel, setToSel] = useState("0");
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
   useDocumentTitle("Revisions");
 
-  const load = useCallback(() => {
-    setError("");
-    setNotice("");
+  // One object's history is one cached answer keyed by its path (see query.tsx):
+  // another page's or snippet's history is another query, and this one is still
+  // there when the editor comes back to it.
+  const { data, error: loadError, refetch } = useApiQuery<RevisionListData>(base);
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load revisions") : error;
+  // A failed load, a failed compare and a failed restore all speak through the
+  // one banner.
+  const message = failed === dismissed ? "" : failed;
+
+  // Another record's history is another query, but the diff panel and the
+  // chosen revision pair are local state: they belong to the history they were
+  // made for, so switching records (history back/forward between two pages)
+  // clears them rather than leaving one page's comparison under another's list.
+  useEffect(() => {
     setDiff(null);
-    // Revision ids belong to one object: the pair selectors must not survive a
-    // move to another one's history.
+    setDiffMode("");
+    setNotice("");
+    setError("");
     setFromSel("0");
     setToSel("0");
-    api
-      .get<RevisionListData>(base)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load revisions"));
   }, [base]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const compare = (revId: number) => {
     setBusy(true);
-    api
-      .get<DiffResult>(`${base}/${revId}/compare`)
+    fetchApiQuery<DiffResult>(`${base}/${revId}/compare`)
       .then((d) => {
         setDiff(d);
         setDiffMode(`Revision ${revId} vs the current content`);
@@ -104,8 +109,7 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
     const to = Number(toSel);
     if (!from || !to) return;
     setBusy(true);
-    api
-      .get<DiffResult>(`${base}/diff?from=${from}&to=${to}`)
+    fetchApiQuery<DiffResult>(`${base}/diff?from=${from}&to=${to}`)
       .then((d) => {
         setDiff(d);
         setDiffMode(`Revision ${from} → revision ${to}`);
@@ -118,9 +122,11 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
     setBusy(true);
     return api
       .post<{ message: string }>(`${base}/${revId}/restore`)
-      .then(() => {
+      .then(async () => {
         setNotice(isSnippet ? `Revision #${revId} restored.` : `Revision #${revId} restored and published.`);
-        load();
+        // The restored content is what the object and every listing of it now
+        // holds.
+        await invalidateApi(isSnippet ? "/snippets" : "/pages");
       })
       .catch((e) => {
         throw e instanceof ApiError ? e : new Error("Restore failed");
@@ -143,7 +149,14 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
         </ActionButton>
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && (
+        <ErrorBanner onDismiss={() => setDismissed(message)}>
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
+            Retry
+          </button>
+        </ErrorBanner>
+      )}
       {notice && <SuccessBanner>{notice}</SuccessBanner>}
       
       {data && revisions.length === 0 && (

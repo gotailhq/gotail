@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView, UserDetail } from "../types";
@@ -26,29 +27,21 @@ type UserData = { user: UserDetail; fields: FieldView[] };
 // open-a-record pattern the page and snippet editors use.
 export function UserDetailPage() {
   const { id } = useParams();
-  const [data, setData] = useState<UserData | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+
+  // The id is the cache key: opening another account is another query, and the
+  // one for this account is still there when the editor comes back to it.
+  const { data, error: loadError } = useApiQuery<UserData>(`/users/${id}`);
+  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the account") : error;
+  const message = failed === dismissed ? "" : failed;
+
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
-
-  const load = useCallback(() => {
-    api
-      .get<UserData>(`/users/${id}`)
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the account"));
-  }, [id]);
-
-  useEffect(() => {
-    setData(null);
-    setError("");
-    load();
-  }, [load]);
 
   const name = data?.user.name || data?.user.email || "Account";
   useDocumentTitle(name);
@@ -65,7 +58,9 @@ export function UserDetailPage() {
       await api.put(`/users/${id}`, formPayload(data.fields, form));
       toast("ok", "Account saved");
       form.reset();
-      load();
+      // This account, every listing of it, and the groups screen — which counts
+      // the accounts holding each group.
+      await invalidateApi("/users", "/roles");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the account");
     } finally {
@@ -79,14 +74,15 @@ export function UserDetailPage() {
     if (!data) return;
     await api.del(`/users/${id}`);
     toast("ok", `${data.user.email} deleted`);
+    await invalidateApi("/users", "/roles");
     guard.allow();
     nav("/users");
   }
 
-  if (error && !data) {
+  if (loadError && !data) {
     return (
       <div>
-        <ErrorBanner>{error}</ErrorBanner>
+        <ErrorBanner>{failed}</ErrorBanner>
         <ActionButton to="/users" variant="outline">
           Back to users
         </ActionButton>
@@ -124,7 +120,7 @@ export function UserDetailPage() {
           </ActionButton>
         )}
       </PageHeader>
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
 
       <Card className="max-w-3xl">
         <Card.Header>

@@ -6,11 +6,11 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
-import { api } from "./api";
 import { hasPermission, logout, PERM, useAuth, type User } from "./auth";
 import { mark } from "./brand";
 import { initials } from "./format";
-import { fetchSnippetTypes, type SnippetType } from "./blocks/chooserdata";
+import { useSnippetTypes } from "./blocks/chooserdata";
+import { useApiQuery } from "./query";
 import { ActionBarSlotContext } from "./ui";
 import {
   CloseIcon,
@@ -125,36 +125,13 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   const nav = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
-  const [snippetTypes, setSnippetTypes] = useState<SnippetType[]>([]);
-  const [settingTypes, setSettingTypes] = useState<SettingType[]>([]);
 
   // Snippet types are registered by the project, so the section is built from
-  // the API rather than hardcoded. A failure just leaves the group out.
-  useEffect(() => {
-    let alive = true;
-    fetchSnippetTypes()
-      .then((types) => {
-        if (alive) setSnippetTypes(types);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // Setting types the same way: a type may claim its own entry in the Site
-  // group instead of being listed on the Settings page.
-  useEffect(() => {
-    let alive = true;
-    api.get<{ types: SettingType[] }>("/settings-types")
-      .then((r) => {
-        if (alive) setSettingTypes(r.types);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
+  // the API rather than hardcoded. Both lists are cached queries (see query.tsx),
+  // and a failure just leaves the group out.
+  const snippetTypes = useSnippetTypes();
+  const { data: settingTypesData } = useApiQuery<{ types: SettingType[] }>("/settings-types", { staleTime: 5 * 60_000 });
+  const settingTypes = settingTypesData?.types ?? [];
 
   // The off-canvas sidebar closes itself on route change and on Escape.
   useEffect(() => setNavOpen(false), [loc.pathname]);

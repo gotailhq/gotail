@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
+import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { useToast } from "../toast";
@@ -13,7 +14,11 @@ type Form = { fields: FieldView[] };
 
 export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
   const { id } = useParams();
-  const [data, setData] = useState<Form | null>(null);
+  // The record is part of the path, so each one is its own cached answer (see
+  // query.tsx): going back to a site paints it from the cache while it
+  // revalidates. The form description is the new form's when the mode is "new".
+  const path = mode === "new" ? "/sites/new" : `/sites/${id}`;
+  const { data } = useApiQuery<Form>(path);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
@@ -24,18 +29,6 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
   useSaveShortcut(save);
 
   useDocumentTitle(mode === "new" ? "Add site" : "Edit site");
-
-  useEffect(() => {
-    // Clear the previous record before loading another one (history
-    // back/forward between two sites): a stale form must never be editable.
-    setData(null);
-    setError("");
-    const path = mode === "new" ? "/sites/new" : `/sites/${id}`;
-    api
-      .get<Form>(path)
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load the form"));
-  }, [mode, id]);
 
   async function save() {
     if (!data || busy) return;
@@ -51,6 +44,8 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
       toast("ok", "Site saved");
       form.reset();
       guard.allow();
+      // The sites list reads the resource that was just written.
+      await invalidateApi("/sites");
       nav("/settings/sites");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the site");

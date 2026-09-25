@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Chip, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { invalidateApi, useApiQuery } from "../query";
 import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { LinkIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
@@ -31,26 +32,22 @@ export type RedirectRow = {
 type ListData = { redirects: RedirectRow[] };
 
 export function RedirectsPage() {
-  const [data, setData] = useState<ListData | null>(null);
-  const [error, setError] = useState("");
   const toast = useToast();
   useDocumentTitle("Redirects");
 
-  const load = useCallback(() => {
-    api
-      .get<ListData>("/redirects")
-      .then(setData)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load redirects"));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  // One cached answer for the redirects screen (see query.tsx): the list and the
+  // redirect form's page chooser read /redirects, and a delete revalidates it.
+  const { data, error, refetch } = useApiQuery<ListData>("/redirects");
+  // A load error the editor dismissed stays dismissed until it changes.
+  const [dismissed, setDismissed] = useState("");
+  const failed = error ? (error instanceof ApiError ? error.message : "Failed to load redirects") : "";
+  const message = failed === dismissed ? "" : failed;
 
   const del = (id: number) =>
-    api.del(`/redirects/${id}`).then(() => {
+    api.del(`/redirects/${id}`).then(async () => {
       toast("ok", "Redirect deleted");
-      load();
+      // Every screen reading the redirects resource is now out of date.
+      await invalidateApi("/redirects");
     });
 
   const redirects = data?.redirects ?? [];
@@ -75,7 +72,14 @@ export function RedirectsPage() {
         </ActionButton>
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      {message && (
+        <ErrorBanner onDismiss={() => setDismissed(message)}>
+          {message}
+          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
+            Retry
+          </button>
+        </ErrorBanner>
+      )}
 
       {data && redirects.length === 0 && (
         <EmptyState
