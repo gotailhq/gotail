@@ -93,6 +93,12 @@ type roleSeed struct {
 // TableName pins the table name.
 func (roleSeed) TableName() string { return "role_seed_state" }
 
+// adminAccessSeed marks the one-time backfill of admin:access. Before that
+// permission existed, any active account could use the admin, so the groups a
+// project already had must keep working after the upgrade; the marker makes the
+// grant happen once, so a group an editor later turns it off for stays off.
+const adminAccessSeed = "admin-access"
+
 // seeded reports whether goTail has already seeded its default groups.
 func (s *Store) seeded() (bool, error) {
 	var n int64
@@ -156,6 +162,7 @@ func builtInRoles() []Role {
 			Description: "Create, edit, publish and delete content; no user or site settings.",
 			IsBuiltIn:   true,
 			Permissions: []Perm{
+				PermAdminAccess,
 				PermPageView, PermPageCreate, PermPageEdit, PermPagePublish,
 				PermPageUnpublish, PermPageDelete, PermPageMove,
 				PermSnippetView, PermSnippetCreate, PermSnippetEdit, PermSnippetDelete,
@@ -168,6 +175,7 @@ func builtInRoles() []Role {
 			Description: "Everything an editor can do, plus approving or rejecting submitted content.",
 			IsBuiltIn:   true,
 			Permissions: []Perm{
+				PermAdminAccess,
 				PermPageView, PermPageCreate, PermPageEdit, PermPagePublish,
 				PermPageUnpublish, PermPageDelete, PermPageMove, PermPageApprove, PermPageReject,
 				PermSnippetView, PermSnippetCreate, PermSnippetEdit, PermSnippetDelete,
@@ -180,6 +188,7 @@ func builtInRoles() []Role {
 			Description: "Read-only access to pages, snippets, media and settings.",
 			IsBuiltIn:   true,
 			Permissions: []Perm{
+				PermAdminAccess,
 				PermPageView, PermSnippetView, PermMediaView,
 				PermUserView, PermSettingsView, PermAuditView,
 			},
@@ -203,7 +212,8 @@ func NewStore(db *gorm.DB, en *Enforcer) *Store { return &Store{db: db, en: en} 
 func (s *Store) DB() *gorm.DB { return s.db }
 
 // EnsureStorage migrates the group tables, seeds goTail's default groups the
-// first time it runs, and loads enforcer policies from the database. Seeding
+// first time it runs, grants the permissions a later build added to the groups
+// that predate them, and loads enforcer policies from the database. Seeding
 // happens once per project: a default group the project deleted stays deleted.
 func (s *Store) EnsureStorage() error {
 	if s.db == nil {
@@ -216,26 +226,64 @@ func (s *Store) EnsureStorage() error {
 	if err != nil {
 		return fmt.Errorf("rbac: reading seed state: %w", err)
 	}
-	if already {
-		return s.Reload()
-	}
-	// A project that predates the seed marker already has its groups: those
-	// rows are the project's own (they may even be edited copies of the
-	// defaults), so nothing is inserted for it.
-	adopted, err := s.adoptSeeded()
-	if err != nil {
-		return err
-	}
-	if !adopted {
-		if err := s.seedBuiltIns(); err != nil {
+	if !already {
+		// A project that predates the seed marker already has its groups: those
+		// rows are the project's own (they may even be edited copies of the
+		// defaults), so nothing is inserted for it.
+		adopted, err := s.adoptSeeded()
+		if err != nil {
 			return err
 		}
+		if !adopted {
+			if err := s.seedBuiltIns(); err != nil {
+				return err
+			}
+		}
+		// Seeding is done for good: from here on the stored groups are the
+		// project's.
+		if err := s.markSeeded(); err != nil {
+			return fmt.Errorf("rbac: recording seed state: %w", err)
+		}
 	}
-	// Seeding is done for good: from here on the stored groups are the project's.
-	if err := s.markSeeded(); err != nil {
-		return fmt.Errorf("rbac: recording seed state: %w", err)
+	if err := s.seedAdminAccess(); err != nil {
+		return err
 	}
 	return s.Reload()
+}
+
+// seedAdminAccess grants admin:access to every group once, the first time a
+// build that knows the permission opens the store. Before it existed the admin
+// was reachable by any active account, so an upgrade must not lock a project's
+// groups out of it; from then on it is an ordinary checkbox, and a group that
+// had it turned off stays off (see adminAccessSeed).
+func (s *Store) seedAdminAccess() error {
+	var n int64
+	if err := s.db.Model(&roleSeed{}).Where("name = ?", adminAccessSeed).Count(&n).Error; err != nil {
+		return fmt.Errorf("rbac: reading the admin-access seed state: %w", err)
+	}
+	if n > 0 {
+		return nil
+	}
+	var roles []Role
+	if err := s.db.Select("name").Find(&roles).Error; err != nil {
+		return fmt.Errorf("rbac: listing groups for the admin-access backfill: %w", err)
+	}
+	for _, role := range roles {
+		var granted int64
+		if err := s.db.Model(&RolePermission{}).
+			Where("role_name = ? AND permission = ?", role.Name, PermAdminAccess.Key()).
+			Count(&granted).Error; err != nil {
+			return fmt.Errorf("rbac: reading the permissions of %q: %w", role.Name, err)
+		}
+		if granted > 0 {
+			continue
+		}
+		row := RolePermission{RoleName: role.Name, Permission: PermAdminAccess.Key(), CreatedAt: time.Now().UTC()}
+		if err := s.db.Create(&row).Error; err != nil {
+			return fmt.Errorf("rbac: granting admin access to %q: %w", role.Name, err)
+		}
+	}
+	return s.db.Create(&roleSeed{Name: adminAccessSeed, CreatedAt: time.Now().UTC()}).Error
 }
 
 // adoptSeeded handles the upgrade from a project whose groups table predates
@@ -259,7 +307,14 @@ func (s *Store) adoptSeeded() (bool, error) {
 	}
 	for _, seed := range builtInRoles() {
 		stored, ok := rows[seed.Name]
-		if !ok || !sameSet(stored, seed.Permissions) {
+		if !ok {
+			continue
+		}
+		// A project upgrading from a build without admin:access still carries
+		// the default matrix of that build, which is the current one minus the
+		// permission: it is an untouched default too, and seedAdminAccess grants
+		// it the missing permission moments later.
+		if !sameSet(stored, seed.Permissions) && !sameSet(stored, withoutAdminAccess(seed.Permissions)) {
 			continue
 		}
 		if err := s.db.Model(&Role{}).Where("name = ?", seed.Name).Update("is_built_in", true).Error; err != nil {
@@ -267,6 +322,18 @@ func (s *Store) adoptSeeded() (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// withoutAdminAccess returns perms without the admin-access permission, which is
+// the matrix a build that predates that permission seeded.
+func withoutAdminAccess(perms []Perm) []Perm {
+	out := make([]Perm, 0, len(perms))
+	for _, p := range perms {
+		if p != PermAdminAccess {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // sameSet reports whether two permission lists hold the same permissions.

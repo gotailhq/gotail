@@ -86,21 +86,38 @@ type Permission struct {
 	SectionSlug string
 }
 
-// The sections of the admin the framework itself contributes. A project's own
-// sections follow them, in registration order.
+// The sections of the admin the framework itself contributes, in the order the
+// groups editor renders them. A project's own sections follow them, in
+// registration order.
+//
+// The two sections that are about the admin itself rather than about content
+// lead the matrix: Admin decides whether the group may be here at all, and Audit
+// records what everyone did here. Both hold a single permission, which is also
+// why they sit next to each other — a one-entry section beside Pages reads like
+// an afterthought.
 var (
+	SectionAdmin    = RegisterGroupsSection("admin", "Admin", "Whether an account may use this admin at all.")
+	SectionAudit    = RegisterGroupsSection("audit", "Audit", "The history of who changed what.")
 	SectionPages    = RegisterGroupsSection("pages", "Pages", "The page tree: creating, editing, publishing and deleting pages.")
 	SectionSnippets = RegisterGroupsSection("snippets", "Snippets", "Reusable content managed outside the page tree.")
 	SectionMedia    = RegisterGroupsSection("media", "Media", "The image and document libraries.")
 	SectionUsers    = RegisterGroupsSection("users", "Users", "Accounts that can sign in to this admin.")
 	SectionSettings = RegisterGroupsSection("settings", "Settings", "Project settings, groups and sites.")
-	SectionAudit    = RegisterGroupsSection("audit", "Audit", "The history of who changed what.")
 )
 
 // The framework's permissions, each declared in the section it belongs to: the
 // constant and its catalog entry are the same line, exactly as a project does
 // it for its own screens.
 var (
+	// PermAdminAccess is required by every /admin request, including the ones
+	// that name no permission of their own. A group without it can still sign
+	// in: a project using goTail's accounts for its own screens and APIs keeps
+	// working, and the admin answers 403 everywhere.
+	PermAdminAccess = SectionAdmin.Add("admin:access", "Sign in to the admin.",
+		"Without it, accounts of this group can sign in to your project but may not use the admin.")
+
+	PermAuditView = SectionAudit.Add("audit:view", "Read the audit log.")
+
 	PermPageView      = SectionPages.Add("page:view", "See the page tree and open pages.")
 	PermPageCreate    = SectionPages.Add("page:create", "Create pages and child pages.")
 	PermPageEdit      = SectionPages.Add("page:edit", "Change the content of existing pages.")
@@ -126,8 +143,6 @@ var (
 
 	PermSettingsView = SectionSettings.Add("settings:view", "Open Settings, including groups and sites.")
 	PermSettingsEdit = SectionSettings.Add("settings:edit", "Change groups, sites and project settings.")
-
-	PermAuditView = SectionAudit.Add("audit:view", "Read the audit log.")
 )
 
 // AllPermissions lists every registered permission, in catalog order. It

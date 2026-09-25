@@ -106,18 +106,18 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Error("group name should be required")
 	}
 
-	// Create a group that may only write content and upload media.
+	// Create a group that may use the admin, write content and upload media.
 	w, out = doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
 		"name":        "writer",
 		"display_name": "Writer",
 		"description": "Writes and uploads, cannot publish.",
-		"permissions": []string{rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermMediaUpload.Key()},
+		"permissions": []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermMediaUpload.Key()},
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create group: %d %s", w.Code, w.Body.String())
 	}
 	created := checkedPerms(t, out)
-	if len(created) != 4 {
+	if len(created) != 5 {
 		t.Errorf("created group permissions = %v", created)
 	}
 
@@ -213,7 +213,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		"name":        "writer",
 		"display_name": "Writer",
 		"description": "Writes, uploads and publishes.",
-		"permissions": []string{rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermPagePublish.Key(), rbac.PermMediaUpload.Key()},
+		"permissions": []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermPagePublish.Key(), rbac.PermMediaUpload.Key()},
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("update group: %d %s", w.Code, w.Body.String())
@@ -225,7 +225,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	// Removing it again revokes access just as quickly.
 	w, _ = doJSON(t, env, "PUT", "/admin/api/roles/writer", env.admin, map[string]any{
 		"name": "writer", "display_name": "Writer",
-		"permissions": []string{rbac.PermPageView.Key(), rbac.PermPageCreate.Key()},
+		"permissions": []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key(), rbac.PermPageCreate.Key()},
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("narrow group: %d %s", w.Code, w.Body.String())
@@ -384,7 +384,7 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 	env := newEnv(t)
 
 	w, out := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
-		"name": "reader", "display_name": "Reader", "permissions": []string{rbac.PermPageView.Key()},
+		"name": "reader", "display_name": "Reader", "permissions": []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key()},
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create reader group: %d %s", w.Code, w.Body.String())

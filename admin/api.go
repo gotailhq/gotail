@@ -107,8 +107,28 @@ func likePattern(q string) string {
 // redirect. (See middleware.go.)
 
 // api registers one JSON API route: the session middleware, the audit
-// middleware, and the permission checks it is given, in that order.
+// middleware, the admin-access gate, and the permission checks it is given, in
+// that order.
+//
+// admin:access is required on every route, not only on the ones that name a
+// permission of their own. Without it a group could reach the endpoints that
+// carry no permission (the page tree, the libraries, search) while being
+// refused the ones that do — "this group may not use the admin" has to be true
+// of the admin, not of a handful of screens. Routes that must answer before
+// that question can be asked are registered with apiOpen.
 func (s *Server) api(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
+	s.apiWith(method, pattern, h, append([]rbac.Perm{rbac.PermAdminAccess}, perms...)...)
+}
+
+// apiOpen registers a JSON API route that answers without admin:access: signing
+// in, signing out, and asking who you are. They are what an account without
+// access is still allowed to do — it can end its session, and the admin can
+// tell it why it is refused instead of failing every screen at once.
+func (s *Server) apiOpen(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
+	s.apiWith(method, pattern, h, perms...)
+}
+
+func (s *Server) apiWith(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
 	handler := http.Handler(h)
 	// Permissions are checked inside the audit middleware, so a refusal is
 	// recorded by it.
@@ -136,8 +156,11 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /admin/api/login", http.HandlerFunc(s.apiLogin))
 	mux.Handle("POST /admin/api/setup", http.HandlerFunc(s.apiSetup)) // first-admin creation; token-gated, one-shot
 
-	s.api("GET", "/admin/api/me", s.apiMe)
-	s.api("POST", "/admin/api/logout", s.apiLogout)
+	// Who the account is and how to end the session: both answer without
+	// admin:access, so an account that may not use the admin is told so once and
+	// can still sign out (the SPA reads /me to decide).
+	s.apiOpen("GET", "/admin/api/me", s.apiMe)
+	s.apiOpen("POST", "/admin/api/logout", s.apiLogout)
 	s.api("GET", "/admin/api/dashboard", s.apiDashboard)
 
 	// The search box. It is not gated on a permission of its own: every account

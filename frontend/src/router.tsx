@@ -1,7 +1,7 @@
 import { createBrowserRouter, Outlet } from "react-router-dom";
 import { PERM, RequireAuth } from "./auth";
 import { Shell } from "./chrome";
-import { RequirePermission } from "./guard";
+import { RequireAdminAccess, RequirePermission } from "./guard";
 import { AuditLogPage } from "./pages/audit-log";
 import { DashboardPage } from "./pages/dashboard";
 import { DocumentDetailPage } from "./pages/document-detail";
@@ -45,9 +45,13 @@ export const router = createBrowserRouter(
     {
       element: (
         <RequireAuth>
-          <Shell>
-            <Outlet />
-          </Shell>
+          {/* Every admin route requires admin:access, so an account whose group
+              does not allow the admin is told once instead of screen by screen. */}
+          <RequireAdminAccess>
+            <Shell>
+              <Outlet />
+            </Shell>
+          </RequireAdminAccess>
         </RequireAuth>
       ),
       children: [

@@ -170,7 +170,8 @@ func TestSearchRespectsPermissions(t *testing.T) {
 		t.Errorf("an editor without settings:view was shown a setting: %v", rowTitles(rows))
 	}
 
-	// An account with no group holds nothing, so it finds nothing.
+	// An account with no group cannot use the admin at all, so the search box is
+	// refused before it can answer: there is nothing to filter for it.
 	plain, err := auth.CreateSuperuser(env.db, "plain@test.dev", "pw-plain", "Plain", "User")
 	if err != nil {
 		t.Fatal(err)
@@ -179,12 +180,8 @@ func TestSearchRespectsPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/search?q=invoice", tok, nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("unprivileged search: %d %s", w.Code, w.Body.String())
-	}
-	if rows := searchRows(t, out); len(rows) != 0 {
-		t.Errorf("an account with no permissions found %v", rowTitles(rows))
+	if w, _ := doJSON(t, env, "GET", "/admin/api/search?q=invoice", tok, nil); w.Code != http.StatusForbidden {
+		t.Errorf("an account with no group reached the search API: %d", w.Code)
 	}
 
 	// The superuser sees everything.

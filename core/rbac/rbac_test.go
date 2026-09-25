@@ -368,8 +368,10 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 	if !viewer.IsBuiltIn {
 		t.Error("an untouched default group was not labelled as a default")
 	}
-	if len(viewer.Permissions) != 6 {
-		t.Errorf("existing permissions were overwritten: %v", viewer.Permissions)
+	// Its stored matrix is kept, plus the one permission this build added: the
+	// upgrade grants it rather than taking the admin away from the group.
+	if len(viewer.Permissions) != 7 {
+		t.Errorf("existing permissions were changed: %v", viewer.Permissions)
 	}
 	content, err := sto.Role("content")
 	if err != nil {
@@ -437,7 +439,7 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(editor.Permissions) != 15 || !editor.IsBuiltIn {
+	if len(editor.Permissions) != 16 || !editor.IsBuiltIn {
 		t.Errorf("editor after reopening = %+v", editor)
 	}
 	env.en.AssignRole("user:1", rbac.RoleEditor)

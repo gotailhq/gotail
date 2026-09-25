@@ -50,6 +50,10 @@ export function hasPermission(user: User | null, perm: string): boolean {
 // registered in its Go code, is enforced with rbac.PermX on its own routes; the
 // admin has no screen for it, so it needs no entry here.
 export const PERM = {
+  // adminAccess gates the admin itself: every /admin route requires it, so a
+  // group that does not have it may sign in but not use the admin (see
+  // RequireAdminAccess in guard.tsx).
+  adminAccess: "admin:access",
   pageView: "page:view",
   snippetView: "snippet:view",
   mediaView: "media:view",

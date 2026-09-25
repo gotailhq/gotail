@@ -9,11 +9,11 @@
 // refuses the request whatever the SPA renders.
 
 import { type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { EmptyState, PageHeader } from "./ui";
 import { LockIcon } from "./icons";
-import { hasPermission, useAuth } from "./auth";
+import { hasPermission, logout, PERM, useAuth } from "./auth";
 import { useDocumentTitle } from "./hooks";
 
 // What the missing permission means, said in the editor's language rather than
@@ -27,12 +27,53 @@ const reasons: Record<string, string> = {
   "audit:view": "reading the audit log",
 };
 
+// NoAdminAccessPage is what a signed-in account whose group does not allow the
+// admin sees in place of every screen. Nothing is wrong with the session: the
+// API refuses it under /admin and answers everywhere else, which is what a
+// project using goTail's accounts for its own screens wants. So the refusal is
+// explained once, with the way out.
+export function NoAdminAccessPage() {
+  const { user } = useAuth();
+  const nav = useNavigate();
+  useDocumentTitle("No admin access");
+
+  return (
+    <div className="grid min-h-screen place-items-center p-6">
+      <div className="w-full max-w-lg">
+        <EmptyState
+          icon={<LockIcon className="size-5" />}
+          title="You do not have access to the admin"
+          description={
+            <>
+              You are signed in as <span className="font-medium">{user?.email}</span>, but your group does not
+              allow using the admin. Ask an account manager to grant it.
+            </>
+          }
+          action={
+            <Button size="sm" variant="primary" onPress={() => void logout().then(() => nav("/login"))}>
+              Sign out
+            </Button>
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
+// RequireAdminAccess renders the admin only for an account that may use it at
+// all (Go: rbac.PermAdminAccess, which every /admin route requires).
+export function RequireAdminAccess({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (user && !hasPermission(user, PERM.adminAccess)) return <NoAdminAccessPage />;
+  return children;
+}
+
 export function ForbiddenPage({ perm }: { perm?: string }) {
   const { user } = useAuth();
   useDocumentTitle("No access");
 
   const what = perm ? reasons[perm] : undefined;
-  const noGroup = !!user && !user.is_superuser && (user.permissions ?? []).length === 0;
 
   return (
     <div>
@@ -43,9 +84,7 @@ export function ForbiddenPage({ perm }: { perm?: string }) {
         description={
           <>
             {what ? `Your group does not allow ${what}. ` : "Your group does not allow this. "}
-            {noGroup
-              ? "Your account has not been given a group yet, so it has no access at all — the dashboard and your own profile still work."
-              : "Ask an account manager to grant your group the permission, or to move you to another group."}
+            Ask an account manager to grant your group the permission, or to move you to another group.
           </>
         }
         action={
