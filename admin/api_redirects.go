@@ -113,7 +113,7 @@ func (s *Server) redirectRow(ctx context.Context, site page.Site, rd redirect.Re
 // save handlers read back.
 func (s *Server) redirectDestinationFields(ctx context.Context, rd *redirect.Redirect) ([]FieldView, error) {
 	fields := []FieldView{
-		{Name: "page", Label: "Send visitors to a page", Kind: "chooser",
+		{Name: "page", Label: "Send visitors to a page", Kind: "page",
 			HelpText: "A page keeps the redirect working when it moves again. It has to be published: a redirect to a draft would put the draft in front of visitors."},
 		{Name: "url", Label: "…or to a URL", Kind: "text",
 			HelpText: "An absolute URL (https://example.com/…) or a site-relative path (/news). For a file, another site, or a path that was never a page here. Filled in, this wins over the page."},

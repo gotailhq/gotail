@@ -25,7 +25,7 @@
 
 **Go** is incredible at building APIs and background services, it's fast and easy to deploy, and it has a great standard library. You can do a lot with it, and a lot of people do, but the moment your project is more than just a JSON API, your content is more than just a database table, and your client needs more than just a text area and a "Save" button, you switch to Django, Rails, or WordPress and tell yourself that Go is just not for that.
 
-<b>Well, GoTail is for that.</b> It is a CMS framework just like any of the above: you declare your content as structs, and get an admin for managing them. If you build something simple, you can use templates (simple .html files w/ *{{.Field}}* tags) and have it render your pages. If your needs are more complex, those structs are just GORM models under the hood, so you can use them in your own APIs and services. <em>Fun, fast, and Go all the way down.</em>
+<b>Well, GoTail is for that.</b> It is a CMS framework just like any of the above: you declare your content as structs, and get an admin for managing them. If you build something simple, you can use templates (.html files w/ {{.Field}} tags) and have it render your pages. If your needs are more complex, those structs are just GORM models under the hood, so you can use them in your own APIs and services. <em>Fun, fast, and Go all the way down.</em>
 <br />
 
 ## 🔥Features
@@ -164,7 +164,7 @@ type SiteSettings struct {
 func (SiteSettings) TableName() string   { return "site_settings" }
 func (SiteSettings) DisplayName() string { return "Site settings" }
 
-// Icon is a path relative to the static directory; Direct puts the entry in the
+// Icon is a path relative to the static directory; Direct=true puts the entry in the
 // sidebar instead of nesting it under Settings.
 func (SiteSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Icon: "settings/site.png", Description: "Site-wide contact details and flags."}

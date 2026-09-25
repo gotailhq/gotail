@@ -599,12 +599,19 @@ func TestSitesManagement(t *testing.T) {
 		t.Fatalf("abstract root as site root: %d %v", w.Code, out)
 	}
 
-	// New-site form offers the root-page select.
+	// New-site form offers the root-page chooser, which carries the stored page
+	// id and no option list to page through.
 	w, out = doJSON(t, env, "GET", "/admin/api/sites/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("site form: %d %s", w.Code, w.Body.String())
 	}
-	fieldByName(t, out, "root_page")
+	rootField := fieldByName(t, out, "root_page")
+	if fmt.Sprint(rootField["kind"]) != "page" {
+		t.Errorf("root_page kind = %v, want page", rootField["kind"])
+	}
+	if opts, _ := rootField["options"].([]any); len(opts) != 0 {
+		t.Errorf("the root-page chooser carries %d options", len(opts))
+	}
 
 	// Admin creates a site pointing at the top-level page.
 	w, out = doJSON(t, env, "POST", "/admin/api/sites", env.admin,

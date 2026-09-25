@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Button, Card, Chip, Description, Label } from "@heroui/react";
+import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { LinkIcon } from "../icons";
-import { PageChooser } from "../blocks/choosers";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 import type { RedirectRow } from "./redirects";
@@ -137,25 +136,9 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
             }}
           >
             <Card.Content className="space-y-5">
-              {data.fields.map((f) =>
-                // The page destination is the admin's own page chooser, not a
-                // generic control: it searches and pages through the tree, which
-                // a select of every page cannot do. The chosen id goes back into
-                // the form state, so the payload is built the same way for every
-                // field.
-                f.name === "page" ? (
-                  <div key={f.name}>
-                    <Label>{f.label}</Label>
-                    <PageChooser
-                      value={Number(form.values["page"]) || 0}
-                      onChange={(pageId) => form.setValue("page", pageId ? String(pageId) : "")}
-                    />
-                    {f.help_text && <Description>{f.help_text}</Description>}
-                  </div>
-                ) : (
-                  <Field key={f.name} field={f} form={form} />
-                )
-              )}
+              {data.fields.map((f) => (
+                <Field key={f.name} field={f} form={form} />
+              ))}
               <MutedText>
                 A page destination keeps working when the page moves again; a URL destination is for everything else, including
                 paths that were never a page here.

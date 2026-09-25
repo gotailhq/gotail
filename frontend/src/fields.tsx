@@ -12,7 +12,7 @@ import { Description, Input, Label, ListBox, Select, Switch, TextArea, TextField
 import type { FieldView, Option } from "./types";
 import { DateControl, NumberControl } from "./shared-controls";
 import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
-import { MediaChooser, SnippetPicker } from "./blocks/choosers";
+import { MediaChooser, PageChooser, SnippetPicker } from "./blocks/choosers";
 import { RichTextEditor } from "./blocks/richtext";
 
 export type FormState = {
@@ -184,6 +184,21 @@ export function Field({
         <div>
           <Label className="block text-sm font-medium">{labelText}</Label>
           <RichTextEditor html={form.values[field.name] ?? ""} onChange={set} />
+          {help}
+          {hint}
+        </div>
+      );
+    case "page":
+      // A page chooser rather than a select of every page: it searches and pages
+      // through the tree, so a site with hundreds of pages stays usable. The
+      // id travels as a string like every other form value; no page is "".
+      return (
+        <div>
+          <Label className="block text-sm font-medium">{labelText}</Label>
+          <PageChooser
+            value={Number(form.values[field.name] ?? "0") || 0}
+            onChange={(id) => set(id ? String(id) : "")}
+          />
           {help}
           {hint}
         </div>

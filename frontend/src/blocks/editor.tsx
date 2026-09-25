@@ -560,9 +560,16 @@ export function StreamEditor({
     if (e.button !== 0) return;
     // Only the grip starts a drag: the rest of the header (title, category) and
     // the card body stay selectable, and the header's buttons stay clickable.
-    if (!(e.target as HTMLElement).closest("[data-drag-grip]")) return;
+    const grip = (e.target as HTMLElement).closest("[data-drag-grip]");
+    if (!grip) return;
     const el = cardEls.current.get(uid);
     if (!el) return;
+    // A grip belongs to the card that holds it, and a card inside this one is a
+    // different stream's card: without this check every ancestor stream would
+    // start dragging its own card too, and since a lifted card is rendered
+    // fixed and above everything, the outermost one is what you would see move.
+    // Comparing against the innermost card keeps nesting arbitrary.
+    if (grip.closest("[data-block-card]") !== el) return;
     const r = el.getBoundingClientRect();
     dragStart.current = {
       uid,
@@ -657,6 +664,10 @@ export function StreamEditor({
               )}
               <li
                 key="card"
+                // Marks the card's own boundary: a grip pressed inside a
+                // nested stream belongs to the innermost card that holds it (see
+                // onCardPointerDown), and this is how that card is found.
+                data-block-card
                 ref={(el) => {
                   if (el) {
                     cardEls.current.set(uid, el);

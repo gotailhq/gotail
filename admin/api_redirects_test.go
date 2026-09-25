@@ -88,8 +88,8 @@ func TestRedirectsAPI(t *testing.T) {
 	// which searches and pages through the tree instead of listing every page
 	// in a dropdown.
 	pageField := fieldByName(t, out, "page")
-	if fmt.Sprint(pageField["kind"]) != "chooser" {
-		t.Errorf("the page field kind = %v, want chooser", pageField["kind"])
+	if fmt.Sprint(pageField["kind"]) != "page" {
+		t.Errorf("the page field kind = %v, want page", pageField["kind"])
 	}
 	if opts, _ := pageField["options"].([]any); len(opts) != 0 {
 		t.Errorf("the chooser carries %d options", len(opts))

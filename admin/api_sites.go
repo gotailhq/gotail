@@ -50,31 +50,29 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"sites": rows})
 }
 
-// siteFormFields builds the site form fields (shared by new and edit). The
-// root-page select lists every non-root page; selectedRoot marks the current
-// choice.
+// siteFormFields builds the site form fields (shared by new and edit). The root
+// page is the admin's own page chooser (kind "page") rather than a select of
+// every page: a site with hundreds of pages makes a dropdown unusable, and the
+// chooser searches and pages through them. selectedRoot is the stored choice; a
+// new site starts on the first page, which is the usual answer.
 func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, name string, checked bool, selectedRoot string) ([]FieldView, error) {
-	pages, err := s.pages.ListPages(ctx, "")
-	if err != nil {
-		return nil, fmt.Errorf("listing pages: %w", err)
-	}
-	options := make([]Option, 0, len(pages))
-	for _, p := range pages {
-		if page.IsRoot(&p) { // the hidden abstract root cannot be a site root
-			continue
+	if selectedRoot == "" {
+		pages, err := s.pages.ListPages(ctx, "")
+		if err != nil {
+			return nil, fmt.Errorf("listing pages: %w", err)
 		}
-		options = append(options, Option{Value: strconv.FormatUint(uint64(p.ID), 10), Label: p.Title})
-	}
-	if selectedRoot == "" && len(options) > 0 {
-		selectedRoot = options[0].Value
-	}
-	for i := range options {
-		options[i].Selected = options[i].Value == selectedRoot
+		for i := range pages {
+			if page.IsRoot(&pages[i]) { // the hidden abstract root cannot be a site root
+				continue
+			}
+			selectedRoot = strconv.FormatUint(uint64(pages[i].ID), 10)
+			break
+		}
 	}
 	return []FieldView{
 		{Name: "hostname", Label: "Hostname", Kind: "text", Value: host, Required: true},
 		{Name: "site_name", Label: "Site name", Kind: "text", Value: name},
-		{Name: "root_page", Label: "Root page", Kind: "select", Options: options, Required: true, HelpText: "The page that serves / for this site."},
+		{Name: "root_page", Label: "Root page", Kind: "page", Value: selectedRoot, Required: true, HelpText: "The page that serves / for this site."},
 		{Name: "is_default_site", Label: "Default site", Kind: "checkbox", Checked: checked},
 	}, nil
 }

@@ -42,7 +42,7 @@ export type BlockView = {
 export type FieldView = {
   name: string;
   label: string;
-  kind: string; // text, email, password, number, checkbox, datetime, textarea, stream, select, file, rich_text, image, document, snippet
+  kind: string; // text, email, password, number, checkbox, datetime, textarea, stream, select, file, rich_text, image, document, snippet, page
   value?: string;
   checked?: boolean;
   options?: Option[];
