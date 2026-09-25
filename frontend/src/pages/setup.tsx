@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, Button, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { AuthLayout, MutedText } from "../ui";
+import { AuthLayout, MutedText, PasswordField } from "../ui";
 import { useDocumentTitle } from "../hooks";
 
 // First-admin setup screen. The server prints a one-time link of the form
@@ -37,7 +37,9 @@ export function SetupPage() {
   if (!token) {
     return (
       <AuthLayout title="Setup link required">
-        <MutedText>
+        {/* Centered, unlike a form's fields: this card is one message under a
+            centered heading, with nothing below it to line up with. */}
+        <MutedText className="text-center">
           No setup link found. On first start the server prints a one-time setup URL to its terminal output — open that link to create
           the first admin account.
         </MutedText>
@@ -47,7 +49,7 @@ export function SetupPage() {
 
   return (
     <AuthLayout title="Create the first admin" subtitle="No admin account exists yet.">
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="space-y-5">
         {error && (
           <Alert status="danger">
             <Alert.Indicator />
@@ -56,26 +58,33 @@ export function SetupPage() {
             </Alert.Content>
           </Alert>
         )}
-        <TextField name="email" type="email" value={email} onChange={setEmail} isRequired fullWidth autoFocus>
-          <Label>Email</Label>
-          <Input autoComplete="username" placeholder="you@example.com" />
-        </TextField>
-        <TextField name="password" type="password" value={password} onChange={setPassword} isRequired fullWidth>
-          <Label>Password</Label>
-          <Input autoComplete="new-password" placeholder="Choose a strong password" />
-        </TextField>
+        {/* Name first, then the credentials: this screen introduces an account,
+            and the account has a name before it has a way in. The cursor lands
+            in the first field, not in the second one. */}
         <div className="flex flex-wrap gap-3">
-          <TextField className="min-w-32 flex-1" name="firstName" value={firstName} onChange={setFirstName}>
+          <TextField className="min-w-32 flex-1" name="firstName" value={firstName} onChange={setFirstName} autoFocus>
             <Label>First name</Label>
-            <Input />
+            <Input autoComplete="given-name" />
           </TextField>
           <TextField className="min-w-32 flex-1" name="lastName" value={lastName} onChange={setLastName}>
             <Label>Last name</Label>
-            <Input />
+            <Input autoComplete="family-name" />
           </TextField>
         </div>
-        <Button type="submit" fullWidth isPending={busy}>
-          {busy ? "Creating admin…" : "Create admin"}
+        <TextField name="email" type="email" value={email} onChange={setEmail} isRequired fullWidth>
+          <Label>Email</Label>
+          <Input autoComplete="username" placeholder="you@example.com" />
+        </TextField>
+        <PasswordField
+          name="password"
+          label="Password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          placeholder="Choose a strong password"
+        />
+        <Button type="submit" size="lg" fullWidth isPending={busy}>
+          {busy ? "Creating account…" : "Create account"}
         </Button>
         <MutedText className="text-center">This link works once and disappears after the account exists.</MutedText>
       </form>

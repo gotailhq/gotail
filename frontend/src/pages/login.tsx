@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Alert, Button, Checkbox, Input, InputGroup, Label, TextField } from "@heroui/react";
+import { Alert, Button, Checkbox, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { AuthLayout } from "../ui";
+import { AuthLayout, PasswordField } from "../ui";
 import { useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
-import { EyeIcon, EyeSlashIcon } from "../icons";
 
 // What "remember me" is worth, said next to the box while it is ticked. It
 // mirrors RememberedSessionTTL in core/auth/session.go (30 days): change one and
@@ -15,7 +14,6 @@ const REMEMBER_DAYS = 30;
 export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   // Ticked by default: an admin is usually on their own machine, and being
   // signed out by closing the browser is the surprise, not the safe choice. The
   // box is there for the times it is not their machine.
@@ -69,30 +67,7 @@ export function LoginPage() {
           <Label>Email</Label>
           <Input autoComplete="username" placeholder="you@example.com" />
         </TextField>
-        <TextField name="password" value={password} onChange={setPassword} isRequired fullWidth>
-          <Label>Password</Label>
-          {/* A password nobody can read back is the one field on a sign-in form
-              people get wrong; the toggle is the cheap fix. type="button" keeps
-              it from submitting the form it sits in. The suffix keeps its own
-              padding on both sides — the divider is its left border, so trimming
-              one side only jams the icon against the edge — just less of it than
-              the default 12px, which leaves the eye floating in its own box. */}
-          <InputGroup>
-            <InputGroup.Input type={showPassword ? "text" : "password"} autoComplete="current-password" />
-            <InputGroup.Suffix className="px-2">
-              <Button
-                type="button"
-                isIconOnly
-                size="sm"
-                variant="ghost"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                onPress={() => setShowPassword((visible) => !visible)}
-              >
-                {showPassword ? <EyeSlashIcon /> : <EyeIcon />}
-              </Button>
-            </InputGroup.Suffix>
-          </InputGroup>
-        </TextField>
+        <PasswordField name="password" label="Password" value={password} onChange={setPassword} />
         {/* The box on the left, what it buys on the right — and only while it is
             ticked: explaining a choice nobody has made is just noise. gap-2 pulls
             the label in from HeroUI's default 12px; mb-3.5 pulls the button up

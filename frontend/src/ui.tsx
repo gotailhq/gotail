@@ -5,10 +5,10 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
-import { Alert, AlertDialog, Breadcrumbs, Button, Card, Chip, Heading, Link as HeroLink, Pagination, SearchField, TypographyRoot } from "@heroui/react";
+import { Alert, AlertDialog, Breadcrumbs, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
 import type { Crumb } from "./types";
 import { logo } from "./brand";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon } from "./icons";
 
 // Muted secondary text (HeroUI theme token).
 export const muted = "text-muted";
@@ -499,6 +499,54 @@ export function UnsavedChangesDialog({
         </AlertDialog.Dialog>
       </AlertDialog.Container>
     </AlertDialog.Backdrop>
+  );
+}
+
+// Password field with a show/hide toggle. Both screens that ask for one use it —
+// the sign-in form and the first-run setup form — because a password nobody can
+// read back is the one field on those screens people get wrong.
+//
+// The toggle is a real button inside the field's suffix, so type="button" keeps
+// it from submitting the form it sits in, and the suffix keeps its own symmetric
+// padding: the divider is its left border, so trimming one side only jams the
+// icon against the edge (HeroUI's own example does exactly that with pe-0).
+export function PasswordField({
+  name,
+  label,
+  value,
+  onChange,
+  autoComplete = "current-password",
+  placeholder,
+  autoFocus,
+}: {
+  name: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete?: string;
+  placeholder?: string;
+  autoFocus?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <TextField name={name} value={value} onChange={onChange} isRequired fullWidth autoFocus={autoFocus}>
+      <Label>{label}</Label>
+      <InputGroup>
+        <InputGroup.Input type={visible ? "text" : "password"} autoComplete={autoComplete} placeholder={placeholder} />
+        <InputGroup.Suffix className="px-2">
+          <Button
+            type="button"
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label={visible ? "Hide password" : "Show password"}
+            onPress={() => setVisible((current) => !current)}
+          >
+            {visible ? <EyeSlashIcon /> : <EyeIcon />}
+          </Button>
+        </InputGroup.Suffix>
+      </InputGroup>
+    </TextField>
   );
 }
 
