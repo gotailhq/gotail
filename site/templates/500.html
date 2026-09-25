@@ -1,0 +1,39 @@
+<!doctype html>
+<!--
+  goTail's default 500 page (site/templates/500.html).
+
+  Same rules as the 404 next to it: embedded, inline, overridden by a project's
+  templates/500.html. It says nothing about what went wrong — the cause is in the
+  log, where it belongs (see site/errors.go).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{.Title}}{{if .SiteName}} — {{.SiteName}}{{end}}</title>
+  <style>
+    :root { color-scheme: light dark; --fg: #111827; --muted: #6b7280; --bg: #fff; --chip: rgba(127, 127, 127, .1); }
+    @media (prefers-color-scheme: dark) { :root { --fg: #f3f4f6; --muted: #9ca3af; --bg: #0b0d10; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+           font: 16px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding: 2rem; }
+    main { width: 100%; max-width: 34rem; }
+    .status { font-size: .8125rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 .5rem; }
+    h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 .75rem; }
+    p { margin: 0 0 1rem; color: var(--muted); }
+    code { background: var(--chip); border-radius: .25rem; padding: .1rem .35rem; color: var(--fg); word-break: break-all; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="status">{{.Status}} {{.StatusText}}</p>
+    <h1>Something went wrong</h1>
+    <p>
+      The request for <code>{{.Path}}</code> could not be completed.
+      {{if .SiteName}}{{.SiteName}} has logged{{else}}It has been logged{{end}}, so this can be fixed rather than guessed at.
+    </p>
+    <p>If it keeps happening, come back in a little while.</p>
+  </main>
+</body>
+</html>

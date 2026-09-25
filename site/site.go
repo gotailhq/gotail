@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,6 +33,9 @@ type Handler struct {
 	// redirects answers for a path no live page serves. Nil means the project
 	// does not use redirects, and the lookup is skipped entirely.
 	redirects *redirect.Store
+	// logger reports what a response cannot: a 500 whose cause the visitor never
+	// sees, a page template that does not parse. Nil logs to the standard logger.
+	logger *slog.Logger
 	// roots caches the site → root page resolution per request hostname:
 	// hostname -> *rootEntry. Entries expire when page.Store.SiteVersion
 	// changes, so editing a site in the admin takes effect on the next request.
@@ -91,17 +95,17 @@ func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.PathValue("path"), "/")
 	root, err := filepath.Abs(h.staticDir)
 	if err != nil {
-		h.serverError(w)
+		h.serverError(w, r, err)
 		return
 	}
 	full, err := filepath.Abs(filepath.Join(root, rel))
 	if err != nil || !strings.HasPrefix(full, root+string(os.PathSeparator)) {
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	info, err := os.Stat(full)
 	if err != nil || info.IsDir() {
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	http.ServeFile(w, r, full)
@@ -130,7 +134,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	site, ok := h.siteRoot(ctx, r.Host)
 	if !ok {
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	path := site.path
@@ -145,12 +149,12 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		if h.serveRedirect(w, r, site.id) {
 			return
 		}
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	obj, err := page.MaterializePage(ctx, h.db, base)
 	if err != nil {
-		h.serverError(w)
+		h.serverError(w, r, err)
 		return
 	}
 	// A type with no template is not servable: it is managed in the admin and
@@ -161,18 +165,18 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	// is what used to turn this into a server error.
 	templatePath := strings.TrimSpace(obj.TemplatePath())
 	if templatePath == "" {
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	t, err := h.pageTemplate(templatePath)
 	if err != nil {
-		h.serverError(w)
+		h.serverError(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	if err := t.Execute(w, obj); err != nil {
-		h.serverError(w)
+		h.serverError(w, r, err)
 	}
 }
 
@@ -287,12 +291,12 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	path := strings.TrimPrefix(r.PathValue("path"), "/")
 	if path == "" {
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	rc, err := h.mediaStore.Storage().Get(ctx, path)
 	if err != nil {
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	defer rc.Close()
@@ -324,17 +328,17 @@ func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	site, err := h.pages.FindDefaultSite(ctx)
 	if err != nil {
-		h.serverError(w)
+		h.serverError(w, r, err)
 		return
 	}
 	root, err := h.pages.GetPage(ctx, site.RootPageID)
 	if err != nil {
-		h.serverError(w)
+		h.serverError(w, r, err)
 		return
 	}
 	pages, err := h.pages.AllLivePages(ctx)
 	if err != nil {
-		h.serverError(w)
+		h.serverError(w, r, err)
 		return
 	}
 	entries := make([]seo.SitemapEntry, 0, len(pages))
@@ -349,7 +353,7 @@ func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 	}
 	xml, err := seo.SitemapXML(seo.SitemapFromPages(h.baseURL, entries))
 	if err != nil {
-		h.serverError(w)
+		h.serverError(w, r, err)
 		return
 	}
 	writeBody(w, http.StatusOK, "application/xml; charset=utf-8", xml)
@@ -361,17 +365,8 @@ func (h *Handler) robots(w http.ResponseWriter, r *http.Request) {
 	writeBody(w, http.StatusOK, "text/plain; charset=utf-8", []byte(body))
 }
 
-func (h *Handler) notFound(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusNotFound)
-	_, _ = w.Write([]byte("404 Not Found\n"))
-}
-
-func (h *Handler) serverError(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusInternalServerError)
-	_, _ = w.Write([]byte("500 Internal Server Error\n"))
-}
+// The error responses live in errors.go: a 404 and a 500 are served from the
+// project's error page when it has one, and from the plain line when it does not.
 
 // writeBody writes a response body with its content type.
 func writeBody(w http.ResponseWriter, status int, contentType string, body []byte) {

@@ -658,7 +658,11 @@ func (a *App) rebuildSearchIndex() {
 // on it, so a project that changes its mind later is a project that gives a
 // page type a template and restarts.
 func (a *App) mountPublicSite() {
-	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL).WithRedirects(a.redirects())
+	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL).
+		WithRedirects(a.redirects()).
+		// Somewhere to report what a visitor cannot be told: a 500's cause, a
+		// template that does not parse, an error page falling back.
+		WithLogger(a.logger)
 	if page.AnyPublicTemplate() {
 		h.Register(a.mux)
 		a.publicSite.Store(true)
