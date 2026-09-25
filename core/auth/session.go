@@ -14,8 +14,14 @@ import (
 // SessionCookieName is the HttpOnly cookie carrying the session token.
 const SessionCookieName = "gotail_session"
 
-// DefaultSessionTTL is the default session lifetime.
+// DefaultSessionTTL is the default session lifetime: a session that is used
+// within it slides forward, and one that is left alone ends.
 const DefaultSessionTTL = 12 * time.Hour
+
+// RememberedSessionTTL is the lifetime of a session signed in with "remember
+// me": long enough to survive a holiday, short enough that a browser nobody
+// opened again does not stay signed in forever.
+const RememberedSessionTTL = 30 * 24 * time.Hour
 
 // touchInterval bounds how often a lookup rewrites a session's expiry. Sliding
 // expiry on every read would be an UPDATE per API call, and one admin screen
@@ -41,6 +47,9 @@ type sessionRow struct {
 	Email     string    `gorm:"size:255"`
 	Superuser bool      `gorm:"column:is_superuser"`
 	ExpiresAt time.Time `gorm:"index"`
+	// Remembered records which lifetime was granted, so the session keeps being
+	// slid forward by that one rather than by the store's default.
+	Remembered bool
 }
 
 func (sessionRow) TableName() string { return "sessions" }
@@ -83,23 +92,48 @@ func randomToken() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-// Create starts a session for user and returns its cookie token.
+// Create starts a session for user and returns its cookie token: an ordinary
+// session, with the lifetime NewStore was given. A visitor who asked to be
+// remembered gets CreateRemembered instead.
 func (s *Store) Create(userID uint, email string, superuser bool) (string, error) {
+	return s.create(userID, email, superuser, false)
+}
+
+// CreateRemembered starts a session that is meant to outlive the browser window,
+// with RememberedSessionTTL as its lifetime. The cookie written for it is
+// persistent too (see SetSessionCookie), which is what makes "remember me" mean
+// what it says.
+func (s *Store) CreateRemembered(userID uint, email string, superuser bool) (string, error) {
+	return s.create(userID, email, superuser, true)
+}
+
+func (s *Store) create(userID uint, email string, superuser, remember bool) (string, error) {
 	token, err := randomToken()
 	if err != nil {
 		return "", err
 	}
 	row := sessionRow{
-		TokenHash: tokenHash(token),
-		UserID:    userID,
-		Email:     email,
-		Superuser: superuser,
-		ExpiresAt: time.Now().Add(s.ttl),
+		TokenHash:  tokenHash(token),
+		UserID:     userID,
+		Email:      email,
+		Superuser:  superuser,
+		Remembered: remember,
+		ExpiresAt:  time.Now().Add(s.lifetime(remember)),
 	}
 	if err := s.db.Create(&row).Error; err != nil {
 		return "", fmt.Errorf("auth: storing session: %w", err)
 	}
 	return token, nil
+}
+
+// lifetime is how long a session of this kind lasts. Each session is slid
+// forward by its own lifetime (see Get), so a remembered session is not
+// shortened to the ordinary one the first time it is used.
+func (s *Store) lifetime(remember bool) time.Duration {
+	if remember {
+		return RememberedSessionTTL
+	}
+	return s.ttl
 }
 
 // Get returns the live session for token. Expired sessions are deleted as they
@@ -122,7 +156,7 @@ func (s *Store) Get(token string) (*Session, bool) {
 		return nil, false
 	}
 	sess := &Session{UserID: row.UserID, Email: row.Email, Superuser: row.Superuser, ExpiresAt: row.ExpiresAt}
-	if extended := now.Add(s.ttl); extended.Sub(row.ExpiresAt) >= touchInterval {
+	if extended := now.Add(s.lifetime(row.Remembered)); extended.Sub(row.ExpiresAt) >= touchInterval {
 		if err := s.db.Model(&sessionRow{}).Where("token_hash = ?", row.TokenHash).
 			Update("expires_at", extended).Error; err == nil {
 			sess.ExpiresAt = extended

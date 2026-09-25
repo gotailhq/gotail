@@ -19,6 +19,11 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		// Remember is the "remember me" box, in the admin's checkbox convention
+		// (the SPA sends "1" when it is ticked and "" when it is not): the
+		// session gets the long lifetime and a persistent cookie, so closing the
+		// browser does not sign the visitor out.
+		Remember string `json:"remember"`
 	}
 	if err := decodeJSON(r, &in); err != nil {
 		apiError(w, http.StatusBadRequest, "invalid JSON body")
@@ -34,12 +39,24 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	// that covers accounts created before the role existed as well as projects
 	// that create their first users after the admin server was built.
 	s.applyRole(user)
-	token, err := s.sessions.Create(user.ID, user.Email, user.IsSuperuser)
+	remember := in.Remember == "1" || in.Remember == "true"
+	var token string
+	if remember {
+		token, err = s.sessions.CreateRemembered(user.ID, user.Email, user.IsSuperuser)
+	} else {
+		token, err = s.sessions.Create(user.ID, user.Email, user.IsSuperuser)
+	}
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, "session error")
 		return
 	}
-	auth.SetSessionCookie(w, token)
+	// The cookie's life follows the session's: persistent when the visitor asked
+	// to be remembered, a browser-session cookie when they did not.
+	if remember {
+		auth.SetSessionCookie(w, token, auth.RememberedSessionTTL)
+	} else {
+		auth.SetSessionCookie(w, token, 0)
+	}
 	s.record(r, audit.Entry{
 		UserID:     userIDPtr(user.ID),
 		Action:     audit.ActionLogin,

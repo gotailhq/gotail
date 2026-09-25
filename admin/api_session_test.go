@@ -3,10 +3,75 @@ package admin_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gotailhq/gotail/core/auth"
 )
+
+// cookieNamed returns the named cookie from a response.
+func cookieNamed(t *testing.T, w *httptest.ResponseRecorder, name string) *http.Cookie {
+	t.Helper()
+	for _, c := range w.Result().Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no %s cookie in the response", name)
+	return nil
+}
+
+// TestLoginRememberMe: the box decides the session's lifetime and the cookie's
+// together. Remembered means the browser can be closed and reopened signed in;
+// not remembered means the session ends with the browser window.
+func TestLoginRememberMe(t *testing.T) {
+	env := newEnv(t)
+
+	// Without the box: a browser-session cookie, so no Max-Age at all.
+	w, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
+		"email": "admin@test.dev", "password": "pw-admin",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body.String())
+	}
+	if c := cookieNamed(t, w, auth.SessionCookieName); c.MaxAge != 0 {
+		t.Errorf("a plain sign-in wrote Max-Age %d, want a browser-session cookie", c.MaxAge)
+	}
+
+	// With it: a persistent cookie, and a row that lives for weeks.
+	w, _ = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
+		"email": "admin@test.dev", "password": "pw-admin", "remember": "1",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("remembered sign-in: %d %s", w.Code, w.Body.String())
+	}
+	remembered := cookieNamed(t, w, auth.SessionCookieName)
+	if want := int(auth.RememberedSessionTTL.Seconds()); remembered.MaxAge != want {
+		t.Errorf("remembered cookie Max-Age = %d, want %d", remembered.MaxAge, want)
+	}
+	if w, _ := doJSON(t, env, "GET", "/admin/api/me", remembered.Value, nil); w.Code != http.StatusOK {
+		t.Errorf("the remembered session does not resolve: %d", w.Code)
+	}
+
+	var stored struct {
+		ExpiresAt time.Time
+	}
+	if err := env.db.Table("sessions").Where("remembered = ?", true).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Until(stored.ExpiresAt); d < 29*24*time.Hour {
+		t.Errorf("the remembered session is stored with %v left, want about 30 days", d)
+	}
+
+	// The box is "1" or "": an unticked box is not a remembered sign-in.
+	w, _ = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
+		"email": "admin@test.dev", "password": "pw-admin", "remember": "",
+	})
+	if c := cookieNamed(t, w, auth.SessionCookieName); c.MaxAge != 0 {
+		t.Errorf("an unticked box wrote Max-Age %d", c.MaxAge)
+	}
+}
 
 // TestSessionSurvivesRestart: the cookie a signed-in admin holds still
 // authenticates after the process is replaced, because the session is a row in

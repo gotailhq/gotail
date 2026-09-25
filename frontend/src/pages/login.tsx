@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Alert, Button, Input, Label, TextField } from "@heroui/react";
+import { Alert, Button, Checkbox, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { AuthLayout } from "../ui";
 import { useAuth } from "../auth";
@@ -9,6 +9,10 @@ import { useDocumentTitle } from "../hooks";
 export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // Ticked by default: an admin is usually on their own machine, and being
+  // signed out by closing the browser is the surprise, not the safe choice. The
+  // box is there for the times it is not their machine.
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const nav = useNavigate();
@@ -29,7 +33,9 @@ export function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      await api.post("/login", { email, password });
+      // "remember" follows the checkbox convention the rest of the admin uses
+      // for checkboxes: "1" when ticked, "" when not.
+      await api.post("/login", { email, password, remember: remember ? "1" : "" });
       // Re-resolve the session before navigating; otherwise RequireAuth
       // still sees user === null (from the mount-time /me call) and bounces
       // straight back to /login.
@@ -60,6 +66,14 @@ export function LoginPage() {
           <Label>Password</Label>
           <Input autoComplete="current-password" />
         </TextField>
+        <Checkbox isSelected={remember} onChange={setRemember}>
+          <Checkbox.Content>
+            <Checkbox.Control>
+              <Checkbox.Indicator />
+            </Checkbox.Control>
+            <span className="text-sm">Remember me</span>
+          </Checkbox.Content>
+        </Checkbox>
         <Button type="submit" fullWidth isPending={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </Button>

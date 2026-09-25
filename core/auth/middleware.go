@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 type contextKey int
@@ -44,16 +45,23 @@ func RequireAuth(store *Store) func(http.Handler) http.Handler {
 	}
 }
 
-// SetSessionCookie writes the session cookie for a new/refreshed session.
-func SetSessionCookie(w http.ResponseWriter, token string) {
-	http.SetCookie(w, &http.Cookie{
+// SetSessionCookie writes the session cookie for a new session. A ttl of zero
+// writes a browser-session cookie — no Max-Age, so it is gone when the browser
+// closes, which is what a sign-in without "remember me" means. Any other ttl
+// makes it persistent for that long, so the visitor is still signed in after
+// closing the browser: pass RememberedSessionTTL for one of those.
+func SetSessionCookie(w http.ResponseWriter, token string, ttl time.Duration) {
+	c := &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   int(DefaultSessionTTL.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-	})
+	}
+	if ttl > 0 {
+		c.MaxAge = int(ttl.Seconds())
+	}
+	http.SetCookie(w, c)
 }
 
 // ClearSessionCookie removes the session cookie (logout).

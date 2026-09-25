@@ -213,6 +213,55 @@ func TestSessionDestroyUser(t *testing.T) {
 	}
 }
 
+// TestRememberedSessionKeepsItsOwnLifetime: "remember me" is a longer session,
+// and using it slides it forward by its own lifetime — sliding it by the store's
+// default would quietly turn a month into the rest of the day.
+func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
+	db := setup(t)
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	store := auth.NewStore(db, 0) // the ordinary lifetime: 12 hours
+	ordinary, err := store.Create(1, "a@b.co", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remembered, err := store.CreateRemembered(2, "b@c.co", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shortLived, ok := store.Get(ordinary)
+	if !ok {
+		t.Fatal("the ordinary session did not resolve")
+	}
+	if d := time.Until(shortLived.ExpiresAt); d < 11*time.Hour || d > 13*time.Hour {
+		t.Errorf("ordinary session lasts %v, want about 12h", d)
+	}
+
+	longLived, ok := store.Get(remembered)
+	if !ok {
+		t.Fatal("the remembered session did not resolve")
+	}
+	if d := time.Until(longLived.ExpiresAt); d < 29*24*time.Hour {
+		t.Errorf("remembered session lasts %v, want about 30 days", d)
+	}
+
+	// A remembered session that is close to running out is slid forward by its
+	// own lifetime, not by the store's default.
+	if err := db.Table("sessions").Where("user_id = ?", 2).
+		Update("expires_at", time.Now().Add(time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	slid, ok := store.Get(remembered)
+	if !ok {
+		t.Fatal("the near-expiry remembered session did not resolve")
+	}
+	if d := time.Until(slid.ExpiresAt); d < 29*24*time.Hour {
+		t.Errorf("a remembered session was slid to %v, want about 30 days", d)
+	}
+}
+
 // TestSessionPruneExpired: sessions that run out while nobody is looking are
 // dropped at startup, and a live one is not touched.
 func TestSessionPruneExpired(t *testing.T) {
