@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Alert, Button, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { AuthLayout } from "../ui";
@@ -14,8 +14,15 @@ export function LoginPage() {
   const nav = useNavigate();
   const loc = useLocation();
   const from = (loc.state as { from?: string } | null)?.from ?? "/";
-  const { refresh, siteName } = useAuth();
+  const { refresh, siteName, user, loading } = useAuth();
   useDocumentTitle("Sign in");
+
+  // A signed-in visitor who lands here — a bookmark, the back button, an old
+  // tab — is sent on instead of being asked for a password they already gave.
+  // Nothing is painted until the session is known, so the form never flashes
+  // for someone who is about to be redirected away from it.
+  if (loading) return null;
+  if (user) return <Navigate to={from} replace />;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

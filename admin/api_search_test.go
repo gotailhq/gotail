@@ -221,7 +221,10 @@ func TestSearchStaleRowsAreNotOffered(t *testing.T) {
 // than by a handler that always fails.
 func TestSearchWithoutIndexer(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &auth.User{})
-	sessions := auth.NewStore(0)
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	sessions := auth.NewStore(db, 0)
 	enforcer := rbac.NewEnforcer()
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})

@@ -218,8 +218,12 @@ func newEnv(t *testing.T) *testEnv {
 	if err := audit.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
+	// Sessions are stored, not held in memory (gotail.New migrates this too).
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
 
-	sessions := auth.NewStore(0)
+	sessions := auth.NewStore(db, 0)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
@@ -256,12 +260,15 @@ func newEnv(t *testing.T) *testEnv {
 	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, catalog: catalog, admin: adminTok, editor: editorTok}
 }
 
-// restart rebuilds the admin server on the same database, stores and enforcer —
-// exactly what a process restart does — so a test can assert what the startup
-// path does the second time (re-loading policies, re-applying every account's
-// group, and seeding the default groups only once).
+// restart rebuilds the admin server on the same database — exactly what a
+// process restart does — so a test can assert what the startup path does the
+// second time (re-loading policies, re-applying every account's group, and
+// seeding the default groups only once). The session store is rebuilt with it:
+// sessions are rows, so a cookie handed out before the restart still resolves
+// after it (see TestSessionSurvivesRestart).
 func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
+	e.sessions = auth.NewStore(e.db, 0)
 	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, e.catalog, "Test Site",
 		search.NewIndexer(e.db, search.NewPortableBackend(e.db)), redirect.NewStore(e.db))
 }
@@ -1241,8 +1248,11 @@ func makeMultipart(filename string, data []byte) (io.Reader, string) {
 
 func TestSetupFlow(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &auth.User{}, &versioning.Revision{})
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
 
-	sessions := auth.NewStore(0)
+	sessions := auth.NewStore(db, 0)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))

@@ -1,6 +1,8 @@
 package auth_test
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -16,6 +18,17 @@ import (
 func setup(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t, &auth.User{})
+}
+
+// sessionStore is a session store over a fresh database, the way the app builds
+// one (gotail.New migrates the sessions table and hands the store its db).
+func sessionStore(t *testing.T, ttl time.Duration) *auth.Store {
+	t.Helper()
+	db := setup(t)
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	return auth.NewStore(db, ttl)
 }
 
 func TestPasswordHashing(t *testing.T) {
@@ -78,7 +91,7 @@ func TestInactiveUser(t *testing.T) {
 }
 
 func TestSessionStore(t *testing.T) {
-	store := auth.NewStore(time.Minute)
+	store := sessionStore(t, time.Minute)
 
 	token, err := store.Create(7, "a@b.co", true)
 	if err != nil {
@@ -99,7 +112,7 @@ func TestSessionStore(t *testing.T) {
 	}
 
 	// Expired sessions are evicted.
-	short := auth.NewStore(time.Millisecond)
+	short := sessionStore(t, time.Millisecond)
 	tok, _ := short.Create(1, "x@y.z", false)
 	time.Sleep(5 * time.Millisecond)
 	if _, ok := short.Get(tok); ok {
@@ -107,8 +120,131 @@ func TestSessionStore(t *testing.T) {
 	}
 }
 
+// TestSessionSurvivesRestart: sessions are rows, not process memory, so a store
+// built again over the same database — which is what restarting the server does —
+// resolves the cookie the first one handed out.
+func TestSessionSurvivesRestart(t *testing.T) {
+	db := setup(t)
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	before := auth.NewStore(db, time.Hour)
+	token, err := before.Create(7, "a@b.co", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	after := auth.NewStore(db, time.Hour)
+	sess, ok := after.Get(token)
+	if !ok {
+		t.Fatal("the session did not survive a new store over the same database")
+	}
+	if sess.UserID != 7 || sess.Email != "a@b.co" || !sess.Superuser {
+		t.Errorf("session after restart = %+v", sess)
+	}
+
+	// And either side can end it: the row is the session.
+	after.Destroy(token)
+	if _, ok := before.Get(token); ok {
+		t.Error("a session destroyed elsewhere still resolves")
+	}
+}
+
+// TestSessionTokenIsStoredHashed: the cookie's token is never written down, so a
+// copy of the database carries no session anyone can present.
+func TestSessionTokenIsStoredHashed(t *testing.T) {
+	db := setup(t)
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	store := auth.NewStore(db, time.Hour)
+	token, err := store.Create(1, "a@b.co", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stored []string
+	if err := db.Table("sessions").Pluck("token_hash", &stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 1 {
+		t.Fatalf("stored rows = %d, want 1", len(stored))
+	}
+	if stored[0] == token {
+		t.Error("the session token is stored as-is")
+	}
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte(token)))
+	if stored[0] != want {
+		t.Errorf("stored value = %q, want the token's SHA-256", stored[0])
+	}
+}
+
+// TestSessionDestroyUser: ending an account's sessions ends all of them and
+// nobody else's, which is what deactivating or deleting an account relies on.
+func TestSessionDestroyUser(t *testing.T) {
+	db := setup(t)
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	store := auth.NewStore(db, time.Hour)
+	first, err := store.Create(7, "a@b.co", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(7, "a@b.co", false); err != nil {
+		t.Fatal(err)
+	}
+	other, err := store.Create(8, "c@d.co", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n := store.DestroyUser(7); n != 2 {
+		t.Errorf("DestroyUser removed %d sessions, want 2", n)
+	}
+	if _, ok := store.Get(first); ok {
+		t.Error("a destroyed account's session still resolves")
+	}
+	if _, ok := store.Get(other); !ok {
+		t.Error("another account's session was ended")
+	}
+	if n := store.Count(); n != 1 {
+		t.Errorf("live sessions = %d, want 1", n)
+	}
+}
+
+// TestSessionPruneExpired: sessions that run out while nobody is looking are
+// dropped at startup, and a live one is not touched.
+func TestSessionPruneExpired(t *testing.T) {
+	db := setup(t)
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	stale := auth.NewStore(db, time.Millisecond)
+	if _, err := stale.Create(1, "a@b.co", false); err != nil {
+		t.Fatal(err)
+	}
+	live := auth.NewStore(db, time.Hour)
+	liveToken, err := live.Create(2, "b@c.co", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(5 * time.Millisecond)
+	n, err := live.PruneExpired()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("pruned %d sessions, want 1", n)
+	}
+	if _, ok := live.Get(liveToken); !ok {
+		t.Error("a live session was pruned")
+	}
+}
+
 func TestRequireAuthMiddleware(t *testing.T) {
-	store := auth.NewStore(time.Hour)
+	store := sessionStore(t, time.Hour)
 	token, err := store.Create(1, "a@b.co", false)
 	if err != nil {
 		t.Fatal(err)

@@ -46,8 +46,11 @@ func newAccountEnv(t *testing.T) *testEnv {
 	if err := audit.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
 
-	sessions := auth.NewStore(0)
+	sessions := auth.NewStore(db, 0)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))

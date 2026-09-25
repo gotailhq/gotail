@@ -247,8 +247,13 @@ func New(cfg Config) (*App, error) {
 	if err := redirect.Migrate(db); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
+	// Sessions live in the database too, so restarting the server does not sign
+	// everyone out.
+	if err := auth.Migrate(db); err != nil {
+		return nil, fmt.Errorf("gotail: %w", err)
+	}
 
-	sessions := auth.NewStore(0)
+	sessions := auth.NewStore(db, 0)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	// Pages know their own public URL (BasePage.GetURL / GetAbsoluteURL). A
@@ -377,6 +382,23 @@ func (a *App) PruneRevisions() {
 	}
 	if n > 0 {
 		a.logger.Info("gotail: trimmed revisions", "revisions", n, "kept_per_object", maxPerObject)
+	}
+}
+
+// pruneSessions drops the sessions that expired while the server was not
+// running. They are refused on sight anyway; this is what stops the table
+// carrying a row for every browser that was closed and never opened again.
+func (a *App) pruneSessions() {
+	if a.db == nil {
+		return
+	}
+	n, err := a.sessions.PruneExpired()
+	if err != nil {
+		a.logger.Error("gotail: pruning sessions", "error", err)
+		return
+	}
+	if n > 0 {
+		a.logger.Info("gotail: pruned expired sessions", "sessions", n)
 	}
 }
 
@@ -1044,6 +1066,7 @@ func (a *App) Run(addr string) error {
 	a.addr = addr
 	a.StartAuditRetention()
 	a.PruneRevisions()
+	a.pruneSessions()
 	link := a.setupLink(addr)
 	a.printStartup(os.Stdout, addr)
 	if link != "" {
