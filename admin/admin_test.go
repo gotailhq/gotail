@@ -66,16 +66,16 @@ type testStreamPage struct {
 }
 
 func (p testStreamPage) ContentType() string          { return "test.StreamPage" }
-func (p testStreamPage) AllowedParentTypes() []string  { return nil }
-func (p testStreamPage) AllowedChildTypes() []string   { return nil }
+func (p testStreamPage) AllowedParentTypes() []string { return nil }
+func (p testStreamPage) AllowedChildTypes() []string  { return nil }
 func (p testStreamPage) TemplatePath() string         { return "" }
 
 // reqPage carries a plain string field to exercise required-field
 // enforcement on page updates, and a float field to exercise kindFloat.
 type reqPage struct {
 	page.BasePage `gorm:"embedded"`
-	Headline     string  `json:"headline"`
-	Rating       float64 `json:"rating"`
+	Headline      string  `json:"headline"`
+	Rating        float64 `json:"rating"`
 }
 
 func (p reqPage) ContentType() string          { return "test.ReqPage" }
@@ -94,16 +94,17 @@ type author struct {
 	Active bool    `json:"active"`
 }
 
-func (author) TableName() string                { return "test_authors" }
-func (author) DisplayName() string              { return "Authors" }
-func (a author) ListFields() []string           { return []string{"Name"} }
-func (a author) SearchFields() []string         { return []string{"Name", "Bio"} }
+func (author) TableName() string        { return "test_authors" }
+func (author) DisplayName() string      { return "Authors" }
+func (a author) ListFields() []string   { return []string{"Name"} }
+func (a author) SearchFields() []string { return []string{"Name", "Bio"} }
 func (a author) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
 }
-func (author) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+func (author) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+
 // The bio default exercises new-form pre-filling; it is listed in the panel.
-func (author) Defaults() map[string]any         { return map[string]any{"bio": "Default bio"} }
+func (author) Defaults() map[string]any { return map[string]any{"bio": "Default bio"} }
 
 // testSiteSettings is the singleton setting type used by the settings API
 // tests: one editable row per registered type.
@@ -116,32 +117,40 @@ type testSiteSettings struct {
 	Enabled      bool    `json:"enabled"`
 }
 
-func (testSiteSettings) TableName() string  { return "test_site_settings" }
+func (testSiteSettings) TableName() string   { return "test_site_settings" }
 func (testSiteSettings) DisplayName() string { return "Test site settings" }
+
 // No icon registered -> the UI shows the section's default glyph.
 func (testSiteSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Description: "Test settings for the admin suite"}
 }
+
 // Defaults exercise pre-filling of the form while no row exists yet.
 func (testSiteSettings) Defaults() map[string]any {
 	return map[string]any{"enabled": true, "footer_text": "Default footer"}
 }
 
 // Fixture setting types covering the three icon states of /settings-types.
-type testIconSettings struct{ ID uint `gorm:"primarykey"` }
+type testIconSettings struct {
+	ID uint `gorm:"primarykey"`
+}
 
-func (testIconSettings) TableName() string  { return "test_icon_settings" }
+func (testIconSettings) TableName() string   { return "test_icon_settings" }
 func (testIconSettings) DisplayName() string { return "Test icon settings" }
+
 // Custom icon -> served from the project's static directory.
 func (testIconSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Icon: "test/icon.png", Description: "With a custom icon"}
 }
 func (testIconSettings) Defaults() map[string]any { return nil }
 
-type testNoIconSettings struct{ ID uint `gorm:"primarykey"` }
+type testNoIconSettings struct {
+	ID uint `gorm:"primarykey"`
+}
 
-func (testNoIconSettings) TableName() string  { return "test_no_icon_settings" }
+func (testNoIconSettings) TableName() string   { return "test_no_icon_settings" }
 func (testNoIconSettings) DisplayName() string { return "Test no-icon settings" }
+
 // DisableIcon -> the row icon is disabled entirely.
 func (testNoIconSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{DisableIcon: true, Description: "Icon disabled"}
@@ -161,6 +170,7 @@ func (testDirectSnippet) DisplayName() string                { return "Direct sn
 func (a testDirectSnippet) ListFields() []string             { return []string{"Name"} }
 func (a testDirectSnippet) SearchFields() []string           { return []string{"Name"} }
 func (a testDirectSnippet) EditFields() []snippet.FieldGroup { return nil }
+
 // Direct -> its own sidebar entry instead of a row under Snippets.
 func (testDirectSnippet) Meta() snippet.SnippetMeta {
 	return snippet.SnippetMeta{Direct: true}
@@ -169,10 +179,13 @@ func (testDirectSnippet) Defaults() map[string]any { return nil }
 
 // Fixture setting type covering Direct: it gets its own sidebar entry instead
 // of being listed on the Settings page.
-type testDirectSettings struct{ ID uint `gorm:"primarykey"` }
+type testDirectSettings struct {
+	ID uint `gorm:"primarykey"`
+}
 
-func (testDirectSettings) TableName() string  { return "test_direct_settings" }
+func (testDirectSettings) TableName() string   { return "test_direct_settings" }
 func (testDirectSettings) DisplayName() string { return "Test direct settings" }
+
 // Direct -> its own sidebar entry instead of a row on the Settings page.
 func (testDirectSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Direct: true, Description: "Moved to the sidebar"}
@@ -185,6 +198,8 @@ func TestMain(m *testing.M) {
 	page.RegisterPageType(&testPage{})
 	page.RegisterPageType(&testStreamPage{})
 	page.RegisterPageType(&reqPage{})
+	page.RegisterPageType(&panelledPage{})
+	page.RegisterPageType(&promoteOnlyPage{})
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(author{})
 	snippet.RegisterSnippet(testDirectSnippet{})

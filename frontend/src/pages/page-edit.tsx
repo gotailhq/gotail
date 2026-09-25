@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Button, Card, Chip } from "@heroui/react";
+import { Button, Card, Chip, Tabs } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
-import { Field } from "../fields";
+import { Field, fieldSections } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { Crumb, FieldView } from "../types";
-import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FormActionBar, PageHeader, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FormActionBar, FormSection, PageHeader, UnsavedChangesDialog } from "../ui";
 import { ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { usePageIndex } from "../pagelookup";
@@ -17,12 +17,78 @@ type EditData = {
   fields: FieldView[];
 };
 
+// The fields arrive in the order the editor should read them, each marked with
+// the tab it belongs to (FieldView.tab). Tabs are the framework's split — what
+// the page says, and how it is found — and the first one opens; a page type's own
+// panels are sections inside Content, not tabs.
+//
+// The open tab is component state rather than a query parameter on purpose: the
+// editor blocks navigation while there are unsaved edits (useUnsavedChanges), and
+// a tab that moved the URL would trip that guard on every click.
+function tabsOf(fields: FieldView[]): FieldTab[] {
+  const tabs: FieldTab[] = [];
+  for (const field of fields) {
+    // A field with no tab joins the first one rather than inventing a tab of its
+    // own, which is what keeps a form that declares nothing on one panel.
+    const name = field.tab || tabs[0]?.name || "";
+    const existing = tabs.find((t) => t.name === name);
+    if (existing) existing.fields.push(field);
+    else tabs.push({ name, fields: [field] });
+  }
+  return tabs;
+}
+
+type FieldTab = { name: string; fields: FieldView[] };
+
+// How much of the tab strip to leave above a tab that was just opened: enough for
+// the strip to read as being at the top of the view, not so much that it looks
+// like the editor scrolled itself somewhere at random (see the layout effect in
+// PageEditPage).
+const TAB_STRIP_GAP = 12;
+
 export function PageEditPage() {
   const { id } = useParams();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
+  const [openTab, setOpenTab] = useState("");
+  // The tab strip, and where the page was before a tab was clicked (see the layout
+  // effect below).
+  const strip = useRef<HTMLDivElement>(null);
+  const wasAt = useRef<number | null>(null);
+  // The tab a failed save pointed at, marked until the next attempt: the editor
+  // has already switched to it, and the mark says why.
+  const [blamedTab, setBlamedTab] = useState("");
+
+  // Switching tabs changes how tall the page is, and Promote is a fraction of
+  // Content: if the editor is scrolled past the new tab's height the browser clamps
+  // the scroll position, which drops them at the bottom of a form whose tab strip is
+  // now off the top of the screen — with no sign of which tab they landed on. When
+  // that happens, the strip is brought back into view and the new tab starts under
+  // it.
+  //
+  // Only then. Where the page was before the click is remembered so that this can
+  // tell a clamp apart from a switch that moved nobody: the browser clamps at the
+  // layout the panel swap causes, so a scroll position that has not changed means
+  // the reader is still where they were reading, and scrolled to the strip for them
+  // would be a jump — which is exactly what this is supposed to prevent.
+  useLayoutEffect(() => {
+    const before = wasAt.current;
+    wasAt.current = null;
+    if (before === null) return;
+    // Read the strip first: it forces the layout the clamp happens in.
+    const top = strip.current?.getBoundingClientRect().top;
+    if (window.scrollY === before) return;
+    if (top !== undefined && top < 0) window.scrollBy(0, top - TAB_STRIP_GAP);
+  }, [openTab]);
+
+  // showTab is how the open tab changes: it notes where the page is, which is what
+  // the effect above needs to tell a clamp from a switch that moved nobody.
+  function showTab(name: string) {
+    wasAt.current = window.scrollY;
+    setOpenTab(name);
+  }
 
   // The id is the cache key: opening another page is another query, and the one
   // for this page is still there when the editor comes back to it.
@@ -66,11 +132,13 @@ export function PageEditPage() {
       await api.put(`/pages/${id}`, formPayload(data.fields, form));
       toast("ok", "Draft saved");
       form.reset();
+      setBlamedTab("");
       // Refreshes live/has_unpublished_changes so the action bar stays accurate,
       // and the listings the page now appears in.
       await invalidateApi("/pages");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the draft");
+      if (err instanceof ApiError) openBlamedTab(err.fields);
     } finally {
       setBusy(false);
     }
@@ -88,9 +156,11 @@ export function PageEditPage() {
       await api.post(`/pages/${id}/publish`, undefined);
       toast("ok", isLive ? "Page republished" : "Page published");
       form.reset();
+      setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to publish");
+      if (err instanceof ApiError) openBlamedTab(err.fields);
     } finally {
       setBusy(false);
     }
@@ -136,6 +206,20 @@ export function PageEditPage() {
 
   const { page, fields } = data;
 
+  const tabs = tabsOf(fields);
+  // A tab named in openTab that no longer exists (another page type, a reload)
+  // falls back to the first one rather than rendering nothing.
+  const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
+
+  // openBlamedTab looks at the fields the API blamed and opens the tab they are
+  // in — the whole point of a structured refusal, since that field may be behind
+  // a tab the editor is not looking at.
+  function openBlamedTab(names: string[]) {
+    const tab = tabs.find((t) => t.fields.some((f) => names.includes(f.name)));
+    setBlamedTab(tab?.name ?? "");
+    if (tab) showTab(tab.name);
+  }
+
   return (
     <div>
       <Crumbs crumbs={page.breadcrumbs} />
@@ -161,21 +245,59 @@ export function PageEditPage() {
 
       {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
 
-      <Card className={form.dirty ? "max-w-3xl border-accent" : "max-w-3xl"}>
-        <form
-          id="page-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-        >
-          <Card.Content className="space-y-5">
-            {fields.map((f) => (
-              <Field key={f.name} field={f} form={form} />
+      {/* The tabs sit between the header and the card, the way Wagtail's do: a
+          small strip naming the two halves of the page, with the card below
+          holding whichever one is open. The panels are mounted even while
+          unselected, so the StreamField and rich-text editors inside them keep
+          their state — a caret, a drag, focus — across a tab click; CSS hides the
+          unselected ones (see .tabs__panel[inert] in index.css). */}
+      <Tabs className="max-w-3xl" variant="secondary" selectedKey={activeTab} onSelectionChange={(key) => showTab(String(key))}>
+        {/* Nothing may sit between the tabs root and its list container: the
+            variant is styled with a direct-child selector
+            (.tabs--secondary > .tabs__list-container), so a wrapper of our own
+            would quietly take the variant away. The ref is for the switching
+            correction above. */}
+        <Tabs.ListContainer ref={strip} className="mb-3 w-fit">
+          <Tabs.List aria-label="Page fields">
+            {tabs.map((tab) => (
+              <Tabs.Tab key={tab.name} id={tab.name}>
+                {tab.name}
+                {blamedTab === tab.name && (
+                  <span className="text-danger" title="Needs attention">
+                    {" "}
+                    ●
+                  </span>
+                )}
+                <Tabs.Indicator />
+              </Tabs.Tab>
             ))}
-          </Card.Content>
-        </form>
-      </Card>
+          </Tabs.List>
+        </Tabs.ListContainer>
+
+        <Card className={form.dirty ? "max-w-3xl border-accent" : "max-w-3xl"}>
+          <form
+            id="page-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            <Card.Content>
+              {tabs.map((tab) => (
+                <Tabs.Panel key={tab.name} id={tab.name} shouldForceMount>
+                  {fieldSections(tab.fields).map((section, i) => (
+                    <FormSection key={i} title={section.title}>
+                      {section.fields.map((f) => (
+                        <Field key={f.name} field={f} form={form} />
+                      ))}
+                    </FormSection>
+                  ))}
+                </Tabs.Panel>
+              ))}
+            </Card.Content>
+          </form>
+        </Card>
+      </Tabs>
 
       <FormActionBar
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}

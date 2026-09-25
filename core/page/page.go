@@ -199,6 +199,7 @@ func RegisterPageType(proto PageInterface) {
 	if _, exists := pageTypes[ct]; exists {
 		panic(fmt.Sprintf("page: content type %q already registered", ct))
 	}
+	checkPanels(proto)
 	pageTypes[ct] = pageTypeEntry{proto: proto, extras: deriveExtras(proto)}
 	typeOrder = append(typeOrder, ct)
 	sort.Strings(typeOrder)

@@ -2,7 +2,7 @@
 // These replace the old hand-rolled Tailwind class strings so every page uses
 // the same accessible, theme-aware controls.
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { Alert, AlertDialog, Breadcrumbs, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
@@ -80,6 +80,75 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
       <Heading level={4}>{children}</Heading>
       {action}
     </div>
+  );
+}
+
+// FormSection is one panel of a form: a heading that collapses the fields under
+// it. Both forms that declare panels — a page type's EditFields and a snippet's —
+// lay their fields out with it, so a section looks and behaves the same wherever
+// it appears.
+//
+// The fields stay mounted while collapsed, hidden with CSS rather than dropped:
+// the StreamField and rich-text editors hold a caret, a drag and a focus that
+// unmounting would throw away, and reopening a section to an empty editor would
+// be worse than not collapsing at all.
+//
+// One gap between sections, 16px, whatever state they are in: a section of a form
+// is a run of fields under a heading, and the space above the next heading is what
+// says so. It was 32px while every section was open, and an earlier version of
+// this closed the gap under a section that was shut — which moved the section
+// *below* it for a reason nobody had touched, so the gap is the same size always
+// now. The heading sits 20px above its own fields (see .form-section__body in
+// index.css), so fields stay closer to the heading they belong to than to the
+// section after them.
+//
+// Collapsing is animated: the panel's grid track is what moves, so a section of
+// any height opens and closes smoothly without measuring anything first. What is
+// measured is how far it has to travel, because a section holding a long
+// StreamField is thousands of pixels tall and shutting that as fast as a short one
+// throws the rest of the page up the screen. The chevron turns with it, and turns
+// a shade darker on hover, so the heading reads as a control rather than as a
+// caption.
+export function FormSection({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  const bodyId = useId();
+  const section = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+
+  // A fifth of a second for a section of a screen or less, a third of one for the
+  // ones that take several screens to scroll past: the same motion, at a speed the
+  // eye can follow whatever it is moving.
+  function toggle() {
+    const height = body.current?.getBoundingClientRect().height ?? 0;
+    section.current?.style.setProperty("--form-section-duration", `${Math.round(Math.min(360, Math.max(200, height / 10)))}ms`);
+    setOpen((current) => !current);
+  }
+
+  // An empty heading is a section too — the one fields before any panel sit in —
+  // so it takes the same gap, and the last thing in a form takes none.
+  if (title === "") {
+    return <div className="form-section mb-4 space-y-5 last:mb-0">{children}</div>;
+  }
+  return (
+    <section ref={section} className="form-section mb-4 last:mb-0" data-collapsed={!open}>
+      <Heading level={4}>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={toggle}
+          className="group flex w-full items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          <ChevronRightIcon
+            className={`size-4 shrink-0 text-muted transition-transform transition-colors duration-200 ease-out group-hover:text-foreground motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+          />
+          {title}
+        </button>
+      </Heading>
+      <div id={bodyId} ref={body} className="form-section__body">
+        <div className="space-y-5">{children}</div>
+      </div>
+    </section>
   );
 }
 

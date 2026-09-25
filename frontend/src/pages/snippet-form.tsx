@@ -3,31 +3,16 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
-import { Field } from "../fields";
+import { Field, fieldSections } from "../fields";
 import { singularName } from "../format";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
-import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, FormSection, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
 type Form = { type_name: string; fields: FieldView[] };
-
-// Group consecutive fields by panel heading (FieldView.group); an empty
-// group renders without a heading.
-function sections(fields: FieldView[]): { title: string; fields: FieldView[] }[] {
-  const out: { title: string; fields: FieldView[] }[] = [];
-  for (const f of fields) {
-    const last = out[out.length - 1];
-    if (last && last.title === f.group) {
-      last.fields.push(f);
-    } else {
-      out.push({ title: f.group ?? "", fields: [f] });
-    }
-  }
-  return out;
-}
 
 export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   const { table: snippetTable, id } = useParams();
@@ -47,7 +32,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
 
   const listPath = `/snippets/${snippetTable}`;
   const name = data?.type_name ?? "snippet";
-  const secs = data ? sections(data.fields) : [];
+  const secs = data ? fieldSections(data.fields) : [];
   const hasGroups = secs.some((s) => s.title !== "");
   useDocumentTitle(`${mode === "new" ? "New" : "Edit"} ${name}`);
 
@@ -116,14 +101,13 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
               void save();
             }}
           >
-            <Card.Content className="space-y-5">
+            <Card.Content>
               {secs.map((s, i) => (
-                <div key={i} className="space-y-5">
-                  {s.title !== "" && <SectionTitle>{s.title}</SectionTitle>}
+                <FormSection key={i} title={s.title}>
                   {s.fields.map((f) => (
                     <Field key={f.name} field={f} form={form} />
                   ))}
-                </div>
+                </FormSection>
               ))}
             </Card.Content>
           </form>

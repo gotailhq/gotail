@@ -281,6 +281,10 @@ export function StreamEditor({
   const itemsRef = useRef(items);
   const uidsRef = useRef(uids);
   const firstPass = useRef(true);
+  // Set when a pass could not measure anything (the editor was off screen);
+  // the next pass that can see the cards only records, and animates nothing.
+  const resyncNext = useRef(false);
+  const editorRef = useRef<HTMLDivElement>(null);
   // Pointer-drag bookkeeping. dragStart holds the grab point (to tell a real
   // drag from a click, and to keep the card at the same offset under the
   // cursor); dragPos is the latest pointer position. Both are applied to the
@@ -326,12 +330,29 @@ export function StreamEditor({
     });
   };
 
+  // Whether the editor is off screen rather than merely scrolled away. A page
+  // editor keeps both of its tabs mounted and hides the unselected one with
+  // display: none, and offsetParent is null for everything inside such a subtree —
+  // which is exactly the difference that matters here, because a hidden card
+  // measures 0:0 and a card scrolled past the viewport measures correctly.
+  const notOnScreen = () => editorRef.current !== null && editorRef.current.offsetParent === null;
+
   // FLIP: after every commit, compare each card's position with where it was
   // *visually* before the change and animate the delta. Document-relative tops
   // (not viewport) keep page scrolling from triggering spurious animations.
   useLayoutEffect(() => {
     itemsRef.current = items;
     uidsRef.current = uids;
+    // Nothing can be measured while the editor is off screen. Recorded anyway, the
+    // zeroes read as "every card moved by however far the page is scrolled", and
+    // the next pass that can see them plays that as an animation: the whole list
+    // slides, as if the blocks were being dragged. Standing down costs nothing —
+    // there is nothing on screen to animate — and the pass after it re-baselines
+    // instead of animating a move that never happened.
+    if (notOnScreen()) {
+      resyncNext.current = true;
+      return;
+    }
     const seen = new Set<number>();
     const entries: [number, HTMLLIElement][] = [];
     for (const [uid, el] of cardEls.current) {
@@ -344,8 +365,10 @@ export function StreamEditor({
     // Its placeholder stands in for it in the list, and animates like the rest.
     for (const [uid, el] of placeholderEls.current) entries.push([uid, el]);
     // A collapse/expand transition is moving everything below: only record
-    // positions while it runs, never animate (see toggleCollapsed).
-    const holdFlip = performance.now() < collapseAnimUntil.current;
+    // positions while it runs, never animate (see toggleCollapsed). The same goes
+    // for the pass after one that could not measure anything at all.
+    const holdFlip = resyncNext.current || performance.now() < collapseAnimUntil.current;
+    resyncNext.current = false;
     for (const [uid, el] of entries) {
       if (!el.isConnected) continue;
       const top = el.getBoundingClientRect().top + window.scrollY;
@@ -401,6 +424,13 @@ export function StreamEditor({
   // the next render sees no bogus delta to "correct".
   const resyncPrevTops = () => {
     flipOrigins.current.clear();
+    // A collapse can settle while the editor is off screen (a tab click during the
+    // transition), and the layout cannot be read from there: leave the baselines
+    // alone and let the next visible pass put them right.
+    if (notOnScreen()) {
+      resyncNext.current = true;
+      return;
+    }
     for (const [uid, el] of cardEls.current) {
       if (uid === dragUid || !el.isConnected) continue;
       prevTops.current.set(uid, el.getBoundingClientRect().top + window.scrollY);
@@ -410,6 +440,7 @@ export function StreamEditor({
   // Record where every card visually is right now, so the FLIP pass that
   // follows a mutation animates from the true current position.
   const captureFlipOrigins = () => {
+    if (notOnScreen()) return; // 0:0 is not a position to animate from
     for (const [uid, el] of cardEls.current) {
       if (!el.isConnected) continue;
       flipOrigins.current.set(uid, el.getBoundingClientRect().top + window.scrollY);
@@ -631,7 +662,7 @@ export function StreamEditor({
   const picked = allowed.find((b) => b.type === pickType);
 
   return (
-    <div className={nested ? "" : "mt-1"}>
+    <div ref={editorRef} className={nested ? "" : "mt-1"}>
       {items.length === 0 && (
         <div className="block-enter rounded-xl border border-dashed border-border bg-surface-secondary p-4 text-sm text-muted">
           No blocks yet — pick a block type below to add one.
@@ -757,14 +788,20 @@ export function StreamEditor({
                   the card eases down to its header instead of snapping, and the
                   content stays mounted so edits, focus and scroll position
                   survive a collapse. `inert` keeps a collapsed block out of the
-                  tab order and off the accessibility tree. */}
+                  tab order and off the accessibility tree.
+
+                  The clip is the one that hides the folded content, and it is
+                  strict while the block is shut: the roomier clip of an open
+                  block (.ring-room) would let the top of the first field show
+                  under the header. Open, the clip stops short of the fields so
+                  their focus rings are not cut off at the card's edges. */}
               <div
                 className={`grid transition-[grid-template-rows] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
                   isCollapsed ? "grid-rows-[0fr]" : "grid-rows-[1fr]"
                 }`}
                 inert={isCollapsed || undefined}
               >
-                <div className="min-h-0 overflow-hidden">
+                <div className={isCollapsed ? "min-h-0 overflow-hidden" : "ring-room min-h-0"}>
                   {view ? (
                     <BlockEditor
                       view={view}

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/core/seo"
 )
 
 // ErrNotFound is returned when a page does not exist.
@@ -352,8 +354,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 			existing.Title != base.Title ||
 			slugChanged ||
 			existing.SortOrder != base.SortOrder ||
-			existing.MetaTitle != base.MetaTitle ||
-			existing.MetaDescription != base.MetaDescription
+			seoChanged(existing.SEOFields, base.SEOFields)
 		hasUnpublishedChanges := false
 		if existing.Live && changed {
 			hasUnpublishedChanges = true
@@ -363,9 +364,10 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 		updates := map[string]any{
 			"title":                   base.Title,
 			"slug":                    base.Slug,
-			"meta_title":              base.MetaTitle,
-			"meta_description":        base.MetaDescription,
 			"has_unpublished_changes": hasUnpublishedChanges,
+		}
+		for column, value := range seoColumns(base.SEOFields) {
+			updates[column] = value
 		}
 		if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
 			return err
@@ -378,6 +380,44 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 
 	RunAfterSave(ctx, base)
 	return nil
+}
+
+// seoColumns are the page's SEO columns, written as one group by the draft save
+// and by the publish. Every field an editor can change has to be in here: a
+// column missing from this list is a field that saves nowhere, which is what the
+// five that had no form until now were.
+func seoColumns(s seo.SEOFields) map[string]any {
+	return map[string]any{
+		"meta_title":       s.MetaTitle,
+		"meta_description": s.MetaDescription,
+		"og_title":         s.OGTitle,
+		"og_description":   s.OGDescription,
+		"og_image_id":      s.OGImageID,
+		"canonical_url":    s.CanonicalURL,
+		"no_index":         s.NoIndex,
+	}
+}
+
+// seoChanged reports whether a page's SEO fields differ from the stored ones.
+// It compares the values behind the image id rather than the pointers: every read
+// allocates a fresh one, so a pointer comparison would call an unchanged page
+// edited — and mark a live page as having unpublished changes every time it was
+// saved.
+func seoChanged(stored, edited seo.SEOFields) bool {
+	if stored.MetaTitle != edited.MetaTitle ||
+		stored.MetaDescription != edited.MetaDescription ||
+		stored.OGTitle != edited.OGTitle ||
+		stored.OGDescription != edited.OGDescription ||
+		stored.CanonicalURL != edited.CanonicalURL ||
+		stored.NoIndex != edited.NoIndex {
+		return true
+	}
+	switch {
+	case stored.OGImageID == nil || edited.OGImageID == nil:
+		return stored.OGImageID != edited.OGImageID
+	default:
+		return *stored.OGImageID != *edited.OGImageID
+	}
 }
 
 // renameSubtreePaths rewrites the materialized paths of page and all of its
@@ -436,8 +476,9 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 			"slug":                    base.Slug,
 			"url_path":                string(base.URLPath),
 			"last_published_at":       now,
-			"meta_title":              base.MetaTitle,
-			"meta_description":        base.MetaDescription,
+		}
+		for column, value := range seoColumns(base.SEOFields) {
+			updates[column] = value
 		}
 		if existing.FirstPublishedAt == nil {
 			updates["first_published_at"] = now

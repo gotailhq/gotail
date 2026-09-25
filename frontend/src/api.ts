@@ -7,10 +7,24 @@ const BASE = "/admin/api";
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  // Field names the server blamed, when it said which ones (apiFieldError in the
+  // Go admin). Empty when the refusal is about the request as a whole. The page
+  // editor uses them to open the tab a field lives in.
+  fields: string[];
+  constructor(status: number, message: string, fields: string[] = []) {
     super(message);
     this.status = status;
+    this.fields = fields;
   }
+}
+
+// errorParts reads the message and the blamed fields out of an error body.
+function errorParts(data: unknown, fallback: string): [string, string[]] {
+  if (!data || typeof data !== "object") return [fallback, []];
+  const body = data as Record<string, unknown>;
+  const message = "error" in body ? String(body.error) : fallback;
+  const fields = Array.isArray(body.fields) ? body.fields.map(String) : [];
+  return [message, fields];
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -37,11 +51,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     }
   }
   if (!res.ok) {
-    const msg =
-      data && typeof data === "object" && "error" in (data as Record<string, unknown>)
-        ? String((data as Record<string, unknown>).error)
-        : res.statusText;
-    throw new ApiError(res.status, msg);
+    const [msg, fields] = errorParts(data, res.statusText);
+    throw new ApiError(res.status, msg, fields);
   }
   return data as T;
 }
@@ -88,11 +99,8 @@ async function uploadMultipart(path: string, fd: FormData): Promise<unknown> {
     }
   }
   if (!res.ok) {
-    const msg =
-      data && typeof data === "object" && "error" in (data as Record<string, unknown>)
-        ? String((data as Record<string, unknown>).error)
-        : res.statusText;
-    throw new ApiError(res.status, msg);
+    const [msg, fields] = errorParts(data, res.statusText);
+    throw new ApiError(res.status, msg, fields);
   }
   return data;
 }

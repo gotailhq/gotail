@@ -257,10 +257,23 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b := obj.GetBasePage()
-	b.Title = strings.TrimSpace(vals["title"])
-	b.Slug = strings.TrimSpace(vals["slug"])
-	b.MetaTitle = vals["meta_title"]
-	b.MetaDescription = vals["meta_description"]
+	applyBaseFields(b, vals)
+	// The form marks both required; say so rather than storing a page with no
+	// address. Creating a page enforces the same pair (see apiPageNew). Only the
+	// fields that are actually missing are blamed: the editor opens the tab of
+	// the first one, and blaming both would send an editor who emptied the slug
+	// to the title instead.
+	var missing []string
+	if b.Title == "" {
+		missing = append(missing, "title")
+	}
+	if b.Slug == "" {
+		missing = append(missing, "slug")
+	}
+	if len(missing) > 0 {
+		apiFieldError(w, http.StatusBadRequest, "Title and slug are required.", missing...)
+		return
+	}
 
 	// Content-type-specific fields, applied to the same object that SavePage
 	// persists (the embedded BasePage above is its live copy).
@@ -276,7 +289,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		form := vals[name]
 		if isRequiredField(f) && form == "" {
-			apiError(w, http.StatusBadRequest, fmt.Sprintf("field %s is required", f.Name))
+			apiFieldError(w, http.StatusBadRequest, fmt.Sprintf("field %s is required", f.Name), name)
 			return
 		}
 		fv := v.Field(i)
@@ -286,7 +299,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 			min, max, _ = numberParams(f)
 		}
 		if err := setFieldValue(fv, kind, form, min, max); err != nil {
-			apiError(w, http.StatusBadRequest, fmt.Sprintf("Field %s: %v", f.Name, err))
+			apiFieldError(w, http.StatusBadRequest, fmt.Sprintf("Field %s: %v", f.Name, err), name)
 			return
 		}
 	}

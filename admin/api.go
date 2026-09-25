@@ -102,6 +102,14 @@ func likePattern(q string) string {
 	return "%" + q + "%"
 }
 
+// apiFieldError is apiError for a refusal that can name the fields it is about.
+// The SPA opens the tab a blamed field lives in, so a page whose slug or SEO
+// title is wrong is looked at instead of merely reported: once fields can be
+// behind a tab, an error that does not say where it is may as well be invisible.
+func apiFieldError(w http.ResponseWriter, status int, message string, fields ...string) {
+	writeJSON(w, status, H{"error": message, "fields": fields})
+}
+
 // requireAuthJSON is the API variant of session auth: unauthenticated
 // requests get a 401 (the SPA navigates to /login) instead of an HTTP
 // redirect. (See middleware.go.)
@@ -324,20 +332,223 @@ func creatablePageTypes() []string {
 	return out
 }
 
-// pageFormFields builds the edit form: base fields first, then the
-// content-type-specific fields.
+// The tabs the page editor lays its fields out in. The order here is the order of
+// the editor's tabs, and the first one is the tab that opens: what the page says,
+// then — after the type's own fields — where it lives and how it is found.
+//
+// A tab is the framework's split, not a page type's. A type lays its own fields
+// out with panels (FieldView.Group) rendered as sections inside Content, the way
+// snippets already do it; see page.Editable.
+const (
+	contentTab = "Content"
+	promoteTab = "Promote"
+)
+
+// pageFormFields builds the edit form: the title, then the content-type-specific
+// fields, then the page's own URL and SEO fields.
+//
+// A page type that implements page.Editable has the last word on both tabs. Each
+// of its two methods describes one tab completely — what it lists is what the tab
+// holds, so a type can add to Promote, or hide the SEO fields it does not use, by
+// naming what it wants. A method left alone means the default for that tab. A
+// field lives where a panel puts it, in exactly one place: validation at
+// registration refuses a field named twice, and a tab that keeps its default
+// skips whatever the other tab's panels took. The title is the one field a
+// declaration has to place — a page that cannot be named is not editable — so it
+// is never a field the form adds behind the type's back.
+//
+// The slug is deliberately in Promote rather than next to the title, as Wagtail
+// has it: a page's address is changed rarely and on purpose, and putting it in
+// the writing tab invites edits that break links. Note that nothing here creates
+// a redirect for the old URL — that is a deliberate gap, not an oversight (see
+// core/redirect).
 func pageFormFields(p page.PageInterface) []FieldView {
+	contentPanels, promotePanels := page.EditPanels(p)
 	base := p.GetBasePage()
-	fields := []FieldView{
-		{Name: "title", Label: "Title", Kind: "text", Value: base.Title, Required: true},
-		{Name: "slug", Label: "Slug", Kind: "text", Value: base.Slug, HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},
-		{Name: "meta_title", Label: "SEO title", Kind: "text", Value: base.MetaTitle},
-		{Name: "meta_description", Label: "SEO description", Kind: "textarea", Value: base.MetaDescription},
+
+	specs := objectFields(reflectValueOf(p))
+	byName := map[string]fieldSpec{}
+	for _, s := range specs {
+		byName[s.Name] = s
+		byName[s.GoName] = s
 	}
-	for _, f := range objectFields(reflectValueOf(p)) {
-		fields = append(fields, fieldViewFromSpec(f))
+
+	// placed records the fields a panel names, so a tab keeping its default does
+	// not offer them a second time. Both tabs are read before either is laid out:
+	// what one tab holds depends on what the other tab's panels took, and on
+	// whether a panel has spoken for the title.
+	placed := map[string]bool{}
+	for _, panels := range [][]page.FieldGroup{contentPanels, promotePanels} {
+		for _, g := range panels {
+			for _, name := range g.Fields {
+				canonical, _ := page.FieldName(p, name)
+				placed[canonical] = true
+			}
+		}
 	}
-	return fields
+	// renderPanels turns declared panels into fields: the type's own come from the
+	// specs, the framework's (title, slug, the SEO fields) from their builders.
+	renderPanels := func(tab string, panels []page.FieldGroup) []FieldView {
+		var out []FieldView
+		for _, g := range panels {
+			for _, name := range g.Fields {
+				canonical, _ := page.FieldName(p, name)
+				if s, ok := byName[name]; ok {
+					fv := fieldViewFromSpec(s)
+					fv.Tab, fv.Group = tab, g.Title
+					out = append(out, fv)
+					continue
+				}
+				if fv, ok := frameworkField(canonical, base); ok {
+					fv.Tab, fv.Group = tab, g.Title
+					out = append(out, fv)
+				}
+			}
+		}
+		return out
+	}
+
+	var content []FieldView
+	if len(contentPanels) > 0 {
+		// The title is the page's identity, and a declared Content tab has to place
+		// it: page.checkPanels refuses a declaration that leaves it out, precisely so
+		// that the title is never a field the form added behind the type's back. This
+		// branch is the leftover case — a type that reached the form without passing
+		// registration — and it stays because a tab without the title is not a form.
+		if !placed["title"] {
+			title, _ := frameworkField("title", base)
+			title.Tab = contentTab
+			content = append(content, title)
+		}
+		content = append(content, renderPanels(contentTab, contentPanels)...)
+	} else {
+		title, _ := frameworkField("title", base)
+		title.Tab = contentTab
+		content = append(content, title)
+		for _, s := range specs {
+			if placed[s.Name] {
+				continue // a Promote panel took it
+			}
+			fv := fieldViewFromSpec(s)
+			fv.Tab = contentTab
+			content = append(content, fv)
+		}
+	}
+
+	var promote []FieldView
+	if len(promotePanels) > 0 {
+		promote = renderPanels(promoteTab, promotePanels)
+	} else {
+		for _, fv := range defaultPromoteFields(base) {
+			if placed[fv.Name] {
+				continue // a Content panel took it
+			}
+			fv.Tab = promoteTab
+			promote = append(promote, fv)
+		}
+	}
+
+	return append(content, promote...)
+}
+
+// defaultPromoteFields is the Promote tab as it stands when a page type says
+// nothing about it: the page's address, then how it is described to search
+// engines and to the people it is shared with.
+func defaultPromoteFields(base *page.BasePage) []FieldView {
+	var out []FieldView
+	for _, name := range []string{
+		"slug", "meta_title", "meta_description", "og_title", "og_description",
+		"og_image_id", "canonical_url", "no_index",
+	} {
+		if fv, ok := frameworkField(name, base); ok {
+			out = append(out, fv)
+		}
+	}
+	return out
+}
+
+// frameworkField builds a form field the editor owns rather than the page type,
+// by form name. It answers false for a name that is not one of them.
+func frameworkField(name string, base *page.BasePage) (FieldView, bool) {
+	switch name {
+	case "title":
+		return FieldView{Name: "title", Label: "Title", Kind: "text", Value: base.Title, Required: true}, true
+	case "slug":
+		return FieldView{Name: "slug", Label: "Slug", Kind: "text", Value: base.Slug, HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true}, true
+	case "meta_title":
+		return FieldView{Name: "meta_title", Label: "SEO title", Kind: "text", Value: base.MetaTitle, HelpText: "Shown in search results. Empty uses the page title."}, true
+	case "meta_description":
+		return FieldView{Name: "meta_description", Label: "SEO description", Kind: "textarea", Value: base.MetaDescription, HelpText: "The line under the title in search results."}, true
+	case "og_title":
+		return FieldView{Name: "og_title", Label: "Social title", Kind: "text", Value: base.OGTitle, HelpText: "Shown when the page is shared. Empty uses the SEO title."}, true
+	case "og_description":
+		return FieldView{Name: "og_description", Label: "Social description", Kind: "textarea", Value: base.OGDescription, HelpText: "Shown when the page is shared. Empty uses the SEO description."}, true
+	case "og_image_id":
+		return FieldView{Name: "og_image_id", Label: "Social image", Kind: "image", Value: ogImageValue(base.OGImageID), HelpText: "Shown when the page is shared."}, true
+	case "canonical_url":
+		return FieldView{Name: "canonical_url", Label: "Canonical URL", Kind: "text", Value: base.CanonicalURL, HelpText: "The address search engines should credit. Empty uses this page's own URL."}, true
+	case "no_index":
+		return FieldView{Name: "no_index", Label: "Hide from search engines", Kind: "checkbox", Value: strconv.FormatBool(base.NoIndex), Checked: base.NoIndex, HelpText: "Keeps the page out of search results and out of sitemap.xml."}, true
+	}
+	return FieldView{}, false
+}
+
+// ogImageValue renders the social image id as the form's string value, empty
+// when the page has none.
+func ogImageValue(id *uint) string {
+	if id == nil {
+		return ""
+	}
+	return strconv.FormatUint(uint64(*id), 10)
+}
+
+// applyBaseFields writes the page's own form fields — the title and the URL and
+// SEO fields pageFormFields puts around the type's own — from submitted values.
+//
+// The editor and the revision restore both call it, on purpose: a field added to
+// the form and forgotten here would be a field that silently refuses to save,
+// and a restore that quietly drops it is worse than a restore that fails. A key
+// the caller left out is left alone, so a partial form or an old snapshot cannot
+// empty a field it never mentioned.
+func applyBaseFields(b *page.BasePage, vals map[string]string) {
+	if v, ok := vals["title"]; ok {
+		b.Title = strings.TrimSpace(v)
+	}
+	if v, ok := vals["slug"]; ok {
+		b.Slug = strings.TrimSpace(v)
+	}
+	if v, ok := vals["meta_title"]; ok {
+		b.MetaTitle = v
+	}
+	if v, ok := vals["meta_description"]; ok {
+		b.MetaDescription = v
+	}
+	if v, ok := vals["og_title"]; ok {
+		b.OGTitle = v
+	}
+	if v, ok := vals["og_description"]; ok {
+		b.OGDescription = v
+	}
+	if v, ok := vals["canonical_url"]; ok {
+		b.CanonicalURL = strings.TrimSpace(v)
+	}
+	if v, ok := vals["no_index"]; ok {
+		b.NoIndex = v == "1" || v == "true"
+	}
+	if v, ok := vals["og_image_id"]; ok {
+		b.OGImageID = optionalID(v)
+	}
+}
+
+// optionalID reads a form value that names a row, returning nil for the empty
+// string (a chooser the editor cleared) rather than a pointer to zero.
+func optionalID(value string) *uint {
+	n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
+	if err != nil || n == 0 {
+		return nil
+	}
+	id := uint(n)
+	return &id
 }
 
 // loadPage loads the page by path param and materializes its concrete type.

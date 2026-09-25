@@ -191,8 +191,14 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 
 // applyFormValues copies JSON form values into a page or snippet instance.
 // The binding is generic over struct fields, so the settings API reuses it.
+//
+// Only the values the client sent are written (opt.present). A form posts what it
+// renders, and a snippet's panels can leave a field out on purpose (EditFields):
+// treating "not mentioned" as "cleared" would wipe a field nobody can see, and so
+// nobody can fix — the media and document screens bind the same way for the same
+// reason.
 func applyFormValues(inst reflect.Value, vals map[string]string) error {
-	return bindFormValues(inst, vals, formBindOptions{})
+	return bindFormValues(inst, vals, formBindOptions{present: true})
 }
 
 // apiSnippetNew creates a snippet from raw form values.

@@ -29,6 +29,27 @@ export type FormState = {
   excludePageId?: number;
 };
 
+// FieldSection is one panel of a form: a heading, and the fields under it.
+export type FieldSection = { title: string; fields: FieldView[] };
+
+// fieldSections groups consecutive fields by panel heading (FieldView.group); an
+// empty title renders the fields without a heading. Panels are sections rather
+// than tabs — a snippet's EditFields and a page type's EditFields both land
+// here — so the snippet form and the page editor lay their fields out with this
+// one function.
+export function fieldSections(fields: FieldView[]): FieldSection[] {
+  const out: FieldSection[] = [];
+  for (const f of fields) {
+    const last = out[out.length - 1];
+    if (last && last.title === (f.group ?? "")) {
+      last.fields.push(f);
+    } else {
+      out.push({ title: f.group ?? "", fields: [f] });
+    }
+  }
+  return out;
+}
+
 // Typed snippet ref field: the same card + modal picker as the streamfield
 // snippet_chooser, scoped to one fixed snippet type.
 function SnippetSelect({

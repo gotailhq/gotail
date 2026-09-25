@@ -84,6 +84,109 @@ body {
   color: var(--field-placeholder);
 }
 
+/* Force-mounted tab panels (the page editor's Content and Promote) stay in the
+   DOM while unselected, so the StreamField and rich-text editors inside them keep
+   their state — a caret, a drag, focus — instead of being thrown away on every
+   tab click. React Aria marks those panels inert, which takes them out of
+   interaction and the accessibility tree but leaves them painted, so the whole
+   other tab renders underneath the first one. Hide them here: the selected panel
+   is the one carrying role="tabpanel". */
+.tabs__panel[inert] {
+  display: none;
+}
+
+/* The panel a tab click just revealed eases in, so switching tabs reads as a
+   change of view rather than as the page being replaced. It is a fade and nothing
+   else, with keyframes of its own rather than HeroUI's generic enter/exit pair:
+   those carry a transform and a filter as well, and a filter over a panel holding
+   a whole StreamField — thousands of nodes, several of which measure themselves as
+   they render — puts every one of them on a different rendering surface. Opacity
+   cannot move anything, and it replays on every switch without any state to keep,
+   because the rule stops matching while a panel is inert. */
+@keyframes tab-panel-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.tabs__panel:not([inert]) {
+  animation: tab-panel-in 160ms var(--ease-out-quad) both;
+}
+
+/* One section of a form (ui.tsx FormSection) opens and closes here; the gap to the
+   next section is a plain margin on the section itself (see the classes in
+   ui.tsx), the same whether the section is open or shut.
+
+   The space between a heading and its fields is this body's own margin rather than
+   a gap the section keeps between its children. Collapsed, the section is a heading
+   and nothing else, and a gap left behind under that heading is space between two
+   headings nobody asked for — it used to sit on top of the gap below and make a
+   stack of collapsed sections look twice as far apart as they were.
+
+   The fields are never unmounted, so the track they sit in is what animates: 1fr
+   to 0fr takes the content's own height without anyone measuring it, which is the
+   part HeroUI's accordion gets from a height it reads in JavaScript. The shape of
+   the motion is HeroUI's too — height and opacity on the same easing curve.
+
+   The duration is not: FormSection sets --form-section-duration from how tall the
+   section is, because a section holding a long StreamField is thousands of pixels
+   and shutting that in the time a short one takes throws the rest of the page up
+   the screen in one lurch. Visibility is what takes the collapsed fields out of
+   the tab order; its delay is what keeps them on screen for the animation. */
+.form-section__body {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-top: 20px;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--form-section-duration, 200ms) var(--ease-out-quad),
+    opacity var(--form-section-duration, 200ms) var(--ease-out),
+    margin-top var(--form-section-duration, 200ms) var(--ease-out-quad),
+    visibility 0s;
+}
+
+.form-section[data-collapsed="true"] .form-section__body {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--form-section-duration, 200ms) var(--ease-out-quad),
+    opacity var(--form-section-duration, 200ms) var(--ease-out),
+    margin-top var(--form-section-duration, 200ms) var(--ease-out-quad),
+    visibility 0s linear var(--form-section-duration, 200ms);
+}
+
+/* The fields are the thing that gets clipped — and clipping them is also what
+   lets the track close at all. A grid item's automatic minimum size is its
+   content, so without this the row refuses to shrink past the section's own
+   height: 0fr resolves to the full 4255px of a long StreamField and the section
+   hides its fields without giving the space back. The clip stops 6px outside the
+   fields rather than at their edge, so the ring of the first and last field in a
+   section is not cut in half; a collapsed section paints nothing either way,
+   because its body is hidden from the accessibility tree and the screen both. */
+.form-section__body > * {
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+
+/* A collapsing container hides its content by clipping it, and clipping is what
+   keeps a folded section from painting its fields under its heading. But an
+   input's focus ring is painted *outside* the input, so the same clip crops it:
+   the ring is cut off down one side of a section's first and last field, and along
+   both edges of every field inside a StreamField block.
+
+   This is clipping that stops a little way short of its box, so the ring has room
+   and nothing else does — 6px is the most any field needs (a 2px ring, or a 2px
+   outline 2px out). A collapsed container keeps strict clipping instead, because
+   the margin would let the top few pixels of its first field show under a heading
+   (see how a StreamField block's body is clipped in blocks/editor.tsx). */
+.ring-room {
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+
 /* Sticky action bars (page edit) need to sit above table content while
    scrolling but stay legible over the page canvas. */
 .action-bar {
@@ -127,5 +230,12 @@ body {
   .block-enter,
   .block-exit {
     animation: none;
+  }
+  .tabs__panel:not([inert]) {
+    animation: none;
+  }
+  .form-section__body,
+  .form-section[data-collapsed="true"] .form-section__body {
+    transition: none;
   }
 }

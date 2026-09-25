@@ -94,18 +94,18 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 		return err
 	}
 	b := obj.GetBasePage()
+	vals := snapshotStrings(data)
+	// Neither field may be emptied by a snapshot: a revision that predates them,
+	// or one that carries an empty value, keeps whatever the page has now.
+	delete(vals, "title")
+	delete(vals, "slug")
 	if t, ok := data["title"].(string); ok && t != "" {
-		b.Title = t
+		vals["title"] = t
 	}
 	if sl, ok := data["slug"].(string); ok && sl != "" {
-		b.Slug = sl
+		vals["slug"] = sl
 	}
-	if mt, ok := data["meta_title"].(string); ok {
-		b.MetaTitle = mt
-	}
-	if md, ok := data["meta_description"].(string); ok {
-		b.MetaDescription = md
-	}
+	applyBaseFields(b, vals)
 
 	if err := applySnapshotValues(reflectValueOf(obj), data); err != nil {
 		return err
@@ -151,6 +151,20 @@ func applySnapshotValues(v reflect.Value, data map[string]interface{}) error {
 		}
 	}
 	return nil
+}
+
+// snapshotStrings flattens a stored revision snapshot into the string form the
+// edit form's save path uses, so a restore can go through exactly the same
+// writer. Snapshots are JSON: a checkbox arrives as a bool and an id as a
+// number, both of which render as the strings a form would have posted.
+func snapshotStrings(data map[string]interface{}) map[string]string {
+	vals := make(map[string]string, len(data))
+	for name, raw := range data {
+		if s, err := snapshotValueToString(raw, kindString); err == nil {
+			vals[name] = s
+		}
+	}
+	return vals
 }
 
 // snapshotValueToString renders one snapshot value in the string form that

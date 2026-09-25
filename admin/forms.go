@@ -19,21 +19,26 @@ import (
 // AllowedBlocks describing every block type the field accepts, so the SPA can
 // render a proper block editor instead of raw JSON.
 type FieldView struct {
-	Name          string                   `json:"name"`
-	Label         string                   `json:"label"`
-	Kind          string                   `json:"kind"`
-	Value         string                   `json:"value,omitempty"`
-	Checked       bool                     `json:"checked,omitempty"`
-	Options       []Option                 `json:"options,omitempty"`
-	HelpText      string                   `json:"help_text,omitempty"`
-	Required      bool                     `json:"required,omitempty"`
-	AllowedBlocks []streamfield.BlockView  `json:"allowed_blocks,omitempty"`
-	SnippetTable  string                   `json:"snippet_table,omitempty"` // typed snippet refs
-	Group         string                   `json:"group,omitempty"`       // panel heading; consecutive fields share one
-	DateMode      string                   `json:"date_mode,omitempty"`   // time fields: date | datetime (default) | time
-	MinValue      *float64                 `json:"min,omitempty"`         // number fields: declared bounds/step
-	MaxValue      *float64                 `json:"max,omitempty"`
-	Step          *float64                 `json:"step,omitempty"`
+	Name          string                  `json:"name"`
+	Label         string                  `json:"label"`
+	Kind          string                  `json:"kind"`
+	Value         string                  `json:"value,omitempty"`
+	Checked       bool                    `json:"checked,omitempty"`
+	Options       []Option                `json:"options,omitempty"`
+	HelpText      string                  `json:"help_text,omitempty"`
+	Required      bool                    `json:"required,omitempty"`
+	AllowedBlocks []streamfield.BlockView `json:"allowed_blocks,omitempty"`
+	SnippetTable  string                  `json:"snippet_table,omitempty"` // typed snippet refs
+	// Tab is the editor tab a field belongs to — a page's Content or Promote —
+	// and empty on every form that has none, which is all of them but a page's.
+	// It is the framework's split, never a page type's: a type lays its own
+	// fields out in panels instead (see Group).
+	Tab      string   `json:"tab,omitempty"`
+	Group    string   `json:"group,omitempty"`     // panel heading; consecutive fields share one
+	DateMode string   `json:"date_mode,omitempty"` // time fields: date | datetime (default) | time
+	MinValue *float64 `json:"min,omitempty"`       // number fields: declared bounds/step
+	MaxValue *float64 `json:"max,omitempty"`
+	Step     *float64 `json:"step,omitempty"`
 }
 
 // Option is one choice of a select control; Selected marks the option
@@ -64,13 +69,14 @@ const (
 // fieldSpec is one editable field of an object, in stable declaration order.
 type fieldSpec struct {
 	Name         string
-	GoName       string   // Go field name; Name is its JSON tag when present
-	Label        string   // display label: the label tag, or the humanized Go name
-	HelpText     string   // from the help tag; empty when unset
+	GoName       string // Go field name; Name is its JSON tag when present
+	Label        string // display label: the label tag, or the humanized Go name
+	HelpText     string // from the help tag; empty when unset
 	Kind         fieldKind
 	Value        string                  // current value rendered as a string
 	Allowed      []streamfield.BlockView // stream fields: allowed block descriptions
 	SnippetTable string                  // typed snippet refs: the snippet table
+	Group        string                  // from the gotail tag: the panel/tab the field lives in
 	Required     bool                    // gorm-style: plain string is required, *string optional
 	DateMode     string                  // time fields: "date", "time" or "datetime" (default)
 	MinValue     *float64                // number fields: declared min/max/step from the gotail tag
@@ -383,7 +389,7 @@ func humanize(s string) string {
 // fieldViewFromSpec converts a reflection-derived fieldSpec into the view
 // model consumed by the SPA.
 func fieldViewFromSpec(f fieldSpec) FieldView {
-	fv := FieldView{Name: f.Name, Label: f.Label, HelpText: f.HelpText, Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable, Required: f.Required, DateMode: f.DateMode, MinValue: f.MinValue, MaxValue: f.MaxValue, Step: f.Step}
+	fv := FieldView{Name: f.Name, Label: f.Label, HelpText: f.HelpText, Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable, Group: f.Group, Required: f.Required, DateMode: f.DateMode, MinValue: f.MinValue, MaxValue: f.MaxValue, Step: f.Step}
 	if f.Kind == kindBool {
 		fv.Checked = f.Value == "true" || f.Value == "1"
 	}
