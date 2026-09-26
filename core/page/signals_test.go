@@ -19,24 +19,26 @@ func TestPageSignals(t *testing.T) {
 	p.BasePage.Slug = "s"
 
 	var called []string
-	hooks.RegisterHook(hooks.HookBeforePageSave, func(ctx context.Context, args ...any) any {
-		called = append(called, "before_save")
+	// A handler typed to the page type hears about that type; one that asked for
+	// the base page hears about every page, and reads the fields they all have.
+	hooks.BeforeSave(func(ctx context.Context, p *SectionPage) error {
+		called = append(called, "saving")
 		return nil
 	})
-	hooks.RegisterHook(hooks.HookAfterPageSave, func(ctx context.Context, args ...any) any {
-		called = append(called, "after_save")
+	hooks.AfterSave(func(ctx context.Context, p *page.BasePage) error {
+		called = append(called, "saved:"+p.Title)
 		return nil
 	})
 
 	if err := s.CreatePage(ctx, root, p); err != nil {
 		t.Fatalf("CreatePage: %v", err)
 	}
-	if len(called) != 2 || called[0] != "before_save" || called[1] != "after_save" {
+	if len(called) != 2 || called[0] != "saving" || called[1] != "saved:S" {
 		t.Errorf("signal order = %v", called)
 	}
 
-	// A hook returning an error aborts the save.
-	hooks.RegisterHook(hooks.HookBeforePageSave, func(ctx context.Context, args ...any) any {
+	// A hook returning an error refuses the save.
+	hooks.BeforeSave(func(ctx context.Context, p *SectionPage) error {
 		return errors.New("boom")
 	})
 	p2 := &SectionPage{}

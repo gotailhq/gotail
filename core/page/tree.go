@@ -268,7 +268,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	base.URLPath = base.Path
 	base.ContentType = p.ContentType()
 
-	if err := RunBeforeSave(ctx, base); err != nil {
+	if err := RunBeforeSave(ctx, p); err != nil {
 		return err
 	}
 
@@ -295,7 +295,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		return err
 	}
 
-	RunAfterSave(ctx, base)
+	RunAfterSave(ctx, p)
 	return nil
 }
 
@@ -318,7 +318,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 	if err := ValidateSlug(base.Slug); err != nil {
 		return err
 	}
-	if err := RunBeforeSave(ctx, base); err != nil {
+	if err := RunBeforeSave(ctx, p); err != nil {
 		return err
 	}
 
@@ -378,7 +378,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 		return err
 	}
 
-	RunAfterSave(ctx, base)
+	RunAfterSave(ctx, p)
 	return nil
 }
 
@@ -461,7 +461,6 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
 	}
-	RunBeforePublish(ctx, base)
 
 	now := time.Now().UTC()
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -495,7 +494,7 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 	base.Live = true
 	base.HasUnpublishedChanges = false
 	base.LastPublishedAt = &now
-	RunAfterPublish(ctx, base)
+	RunAfterPublish(ctx, p)
 	return nil
 }
 
@@ -510,7 +509,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 		return err
 	}
 	base.Live = false
-	RunAfterUnpublish(ctx, base)
+	RunAfterUnpublish(ctx, p)
 	return nil
 }
 
@@ -596,9 +595,15 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 // DeletePage soft-deletes the page. With cascade=true all descendants are
 // soft-deleted as well.
 func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error {
-	RunBeforeDelete(ctx, p)
+	// Signals report the page itself rather than the row: materialized before the
+	// delete, because afterwards there is nothing left to read. A page whose type
+	// is no longer registered has nothing to report and is passed over.
+	full, err := s.GetMaterialized(ctx, p.ID)
+	if err != nil {
+		full = nil
+	}
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Collect the subtree IDs first so their extras rows can be removed.
 		var ids []uint
 		q := tx.Model(&BasePage{}).Where("id = ?", p.ID)
@@ -636,7 +641,9 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		return err
 	}
 
-	RunAfterDelete(ctx, p)
+	if full != nil {
+		RunAfterDelete(ctx, full)
+	}
 	return nil
 }
 

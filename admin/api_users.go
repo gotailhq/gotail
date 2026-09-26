@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-
 	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
@@ -214,6 +214,7 @@ func (s *Server) accountFormFields(u auth.UserModel, creating, canManageRoles bo
 func applyAccountFields(u auth.UserModel, in map[string]string) error {
 	return applyModelFields(u, in, accountFieldNames)
 }
+
 // canManageRoles reports whether the request may assign groups: superusers and
 // holders of user:manage.
 func (s *Server) canManageRoles(w http.ResponseWriter, r *http.Request) bool {
@@ -311,6 +312,7 @@ func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.applyRole(b)
+	hooks.Fire(r.Context(), hooks.HookAfterSave, u)
 	writeJSON(w, http.StatusCreated, H{"id": b.ID})
 }
 
@@ -432,6 +434,7 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	hooks.Fire(ctx, hooks.HookAfterSave, u)
 	s.applyRole(b)
 	// A deactivated account loses its sessions straight away.
 	if !b.IsActive {
@@ -462,7 +465,8 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.enforcer.SetRole(rbac.UserKey(b.ID), "") // drop the stale role assignment
-	s.sessions.DestroyUser(b.ID)              // and any live session
+	s.sessions.DestroyUser(b.ID)               // and any live session
+	hooks.Fire(r.Context(), hooks.HookAfterDelete, u)
 	w.WriteHeader(http.StatusNoContent)
 }
 

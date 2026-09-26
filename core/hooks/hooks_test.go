@@ -1,37 +1,223 @@
-package hooks
+package hooks_test
 
 import (
 	"context"
 	"errors"
-	"strings"
+	"fmt"
 	"testing"
+
+	"github.com/gotailhq/gotail/core/hooks"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/snippet"
 )
 
-func TestHookOrderAndResults(t *testing.T) {
-	defer Reset()
-	RegisterHook(HookAfterPageSave, func(ctx context.Context, args ...any) any { return "first" })
-	RegisterHook(HookAfterPageSave, func(ctx context.Context, args ...any) any { return "second" })
+// articlePage is one page type of the test's own, so that a handler can be typed
+// to it and be narrowed to it.
+type articlePage struct {
+	page.BasePage `gorm:"embedded"`
+	Summary       string `json:"summary"`
+}
 
-	res := ExecuteHooks(context.Background(), HookAfterPageSave, "arg")
-	if len(res) != 2 || res[0] != "first" || res[1] != "second" {
-		t.Errorf("results = %v", res)
+func (articlePage) ContentType() string          { return "hooks.ArticlePage" }
+func (articlePage) TemplatePath() string         { return "" }
+func (articlePage) AllowedParentTypes() []string { return nil }
+func (articlePage) AllowedChildTypes() []string  { return nil }
+
+// authorSnippet is a snippet type, for the families narrowed by table.
+type authorSnippet struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
+func (authorSnippet) TableName() string                { return "hooks_authors" }
+func (authorSnippet) DisplayName() string              { return "Authors" }
+func (authorSnippet) ListFields() []string             { return []string{"Name"} }
+func (authorSnippet) SearchFields() []string           { return nil }
+func (authorSnippet) EditFields() []snippet.FieldGroup { return nil }
+func (authorSnippet) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+func (authorSnippet) Defaults() map[string]any         { return nil }
+
+func TestPageHooksAreNarrowed(t *testing.T) {
+	defer hooks.Reset()
+	ctx := context.Background()
+
+	var typed, anyPage []string
+	// Typed to one page type, so it hears about that type and no other.
+	hooks.AfterPublish(func(ctx context.Context, p *articlePage) error {
+		typed = append(typed, p.BasePage.Title)
+		return nil
+	})
+	// The base page, narrowed by the models named after it.
+	hooks.AfterPublish(func(ctx context.Context, p *page.BasePage) error {
+		anyPage = append(anyPage, p.Title)
+		return nil
+	}, &articlePage{})
+
+	article := &articlePage{}
+	article.BasePage.Title = "Article"
+	other := &otherPage{}
+	other.BasePage.Title = "Other"
+
+	if err := hooks.Fire(ctx, hooks.HookAfterPublish, other); err != nil {
+		t.Fatalf("Fire: %v", err)
 	}
-	if RegisteredCount(HookAfterPageSave) != 2 {
-		t.Errorf("count = %d", RegisteredCount(HookAfterPageSave))
+	if len(typed) != 0 || len(anyPage) != 0 {
+		t.Errorf("a page of another type reached the handlers: %v %v", typed, anyPage)
+	}
+
+	if err := hooks.Fire(ctx, hooks.HookAfterPublish, article); err != nil {
+		t.Fatalf("Fire: %v", err)
+	}
+	if len(typed) != 1 || typed[0] != "Article" {
+		t.Errorf("typed handler got %v", typed)
+	}
+	if len(anyPage) != 1 || anyPage[0] != "Article" {
+		t.Errorf("model-narrowed handler got %v", anyPage)
 	}
 }
 
-func TestHookAbortOnError(t *testing.T) {
-	defer Reset()
-	RegisterHook(HookBeforePageDelete, func(ctx context.Context, args ...any) any { return nil })
-	RegisterHook(HookBeforePageDelete, func(ctx context.Context, args ...any) any { return errors.New("stop") })
+func TestSavingRefusesAndPublishingReports(t *testing.T) {
+	defer hooks.Reset()
+	ctx := context.Background()
+	p := &articlePage{}
+	p.BasePage.Title = "Article"
 
-	res := ExecuteHooks(context.Background(), HookBeforePageDelete)
-	if len(res) != 1 {
-		t.Fatalf("expected single abort result, got %v", res)
+	// A Saving hook's error is the caller's: it refuses the write.
+	hooks.BeforeSave(func(ctx context.Context, p *articlePage) error {
+		return errors.New("no summary")
+	})
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err == nil {
+		t.Error("a refusing BeforeSave hook must return its error")
 	}
-	err, ok := res[0].(error)
-	if !ok || err == nil || !strings.Contains(err.Error(), "aborted") {
-		t.Errorf("abort error = %v", res[0])
+
+	// A published page has already been published: the error is reported, not
+	// handed back as a refusal it cannot be.
+	hooks.AfterPublish(func(ctx context.Context, p *articlePage) error {
+		return errors.New("webhook down")
+	})
+	if err := hooks.Fire(ctx, hooks.HookAfterPublish, p); err != nil {
+		t.Errorf("an error from AfterPublish must not fail the publish: %v", err)
 	}
 }
+
+func TestSnippetHooksAreNarrowedByTable(t *testing.T) {
+	defer hooks.Reset()
+	ctx := context.Background()
+
+	var heard []string
+	hooks.AfterSave(func(ctx context.Context, s *authorSnippet) error {
+		heard = append(heard, s.Name)
+		return nil
+	})
+
+	if err := hooks.Fire(ctx, hooks.HookAfterSave, &authorSnippet{Name: "Ada"}); err != nil {
+		t.Fatalf("Fire: %v", err)
+	}
+	if err := hooks.Fire(ctx, hooks.HookAfterSave, &otherSnippet{}); err != nil {
+		t.Fatalf("Fire: %v", err)
+	}
+	if len(heard) != 1 || heard[0] != "Ada" {
+		t.Errorf("handlers heard %v, want just the author", heard)
+	}
+}
+
+// TestNamingModelsOfAnotherKindIsRefused: a handler typed to a page cannot hold a
+// snippet, so naming one is a registration that would never run — refused while the
+// app starts rather than left dead.
+func TestNamingModelsOfAnotherKindIsRefused(t *testing.T) {
+	defer hooks.Reset()
+
+	refuses := func(what string, register func()) {
+		t.Helper()
+		defer func() {
+			r := recover()
+			if r == nil {
+				t.Fatalf("naming %s was accepted", what)
+			}
+			t.Logf("refused: %v", r)
+		}()
+		register()
+	}
+
+	refuses("a snippet to a page-typed handler", func() {
+		hooks.AfterSave(func(ctx context.Context, p *articlePage) error { return nil },
+			&articlePage{}, &authorSnippet{})
+	})
+	refuses("a page to a snippet-typed handler", func() {
+		hooks.AfterSave(func(ctx context.Context, s *authorSnippet) error { return nil },
+			&articlePage{}, &authorSnippet{})
+	})
+}
+
+// TestNamingModelsOfAnyKindIsAllowed: declaring the receiver as any is asking to
+// hear about several families at once, so the names are the whole narrowing and
+// every one of them reaches the handler.
+func TestNamingModelsOfAnyKindIsAllowed(t *testing.T) {
+	defer hooks.Reset()
+	ctx := context.Background()
+
+	var heard []string
+	hooks.AfterSave(func(ctx context.Context, m any) error {
+		heard = append(heard, fmt.Sprintf("%T", m))
+		return nil
+	}, &articlePage{}, &authorSnippet{})
+
+	if err := hooks.Fire(ctx, hooks.HookAfterSave, &articlePage{}); err != nil {
+		t.Fatalf("Fire page: %v", err)
+	}
+	if err := hooks.Fire(ctx, hooks.HookAfterSave, &authorSnippet{Name: "Ada"}); err != nil {
+		t.Fatalf("Fire snippet: %v", err)
+	}
+	if err := hooks.Fire(ctx, hooks.HookAfterSave, &otherSnippet{}); err != nil {
+		t.Fatalf("Fire other snippet: %v", err)
+	}
+
+	want := []string{"*hooks_test.articlePage", "*hooks_test.authorSnippet"}
+	if len(heard) != len(want) || heard[0] != want[0] || heard[1] != want[1] {
+		t.Errorf("an any-typed handler naming both kinds heard %v, want %v", heard, want)
+	}
+}
+
+// TestRegistrationAfterResetHears: clearing the registry has to clear the typed
+// handlers with it, or the next registration is filed against nothing.
+func TestRegistrationAfterResetHears(t *testing.T) {
+	defer hooks.Reset()
+	ctx := context.Background()
+
+	hooks.AfterSave(func(ctx context.Context, p *articlePage) error { return nil })
+	hooks.Reset()
+
+	var heard int
+	hooks.AfterSave(func(ctx context.Context, p *articlePage) error {
+		heard++
+		return nil
+	})
+	if err := hooks.Fire(ctx, hooks.HookAfterSave, &articlePage{}); err != nil {
+		t.Fatalf("Fire: %v", err)
+	}
+	if heard != 1 {
+		t.Errorf("the handler registered after Reset heard %d events, want 1", heard)
+	}
+}
+
+// otherPage and otherSnippet are here to be *not* the types above.
+type otherPage struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (otherPage) ContentType() string          { return "hooks.OtherPage" }
+func (otherPage) TemplatePath() string         { return "" }
+func (otherPage) AllowedParentTypes() []string { return nil }
+func (otherPage) AllowedChildTypes() []string  { return nil }
+
+type otherSnippet struct {
+	ID uint `json:"id"`
+}
+
+func (otherSnippet) TableName() string                { return "hooks_others" }
+func (otherSnippet) DisplayName() string              { return "Others" }
+func (otherSnippet) ListFields() []string             { return nil }
+func (otherSnippet) SearchFields() []string           { return nil }
+func (otherSnippet) EditFields() []snippet.FieldGroup { return nil }
+func (otherSnippet) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+func (otherSnippet) Defaults() map[string]any         { return nil }

@@ -607,41 +607,34 @@ func (a *App) searchIndexer() *search.Indexer {
 // the type's extras table — which is why the indexer materializes the page
 // rather than reading the argument.
 func (a *App) watchContentForSearch() {
-	index := func(ctx context.Context, args ...any) any {
-		base, ok := args[0].(*page.BasePage)
-		if !ok {
-			return nil
-		}
-		if err := a.searchIndexer().IndexPage(ctx, base); err != nil {
+	// The index mirrors saved and published pages, and forgets deleted ones. It
+	// registers exactly as an application would: the framework uses the API it
+	// hands out.
+	index := func(ctx context.Context, p *page.BasePage) error {
+		if err := a.searchIndexer().IndexPage(ctx, p); err != nil {
 			// Search is a convenience: content that saved successfully must not
 			// be reported as failed because indexing it was not.
 			a.logger.Error("gotail: indexing a page for search", "error", err)
 		}
 		return nil
 	}
-	remove := func(ctx context.Context, args ...any) any {
-		base, ok := args[0].(*page.BasePage)
-		if !ok || base.ContentType == "" || base.ID == 0 {
+	hooks.AfterSave(index)
+	hooks.AfterPublish(index)
+	// Unpublishing changes nothing about the content and everything about
+	// the page, so a mirrored copy has to be rewritten here too — a page
+	// taken offline would otherwise still be reported as live.
+	hooks.AfterUnpublish(index)
+	hooks.AfterDelete(func(ctx context.Context, p *page.BasePage) error {
+		if p.ContentType == "" || p.ID == 0 {
 			return nil
 		}
 		// Removal works from the row's own type and id, so it still works for a
 		// page that can no longer be loaded.
-		if err := a.searchIndexer().Remove(ctx, base.ContentType, base.ID); err != nil {
+		if err := a.searchIndexer().Remove(ctx, p.ContentType, p.ID); err != nil {
 			a.logger.Error("gotail: dropping a page from the search index", "error", err)
 		}
 		return nil
-	}
-	for _, hook := range []hooks.HookType{
-		hooks.HookAfterPageSave,
-		hooks.HookAfterPagePublish,
-		// Unpublishing changes nothing about the content and everything about
-		// the page, so a mirrored copy has to be rewritten here too — a page
-		// taken offline would otherwise still be reported as live.
-		hooks.HookAfterPageUnpublish,
-	} {
-		hooks.RegisterHook(hook, index)
-	}
-	hooks.RegisterHook(hooks.HookAfterPageDelete, remove)
+	})
 }
 
 // rebuildSearchIndex fills an empty index. A project that had content before
@@ -1152,12 +1145,3 @@ func openDB(url string) (*gorm.DB, error) {
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 }
-
-// Re-exports for application-level hook registration.
-var (
-	RegisterHook    = hooks.RegisterHook
-	ExecuteHooks    = hooks.ExecuteHooks
-	RegisteredCount = hooks.RegisteredCount
-)
-
-type HookType = hooks.HookType

@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/setting"
 )
 
@@ -94,6 +95,11 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	// A hook that refuses the save stops it here, before the row is written.
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
+		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	// probe loads the existing row (if any) without touching the bound values.
 	probe := reflect.ValueOf(reg.New()) // *T
 	err := s.db.WithContext(ctx).First(probe.Interface()).Error
@@ -114,5 +120,6 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.searchSetting(ctx, reg.Proto.TableName())
+	hooks.Fire(ctx, hooks.HookAfterSave, inst.Interface())
 	writeJSON(w, http.StatusOK, H{"message": "Settings saved"})
 }

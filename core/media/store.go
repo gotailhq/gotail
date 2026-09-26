@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/chai2010/webp"
+	"github.com/gotailhq/gotail/core/hooks"
 	"gorm.io/gorm"
 )
 
@@ -29,7 +30,7 @@ func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 }
 
 var sniffDecoders = []struct {
-	mime  string
+	mime   string
 	decode func([]byte) (image.Image, error)
 }{
 	{"image/jpeg", jpegDecode},
@@ -103,6 +104,7 @@ func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
 	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
 		return fmt.Errorf("media: recording image: %w", err)
 	}
+	hooks.Fire(ctx, hooks.HookAfterSave, m)
 	return nil
 }
 
@@ -111,6 +113,7 @@ func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
 	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
 		return fmt.Errorf("media: saving image: %w", err)
 	}
+	hooks.Fire(ctx, hooks.HookAfterSave, m)
 	return nil
 }
 
@@ -239,7 +242,8 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 
 // Delete removes an image record, its renditions, and all stored files.
 func (s *Store) Delete(ctx context.Context, id uint) error {
-	img, err := s.GetImage(ctx, id)
+	record, err := s.ImageByID(ctx, id)
+	img := record.Base()
 	if err != nil {
 		return err
 	}
@@ -256,7 +260,11 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	}
 	// Deleting through a fresh instance of the registered model keeps the
 	// condition explicit: the row address is the one the caller asked for.
-	return s.db.WithContext(ctx).Where("id = ?", id).Delete(NewImage()).Error
+	if err := s.db.WithContext(ctx).Where("id = ?", id).Delete(NewImage()).Error; err != nil {
+		return err
+	}
+	hooks.Fire(ctx, hooks.HookAfterDelete, record)
+	return nil
 }
 
 // documentMimes maps the file extensions accepted by UploadDocument to their
@@ -329,6 +337,7 @@ func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
 	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
 		return fmt.Errorf("media: recording document: %w", err)
 	}
+	hooks.Fire(ctx, hooks.HookAfterSave, m)
 	return nil
 }
 
@@ -338,6 +347,7 @@ func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
 	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
 		return fmt.Errorf("media: saving document: %w", err)
 	}
+	hooks.Fire(ctx, hooks.HookAfterSave, m)
 	return nil
 }
 

@@ -37,6 +37,7 @@
 - **Accounts and groups**: sign-in, user management, and permissions.
 - **Audit log**: every change in the admin is recorded — content, accounts, groups, sites, settings — with who, when, from where, and whether it succeeded. Sign-ins, failed sign-ins and refused attempts ("tried to publish, was not allowed") are in there too. Passwords are never written. Can be disabled.
 - **Sitemap and robots.txt**: are generated automatically, and stay up to date as pages change.
+- **Signals**: run your own code when a page is published, unpublished or deleted — every page type, or only the ones you name.
 - **Extensible**: your own user, image and document models, your own permissions, your own content blocks.
 
 
@@ -236,6 +237,47 @@ admin.Audit(r, "Published “Home”")
 
 `AuditRetentionDays` decides how long entries are kept, `DisableAudit` turns the whole thing off and hides the screen.
 
+
+### Signals
+
+Signals run your own code when content changes: a page is published, a snippet is saved, an image is uploaded, an account is created. Anything you might need:
+
+```go
+// One model: the handler receives that model, so all of its own fields are there.
+hooks.BeforeSave(requireSummary, &models.ArticlePage{})
+
+func requireSummary(ctx context.Context, p *models.ArticlePage) error {
+	if p.Summary == "" {
+		return errors.New("an article needs a summary")
+	}
+	return nil
+}
+
+// Multiple types in one handler: the receiver is `any`, so it can hold both,
+// and the model names decide which ones reach it. If you register only pages,
+// you can use `p *page.BasePage` instead of `m any`.
+hooks.AfterSave(audit, &models.ArticlePage{}, &models.AuthorSnippet{})
+
+func audit(ctx context.Context, m any) error {
+	switch v := m.(type) {
+	case *models.ArticlePage: ...
+	case *models.AuthorSnippet: ...
+	}
+	return nil
+}
+```
+
+| hook | what it does |
+| --- | --- |
+| `BeforeSave` | runs before a model is written. Returning an error refuses the save, and the editor is shown your message. |
+| `AfterSave` | runs after a model has been written: a page draft, a snippet, a setting, an image, a document, an account. Creating and updating are the same event. |
+| `AfterDelete` | runs after a model has been deleted, with it as it was just before it went. |
+| `AfterPublish` | runs after a page goes live. |
+| `AfterUnpublish` | runs after a page is taken offline. |
+| `AfterMove` | runs after a page moves, with the URL it left behind. |
+
+Publishing a page that has unsaved edits saves them first, so that publish runs
+`BeforeSave`, `AfterSave` and `AfterPublish`.
 
 ### Your own permissions
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/snippet"
 )
 
@@ -217,6 +218,11 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// A hook that refuses the save stops it here, before anything is written.
+	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
+		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	if err := s.db.WithContext(r.Context()).Create(inst.Interface()).Error; err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -228,6 +234,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	}
 	// The new snippet starts its history (see api_snippet_revisions.go).
 	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "Created")
+	hooks.Fire(r.Context(), hooks.HookAfterSave, inst.Interface())
 	s.searchSnippet(r.Context(), reg.Proto.TableName(), id)
 	writeJSON(w, http.StatusCreated, H{"id": id})
 }
@@ -257,6 +264,10 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
+		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	if err := s.db.WithContext(r.Context()).Save(inst.Interface()).Error; err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -265,6 +276,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 	// Save twice does not pad the history.
 	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "")
 	s.searchSnippet(r.Context(), reg.Proto.TableName(), uint(id))
+	hooks.Fire(r.Context(), hooks.HookAfterSave, inst.Interface())
 	writeJSON(w, http.StatusOK, H{"message": "Snippet saved"})
 }
 
@@ -280,10 +292,15 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inst := freshInstance(reg)
+	// Read the row before it goes: the hook hears about what it held, which is
+	// not available once the delete has run. A row that cannot be read simply
+	// reports nothing.
+	_ = s.db.WithContext(r.Context()).First(inst.Interface(), id).Error
 	if err := s.db.WithContext(r.Context()).Delete(inst.Interface(), id).Error; err != nil {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
+	hooks.Fire(r.Context(), hooks.HookAfterDelete, inst.Interface())
 	s.searchSnippetRemoved(r.Context(), reg.Proto.TableName(), uint(id))
 	w.WriteHeader(http.StatusNoContent)
 }
