@@ -95,24 +95,6 @@ body {
   display: none;
 }
 
-/* The panel a tab click just revealed eases in, so switching tabs reads as a
-   change of view rather than as the page being replaced. It is a fade and nothing
-   else, with keyframes of its own rather than HeroUI's generic enter/exit pair:
-   those carry a transform and a filter as well, and a filter over a panel holding
-   a whole StreamField — thousands of nodes, several of which measure themselves as
-   they render — puts every one of them on a different rendering surface. Opacity
-   cannot move anything, and it replays on every switch without any state to keep,
-   because the rule stops matching while a panel is inert. */
-@keyframes tab-panel-in {
-  from {
-    opacity: 0;
-  }
-}
-
-.tabs__panel:not([inert]) {
-  animation: tab-panel-in 160ms var(--ease-out-quad) both;
-}
-
 /* One section of a form (ui.tsx FormSection) opens and closes here; the gap to the
    next section is a plain margin on the section itself (see the classes in
    ui.tsx), the same whether the section is open or shut.
@@ -229,9 +211,6 @@ body {
   }
   .block-enter,
   .block-exit {
-    animation: none;
-  }
-  .tabs__panel:not([inert]) {
     animation: none;
   }
   .form-section__body,

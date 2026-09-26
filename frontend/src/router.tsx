@@ -13,7 +13,7 @@ import { SetupPage } from "./pages/setup";
 import { MediaDetailPage } from "./pages/media-detail";
 import { MediaListPage } from "./pages/media-list";
 import { NotFoundPage } from "./pages/not-found";
-import { PageEditPage } from "./pages/page-edit";
+import { PageEditRoute } from "./pages/page-edit";
 import { PageNewPage } from "./pages/page-new";
 import { PagesListPage } from "./pages/pages-list";
 import { PageRevisionsPage, SnippetRevisionsPage } from "./pages/revisions";
@@ -67,7 +67,7 @@ export const router = createBrowserRouter(
         { index: true, element: <DashboardPage /> },
         { path: "pages", element: gate(PERM.pageView, <PagesListPage />) },
         { path: "pages/new", element: gate(PERM.pageView, <PageNewPage />) },
-        { path: "pages/:id", element: gate(PERM.pageView, <PageEditPage />) },
+        { path: "pages/:id", element: gate(PERM.pageView, <PageEditRoute />) },
         { path: "pages/:id/revisions", element: gate(PERM.pageView, <PageRevisionsPage />) },
         { path: "snippets", element: gate(PERM.snippetView, <SnippetsIndexPage />) },
         { path: "snippets/:table", element: gate(PERM.snippetView, <SnippetsListPage />) },

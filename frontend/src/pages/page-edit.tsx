@@ -46,6 +46,18 @@ type FieldTab = { name: string; fields: FieldView[] };
 // PageEditPage).
 const TAB_STRIP_GAP = 12;
 
+// The editor's view state — which tab is open, which sections are folded, an error
+// that was dismissed — belongs to the page being edited, and the router hands the
+// same element to every page. Mounted once and reused, it carried that state
+// across: opening the parent page from a breadcrumb (or from the tree, or a
+// chooser) opened on whichever tab the page you left was on. The key is what makes
+// each page a fresh editor; a page you come back to still has its cached form, so
+// nothing is refetched.
+export function PageEditRoute() {
+  const { id } = useParams();
+  return <PageEditPage key={id} />;
+}
+
 export function PageEditPage() {
   const { id } = useParams();
   const [error, setError] = useState("");
