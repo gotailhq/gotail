@@ -10,7 +10,7 @@ export default defineConfig({
   experimental: {
     // An asset referenced from JavaScript or CSS is emitted relative to the
     // module that asks for it, so it inherits the build id the entry carries
-    // (…/assets/<id>/index.js -> …/assets/<id>/gotail-logo.webp) and can be
+    // (…/assets/<id>/index.js -> …/assets/<id>/gotail-logo.svg) and can be
     // cached as immutably as the code around it. index.html keeps absolute
     // paths: that is the one file the server rewrites with the id (see web.go).
     renderBuiltUrl: (_filename, { hostType }) =>
