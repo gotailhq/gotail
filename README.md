@@ -30,13 +30,13 @@
 
 ## 🔥Features
 
-- **Accounts and groups**: sign-in, user management, and permissions.
 - **Pages**: where your content lives, tree-structured, with a revision history and publishing workflow.
 - **Snippets**: reusable content, something that appears in more than one place. Authors, books, movies, and everything in between.
 - **Settings**: site-wide values, like contact details, footer text, and feature flags. Things you would otherwise hardcode.
 - **Media library**: images and documents, with a file pickers & drag-and-drop uploads. Resize, crop and convert images on the fly, without storing a dozen copies (Renditions). No more URL pasting from shady file hosts.
+- **Accounts and groups**: sign-in, user management, and permissions.
 - **Audit log**: every change in the admin is recorded — content, accounts, groups, sites, settings — with who, when, from where, and whether it succeeded. Sign-ins, failed sign-ins and refused attempts ("tried to publish, was not allowed") are in there too. Passwords are never written. Can be disabled.
-- **Signals**: run your own code whenever something changes in the admin: pages get published, snippets created, anything.
+- **Signals**: run your own code whenever something changes in the admin: pages get published, snippets created, etc.
 - **Sitemap and robots.txt**: are generated automatically, and stay up to date as pages change.
 - **Extensible**: your own user, image and document models, your own permissions, your own content blocks.
 
