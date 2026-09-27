@@ -46,7 +46,10 @@ Usage:
   gotail [command]
 
 Commands:
-  init <name>                Scaffold a new GoTail project
+  init <name> [--site-name <name>]   Scaffold a new GoTail project
+
+With no --site-name, init asks for it on the terminal. Run with a pipe or a
+redirect and it takes the project's name instead, so scripts stay scripts.
 
 The development server is not a 'gotail' command: run 'go run .' in the
 project directory. On first start (no admin account yet) it prints a one-time

@@ -144,7 +144,7 @@ func (h *Handler) errorBody(r *http.Request, status int) ([]byte, error) {
 		t, err := h.pageTemplate(path)
 		if err == nil {
 			var body bytes.Buffer
-			if err := t.Execute(&body, h.errorData(r, status)); err == nil {
+			if err := t.ExecuteTemplate(&body, pageTemplateName(path), h.errorData(r, status)); err == nil {
 				return body.Bytes(), nil
 			} else {
 				failures = append(failures, fmt.Errorf("%s: %w", path, err))

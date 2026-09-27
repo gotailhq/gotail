@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"text/template/parse"
 
 	"gorm.io/gorm"
 
@@ -29,7 +30,11 @@ type Handler struct {
 	mediaStore *media.Store
 	staticDir  string
 	baseURL    string
-	templates  sync.Map // path -> *template.Template (cached parsed templates)
+	templates  sync.Map // page template path -> *template.Template (cached, page parsed in)
+	// layouts caches the shared set of a template directory: its layouts and
+	// partials, parsed once. Every page in that directory gets a copy of it with
+	// the page parsed in, so one page's blocks never reach another page.
+	layouts sync.Map // directory -> *template.Template
 	// redirects answers for a path no live page serves. Nil means the project
 	// does not use redirects, and the lookup is skipped entirely.
 	redirects *redirect.Store
@@ -175,7 +180,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	if err := t.Execute(w, obj); err != nil {
+	if err := t.ExecuteTemplate(w, pageTemplateName(templatePath), obj); err != nil {
 		h.serverError(w, r, err)
 	}
 }
@@ -266,23 +271,127 @@ func (h *Handler) toRootPath(ctx context.Context, host string) (rootEntryValue, 
 	return rootEntryValue{path: root.Path, id: site.ID}, nil
 }
 
-// pageTemplate loads and caches the page's HTML template file (resolved
-// relative to the working directory).
+// templateHead is the set of templates a page template extends: the files it
+// asks for by name, so a page extending section.html gets layout.html too.
+const layoutSetName = "…layouts…"
+
+// pageTemplate prepares the template for one page template file, following the
+// chain of templates it extends.
+//
+// A page names the template it extends and the file answers, so a page is never
+// tied to one layout file and a project can layer them:
+//
+//	layout.html:    <title>{{block "title" .}}{{.Title}}{{end}}</title>
+//	section.html:   {{define "title"}}Blog — {{.Title}}{{end}}{{template "layout.html" .}}
+//	article.html:   {{define "title"}}{{.Title}} — Blog{{end}}{{template "section.html" .}}
+//
+// Each file is prepared on its own, into a copy of the templates it extends, so
+// one file's blocks reach its children and nothing else. Parsing a directory
+// into one set would give every page every other page's blocks.
 func (h *Handler) pageTemplate(path string) (*template.Template, error) {
 	if t, ok := h.templates.Load(path); ok {
 		return t.(*template.Template), nil
 	}
+	return h.prepareTemplate(path, map[string]bool{})
+}
+
+// prepareTemplate builds the template for one file: the files it extends, then
+// the file itself parsed last so its definitions are the ones that win.
+func (h *Handler) prepareTemplate(path string, seen map[string]bool) (*template.Template, error) {
+	if t, ok := h.templates.Load(path); ok {
+		return t.(*template.Template), nil
+	}
+	// A file that extends itself would recurse forever; a project that did it
+	// gets an error naming the file rather than a hang.
+	if seen[path] {
+		return nil, fmt.Errorf("site: template %s extends itself", path)
+	}
+	seen[path] = true
+	defer delete(seen, path)
+
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	t, err := template.New(path).Parse(string(b))
+	name := filepath.Base(path)
+
+	// The parent, if this file asks for one: the template it invokes at its own
+	// top level. A template invoked inside a {{define}} or {{block}} is a partial
+	// being pulled in, not a parent being extended.
+	base := template.New(layoutSetName)
+	if parent := extendsName(string(b)); parent != "" {
+		dir := filepath.Dir(path)
+		parentPath := filepath.Join(dir, parent)
+		if _, err := os.Stat(parentPath); err != nil {
+			// Try the name as written, in case it names a path of its own.
+			parentPath = parent
+		}
+		prepared, err := h.prepareTemplate(parentPath, seen)
+		if err != nil {
+			return nil, err
+		}
+		if base, err = prepared.Clone(); err != nil {
+			return nil, err
+		}
+	}
+	t, err := base.New(name).Parse(string(b))
 	if err != nil {
 		return nil, err
 	}
 	h.templates.Store(path, t)
 	return t, nil
 }
+
+// extendsName answers the template a file extends: the name in the first
+// {{template "..."}} action at the file's own top level.
+//
+// The file is parsed to answer it, because the tree keeps apart what the text
+// does not. A {{block}} is desugared into a definition plus a call — the same
+// node as a {{template}} — so the two are told apart by their names: a block's
+// name is defined by the file that invokes it, and a parent's is not. A
+// {{template}} nested inside a {{define}} or a {{block}} is a partial being
+// pulled in, and is not at the file's own top level.
+func extendsName(body string) string {
+	parsed, err := template.New(layoutSetName).Parse(body)
+	if err != nil || parsed.Tree == nil || parsed.Tree.Root == nil {
+		// A file that does not parse is reported when it is parsed for real.
+		return ""
+	}
+	declared := map[string]bool{}
+	for _, other := range parsed.Templates() {
+		declared[other.Name()] = true
+	}
+	return extendFrom(parsed.Tree.Root, declared)
+}
+
+// extendFrom walks a node list for the first template call that extends another
+// file, stepping into the file's own control flow but never into a nested
+// template body.
+func extendFrom(list *parse.ListNode, declared map[string]bool) string {
+	if list == nil {
+		return ""
+	}
+	for _, node := range list.Nodes {
+		switch n := node.(type) {
+		case *parse.TemplateNode:
+			// A block is invoked under a name this file declares; anything else is
+			// another file being asked to render this one.
+			if !declared[n.Name] {
+				return n.Name
+			}
+		case *parse.ListNode:
+			// Control flow: the same body, one level in.
+			if name := extendFrom(n, declared); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// pageTemplateName answers the name a page's template file has inside the set:
+// its file name, which is how the loader names every file it parses.
+func pageTemplateName(path string) string { return filepath.Base(path) }
 
 // serveMedia streams a stored media file. Images are served inline; documents
 // (non-image files) are served as downloads with the record's title as the
