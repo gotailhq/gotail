@@ -58,17 +58,13 @@ type Config struct {
 	// rather than memorable. A missing key is refused; a short one is only warned
 	// about, since a project already running with one should keep running.
 	//
-	// It keys the binding between a session and the password it was created under
-	// (see core/auth), which is what makes changing a password end every other
-	// session. Because that binding is keyed by this value, a copy of the sessions
-	// table is not enough to construct a working session: whoever has it also needs
-	// the key. Rotating the key ends every session, which is a deliberate act
-	// rather than an accident.
+	// It keys the value a session records about its account's password, so a
+	// password change ends other sessions and a copy of the sessions table is not
+	// enough to forge one. Changing it ends every session.
 	//
-	// It is also the place the features that must sign something will read from —
-	// password recovery links, one-time URLs — with a salt per purpose, as Django's
-	// signing docs describe. `gotail init` generates one; `openssl rand -base64 48`
-	// makes another.
+	// Features that need to sign something — password recovery links, one-time
+	// URLs — will read it from here too. `gotail init` generates one;
+	// `openssl rand -base64 48` makes another.
 	SecretKey string
 	// MediaDir is the on-disk directory for uploaded files; defaults to
 	// "media".
@@ -216,6 +212,17 @@ type App struct {
 	defaultSite atomic.Pointer[siteRoot]
 }
 
+// DefaultAdminCSP is the admin's policy when Config says nothing. It describes
+// this admin exactly: one bundle and one stylesheet, both from this origin.
+// Inline styles are allowed because the admin styles elements directly — that
+// is also what keeps a browser extension's injected CSS working. Inline script
+// is not, which is the part that matters: the rich text editor renders stored
+// HTML into the page. The public site gets no policy, since only the project
+// knows what its templates load.
+const DefaultAdminCSP = "default-src 'self'; script-src 'self'; script-src-attr 'none'; " +
+	"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; " +
+	"connect-src 'self' ws:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+
 // SecretKeyMinLength is the length past which New stops warning about the
 // secret. It is a floor on guessing, not a quality bar: 32 bytes of randomness is
 // a different thing from 32 characters that spell something, and only the project
@@ -329,9 +336,8 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 
-	// Sessions are bound to the password they were created under, keyed by the
-	// project's secret: changing a password ends every other session (see
-	// Store.Get). This is the first thing the secret is actually used for.
+	// Ties each session to its account's password, so changing a password ends
+	// other sessions. This is the only thing the secret is used for so far.
 	sessions := auth.NewStore(db, 0)
 	sessions.Configure(auth.NewUserStore(db), cfg.SecretKey)
 	enforcer := rbac.NewEnforcer()
@@ -509,10 +515,9 @@ func (a *App) Handler() http.Handler { return a.withSecurityHeaders(a.mux) }
 // withSecurityHeaders adds the response headers that keep a browser from
 // misbehaving, in one place, for everything the app serves.
 //
-// The set is small on purpose. A content security policy is not set here: the
-// public site renders whatever a project's templates contain, and a policy that
-// broke them would be worse than none, so the admin shell sets its own (see
-// serveSPA). Framing is refused outright — an authenticated admin screen in
+// The set is small on purpose. No content security policy is set: the public
+// site renders whatever a project's templates contain, and a policy that broke
+// them would be worse than none. Framing is refused outright — an admin screen in
 // someone else's frame is a clickjacking target, and nothing here is meant to be
 // embedded.
 func (a *App) withSecurityHeaders(next http.Handler) http.Handler {

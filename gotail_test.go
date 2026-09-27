@@ -573,6 +573,48 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
+// TestAdminContentSecurityPolicy: the admin refuses inline script, and nothing
+// outside the admin is sent a policy — the public site renders a project's
+// templates, so only the project can say what belongs in one.
+func TestAdminContentSecurityPolicy(t *testing.T) {
+	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+
+	// The shell, a versioned asset, and a client-side route that falls back to
+	// the shell: all three come from serveSPA, and all three need the policy.
+	for _, path := range []string{"/admin/", "/admin/assets/index.js", "/admin/pages"} {
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		csp := w.Header().Get("Content-Security-Policy")
+		if csp == "" {
+			t.Errorf("%s: no content security policy", path)
+			continue
+		}
+		// The point of the policy: no source an injected <script> can use.
+		if !strings.Contains(csp, "script-src 'self'") {
+			t.Errorf("%s: script-src is not 'self': %q", path, csp)
+		}
+		if strings.Contains(csp, "script-src 'self' 'unsafe-inline'") {
+			t.Errorf("%s: script-src allows inline script: %q", path, csp)
+		}
+		if !strings.Contains(csp, "script-src-attr 'none'") {
+			t.Errorf("%s: inline event handlers are not refused: %q", path, csp)
+		}
+	}
+
+	for _, path := range []string{"/", "/admin/api/me", "/nope"} {
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if csp := w.Header().Get("Content-Security-Policy"); csp != "" {
+			t.Errorf("%s: sent a policy outside the admin: %q", path, csp)
+		}
+	}
+}
+
 // TestSecurityHeadersHSTSOverHTTPS: HSTS is sent when the site is served over
 // HTTPS, and only then â€” pinning a browser to a scheme the deployment is not
 // using would lock visitors out.

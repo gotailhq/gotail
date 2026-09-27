@@ -78,23 +78,15 @@ func Migrate(db *gorm.DB) error { return db.AutoMigrate(&sessionRow{}) }
 // nobody a sign-in, and what lets two processes serving the same database agree
 // on who is signed in.
 type Store struct {
-	db  *gorm.DB
-	ttl time.Duration
-	// users loads the account a session names, for the password binding below.
+	db    *gorm.DB
+	ttl   time.Duration
 	users *UserStore
-	// secret keys the password binding. A session is only accepted while the
-	// account's password still hashes to what the session recorded, so changing
-	// a password ends every other session — the thing a person who has just
-	// changed their password expects to happen.
+	// secret is the project's signing secret, which keys the hash below.
 	secret string
 }
 
 // NewStore builds a session store over db with the given TTL (zero = default).
-//
-// It also needs the accounts table and the project's signing secret, because a
-// session is bound to the password it was created with: without that binding a
-// stolen cookie would outlive the password change that was meant to revoke it.
-// Configure sets both.
+// Configure supplies the accounts store and the signing secret.
 func NewStore(db *gorm.DB, ttl time.Duration) *Store {
 	if ttl <= 0 {
 		ttl = DefaultSessionTTL
@@ -102,15 +94,9 @@ func NewStore(db *gorm.DB, ttl time.Duration) *Store {
 	return &Store{db: db, ttl: ttl, users: NewUserStore(db)}
 }
 
-// Configure sets the signing secret the password binding is keyed with, and the
-// account store it reads from. gotail.App calls it from New. A session store
-// without a secret still works — the binding is then keyed by nothing, which is
-// what a project using this package on its own gets — but an application that has
-// a secret should hand it over, so that a copy of the sessions table cannot be
-// turned into a valid session without it.
-//
-// It returns the store, so a caller can build and configure one in a single
-// expression.
+// Configure supplies the accounts store and the project's signing secret. Both
+// are needed to tie a session to an account's password. Returns the store, so one
+// can be built and configured in a single expression.
 func (s *Store) Configure(users *UserStore, secret string) *Store {
 	if users != nil {
 		s.users = users
@@ -119,14 +105,9 @@ func (s *Store) Configure(users *UserStore, secret string) *Store {
 	return s
 }
 
-// authKey is what a session records about the password it was created with.
-//
-// It is keyed by the project's secret and salted with the account id, so the same
-// password on two accounts does not produce the same value, and a leaked sessions
-// table cannot be replayed against the sign-in form: what is stored is not the
-// password hash, and without the secret it cannot be recomputed. The password
-// hash is the input rather than the password, so a change to either one — the
-// password, or the hashing — ends the sessions made under the old value.
+// authKey is an HMAC of the account's id and password hash, keyed with the
+// project's secret. A session stores it; every request recomputes it from the
+// account as it is now, so a password change stops old sessions being accepted.
 func authKey(secret string, userID uint, passwordHash string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	fmt.Fprintf(mac, "%d:%s", userID, passwordHash)
@@ -147,12 +128,8 @@ func (s *Store) accountFor(userID uint) (UserModel, bool) {
 }
 
 // passwordStillMatches reports whether the account's password is still the one
-// this session was created under.
-//
-// A session with no recorded key is accepted: that is a session made by a store
-// that was never configured, or one that predates the binding — both of which are
-// rows whose meaning is "not bound to a password", which is what they get. Only a
-// session that recorded a key has an expectation to fail.
+// this session was created under. A session with no recorded key is accepted —
+// that means it was never tied to a password, which is what it gets.
 func (s *Store) passwordStillMatches(user UserModel, stored string) bool {
 	if stored == "" {
 		return true
@@ -160,7 +137,8 @@ func (s *Store) passwordStillMatches(user UserModel, stored string) bool {
 	if user == nil {
 		return false
 	}
-	return hmac.Equal([]byte(stored), []byte(authKey(s.secret, user.Base().ID, user.Base().PasswordHash)))
+	base := user.Base()
+	return hmac.Equal([]byte(stored), []byte(authKey(s.secret, base.ID, base.PasswordHash)))
 }
 
 // tokenHash is what the database holds for a token.

@@ -102,11 +102,18 @@ func theShell(siteName string) (string, []byte, string) {
 	return buildID, s.html, s.etag
 }
 
+// setAdminCSP puts DefaultAdminCSP on the response. The public site is sent
+// none: it renders a project's templates.
+func setAdminCSP(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", DefaultAdminCSP)
+}
+
 // serveSPA serves the embedded SPA for /admin/* paths. A request matching an
 // asset (JS, CSS, fonts, images) is served directly; anything else falls back
 // to index.html so the client-side router can handle it. siteName is the name
 // the shell carries for the sign-in screen.
 func serveSPA(w http.ResponseWriter, r *http.Request, siteName string) {
+	setAdminCSP(w)
 	rel := ""
 	switch p := r.URL.Path; {
 	case p == "/admin" || p == "/admin/":

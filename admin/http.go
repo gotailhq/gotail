@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
@@ -39,8 +40,28 @@ func apiError(w http.ResponseWriter, status int, msg string) {
 }
 
 // decodeJSON reads a JSON request body into v.
+//
+// The Content-Type is required to be JSON. Decoding alone would accept a JSON
+// body sent as text/plain, and text/plain is one of the three types a cross-site
+// HTML form or fetch can send without a CORS preflight — so without this a
+// hostile page could drive a write endpoint using the visitor's session, with the
+// session cookie's SameSite=Lax as the only thing in the way. Requiring the type
+// is what makes "these endpoints speak JSON" a defence rather than a convention.
 func decodeJSON(r *http.Request, v any) error {
+	if !isJSONContentType(r.Header.Get("Content-Type")) {
+		return errors.New("expected a JSON request body")
+	}
 	return json.NewDecoder(r.Body).Decode(v)
+}
+
+// isJSONContentType reports whether a Content-Type header names JSON, allowing for
+// the charset parameter a client may add.
+func isJSONContentType(ct string) bool {
+	mediaType, _, err := mime.ParseMediaType(ct)
+	if err != nil {
+		return false
+	}
+	return mediaType == "application/json"
 }
 
 // uploadRequestError answers a multipart read that failed. An upload over the
