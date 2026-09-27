@@ -22,6 +22,41 @@ func cookieNamed(t *testing.T, w *httptest.ResponseRecorder, name string) *http.
 	return nil
 }
 
+// TestSessionCookieSecureFollowsTheDeployment: the session cookie is marked
+// Secure when the site is served over HTTPS, so a browser never sends it in the
+// clear; and it is not marked Secure on a plain-HTTP server, where a Secure cookie
+// would never come back at all.
+func TestSessionCookieSecureFollowsTheDeployment(t *testing.T) {
+	env := newEnv(t)
+
+	// The test server has no HTTPS base URL, so the cookie is not Secure.
+	w, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
+		"email": "admin@test.dev", "password": "pw-admin",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body.String())
+	}
+	if c := cookieNamed(t, w, auth.SessionCookieName); c.Secure {
+		t.Error("a plain-HTTP deployment wrote a Secure cookie, which would never be returned")
+	}
+	c := cookieNamed(t, w, auth.SessionCookieName)
+	if !c.HttpOnly {
+		t.Error("the session cookie is not HttpOnly")
+	}
+
+	// Served over HTTPS, the same sign-in marks it Secure.
+	env.server.SetSecureCookies(true)
+	w, _ = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
+		"email": "admin@test.dev", "password": "pw-admin",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("sign-in over HTTPS: %d %s", w.Code, w.Body.String())
+	}
+	if c := cookieNamed(t, w, auth.SessionCookieName); !c.Secure {
+		t.Error("an HTTPS deployment did not mark the session cookie Secure")
+	}
+}
+
 // TestLoginRememberMe: the box decides the session's lifetime and the cookie's
 // together. Remembered means the browser can be closed and reopened signed in;
 // not remembered means the session ends with the browser window.

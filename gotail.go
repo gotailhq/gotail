@@ -54,12 +54,45 @@ type Config struct {
 	DatabaseURL string
 	// SiteName is the human-readable site name shown in the admin chrome.
 	SiteName string
-	// SecretKey is reserved for future signed cookies/tokens; GoTail session
-	// tokens are already random.
+	// SecretKey is the project's signing secret: required, and meant to be random
+	// rather than memorable. A missing key is refused; a short one is only warned
+	// about, since a project already running with one should keep running.
+	//
+	// It keys the binding between a session and the password it was created under
+	// (see core/auth), which is what makes changing a password end every other
+	// session. Because that binding is keyed by this value, a copy of the sessions
+	// table is not enough to construct a working session: whoever has it also needs
+	// the key. Rotating the key ends every session, which is a deliberate act
+	// rather than an accident.
+	//
+	// It is also the place the features that must sign something will read from —
+	// password recovery links, one-time URLs — with a salt per purpose, as Django's
+	// signing docs describe. `gotail init` generates one; `openssl rand -base64 48`
+	// makes another.
 	SecretKey string
 	// MediaDir is the on-disk directory for uploaded files; defaults to
 	// "media".
 	MediaDir string
+	// MaxUploadSize is the largest file an upload may carry, in bytes. Unset (0)
+	// uses media.DefaultMaxUploadSize (32 MiB); a negative value removes the
+	// limit, for a project that really does want multi-gigabyte uploads.
+	//
+	// Uploads are read into memory before they are stored — the bytes are sniffed
+	// for a type and hashed — so this is what keeps a single request from deciding
+	// how much memory the process needs. An oversized upload is refused with 413
+	// rather than buffered and then rejected.
+	MaxUploadSize int64
+	// LoginRateLimitMax is how many consecutive failed sign-ins an account is
+	// allowed before it must wait. Unset (0) uses admin.LoginRateLimitMax (5); a
+	// negative value turns throttling off.
+	//
+	// The wait doubles with each further failure up to a two-minute ceiling, and a
+	// correct password clears it at once — so this delays a guesser without ever
+	// locking an account out. A per-address limit sits behind it (20 failures),
+	// which is what stops one attacker from spreading guesses over many accounts.
+	// History and delays live in memory: a restart clears them, and the audit log
+	// keeps the durable record of what was attempted.
+	LoginRateLimitMax int
 	// StaticDir is the on-disk directory of the project's static assets
 	// (CSS/JS/images referenced by page templates), served at /static/*;
 	// defaults to "static".
@@ -183,11 +216,48 @@ type App struct {
 	defaultSite atomic.Pointer[siteRoot]
 }
 
+// SecretKeyMinLength is the length past which New stops warning about the
+// secret. It is a floor on guessing, not a quality bar: 32 bytes of randomness is
+// a different thing from 32 characters that spell something, and only the project
+// knows which it has.
+const SecretKeyMinLength = 32
+
+// checkSecretKey refuses a configuration with no secret at all.
+//
+// The key is not used yet — GoTail's session tokens are random and stored by
+// hash, so they need no signing (see core/auth) — but a project that ships
+// without one would find out only when the first feature that signs something
+// arrived, in production, and rotating it then would invalidate whatever it had
+// signed. A missing key is a mistake; a short one is a judgement call, and gets a
+// warning rather than a refusal (see warnSecretKey).
+func checkSecretKey(key string) error {
+	if strings.TrimSpace(key) == "" {
+		return errors.New("gotail: Config.SecretKey is required and is empty; " +
+			"generate one (openssl rand -base64 48) rather than inventing one")
+	}
+	return nil
+}
+
+// warnSecretKey says so when the secret is shorter than it should be. It does not
+// refuse: a project already running with a short key should keep running, and a
+// refusal would turn a security nudge into an outage.
+func (a *App) warnSecretKey(key string) {
+	if len(key) >= SecretKeyMinLength {
+		return
+	}
+	a.logger.Warn("gotail: Config.SecretKey is shorter than it should be",
+		"length", len(key), "minimum", SecretKeyMinLength,
+		"hint", "openssl rand -base64 48")
+}
+
 // New opens the database, migrates all core tables, and builds the stores
 // from the explicit Config. Register page types, snippets and settings on the
 // app before calling Setup, which migrates the tables they own.
 func New(cfg Config) (*App, error) {
 	blocks.RegisterAll() // built-in StreamField block types
+	if err := checkSecretKey(cfg.SecretKey); err != nil {
+		return nil, err
+	}
 	if cfg.SiteName == "" {
 		cfg.SiteName = "GoTail"
 	}
@@ -196,6 +266,12 @@ func New(cfg Config) (*App, error) {
 	}
 	if cfg.StaticDir == "" {
 		cfg.StaticDir = "static"
+	}
+	if cfg.MaxUploadSize == 0 {
+		cfg.MaxUploadSize = media.DefaultMaxUploadSize
+	}
+	if cfg.LoginRateLimitMax == 0 {
+		cfg.LoginRateLimitMax = admin.LoginRateLimitMax
 	}
 	// The account, image and document models decide which tables their rows live
 	// in, so they are settled before anything is migrated. Naming none restores
@@ -253,7 +329,11 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 
+	// Sessions are bound to the password they were created under, keyed by the
+	// project's secret: changing a password ends every other session (see
+	// Store.Get). This is the first thing the secret is actually used for.
 	sessions := auth.NewStore(db, 0)
+	sessions.Configure(auth.NewUserStore(db), cfg.SecretKey)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	// Pages know their own public URL (BasePage.GetURL / GetAbsoluteURL). A
@@ -277,6 +357,7 @@ func New(cfg Config) (*App, error) {
 		searchB:    search.NewPortableBackend(db),
 		logger:     slog.Default(),
 	}
+	app.warnSecretKey(cfg.SecretKey)
 	return app, nil
 }
 
@@ -421,8 +502,37 @@ func (a *App) MediaDir() string { return a.cfg.MediaDir }
 func (a *App) Mux() *http.ServeMux { return a.mux }
 
 // Handler exposes the whole application as an http.Handler (used by Run, and by
-// an application that serves goTail under its own server).
-func (a *App) Handler() http.Handler { return a.mux }
+// an application that serves goTail under its own server), with the security
+// headers already applied (see withSecurityHeaders).
+func (a *App) Handler() http.Handler { return a.withSecurityHeaders(a.mux) }
+
+// withSecurityHeaders adds the response headers that keep a browser from
+// misbehaving, in one place, for everything the app serves.
+//
+// The set is small on purpose. A content security policy is not set here: the
+// public site renders whatever a project's templates contain, and a policy that
+// broke them would be worse than none, so the admin shell sets its own (see
+// serveSPA). Framing is refused outright — an authenticated admin screen in
+// someone else's frame is a clickjacking target, and nothing here is meant to be
+// embedded.
+func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		// A browser must not guess: an uploaded file served as text/html is a
+		// script running on this origin.
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		// Keep the path and query out of the Referer a third party sees; the
+		// origin still goes, which is what cross-origin links need.
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		// Only over HTTPS: sending it on plain HTTP is meaningless, and it would
+		// pin a browser to a scheme the deployment is not using.
+		if strings.HasPrefix(strings.ToLower(a.cfg.BaseURL), "https://") {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // Config returns the configuration the App was built with.
 func (a *App) Config() Config { return a.cfg }
@@ -552,6 +662,20 @@ func (a *App) mountAdmin() {
 	srv.SetLogger(a.logger)
 	srv.SetAuditEnabled(!a.cfg.DisableAudit)
 	srv.SetRedirectsEnabled(!a.cfg.DisableRedirects)
+	// The session cookie is Secure when the site is served over HTTPS, which is
+	// what BaseURL says. A plain-HTTP development server keeps a cookie a browser
+	// will actually return.
+	srv.SetSecureCookies(strings.HasPrefix(strings.ToLower(a.cfg.BaseURL), "https://"))
+	// The media store reads a whole upload into memory, so its ceiling is the one
+	// that counts; the admin is given the same number so it can refuse an
+	// oversized upload at the request rather than after buffering it.
+	a.mediaStore.SetMaxUploadSize(a.cfg.MaxUploadSize)
+	srv.SetMaxUploadSize(a.cfg.MaxUploadSize)
+	if a.cfg.LoginRateLimitMax < 0 {
+		srv.SetLoginRateLimitEnabled(false)
+	} else {
+		srv.SetLoginRateLimit(a.cfg.LoginRateLimitMax)
+	}
 	// Resolved here, not raw: the admin trims each object as revisions are
 	// recorded, so it needs the default applied too.
 	srv.SetRevisionMaxPerObject(a.revisionMaxPerObject())
@@ -722,7 +846,7 @@ func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error)
 	if err != nil {
 		return "", "", err
 	}
-	return a.mediaStore.FileURL(img.File), img.AltText, nil
+	return img.URL(), img.AltText, nil
 }
 
 // resolveDocument resolves a document ID to its public file URL and title.
@@ -731,13 +855,13 @@ func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error)
 // Document model landed.
 func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, error) {
 	if doc, err := a.mediaStore.GetDocument(ctx, id); err == nil {
-		return a.mediaStore.FileURL(doc.File), doc.Title, nil
+		return doc.URL(), doc.Title, nil
 	}
 	img, err := a.mediaStore.GetImage(ctx, id)
 	if err != nil {
 		return "", "", err
 	}
-	return a.mediaStore.FileURL(img.File), img.Title, nil
+	return img.URL(), img.Title, nil
 }
 
 // renderSnippet loads a snippet row and renders it as simple inline HTML.
@@ -1102,14 +1226,22 @@ func (a *App) setupLink(addr string) string {
 	if err != nil || n > 0 {
 		return ""
 	}
-	token := randomToken()
+	token := setupToken()
 	a.adminSrv.SetSetupToken(token)
 
 	return a.publicBase(addr) + "/admin/setup?token=" + token
 }
 
-func randomToken() string {
-	b := make([]byte, 8)
+// setupToken returns the one-time token that authorises creating the first admin
+// account.
+//
+// It is the bootstrap credential — whoever presents it becomes a superuser — so
+// it gets the same entropy as a session token rather than a short "handy" one.
+// It is only ever printed to stdout, and it stops being accepted once a superuser
+// exists, but a short token would be guessable for as long as the process sits
+// there waiting for someone to click the link.
+func setupToken() string {
+	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		panic(err) // crypto/rand failure is unrecoverable
 	}

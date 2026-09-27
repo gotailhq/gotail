@@ -171,8 +171,10 @@ func TestSearchRespectsPermissions(t *testing.T) {
 	}
 
 	// An account with no group cannot use the admin at all, so the search box is
-	// refused before it can answer: there is nothing to filter for it.
-	plain, err := auth.CreateSuperuser(env.db, "plain@test.dev", "pw-plain", "Plain", "User")
+	// refused before it can answer: there is nothing to filter for it. It has to be
+	// a genuinely plain account — a superuser reaches everything whatever group it
+	// is in, so creating one here would test nothing.
+	plain, err := createAccount(env.db, "plain@test.dev", "pw-plain", "Plain", "User", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,11 +2,15 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/gotailhq/gotail/core/media"
 )
 
 // Helpers shared by the admin's handlers: writing a JSON response, reading a
@@ -37,6 +41,49 @@ func apiError(w http.ResponseWriter, status int, msg string) {
 // decodeJSON reads a JSON request body into v.
 func decodeJSON(r *http.Request, v any) error {
 	return json.NewDecoder(r.Body).Decode(v)
+}
+
+// uploadRequestError answers a multipart read that failed. An upload over the
+// ceiling is reported as 413 rather than 400: the request was well formed and
+// only too large, and a client needs to be able to tell those apart to say
+// something useful. The cap is applied with http.MaxBytesReader, whose error
+// surfaces here through FormFile.
+func uploadRequestError(w http.ResponseWriter, err error) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		apiError(w, http.StatusRequestEntityTooLarge, tooLargeMessage(maxErr.Limit))
+		return
+	}
+	apiError(w, http.StatusBadRequest, "No file uploaded.")
+}
+
+// uploadStoreError answers a store that refused an upload: the size ceiling gets
+// 413 with the limit spelled out, anything else keeps the store's own message
+// under 400 (an image whose bytes are not an image, a document that is one).
+func uploadStoreError(w http.ResponseWriter, err error) {
+	var tooLarge *media.TooLargeError
+	if errors.As(err, &tooLarge) {
+		apiError(w, http.StatusRequestEntityTooLarge, tooLargeMessage(tooLarge.Limit))
+		return
+	}
+	apiError(w, http.StatusBadRequest, err.Error())
+}
+
+// tooLargeMessage is what a client is told when an upload is over the ceiling.
+// The limit is the file limit, not the request cap, so the number a client reads
+// is the one the project configured.
+func tooLargeMessage(limit int64) string {
+	return fmt.Sprintf("File is too large. The limit is %s.", humanBytes(limit))
+}
+
+// humanBytes renders a byte count for a message: whole megabytes when the number
+// is one, bytes otherwise.
+func humanBytes(n int64) string {
+	const unit = 1 << 20
+	if n >= unit && n%unit == 0 {
+		return fmt.Sprintf("%d MB", n/unit)
+	}
+	return fmt.Sprintf("%d bytes", n)
 }
 
 // pathID reads a numeric path parameter (written "{id}" in the route pattern).

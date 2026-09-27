@@ -85,7 +85,10 @@ func runInit(args []string, template fs.FS) error {
 	// bar — but only when there is somebody to ask: a script or a CI run gets the
 	// project's name instead of a prompt it cannot answer.
 	if siteName == "" {
-		siteName = moduleName(name)
+		// A name that cannot come from the directory cannot name the site either,
+		// but the site name is free text: fall back to the project's directory so
+		// the failure below is about the module, not about a missing title.
+		siteName = nameOrFallback(name)
 		if stdinIsTerminal() {
 			answer, err := promptSiteName(os.Stdin, os.Stdout, siteName)
 			if err != nil {
@@ -103,7 +106,10 @@ func runInit(args []string, template fs.FS) error {
 	if err != nil {
 		return err
 	}
-	replacements := scaffoldReplacements(name, siteName, secretKey, modulePath, version, root)
+	replacements, err := scaffoldReplacements(name, siteName, secretKey, modulePath, version, root)
+	if err != nil {
+		return err
+	}
 
 	paths, err := templateFiles(template)
 	if err != nil {
@@ -149,9 +155,13 @@ func templateFiles(template fs.FS) ([]string, error) {
 }
 
 // scaffoldReplacements answers what each placeholder becomes for one project.
-func scaffoldReplacements(name, siteName, secretKey, modulePath, version, root string) map[string]string {
+func scaffoldReplacements(name, siteName, secretKey, modulePath, version, root string) (map[string]string, error) {
 	if modulePath == "" {
 		modulePath = frameworkModule
+	}
+	project, err := moduleName(name)
+	if err != nil {
+		return nil, err
 	}
 	// A published framework is required by version; a checkout is required at
 	// v0.0.0 and pointed at with a replace, so the project builds against the tree
@@ -164,7 +174,7 @@ func scaffoldReplacements(name, siteName, secretKey, modulePath, version, root s
 		replace = "\n\nreplace " + modulePath + " => " + root
 	}
 	return map[string]string{
-		namePlaceholder:      moduleName(name),
+		namePlaceholder:      project,
 		modulePlaceholder:    modulePath,
 		siteNameHolder:       siteName,
 		siteNameQuotedHolder: strconv.Quote(siteName),
@@ -172,7 +182,7 @@ func scaffoldReplacements(name, siteName, secretKey, modulePath, version, root s
 		secretKeyQuoted:      strconv.Quote(secretKey),
 		frameworkHolder:      framework,
 		replaceLineHolder:    replace,
-	}
+	}, nil
 }
 
 // moduleName answers the Go module name for a project created at dir.
@@ -181,12 +191,72 @@ func scaffoldReplacements(name, siteName, secretKey, modulePath, version, root s
 // and a module name may not be: it is a path-like identifier, not a filesystem
 // one. So the module is named after the directory's own name, and the path is
 // only used to write files.
-func moduleName(dir string) string {
-	cleaned := strings.TrimRight(dir, `/\`)
-	if base := filepath.Base(cleaned); base != "" && base != "." && base != string(filepath.Separator) {
+//
+// A path that ends in `.` or `..` names the current or parent directory rather
+// than a directory of its own, so there is no name in the argument to take: the
+// path is resolved and the real directory's name is used. `gotail init .` in
+// ~/sites/acme therefore names the module acme, which is what someone typing it
+// means. When even that yields nothing usable the error says to name the project,
+// rather than writing a go.mod that Go will refuse to read.
+func moduleName(dir string) (string, error) {
+	if name, ok := nameFromPath(dir); ok {
+		return name, nil
+	}
+	abs, err := filepath.Abs(dir)
+	if err == nil {
+		if name, ok := nameFromPath(abs); ok {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("cannot tell what to name the module for %q: "+
+		"run `gotail init <name>` with a name of its own", dir)
+}
+
+// nameOrFallback is moduleName for a use that has a sensible answer when the
+// module name cannot be derived: the site's title, which is free text and only
+// wants to be something rather than nothing.
+func nameOrFallback(dir string) string {
+	if name, err := moduleName(dir); err == nil {
+		return name
+	}
+	if base := filepath.Base(strings.TrimRight(dir, `/\`)); base != "" && base != "." && base != ".." {
 		return base
 	}
-	return cleaned
+	return "GoTail"
+}
+
+// nameFromPath takes the last element of a path, when that element is a directory
+// name rather than a reference to one.
+func nameFromPath(p string) (string, bool) {
+	base := filepath.Base(strings.TrimRight(p, `/\`))
+	if base == "" || base == "." || base == ".." ||
+		base == string(filepath.Separator) || strings.Trim(base, ".") == "" {
+		return "", false
+	}
+	if !validModuleName(base) {
+		return "", false
+	}
+	return base, true
+}
+
+// validModuleName reports whether name can be a Go module path element. The rule
+// is Go's: a letter or underscore first, then letters, digits, dots, underscores
+// and dashes. A directory called `123sites` is a fine directory and not a fine
+// module name, and finding that out from `go build` later is worse than being told
+// to pass a name now.
+func validModuleName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r == '_':
+		case i > 0 && (r >= '0' && r <= '9' || r == '.' || r == '-'):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // secretKeyBytes is the entropy behind a scaffolded project's secret. It matches

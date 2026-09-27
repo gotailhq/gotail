@@ -43,13 +43,13 @@ func (s *Server) documentFormFields(m media.DocumentModel) []FieldView {
 	return append(fields, modelExtraFields(m, documentFieldNames)...)
 }
 
-func documentRowFrom(doc *media.Document, store *media.Store) documentRow {
+func documentRowFrom(doc *media.Document) documentRow {
 	return documentRow{
 		ID:      doc.ID,
 		Title:   doc.Title,
 		SizeKB:  fmt.Sprintf("%.1f KB", float64(doc.FileSize)/1024),
 		Mime:    doc.MimeType,
-		FileURL: store.FileURL(doc.File),
+		FileURL: doc.URL(),
 	}
 }
 
@@ -75,7 +75,7 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	rows := make([]documentRow, 0, len(docs))
 	for i := range docs {
 		// Same mapping as the block's render check (see apiMediaList).
-		if row := documentRowFrom(&docs[i], s.mediaStore); matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
+		if row := documentRowFrom(&docs[i]); matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
 			rows = append(rows, row)
 		}
 	}
@@ -90,9 +90,14 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 
 // apiDocumentUpload accepts a multipart upload (fields: file, optional title).
 func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
+	// Only wrap the body when there is a cap: MaxBytesReader with a limit of 0
+	// refuses every body outright, so "no limit" has to mean leaving it alone.
+	if limit := s.uploadLimit(); limit > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		apiError(w, http.StatusBadRequest, "No file uploaded.")
+		uploadRequestError(w, err)
 		return
 	}
 	defer file.Close()
@@ -106,11 +111,11 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	doc, err := s.mediaStore.UploadDocument(r.Context(), title, header.Filename, file, userID)
 	if err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+		uploadStoreError(w, err)
 		return
 	}
 	s.searchDocument(r.Context(), doc.ID)
-	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(doc, s.mediaStore)})
+	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(doc)})
 }
 
 // apiDocumentGet returns the document edit form for one document: the fields
@@ -127,7 +132,7 @@ func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, H{
-		"document": documentRowFrom(m.Base(), s.mediaStore),
+		"document": documentRowFrom(m.Base()),
 		"fields":   s.documentFormFields(m),
 	})
 }
@@ -167,7 +172,7 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.searchDocument(r.Context(), m.Base().ID)
-	writeJSON(w, http.StatusOK, H{"document": documentRowFrom(m.Base(), s.mediaStore)})
+	writeJSON(w, http.StatusOK, H{"document": documentRowFrom(m.Base())})
 }
 
 // apiDocumentDelete removes a document record and its file.

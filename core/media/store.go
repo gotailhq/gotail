@@ -4,29 +4,130 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
 	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/chai2010/webp"
 	"github.com/gotailhq/gotail/core/hooks"
 	"gorm.io/gorm"
 )
 
+// The two halves of the images tree. An uploaded image and the renditions made
+// from it are different things with different lifetimes — a rendition is
+// disposable and can be regenerated from the original — so they live in separate
+// directories rather than side by side. Documents, being a separate library with
+// different rules, have a tree of their own.
+//
+// There is no date in these paths, and deliberately so. The name is the hash of
+// the contents, so a path *is* its contents: the same file uploaded at any time
+// resolves to the same path, which means it is stored once and its URL never
+// changes. A date directory would defeat both — the same bytes next month would
+// land somewhere new and be stored again. Date-based trees are for files whose
+// names are not already unique; these are.
+const (
+	originalDir   = "images/original"
+	renditionsDir = "images/renditions"
+	documentsDir  = "documents"
+)
+
+// DefaultMaxUploadSize is the largest file an upload may carry when
+// SetMaxUploadSize is not told otherwise: 32 MiB. An upload is read into memory
+// before it is stored (the bytes are sniffed for a type and hashed), so the
+// ceiling is what keeps a single request from deciding how much memory the
+// process needs.
+const DefaultMaxUploadSize = 32 << 20
+
+// TooLargeError is what an upload returns when the file is bigger than the
+// store's ceiling. The limit and the byte count are both carried so the caller
+// can say which one it hit — the admin turns this into a 413 rather than a
+// generic 400, since the request was well formed and only too big.
+type TooLargeError struct {
+	Limit int64
+	Size  int64
+}
+
+func (e *TooLargeError) Error() string {
+	return fmt.Sprintf("media: file is larger than the %s limit (%s)", humanBytes(e.Limit), humanBytes(e.Size))
+}
+
+// humanBytes writes a byte count the way a person would say it. Only the two
+// sizes this package produces appear in it: a limit (a round number) and the
+// size of a file that exceeded it.
+func humanBytes(n int64) string {
+	const unit = 1 << 20
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	return fmt.Sprintf("%.1f MB", float64(n)/unit)
+}
+
 // Store is the media library: uploads, rendition generation with caching,
 // and deletion.
 type Store struct {
 	db      *gorm.DB
 	storage StorageBackend
+	// maxUploadSize caps how many bytes an upload may carry. Zero or negative
+	// means no limit, which is why NewStore sets the default explicitly rather
+	// than leaving the zero value to mean one.
+	maxUploadSize int64
+	// hashLen is how many hex characters of the content hash go into a stored
+	// name. It is a field so a test can force a collision with an artificially
+	// short name and check what happens; production always uses shortHashLen.
+	hashLen int
 }
 
 // NewStore builds a media store over db with the given storage backend.
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
-	return &Store{db: db, storage: storage}
+	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hashLen: shortHashLen}
+}
+
+// SetMaxUploadSize sets the ceiling for a single upload, in bytes. A zero or
+// negative value removes the limit. Upload and UploadDocument read a whole file
+// into memory before storing it, so this is the knob that decides how large a
+// file the process will hold; the admin also caps the request body itself, which
+// is what stops an oversized upload before it is read at all.
+func (s *Store) SetMaxUploadSize(n int64) { s.maxUploadSize = n }
+
+// MaxUploadSize is the ceiling SetMaxUploadSize set. It exists so a caller that
+// has to apply the same limit somewhere else — the admin caps the request body
+// too, which is what refuses an oversized upload before it is read — does not
+// keep a second copy of the number.
+func (s *Store) MaxUploadSize() int64 { return s.maxUploadSize }
+
+// readUpload reads an upload in full, refusing anything past the ceiling.
+// It reads one byte more than the limit so that a file of exactly the limit is
+// accepted and a file one byte over is refused — a plain io.LimitReader would
+// silently truncate instead, storing a corrupt file under a hash that claims
+// otherwise.
+func (s *Store) readUpload(r io.Reader) ([]byte, error) {
+	if s.maxUploadSize <= 0 {
+		data, err := io.ReadAll(r)
+		if err != nil {
+			return nil, fmt.Errorf("media: reading upload: %w", err)
+		}
+		return data, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(r, s.maxUploadSize+1))
+	if err != nil {
+		// The caller may have capped the body itself (http.MaxBytesReader, which
+		// the admin uses); that arrives here as a read error, and is the same
+		// fact as exceeding the ceiling.
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return nil, &TooLargeError{Limit: s.maxUploadSize, Size: maxErr.Limit}
+		}
+		return nil, fmt.Errorf("media: reading upload: %w", err)
+	}
+	if int64(len(data)) > s.maxUploadSize {
+		return nil, &TooLargeError{Limit: s.maxUploadSize, Size: int64(len(data))}
+	}
+	return data, nil
 }
 
 var sniffDecoders = []struct {
@@ -61,15 +162,30 @@ func webpDecodeHeader(data []byte) (image.Image, error) {
 }
 
 // Upload stores a new image and records it in the media library. The file is
-// stored under images/<yyyy>/<mm>/<hash>.<ext> — the storage root decides where
-// that lands, and the site serves it at /media/images/... . The record is
-// allocated from the registered image model (see model.go), so a project that
-// brought its own gets its row — with the fields it added left at their zero
-// values, to be filled in on the edit screen.
+// stored under images/original/<hash>.<ext> — the storage root decides where that
+// lands, and the site serves it at /media/images/original/... . The original is
+// kept apart from the renditions made from it (images/renditions/…), since a
+// rendition is disposable and can be regenerated while the original is the record.
+// The row is allocated from the registered image model (see model.go), so a
+// project that brought its own gets its row — with the fields it added left at
+// their zero values, to be filled in on the edit screen.
 func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedBy uint) (*Image, error) {
-	data, err := io.ReadAll(r)
+	return s.upload(ctx, title, "", r, uploadedBy)
+}
+
+// UploadNamed is Upload for a caller that knows the name the file arrived under,
+// which is what puts a readable name in the public URL (see url.go). The name is
+// decoration: it never reaches the storage path.
+func (s *Store) UploadNamed(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Image, error) {
+	return s.upload(ctx, title, filename, r, uploadedBy)
+}
+
+// upload does the work; filename is the name the file arrived under, whose slug
+// becomes part of the stored name (see url.go).
+func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Image, error) {
+	data, err := s.readUpload(r)
 	if err != nil {
-		return nil, fmt.Errorf("media: reading upload: %w", err)
+		return nil, err
 	}
 	mime, w, h, err := sniffImage(data)
 	if err != nil {
@@ -77,10 +193,12 @@ func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedB
 	}
 	ext := extForMime(mime)
 	sum := md5.Sum(data)
-	now := time.Now()
-	path := fmt.Sprintf("images/%04d/%02d/%x%s", now.Year(), int(now.Month()), sum, ext)
+	path, err := s.contentPath(ctx, originalDir, slugStem(filename, ext), sum, ext)
+	if err != nil {
+		return nil, err
+	}
 
-	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
+	if err := s.saveContent(ctx, path, data); err != nil {
 		return nil, err
 	}
 
@@ -186,10 +304,10 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 	if err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(src)
+	data, err := s.readUpload(src)
 	_ = src.Close()
 	if err != nil {
-		return nil, fmt.Errorf("media: reading source image: %w", err)
+		return nil, err
 	}
 
 	parsed, err := decodeImage(img.MimeType, data)
@@ -222,7 +340,7 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		ext = ".webp"
 	}
 	sum := md5.Sum(encoded)
-	path := fmt.Sprintf("images/renditions/%04d/%x%s", time.Now().Year(), sum, ext)
+	path := fmt.Sprintf("%s/%x%s", renditionsDir, sum, ext)
 	if err := s.storage.Save(ctx, path, bytes.NewReader(encoded)); err != nil {
 		return nil, err
 	}
@@ -253,9 +371,9 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 		return err
 	}
 	for _, rd := range rds {
-		_ = s.storage.Delete(ctx, rd.File)
+		s.deleteRenditionFile(ctx, rd.File)
 	}
-	_ = s.storage.Delete(ctx, img.File)
+	s.deleteFileIfUnreferenced(ctx, "images", img.File, id)
 	if err := s.db.WithContext(ctx).Delete(&Rendition{}, "image_id = ?", id).Error; err != nil {
 		return err
 	}
@@ -265,6 +383,176 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 		return err
 	}
 	hooks.Fire(ctx, hooks.HookAfterDelete, record)
+	return nil
+}
+
+// deleteFileIfUnreferenced removes a stored file, but only once no other record
+// points at it. Rows can share a file: the stored name is the content hash, so
+// the same bytes uploaded twice in the same month give two images one file.
+// Deleting the file for the row that was asked about would leave the other row
+// pointing at nothing, so the file outlives the row that introduced it and goes
+// when the last reference does.
+//
+// A checkout that finds no other reference because the other rows were deleted
+// first leaves the file in place; a later delete of one of those rows has
+// already run and will not run again. Storage that keeps an orphan is a smaller
+// problem than a live row whose file is gone.
+func (s *Store) deleteFileIfUnreferenced(ctx context.Context, table, path string, exceptID uint) {
+	if path == "" {
+		return
+	}
+	// Resolving the model keeps the table name out of the query builder's hands:
+	// the registered model may name its own table.
+	var model any
+	switch table {
+	case "images":
+		model = NewImage()
+	case "documents":
+		model = NewDocument()
+	default:
+		return
+	}
+	var n int64
+	// Excluding the row being deleted is what keeps the count honest on the last
+	// reference: without it every file would look referenced by its own row.
+	q := s.db.WithContext(ctx).Model(model).Where("file = ?", path)
+	if exceptID != 0 {
+		q = q.Where("id <> ?", exceptID)
+	}
+	if err := q.Count(&n).Error; err != nil || n > 0 {
+		return
+	}
+	_ = s.storage.Delete(ctx, path)
+}
+
+// deleteRenditionFile removes a rendition's file unless another rendition still
+// points at it. Two different images can encode to identical bytes — the same
+// picture at the same size and quality — and renditions are named by the hash of
+// what was encoded, so those two share one file.
+func (s *Store) deleteRenditionFile(ctx context.Context, path string) {
+	if path == "" {
+		return
+	}
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&Rendition{}).Where("file = ?", path).Count(&n).Error; err != nil {
+		return
+	}
+	if n > 1 {
+		return // another rendition still uses it
+	}
+	_ = s.storage.Delete(ctx, path)
+}
+
+// shortHashLen is how many hex characters of the content hash go into a stored
+// path: 8, which is 32 bits. That is short enough to stay out of the way in a URL
+// and long enough that a collision is not a practical concern at any realistic
+// number of files — but it is not long enough to be *impossible*, so
+// contentPath checks rather than assumes, and lengthens the name if it ever has
+// to. Names are not a security boundary here; the path is built by this package
+// from a validated hash, and a collision would only mean one file shadowing
+// another that the same uploader put there.
+const shortHashLen = 8
+
+// contentPath returns the stored path for data whose md5 is sum: the slug, a
+// short content hash, and the extension.
+//
+// The slug is whatever the source file was called, reduced to something path-safe
+// once, at upload, and then stored. It is there to be read, not to be unique — the
+// hash is what makes the name unique. Two files whose names and short hashes both
+// match would be a collision, so the hash is lengthened until the name is free.
+//
+// What frees a name is the full hash, never the file's mere existence. A file
+// being present says nothing about what is inside it: treating that as "the same
+// file" hands back a path holding someone else's bytes. Only the full hash tells
+// the two apart, so that is what this compares.
+func (s *Store) contentPath(ctx context.Context, dir, slug string, sum [md5.Size]byte, ext string) (string, error) {
+	full := hex.EncodeToString(sum[:])
+	start := s.hashLen
+	if start < 1 {
+		start = shortHashLen
+	}
+	prefix := ""
+	if slug != "" {
+		prefix = slug + "-"
+	} else {
+		// No name to carry, but a file still needs one: a name that is only the
+		// hash would start with a dot for some extensions and read as hidden. This
+		// is the one case where a name is invented rather than taken from a source.
+		prefix = "file-"
+	}
+	for n := start; ; n += 4 {
+		if n > len(full) {
+			// Every character of the hash is in use and it still clashes with
+			// different bytes. Nothing sensible is left to add, and replacing the
+			// file would lose the one already stored, so refuse rather than
+			// overwrite.
+			return "", errors.New("media: content hash collision: the file cannot be stored under a unique name")
+		}
+		path := fmt.Sprintf("%s/%s%s%s", dir, prefix, full[:n], ext)
+
+		var owners []string
+		if err := s.db.WithContext(ctx).Table(mediaTableKey(dir)).
+			Select("file").Where("file = ?", path).Scan(&owners).Error; err != nil {
+			return "", fmt.Errorf("media: checking for a content collision: %w", err)
+		}
+		if len(owners) == 0 {
+			// No row has ever claimed this name, so it is free. A file may still
+			// sit here from a row that was deleted, holding the bytes that row
+			// named; writing over it is harmless, since the name records what
+			// goes in.
+			return path, nil
+		}
+		// The name belongs to a row. It is these bytes — deduplication, which is
+		// the common case — or it is a collision, and only the content says which.
+		if s.pathHoldsHash(ctx, path, full) {
+			return path, nil
+		}
+	}
+}
+
+// pathHoldsHash reports whether the bytes stored at path hash to full.
+//
+// This is the authoritative collision test, and the only one that can be: it
+// compares content rather than trusting the name. It costs one read of an
+// existing file, and only when the name is already taken — so never on the
+// ordinary path of a file that has not been uploaded before.
+func (s *Store) pathHoldsHash(ctx context.Context, path, full string) bool {
+	rc, err := s.storage.Get(ctx, path)
+	if err != nil {
+		return false
+	}
+	defer rc.Close()
+	h := md5.New()
+	if _, err := io.Copy(h, rc); err != nil {
+		return false
+	}
+	return hex.EncodeToString(h.Sum(nil)) == full
+}
+
+// mediaTableKey maps a storage directory to the table whose rows name files in
+// it, for the collision check in contentPath.
+func mediaTableKey(dir string) string {
+	switch dir {
+	case documentsDir:
+		return NewDocument().TableName()
+	default:
+		return NewImage().TableName()
+	}
+}
+
+// saveContent writes data to path unless the bytes are already there.
+//
+// Two things can be at path: nothing, or the very same content. contentPath has
+// already established that — a name owned by a row holds bytes whose full hash it
+// checked — so an existing file is this file, and rewriting it would only redo
+// work that is done.
+func (s *Store) saveContent(ctx context.Context, path string, data []byte) error {
+	if exists, err := s.storage.Exists(ctx, path); err == nil && exists {
+		return nil
+	}
+	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
+		return fmt.Errorf("media: storing upload: %w", err)
+	}
 	return nil
 }
 
@@ -290,14 +578,16 @@ var documentMimes = map[string]string{
 }
 
 // UploadDocument stores a new non-image file in the media library. The file is
-// stored under documents/<yyyy>/<mm>/<hash>.<ext>, where ext comes from the
-// original filename — images and documents are kept in separate trees, since
-// they are separate libraries with different rules. Image files are rejected:
-// they belong to the Images library, which provides renditions and alt text.
+// stored under documents/<hash>.<ext>, where ext comes from the original filename
+// — images and documents are kept in separate trees, since they are separate
+// libraries with different rules. Like an image's original, the name is the hash
+// of the contents, so the same file is stored once and its URL never changes.
+// Image files are rejected: they belong to the Images library, which provides
+// renditions and alt text.
 func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Document, error) {
-	data, err := io.ReadAll(r)
+	data, err := s.readUpload(r)
 	if err != nil {
-		return nil, fmt.Errorf("media: reading upload: %w", err)
+		return nil, err
 	}
 	// Image bytes are rejected no matter what the file is named: they belong
 	// to the Images library, which provides renditions and alt text.
@@ -313,10 +603,12 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 		}
 	}
 	sum := md5.Sum(data)
-	now := time.Now()
-	path := fmt.Sprintf("documents/%04d/%02d/%x%s", now.Year(), int(now.Month()), sum, ext)
+	path, err := s.contentPath(ctx, documentsDir, slugStem(filename, ext), sum, ext)
+	if err != nil {
+		return nil, err
+	}
 
-	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
+	if err := s.saveContent(ctx, path, data); err != nil {
 		return nil, err
 	}
 
@@ -327,6 +619,9 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	base.FileSize = int64(len(data))
 	base.MimeType = mime
 	base.UploadedBy = uploadedBy
+	// What a download is saved as, which the record can change: the stored name
+	// is a content address and stays as it is.
+	base.DownloadFilename = filepath.Base(strings.TrimSpace(filename))
 	if err := s.CreateDocument(ctx, doc); err != nil {
 		_ = s.storage.Delete(ctx, path) // roll back the file
 		return nil, fmt.Errorf("media: recording document: %w", err)
@@ -402,7 +697,7 @@ func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 	if err != nil {
 		return err
 	}
-	_ = s.storage.Delete(ctx, doc.File)
+	s.deleteFileIfUnreferenced(ctx, "documents", doc.File, id)
 	return s.db.WithContext(ctx).Where("id = ?", id).Delete(NewDocument()).Error
 }
 
@@ -418,6 +713,26 @@ func (s *Store) TitleForFile(ctx context.Context, path string) string {
 		return img.Base().Title
 	}
 	return ""
+}
+
+// DownloadNameForFile returns the name a download of the file at path should be
+// saved under.
+//
+// For a document that is DownloadFilename, which the record owns and an editor
+// can change: the stored name is a content address, and "team-photo-9f8a1c.pdf"
+// is not what anyone wants in their downloads folder. A document that has never
+// been given one falls back to its title, and an image to its title too, so a
+// download is never named by the hash alone.
+func (s *Store) DownloadNameForFile(ctx context.Context, path string) string {
+	doc := NewDocument()
+	if err := s.db.WithContext(ctx).Where("file = ?", path).First(doc).Error; err == nil {
+		base := doc.Base()
+		if strings.TrimSpace(base.DownloadFilename) != "" {
+			return base.DownloadFilename
+		}
+		return base.Title
+	}
+	return s.TitleForFile(ctx, path)
 }
 
 // FileURL returns the public URL for a storage path.

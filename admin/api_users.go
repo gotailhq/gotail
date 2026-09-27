@@ -418,6 +418,9 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	b.Role = role
 	b.IsActive = active
 	b.IsSuperuser = superuser
+	// passwordChanged records that a new password was saved, so the sessions this
+	// invalidates can be handled after the write succeeds.
+	passwordChanged := false
 	if pw := in["password"]; pw != "" {
 		hash, err := auth.HashPassword(pw)
 		if err != nil {
@@ -425,6 +428,7 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		b.PasswordHash = hash
+		passwordChanged = true
 	}
 	if err := applyAccountFields(u, in); err != nil {
 		apiError(w, http.StatusBadRequest, err.Error())
@@ -439,6 +443,20 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	// A deactivated account loses its sessions straight away.
 	if !b.IsActive {
 		s.sessions.DestroyUser(b.ID)
+	}
+	if passwordChanged {
+		// Every session this account holds was created under the old password, so
+		// all of them are now invalid and will be refused, and deleted, as each is
+		// next presented. The exception is the session making the change: whoever
+		// just set the password is standing on the screen they set it on, so their
+		// own session is rebound to the new password instead of being ended.
+		//
+		// This does nothing for the common case of a manager resetting someone
+		// else's password: the caller's session belongs to the manager, so it is
+		// untouched, and the account being edited loses every session it had.
+		if sess := currentSession(r); sess != nil && sess.UserID == b.ID {
+			s.sessions.UpdateAuthKey(sess.Token, b.ID)
+		}
 	}
 	row := userRowOf(b)
 	row.RoleLabel = s.roleLabels()[b.Role]

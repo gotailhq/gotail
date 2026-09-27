@@ -61,7 +61,7 @@ func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 	return append(fields, modelExtraFields(m, imageFieldNames)...)
 }
 
-func mediaRowFrom(img *media.Image, store *media.Store) mediaRow {
+func mediaRowFrom(img *media.Image) mediaRow {
 	return mediaRow{
 		ID:      img.ID,
 		Title:   img.Title,
@@ -70,7 +70,7 @@ func mediaRowFrom(img *media.Image, store *media.Store) mediaRow {
 		Height:  img.Height,
 		SizeKB:  fmt.Sprintf("%.1f KB", float64(img.FileSize)/1024),
 		Mime:    img.MimeType,
-		FileURL: store.FileURL(img.File),
+		FileURL: img.URL(),
 	}
 }
 
@@ -100,7 +100,7 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 		// A format filter compares the stored MIME type through the same
 		// mapping the block's own render check uses, so the picker offers
 		// exactly what the block would accept.
-		if row := mediaRowFrom(&imgs[i], s.mediaStore); matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
+		if row := mediaRowFrom(&imgs[i]); matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
 			rows = append(rows, row)
 		}
 	}
@@ -125,9 +125,14 @@ func effectivePerPage(p listPaging, total int) int {
 // apiMediaUpload accepts a multipart upload (fields: file, optional title,
 // optional alt_text).
 func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
+	// Only wrap the body when there is a cap: MaxBytesReader with a limit of 0
+	// refuses every body outright, so "no limit" has to mean leaving it alone.
+	if limit := s.uploadLimit(); limit > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		apiError(w, http.StatusBadRequest, "No file uploaded.")
+		uploadRequestError(w, err)
 		return
 	}
 	defer file.Close()
@@ -140,9 +145,9 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 	if sess := currentSession(r); sess != nil {
 		userID = sess.UserID
 	}
-	img, err := s.mediaStore.Upload(r.Context(), title, file, userID)
+	img, err := s.mediaStore.UploadNamed(r.Context(), title, header.Filename, file, userID)
 	if err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+		uploadStoreError(w, err)
 		return
 	}
 	if altText != "" {
@@ -153,7 +158,7 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 		img.AltText = altText
 	}
 	s.searchImage(r.Context(), img.ID)
-	writeJSON(w, http.StatusCreated, H{"image": mediaRowFrom(img, s.mediaStore)})
+	writeJSON(w, http.StatusCreated, H{"image": mediaRowFrom(img)})
 }
 
 // apiMediaGet returns the image edit form for one image: the fields every image
@@ -172,7 +177,7 @@ func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, H{
-		"image":  mediaRowFrom(m.Base(), s.mediaStore),
+		"image":  mediaRowFrom(m.Base()),
 		"fields": s.imageFormFields(m),
 	})
 }
@@ -221,7 +226,7 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.searchImage(r.Context(), img.ID)
-	writeJSON(w, http.StatusOK, H{"image": mediaRowFrom(img, s.mediaStore)})
+	writeJSON(w, http.StatusOK, H{"image": mediaRowFrom(img)})
 }
 
 // apiMediaDelete removes an image record and its files.

@@ -394,8 +394,14 @@ func extendFrom(list *parse.ListNode, declared map[string]bool) string {
 func pageTemplateName(path string) string { return filepath.Base(path) }
 
 // serveMedia streams a stored media file. Images are served inline; documents
-// (non-image files) are served as downloads with the record's title as the
-// suggested file name.
+// (non-image files) are served as downloads, named by the record.
+//
+// The URL is the storage path: /media/images/original/team-photo-1a2b3c4d.jpg
+// names exactly that file. Nothing is parsed out of the request and no path is
+// assembled from it, so there is no rule here that could disagree with what is on
+// disk — the request either names a stored file or it is a 404. The storage layer
+// still refuses any path that escapes its root (see LocalStorage.safePath), which
+// is the guard that matters for a public route.
 func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	path := strings.TrimPrefix(r.PathValue("path"), "/")
@@ -412,10 +418,13 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	mime := mimeForExt(filepath.Ext(path))
 	w.Header().Set("Content-Type", mime)
 	if !strings.HasPrefix(mime, "image/") {
-		if fn := attachmentFilename(h.mediaStore.TitleForFile(ctx, path), filepath.Ext(path)); fn != "" {
+		if fn := attachmentFilename(h.mediaStore.DownloadNameForFile(ctx, path), filepath.Ext(path)); fn != "" {
 			w.Header().Set("Content-Disposition", `attachment; filename="`+fn+`"`)
 		}
 	}
+	// The stored name is the content address, so the body behind a URL never
+	// changes: a client may keep it for as long as it likes.
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, rc)
 }

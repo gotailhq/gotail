@@ -50,12 +50,18 @@ func RequireAuth(store *Store) func(http.Handler) http.Handler {
 // closes, which is what a sign-in without "remember me" means. Any other ttl
 // makes it persistent for that long, so the visitor is still signed in after
 // closing the browser: pass RememberedSessionTTL for one of those.
-func SetSessionCookie(w http.ResponseWriter, token string, ttl time.Duration) {
+//
+// secure marks the cookie Secure, which a browser then only returns over HTTPS.
+// Pass it when the site is served over HTTPS (gotail.Config.BaseURL says); on a
+// plain-HTTP deployment a Secure cookie would simply never come back, which is
+// why it is the caller's decision rather than always on.
+func SetSessionCookie(w http.ResponseWriter, token string, ttl time.Duration, secure bool) {
 	c := &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	}
 	if ttl > 0 {

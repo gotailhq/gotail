@@ -108,10 +108,10 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 
 	// Create a group that may use the admin, write content and upload media.
 	w, out = doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
-		"name":        "writer",
+		"name":         "writer",
 		"display_name": "Writer",
-		"description": "Writes and uploads, cannot publish.",
-		"permissions": []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermMediaUpload.Key()},
+		"description":  "Writes and uploads, cannot publish.",
+		"permissions":  []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermMediaUpload.Key()},
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create group: %d %s", w.Code, w.Body.String())
@@ -210,10 +210,10 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 
 	// Widening the group from the groups screen takes effect immediately.
 	w, _ = doJSON(t, env, "PUT", "/admin/api/roles/writer", env.admin, map[string]any{
-		"name":        "writer",
+		"name":         "writer",
 		"display_name": "Writer",
-		"description": "Writes, uploads and publishes.",
-		"permissions": []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermPagePublish.Key(), rbac.PermMediaUpload.Key()},
+		"description":  "Writes, uploads and publishes.",
+		"permissions":  []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key(), rbac.PermPageCreate.Key(), rbac.PermPageEdit.Key(), rbac.PermPagePublish.Key(), rbac.PermMediaUpload.Key()},
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("update group: %d %s", w.Code, w.Body.String())
@@ -251,9 +251,11 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	if w, _ := doJSON(t, env, "GET", "/admin/api/roles/editor", env.admin, nil); w.Code != http.StatusOK {
 		t.Errorf("the other seeded groups were lost: %d", w.Code)
 	}
-	// A seeded group that accounts hold is guarded like any other.
-	if w, _ := doJSON(t, env, "DELETE", "/admin/api/roles/editor", env.admin, nil); w.Code != http.StatusNoContent {
-		t.Errorf("unused seeded group not deleted: %d", w.Code)
+	// A seeded group that accounts hold is guarded like any other: the fixture's
+	// editor account is in this group, so deleting it is refused. (The block below
+	// covers the same rule for a group created during the test.)
+	if w, out := doJSON(t, env, "DELETE", "/admin/api/roles/editor", env.admin, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("seeded group in use deleted: %d %v", w.Code, out)
 	}
 	if w, _ := doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
 		"email": "mod@test.dev", "password": "pw-mod-123", "role": rbac.RoleModerator, "is_active": "1",

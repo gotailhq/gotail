@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -28,7 +29,62 @@ func sessionStore(t *testing.T, ttl time.Duration) *auth.Store {
 	if err := auth.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	return auth.NewStore(db, ttl)
+	return auth.NewStore(db, ttl).Configure(auth.NewUserStore(db), testutil.SecretKey)
+}
+
+// accountFixture is a database with one account in it, and a session store
+// configured the way gotail.New configures one. A session names an account, and a
+// store that was told where accounts live reads it on every request, so a test
+// about sessions needs an account to point at.
+type accountFixture struct {
+	db    *gorm.DB
+	store *auth.Store
+	user  *auth.User
+}
+
+// newAccountFixture builds the fixture: an active, non-superuser account, and a
+// store bound to the same database and secret as the application's.
+func newAccountFixture(t *testing.T, ttl time.Duration) *accountFixture {
+	t.Helper()
+	db := setup(t)
+	if err := auth.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := auth.HashPassword("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := auth.NewUser()
+	b := u.Base()
+	b.Email = "a@b.co"
+	b.PasswordHash = hash
+	b.IsActive = true
+	if err := auth.NewUserStore(db).Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	return &accountFixture{
+		db:    db,
+		store: auth.NewStore(db, ttl).Configure(auth.NewUserStore(db), testutil.SecretKey),
+		user:  b,
+	}
+}
+
+// second adds another active account and returns it.
+func (f *accountFixture) second(t *testing.T, email string) *auth.User {
+	t.Helper()
+	hash, err := auth.HashPassword("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := auth.NewUser()
+	b := u.Base()
+	b.Email = email
+	b.PasswordHash = hash
+	b.IsActive = true
+	if err := auth.NewUserStore(f.db).Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func TestPasswordHashing(t *testing.T) {
@@ -91,14 +147,15 @@ func TestInactiveUser(t *testing.T) {
 }
 
 func TestSessionStore(t *testing.T) {
-	store := sessionStore(t, time.Minute)
+	f := newAccountFixture(t, time.Minute)
+	store := f.store
 
-	token, err := store.Create(7, "a@b.co", true)
+	token, err := store.Create(f.user.ID, f.user.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sess, ok := store.Get(token)
-	if !ok || sess.UserID != 7 || !sess.Superuser {
+	if !ok || sess.UserID != f.user.ID {
 		t.Fatalf("session = %+v, %v", sess, ok)
 	}
 
@@ -112,8 +169,9 @@ func TestSessionStore(t *testing.T) {
 	}
 
 	// Expired sessions are evicted.
-	short := sessionStore(t, time.Millisecond)
-	tok, _ := short.Create(1, "x@y.z", false)
+	short := auth.NewStore(f.db, time.Millisecond).
+		Configure(auth.NewUserStore(f.db), testutil.SecretKey)
+	tok, _ := short.Create(f.user.ID, f.user.Email, false)
 	time.Sleep(5 * time.Millisecond)
 	if _, ok := short.Get(tok); ok {
 		t.Error("expired session should be evicted")
@@ -124,22 +182,20 @@ func TestSessionStore(t *testing.T) {
 // built again over the same database — which is what restarting the server does —
 // resolves the cookie the first one handed out.
 func TestSessionSurvivesRestart(t *testing.T) {
-	db := setup(t)
-	if err := auth.Migrate(db); err != nil {
-		t.Fatal(err)
-	}
-	before := auth.NewStore(db, time.Hour)
-	token, err := before.Create(7, "a@b.co", true)
+	f := newAccountFixture(t, time.Hour)
+	before := f.store
+	token, err := before.Create(f.user.ID, f.user.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	after := auth.NewStore(db, time.Hour)
+	// A second store over the same database, configured the same way: the restart.
+	after := auth.NewStore(f.db, time.Hour).Configure(auth.NewUserStore(f.db), testutil.SecretKey)
 	sess, ok := after.Get(token)
 	if !ok {
 		t.Fatal("the session did not survive a new store over the same database")
 	}
-	if sess.UserID != 7 || sess.Email != "a@b.co" || !sess.Superuser {
+	if sess.UserID != f.user.ID || sess.Email != f.user.Email {
 		t.Errorf("session after restart = %+v", sess)
 	}
 
@@ -153,18 +209,14 @@ func TestSessionSurvivesRestart(t *testing.T) {
 // TestSessionTokenIsStoredHashed: the cookie's token is never written down, so a
 // copy of the database carries no session anyone can present.
 func TestSessionTokenIsStoredHashed(t *testing.T) {
-	db := setup(t)
-	if err := auth.Migrate(db); err != nil {
-		t.Fatal(err)
-	}
-	store := auth.NewStore(db, time.Hour)
-	token, err := store.Create(1, "a@b.co", false)
+	f := newAccountFixture(t, time.Hour)
+	token, err := f.store.Create(f.user.ID, f.user.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var stored []string
-	if err := db.Table("sessions").Pluck("token_hash", &stored).Error; err != nil {
+	if err := f.db.Table("sessions").Pluck("token_hash", &stored).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(stored) != 1 {
@@ -182,33 +234,31 @@ func TestSessionTokenIsStoredHashed(t *testing.T) {
 // TestSessionDestroyUser: ending an account's sessions ends all of them and
 // nobody else's, which is what deactivating or deleting an account relies on.
 func TestSessionDestroyUser(t *testing.T) {
-	db := setup(t)
-	if err := auth.Migrate(db); err != nil {
-		t.Fatal(err)
-	}
-	store := auth.NewStore(db, time.Hour)
-	first, err := store.Create(7, "a@b.co", false)
+	f := newAccountFixture(t, time.Hour)
+	other := f.second(t, "c@d.co")
+
+	first, err := f.store.Create(f.user.ID, f.user.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Create(7, "a@b.co", false); err != nil {
+	if _, err := f.store.Create(f.user.ID, f.user.Email, false); err != nil {
 		t.Fatal(err)
 	}
-	other, err := store.Create(8, "c@d.co", false)
+	unrelated, err := f.store.Create(other.ID, other.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if n := store.DestroyUser(7); n != 2 {
+	if n := f.store.DestroyUser(f.user.ID); n != 2 {
 		t.Errorf("DestroyUser removed %d sessions, want 2", n)
 	}
-	if _, ok := store.Get(first); ok {
+	if _, ok := f.store.Get(first); ok {
 		t.Error("a destroyed account's session still resolves")
 	}
-	if _, ok := store.Get(other); !ok {
+	if _, ok := f.store.Get(unrelated); !ok {
 		t.Error("another account's session was ended")
 	}
-	if n := store.Count(); n != 1 {
+	if n := f.store.Count(); n != 1 {
 		t.Errorf("live sessions = %d, want 1", n)
 	}
 }
@@ -217,16 +267,15 @@ func TestSessionDestroyUser(t *testing.T) {
 // and using it slides it forward by its own lifetime — sliding it by the store's
 // default would quietly turn a month into the rest of the day.
 func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
-	db := setup(t)
-	if err := auth.Migrate(db); err != nil {
-		t.Fatal(err)
-	}
-	store := auth.NewStore(db, 0) // the ordinary lifetime: 12 hours
-	ordinary, err := store.Create(1, "a@b.co", false)
+	f := newAccountFixture(t, 0) // the ordinary lifetime: 12 hours
+	other := f.second(t, "b@c.co")
+	store := f.store
+
+	ordinary, err := store.Create(f.user.ID, f.user.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	remembered, err := store.CreateRemembered(2, "b@c.co", false)
+	remembered, err := store.CreateRemembered(other.ID, other.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +298,7 @@ func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 
 	// A remembered session that is close to running out is slid forward by its
 	// own lifetime, not by the store's default.
-	if err := db.Table("sessions").Where("user_id = ?", 2).
+	if err := f.db.Table("sessions").Where("user_id = ?", other.ID).
 		Update("expires_at", time.Now().Add(time.Minute)).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -265,36 +314,35 @@ func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 // TestSessionPruneExpired: sessions that run out while nobody is looking are
 // dropped at startup, and a live one is not touched.
 func TestSessionPruneExpired(t *testing.T) {
-	db := setup(t)
-	if err := auth.Migrate(db); err != nil {
+	f := newAccountFixture(t, time.Hour)
+	other := f.second(t, "b@c.co")
+
+	stale := auth.NewStore(f.db, time.Millisecond).Configure(auth.NewUserStore(f.db), testutil.SecretKey)
+	if _, err := stale.Create(f.user.ID, f.user.Email, false); err != nil {
 		t.Fatal(err)
 	}
-	stale := auth.NewStore(db, time.Millisecond)
-	if _, err := stale.Create(1, "a@b.co", false); err != nil {
-		t.Fatal(err)
-	}
-	live := auth.NewStore(db, time.Hour)
-	liveToken, err := live.Create(2, "b@c.co", false)
+	liveToken, err := f.store.Create(other.ID, other.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	time.Sleep(5 * time.Millisecond)
-	n, err := live.PruneExpired()
+	n, err := f.store.PruneExpired()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
 		t.Errorf("pruned %d sessions, want 1", n)
 	}
-	if _, ok := live.Get(liveToken); !ok {
+	if _, ok := f.store.Get(liveToken); !ok {
 		t.Error("a live session was pruned")
 	}
 }
 
 func TestRequireAuthMiddleware(t *testing.T) {
-	store := sessionStore(t, time.Hour)
-	token, err := store.Create(1, "a@b.co", false)
+	f := newAccountFixture(t, time.Hour)
+	store := f.store
+	token, err := store.Create(f.user.ID, f.user.Email, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +376,8 @@ func TestRequireAuthMiddleware(t *testing.T) {
 	if w2.Code != http.StatusOK {
 		t.Errorf("valid cookie status = %d, body = %s", w2.Code, w2.Body.String())
 	}
-	if w2.Body.String() != `{"user_id":1}` {
-		t.Errorf("body = %s", w2.Body.String())
+	want := `{"user_id":` + strconv.FormatUint(uint64(f.user.ID), 10) + `}`
+	if w2.Body.String() != want {
+		t.Errorf("body = %s, want %s", w2.Body.String(), want)
 	}
 }

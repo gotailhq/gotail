@@ -2,9 +2,12 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -209,9 +212,16 @@ func (s *UserStore) TouchLastLogin(ctx context.Context, id uint, at time.Time) e
 
 // Authenticate verifies email/password and returns the active account, recording
 // the sign-in. It is the registry-aware form of Authenticate.
+//
+// An account that does not exist still pays for a bcrypt comparison (see
+// absentPasswordHash): the answer is the same either way, and it has to take the
+// same time either way, or the response time tells an attacker which addresses
+// have accounts.
 func (s *UserStore) Authenticate(ctx context.Context, email, password string) (UserModel, error) {
 	u, err := s.ByEmail(ctx, email)
 	if err != nil {
+		// Burn the same work an existing account would have cost.
+		CheckPassword(absentPasswordHash(), password)
 		return nil, ErrInvalidCredentials
 	}
 	base := u.Base()
@@ -228,6 +238,23 @@ func (s *UserStore) Authenticate(ctx context.Context, email, password string) (U
 	}
 	return u, nil
 }
+
+// absentPasswordHash is a real bcrypt hash of a value nobody can supply, compared
+// against when the account does not exist so that a missing account and a wrong
+// password cost the same. It is computed once, at first use, because generating
+// it per attempt would itself be a difference.
+var absentPasswordHash = sync.OnceValue(func() string {
+	// The password is random and thrown away: only the cost matters.
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		panic(err)
+	}
+	hash, err := HashPassword(hex.EncodeToString(buf))
+	if err != nil {
+		panic(err)
+	}
+	return hash
+})
 
 // ErrNoAccountModel is returned when an account model is required but none could
 // be allocated (a mistake in a custom model's definition).

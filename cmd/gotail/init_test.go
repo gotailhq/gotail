@@ -229,9 +229,69 @@ func TestModuleName(t *testing.T) {
 		{"/home/me/acme", "acme"},
 		{"acme/", "acme"},
 	} {
-		if got := moduleName(tc.dir); got != tc.want {
+		got, err := moduleName(tc.dir)
+		if err != nil {
+			t.Errorf("moduleName(%q): %v", tc.dir, err)
+			continue
+		}
+		if got != tc.want {
 			t.Errorf("moduleName(%q) = %q, want %q", tc.dir, got, tc.want)
 		}
+	}
+}
+
+// TestModuleNameForTheCurrentDirectory: `.` names the directory it is run in,
+// not a directory called "." — a module named "." is one Go refuses to read, so
+// writing it into a go.mod would hand over a project that cannot build.
+func TestModuleNameForTheCurrentDirectory(t *testing.T) {
+	dir := t.TempDir()
+	acme := filepath.Join(dir, "acme")
+	if err := os.Mkdir(acme, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(acme)
+
+	for _, arg := range []string{".", "./", filepath.Join(dir, "..", filepath.Base(dir), "acme")} {
+		got, err := moduleName(arg)
+		if err != nil {
+			t.Errorf("moduleName(%q): %v", arg, err)
+			continue
+		}
+		if got != "acme" {
+			t.Errorf("moduleName(%q) = %q, want %q", arg, got, "acme")
+		}
+	}
+}
+
+// TestModuleNameRefusesSomethingUnusable: when the argument offers no name Go
+// would accept, init has to say so. The alternative is a go.mod that fails at
+// `go build`, with nothing pointing back at what produced it.
+//
+// "." and "" are deliberately not in this list: both name the directory init is
+// run in, which is a perfectly good module name and is covered above.
+func TestModuleNameRefusesSomethingUnusable(t *testing.T) {
+	for _, dir := range []string{"/", `C:\`, "123sites", "site name", "sites/123"} {
+		if got, err := moduleName(dir); err == nil {
+			t.Errorf("moduleName(%q) = %q, want a refusal", dir, got)
+		}
+	}
+}
+
+// TestInitRejectsAProjectNameThatIsNotAModule covers the whole command: the error
+// comes back from init rather than a broken go.mod being written.
+func TestInitRejectsAProjectNameThatIsNotAModule(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "123sites")
+
+	err := runInit([]string{dir}, nil)
+	if err == nil {
+		t.Fatal("init accepted a directory name that cannot be a module")
+	}
+	if !strings.Contains(err.Error(), "name") {
+		t.Errorf("the error does not say what to do: %v", err)
+	}
+	// Nothing was written, so the directory is not left half-built.
+	if entries, readErr := os.ReadDir(dir); readErr == nil && len(entries) > 0 {
+		t.Errorf("a refused init left %d files behind", len(entries))
 	}
 }
 

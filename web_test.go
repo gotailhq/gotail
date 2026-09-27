@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/testutil"
 )
 
 type webTestPage struct {
@@ -62,7 +63,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldWd) }()
 
-	app, err := New(Config{DatabaseURL: ":memory:", SiteName: "Web Test", MediaDir: t.TempDir()})
+	app, err := New(Config{SecretKey: testutil.SecretKey, DatabaseURL: ":memory:", SiteName: "Web Test", MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +197,11 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 // page tree are unaffected — a page still knows the URL it would have had.
 func TestAPIOnlyMode(t *testing.T) {
 	page.ResetPageTypes()
+	// The page package caches the default site's root path for the whole process,
+	// tagged with the site version; a new app with a new database does not drop it.
+	// Without this reset the URL asserted below is computed against an earlier
+	// test's cached root and comes out empty.
+	page.ResetDefaults()
 	page.RegisterPageType(&apiOnlyPage{})
 
 	staticDir := t.TempDir()
@@ -203,6 +209,7 @@ func TestAPIOnlyMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	app, err := New(Config{
+		SecretKey:   testutil.SecretKey,
 		DatabaseURL: ":memory:",
 		SiteName:    "Headless",
 		StaticDir:   staticDir,
@@ -274,7 +281,7 @@ func TestAPIOnlyMode(t *testing.T) {
 func TestShellEscapesSiteName(t *testing.T) {
 	page.ResetPageTypes()
 
-	app, err := New(Config{DatabaseURL: ":memory:", SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir()})
+	app, err := New(Config{SecretKey: testutil.SecretKey, DatabaseURL: ":memory:", SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +321,7 @@ func TestTemplatePathlessServedPageIs404(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldWd) }()
 
-	app, err := New(Config{DatabaseURL: ":memory:", SiteName: "Mixed", MediaDir: t.TempDir()})
+	app, err := New(Config{SecretKey: testutil.SecretKey, DatabaseURL: ":memory:", SiteName: "Mixed", MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

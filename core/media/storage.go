@@ -22,8 +22,12 @@ type StorageBackend interface {
 
 // LocalStorage stores files under a local root directory. Paths are relative
 // to the root; URL() maps them to /media/<path>. The paths carry the kind —
-// images/<yyyy>/<mm>/… and documents/<yyyy>/<mm>/… — so what a URL points at is
-// readable from the URL, and the two libraries stay apart on disk.
+// images/original/<hash>.<ext> for uploads, images/renditions/<hash>.<ext> for
+// the sizes made from them, documents/<hash>.<ext> for the document library — so
+// what a URL points at is readable from the URL, and an original is never
+// confused with something derived from it. The name is the hash of the contents,
+// so a path is stable for as long as the bytes are: no date, and nothing to
+// break when a file is re-uploaded later.
 type LocalStorage struct {
 	root string
 }

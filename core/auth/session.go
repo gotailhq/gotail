@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -36,6 +38,11 @@ type Session struct {
 	Email     string
 	Superuser bool
 	ExpiresAt time.Time
+	// Token is the opaque cookie value this session was read from. It is here so
+	// that a request which changes something about the session — a password
+	// change rebinds the session rather than ending it (see Store.UpdateAuthKey) —
+	// can name its own row without reading the cookie again.
+	Token string
 }
 
 // sessionRow is how a session is stored. The token itself is not: the cookie
@@ -50,6 +57,12 @@ type sessionRow struct {
 	// Remembered records which lifetime was granted, so the session keeps being
 	// slid forward by that one rather than by the store's default.
 	Remembered bool
+	// AuthKey ties the session to the account's password as it was when the
+	// session was created: change the password and this no longer matches, so
+	// every other session ends (see Store.Get). It is an HMAC rather than the
+	// stored hash itself, so a copy of this table is not a copy of anything that
+	// can be presented to the sign-in form.
+	AuthKey string `gorm:"size:64"`
 }
 
 func (sessionRow) TableName() string { return "sessions" }
@@ -67,14 +80,87 @@ func Migrate(db *gorm.DB) error { return db.AutoMigrate(&sessionRow{}) }
 type Store struct {
 	db  *gorm.DB
 	ttl time.Duration
+	// users loads the account a session names, for the password binding below.
+	users *UserStore
+	// secret keys the password binding. A session is only accepted while the
+	// account's password still hashes to what the session recorded, so changing
+	// a password ends every other session — the thing a person who has just
+	// changed their password expects to happen.
+	secret string
 }
 
 // NewStore builds a session store over db with the given TTL (zero = default).
+//
+// It also needs the accounts table and the project's signing secret, because a
+// session is bound to the password it was created with: without that binding a
+// stolen cookie would outlive the password change that was meant to revoke it.
+// Configure sets both.
 func NewStore(db *gorm.DB, ttl time.Duration) *Store {
 	if ttl <= 0 {
 		ttl = DefaultSessionTTL
 	}
-	return &Store{db: db, ttl: ttl}
+	return &Store{db: db, ttl: ttl, users: NewUserStore(db)}
+}
+
+// Configure sets the signing secret the password binding is keyed with, and the
+// account store it reads from. gotail.App calls it from New. A session store
+// without a secret still works — the binding is then keyed by nothing, which is
+// what a project using this package on its own gets — but an application that has
+// a secret should hand it over, so that a copy of the sessions table cannot be
+// turned into a valid session without it.
+//
+// It returns the store, so a caller can build and configure one in a single
+// expression.
+func (s *Store) Configure(users *UserStore, secret string) *Store {
+	if users != nil {
+		s.users = users
+	}
+	s.secret = secret
+	return s
+}
+
+// authKey is what a session records about the password it was created with.
+//
+// It is keyed by the project's secret and salted with the account id, so the same
+// password on two accounts does not produce the same value, and a leaked sessions
+// table cannot be replayed against the sign-in form: what is stored is not the
+// password hash, and without the secret it cannot be recomputed. The password
+// hash is the input rather than the password, so a change to either one — the
+// password, or the hashing — ends the sessions made under the old value.
+func authKey(secret string, userID uint, passwordHash string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	fmt.Fprintf(mac, "%d:%s", userID, passwordHash)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// accountFor loads the account a session names, for the checks Get makes: that the
+// password is unchanged, and that the account is still there and still switched on.
+func (s *Store) accountFor(userID uint) (UserModel, bool) {
+	if s.users == nil {
+		return nil, false
+	}
+	u, err := s.users.ByID(context.Background(), userID)
+	if err != nil {
+		return nil, false
+	}
+	return u, true
+}
+
+// passwordStillMatches reports whether the account's password is still the one
+// this session was created under.
+//
+// A session with no recorded key is accepted: that is a session made by a store
+// that was never configured, or one that predates the binding — both of which are
+// rows whose meaning is "not bound to a password", which is what they get. Only a
+// session that recorded a key has an expectation to fail.
+func (s *Store) passwordStillMatches(user UserModel, stored string) bool {
+	if stored == "" {
+		return true
+	}
+	if user == nil {
+		return false
+	}
+	return hmac.Equal([]byte(stored), []byte(authKey(s.secret, user.Base().ID, user.Base().PasswordHash)))
 }
 
 // tokenHash is what the database holds for a token.
@@ -119,11 +205,26 @@ func (s *Store) create(userID uint, email string, superuser, remember bool) (str
 		Superuser:  superuser,
 		Remembered: remember,
 		ExpiresAt:  time.Now().Add(s.lifetime(remember)),
+		AuthKey:    s.keyFor(userID),
 	}
 	if err := s.db.Create(&row).Error; err != nil {
 		return "", fmt.Errorf("auth: storing session: %w", err)
 	}
 	return token, nil
+}
+
+// keyFor is the auth key to record for an account, or empty when the account
+// cannot be read. An empty key binds the session to nothing, which is what a
+// caller that never configured the accounts store gets.
+func (s *Store) keyFor(userID uint) string {
+	if s.users == nil {
+		return ""
+	}
+	u, err := s.users.ByID(context.Background(), userID)
+	if err != nil {
+		return ""
+	}
+	return authKey(s.secret, userID, u.Base().PasswordHash)
 }
 
 // lifetime is how long a session of this kind lasts. Each session is slid
@@ -138,6 +239,13 @@ func (s *Store) lifetime(remember bool) time.Duration {
 
 // Get returns the live session for token. Expired sessions are deleted as they
 // are found, and a session that is used is extended (see touchInterval).
+//
+// The account is read on every authenticated request, and everything this returns
+// describes the account as it is *now*: a password change, a deactivation or a
+// change to the superuser flag all take effect on the next request rather than at
+// the session's expiry, which for a remembered session is a month away. A session
+// that outlives the account's privileges is the failure this is shaped to avoid —
+// revoking access is only worth doing if it actually revokes it.
 //
 // A database that cannot answer counts as no session: this is the one decision
 // in the admin that has to fail closed, and an admin whose database is down
@@ -155,7 +263,24 @@ func (s *Store) Get(token string) (*Session, bool) {
 		s.db.Where("token_hash = ?", row.TokenHash).Delete(&sessionRow{})
 		return nil, false
 	}
-	sess := &Session{UserID: row.UserID, Email: row.Email, Superuser: row.Superuser, ExpiresAt: row.ExpiresAt}
+
+	user, ok := s.accountFor(row.UserID)
+	if !ok || !user.Base().IsActive || !s.passwordStillMatches(user, row.AuthKey) {
+		// The account is gone, switched off, or holding a different password than
+		// the one this session was created under. Every one of those means the
+		// session is over, and the row goes with it.
+		s.db.Where("token_hash = ?", row.TokenHash).Delete(&sessionRow{})
+		return nil, false
+	}
+	base := user.Base()
+
+	sess := &Session{
+		UserID:    base.ID,
+		Email:     base.Email,
+		Superuser: base.IsSuperuser,
+		ExpiresAt: row.ExpiresAt,
+		Token:     token,
+	}
 	if extended := now.Add(s.lifetime(row.Remembered)); extended.Sub(row.ExpiresAt) >= touchInterval {
 		if err := s.db.Model(&sessionRow{}).Where("token_hash = ?", row.TokenHash).
 			Update("expires_at", extended).Error; err == nil {
@@ -171,6 +296,28 @@ func (s *Store) Destroy(token string) {
 		return
 	}
 	s.db.Where("token_hash = ?", tokenHash(token)).Delete(&sessionRow{})
+}
+
+// UpdateAuthKey rebinds one session to the account's current password, so that a
+// change made while holding the session does not end it.
+//
+// This is the equivalent of Django's update_session_auth_hash(), and it exists for
+// the same reason: the person who just set a new password is standing on the
+// screen they set it on, so the session they are using must survive the change. All
+// the account's *other* sessions are left alone, and are refused by Get on their
+// next request because their recorded key is now the old one.
+//
+// Token is the session's own cookie value, so the row updated is the caller's and
+// not somebody else's.
+func (s *Store) UpdateAuthKey(token string, userID uint) {
+	if token == "" {
+		return
+	}
+	key := s.keyFor(userID)
+	if key == "" {
+		return
+	}
+	s.db.Model(&sessionRow{}).Where("token_hash = ?", tokenHash(token)).Update("auth_key", key)
 }
 
 // DestroyUser ends every session belonging to userID and returns how many were

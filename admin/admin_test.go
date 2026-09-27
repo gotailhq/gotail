@@ -222,6 +222,15 @@ type testEnv struct {
 	editor   string // session cookie for an editor-role user
 }
 
+// setMaxUploadSize shrinks the upload ceiling for a test, on both sides that
+// enforce it: the store, which reads the bytes, and the admin server, which caps
+// the request body. Tests use a limit in kilobytes so a fixture is a real upload
+// rather than a synthetic multi-megabyte body.
+func (e *testEnv) setMaxUploadSize(n int64) {
+	e.media.SetMaxUploadSize(n)
+	e.server.SetMaxUploadSize(n)
+}
+
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
@@ -239,6 +248,7 @@ func newEnv(t *testing.T) *testEnv {
 	}
 
 	sessions := auth.NewStore(db, 0)
+	sessions.Configure(auth.NewUserStore(db), testutil.SecretKey)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
@@ -257,11 +267,19 @@ func newEnv(t *testing.T) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	editorUser, err := auth.CreateSuperuser(db, "editor@test.dev", "pw-editor", "Ed", "Itor")
+	// The second account is an ordinary one — not created through CreateSuperuser,
+	// which sets the superuser flag. An account that is a superuser in the database
+	// has every permission whatever group the enforcer was told about, so a fixture
+	// built that way tests a state the application cannot reach.
+	//
+	// It holds the editor group, because the tests use this session as an editor:
+	// the viewer group cannot create or edit pages, which several of them expect it
+	// to be able to do.
+	editorUser, err := createAccount(db, "editor@test.dev", "pw-editor", "Ed", "Itor", rbac.RoleEditor)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enforcer.AssignRole(fmt.Sprintf("user:%d", editorUser.ID), rbac.RoleEditor)
+	enforcer.SetRole(fmt.Sprintf("user:%d", editorUser.ID), rbac.RoleEditor)
 
 	adminTok, err := sessions.Create(adminUser.ID, adminUser.Email, true)
 	if err != nil {
@@ -275,6 +293,28 @@ func newEnv(t *testing.T) *testEnv {
 	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, catalog: catalog, admin: adminTok, editor: editorTok}
 }
 
+// createAccount makes an ordinary (non-superuser) account in the given group,
+// which is what most fixtures want: an editor is a normal account that holds the
+// editor group, not a superuser with a group stapled on.
+func createAccount(db *gorm.DB, email, password, firstName, lastName, role string) (*auth.User, error) {
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return nil, err
+	}
+	u := auth.NewUser()
+	b := u.Base()
+	b.Email = email
+	b.PasswordHash = hash
+	b.FirstName = firstName
+	b.LastName = lastName
+	b.IsActive = true
+	b.Role = role
+	if err := auth.NewUserStore(db).Create(context.Background(), u); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
 // restart rebuilds the admin server on the same database — exactly what a
 // process restart does — so a test can assert what the startup path does the
 // second time (re-loading policies, re-applying every account's group, and
@@ -284,6 +324,7 @@ func newEnv(t *testing.T) *testEnv {
 func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
 	e.sessions = auth.NewStore(e.db, 0)
+	e.sessions.Configure(auth.NewUserStore(e.db), testutil.SecretKey)
 	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, e.catalog, "Test Site",
 		search.NewIndexer(e.db, search.NewPortableBackend(e.db)), redirect.NewStore(e.db))
 }
@@ -1268,6 +1309,7 @@ func TestSetupFlow(t *testing.T) {
 	}
 
 	sessions := auth.NewStore(db, 0)
+	sessions.Configure(auth.NewUserStore(db), testutil.SecretKey)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))

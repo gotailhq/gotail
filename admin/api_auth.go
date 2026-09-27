@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
@@ -29,11 +30,29 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
+	email := auth.NormalizeEmail(in.Email)
+	ip := clientIP(r)
+	// A throttle is checked before the password is: the point of a delay is to
+	// not spend bcrypt on an attempt that is going to be refused anyway.
+	if limiter := s.loginLimiter(); limiter != nil {
+		if wait, blocked := limiter.blocked(email, ip); blocked {
+			s.recordRateLimitedLogin(w, r, email, wait)
+			apiError(w, http.StatusTooManyRequests,
+				"Too many failed sign-in attempts. Try again in "+waitText(wait)+".")
+			return
+		}
+	}
 	user, err := auth.Authenticate(s.db, in.Email, in.Password)
 	if err != nil {
-		s.recordFailedLogin(w, r, auth.NormalizeEmail(in.Email), err)
+		s.recordFailedLogin(w, r, email, err)
+		if limiter := s.loginLimiter(); limiter != nil {
+			limiter.failed(email, ip)
+		}
 		apiError(w, http.StatusUnauthorized, "Invalid credentials or inactive account.")
 		return
+	}
+	if limiter := s.loginLimiter(); limiter != nil {
+		limiter.succeeded(email, ip)
 	}
 	// The role is enforced from memory, so re-apply the stored one on sign-in:
 	// that covers accounts created before the role existed as well as projects
@@ -51,11 +70,13 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The cookie's life follows the session's: persistent when the visitor asked
-	// to be remembered, a browser-session cookie when they did not.
+	// to be remembered, a browser-session cookie when they did not. Secure follows
+	// the deployment: an HTTPS site gets a cookie a browser will not send in the
+	// clear.
 	if remember {
-		auth.SetSessionCookie(w, token, auth.RememberedSessionTTL)
+		auth.SetSessionCookie(w, token, auth.RememberedSessionTTL, s.secureCookies)
 	} else {
-		auth.SetSessionCookie(w, token, 0)
+		auth.SetSessionCookie(w, token, 0, s.secureCookies)
 	}
 	s.record(r, audit.Entry{
 		UserID:     userIDPtr(user.ID),
@@ -86,6 +107,36 @@ func (s *Server) recordFailedLogin(w http.ResponseWriter, r *http.Request, email
 		Status:     http.StatusUnauthorized,
 		Details:    jsonDetails("Failed sign-in for "+email, `{"email":`+strconv.Quote(email)+`,"reason":`+strconv.Quote(reason)+`}`),
 	})
+}
+
+// recordRateLimitedLogin logs an attempt that was refused before its password
+// was checked. It is recorded as a failed sign-in, like any other attempt that
+// did not get in, and says in the reason that it was the throttle rather than
+// the password that stopped it — a run of these on one address is exactly the
+// pattern worth seeing in the log, and it is the only trace of an attack that
+// never reached the password check.
+func (s *Server) recordRateLimitedLogin(w http.ResponseWriter, r *http.Request, email string, wait time.Duration) {
+	s.record(r, audit.Entry{
+		Action:     audit.ActionLoginFailed,
+		ObjectType: "user",
+		Status:     http.StatusTooManyRequests,
+		Details: jsonDetails("Throttled sign-in for "+email,
+			`{"email":`+strconv.Quote(email)+`,"reason":"too many failed attempts","retry_after_seconds":`+
+				strconv.Itoa(retryAfterSeconds(wait))+`}`),
+	})
+}
+
+// waitText says how long a throttled client has to wait, in the units a person
+// reads: "8 seconds", "2 minutes". The admin shows it in an error message.
+func waitText(d time.Duration) string {
+	if secs := retryAfterSeconds(d); secs < 60 {
+		return strconv.Itoa(secs) + " seconds"
+	}
+	mins := (retryAfterSeconds(d) + 59) / 60
+	if mins == 1 {
+		return "1 minute"
+	}
+	return strconv.Itoa(mins) + " minutes"
 }
 
 // apiLogout ends the session and clears the cookie. The sign-out is recorded

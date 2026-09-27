@@ -6,6 +6,8 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -109,6 +111,47 @@ func TestLocalStorage(t *testing.T) {
 	// Path traversal is rejected.
 	if err := s.Save(ctx, "../../evil.txt", bytes.NewReader([]byte("x"))); err == nil {
 		t.Error("traversal save should fail")
+	}
+}
+
+// TestLocalStorageRejectsTraversalOnEveryOperation pins the guard that the
+// unauthenticated /media/* route depends on: serveMedia hands the URL's path
+// straight to Get, so a path that escapes the root would be an arbitrary file
+// read. Every operation goes through safePath, and each of these must fail.
+func TestLocalStorageRejectsTraversalOnEveryOperation(t *testing.T) {
+	root := t.TempDir()
+	s := media.NewLocalStorage(root)
+	ctx := context.Background()
+
+	// A file outside the root that must stay unreachable.
+	outside := filepath.Join(filepath.Dir(root), "secret.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{
+		"../secret.txt",
+		"../../secret.txt",
+		"a/../../secret.txt",
+		"..\\secret.txt",
+		"a\\..\\..\\secret.txt",
+		"/../secret.txt",
+		"images/../../../secret.txt",
+	} {
+		if _, err := s.Get(ctx, path); err == nil {
+			t.Errorf("Get(%q) should be refused", path)
+		}
+		if err := s.Save(ctx, path, bytes.NewReader([]byte("x"))); err == nil {
+			t.Errorf("Save(%q) should be refused", path)
+		}
+		if err := s.Delete(ctx, path); err == nil {
+			t.Errorf("Delete(%q) should be refused", path)
+		}
+	}
+
+	// Nothing was written outside the root, and the outside file is untouched.
+	if data, err := os.ReadFile(outside); err != nil || string(data) != "secret" {
+		t.Errorf("file outside the root was affected: %q %v", data, err)
 	}
 }
 
