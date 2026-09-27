@@ -348,7 +348,35 @@ app, err := gotail.New(gotail.Config{
 ```
 
 
+### Renditions
+
+A rendition is a derived copy of an image — a size, a crop, or a format — made on demand and cached. Ask for one with a filter spec, chaining filters with `|`:
+
+```go
+var img media.Image
+app.DB().First(&img, imageID)
+
+url, err := img.Rendition(r.Context(), "fill-300x200|format-webp|quality-70")
+// /media/images/renditions/thumb-1b211526.webp
+```
+
+Or several sizes in one call:
+
+```go
+urls, err := img.Renditions(r.Context(), "width-400", "width-800", "width-1600")
+```
+
+| Filter | Meaning |
+|---|---|
+| `width-800` | 800px wide, height follows |
+| `height-400` | 400px tall, width follows |
+| `fill-300x200` | covers the box, cropped to exactly 300×200 |
+| `max-800x600` | fits inside the box; never enlarges |
+| `format-webp\|jpeg\|png` | convert (jpeg flattens transparency onto white) |
+| `quality-70` | jpeg and webp quality (png ignores it) |
+
 ## Configuration
+
 
 Everything is explicit, in your code — the framework reads no environment variables of its own:
 

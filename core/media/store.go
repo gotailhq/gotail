@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -80,11 +81,45 @@ type Store struct {
 	// name. It is a field so a test can force a collision with an artificially
 	// short name and check what happens; production always uses shortHashLen.
 	hashLen int
+	// logger reports failures that do not fail the call they came from, such as
+	// a thumbnail that could not be made. Nil logs to the standard logger.
+	logger *slog.Logger
+}
+
+// SetLogger replaces the logger for internal failures that do not fail a call.
+func (s *Store) SetLogger(l *slog.Logger) {
+	if l != nil {
+		s.logger = l
+	}
+}
+
+// logf logs an internal failure. It never fails the call it came from.
+func (s *Store) logf(format string, args ...any) {
+	if s.logger == nil {
+		slog.Error("gotail media: "+format, args...)
+		return
+	}
+	s.logger.Error("gotail media: "+format, args...)
 }
 
 // NewStore builds a media store over db with the given storage backend.
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hashLen: shortHashLen}
+}
+
+// storeKey carries a store in a context.
+type storeKey struct{}
+
+// WithStore puts the store in ctx, so a record can make its own renditions
+// (Image.Rendition). The app installs its store on every request it serves.
+func WithStore(ctx context.Context, s *Store) context.Context {
+	return context.WithValue(ctx, storeKey{}, s)
+}
+
+// StoreFrom returns the store in ctx, or nil when there is none.
+func StoreFrom(ctx context.Context) *Store {
+	s, _ := ctx.Value(storeKey{}).(*Store)
+	return s
 }
 
 // SetMaxUploadSize sets the ceiling for a single upload, in bytes. A zero or
@@ -215,7 +250,22 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 		_ = s.storage.Delete(ctx, path) // roll back the file
 		return nil, fmt.Errorf("media: recording image: %w", err)
 	}
+	// Made here, where the image is newest and nobody is waiting on a list. A
+	// failure is logged, not returned: the image is usable, and the next screen
+	// that needs the thumbnail asks for it again.
+	if s.hasRenditionsTable() {
+		if _, err := s.Thumbnail(ctx, img.ID); err != nil {
+			s.logf("thumbnail for image %d: %v", img.ID, err)
+		}
+	}
 	return img, nil
+}
+
+// hasRenditionsTable reports whether the renditions table exists. A store can be
+// built without it — a test that only uploads, a project whose model declares no
+// renditions — and a thumbnail is not worth a failed upload there.
+func (s *Store) hasRenditionsTable() bool {
+	return s.db.Migrator().HasTable(Rendition{})
 }
 
 // CreateImage stores a new image record of the registered model.
@@ -336,12 +386,20 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 
 	b := out.Bounds()
 	ext := extForMime(img.MimeType)
-	if wantFormat == "webp" {
+	switch wantFormat {
+	case "webp":
 		ext = ".webp"
+	case "jpeg":
+		ext = ".jpg"
+	case "png":
+		ext = ".png"
 	}
 	sum := md5.Sum(encoded)
-	path := fmt.Sprintf("%s/%x%s", renditionsDir, sum, ext)
-	if err := s.storage.Save(ctx, path, bytes.NewReader(encoded)); err != nil {
+	path, err := s.contentPath(ctx, renditionsDir, "thumb", sum, ext)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.saveContent(ctx, path, encoded); err != nil {
 		return nil, err
 	}
 
@@ -357,6 +415,17 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
 	return &rd, nil
+}
+
+// thumbSpec is the rendition the admin's list previews are made at: 128px for a
+// 2x display of a 40px thumbnail, and a `max`, so a smaller image is copied
+// rather than enlarged.
+const thumbSpec = "max-128x128|format-webp"
+
+// Thumbnail returns the small copy of an image that lists show, making it if it
+// does not exist yet.
+func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*Rendition, error) {
+	return s.Rendition(ctx, imageID, thumbSpec)
 }
 
 // Delete removes an image record, its renditions, and all stored files.

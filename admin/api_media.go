@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -12,14 +13,15 @@ import (
 )
 
 type mediaRow struct {
-	ID      uint   `json:"id"`
-	Title   string `json:"title"`
-	AltText string `json:"alt_text"`
-	Width   int    `json:"width"`
-	Height  int    `json:"height"`
-	SizeKB  string `json:"size_kb"`
-	Mime    string `json:"mime"`
-	FileURL string `json:"file_url"`
+	ID       uint   `json:"id"`
+	Title    string `json:"title"`
+	AltText  string `json:"alt_text"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+	SizeKB   string `json:"size_kb"`
+	Mime     string `json:"mime"`
+	FileURL  string `json:"file_url"`
+	ThumbURL string `json:"thumb_url"`
 }
 
 // imageFieldNames are the names the image form owns: the fields every image has
@@ -61,8 +63,9 @@ func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 	return append(fields, modelExtraFields(m, imageFieldNames)...)
 }
 
-func mediaRowFrom(img *media.Image) mediaRow {
-	return mediaRow{
+// mediaRowFrom builds a list row, making the thumbnail if the upload did not.
+func (s *Server) mediaRowFrom(ctx context.Context, img *media.Image) (mediaRow, error) {
+	row := mediaRow{
 		ID:      img.ID,
 		Title:   img.Title,
 		AltText: img.AltText,
@@ -72,6 +75,15 @@ func mediaRowFrom(img *media.Image) mediaRow {
 		Mime:    img.MimeType,
 		FileURL: img.URL(),
 	}
+	if !strings.HasPrefix(img.MimeType, "image/") {
+		return row, nil
+	}
+	rd, err := s.mediaStore.Thumbnail(ctx, img.ID)
+	if err != nil {
+		return row, err
+	}
+	row.ThumbURL = s.mediaStore.FileURL(rd.File)
+	return row, nil
 }
 
 // apiMediaList returns the media library, newest first. Optional ?q searches
@@ -97,10 +109,14 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]mediaRow, 0, len(imgs))
 	for i := range imgs {
+		row, err := s.mediaRowFrom(r.Context(), &imgs[i])
+		if err != nil {
+			s.logf("thumbnail for image %d: %v", imgs[i].ID, err)
+		}
 		// A format filter compares the stored MIME type through the same
 		// mapping the block's own render check uses, so the picker offers
 		// exactly what the block would accept.
-		if row := mediaRowFrom(&imgs[i]); matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
+		if matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
 			rows = append(rows, row)
 		}
 	}
@@ -158,7 +174,11 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 		img.AltText = altText
 	}
 	s.searchImage(r.Context(), img.ID)
-	writeJSON(w, http.StatusCreated, H{"image": mediaRowFrom(img)})
+	row, err := s.mediaRowFrom(r.Context(), img)
+	if err != nil {
+		s.logf("thumbnail for image %d: %v", img.ID, err)
+	}
+	writeJSON(w, http.StatusCreated, H{"image": row})
 }
 
 // apiMediaGet returns the image edit form for one image: the fields every image
@@ -176,8 +196,12 @@ func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "image not found")
 		return
 	}
+	row, err := s.mediaRowFrom(r.Context(), m.Base())
+	if err != nil {
+		s.logf("thumbnail for image %d: %v", m.Base().ID, err)
+	}
 	writeJSON(w, http.StatusOK, H{
-		"image":  mediaRowFrom(m.Base()),
+		"image":  row,
 		"fields": s.imageFormFields(m),
 	})
 }
@@ -226,7 +250,11 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.searchImage(r.Context(), img.ID)
-	writeJSON(w, http.StatusOK, H{"image": mediaRowFrom(img)})
+	row, err := s.mediaRowFrom(r.Context(), img)
+	if err != nil {
+		s.logf("thumbnail for image %d: %v", img.ID, err)
+	}
+	writeJSON(w, http.StatusOK, H{"image": row})
 }
 
 // apiMediaDelete removes an image record and its files.

@@ -85,8 +85,16 @@ func TestIdenticalUploadsShareOneFile(t *testing.T) {
 	if first.ID == second.ID {
 		t.Error("the two uploads should still be two records")
 	}
-	if got := len(rec.paths); got != 1 {
-		t.Errorf("wrote %d times for two identical image uploads, want 1: %v", got, rec.paths)
+	// The originals are what dedup is about: the thumbnail is made per record,
+	// so it is not part of this count.
+	var originals int
+	for _, p := range rec.paths {
+		if strings.HasPrefix(p, "images/original/") {
+			originals++
+		}
+	}
+	if originals != 1 {
+		t.Errorf("wrote %d originals for two identical image uploads, want 1: %v", originals, rec.paths)
 	}
 
 	// The same for the document library. The name is part of the stored path now,

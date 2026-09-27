@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api, ApiError, uploadMedia } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { MediaImage } from "../types";
+import { thumbURL } from "../types";
 import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
 import { ExternalLinkIcon, ImageIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
@@ -223,7 +224,7 @@ export function MediaListPage() {
                           <Table.Row key={img.id}>
                             <Table.Cell>
                               <img
-                                src={img.file_url}
+                                src={thumbURL(img)}
                                 alt=""
                                 loading="lazy"
                                 className="size-10 rounded border border-border bg-surface-secondary object-cover"

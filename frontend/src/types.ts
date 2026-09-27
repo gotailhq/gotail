@@ -79,7 +79,12 @@ export type MediaImage = {
   size_kb: string;
   mime: string;
   file_url: string;
+  thumb_url: string;
 };
+
+export function thumbURL(img: { file_url: string; thumb_url?: string }): string {
+  return img.thumb_url || img.file_url;
+}
 
 // One document in the library (Go: admin/api_documents.go).
 export type MediaDocument = {

@@ -10,6 +10,7 @@ import { api, ApiError, uploadDocument, uploadMedia } from "../api";
 import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView, MediaDocument, MediaImage, PageRow } from "../types";
+import { thumbURL } from "../types";
 import {
   documentItemPath,
   documentsPath,
@@ -359,7 +360,7 @@ export function PageChooser({
   );
 }
 
-type MediaChoice = { id: number; title: string; file_url: string; width?: number; height?: number; size_kb?: string };
+type MediaChoice = { id: number; title: string; file_url: string; thumb_url?: string; width?: number; height?: number; size_kb?: string };
 
 export function MediaChooser({
   value,
@@ -389,14 +390,14 @@ export function MediaChooser({
     id: i.id,
     title: i.title || `${noun} #${i.id}`,
     subtitle: isDoc ? `${extOf(i.file_url)} · ${i.size_kb}` : "width" in i && i.width ? `${i.width}×${i.height} · ${i.size_kb}` : i.size_kb,
-    thumbnail: isDoc ? undefined : i.file_url,
+    thumbnail: isDoc ? undefined : thumbURL(i),
   });
 
   return (
     <div>
       <ChooserCard
         icon={<FileIcon className="size-5" />}
-        thumbnail={isDoc ? undefined : sel?.file_url}
+        thumbnail={isDoc || !sel ? undefined : thumbURL(sel)}
         title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()} #${value}` : `No ${noun} chosen`}
         subtitle={
           isDoc

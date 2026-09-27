@@ -192,7 +192,7 @@ export function ChooseModal<T>({
                       }`}
                     >
                       {item.thumbnail && (
-                        <img src={item.thumbnail} alt="" className="size-10 shrink-0 rounded-md object-cover" />
+                        <img src={item.thumbnail} alt="" loading="lazy" className="size-10 shrink-0 rounded-md object-cover" />
                       )}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">{item.title || `${noun} #${item.id}`}</span>

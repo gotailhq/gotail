@@ -510,7 +510,15 @@ func (a *App) Mux() *http.ServeMux { return a.mux }
 // Handler exposes the whole application as an http.Handler (used by Run, and by
 // an application that serves goTail under its own server), with the security
 // headers already applied (see withSecurityHeaders).
-func (a *App) Handler() http.Handler { return a.withSecurityHeaders(a.mux) }
+func (a *App) Handler() http.Handler { return a.withSecurityHeaders(a.withStore(a.mux)) }
+
+// withStore puts the media store in the request context, so anything a handler
+// renders or queries can ask an image record for a rendition (media.WithStore).
+func (a *App) withStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(media.WithStore(r.Context(), a.mediaStore)))
+	})
+}
 
 // withSecurityHeaders adds the response headers that keep a browser from
 // misbehaving, in one place, for everything the app serves.
@@ -522,8 +530,7 @@ func (a *App) Handler() http.Handler { return a.withSecurityHeaders(a.mux) }
 // embedded.
 func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		// A browser must not guess: an uploaded file served as text/html is a
+		h := w.Header() // A browser must not guess: an uploaded file served as text/html is a
 		// script running on this origin.
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
@@ -675,6 +682,7 @@ func (a *App) mountAdmin() {
 	// that counts; the admin is given the same number so it can refuse an
 	// oversized upload at the request rather than after buffering it.
 	a.mediaStore.SetMaxUploadSize(a.cfg.MaxUploadSize)
+	a.mediaStore.SetLogger(a.logger)
 	srv.SetMaxUploadSize(a.cfg.MaxUploadSize)
 	if a.cfg.LoginRateLimitMax < 0 {
 		srv.SetLoginRateLimitEnabled(false)

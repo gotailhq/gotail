@@ -13,10 +13,10 @@ import (
 
 // Filter is one step of a rendition filter chain.
 type Filter struct {
-	Op      string // "fill", "width", "height", "max", "original", "format", "quality"
+	Op      string // "fill", "width", "height", "max", "format", "quality"
 	Width   int
 	Height  int
-	Format  string // "webp" (only supported conversion)
+	Format  string // "webp", "jpeg", "png" (the supported conversions)
 	Quality int    // 0 = default quality
 }
 
@@ -24,8 +24,8 @@ type Filter struct {
 const DefaultQuality = 85
 
 // ParseFilter parses a rendition filter spec such as
-// "width-800", "fill-300x200", "max-800x600", "original", "format-webp",
-// "quality-80". Multiple steps may be chained with "|".
+// "width-800", "fill-300x200", "max-800x600", "format-webp", "quality-80".
+// Multiple steps may be chained with "|".
 func ParseFilter(spec string) ([]Filter, error) {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
@@ -37,20 +37,12 @@ func ParseFilter(spec string) ([]Filter, error) {
 		if part == "" {
 			continue
 		}
-		if part == "original" {
-			out = append(out, Filter{Op: "original"})
-			continue
-		}
 		op, arg, found := strings.Cut(part, "-")
 		if !found {
 			return nil, fmt.Errorf("media: invalid filter %q", part)
 		}
 		f := Filter{Op: op}
 		switch op {
-		case "original":
-			if arg != "" {
-				return nil, fmt.Errorf("media: original takes no argument")
-			}
 		case "width", "height":
 			n, err := strconv.Atoi(arg)
 			if err != nil || n <= 0 {
@@ -73,10 +65,12 @@ func ParseFilter(spec string) ([]Filter, error) {
 			}
 			f.Width, f.Height = w, h
 		case "format":
-			if arg != "webp" {
-				return nil, fmt.Errorf("media: unsupported format %q (only webp)", arg)
+			switch arg {
+			case "webp", "jpeg", "png":
+				f.Format = arg
+			default:
+				return nil, fmt.Errorf("media: unsupported format %q (webp, jpeg, png)", arg)
 			}
-			f.Format = arg
 		case "quality":
 			n, err := strconv.Atoi(arg)
 			if err != nil || n < 1 || n > 100 {
@@ -159,7 +153,10 @@ func encodeImage(img image.Image, srcFormat, wantFormat string, quality int) ([]
 			return nil, fmt.Errorf("media: encoding webp: %w", err)
 		}
 	case "jpeg":
-		if err := jpegEncode(&buf, img, quality); err != nil {
+		// jpeg has no alpha channel, so transparency would come out as whatever
+		// the encoder leaves behind. Compositing onto white first is what makes
+		// a transparent png converted to jpeg look like the png.
+		if err := jpegEncode(&buf, flatten(img), quality); err != nil {
 			return nil, fmt.Errorf("media: encoding jpeg: %w", err)
 		}
 	case "png":
@@ -178,17 +175,15 @@ func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image
 	b := src.Bounds()
 	for _, f := range filters {
 		switch f.Op {
-		case "original":
-			// no-op
 		case "width", "height":
 			w, h := b.Dx(), b.Dy()
 			var nw, nh int
 			if f.Op == "width" {
 				nw = f.Width
-				nh = (h * nw + w / 2) / w
+				nh = (h*nw + w/2) / w
 			} else {
 				nh = f.Height
-				nw = (w * nh + h / 2) / h
+				nw = (w*nh + h/2) / h
 			}
 			img = scale(img, nw, nh)
 			b = img.Bounds()
