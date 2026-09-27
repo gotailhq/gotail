@@ -366,7 +366,7 @@ var img media.Image
 app.DB().First(&img, imageID)
 
 url, err := img.Rendition(r.Context(), "fill-300x200|format-webp|quality-70")
-// /media/images/renditions/thumb-1b211526.webp
+// /media/images/renditions/team-photo.fill-300x200.format-webp.quality-70.webp
 ```
 
 Or several sizes in one call:
