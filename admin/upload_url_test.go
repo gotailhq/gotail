@@ -27,11 +27,8 @@ func TestUploadedMediaURLIsTheStoredPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := out.Image.FileURL
-	if !strings.HasPrefix(url, "/media/images/original/holiday-snap-") {
-		t.Errorf("file_url = %q, want the slug of the uploaded filename", url)
-	}
-	if !strings.HasSuffix(url, ".png") {
-		t.Errorf("file_url = %q, want the sniffed extension", url)
+	if url != "/media/images/original/holiday-snap.png" {
+		t.Errorf("file_url = %q, want the slug of the uploaded filename and the sniffed extension", url)
 	}
 
 	// The same URL, fetched from the site, is the file that was uploaded.
@@ -43,8 +40,8 @@ func TestUploadedMediaURLIsTheStoredPath(t *testing.T) {
 	_ = rc.Close()
 }
 
-// TestDocumentDownloadNameFollowsTheRecord: the stored name is a content address,
-// so the name a download is saved under comes from the record instead.
+// TestDocumentDownloadNameFollowsTheRecord: the stored name is the one it
+// arrived under, and the name a download is saved as comes from the record.
 func TestDocumentDownloadNameFollowsTheRecord(t *testing.T) {
 	env := newEnv(t)
 
@@ -61,7 +58,7 @@ func TestDocumentDownloadNameFollowsTheRecord(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out.Document.FileURL, "/media/documents/draft-v2-final-") {
+	if out.Document.FileURL != "/media/documents/draft-v2-final.txt" {
 		t.Errorf("file_url = %q, want the slug of the uploaded filename", out.Document.FileURL)
 	}
 

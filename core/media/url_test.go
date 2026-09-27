@@ -17,9 +17,9 @@ func newURLStore(t *testing.T) (*media.Store, media.StorageBackend) {
 	return media.NewStore(db, storage), storage
 }
 
-// TestURLCarriesTheFilenameAndHash: the stored name — and therefore the URL — is
-// readable and unique. The slug is the source filename, the hash is the content.
-func TestURLCarriesTheFilenameAndHash(t *testing.T) {
+// TestURLCarriesTheFilename: the stored name — and therefore the URL — is the
+// name the file arrived under, reduced to something a path can hold.
+func TestURLCarriesTheFilename(t *testing.T) {
 	store, storage := newURLStore(t)
 	ctx := context.Background()
 
@@ -27,11 +27,8 @@ func TestURLCarriesTheFilenameAndHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(img.File, "images/original/team-photo-final-") {
-		t.Errorf("stored path = %q, want the slug of the filename", img.File)
-	}
-	if !strings.HasSuffix(img.File, ".jpg") {
-		t.Errorf("stored path = %q, want the sniffed extension", img.File)
+	if img.File != "images/original/team-photo-final.jpg" {
+		t.Errorf("stored path = %q, want the slug of the filename and the sniffed type", img.File)
 	}
 	// The URL is the stored path with the media prefix, and it resolves to the
 	// file: no second name, no rule that could disagree with the first.
@@ -46,7 +43,7 @@ func TestURLCarriesTheFilenameAndHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(doc.File, "documents/annual-report-2025-") {
+	if doc.File != "documents/annual-report-2025.pdf" {
 		t.Errorf("document path = %q", doc.File)
 	}
 	if want := "/media/" + doc.File; doc.URL() != want {
@@ -54,10 +51,9 @@ func TestURLCarriesTheFilenameAndHash(t *testing.T) {
 	}
 }
 
-// TestUploadWithoutAFilenameStillGetsAReadableName: a caller that has no filename
 // TestUploadWithoutAFilenameGetsAGenericName: a caller with no filename to offer
-// still gets a readable name rather than a bare hash, which for some extensions
-// would begin with a dot and read as a hidden file.
+// still gets a name rather than an empty stem, which would leave a file called
+// ".jpg" and read as hidden.
 func TestUploadWithoutAFilenameGetsAGenericName(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
@@ -66,8 +62,8 @@ func TestUploadWithoutAFilenameGetsAGenericName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(img.File, "images/original/file-") {
-		t.Errorf("stored path = %q, want a generic name before the hash", img.File)
+	if img.File != "images/original/file.jpg" {
+		t.Errorf("stored path = %q, want a generic name", img.File)
 	}
 }
 

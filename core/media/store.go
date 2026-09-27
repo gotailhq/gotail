@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/chai2010/webp"
 	"github.com/gotailhq/gotail/core/hooks"
@@ -228,7 +231,11 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	}
 	ext := extForMime(mime)
 	sum := md5.Sum(data)
-	path, err := s.contentPath(ctx, originalDir, slugStem(filename, ext), sum, ext)
+	stem := slugStem(filename, ext)
+	if stem == "" {
+		stem = "file"
+	}
+	path, err := s.uniquePath(ctx, originalDir, stem+ext, sum[:])
 	if err != nil {
 		return nil, err
 	}
@@ -246,6 +253,7 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	img.FileSize = int64(len(data))
 	img.MimeType = mime
 	img.UploadedBy = uploadedBy
+	img.OriginalFilename = filepath.Base(strings.ReplaceAll(filename, `\`, "/"))
 	if err := s.CreateImage(ctx, record); err != nil {
 		_ = s.storage.Delete(ctx, path) // roll back the file
 		return nil, fmt.Errorf("media: recording image: %w", err)
@@ -395,7 +403,7 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		ext = ".png"
 	}
 	sum := md5.Sum(encoded)
-	path, err := s.contentPath(ctx, renditionsDir, "thumb", sum, ext)
+	path, err := s.uniquePath(ctx, renditionsDir, renditionFilename(img, spec, ext, wantFormat), sum[:])
 	if err != nil {
 		return nil, err
 	}
@@ -422,10 +430,92 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 // rather than enlarged.
 const thumbSpec = "max-128x128|format-webp"
 
+// Migrate adds the constraint that makes a rendition's identity its spec:
+// one row per (image, spec). AutoMigrate cannot add an index to a table that
+// already exists, and the creation below is guarded, so this runs on every
+// start and does nothing after the first.
+func Migrate(db *gorm.DB) error {
+	err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_renditions_image_spec
+		ON renditions (image_id, filter_spec)`).Error
+	if err != nil {
+		return fmt.Errorf("media: indexing renditions: %w", err)
+	}
+	return nil
+}
+
 // Thumbnail returns the small copy of an image that lists show, making it if it
 // does not exist yet.
 func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*Rendition, error) {
 	return s.Rendition(ctx, imageID, thumbSpec)
+}
+
+// renditionFilename is a rendition's name: the image's own filename, the spec,
+// and the conversion's extension — "Roman_Popov.format-webp.webp". The spec's
+// "|" becomes a dot, so "fill-300x150|format-jpeg|quality-60" reads as
+// "Roman_Popov.fill-300x150.format-jpeg.quality-60.jpg".
+//
+// The original filename is recorded at upload for this. Nothing resolves a
+// rendition by its name; the row holds the path.
+func renditionFilename(img *Image, spec, ext, wantFormat string) string {
+	name := img.OriginalFilename
+	if name == "" {
+		// Stored before the name was recorded: the stored path has it.
+		name = nameFromPath(img.File)
+	}
+	// Reduced to something a path can hold, the way an original's name is: a name
+	// that arrives with spaces, a NUL or a separator cannot become a path.
+	stem := slugStem(strings.TrimSuffix(name, filepath.Ext(name)), "")
+	if stem == "" {
+		stem = "file"
+	}
+	// The extension follows the conversion; without one it follows the source,
+	// and the stored path is what the bytes actually are.
+	if wantFormat == "" {
+		if ext = filepath.Ext(name); ext == "" {
+			ext = filepath.Ext(img.File)
+		}
+	}
+	filters := strings.ReplaceAll(spec, "|", ".")
+	// A name is not the place for a 255-character spec.
+	if room := maxStoredName - len(filters) - len(ext) - 1; len(stem) > room {
+		stem = strings.Trim(stem[:max(room, 1)], "-.")
+		if stem == "" {
+			stem = "file"
+		}
+	}
+	return stem + "." + filters + ext
+}
+
+// nameFromPath reads an image's original filename out of a stored path, dropping
+// the content hash and extension:
+// "images/original/team-photo-1a2b3c4d.jpg" -> "team-photo.jpg".
+func nameFromPath(path string) string {
+	base := filepath.Base(path)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	// The hash sits between the last dash and the end.
+	if i := strings.LastIndex(stem, "-"); i > 0 && isHex(stem[i+1:]) {
+		if trimmed := strings.Trim(stem[:i], "-."); trimmed != "" {
+			stem = trimmed
+		}
+	}
+	return stem + ext
+}
+
+// isHex reports whether s is a non-empty run of hex characters, which is what a
+// content hash looks like in a stored name.
+func isHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // Delete removes an image record, its renditions, and all stored files.
@@ -494,20 +584,12 @@ func (s *Store) deleteFileIfUnreferenced(ctx context.Context, table, path string
 	_ = s.storage.Delete(ctx, path)
 }
 
-// deleteRenditionFile removes a rendition's file unless another rendition still
-// points at it. Two different images can encode to identical bytes — the same
-// picture at the same size and quality — and renditions are named by the hash of
-// what was encoded, so those two share one file.
+// deleteRenditionFile removes a rendition's file. A rendition belongs to the
+// image it was made from and holds a name of its own, so no other row points at
+// this path and there is nothing to check.
 func (s *Store) deleteRenditionFile(ctx context.Context, path string) {
 	if path == "" {
 		return
-	}
-	var n int64
-	if err := s.db.WithContext(ctx).Model(&Rendition{}).Where("file = ?", path).Count(&n).Error; err != nil {
-		return
-	}
-	if n > 1 {
-		return // another rendition still uses it
 	}
 	_ = s.storage.Delete(ctx, path)
 }
@@ -522,61 +604,64 @@ func (s *Store) deleteRenditionFile(ctx context.Context, path string) {
 // another that the same uploader put there.
 const shortHashLen = 8
 
-// contentPath returns the stored path for data whose md5 is sum: the slug, a
-// short content hash, and the extension.
-//
-// The slug is whatever the source file was called, reduced to something path-safe
-// once, at upload, and then stored. It is there to be read, not to be unique — the
-// hash is what makes the name unique. Two files whose names and short hashes both
-// match would be a collision, so the hash is lengthened until the name is free.
-//
-// What frees a name is the full hash, never the file's mere existence. A file
-// being present says nothing about what is inside it: treating that as "the same
-// file" hands back a path holding someone else's bytes. Only the full hash tells
-// the two apart, so that is what this compares.
-func (s *Store) contentPath(ctx context.Context, dir, slug string, sum [md5.Size]byte, ext string) (string, error) {
-	full := hex.EncodeToString(sum[:])
-	start := s.hashLen
-	if start < 1 {
-		start = shortHashLen
-	}
-	prefix := ""
-	if slug != "" {
-		prefix = slug + "-"
-	} else {
-		// No name to carry, but a file still needs one: a name that is only the
-		// hash would start with a dot for some extensions and read as hidden. This
-		// is the one case where a name is invented rather than taken from a source.
-		prefix = "file-"
-	}
-	for n := start; ; n += 4 {
-		if n > len(full) {
-			// Every character of the hash is in use and it still clashes with
-			// different bytes. Nothing sensible is left to add, and replacing the
-			// file would lose the one already stored, so refuse rather than
-			// overwrite.
-			return "", errors.New("media: content hash collision: the file cannot be stored under a unique name")
-		}
-		path := fmt.Sprintf("%s/%s%s%s", dir, prefix, full[:n], ext)
+// maxStoredName is the longest filename a stored path may carry. A name longer
+// than this is refused rather than handed to a filesystem.
+const maxStoredName = 255
 
+// uniquePath returns the given name, or that name with a random suffix if a row
+// already claims it for other bytes: "photo.jpg", then "photo_k3h9xq2p.jpg".
+//
+// A random suffix rather than a count, the way Django's storage does it: asking
+// for the nth free name would mean n lookups for the nth clash, and a count is
+// not stable — delete the first of three and the next upload reuses its name
+// while the file that had it is gone. One random name is one lookup, and a clash
+// with an existing one is not worth a second thought.
+//
+// The bytes still decide whether a name can be shared: two uploads of one file
+// are one file, two different files that share a name are two.
+func (s *Store) uniquePath(ctx context.Context, dir, name string, sum []byte) (string, error) {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	candidate := name
+	for {
+		path := dir + "/" + candidate
+		if len(candidate) > maxStoredName {
+			return "", errors.New("media: no free name is left for this file")
+		}
 		var owners []string
 		if err := s.db.WithContext(ctx).Table(mediaTableKey(dir)).
 			Select("file").Where("file = ?", path).Scan(&owners).Error; err != nil {
-			return "", fmt.Errorf("media: checking for a content collision: %w", err)
+			return "", fmt.Errorf("media: checking for a name collision: %w", err)
 		}
 		if len(owners) == 0 {
-			// No row has ever claimed this name, so it is free. A file may still
-			// sit here from a row that was deleted, holding the bytes that row
-			// named; writing over it is harmless, since the name records what
-			// goes in.
 			return path, nil
 		}
-		// The name belongs to a row. It is these bytes — deduplication, which is
-		// the common case — or it is a collision, and only the content says which.
-		if s.pathHoldsHash(ctx, path, full) {
+		if sum != nil && s.pathHoldsHash(ctx, path, hex.EncodeToString(sum)) {
 			return path, nil
 		}
+		candidate = stem + "_" + randomSuffix(suffixLen) + ext
 	}
+}
+
+// suffixLen is how many random characters keep one stored name apart from
+// another, the same seven Django uses.
+const suffixLen = 7
+
+const suffixAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+// randomSuffix returns n random characters from suffixAlphabet.
+func randomSuffix(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		v, err := rand.Int(rand.Reader, big.NewInt(int64(len(suffixAlphabet))))
+		if err != nil {
+			// The system source of randomness is gone; a name that is merely
+			// unlikely to repeat still beats failing the upload.
+			v = big.NewInt(int64(time.Now().UnixNano() % int64(len(suffixAlphabet))))
+		}
+		b[i] = suffixAlphabet[v.Int64()]
+	}
+	return string(b)
 }
 
 // pathHoldsHash reports whether the bytes stored at path hash to full.
@@ -599,11 +684,15 @@ func (s *Store) pathHoldsHash(ctx context.Context, path, full string) bool {
 }
 
 // mediaTableKey maps a storage directory to the table whose rows name files in
-// it, for the collision check in contentPath.
+// it, for the collision check in freePath.
 func mediaTableKey(dir string) string {
 	switch dir {
 	case documentsDir:
 		return NewDocument().TableName()
+	case renditionsDir:
+		// Renditions have their own table: asking the images table about a
+		// renditions path finds nothing, and every name would look free.
+		return Rendition{}.TableName()
 	default:
 		return NewImage().TableName()
 	}
@@ -672,7 +761,11 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 		}
 	}
 	sum := md5.Sum(data)
-	path, err := s.contentPath(ctx, documentsDir, slugStem(filename, ext), sum, ext)
+	stem := slugStem(filename, ext)
+	if stem == "" {
+		stem = "file"
+	}
+	path, err := s.uniquePath(ctx, documentsDir, stem+ext, sum[:])
 	if err != nil {
 		return nil, err
 	}
@@ -689,7 +782,7 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	base.MimeType = mime
 	base.UploadedBy = uploadedBy
 	// What a download is saved as, which the record can change: the stored name
-	// is a content address and stays as it is.
+	// is the upload's name and stays as it is.
 	base.DownloadFilename = filepath.Base(strings.TrimSpace(filename))
 	if err := s.CreateDocument(ctx, doc); err != nil {
 		_ = s.storage.Delete(ctx, path) // roll back the file

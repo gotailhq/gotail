@@ -35,6 +35,23 @@ func makeJPEG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
+// differentJPEG returns w×h of blue, for the cases that need two images of the
+// same size whose pixels differ.
+func differentJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.Set(x, y, color.RGBA{B: 255, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
 func TestParseFilter(t *testing.T) {
 	cases := []struct {
 		spec string

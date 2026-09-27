@@ -135,6 +135,112 @@ func TestRenditionsAreSeparateFromOriginals(t *testing.T) {
 	}
 }
 
+// TestRenditionNameCarriesTheSpec: a rendition is named after the image it came
+// from and the spec it was made for, in the shape Wagtail uses. Nothing resolves
+// a rendition by its name — the row holds the path — so the name is there to be
+// read.
+func TestRenditionNameCarriesTheSpec(t *testing.T) {
+	store, _ := newProbeStore(t)
+	ctx := context.Background()
+
+	img, err := store.UploadNamed(ctx, "photo", "Team Photo (final).jpg", bytes.NewReader(makeJPEG(t, 800, 600)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for spec, want := range map[string]string{
+		"width-400":                           "images/renditions/team-photo-final.width-400.jpg",
+		"fill-300x150|format-jpeg|quality-60": "images/renditions/team-photo-final.fill-300x150.format-jpeg.quality-60.jpg",
+		"max-128x128|format-webp":             "images/renditions/team-photo-final.max-128x128.format-webp.webp",
+	} {
+		rd, err := store.Rendition(ctx, img.ID, spec)
+		if err != nil {
+			t.Fatalf("%s: %v", spec, err)
+		}
+		if rd.File != want {
+			t.Errorf("%s stored at %q, want %q", spec, rd.File, want)
+		}
+	}
+
+	// An image uploaded without a filename still gets a Name.
+	plain, err := store.Upload(ctx, "no name", bytes.NewReader(makeJPEG(t, 100, 100)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd, err := store.Rendition(ctx, plain.ID, "width-50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPrefix(rd.File, "images/renditions/file.width-50.") {
+		t.Errorf("nameless image stored at %q", rd.File)
+	}
+
+	// Two images whose names and specs match get one file each, numbered rather
+	// than one replacing the other: a rendition belongs to its image. Different
+	// bytes, or the two would legitimately share a file.
+	first, err := store.UploadNamed(ctx, "a", "Roman_Popov.jpg", bytes.NewReader(makeJPEG(t, 400, 400)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.UploadNamed(ctx, "b", "Roman_Popov.jpg", bytes.NewReader(differentJPEG(t, 400, 400)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ra, err := store.Rendition(ctx, first.ID, "width-100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, err := store.Rendition(ctx, second.ID, "width-100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ra.File == rb.File {
+		t.Errorf("two images share one rendition file: %q", ra.File)
+	}
+	if ra.File != "images/renditions/roman-popov.width-100.jpg" {
+		t.Errorf("first stored at %q", ra.File)
+	}
+	// The second gets a random suffix, not a count: one lookup, and no name it
+	// could reuse if another is deleted.
+	if !hasPrefix(rb.File, "images/renditions/roman-popov.width-100_") {
+		t.Errorf("second stored at %q, want the name suffixed", rb.File)
+	}
+	if !strings.HasSuffix(rb.File, ".jpg") {
+		t.Errorf("second stored at %q, want the extension kept", rb.File)
+	}
+	if exists, _ := store.Storage().Exists(ctx, rb.File); !exists {
+		t.Errorf("the suffixed name does not name a stored file: %q", rb.File)
+	}
+}
+
+// TestManyUploadsOfOneNameStayApart: the suffix is random rather than counted,
+// so each upload of the same filename is one lookup and every file is its own.
+func TestManyUploadsOfOneNameStayApart(t *testing.T) {
+	store, storage := newProbeStore(t)
+	ctx := context.Background()
+
+	seen := map[string]bool{}
+	for i := 0; i < 25; i++ {
+		body := makeJPEG(t, 10+i, 10)
+		img, err := store.UploadNamed(ctx, "same", "photo.jpg", bytes.NewReader(body), 0)
+		if err != nil {
+			t.Fatalf("upload %d: %v", i, err)
+		}
+		if seen[img.File] {
+			t.Fatalf("upload %d reused %q", i, img.File)
+		}
+		seen[img.File] = true
+		if exists, _ := storage.Exists(ctx, img.File); !exists {
+			t.Errorf("upload %d: %q is not stored", i, img.File)
+		}
+	}
+	if len(seen) != 25 {
+		t.Errorf("%d distinct paths for 25 uploads", len(seen))
+	}
+	if !seen["images/original/photo.jpg"] {
+		t.Error("the first upload did not get the plain name")
+	}
+}
+
 // TestDeletingOneOfTwoRowsSharingAFileKeepsTheFile: two records can share one
 // stored file, so deleting one must not remove the file the other still points
 // at — and the last reference must still clean it up. Both libraries.

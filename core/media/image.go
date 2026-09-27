@@ -11,19 +11,21 @@ import (
 // description of the picture; it is rendered as the alt attribute wherever
 // the image appears (for example in stream field chooser blocks).
 type Image struct {
-	ID          uint   `gorm:"primarykey"`
-	Title       string `gorm:"size:255;not null"`
-	AltText     string `gorm:"size:500"`
-	File        string `gorm:"size:500;not null"` // Storage path
-	Width       int    `gorm:"not null"`
-	Height      int    `gorm:"not null"`
-	FileSize    int64  `gorm:"not null"`
-	MimeType    string `gorm:"size:100;not null"`
-	FocalPointX *int
-	FocalPointY *int
-	UploadedBy  uint
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID       uint   `gorm:"primarykey"`
+	Title    string `gorm:"size:255;not null"`
+	AltText  string `gorm:"size:500"`
+	File     string `gorm:"size:500;not null"` // Storage path
+	Width    int    `gorm:"not null"`
+	Height   int    `gorm:"not null"`
+	FileSize int64  `gorm:"not null"`
+	MimeType string `gorm:"size:100;not null"`
+
+	OriginalFilename string `gorm:"size:255"`
+	FocalPointX      *int
+	FocalPointY      *int
+	UploadedBy       uint
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // TableName pins the table name.
