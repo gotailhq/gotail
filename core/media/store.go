@@ -61,10 +61,11 @@ func webpDecodeHeader(data []byte) (image.Image, error) {
 }
 
 // Upload stores a new image and records it in the media library. The file is
-// stored under media/<yyyy>/<mm>/<hash>.<ext>. The record is allocated from the
-// registered image model (see model.go), so a project that brought its own gets
-// its row — with the fields it added left at their zero values, to be filled in
-// on the edit screen.
+// stored under images/<yyyy>/<mm>/<hash>.<ext> — the storage root decides where
+// that lands, and the site serves it at /media/images/... . The record is
+// allocated from the registered image model (see model.go), so a project that
+// brought its own gets its row — with the fields it added left at their zero
+// values, to be filled in on the edit screen.
 func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedBy uint) (*Image, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
@@ -77,7 +78,7 @@ func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedB
 	ext := extForMime(mime)
 	sum := md5.Sum(data)
 	now := time.Now()
-	path := fmt.Sprintf("media/%04d/%02d/%x%s", now.Year(), int(now.Month()), sum, ext)
+	path := fmt.Sprintf("images/%04d/%02d/%x%s", now.Year(), int(now.Month()), sum, ext)
 
 	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
 		return nil, err
@@ -221,7 +222,7 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		ext = ".webp"
 	}
 	sum := md5.Sum(encoded)
-	path := fmt.Sprintf("media/renditions/%04d/%x%s", time.Now().Year(), sum, ext)
+	path := fmt.Sprintf("images/renditions/%04d/%x%s", time.Now().Year(), sum, ext)
 	if err := s.storage.Save(ctx, path, bytes.NewReader(encoded)); err != nil {
 		return nil, err
 	}
@@ -289,9 +290,10 @@ var documentMimes = map[string]string{
 }
 
 // UploadDocument stores a new non-image file in the media library. The file is
-// stored under media/<yyyy>/<mm>/<hash>.<ext>, where ext comes from the
-// original filename. Image files are rejected: they belong to the Images
-// library, which provides renditions and alt text.
+// stored under documents/<yyyy>/<mm>/<hash>.<ext>, where ext comes from the
+// original filename — images and documents are kept in separate trees, since
+// they are separate libraries with different rules. Image files are rejected:
+// they belong to the Images library, which provides renditions and alt text.
 func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Document, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
@@ -312,7 +314,7 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	}
 	sum := md5.Sum(data)
 	now := time.Now()
-	path := fmt.Sprintf("media/%04d/%02d/%x%s", now.Year(), int(now.Month()), sum, ext)
+	path := fmt.Sprintf("documents/%04d/%02d/%x%s", now.Year(), int(now.Month()), sum, ext)
 
 	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
 		return nil, err

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"encoding/base64"
+	"go/parser"
+	"go/token"
 	"html/template"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -87,7 +91,7 @@ func TestPromptSiteName(t *testing.T) {
 // given, so the two agree on what the site is called.
 func TestInitUsesTheSiteName(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "mysite")
-	if err := runInit([]string{dir, "--site-name", "Acme"}); err != nil {
+	if err := runInit([]string{dir, "--site-name", "Acme"}, nil); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 	main, err := os.ReadFile(filepath.Join(dir, "main.go"))
@@ -106,7 +110,7 @@ func TestInitUsesTheSiteName(t *testing.T) {
 	}
 	// A name with a quote or an angle bracket must not break either file.
 	dir2 := filepath.Join(t.TempDir(), "other")
-	if err := runInit([]string{dir2, "--site-name", `He said "hi" <b>`}); err != nil {
+	if err := runInit([]string{dir2, "--site-name", `He said "hi" <b>`}, nil); err != nil {
 		t.Fatalf("runInit with punctuation: %v", err)
 	}
 	main2, err := os.ReadFile(filepath.Join(dir2, "main.go"))
@@ -118,13 +122,14 @@ func TestInitUsesTheSiteName(t *testing.T) {
 	}
 }
 
-// TestScaffoldedFilesCarryNoPlaceholder: the placeholder is scaffolding, not
-// output. A file that still has it is a bug the project would ship.
+// TestScaffoldedFilesCarryNoPlaceholder: a placeholder is scaffolding, not
+// output. Any file that still has one is a bug the project would ship.
 func TestScaffoldedFilesCarryNoPlaceholder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "mysite")
-	if err := runInit([]string{dir, "--site-name", "Acme"}); err != nil {
+	if err := runInit([]string{dir, "--site-name", "Acme"}, nil); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
+	markers := []string{namePlaceholder, modulePlaceholder, siteNameHolder, siteNameQuotedHolder, secretKeyHolder, secretKeyQuoted, frameworkHolder, replaceLineHolder}
 	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -133,27 +138,119 @@ func TestScaffoldedFilesCarryNoPlaceholder(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(b), siteNamePlaceholder) {
-			t.Errorf("%s still contains %s", path, siteNamePlaceholder)
+		for _, marker := range markers {
+			if strings.Contains(string(b), marker) {
+				t.Errorf("%s still contains %s", path, marker)
+			}
 		}
 		return nil
 	})
 }
 
+// scaffoldFile reads one file from the embedded template, failing the test if it
+// is not there. The tests read the files that are written, so nothing can drift
+// from what a project gets.
+func scaffoldFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := scaffold.ReadFile(scaffoldRoot + "/" + path)
+	if err != nil {
+		t.Fatalf("reading the scaffolded %s: %v", path, err)
+	}
+	return string(b)
+}
+
+// TestInitIntoAPathNamesTheModuleAfterTheDirectory: `gotail init ./sites/acme`
+// writes into that directory, but the module is a Go identifier, not a filesystem
+// path — a project whose module name was a path would not build, and one named
+// after the framework would require itself.
+func TestInitIntoAPathNamesTheModuleAfterTheDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sites", "acme")
+	if err := runInit([]string{dir}, nil); err != nil {
+		t.Fatalf("runInit: %v", err)
+	}
+	goMod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(goMod), "module acme\n") {
+		t.Errorf("the module is not named after the directory:\n%s", goMod)
+	}
+	if strings.Contains(string(goMod), "module "+dir) {
+		t.Errorf("the module name is a filesystem path:\n%s", goMod)
+	}
+	// The project's own package is imported through the project's name, and the
+	// framework through its own: they are two different modules.
+	main, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"acme/models"`, `"` + frameworkModule + `"`} {
+		if !strings.Contains(string(main), want) {
+			t.Errorf("main.go does not import %s:\n%s", want, main)
+		}
+	}
+	if strings.Contains(string(main), `"`+frameworkModule+`/models"`) {
+		t.Errorf("main.go imports the project's models from the framework:\n%s", main)
+	}
+}
+
+// TestInitWithoutASiteNameTakesTheDirectoryName: nobody to ask, so the project's
+// own name is the answer — its last element, not the path it was created at.
+func TestInitWithoutASiteNameTakesTheDirectoryName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sites", "acme")
+	if err := runInit([]string{dir}, nil); err != nil {
+		t.Fatalf("runInit: %v", err)
+	}
+	main, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(main), `SiteName:    "acme"`) {
+		t.Errorf("the site is not named after the directory:\n%s", main)
+	}
+	page, err := os.ReadFile(filepath.Join(dir, "templates", "home_page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), `>acme</a>`) {
+		t.Errorf("the top bar does not carry the name:\n%s", page)
+	}
+}
+
+// TestModuleName: the module is named after the last element of the directory,
+// whatever form the directory arrives in.
+func TestModuleName(t *testing.T) {
+	for _, tc := range []struct{ dir, want string }{
+		{"acme", "acme"},
+		{"./acme", "acme"},
+		{"sites/acme", "acme"},
+		{`sites\acme`, "acme"},
+		{`C:\sites\acme`, "acme"},
+		{"/home/me/acme", "acme"},
+		{"acme/", "acme"},
+	} {
+		if got := moduleName(tc.dir); got != tc.want {
+			t.Errorf("moduleName(%q) = %q, want %q", tc.dir, got, tc.want)
+		}
+	}
+}
+
 // TestScaffoldedTemplatesCompose: the page extends the layout by name, which
 // only works when both are in one set — the same set the site builds. The
-// rendered result is covered in site; this is that the scaffold's own two
-// strings fit together.
+// rendered result is covered in site; this is that the scaffold's own two files
+// fit together.
 func TestScaffoldedTemplatesCompose(t *testing.T) {
+	base := scaffoldFile(t, "templates/base.html")
+	home := scaffoldFile(t, "templates/home_page.html")
 	set := template.New("…layouts…")
-	if _, err := set.New("base.html").Parse(baseTemplateHTML); err != nil {
+	if _, err := set.New("base.html").Parse(base); err != nil {
 		t.Fatalf("the scaffolded layout does not parse: %v", err)
 	}
 	pageSet, err := set.Clone()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pageSet.New("home_page.html").Parse(homePageHTML); err != nil {
+	if _, err := pageSet.New("home_page.html").Parse(home); err != nil {
 		t.Fatalf("the scaffolded page template does not parse: %v", err)
 	}
 
@@ -171,9 +268,9 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 	for _, want := range []string{
 		"<title>My Site</title>",
 		"Welcome to your new GoTail project!",
-		// The placeholder is what the repository holds; the file written to disk
-		// has the name in its place, which TestInitUsesTheSiteName checks.
-		`<a class="topbar__brand" href="/">` + siteNamePlaceholder + `</a>`,
+		// The placeholder is what the template holds; the file written to disk has
+		// the name in its place, which TestInitUsesTheSiteName checks.
+		`<a class="topbar__brand" href="/">` + siteNameHolder + `</a>`,
 		`class="topbar__github" href="https://github.com/gotailhq/gotail"`, // the mark in the other corner
 		`<img class="landing__mark" src="/static/gotail-mark.svg"`,         // the GoTail mark above the title
 		`<span class="landing__here">My Site</span>`,                       // the page, named not linked
@@ -211,18 +308,18 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 		`property="og:`,
 		`href="/static/style.css"`,
 	} {
-		if !strings.Contains(baseTemplateHTML, want) {
+		if !strings.Contains(base, want) {
 			t.Errorf("the scaffolded document does not use %s", want)
 		}
 	}
 	// The document carries no chrome of its own: a header, a nav or a footer is
 	// something a project adds, not something it has to delete.
 	for _, unwanted := range []string{"<header", "<nav", "<footer", "site-main"} {
-		if strings.Contains(baseTemplateHTML, unwanted) {
+		if strings.Contains(base, unwanted) {
 			t.Errorf("the scaffolded document carries %s, which a project should add itself", unwanted)
 		}
 	}
-	if !strings.Contains(homePageHTML, `{{template "base.html" .}}`) {
+	if !strings.Contains(home, `{{template "base.html" .}}`) {
 		t.Error(`the page template does not invoke "base.html"`)
 	}
 	// And the first page is a landing screen pointing at the admin, showing a
@@ -233,43 +330,57 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 		"landing__title",
 		`{{.Title}}`,
 	} {
-		if !strings.Contains(homePageHTML, want) {
+		if !strings.Contains(home, want) {
 			t.Errorf("the scaffolded home page does not use %s", want)
 		}
 	}
 	// The scaffolded page type carries no fields of its own: BasePage is the title,
 	// the slug, the URL and the SEO fields.
-	if strings.Contains(pageTemplate("mysite"), "Body") {
+	if strings.Contains(scaffoldFile(t, "models/page.go.tmpl"), "Body") {
 		t.Error("the scaffolded page type should have no fields beyond BasePage")
 	}
 
-	// Methods that take an argument cannot be called from a template, so the head
-	// writes the fallbacks out instead of asking Go for them.
-	for _, bad := range []string{"EffectiveMetaTitle", "EffectiveMetaDescription"} {
-		if strings.Contains(baseTemplateHTML, bad) {
-			t.Errorf("a template cannot call %s: it takes arguments", bad)
-		}
+	// The head reads the fields it shows, rather than reaching for a helper: a page
+	// type's methods are callable from a template, arguments and all, so this is a
+	// choice about what the scaffold shows, not a limit of the engine.
+	if strings.Contains(base, "EffectiveMetaTitle") {
+		t.Error("the scaffolded head should read the fields it shows")
 	}
 }
 
-// TestInitWritesTheSite: the scaffold produces the layout, the page template it
-// points at, and the stylesheet the layout links.
+// TestInitWritesTheSite: the scaffold writes the files the project needs, with the
+// .tmpl suffix off and the placeholders gone.
 func TestInitWritesTheSite(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "mysite")
-	if err := runInit([]string{dir}); err != nil {
+	if err := runInit([]string{dir}, nil); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 	for _, want := range []string{
-		filepath.Join(dir, "templates", "base.html"),
-		filepath.Join(dir, "templates", "home_page.html"),
-		filepath.Join(dir, "static", "style.css"),
-		filepath.Join(dir, "static", "gotail-mark.svg"),
-		filepath.Join(dir, "static", "github-mark.svg"),
+		"go.mod",
+		"main.go",
+		filepath.Join("models", "page.go"),
+		filepath.Join("templates", "base.html"),
+		filepath.Join("templates", "home_page.html"),
+		filepath.Join("static", "style.css"),
+		filepath.Join("static", "gotail-mark.svg"),
+		filepath.Join("static", "github-mark.svg"),
 	} {
-		if _, err := os.Stat(want); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
 			t.Errorf("the scaffold did not write %s: %v", want, err)
 		}
 	}
+	// No file may keep its .tmpl suffix: those are the source tree's, not a
+	// project's.
+	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if strings.HasSuffix(path, scaffoldSuffix) {
+			t.Errorf("the scaffold wrote a %s file: %s", scaffoldSuffix, path)
+		}
+		return nil
+	})
+
 	// The mark is an SVG the page points at, not something the page inlines.
 	mark, err := os.ReadFile(filepath.Join(dir, "static", "gotail-mark.svg"))
 	if err != nil {
@@ -279,14 +390,65 @@ func TestInitWritesTheSite(t *testing.T) {
 		t.Error("the scaffolded mark is not an SVG")
 	}
 	// The template the scaffolded page type names has to be the file written.
-	if !strings.Contains(pageTemplate("mysite"), `"templates/home_page.html"`) {
+	if !strings.Contains(scaffoldFile(t, "models/page.go.tmpl"), `"templates/home_page.html"`) {
 		t.Error("the scaffolded page type points at a template the scaffold does not write")
 	}
 	// The stylesheet is served at /static/* and is not a template.
-	if !strings.Contains(siteCSS, "--measure") {
+	stylesheet := scaffoldFile(t, "static/style.css")
+	if !strings.Contains(stylesheet, "--measure") {
 		t.Error("the scaffolded stylesheet is empty or not the one written")
 	}
-	if strings.Contains(siteCSS, "{{") {
+	if strings.Contains(stylesheet, "{{") {
 		t.Error("the stylesheet is static: it must not contain template actions")
+	}
+}
+
+// TestSecretKeyIsGenerated: a scaffolded project gets a secret of its own, random
+// and long enough to be worth having, rather than a placeholder every project
+// shares.
+func TestSecretKeyIsGenerated(t *testing.T) {
+	one := filepath.Join(t.TempDir(), "one")
+	two := filepath.Join(t.TempDir(), "two")
+	for _, dir := range []string{one, two} {
+		if err := runInit([]string{dir}, nil); err != nil {
+			t.Fatalf("runInit: %v", err)
+		}
+	}
+	secretOf := func(dir string) string {
+		t.Helper()
+		main, err := os.ReadFile(filepath.Join(dir, "main.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(`SecretKey:\s+"([^"]+)"`).FindStringSubmatch(string(main))
+		if m == nil {
+			t.Fatalf("main.go carries no secret key:\n%s", main)
+		}
+		return m[1]
+	}
+	first, second := secretOf(one), secretOf(two)
+
+	if first == second {
+		t.Error("two projects were given the same secret")
+	}
+	if first == "change-me" || first == "" {
+		t.Errorf("the secret is a placeholder: %q", first)
+	}
+	// Raw URL encoding of 64 bytes: no padding, nothing that needs escaping in a
+	// Go string or a shell.
+	raw, err := base64.RawURLEncoding.DecodeString(first)
+	if err != nil {
+		t.Fatalf("the secret is not the encoding it claims: %v", err)
+	}
+	if len(raw) != secretKeyBytes {
+		t.Errorf("the secret carries %d bytes, want %d", len(raw), secretKeyBytes)
+	}
+	// The file it lands in has to parse as Go, whatever the secret contains.
+	main, err := os.ReadFile(filepath.Join(one, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parser.ParseFile(token.NewFileSet(), "main.go", main, 0); err != nil {
+		t.Errorf("the scaffolded main.go does not parse: %v", err)
 	}
 }

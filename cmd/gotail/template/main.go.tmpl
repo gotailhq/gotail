@@ -1,0 +1,34 @@
+package main
+
+import (
+	"log"
+
+	"[[Module]]"
+	"[[Project]]/models"
+)
+
+func main() {
+	// Warning: do not share the SecretKey and keep it out of version control. Read
+	// it from the environment instead when possible.
+	app, err := gotail.New(gotail.Config{
+		DatabaseURL: "gotail.db",
+		SiteName:    [[SiteNameQuoted]],
+		SecretKey:   [[SecretKeyQuoted]],
+		MediaDir:    "media",
+		StaticDir:   "static",
+		BaseURL:     "",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	app.RegisterPageType(&models.HomePage{})
+
+	// migrates what is registered, then wires /admin/*, sitemap.xml, robots.txt and the
+	// public site (if at least one page type has a template, otherwise headless).
+	app.Setup()
+
+	if err := app.Run("localhost:8080"); err != nil {
+		log.Fatal(err)
+	}
+}

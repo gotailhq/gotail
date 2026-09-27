@@ -1,0 +1,153 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #111827;
+  --muted: #6b7280;
+  --line: #e5e7eb;
+  --accent: #2563eb;
+  --card: rgba(127, 127, 127, 0.06);
+  --measure: 42rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0d10;
+    --fg: #f3f4f6;
+    --muted: #9ca3af;
+    --line: #1f2937;
+    --accent: #60a5fa;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  display: flex;
+  flex-direction: column;
+  font: 17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  margin: 0;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+}
+
+/* The top bar: the site's name, and a way to the source. */
+.topbar {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  padding: 1rem clamp(1rem, 5vw, 3rem);
+}
+
+.topbar__brand {
+  color: inherit;
+  font-style: italic;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.topbar__github {
+  display: flex;
+  /* White, as drawn: the top bar is dark in the project's theme. */
+}
+
+@media (prefers-color-scheme: light) {
+  .topbar__github {
+    filter: invert(1);
+  }
+}
+
+.topbar__github img {
+  display: block;
+  height: auto;
+}
+
+/* The landing screen: the welcome centered in what the top bar leaves. */
+.landing {
+  align-content: center;
+  flex: 1;
+  margin: 0 auto;
+  max-width: 46rem;
+  /* The deeper bottom padding lifts the block, so the heading lands on the
+     middle of the screen rather than the mark above it. */
+  padding: clamp(2rem, 6vw, 4rem) clamp(1rem, 5vw, 3rem) 16vh;
+  text-align: center;
+  width: 100%;
+}
+
+.landing__mark {
+  display: block;
+  height: auto;
+  margin: 0 auto 1.5rem;
+  max-width: 100%;
+}
+
+/* The page you are already on is named, not linked: it is not somewhere to go. */
+.landing__here {
+  color: var(--fg);
+  font-style: italic;
+}
+
+.landing__title {
+  font-size: clamp(1.5rem, 3.5vw, 2rem);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin: 0 0 1rem;
+}
+
+.landing__lede {
+  color: var(--muted);
+  margin: 0 auto;
+  max-width: 34rem;
+}
+
+/* A page of content, once the project has one. */
+.page-body {
+  margin: 0 auto;
+  max-width: var(--measure);
+  padding: clamp(2rem, 6vw, 4rem) clamp(1rem, 4vw, 3rem);
+  width: 100%;
+}
+
+.page-body > :first-child {
+  margin-top: 0;
+}
+
+.page-body img {
+  height: auto;
+  max-width: 100%;
+}
+
+h1 {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 0 0 1rem;
+}
+
+blockquote {
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+  margin: 1.5rem 0;
+  padding-left: 1rem;
+}
+
+code {
+  background: var(--card);
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.35rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  a {
+    transition: border-color 0.15s ease, opacity 0.15s ease;
+  }
+}

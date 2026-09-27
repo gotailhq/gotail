@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{block "title" .}}{{.Title}}{{end}}</title>
+<meta name="description" content="{{block "description" .}}{{.MetaDescription}}{{end}}">
+{{if .NoIndex}}<meta name="robots" content="noindex, follow">{{end}}
+{{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{else}}<link rel="canonical" href="{{.GetAbsoluteURL}}">{{end}}
+<meta property="og:title" content="{{block "og_title" .}}{{if .OGTitle}}{{.OGTitle}}{{else}}{{.MetaTitle}}{{end}}{{end}}">
+<meta property="og:description" content="{{block "og_description" .}}{{if .OGDescription}}{{.OGDescription}}{{else}}{{.MetaDescription}}{{end}}{{end}}">
+<meta property="og:type" content="{{block "og_type" .}}website{{end}}">
+<meta property="og:url" content="{{if .CanonicalURL}}{{.CanonicalURL}}{{else}}{{.GetAbsoluteURL}}{{end}}">
+<link rel="stylesheet" href="/static/style.css">
+{{block "head" .}}{{end}}
+</head>
+<body>
+{{block "topbar" .}}{{end}}
+{{block "body" .}}{{end}}
+</body>
+</html>

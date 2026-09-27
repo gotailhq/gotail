@@ -82,7 +82,9 @@ func main() {
 	app.RegisterSnippet(&models.Author{})
 	app.RegisterSetting(&models.SiteSettings{})
 
-	app.Setup() // migrates what is registered, then wires /admin/*, sitemap.xml, robots.txt and the public site (if at least one page type has a template, otherwise headless).
+	// migrates what is registered, then wires /admin/*, sitemap.xml, robots.txt and the
+	// public site (if at least one page type has a template, otherwise headless).
+	app.Setup()
 
 	if err := app.Run("localhost:8080"); err != nil {
 		log.Fatal(err)
