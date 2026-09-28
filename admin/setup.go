@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -40,9 +41,11 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 // setupValid reports whether the token matches the current setup token and no
-// superuser exists yet.
+// superuser exists yet. The comparison is constant time, the way the session
+// token's is: at 32 random bytes a timing oracle is not a practical attack, and
+// the convention costs nothing.
 func (s *Server) setupValid(token string) bool {
-	if s.setupToken == "" || token != s.setupToken {
+	if s.setupToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.setupToken)) != 1 {
 		return false
 	}
 	n, err := auth.CountSuperusers(context.Background(), s.db)

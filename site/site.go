@@ -417,6 +417,14 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 	mime := mimeForExt(filepath.Ext(path))
 	w.Header().Set("Content-Type", mime)
+	// Whatever was uploaded is data, and never a page of this site. An SVG is a
+	// document as much as an image: opened on its own it runs its own scripts,
+	// on this origin and with the visitor's session. Sandboxing the response
+	// means the browser treats it as untrusted content — no scripts, no forms,
+	// no same-origin access — while <img> rendering is untouched, so an icon is
+	// still an icon. It also covers a file whose extension lies about its
+	// contents, which is the same hole by another route.
+	w.Header().Set("Content-Security-Policy", "sandbox")
 	if !strings.HasPrefix(mime, "image/") {
 		if fn := attachmentFilename(h.mediaStore.DownloadNameForFile(ctx, path), filepath.Ext(path)); fn != "" {
 			w.Header().Set("Content-Disposition", `attachment; filename="`+fn+`"`)

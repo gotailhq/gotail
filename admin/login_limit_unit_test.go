@@ -14,21 +14,20 @@ func TestLoginLimiterBlocksAfterTheAllowance(t *testing.T) {
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	l := newLoginLimiter(3)
 	l.byAccount.SetClock(func() time.Time { return clock })
-	l.byAddress.SetClock(func() time.Time { return clock })
 
 	// The first three are free; the fourth records the failure that starts the
 	// wait, which is what the next arriving request is measured against.
 	for i := 1; i <= 3; i++ {
-		if d := l.failed("a@b.test", "10.0.0.1"); d != 0 {
+		if d := l.failed("a@b.test"); d != 0 {
 			t.Fatalf("failure %d returned %v, want no wait", i, d)
 		}
 	}
-	if _, blocked := l.blocked("a@b.test", "10.0.0.1"); blocked {
+	if _, blocked := l.blocked("a@b.test"); blocked {
 		t.Fatal("throttled while still within the allowance")
 	}
-	l.failed("a@b.test", "10.0.0.1")
+	l.failed("a@b.test")
 
-	wait, blocked := l.blocked("a@b.test", "10.0.0.1")
+	wait, blocked := l.blocked("a@b.test")
 	if !blocked {
 		t.Fatalf("the attempt after the allowance was not blocked")
 	}
@@ -37,75 +36,57 @@ func TestLoginLimiterBlocksAfterTheAllowance(t *testing.T) {
 	}
 }
 
-// TestLoginLimiterForgetsOnSuccess: a correct password clears both keys.
+// TestLoginLimiterForgetsOnSuccess: a correct password clears the history.
 func TestLoginLimiterForgetsOnSuccess(t *testing.T) {
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	l := newLoginLimiter(2)
 	l.byAccount.SetClock(func() time.Time { return clock })
-	l.byAddress.SetClock(func() time.Time { return clock })
 
 	for i := 0; i < 3; i++ {
-		l.failed("a@b.test", "10.0.0.1")
+		l.failed("a@b.test")
 	}
-	if _, blocked := l.blocked("a@b.test", "10.0.0.1"); !blocked {
+	if _, blocked := l.blocked("a@b.test"); !blocked {
 		t.Fatal("expected a wait before the success")
 	}
 
-	l.succeeded("a@b.test", "10.0.0.1")
-	if _, blocked := l.blocked("a@b.test", "10.0.0.1"); blocked {
+	l.succeeded("a@b.test")
+	if _, blocked := l.blocked("a@b.test"); blocked {
 		t.Fatal("a success did not clear the wait")
 	}
 }
 
-// TestLoginLimiterIsPerAccountAndPerAddress documents which key each limit uses:
-// the account limit follows the email, the address limit follows the client, and
-// neither is fooled by the other changing.
-func TestLoginLimiterIsPerAccountAndPerAddress(t *testing.T) {
+// TestLoginLimiterFollowsTheAccount: the limit follows the account being tried,
+// so one account's failures never block another.
+//
+// Nothing here keys on where the attempt came from. The per-address limit that
+// used to sit behind this one was dropped: the address had to come from the
+// request, so a caller chose their own bucket, and an address is not a person —
+// an office shares one. Bounding a single attacker who spreads guesses over many
+// accounts is a job for whatever sits in front of the application, where the
+// client's address is known rather than claimed.
+func TestLoginLimiterFollowsTheAccount(t *testing.T) {
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	l := newLoginLimiter(2)
 	l.byAccount.SetClock(func() time.Time { return clock })
-	l.byAddress.SetClock(func() time.Time { return clock })
 
-	// Three failures on one account, from one address: the account limit trips.
 	for i := 0; i < 3; i++ {
-		l.failed("a@b.test", "10.0.0.1")
+		l.failed("a@b.test")
 	}
-	if _, blocked := l.blocked("a@b.test", "10.0.0.1"); !blocked {
+	if _, blocked := l.blocked("a@b.test"); !blocked {
 		t.Fatal("the account that failed is not blocked")
 	}
-	// A different account from the same address is unaffected, because the
-	// address limit (20) has not been reached.
-	if _, blocked := l.blocked("c@d.test", "10.0.0.1"); blocked {
+	// An unrelated account is untouched by another account's failures, however
+	// many addresses they came from.
+	if _, blocked := l.blocked("c@d.test"); blocked {
 		t.Fatal("an unrelated account was blocked by another account's failures")
 	}
-	// The same account from another address is still blocked: the account limit
-	// is not tied to where the attempt came from.
-	if _, blocked := l.blocked("a@b.test", "10.0.0.99"); !blocked {
-		t.Fatal("the account limit did not follow the account")
+	// Spreading one password over many accounts is not bounded here at all, by
+	// design: each account sees a first failure, which is free.
+	for i := 0; i < 100; i++ {
+		l.failed(string(rune('a'+i%26)) + "@spray.test")
 	}
-}
-
-// TestLoginLimiterAddressLimitIsSeparate checks the second limit exists and is
-// looser than the account one, so one office address is not throttled at the
-// rate a single account is.
-func TestLoginLimiterAddressLimitIsSeparate(t *testing.T) {
-	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	l := newLoginLimiter(2)
-	l.byAccount.SetClock(func() time.Time { return clock })
-	l.byAddress.SetClock(func() time.Time { return clock })
-
-	// The first loginAddressFailures are free, so the failure that starts the
-	// address's wait is the one after them.
-	for i := 0; i < loginAddressFailures; i++ {
-		// A fresh account each time, so only the address accumulates.
-		l.failed(string(rune('a'+i%26))+"@x.test", "10.0.0.1")
-	}
-	l.failed("last@x.test", "10.0.0.1")
-
-	// It must now wait for an account that has never failed, which is the point
-	// of having this second limit at all.
-	if _, blocked := l.blocked("someone-new@x.test", "10.0.0.1"); !blocked {
-		t.Fatalf("after %d failures a fresh account from that address was not blocked", loginAddressFailures+1)
+	if _, blocked := l.blocked("fresh@spray.test"); blocked {
+		t.Fatal("spraying was blocked, which the account-only limiter does not do")
 	}
 }
 

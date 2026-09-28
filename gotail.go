@@ -79,8 +79,7 @@ type Config struct {
 	// rather than buffered and then rejected.
 	MaxUploadSize int64
 	// LoginRateLimitMax is how many consecutive failed sign-ins an account is
-	// allowed before it must wait. Unset (0) uses admin.LoginRateLimitMax (5); a
-	// negative value turns throttling off.
+	// allowed before it must wait. Unset (0) uses admin.LoginRateLimitMax (5).
 	//
 	// The wait doubles with each further failure up to a two-minute ceiling, and a
 	// correct password clears it at once — so this delays a guesser without ever
@@ -89,6 +88,12 @@ type Config struct {
 	// History and delays live in memory: a restart clears them, and the audit log
 	// keeps the durable record of what was attempted.
 	LoginRateLimitMax int
+	// DisableLoginRateLimit turns failed-sign-in throttling off entirely, for a
+	// deployment that stops guessing somewhere in front of the application — a
+	// firewall, a load balancer, a VPN. Nothing is delayed and no history is
+	// kept; attempts are still recorded in the audit log, so turning throttling
+	// off does not turn the record of what was attempted off with it.
+	DisableLoginRateLimit bool
 	// StaticDir is the on-disk directory of the project's static assets
 	// (CSS/JS/images referenced by page templates), served at /static/*;
 	// defaults to "static".
@@ -684,7 +689,7 @@ func (a *App) mountAdmin() {
 	a.mediaStore.SetMaxUploadSize(a.cfg.MaxUploadSize)
 	a.mediaStore.SetLogger(a.logger)
 	srv.SetMaxUploadSize(a.cfg.MaxUploadSize)
-	if a.cfg.LoginRateLimitMax < 0 {
+	if a.cfg.DisableLoginRateLimit {
 		srv.SetLoginRateLimitEnabled(false)
 	} else {
 		srv.SetLoginRateLimit(a.cfg.LoginRateLimitMax)

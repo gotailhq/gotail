@@ -70,13 +70,18 @@ func SetSessionCookie(w http.ResponseWriter, token string, ttl time.Duration, se
 	http.SetCookie(w, c)
 }
 
-// ClearSessionCookie removes the session cookie (logout).
-func ClearSessionCookie(w http.ResponseWriter) {
+// ClearSessionCookie removes the session cookie (logout). Its attributes match
+// the ones SetSessionCookie used — a cookie is identified by name, path and
+// domain, and browsers have been known to be fussy about clearing one they would
+// not have set — so pass the same secure the cookie was set with.
+func ClearSessionCookie(w http.ResponseWriter, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
 	})
 }

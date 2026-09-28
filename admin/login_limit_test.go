@@ -126,33 +126,27 @@ func TestThrottlingFollowsTheAttemptedAccount(t *testing.T) {
 	}
 }
 
-// TestSpreadingGuessesAcrossAccountsIsThrottled covers the second limit. An
-// attacker who tries one password each on many accounts never trips any single
-// account's allowance, so the account limit alone would let them guess forever;
-// the per-address limit is what bounds that. It is set higher than the account
-// limit because one address can be a whole office.
-func TestSpreadingGuessesAcrossAccountsIsThrottled(t *testing.T) {
+// TestSpreadingGuessesIsOutOfScope records a deliberate limit of the design.
+//
+// The throttle follows the account being tried, and only that. An attacker who
+// tries one password against many accounts trips nothing here: each account sees
+// a first failure, which is free. A per-address limit used to bound this, and was
+// removed — the address had to come from the request, so a caller picked their
+// own bucket and the limit was decoration, and an address is not a person, so a
+// shared one could put a whole office in a wait after somebody else's typos.
+//
+// What bounds spraying is therefore whatever sits in front of the application,
+// where the client's address is known rather than claimed. This test exists so
+// that the choice is visible rather than looking like an oversight: if the
+// framework ever throttles by address again, this is the test to revisit.
+func TestSpreadingGuessesIsOutOfScope(t *testing.T) {
 	env := newEnv(t)
 
-	// A different account each time, so no account limit can be the cause; the
-	// same client address throughout, so the address limit is.
-	for i := 0; i < 200; i++ {
-		code := wrongPassword(t, env, fmt.Sprintf("spray-%d@test.dev", i))
-		if code != http.StatusTooManyRequests {
-			continue
+	for i := 0; i < 100; i++ {
+		if code := wrongPassword(t, env, fmt.Sprintf("spray-%d@test.dev", i)); code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d on a fresh account: %d, want 401 — one account's failures leaked to another", i, code)
 		}
-		// The address is now paying a delay, so a real sign-in from it waits too
-		// — which is what makes spraying pointless.
-		w, out := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
-			"email": "admin@test.dev", "password": "pw-admin",
-		})
-		if w.Code != http.StatusTooManyRequests {
-			t.Fatalf("after the address limit, a real sign-in: %d, want 429", w.Code)
-		}
-		retryAfterOf(t, out)
-		return
 	}
-	t.Fatal("guesses spread over many accounts were never throttled: the address limit is not applied")
 }
 
 // TestThrottledAttemptsAreAudited: a refusal is recorded with the throttle as

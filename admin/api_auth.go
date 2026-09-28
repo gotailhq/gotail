@@ -31,11 +31,11 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := auth.NormalizeEmail(in.Email)
-	ip := clientIP(r)
 	// A throttle is checked before the password is: the point of a delay is to
-	// not spend bcrypt on an attempt that is going to be refused anyway.
+	// not spend bcrypt on an attempt that is going to be refused anyway. It is
+	// keyed on the account, never on where the request says it came from.
 	if limiter := s.loginLimiter(); limiter != nil {
-		if wait, blocked := limiter.blocked(email, ip); blocked {
+		if wait, blocked := limiter.blocked(email); blocked {
 			s.recordRateLimitedLogin(w, r, email, wait)
 			apiError(w, http.StatusTooManyRequests,
 				"Too many failed sign-in attempts. Try again in "+waitText(wait)+".")
@@ -46,13 +46,13 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.recordFailedLogin(w, r, email, err)
 		if limiter := s.loginLimiter(); limiter != nil {
-			limiter.failed(email, ip)
+			limiter.failed(email)
 		}
 		apiError(w, http.StatusUnauthorized, "Invalid credentials or inactive account.")
 		return
 	}
 	if limiter := s.loginLimiter(); limiter != nil {
-		limiter.succeeded(email, ip)
+		limiter.succeeded(email)
 	}
 	// The role is enforced from memory, so re-apply the stored one on sign-in:
 	// that covers accounts created before the role existed as well as projects
@@ -159,7 +159,7 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	if token != nil {
 		s.sessions.Destroy(token.Value)
 	}
-	auth.ClearSessionCookie(w)
+	auth.ClearSessionCookie(w, s.secureCookies)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -199,6 +199,12 @@ func TestServeMedia(t *testing.T) {
 	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
 		t.Errorf("content-type = %q", ct)
 	}
+	// Whatever was uploaded is served as untrusted content, so a file that can
+	// behave as a document — an SVG, or anything whose extension claims to be
+	// one — cannot run scripts or reach the session on this origin.
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
+		t.Errorf("media response is not sandboxed: Content-Security-Policy = %q", csp)
+	}
 
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, httptest.NewRequest("GET", "/media/missing.jpg", nil))

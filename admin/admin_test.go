@@ -1166,35 +1166,22 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Errorf("self-delete allowed: %d", w.Code)
 	}
 
-	// The last active superuser cannot be demoted or deleted by someone else
-	// either. The fixture's second superuser is parked first so only the admin
-	// remains; "boss" then holds the admin role (so it may manage users) without
-	// the superuser flag.
+	// The last way into the admin cannot be removed either. The fixture's second
+	// superuser is parked first so only the admin remains, and the admin is both
+	// the last superuser and the caller — the only shape in which this arises,
+	// since demoting a superuser now needs a superuser (see
+	// TestSuperuserAccessIsASuperuserOnlyAct).
 	if err := env.db.Model(&auth.User{}).Where("email = ?", "editor@test.dev").Update("is_active", false).Error; err != nil {
 		t.Fatal(err)
 	}
-	w, out = doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
-		"email": "boss@test.dev", "password": "pw-boss", "role": rbac.RoleAdmin, "is_active": "1",
-	})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create boss: %d %v", w.Code, out)
-	}
-	var boss auth.User
-	if err := env.db.Where("email = ?", "boss@test.dev").First(&boss).Error; err != nil {
-		t.Fatal(err)
-	}
-	bossTok, err := env.sessions.Create(boss.ID, boss.Email, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), bossTok, map[string]string{
+	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), env.admin, map[string]string{
 		"email": adminUser.Email, "first_name": "Admin", "last_name": "User",
 		"role": rbac.RoleEditor, "is_active": "1", "is_superuser": "",
 	})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("last superuser demoted: %d %v", w.Code, out)
 	}
-	w, out = doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), bossTok, nil)
+	w, out = doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), env.admin, nil)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("last superuser deleted: %d %v", w.Code, out)
 	}

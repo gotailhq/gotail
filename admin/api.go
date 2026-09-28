@@ -178,42 +178,50 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		s.api("GET", "/admin/api/search", s.apiSearch)
 	}
 
-	s.api("GET", "/admin/api/pages", s.apiPagesList)
-	s.api("GET", "/admin/api/pages/new", s.apiPageNewForm)
+	// Reading pages needs page:view. Without it a group configured not to see
+	// content could still list every page and open any of them, which is what
+	// the permission says it prevents.
+	s.api("GET", "/admin/api/pages", s.apiPagesList, rbac.PermPageView)
+	s.api("GET", "/admin/api/pages/new", s.apiPageNewForm, rbac.PermPageCreate)
 	s.api("POST", "/admin/api/pages", s.apiPageNew, rbac.PermPageCreate)
-	s.api("GET", "/admin/api/pages/{id}", s.apiPageGet)
+	s.api("GET", "/admin/api/pages/{id}", s.apiPageGet, rbac.PermPageView)
 	s.api("PUT", "/admin/api/pages/{id}", s.apiPageUpdate, rbac.PermPageEdit)
 	s.api("POST", "/admin/api/pages/{id}/publish", s.apiPagePublish, rbac.PermPagePublish)
 	s.api("POST", "/admin/api/pages/{id}/unpublish", s.apiPageUnpublish, rbac.PermPageUnpublish)
 	s.api("DELETE", "/admin/api/pages/{id}", s.apiPageDelete, rbac.PermPageDelete)
 
-	s.api("GET", "/admin/api/pages/{id}/revisions", s.apiPageRevisions)
-	s.api("GET", "/admin/api/pages/{id}/revisions/diff", s.apiPageRevisionDiff)
-	s.api("GET", "/admin/api/pages/{id}/revisions/{revId}/compare", s.apiPageRevisionCompare)
+	s.api("GET", "/admin/api/pages/{id}/revisions", s.apiPageRevisions, rbac.PermPageView)
+	s.api("GET", "/admin/api/pages/{id}/revisions/diff", s.apiPageRevisionDiff, rbac.PermPageView)
+	s.api("GET", "/admin/api/pages/{id}/revisions/{revId}/compare", s.apiPageRevisionCompare, rbac.PermPageView)
 	s.api("POST", "/admin/api/pages/{id}/revisions/{revId}/restore", s.apiPageRevisionRestore, rbac.PermPageEdit)
 
-	s.api("GET", "/admin/api/snippet-types", s.apiSnippetTypes)
-	s.api("GET", "/admin/api/snippets/{table}", s.apiSnippetList)
-	s.api("GET", "/admin/api/snippets/{table}/new", s.apiSnippetNewForm)
+	// Reading a section needs that section's view permission, snippets and the
+	// libraries included: a group configured not to see them must not be able to
+	// list or open them. The choosers use these same lists, so an account that
+	// embeds snippets or images needs the matching view permission — which every
+	// built-in group already has.
+	s.api("GET", "/admin/api/snippet-types", s.apiSnippetTypes, rbac.PermSnippetView)
+	s.api("GET", "/admin/api/snippets/{table}", s.apiSnippetList, rbac.PermSnippetView)
+	s.api("GET", "/admin/api/snippets/{table}/new", s.apiSnippetNewForm, rbac.PermSnippetCreate)
 	s.api("POST", "/admin/api/snippets/{table}", s.apiSnippetNew, rbac.PermSnippetCreate)
-	s.api("GET", "/admin/api/snippets/{table}/{id}", s.apiSnippetGet)
+	s.api("GET", "/admin/api/snippets/{table}/{id}", s.apiSnippetGet, rbac.PermSnippetView)
 	s.api("PUT", "/admin/api/snippets/{table}/{id}", s.apiSnippetUpdate, rbac.PermSnippetEdit)
 	s.api("DELETE", "/admin/api/snippets/{table}/{id}", s.apiSnippetDelete, rbac.PermSnippetDelete)
 
 	// A snippet's history, the same four as a page's (api_snippet_revisions.go).
-	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions", s.apiSnippetRevisions)
-	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/diff", s.apiSnippetRevisionDiff)
-	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/{revId}/compare", s.apiSnippetRevisionCompare)
+	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions", s.apiSnippetRevisions, rbac.PermSnippetView)
+	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/diff", s.apiSnippetRevisionDiff, rbac.PermSnippetView)
+	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/{revId}/compare", s.apiSnippetRevisionCompare, rbac.PermSnippetView)
 	s.api("POST", "/admin/api/snippets/{table}/{id}/revisions/{revId}/restore", s.apiSnippetRevisionRestore, rbac.PermSnippetEdit)
 
-	s.api("GET", "/admin/api/media", s.apiMediaList)
-	s.api("GET", "/admin/api/media/{id}", s.apiMediaGet)
+	s.api("GET", "/admin/api/media", s.apiMediaList, rbac.PermMediaView)
+	s.api("GET", "/admin/api/media/{id}", s.apiMediaGet, rbac.PermMediaView)
 	s.api("POST", "/admin/api/media/upload", s.apiMediaUpload, rbac.PermMediaUpload)
 	s.api("PUT", "/admin/api/media/{id}", s.apiMediaUpdate, rbac.PermMediaEdit)
 	s.api("DELETE", "/admin/api/media/{id}", s.apiMediaDelete, rbac.PermMediaDelete)
 
-	s.api("GET", "/admin/api/documents", s.apiDocumentList)
-	s.api("GET", "/admin/api/documents/{id}", s.apiDocumentGet)
+	s.api("GET", "/admin/api/documents", s.apiDocumentList, rbac.PermMediaView)
+	s.api("GET", "/admin/api/documents/{id}", s.apiDocumentGet, rbac.PermMediaView)
 	s.api("POST", "/admin/api/documents/upload", s.apiDocumentUpload, rbac.PermMediaUpload)
 	s.api("PUT", "/admin/api/documents/{id}", s.apiDocumentUpdate, rbac.PermMediaEdit)
 	s.api("DELETE", "/admin/api/documents/{id}", s.apiDocumentDelete, rbac.PermMediaDelete)

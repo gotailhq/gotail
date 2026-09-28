@@ -9,28 +9,29 @@ import (
 	"github.com/gotailhq/gotail/core/ratelimit"
 )
 
-// LoginRateLimitMax is how many consecutive failed sign-ins are allowed, per
-// account and per client address, before that key has to wait. It is the
-// default for Config.LoginRateLimitMax.
+// LoginRateLimitMax is how many consecutive failed sign-ins are allowed for one
+// account before it must wait. It is the default for Config.LoginRateLimitMax.
 const LoginRateLimitMax = 5
 
-// The two limits a failed sign-in is measured against.
+// The limit a failed sign-in is measured against. Only the account is counted:
+// an account is what an attacker is trying to get into, and it is the one key a
+// caller cannot choose for themselves.
 //
-// They answer different attacks and neither replaces the other. The account
-// limit is the one that stops a password from being guessed: an attacker with
-// one address and one account still has to wait. The address limit is what stops
-// the same attacker from spreading the guesses over many accounts, which the
-// account limit alone would treat as unrelated first attempts.
+// A per-address limit used to sit behind this, to bound one attacker spreading
+// guesses over many accounts. It was dropped because the address has to come
+// from the request — X-Forwarded-For is client-controlled, so a caller picked
+// their own bucket, and the limit was decoration — and because an address is not
+// a person: an office, a campus or anyone behind carrier NAT shares one, so the
+// limit could put a whole building in a wait after somebody else's typos. A
+// project that wants it can enforce it in front of the application, where the
+// client's address is known rather than claimed.
 //
-// Both are delays rather than lockouts and both are measured over a long enough
-// quiet window that a shared address (an office, a train) recovers on its own.
-// The account limit is the tighter of the two because it can only ever be hit by
-// someone failing on that one account.
+// The delay is measured over a long enough quiet window that an account recovers
+// on its own, and it is a delay rather than a lockout — the correct password
+// always works, immediately.
 const (
 	loginAccountFailures = 5
-	loginAddressFailures = 20
 	loginAccountBase     = time.Second
-	loginAddressBase     = time.Second
 	loginQuietWindow     = time.Hour
 )
 
@@ -39,58 +40,42 @@ const (
 // in seconds — and the audit log, not this, is the durable record of attempts.
 type loginLimiter struct {
 	byAccount *ratelimit.Limiter
-	byAddress *ratelimit.Limiter
 }
 
-// newLoginLimiter builds the limiter. max at or below zero means the caller
-// turned throttling off; newLoginLimiter is still called, and the callers check
-// enabled() first.
+// newLoginLimiter builds the limiter. max at or below zero means the project did
+// not choose a number, and the default applies; turning throttling off is
+// SetLoginRateLimitEnabled's job, and the callers ask it first.
 func newLoginLimiter(max int) *loginLimiter {
 	if max <= 0 {
 		max = LoginRateLimitMax
 	}
-	return &loginLimiter{
-		byAccount: ratelimit.New(max, loginAccountBase, loginQuietWindow),
-		byAddress: ratelimit.New(loginAddressFailures, loginAddressBase, loginQuietWindow),
-	}
+	return &loginLimiter{byAccount: ratelimit.New(max, loginAccountBase, loginQuietWindow)}
 }
 
 // accountKey names the account a failed attempt was for. It is hashed rather
 // than kept, so the limiter holds no email addresses at all — the audit log is
-// where an attempt is attributed to an address, and it says so.
+// where an attempt is attributed.
 func accountKey(email string) string {
 	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
 	return hex.EncodeToString(sum[:8])
 }
 
-// addressKey names the client a failed attempt came from.
-func addressKey(ip string) string { return strings.TrimSpace(ip) }
-
-// blocked reports whether this attempt must wait, and for how long. Both keys
-// are checked: whichever is still paying a delay decides.
-func (l *loginLimiter) blocked(email, ip string) (time.Duration, bool) {
+// blocked reports whether this attempt must wait, and for how long.
+func (l *loginLimiter) blocked(email string) (time.Duration, bool) {
 	wait := l.byAccount.Retry(accountKey(email))
-	if w := l.byAddress.Retry(addressKey(ip)); w > wait {
-		wait = w
-	}
 	return wait, wait > 0
 }
 
-// failed records a failed attempt for both keys and returns the longer of the
-// two delays, which is what the client is told to wait.
-func (l *loginLimiter) failed(email, ip string) time.Duration {
-	wait := l.byAccount.Fail(accountKey(email))
-	if w := l.byAddress.Fail(addressKey(ip)); w > wait {
-		wait = w
-	}
-	return wait
+// failed records a failed attempt and returns the delay it earned, which is what
+// the client is told to wait.
+func (l *loginLimiter) failed(email string) time.Duration {
+	return l.byAccount.Fail(accountKey(email))
 }
 
-// succeeded clears both keys: a correct password ends the episode for the
-// account and for the address it came from.
-func (l *loginLimiter) succeeded(email, ip string) {
+// succeeded clears the account's history: a correct password ends the episode
+// rather than leaving the next typo to carry the whole delay.
+func (l *loginLimiter) succeeded(email string) {
 	l.byAccount.Succeeded(accountKey(email))
-	l.byAddress.Succeeded(addressKey(ip))
 }
 
 // retryAfterSeconds is what a throttled response tells the client: whole

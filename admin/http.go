@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/gotailhq/gotail/core/media"
 )
@@ -159,18 +158,12 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 // deadlines) keeps working through the wrapper.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// clientIP is the address a request came from, for the audit log. Proxy headers
-// win: the admin is usually behind one.
+// clientIP is the address a request came from, for the audit log. It is the
+// address of the connection and nothing else: X-Forwarded-For is client-writable,
+// so a header believed here would let a caller choose what the log says about
+// them. Behind a proxy every entry is then the proxy's address, which is a fact
+// about the deployment rather than a claim by the visitor.
 func clientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		if i := strings.IndexByte(fwd, ','); i > 0 {
-			return strings.TrimSpace(fwd[:i])
-		}
-		return strings.TrimSpace(fwd)
-	}
-	if real := r.Header.Get("X-Real-IP"); real != "" {
-		return strings.TrimSpace(real)
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

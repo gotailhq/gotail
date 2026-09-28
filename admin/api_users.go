@@ -225,6 +225,19 @@ func (s *Server) canManageRoles(w http.ResponseWriter, r *http.Request) bool {
 	return sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermUserManage)
 }
 
+// isSuperuserCaller reports whether the request comes from a superuser.
+//
+// Holding user:manage is not the same thing. That permission administers
+// accounts — creating them, naming them, putting them in groups — and it used to
+// reach the superuser flag and other people's passwords as well, which made the
+// permission a way to take the site over rather than to run it. The flag is the
+// one thing that bypasses groups entirely, so only someone who already holds it
+// can hand it out.
+func (s *Server) isSuperuserCaller(r *http.Request) bool {
+	sess := currentSession(r)
+	return sess != nil && sess.Superuser
+}
+
 // roleLabels maps a stored group name to its label, so the list and detail
 // responses can show "Content editor" where the row says "content_editor".
 func (s *Server) roleLabels() map[string]string {
@@ -302,7 +315,9 @@ func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 	b.LastName = strings.TrimSpace(in["last_name"])
 	b.Role = role
 	b.IsActive = in["is_active"] != ""
-	b.IsSuperuser = in["is_superuser"] != ""
+	// Same rule as an edit: user:manage creates accounts, a superuser creates
+	// superusers. Without this, the permission could mint one instead.
+	b.IsSuperuser = in["is_superuser"] != "" && s.isSuperuserCaller(r)
 	if err := applyAccountFields(u, in); err != nil {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
@@ -389,6 +404,23 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	if !manage {
 		// A profile edit submits only the profile fields; access is untouched.
 		role, active, superuser = b.Role, b.IsActive, b.IsSuperuser
+	}
+
+	// The superuser flag is not user:manage's to give. That permission runs
+	// accounts — creating them, naming them, putting them in groups. The flag is
+	// what bypasses groups entirely, so handing it out is a different act, and
+	// one that used to be reachable from here: with it, "can manage users" meant
+	// "can tick this box on a second account and sign into it".
+	if superuser != b.IsSuperuser && !s.isSuperuserCaller(r) {
+		apiError(w, http.StatusForbidden, "Only a superuser can change superuser access.")
+		return
+	}
+	// A password is the other half of the same act: setting someone else's needs
+	// no old password and no confirmation, so it is a superuser's to do as well.
+	// Anyone may still set their own — that is what the profile screen is for.
+	if in["password"] != "" && !self && !s.isSuperuserCaller(r) {
+		apiError(w, http.StatusForbidden, "Only a superuser can set another account's password.")
+		return
 	}
 
 	// Guards: an edit must never remove the last way into the admin, and nobody
@@ -520,6 +552,11 @@ func (s *Server) apiUserToggleSuperuser(w http.ResponseWriter, r *http.Request) 
 	b := u.Base()
 	if s.isSelf(w, r, b.ID) {
 		apiError(w, http.StatusBadRequest, "You cannot change your own superuser access.")
+		return
+	}
+	// The flag is a superuser's to hand out, not user:manage's (see apiUserUpdate).
+	if !s.isSuperuserCaller(r) {
+		apiError(w, http.StatusForbidden, "Only a superuser can change superuser access.")
 		return
 	}
 	if b.IsSuperuser && s.isLastActiveSuperuser(r.Context(), u) {

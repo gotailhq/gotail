@@ -55,6 +55,24 @@ func TestSessionCookieSecureFollowsTheDeployment(t *testing.T) {
 	if c := cookieNamed(t, w, auth.SessionCookieName); !c.Secure {
 		t.Error("an HTTPS deployment did not mark the session cookie Secure")
 	}
+
+	// The cookie that clears it carries the same attributes as the one that set
+	// it: a browser clearing a Secure cookie should be handed a Secure clearing
+	// cookie, not one it would have refused to set itself.
+	w, _ = doJSON(t, env, "POST", "/admin/api/logout", env.admin, nil)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("sign-out: %d", w.Code)
+	}
+	cleared := cookieNamed(t, w, auth.SessionCookieName)
+	if cleared.Value != "" || cleared.MaxAge >= 0 {
+		t.Errorf("the sign-out cookie does not clear anything: %+v", cleared)
+	}
+	if !cleared.Secure {
+		t.Error("the clearing cookie is not Secure while the cookie it clears is")
+	}
+	if !cleared.HttpOnly || cleared.SameSite != http.SameSiteLaxMode {
+		t.Errorf("the clearing cookie does not match the one it clears: %+v", cleared)
+	}
 }
 
 // TestLoginRememberMe: the box decides the session's lifetime and the cookie's
