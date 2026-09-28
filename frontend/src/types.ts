@@ -68,6 +68,9 @@ export type PageRow = {
   live: boolean;
   has_unpublished_changes?: boolean;
   numchild: number;
+  // The materialized tree path ("root.home.kid"), sent only by a single-page
+  // lookup (?id=): the move dialog leaves a page's own subtree out with it.
+  path?: string;
 };
 
 export type MediaImage = {

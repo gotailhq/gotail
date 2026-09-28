@@ -71,6 +71,12 @@ export const PERM = {
   // RequireAdminAccess in guard.tsx).
   adminAccess: "admin:access",
   pageView: "page:view",
+  // The bulk actions the pages list offers, one key per thing it may do to
+  // several pages: the toolbar shows only what the group holds.
+  pagePublish: "page:publish",
+  pageUnpublish: "page:unpublish",
+  pageDelete: "page:delete",
+  pageMove: "page:move",
   snippetView: "snippet:view",
   mediaView: "media:view",
   userManage: "user:manage",

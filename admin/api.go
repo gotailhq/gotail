@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -22,6 +23,11 @@ type listPaging struct {
 	Page    int
 	PerPage int // 0 = unpaginated
 	ID      uint
+	// Exclude names pages to leave out of the listing together with their own
+	// subtrees. A move destination picker asks with the whole selection: a page
+	// cannot go under itself, under anything inside it, or under another page
+	// that is moving with it.
+	Exclude []uint
 }
 
 const defaultPerPage = 20
@@ -47,6 +53,11 @@ func parseListPaging(r *http.Request) listPaging {
 	if v := q.Get("id"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			p.ID = uint(n)
+		}
+	}
+	for _, part := range strings.Split(q.Get("exclude"), ",") {
+		if n, err := strconv.Atoi(strings.TrimSpace(part)); err == nil && n > 0 {
+			p.Exclude = append(p.Exclude, uint(n))
 		}
 	}
 	return p
@@ -189,6 +200,10 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("POST", "/admin/api/pages/{id}/publish", s.apiPagePublish, rbac.PermPagePublish)
 	s.api("POST", "/admin/api/pages/{id}/unpublish", s.apiPageUnpublish, rbac.PermPageUnpublish)
 	s.api("DELETE", "/admin/api/pages/{id}", s.apiPageDelete, rbac.PermPageDelete)
+
+	// Bulk actions. One route: the action names the permission it needs, and a
+	// route can carry only one, so the check is in the handler (see bulkPagePerms).
+	s.api("POST", "/admin/api/pages/bulk", s.apiPagesBulk)
 
 	s.api("GET", "/admin/api/pages/{id}/revisions", s.apiPageRevisions, rbac.PermPageView)
 	s.api("GET", "/admin/api/pages/{id}/revisions/diff", s.apiPageRevisionDiff, rbac.PermPageView)
@@ -567,22 +582,33 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePag
 		apiError(w, http.StatusBadRequest, "invalid page id")
 		return nil, nil, false
 	}
-	var base page.BasePage
-	if err := s.db.WithContext(r.Context()).First(&base, id).Error; err != nil {
+	base, obj, err := s.findPage(r.Context(), id)
+	if err != nil {
 		apiError(w, http.StatusNotFound, "page not found")
 		return nil, nil, false
+	}
+	return base, obj, true
+}
+
+// findPage resolves one page by id, for callers that are not a single-page
+// request and have their own way of reporting a miss.
+func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.PageInterface, error) {
+	var base page.BasePage
+	if err := s.db.WithContext(ctx).First(&base, id).Error; err != nil {
+		return nil, nil, err
 	}
 	if page.IsRoot(&base) {
-		apiError(w, http.StatusNotFound, "page not found")
-		return nil, nil, false
+		return nil, nil, errRootPage
 	}
-	obj, err := page.MaterializePage(r.Context(), s.db, &base)
+	obj, err := page.MaterializePage(ctx, s.db, &base)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "materialize: "+err.Error())
-		return nil, nil, false
+		return nil, nil, err
 	}
-	return &base, obj, true
+	return &base, obj, nil
 }
+
+// errRootPage: the hidden abstract root is not a page anything may act on.
+var errRootPage = errors.New("page: the root page is not addressable")
 
 // reflectValueOf returns the reflect.Value of the struct behind a
 // PageInterface (dereferenced to the struct itself).

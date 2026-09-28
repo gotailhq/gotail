@@ -178,6 +178,123 @@ func TestMovePageRewritesSubtree(t *testing.T) {
 	}
 }
 
+// TestMovePageRespectsTreeTypes: a move changes a page's parent, so it has to
+// satisfy both sides of the type rules — the destination's allowed children and
+// the moved page's allowed parents — exactly as a create does. SectionPage
+// allows Sections and BlogPosts under it; BlogPostPage allows only a Section as
+// its parent and holds nothing itself.
+func TestMovePageRespectsTreeTypes(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	mkSection := func(parent *page.BasePage, slug string) *SectionPage {
+		p := &SectionPage{}
+		p.BasePage.Title = slug
+		p.BasePage.Slug = slug
+		if err := s.CreatePage(ctx, parent, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	mkPost := func(parent *page.BasePage, slug string) *BlogPostPage {
+		p := &BlogPostPage{}
+		p.BasePage.Title = slug
+		p.BasePage.Slug = slug
+		if err := s.CreatePage(ctx, parent, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	reload := func(p *page.BasePage) *page.BasePage {
+		t.Helper()
+		base, err := s.GetPage(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base
+	}
+
+	a := mkSection(root, "a")
+	b := mkSection(root, "b")
+	post := mkPost(a.GetBasePage(), "post")
+
+	// A post's AllowedParentTypes names sections only: it cannot be moved to the
+	// root, which a section may call home. The root allows any child, so only
+	// the post's own rule can refuse this.
+	if err := s.MovePage(ctx, reload(post.GetBasePage()), root); err == nil {
+		t.Error("moving a post to the root should fail: posts allow a section as parent")
+	}
+
+	// A post holds nothing, so a section cannot be moved under it.
+	if err := s.MovePage(ctx, reload(a.GetBasePage()), reload(post.GetBasePage())); err == nil {
+		t.Error("moving a section under a post should fail: posts allow no children")
+	}
+
+	// A section under a section is fine in both directions, and its children
+	// come along without being re-checked — a move changes no parent's type.
+	if err := s.MovePage(ctx, reload(a.GetBasePage()), reload(b.GetBasePage())); err != nil {
+		t.Errorf("moving a section under a section: %v", err)
+	}
+	var postAfter page.BasePage
+	if err := s.DB().First(&postAfter, post.GetBasePage().ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if postAfter.Path != "root.b.a.post" {
+		t.Errorf("the post's path = %q, want root.b.a.post", postAfter.Path)
+	}
+}
+
+// TestMovePageToTheTopLevel: the abstract root is a destination like any other,
+// so a page can be moved back out of every section and its children come along.
+func TestMovePageToTheTopLevel(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+
+	section := &SectionPage{}
+	section.BasePage.Title = "Section"
+	section.BasePage.Slug = "section"
+	if err := s.CreatePage(ctx, root, section); err != nil {
+		t.Fatal(err)
+	}
+	inner := &SectionPage{}
+	inner.BasePage.Title = "Inner"
+	inner.BasePage.Slug = "inner"
+	if err := s.CreatePage(ctx, section.GetBasePage(), inner); err != nil {
+		t.Fatal(err)
+	}
+
+	base, err := s.GetPage(ctx, inner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MovePage(ctx, base, root); err != nil {
+		t.Fatalf("MovePage to the top level: %v", err)
+	}
+
+	var after page.BasePage
+	if err := s.DB().First(&after, inner.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if after.Path != "root.inner" {
+		t.Errorf("the moved section's path = %q, want root.inner", after.Path)
+	}
+	if after.Depth != 1 {
+		t.Errorf("its depth = %d, want 1", after.Depth)
+	}
+	var sectionAfter page.BasePage
+	if err := s.DB().First(&sectionAfter, section.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if sectionAfter.NumChild != 0 {
+		t.Errorf("the old parent's numchild = %d, want 0", sectionAfter.NumChild)
+	}
+	if rootAfter, err := s.GetPage(ctx, root.ID); err != nil {
+		t.Fatal(err)
+	} else if rootAfter.NumChild != 2 {
+		t.Errorf("the root's numchild = %d, want 2", rootAfter.NumChild)
+	}
+}
+
 func TestDeletePageCascade(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()

@@ -4,8 +4,8 @@
 
 import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Link, useNavigate } from "react-router-dom";
-import { Alert, AlertDialog, Breadcrumbs, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
+import { Link, useHref, useNavigate } from "react-router-dom";
+import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
 import type { Crumb } from "./types";
 import { logo } from "./brand";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon } from "./icons";
@@ -162,7 +162,9 @@ export function MutedText({ children, className = "" }: { children: ReactNode; c
 }
 
 // A HeroUI Link (a real <a>) that navigates through the SPA router instead of
-// triggering a full page reload (which would lose the /admin basename).
+// triggering a full page reload. The href comes from useHref, not from the path
+// alone: these links are real anchors, and an anchor written with a router path
+// ("/pages/3") sends the browser to /pages/3 rather than /admin/pages/3.
 export function LinkButton({
   to,
   children,
@@ -175,9 +177,10 @@ export function LinkButton({
   className?: string;
 }) {
   const nav = useNavigate();
+  const href = useHref(to);
   return (
     <HeroLink
-      href={to}
+      href={href}
       className={className}
       onClick={(e) => {
         e.preventDefault();
@@ -353,36 +356,55 @@ export function RevisionStatus({ status }: { status: string }) {
   }
 }
 
-// Breadcrumb trail rendered with HeroUI Breadcrumbs; items that carry a URL
-// use the SPA router (the API sends router paths, not absolute URLs).
+// Breadcrumb trail: an ordered list of crumbs, each a link except the last,
+// which is the page you are on. The crumb before it is the one you came from.
 //
-// HeroUI renders its chevron *inside* each item's default content, and the
-// custom `render` used for router links replaces that content — so linked items
-// carry the separator themselves, using HeroUI's own class for the styling. The
-// last crumb is the page you are on: no link, no separator.
+// It is plain markup with HeroUI's breadcrumb classes rather than the HeroUI
+// Breadcrumbs parts: those render their item's link as a <span role="link"> with
+// no href (an item's own href never reached an anchor here), and the separator
+// was missing wherever the trail was not rendered through PageHeader. The click
+// is taken over so the router navigates without a page load, and the anchor
+// stays a real link, so the address is visible, copyable and openable in a new
+// tab.
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
-    <Breadcrumbs className="mb-3">
-      {crumbs.map((c, i) => {
-        const isLast = i === crumbs.length - 1;
-        if (!c.url || isLast) return <Breadcrumbs.Item key={i}>{c.label}</Breadcrumbs.Item>;
-        return (
-          <Breadcrumbs.Item
-            key={i}
-            render={(props) => (
-              <li {...(props as Record<string, unknown>)}>
-                <Link to={c.url!} className="breadcrumbs__link">
-                  {c.label}
-                </Link>
-                <ChevronRightIcon className="breadcrumbs__separator" data-slot="breadcrumbs-separator" />
-              </li>
-            )}
-          >
-            {c.label}
-          </Breadcrumbs.Item>
-        );
-      })}
-    </Breadcrumbs>
+    <nav aria-label="Breadcrumbs" className="breadcrumbs mb-3">
+      <ol className="breadcrumbs">
+        {crumbs.map((c, i) => (
+          <CrumbItem key={i} crumb={c} isLast={i === crumbs.length - 1} />
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+// CrumbItem is one crumb: a link, or plain text when it is the page you are on.
+// useHref is what puts the router's basename in front of the path — a crumb
+// carries a router path ("/pages"), and an anchor written by hand would send the
+// browser to /pages rather than /admin/pages.
+function CrumbItem({ crumb, isLast }: { crumb: Crumb; isLast: boolean }) {
+  const nav = useNavigate();
+  const href = useHref(crumb.url ?? "/");
+  return (
+    <li className="breadcrumbs__item" aria-current={isLast ? "page" : undefined}>
+      {crumb.url && !isLast ? (
+        <a
+          href={href}
+          className="breadcrumbs__link"
+          onClick={(e) => {
+            e.preventDefault();
+            nav(crumb.url!);
+          }}
+        >
+          {crumb.label}
+        </a>
+      ) : (
+        <span className="breadcrumbs__link" data-current="true">
+          {crumb.label}
+        </span>
+      )}
+      {!isLast && <ChevronRightIcon className="breadcrumbs__separator" />}
+    </li>
   );
 }
 

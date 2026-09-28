@@ -150,7 +150,7 @@ func TestListSearchAndPaging(t *testing.T) {
 	}
 
 	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true", env.admin, nil)
-	if asInt(out["total"]) != 4 { // three pages + abstract root
+	if asInt(out["total"]) != 3 { // the three pages; the abstract root is not one
 		t.Fatalf("pages flat: %v", out)
 	}
 	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true&q=BETA", env.admin, nil)
@@ -160,15 +160,15 @@ func TestListSearchAndPaging(t *testing.T) {
 	}
 	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true&page=2&per_page=2", env.admin, nil)
 	prows = out["rows"].([]any)
-	if len(prows) != 2 {
+	if len(prows) != 1 {
 		t.Fatalf("pages page 2: %v", out)
 	}
 	var got []string
 	for _, r := range prows {
 		got = append(got, fmt.Sprint(r.(map[string]any)["title"]))
 	}
-	if !(got[0] == "Beta page" && got[1] == "Gamma page") {
-		t.Fatalf("pages page 2 order: %v", got) // path ASC: root, alpha | beta, gamma
+	if got[0] != "Gamma page" {
+		t.Fatalf("pages page 2 order: %v", got) // path ASC: alpha, beta | gamma
 	}
 
 	var gamma page.BasePage
@@ -180,6 +180,49 @@ func TestListSearchAndPaging(t *testing.T) {
 	if len(prows) != 1 || fmt.Sprint(prows[0].(map[string]any)["title"]) != "Gamma page" {
 		t.Fatalf("pages by id: %v", out)
 	}
+	// A single-page lookup carries the tree path, and so does the listing: the
+	// move dialog needs it to leave a page's own subtree out.
+	if got, _ := prows[0].(map[string]any)["path"].(string); got != string(gamma.Path) {
+		t.Fatalf("pages by id path = %q, want %q", got, gamma.Path)
+	}
+	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true", env.admin, nil)
+	if got, _ := out["rows"].([]any)[0].(map[string]any)["path"].(string); got == "" {
+		t.Fatal("a flat listing should carry paths")
+	}
+
+	// exclude leaves out a page with everything below it, which is what a move
+	// dialog needs for every page it is moving.
+	alpha := page.BasePage{}
+	if err := env.db.Where("slug = ?", "alpha").First(&alpha).Error; err != nil {
+		t.Fatal(err)
+	}
+	under := mkChild(t, env, alpha.ID, "Alpha child", "alpha-child")
+	beta := page.BasePage{}
+	if err := env.db.Where("slug = ?", "beta").First(&beta).Error; err != nil {
+		t.Fatal(err)
+	}
+	w, out = doJSON(t, env, "GET",
+		fmt.Sprintf("/admin/api/pages?flat=true&exclude=%d,%d", alpha.ID, beta.ID), env.admin, nil)
+	for _, r := range out["rows"].([]any) {
+		id := uint(r.(map[string]any)["id"].(float64))
+		if id == alpha.ID || id == under {
+			t.Fatalf("exclude should leave out %d and its child", alpha.ID)
+		}
+		if id == beta.ID {
+			t.Fatalf("exclude should leave out the other page being moved (%d)", beta.ID)
+		}
+	}
+}
+
+// mkChild creates a child page and returns its id.
+func mkChild(t *testing.T, env *testEnv, parent uint, title, slug string) uint {
+	t.Helper()
+	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin,
+		map[string]string{"parent": strconv.FormatUint(uint64(parent), 10), "content_type": "test.TestPage", "title": title, "slug": slug})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create %s: %d %v", title, w.Code, out)
+	}
+	return uint(out["id"].(float64))
 }
 
 func asInt(v any) int {

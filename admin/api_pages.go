@@ -19,6 +19,10 @@ type pageRow struct {
 	Live                  bool   `json:"live"`
 	HasUnpublishedChanges bool   `json:"has_unpublished_changes,omitempty"`
 	NumChild              int    `json:"numchild"`
+	// Path is the materialized tree path ("root.home.kid"). The flat listing
+	// carries it so a caller can tell what sits below a page — the move dialog
+	// leaves a page's own subtree out of its destinations.
+	Path string `json:"path,omitempty"`
 }
 
 // apiPagesList lists one level of the page tree: without parent_id the
@@ -27,9 +31,13 @@ type pageRow struct {
 // numchild > 0 so the SPA can offer a drill-down link.
 //
 // With flat=true it instead returns every page in the tree as simple rows
-// (id, title, url), which is what chooser pickers need. A constrained chooser
-// narrows that here rather than in the browser: types=shop.ProductPage,news.NewsPage
-// keeps only those content types, and live_only=true keeps only published pages.
+// (id, title, url, path), which is what chooser pickers need. A constrained
+// chooser narrows that here rather than in the browser: types=shop.ProductPage,news.NewsPage
+// keeps only those content types, live_only=true keeps only published pages, and
+// exclude=<ids> leaves out those pages with everything below them — which is what
+// a move destination picker asks for, since a page may not go under itself, under
+// anything inside it, or under another page that is moving with it. The abstract
+// root is never in a flat listing.
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -43,10 +51,46 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		urlBase := s.urlBase(ctx)
+		// The subtrees to leave out, when any were named: a page's own path is
+		// what its descendants' paths start with, so those are one query.
+		var excluded []string
+		excludedIDs := make(map[uint]bool, len(p.Exclude)+1)
+		if len(p.Exclude) > 0 {
+			var below []page.BasePage
+			if err := s.db.WithContext(ctx).Where("id IN ?", p.Exclude).Find(&below).Error; err == nil {
+				for i := range below {
+					excluded = append(excluded, string(below[i].Path))
+				}
+			}
+		}
+		// The abstract root holds the sites rather than being a page anyone can
+		// open, so a flat listing does not offer it. It is left out as a page of
+		// its own — its path is the prefix of the whole tree, so excluding it the
+		// way a page's subtree is excluded would leave nothing at all. Callers
+		// that need its id (the move dialog's top level) ask for it by id.
+		if root, err := s.pages.EnsureAbstractRoot(ctx); err == nil {
+			excludedIDs[root.ID] = true
+		}
+		// An id lookup asks for one page by name, so nothing is hidden from it —
+		// not even the abstract root, which a caller may be asking for exactly to
+		// name the top level.
+		if p.ID != 0 {
+			rows := make([]pageRow, 0, 1)
+			for i := range pages {
+				if pages[i].ID == p.ID {
+					rows = append(rows, flatRow(&pages[i], urlBase))
+				}
+			}
+			writeJSON(w, http.StatusOK, H{"rows": rows, "total": len(rows), "page": 1, "per_page": len(rows)})
+			return
+		}
 		rows := make([]pageRow, 0, len(pages))
 		for i := range pages {
 			pg := &pages[i]
-			if p.ID != 0 && pg.ID != p.ID {
+			if excludedIDs[pg.ID] {
+				continue
+			}
+			if pathExcluded(string(pg.Path), excluded) {
 				continue
 			}
 			if p.Query != "" && !strings.Contains(strings.ToLower(pg.Title), strings.ToLower(p.Query)) {
@@ -58,13 +102,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 			if liveOnly && !pg.Live {
 				continue
 			}
-			rows = append(rows, pageRow{
-				ID:    pg.ID,
-				Title: pg.Title,
-				Type:  pg.ContentType,
-				URL:   page.RelativeURL(urlBase, pg.Path),
-				Live:  pg.Live,
-			})
+			rows = append(rows, flatRow(pg, urlBase))
 		}
 		total, start, end := slicePage(rows, p)
 		writeJSON(w, http.StatusOK, H{
@@ -124,13 +162,19 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	crumbs := []crumb{{Label: "Pages"}}
+	// The way back up: the page tree, then each section on the way down to the one
+	// being browsed. All of them are links — the level you are on is where you
+	// came from, so its crumb is clickable rather than a second "you are here".
+	crumbs := []crumb{{Label: "Pages", URL: "/pages"}}
 	if section != nil {
 		segs := section.Path.Segments()
 		for i := 2; i < len(segs); i++ { // segs[0] is the hidden abstract root
 			var a page.BasePage
 			if err := s.db.WithContext(ctx).Where("path = ?", strings.Join(segs[:i], ".")).First(&a).Error; err == nil {
-				crumbs = append(crumbs, crumb{Label: a.Title, URL: "/pages?section=" + strconv.FormatUint(uint64(a.ID), 10)})
+				crumbs = append(crumbs, crumb{
+					Label: a.Title,
+					URL:   "/pages?section=" + strconv.FormatUint(uint64(a.ID), 10),
+				})
 			}
 		}
 		crumbs = append(crumbs, crumb{Label: section.Title})
@@ -140,6 +184,31 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, H{"rows": rows, "crumbs": crumbs})
+}
+
+// flatRow is one page as a flat listing's row: the id, title and type, where its
+// public URL lands, whether it is live, and the tree path the picker needs to
+// tell what sits below it.
+func flatRow(p *page.BasePage, urlBase page.Ltree) pageRow {
+	return pageRow{
+		ID:    p.ID,
+		Title: p.Title,
+		Type:  p.ContentType,
+		URL:   page.RelativeURL(urlBase, p.Path),
+		Live:  p.Live,
+		Path:  string(p.Path),
+	}
+}
+
+// pathExcluded reports whether a page sits inside one of the given subtrees. A
+// subtree is its own path plus every path that starts with it and a dot.
+func pathExcluded(path string, subtrees []string) bool {
+	for _, p := range subtrees {
+		if path == p || strings.HasPrefix(path, p+".") {
+			return true
+		}
+	}
+	return false
 }
 
 // apiPageNewForm returns the create form: parent select, page-type select,

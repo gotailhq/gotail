@@ -526,8 +526,21 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	if p.Path.IsAncestorOf(newParent.Path) {
 		return fmt.Errorf("page: cannot move %q under its own descendant %q", p.Title, newParent.Title)
 	}
-	if !parentAllowsChildType(newParent.ContentType, p.ContentType) {
-		return fmt.Errorf("page: %s does not allow child type %q", newParent.ContentType, p.ContentType)
+	// The destination's content type is what the tree rules know it by. The
+	// abstract root is a real destination — the top level — but its type is the
+	// root type rather than whatever the row carries.
+	destCT := newParent.ContentType
+	if IsRoot(newParent) {
+		destCT = RootPageContentType
+	}
+	if !parentAllowsChildType(destCT, p.ContentType) {
+		return fmt.Errorf("page: %s does not allow child type %q", destCT, p.ContentType)
+	}
+	// The page carries its own view of who may be its parent, and a move changes
+	// its parent — so the destination has to satisfy that side too.
+	moved, err := MaterializePage(ctx, s.db, p)
+	if err == nil && !childAllowsParentType(moved, destCT) {
+		return fmt.Errorf("page: %s does not allow parent type %q", p.ContentType, destCT)
 	}
 
 	oldPrefix := string(p.Path)
@@ -541,6 +554,10 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		if err := q.Find(&nodes).Error; err != nil {
 			return err
 		}
+
+		// Descendants need no type check: a move never changes a parent's type,
+		// so every descendant relationship is already the one it was created
+		// with, which was checked then.
 
 		newDepthBase := newParent.Depth + 1
 		prefixLen := len(Ltree(newPrefix).Segments())
