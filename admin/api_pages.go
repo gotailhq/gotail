@@ -40,9 +40,9 @@ type pageRow struct {
 // root is never in a flat listing.
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	p := parseListPaging(r)
 
 	if r.URL.Query().Get("flat") == "true" {
-		p := parseListPaging(r)
 		wanted := listFilter(r.URL.Query().Get("types"))
 		liveOnly := r.URL.Query().Get("live_only") == "true"
 		urlBase := s.urlBase(ctx)
@@ -112,6 +112,17 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	// the tree root when no site exists.
 	urlBase := s.urlBase(ctx)
 
+	// Pages being moved are left out of the level, with everything below them, so
+	// a picker browsing for a destination cannot walk into one.
+	var excluded []string
+	if len(p.Exclude) > 0 {
+		if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
+			Where("id IN ?", p.Exclude).Pluck("path", &excluded).Error; err != nil {
+			apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
+			return
+		}
+	}
+
 	var children []page.BasePage
 	var err error
 	if section != nil {
@@ -125,6 +136,19 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
 		return
+	}
+	if len(excluded) > 0 {
+		kept := children[:0]
+		for i := range children {
+			for _, ex := range excluded {
+				if page.Ltree(ex).IsAncestorOf(children[i].Path) {
+					goto next
+				}
+			}
+			kept = append(kept, children[i])
+		next:
+		}
+		children = kept
 	}
 
 	rows := make([]pageRow, 0, len(children))
@@ -207,14 +231,18 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 		typeOptions[0].Selected = true
 	}
 	writeJSON(w, http.StatusOK, H{"fields": []FieldView{
-		{Name: "parent", Label: "Parent page", Kind: "page", Required: true},
+		// A new page starts at the top level, which is where the + on a page row
+		// overrides it: allow_root is what makes the top level an answer at all.
+		{Name: "parent", Label: "Parent page", Kind: "page", Value: "0", Required: true, AllowRoot: true},
 		{Name: "content_type", Label: "Page type", Kind: "select", Options: typeOptions, Required: true},
 		{Name: "title", Label: "Title", Kind: "text", Required: true},
 		{Name: "slug", Label: "Slug", Kind: "text", HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},
 	}})
 }
 
-// apiPageNew creates a page under the given parent with the given type.
+// apiPageNew creates a page under the given parent with the given type. A parent
+// of 0 is the top level, which is the page that holds the sites rather than a
+// page anyone opens.
 func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Parent      string `json:"parent"`
@@ -229,7 +257,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	in.Title = strings.TrimSpace(in.Title)
 	in.Slug = strings.TrimSpace(in.Slug)
 	parentID, err := strconv.Atoi(in.Parent)
-	if err != nil || parentID == 0 || in.ContentType == "" || in.Title == "" || in.Slug == "" {
+	if err != nil || in.ContentType == "" || in.Title == "" || in.Slug == "" {
 		apiError(w, http.StatusBadRequest, "Parent, page type, title and slug are required.")
 		return
 	}
@@ -239,7 +267,14 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	var parent page.BasePage
-	if err := s.db.WithContext(ctx).First(&parent, uint(parentID)).Error; err != nil {
+	if parentID == 0 {
+		root, err := s.pages.EnsureAbstractRoot(ctx)
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, "reading the top level: "+err.Error())
+			return
+		}
+		parent = *root
+	} else if err := s.db.WithContext(ctx).First(&parent, uint(parentID)).Error; err != nil {
 		apiError(w, http.StatusBadRequest, "Unknown parent page.")
 		return
 	}

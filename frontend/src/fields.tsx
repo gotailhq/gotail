@@ -218,7 +218,11 @@ export function Field({
           <Label className="block text-sm font-medium">{labelText}</Label>
           <PageChooser
             value={Number(form.values[field.name] ?? "0") || 0}
-            onChange={(id) => set(id ? String(id) : "")}
+            allowRoot={field.allow_root}
+            // A field that accepts the top of the tree sends it as 0 rather than
+            // as an empty value: "not inside any other page" is an answer, not a
+            // missing one.
+            onChange={(id) => set(field.allow_root ? String(id) : id ? String(id) : "")}
           />
           {help}
           {hint}

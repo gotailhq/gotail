@@ -29,6 +29,10 @@ type FieldView struct {
 	Required      bool                    `json:"required,omitempty"`
 	AllowedBlocks []streamfield.BlockView `json:"allowed_blocks,omitempty"`
 	SnippetTable  string                  `json:"snippet_table,omitempty"` // typed snippet refs
+	// AllowRoot marks a page field that also accepts the top of the tree: the
+	// parent of a page, where "not inside any other page" is a real answer rather
+	// than a missing one.
+	AllowRoot bool `json:"allow_root,omitempty"`
 	// Tab is the editor tab a field belongs to — a page's Content or Promote —
 	// and empty on every form that has none, which is all of them but a page's.
 	// It is the framework's split, never a page type's: a type lays its own

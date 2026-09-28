@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Checkbox, Modal, Table } from "@heroui/react";
-import { keepPreviousData } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { PageRow } from "../types";
-import { CHOOSER_PER_PAGE, listParams, pageChoices, pageItemPath } from "../blocks/chooserdata";
+import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
+import { ChooseModal } from "../blocks/chooser-modal";
 import { hasPermission, PERM, useAuth } from "../auth";
 import { useToast } from "../toast";
 import {
@@ -19,14 +19,12 @@ import {
 
   MutedText,
   PageHeader,
-  Pager,
   RevisionStatus,
-  SearchInput,
   TableSurface,
 } from "../ui";
 import { ChevronRightIcon, ExternalLinkIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { humanizeContentType } from "../format";
-import { useDebouncedValue, useDocumentTitle } from "../hooks";
+import { useDocumentTitle } from "../hooks";
 
 type ListData = { rows: PageRow[]; crumbs?: { label: string; url?: string; last?: boolean }[] };
 
@@ -350,11 +348,10 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
       {moving && (
         <MoveDialog
           ids={ids}
-          topId={rows[0]?.id ?? 0}
           busy={busy === "move"}
           onClose={() => setMoving(false)}
           onMove={async (parent) => {
-            const failed = await send("move", ids, parent ? { parent } : {});
+            const failed = await send("move", ids, { parent });
             // A page the API refused leaves the dialog open, on the failures it
             // is already showing, so another destination is one click away.
             if (failed.length > 0) return;
@@ -394,115 +391,43 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   );
 }
 
-// MoveDialog asks for the destination of a move: one page of the flat page tree
-// with a search box, so the destinations are searched and paged by the server
-// rather than downloaded whole. The pages being moved are left out, and so is
-// everything below them.
+// MoveDialog asks where a selection of pages goes: the same picker the page
+// screens use, browsing the tree or searching it, with the pages being moved left
+// out of every level along with everything below them. "Top level" is the top of
+// the tree, which no listing returns as a row.
 function MoveDialog({
   ids,
-  topId,
   busy,
   onClose,
   onMove,
 }: {
   ids: number[];
-  // The abstract root's id: what "Top level" resolves to.
-  topId: number;
   busy: boolean;
   onClose: () => void;
-  onMove: (parent: number | undefined) => Promise<void>;
+  onMove: (parent: number) => Promise<void>;
 }) {
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [picked, setPicked] = useState(0);
-  const q = useDebouncedValue(query.trim());
-  useEffect(() => {
-    setPage(1);
-  }, [q]);
-
-  // The destinations, as one page the server has already narrowed: every page
-  // being moved, and everything below it, is out of the answer (exclude), and so
-  // is the page that holds the sites. The answer is a cached read like every
-  // other (see query.tsx).
-  const path = `/pages?flat=true&${listParams(q, page, ids.length > 0 ? { exclude: ids.join(",") } : undefined)}`;
-  const { data, isPending } = useApiQuery<{ rows: PageRow[]; total: number }>(path, { placeholderData: keepPreviousData });
-  // "Top level" needs the abstract root's id, which the listing never carries —
-  // so it is asked for by itself, and never offered as a row of its own.
-  const { data: root } = useApiQuery<{ rows: PageRow[] }>(pageItemPath(topId ?? 0), { enabled: !!topId });
-  const top = root?.rows[0]?.id ?? 0;
-  const { items: rows, total } = data ? pageChoices(data) : { items: [], total: 0 };
-  const showTop = !q || "top level".includes(q);
-  const totalPages = Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE));
-
+  const exclude = ids.length > 0 ? { exclude: ids } : undefined;
   return (
-    <Modal isOpen onOpenChange={onClose}>
-      <Modal.Backdrop>
-        <Modal.Container placement="center" size="lg">
-          <Modal.Dialog>
-            <Modal.Header>
-              <Modal.Heading>
-                Move {ids.length} page{ids.length === 1 ? "" : "s"}
-              </Modal.Heading>
-              <Modal.CloseTrigger aria-label="Close" />
-            </Modal.Header>
-            <Modal.Body className="flex flex-col gap-3 p-4">
-              <SearchInput value={query} onChange={setQuery} placeholder="Search pages" />
-              <div className="max-h-[360px] space-y-1.5 overflow-y-auto pr-1">
-                {isPending ? (
-                  <p className="py-6 text-center text-sm text-muted">Loading…</p>
-                ) : rows.length === 0 && !showTop ? (
-                  <p className="py-6 text-center text-sm text-muted">
-                    {q ? `No page here is called “${query}”.` : "There is nowhere to move this to."}
-                  </p>
-                ) : (
-                  <>
-                    {showTop && (
-                      <button
-                        type="button"
-                        onClick={() => setPicked(top)}
-                        aria-pressed={picked === top}
-                        className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${
-                          picked === top ? "border-focus bg-accent-soft" : "border-border bg-surface hover:bg-surface-hover"
-                        }`}
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">Top level</span>
-                          <span className="block truncate text-xs text-muted">Not inside any other page</span>
-                        </span>
-                      </button>
-                    )}
-                    {rows.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => setPicked(r.id)}
-                        aria-pressed={picked === r.id}
-                        className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${
-                          picked === r.id ? "border-focus bg-accent-soft" : "border-border bg-surface hover:bg-surface-hover"
-                        }`}
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{r.title || "(untitled)"}</span>
-                          <span className="block truncate text-xs text-muted">{r.url || "/"}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </>
-                )}
-              </div>
-              <Pager page={page} totalPages={totalPages} onPage={setPage} />
-            </Modal.Body>
-            <Modal.Footer className="flex justify-end gap-2 p-4">
-              <Button variant="ghost" onPress={onClose}>
-                Cancel
-              </Button>
-              <Button variant="primary" isPending={busy} isDisabled={picked === 0} onPress={() => void onMove(picked === top ? undefined : picked)}>
-                Move here
-              </Button>
-            </Modal.Footer>
-          </Modal.Dialog>
-        </Modal.Container>
-      </Modal.Backdrop>
-    </Modal>
+    <ChooseModal
+      open
+      onOpenChange={onClose}
+      noun="page"
+      heading={`Move ${ids.length} page${ids.length === 1 ? "" : "s"}`}
+      actionLabel="Move here"
+      actionPending={busy}
+      list={{
+        path: (q, page) => pagesPath(q, page, exclude),
+        items: (d: { rows: PageRow[]; total: number }) => pageChoices(d),
+        table: true,
+        browse: {
+          path: (parent) => pagesBrowsePath(parent, exclude),
+          items: (d: { rows: PageRow[] }) => pageBrowseChoices(d),
+          rootLabel: "All pages",
+        },
+      }}
+      topLevel={{ value: 0, label: "Top level", hint: "Not inside any other page" }}
+      emptyHint={<span className="mt-1 block">There is nowhere to move this to.</span>}
+      onPick={(parent) => void onMove(parent)}
+    />
   );
 }

@@ -16,8 +16,10 @@ import {
   documentsPath,
   mediaItemPath,
   mediaPath,
+  pageBrowseChoices,
   pageChoices,
   pageItemPath,
+  pagesBrowsePath,
   pagesPath,
   snippetChoice,
   snippetChoices,
@@ -304,6 +306,7 @@ export function PageChooser({
   excludeId = 0,
   types,
   liveOnly = false,
+  allowRoot = false,
 }: {
   value: number;
   onChange: (id: number) => void;
@@ -316,11 +319,17 @@ export function PageChooser({
   // block description). Empty means any page, which is the plain chooser.
   types?: string[];
   liveOnly?: boolean;
+  // Whether the top of the tree is an answer here (Go: allow_root on the
+  // parent field). It is a page — the one holding the sites — but not one
+  // anyone opens, so it is offered by name instead of as a row.
+  allowRoot?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const sel = useSelected<{ rows: PageRow[] }>(value ? pageItemPath(value) : "", (d) => d.rows[0] ?? null) as
     | PageChoice
     | null;
+  const topLevel = allowRoot ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined;
+  const atTopLevel = !!topLevel && value === topLevel.value;
 
   return (
     <div>
@@ -328,9 +337,9 @@ export function PageChooser({
         icon={<PagesIcon className="size-5" />}
         // With nothing chosen the card says so: "Page #0" is an id nobody has,
         // and it is what an empty field used to read as.
-        title={sel ? sel.title : value ? `Page #${value}` : "No page chosen"}
-        subtitle={sel?.url}
-        actionLabel={value ? "Change page" : "Choose page"}
+        title={atTopLevel ? topLevel.label : sel ? sel.title : value ? `Page #${value}` : "No page chosen"}
+        subtitle={atTopLevel ? topLevel.hint : sel?.url}
+        actionLabel={atTopLevel || value ? "Change page" : "Choose page"}
         onOpen={() => setOpen(true)}
         onClear={value ? () => onChange(0) : undefined}
       />
@@ -344,7 +353,18 @@ export function PageChooser({
         list={{
           path: (q, page) => pagesPath(q, page, { types, liveOnly }),
           items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, excludeId),
+          // Pages are shown the way the Pages screen shows them, minus its actions.
+          table: true,
+          // The tree behind the list: browsing walks it a level at a time, which
+          // is what a site with hundreds of pages needs — a page of everything,
+          // ordered by path, says nothing about where a page is.
+          browse: {
+            path: (parent) => pagesBrowsePath(parent),
+            items: (d: { rows: PageRow[] }) => pageBrowseChoices(d, { types, liveOnly, excludeId }),
+            rootLabel: "All pages",
+          },
         }}
+        topLevel={topLevel}
         initialId={value}
         emptyHint={
           <span className="mt-1 block">
