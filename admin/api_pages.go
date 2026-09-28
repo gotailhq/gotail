@@ -144,12 +144,16 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	// The way back up: the page tree, then each section on the way down to the one
 	// being browsed. All of them are links — the level you are on is where you
 	// came from, so its crumb is clickable rather than a second "you are here".
+	// The ancestors are the browsed page's path segments, so they come from one
+	// query rather than one per level.
 	crumbs := []crumb{{Label: "Pages", URL: "/pages"}}
 	if section != nil {
-		segs := section.Path.Segments()
-		for i := 2; i < len(segs); i++ { // segs[0] is the hidden abstract root
-			var a page.BasePage
-			if err := s.db.WithContext(ctx).Where("path = ?", strings.Join(segs[:i], ".")).First(&a).Error; err == nil {
+		if ancestors, err := s.pages.GetAncestors(ctx, section); err == nil {
+			for i := range ancestors {
+				a := &ancestors[i]
+				if page.IsRoot(a) {
+					continue // segs[0] is the hidden abstract root
+				}
 				crumbs = append(crumbs, crumb{
 					Label: a.Title,
 					URL:   "/pages?section=" + strconv.FormatUint(uint64(a.ID), 10),
@@ -190,32 +194,20 @@ func pathExcluded(path string, subtrees []string) bool {
 	return false
 }
 
-// apiPageNewForm returns the create form: parent select, page-type select,
-// title and slug.
+// apiPageNewForm returns the create form: parent picker, page-type select, title
+// and slug. The parent is a page chooser rather than a select of every page —
+// a tree of any size stays usable, and the form does not carry the tree.
 func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	pages, err := s.pages.ListPages(ctx, "")
-	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
-		return
-	}
-	parents := make([]Option, 0, len(pages))
-	for _, p := range pages {
-		parents = append(parents, Option{Value: strconv.FormatUint(uint64(p.ID), 10), Label: p.Title})
-	}
 	types := creatablePageTypes()
 	typeOptions := make([]Option, 0, len(types))
 	for _, t := range types {
 		typeOptions = append(typeOptions, Option{Value: t, Label: t})
 	}
-	if len(parents) > 0 {
-		parents[0].Selected = true
-	}
 	if len(typeOptions) > 0 {
 		typeOptions[0].Selected = true
 	}
 	writeJSON(w, http.StatusOK, H{"fields": []FieldView{
-		{Name: "parent", Label: "Parent page", Kind: "select", Options: parents, Required: true},
+		{Name: "parent", Label: "Parent page", Kind: "page", Required: true},
 		{Name: "content_type", Label: "Page type", Kind: "select", Options: typeOptions, Required: true},
 		{Name: "title", Label: "Title", Kind: "text", Required: true},
 		{Name: "slug", Label: "Slug", Kind: "text", HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},

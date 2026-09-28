@@ -9,7 +9,7 @@ import type { Crumb, FieldView } from "../types";
 import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FormActionBar, FormSection, PageHeader, UnsavedChangesDialog } from "../ui";
 import { ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { usePageIndex } from "../pagelookup";
+import { pageItemPath } from "../blocks/chooserdata";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
 type EditData = {
@@ -112,7 +112,6 @@ export function PageEditPage() {
   // blocks: pointing a page at itself is a loop, and it is the one page an
   // editor is sure to find in the picker.
   const form = useFormState(data?.fields ?? [], { excludePageId: Number(id) || 0 });
-  const index = usePageIndex();
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
@@ -123,7 +122,10 @@ export function PageEditPage() {
   const title = data?.page.breadcrumbs.length ? data.page.breadcrumbs[data.page.breadcrumbs.length - 1].label : "Edit page";
   useDocumentTitle(title);
 
-  const publicPath = index.data?.find((p) => String(p.id) === String(id))?.url;
+  // The page's own URL, asked for by id rather than read out of a whole-tree
+  // index: one row is what the preview needs.
+  const { data: own } = useApiQuery<{ rows: { id: number; url?: string }[] }>(pageItemPath(Number(id) || 0), { enabled: !!id });
+  const publicPath = own?.rows[0]?.url;
   // The wording follows the page's own state, not the form's: a page that is
   // already live is being published over, so the action reads "Republish"
   // whether or not there are pending changes. Pending changes decide only

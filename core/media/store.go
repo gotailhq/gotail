@@ -499,6 +499,26 @@ func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*Rendition, error)
 	return s.Rendition(ctx, imageID, thumbSpec)
 }
 
+// Thumbnails returns the small copies of several images in one query, keyed by
+// image id. An image with no thumbnail yet is absent from the map: the caller
+// makes that one on its own.
+func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Rendition, error) {
+	out := make(map[uint]*Rendition, len(imageIDs))
+	if len(imageIDs) == 0 {
+		return out, nil
+	}
+	var rows []Rendition
+	if err := s.db.WithContext(ctx).
+		Where("image_id IN ? AND filter_spec = ?", imageIDs, thumbSpec).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		out[rows[i].ImageID] = &rows[i]
+	}
+	return out, nil
+}
+
 // renditionFilename is a rendition's name: the image's own filename, the spec,
 // and the conversion's extension — "Roman_Popov.format-webp.webp". The spec's
 // "|" becomes a dot, so "fill-300x150|format-jpeg|quality-60" reads as

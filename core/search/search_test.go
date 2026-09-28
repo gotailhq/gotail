@@ -83,3 +83,42 @@ func TestPortableSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestPortableSearchWildcardsAndLetters covers the two ways a query could stop
+// matching content that is there: a term holding a LIKE wildcard is text, not a
+// pattern, and a term with a letter SQL does not fold is matched in Go.
+func TestPortableSearchWildcardsAndLetters(t *testing.T) {
+	b := setup(t)
+	ctx := context.Background()
+
+	docs := []map[string]interface{}{
+		{"title": "Discounts", "body_text": "Save 50% on everything, every day."},
+		{"title": "Über uns", "body_text": "Wer wir sind."},
+		{"title": "Underscores", "body_text": "file_name and other_slug."},
+	}
+	for i, d := range docs {
+		if err := b.Index(ctx, "blog.BlogPage", uint(i+1), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// "%" is a literal here: it matches the page that says 50% and no other.
+	res, err := b.Search(ctx, "50%", search.SearchOptions{Limit: 10})
+	if err != nil || len(res) != 1 || res[0].Title != "Discounts" {
+		t.Errorf("wildcard results = %+v, %v", res, err)
+	}
+	res, err = b.Search(ctx, "%", search.SearchOptions{Limit: 10})
+	if err != nil || len(res) != 1 {
+		t.Errorf("a bare wildcard matched %d rows: %+v, %v", len(res), res, err)
+	}
+	res, err = b.Search(ctx, "_", search.SearchOptions{Limit: 10})
+	if err != nil || len(res) != 1 || res[0].Title != "Underscores" {
+		t.Errorf("underscore results = %+v, %v", res, err)
+	}
+
+	// A term SQL's LOWER does not fold still finds the page.
+	res, err = b.Search(ctx, "über", search.SearchOptions{Limit: 10})
+	if err != nil || len(res) != 1 || res[0].Title != "Über uns" {
+		t.Errorf("umlaut results = %+v, %v", res, err)
+	}
+}

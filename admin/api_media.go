@@ -65,7 +65,57 @@ func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 
 // mediaRowFrom builds a list row, making the thumbnail if the upload did not.
 func (s *Server) mediaRowFrom(ctx context.Context, img *media.Image) (mediaRow, error) {
-	row := mediaRow{
+	row := mediaRowOf(img)
+	if !wantsThumbnail(img) {
+		return row, nil
+	}
+	rd, err := s.mediaStore.Thumbnail(ctx, img.ID)
+	if err != nil {
+		return row, err
+	}
+	row.ThumbURL = s.mediaStore.FileURL(rd.File)
+	return row, nil
+}
+
+// mediaRows builds the rows for a page of images. The thumbnails that exist come
+// from one query; an image without one takes the expensive path on its own.
+func (s *Server) mediaRows(ctx context.Context, imgs []media.Image) []mediaRow {
+	ids := make([]uint, 0, len(imgs))
+	for i := range imgs {
+		if wantsThumbnail(&imgs[i]) {
+			ids = append(ids, imgs[i].ID)
+		}
+	}
+	thumbs, err := s.mediaStore.Thumbnails(ctx, ids)
+	if err != nil {
+		s.logf("thumbnails: %v", err)
+	}
+	rows := make([]mediaRow, 0, len(imgs))
+	for i := range imgs {
+		img := &imgs[i]
+		row := mediaRowOf(img)
+		if !wantsThumbnail(img) {
+			rows = append(rows, row)
+			continue
+		}
+		rd := thumbs[img.ID]
+		if rd == nil {
+			s.logf("thumbnail for image %d is missing, making it", img.ID)
+			if rd, err = s.mediaStore.Thumbnail(ctx, img.ID); err != nil {
+				s.logf("thumbnail for image %d: %v", img.ID, err)
+				rows = append(rows, row)
+				continue
+			}
+		}
+		row.ThumbURL = s.mediaStore.FileURL(rd.File)
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// mediaRowOf is a row's own fields, without the thumbnail.
+func mediaRowOf(img *media.Image) mediaRow {
+	return mediaRow{
 		ID:      img.ID,
 		Title:   img.Title,
 		AltText: img.AltText,
@@ -75,15 +125,11 @@ func (s *Server) mediaRowFrom(ctx context.Context, img *media.Image) (mediaRow, 
 		Mime:    img.MimeType,
 		FileURL: img.URL(),
 	}
-	if !strings.HasPrefix(img.MimeType, "image/") {
-		return row, nil
-	}
-	rd, err := s.mediaStore.Thumbnail(ctx, img.ID)
-	if err != nil {
-		return row, err
-	}
-	row.ThumbURL = s.mediaStore.FileURL(rd.File)
-	return row, nil
+}
+
+// wantsThumbnail reports whether a row gets a thumbnail: only images have one.
+func wantsThumbnail(img *media.Image) bool {
+	return strings.HasPrefix(img.MimeType, "image/")
 }
 
 // apiMediaList returns the media library, newest first. Optional ?q searches
@@ -118,14 +164,7 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only the rows being returned have their thumbnails resolved: the rest of
 	// the library is a count and a slice, not twenty round trips per page.
-	rows := make([]mediaRow, 0, len(imgs))
-	for i := range imgs {
-		row, err := s.mediaRowFrom(r.Context(), &imgs[i])
-		if err != nil {
-			s.logf("thumbnail for image %d: %v", imgs[i].ID, err)
-		}
-		rows = append(rows, row)
-	}
+	rows := s.mediaRows(r.Context(), imgs)
 	writeJSON(w, http.StatusOK, H{
 		"images":   rows,
 		"total":    total,

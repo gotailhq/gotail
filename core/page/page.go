@@ -26,7 +26,7 @@ const RootPath = "root"
 // (1:1 with pages, registered via RegisterExtras) so they are real columns.
 type BasePage struct {
 	ID          uint   `gorm:"primarykey" json:"id"`
-	Path        Ltree  `gorm:"type:ltree;index;not null;uniqueIndex" json:"path"`
+	Path        Ltree  `gorm:"type:ltree;not null;uniqueIndex" json:"path"`
 	Depth       int    `gorm:"not null;default:0" json:"depth"`
 	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
 	Title       string `gorm:"size:255;not null" json:"title"`
@@ -51,9 +51,9 @@ type BasePage struct {
 	LockedAt *time.Time `json:"locked_at"`
 
 	// Timestamps
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	DeletedAt gorm.DeletedAt `json:"-"`
 
 	// urlBase is where GetURL measures from. Store fills it in as it reads
 	// pages, so a plain BasePage value — in a template, a loop, anywhere —

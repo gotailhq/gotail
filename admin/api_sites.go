@@ -33,6 +33,15 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "listing sites: "+err.Error())
 		return
 	}
+	// Every site's root title comes from one query rather than one per site.
+	ids := make([]uint, 0, len(sites))
+	for _, site := range sites {
+		ids = append(ids, site.RootPageID)
+	}
+	roots, err := s.pages.GetPages(ctx, ids)
+	if err != nil {
+		s.logf("listing sites: resolving root pages: %v", err)
+	}
 	rows := make([]siteRow, 0, len(sites))
 	for _, site := range sites {
 		row := siteRow{
@@ -42,7 +51,7 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 			Port:          site.Port,
 			IsDefaultSite: site.IsDefaultSite,
 		}
-		if root, err := s.pages.GetPage(ctx, site.RootPageID); err == nil {
+		if root, ok := roots[site.RootPageID]; ok {
 			row.RootPageTitle = root.Title
 		}
 		rows = append(rows, row)
@@ -57,16 +66,15 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 // new site starts on the first page, which is the usual answer.
 func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, name string, checked bool, selectedRoot string) ([]FieldView, error) {
 	if selectedRoot == "" {
-		pages, err := s.pages.ListPages(ctx, "")
+		// The first page that may be a site root, in one row. The abstract root
+		// sorts first by path and cannot be one, so it is skipped rather than
+		// filtered: this is a default for an empty form, not a real choice.
+		candidates, _, err := s.pages.PageList(ctx, page.PageQuery{Limit: 1, Offset: 1})
 		if err != nil {
 			return nil, fmt.Errorf("listing pages: %w", err)
 		}
-		for i := range pages {
-			if page.IsRoot(&pages[i]) { // the hidden abstract root cannot be a site root
-				continue
-			}
-			selectedRoot = strconv.FormatUint(uint64(pages[i].ID), 10)
-			break
+		if len(candidates) > 0 {
+			selectedRoot = strconv.FormatUint(uint64(candidates[0].ID), 10)
 		}
 	}
 	return []FieldView{
@@ -316,22 +324,59 @@ func (s *Server) apiSettingsTypes(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	var livePages, images, documents int64
-	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("live = ?", true).Count(&livePages).Error
-	_ = s.db.WithContext(ctx).Model(media.NewImage()).Count(&images).Error
-	_ = s.db.WithContext(ctx).Model(media.NewDocument()).Count(&documents).Error
+	// The counts are subqueries of one row: the overview costs one statement per
+	// group of tables rather than one per table.
+	var counts struct {
+		LivePages int64
+		Images    int64
+		Documents int64
+	}
+	livePages := s.db.WithContext(ctx).Model(&page.BasePage{}).Where("live = ?", true).Select("count(*)")
+	images := s.db.WithContext(ctx).Model(media.NewImage()).Select("count(*)")
+	documents := s.db.WithContext(ctx).Model(media.NewDocument()).Select("count(*)")
+	if err := s.db.WithContext(ctx).
+		Raw("SELECT (?) AS live_pages, (?) AS images, (?) AS documents", livePages, images, documents).
+		Scan(&counts).Error; err != nil {
+		s.logf("dashboard counts: %v", err)
+	}
 
 	type snippetRow struct {
 		Name  string `json:"name"`
 		Count int64  `json:"count"`
 	}
 	rows := []snippetRow{} // non-nil so the JSON is [] when no snippets exist
+	// One statement for every snippet type, each table counted in its own
+	// subquery.
+	type snippetType struct {
+		Table string `gorm:"column:table_name"`
+		Total int64  `gorm:"column:total"`
+	}
+	var counted []snippetType
+	parts := []string{}
+	args := []any{}
 	for _, reg := range snippet.AllSnippets() {
 		if reg.Meta.Direct {
 			continue // has its own sidebar entry; not part of the snippets directory
 		}
-		var n int64
-		if err := s.db.WithContext(ctx).Model(reg.Proto).Count(&n).Error; err == nil {
+		parts = append(parts, "SELECT ? AS table_name, (?) AS total")
+		args = append(args, reg.Proto.TableName(), s.db.WithContext(ctx).Model(reg.Proto).Select("count(*)"))
+	}
+	totals := map[string]int64{}
+	if len(parts) > 0 {
+		if err := s.db.WithContext(ctx).
+			Raw(strings.Join(parts, " UNION ALL "), args...).
+			Scan(&counted).Error; err != nil {
+			s.logf("dashboard snippet counts: %v", err)
+		}
+		for _, c := range counted {
+			totals[c.Table] = c.Total
+		}
+	}
+	for _, reg := range snippet.AllSnippets() {
+		if reg.Meta.Direct {
+			continue
+		}
+		if n, ok := totals[reg.Proto.TableName()]; ok {
 			rows = append(rows, snippetRow{Name: reg.DisplayName, Count: n})
 		}
 	}
@@ -351,10 +396,19 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	err := s.db.WithContext(ctx).Where("content_type NOT LIKE ?", "snippet:%").
 		Order("created_at DESC, id DESC").Limit(5).Find(&revs).Error
 	if err == nil {
+		// The pages behind the feed, in one query rather than one per row.
+		ids := make([]uint, 0, len(revs))
 		for _, r := range revs {
-			row := revisionRow{PageID: r.ObjectID, CreatedBy: s.revisionAuthorName(ctx, r.CreatedBy), Status: s.revisionDisplayStatus(r), CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")}
-			var p page.BasePage
-			if err := s.db.WithContext(ctx).First(&p, r.ObjectID).Error; err == nil {
+			ids = append(ids, r.ObjectID)
+		}
+		titles, terr := s.pages.GetPages(ctx, ids)
+		if terr != nil {
+			titles = nil
+		}
+		authors := s.revisionAuthorNames(ctx, revisionAuthorIDs(revs))
+		for _, r := range revs {
+			row := revisionRow{PageID: r.ObjectID, CreatedBy: authors[r.CreatedBy], Status: s.revisionDisplayStatus(r), CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")}
+			if p, ok := titles[r.ObjectID]; ok {
 				row.Title = p.Title
 				row.Path = string(p.Path)
 			} else {
@@ -365,9 +419,9 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, H{
-		"live_pages": livePages,
-		"images":     images,
-		"documents":  documents,
+		"live_pages": counts.LivePages,
+		"images":     counts.Images,
+		"documents":  counts.Documents,
 		"snippets":   rows,
 		"revisions":  revRows,
 	})

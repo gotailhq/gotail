@@ -470,14 +470,6 @@ func TestTreeQueries(t *testing.T) {
 	if _, err := s.GetPageByURLPath(ctx, "/nope"); !errors.Is(err, page.ErrNotFound) {
 		t.Errorf("want ErrNotFound, got %v", err)
 	}
-
-	live, err := s.GetLiveDescendants(ctx, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(live) != 1 || live[0].ID != b.GetBasePage().ID {
-		t.Errorf("live descendants = %v", live)
-	}
 }
 
 func TestPublishAndUnpublish(t *testing.T) {

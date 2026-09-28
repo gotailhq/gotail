@@ -71,61 +71,56 @@ func (b *PostgresFTSBackend) Remove(ctx context.Context, contentType string, id 
 	return nil
 }
 
-// Search runs a tsquery search ranked by ts_rank with ts_headline snippets.
-// Fuzzy mode turns each term into a prefix query (word:*).
+// Search runs a tsquery search ranked by ts_rank, with the highlighted excerpt
+// computed in the same statement. Fuzzy mode turns each term into a prefix query
+// (word:*).
 func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
 	}
-
-	tsq := make([]string, 0)
-	for _, t := range terms(query, opts.Fuzzy) {
-		t = strings.ReplaceAll(t, "'", "")
-		if opts.Fuzzy {
-			tsq = append(tsq, t + ":*")
-		} else {
-			tsq = append(tsq, t)
-		}
+	tsquery := tsqueryFrom(query, opts.Fuzzy)
+	if tsquery == "" {
+		return nil, nil
 	}
-	tsquery := strings.Join(tsq, " & ")
 
-	q := b.db.WithContext(ctx).Raw(
-		`SELECT f.content_type, f.object_id, f.title, f.body_text, f.url,
-		        coalesce(i.type_label, '') AS type_label,
-		        coalesce(i.page, false)   AS page,
-		        coalesce(i.live, false)   AS live,
-		        ts_rank(f.tsv, to_tsquery($1)) AS score
-		 FROM search_fts f
-		 LEFT JOIN content_index i
-		        ON i.content_type = f.content_type AND i.object_id = f.object_id
-		 WHERE f.tsv @@ to_tsquery($1)`, tsquery)
+	sql := `SELECT f.content_type, f.object_id, f.title, f.body_text, f.url,
+	               coalesce(i.type_label, '') AS type_label,
+	               coalesce(i.page, false)    AS page,
+	               coalesce(i.live, false)    AS live,
+	               ts_rank(f.tsv, to_tsquery(?)) AS score,
+	               ts_headline('english', f.body_text, to_tsquery(?)) AS snippet
+	         FROM search_fts f
+	         LEFT JOIN content_index i
+	                ON i.content_type = f.content_type AND i.object_id = f.object_id
+	         WHERE f.tsv @@ to_tsquery(?)`
+	args := []any{tsquery, tsquery, tsquery}
 	if len(opts.ContentTypes) > 0 {
-		q = q.Where("f.content_type IN ?", opts.ContentTypes)
+		sql += " AND f.content_type IN ?"
+		args = append(args, opts.ContentTypes)
 	}
+	sql += " ORDER BY score DESC"
 	if opts.Limit > 0 {
-		q = q.Limit(opts.Limit)
+		sql += " LIMIT ?"
+		args = append(args, opts.Limit)
 	}
 	if opts.Offset > 0 {
-		q = q.Offset(opts.Offset)
+		sql += " OFFSET ?"
+		args = append(args, opts.Offset)
 	}
 
 	var rows []ftsRow
-	if err := q.Order("score DESC").Find(&rows).Error; err != nil {
+	if err := b.db.WithContext(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("search: FTS query: %w", err)
 	}
 
 	out := make([]SearchResult, 0, len(rows))
 	for _, r := range rows {
-		snippet, err := b.headline(ctx, r.BodyText, tsquery)
-		if err != nil {
-			snippet = excerpt(r.BodyText, query, 160)
-		}
 		out = append(out, SearchResult{
 			ContentType: r.ContentType,
 			ID:          r.ObjectID,
 			Title:       r.Title,
-			Snippet:     snippet,
+			Snippet:     r.Snippet,
 			Score:       r.Score,
 			URL:         r.URL,
 			TypeLabel:   r.TypeLabel,
@@ -136,15 +131,28 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 	return out, nil
 }
 
-// headline asks Postgres for a highlighted excerpt around the matches.
-func (b *PostgresFTSBackend) headline(ctx context.Context, body, tsquery string) (string, error) {
-	var s string
-	err := b.db.WithContext(ctx).Raw(
-		`SELECT ts_headline('english', $1, to_tsquery($2))`, body, tsquery).Scan(&s).Error
-	if err != nil {
-		return "", err
+// tsqueryFrom turns a search box's text into a tsquery: every term is reduced to
+// letters and digits, so punctuation cannot be read as query syntax, and the
+// terms are ANDed. An empty answer matches nothing.
+func tsqueryFrom(query string, fuzzy bool) string {
+	parts := make([]string, 0, 4)
+	for _, term := range terms(query, fuzzy) {
+		term = strings.Map(func(r rune) rune {
+			switch {
+			case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+				return r
+			}
+			return -1
+		}, term)
+		if term == "" {
+			continue
+		}
+		if fuzzy {
+			term += ":*"
+		}
+		parts = append(parts, term)
 	}
-	return s, nil
+	return strings.Join(parts, " & ")
 }
 
 // RebuildIndex recreates the FTS table from the portable content index.
@@ -170,4 +178,5 @@ type ftsRow struct {
 	Page        bool    `gorm:"column:page"`
 	Live        bool    `gorm:"column:live"`
 	Score       float64 `gorm:"column:score"`
+	Snippet     string  `gorm:"column:snippet"`
 }

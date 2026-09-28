@@ -192,7 +192,7 @@ func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 	if err := s.db.WithContext(ctx).Select("path").First(&root, site.RootPageID).Error; err != nil {
 		return fmt.Errorf("redirect: reading the site root: %w", err)
 	}
-	live, err := s.livePageAtURL(ctx, &root, r.OldPath)
+	live, err := s.livePageAtURL(ctx, root.Path, r.OldPath)
 	if err != nil {
 		return err
 	}
@@ -216,21 +216,17 @@ func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 	return nil
 }
 
-// livePageAtURL reports whether a published page in root's subtree is served at
-// the site-relative url.
-func (s *Store) livePageAtURL(ctx context.Context, root *page.BasePage, url string) (bool, error) {
-	var pages []page.BasePage
-	if err := s.db.WithContext(ctx).
-		Where("path = ? OR path LIKE ?", root.Path, string(root.Path.ChildPath("%"))+"%").
-		Find(&pages).Error; err != nil {
-		return false, fmt.Errorf("redirect: listing the site's pages: %w", err)
+// livePageAtURL reports whether a published page in the site rooted at rootPath
+// is served at the site-relative url: one indexed lookup, since a URL names at
+// most one page.
+func (s *Store) livePageAtURL(ctx context.Context, rootPath page.Ltree, url string) (bool, error) {
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
+		Where("path = ? AND live = ?", string(rootPath.PathForURL(url)), true).
+		Count(&n).Error; err != nil {
+		return false, fmt.Errorf("redirect: looking up the page at %s: %w", url, err)
 	}
-	for i := range pages {
-		if pages[i].Live && page.RelativeURL(root.Path, pages[i].Path) == url {
-			return true, nil
-		}
-	}
-	return false, nil
+	return n > 0, nil
 }
 
 // site loads the site a redirect belongs to.

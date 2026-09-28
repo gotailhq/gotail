@@ -50,6 +50,19 @@ func (l Ltree) IsAncestorOf(other Ltree) bool {
 	return len(other) > len(l) && string(other)[:len(prefix)] == prefix
 }
 
+// PathForURL is the reverse of RelativeURL: the path below l that a
+// site-relative URL names, one segment per URL part.
+func (l Ltree) PathForURL(url string) Ltree {
+	out := l
+	for _, seg := range strings.Split(strings.Trim(url, "/"), "/") {
+		if seg == "" {
+			continue
+		}
+		out = out.ChildPath(seg)
+	}
+	return out
+}
+
 // Slug returns the final path segment.
 func (l Ltree) Slug() string {
 	segs := l.Segments()

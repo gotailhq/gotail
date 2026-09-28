@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Checkbox, Modal, Table } from "@heroui/react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { PageRow } from "../types";
+import { CHOOSER_PER_PAGE, listParams, pageChoices, pageItemPath } from "../blocks/chooserdata";
 import { hasPermission, PERM, useAuth } from "../auth";
 import { useToast } from "../toast";
 import {
@@ -17,13 +19,14 @@ import {
 
   MutedText,
   PageHeader,
+  Pager,
   RevisionStatus,
   SearchInput,
   TableSurface,
 } from "../ui";
 import { ChevronRightIcon, ExternalLinkIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { humanizeContentType } from "../format";
-import { useDocumentTitle } from "../hooks";
+import { useDebouncedValue, useDocumentTitle } from "../hooks";
 
 type ListData = { rows: PageRow[]; crumbs?: { label: string; url?: string; last?: boolean }[] };
 
@@ -391,9 +394,10 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   );
 }
 
-// MoveDialog asks for the destination of a move: the whole page tree, flat, with
-// a search box. The pages being moved are left out, and so is everything below
-// them.
+// MoveDialog asks for the destination of a move: one page of the flat page tree
+// with a search box, so the destinations are searched and paged by the server
+// rather than downloaded whole. The pages being moved are left out, and so is
+// everything below them.
 function MoveDialog({
   ids,
   topId,
@@ -409,21 +413,26 @@ function MoveDialog({
   onMove: (parent: number | undefined) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [picked, setPicked] = useState(0);
-  // The destinations, as one request the server has already narrowed: every page
+  const q = useDebouncedValue(query.trim());
+  useEffect(() => {
+    setPage(1);
+  }, [q]);
+
+  // The destinations, as one page the server has already narrowed: every page
   // being moved, and everything below it, is out of the answer (exclude), and so
   // is the page that holds the sites. The answer is a cached read like every
   // other (see query.tsx).
-  const path = "/pages?flat=true" + (ids.length > 0 ? `&exclude=${ids.join(",")}` : "");
-  const { data, isPending } = useApiQuery<{ rows: PageRow[] }>(path);
+  const path = `/pages?flat=true&${listParams(q, page, ids.length > 0 ? { exclude: ids.join(",") } : undefined)}`;
+  const { data, isPending } = useApiQuery<{ rows: PageRow[]; total: number }>(path, { placeholderData: keepPreviousData });
   // "Top level" needs the abstract root's id, which the listing never carries —
   // so it is asked for by itself, and never offered as a row of its own.
-  const { data: root } = useApiQuery<{ rows: PageRow[] }>(`/pages?flat=true&id=${topId ?? 0}`, { enabled: !!topId });
+  const { data: root } = useApiQuery<{ rows: PageRow[] }>(pageItemPath(topId ?? 0), { enabled: !!topId });
   const top = root?.rows[0]?.id ?? 0;
-  const all = data?.rows ?? [];
-  const q = query.trim().toLowerCase();
-  const rows = all.filter((r) => !q || r.title.toLowerCase().includes(q) || (r.url ?? "").toLowerCase().includes(q));
+  const { items: rows, total } = data ? pageChoices(data) : { items: [], total: 0 };
   const showTop = !q || "top level".includes(q);
+  const totalPages = Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE));
 
   return (
     <Modal isOpen onOpenChange={onClose}>
@@ -481,6 +490,7 @@ function MoveDialog({
                   </>
                 )}
               </div>
+              <Pager page={page} totalPages={totalPages} onPage={setPage} />
             </Modal.Body>
             <Modal.Footer className="flex justify-end gap-2 p-4">
               <Button variant="ghost" onPress={onClose}>

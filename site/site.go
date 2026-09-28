@@ -229,24 +229,24 @@ func (h *Handler) siteRoot(ctx context.Context, host string) (rootEntryValue, bo
 		if e, stale := cached.(*rootEntry); !stale || e.version != version {
 			h.roots.Delete(key)
 		} else {
-			return rootEntryValue{path: e.path, id: e.siteID}, e.path != ""
+			return rootEntryValue{path: e.path, id: e.siteID, name: e.name}, e.path != ""
 		}
 	}
 	resolved, err := h.toRootPath(ctx, host)
 	if err != nil {
 		return rootEntryValue{}, false
 	}
-	h.roots.Store(key, &rootEntry{version: version, path: resolved.path, siteID: resolved.id})
+	h.roots.Store(key, &rootEntry{version: version, path: resolved.path, siteID: resolved.id, name: resolved.name})
 	return resolved, resolved.path != ""
 }
 
 // rootEntryValue is the resolved answer for one host: the path its root page
-// lives at, and the site it belongs to. The site id is carried because a
-// redirect is stored per site, and the same path means different things on
-// different hosts.
+// lives at, the site it belongs to, and the site's name. The redirect a request
+// resolves to is stored per site, and the error pages name the site.
 type rootEntryValue struct {
 	path page.Ltree
 	id   uint
+	name string
 }
 
 // rootEntry is one cached host -> root path resolution, tagged with the
@@ -255,6 +255,7 @@ type rootEntry struct {
 	version int64
 	path    page.Ltree
 	siteID  uint
+	name    string
 }
 
 // toRootPath looks the site up and returns its root page's path.
@@ -268,7 +269,7 @@ func (h *Handler) toRootPath(ctx context.Context, host string) (rootEntryValue, 
 		// A site must point at a real page; the abstract root serves nothing.
 		return rootEntryValue{}, page.ErrNotFound
 	}
-	return rootEntryValue{path: root.Path, id: site.ID}, nil
+	return rootEntryValue{path: root.Path, id: site.ID, name: site.SiteName}, nil
 }
 
 // templateHead is the set of templates a page template extends: the files it

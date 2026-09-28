@@ -71,12 +71,6 @@ export function pageItemPath(id: number): string {
   return `/pages?flat=true&id=${id}`;
 }
 
-// The whole page tree in one answer: the parent picker and the URL preview on
-// the page screens read it, and it is short enough for one request.
-export function pageIndexPath(): string {
-  return "/pages?flat=true";
-}
-
 export function mediaPath(q: string, page: number, formats?: string[]): string {
   return `/media?${listParams(q, page, restrictionParams({ formats }))}`;
 }

@@ -489,22 +489,19 @@ func TestPagesCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// New-page form offers parent options with plain numeric ids, and never
-	// offers the hidden abstract root as a page type.
+	// The new-page form asks for a parent with a page chooser, not a select of
+	// every page: a tree of any size has to stay usable, and the form must not
+	// carry the tree. The abstract root is still not offered as a page type.
 	w, out := doJSON(t, env, "GET", "/admin/api/pages/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("new get: %d %s", w.Code, w.Body.String())
 	}
 	parentField := fieldByName(t, out, "parent")
-	options, _ := parentField["options"].([]any)
-	hasRoot := false
-	for _, o := range options {
-		if fmt.Sprint(o.(map[string]any)["value"]) == strconv.FormatUint(uint64(root.ID), 10) {
-			hasRoot = true
-		}
+	if fmt.Sprint(parentField["kind"]) != "page" {
+		t.Fatalf("parent field kind = %v, want a page chooser", parentField["kind"])
 	}
-	if !hasRoot {
-		t.Fatalf("new form missing root parent option: %v", options)
+	if opts, ok := parentField["options"].([]any); ok && len(opts) > 0 {
+		t.Fatalf("parent chooser should carry no options: %v", opts)
 	}
 	typeField := fieldByName(t, out, "content_type")
 	for _, o := range typeField["options"].([]any) {

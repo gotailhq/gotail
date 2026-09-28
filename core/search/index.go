@@ -127,11 +127,6 @@ func (x *Indexer) Rebuild(ctx context.Context) error {
 	if x.backend == nil {
 		return nil
 	}
-	// The backend's own rebuild goes first: the Postgres backend recreates its
-	// full-text table from this one, so the index has to be whole when it runs.
-	if err := x.backend.RebuildIndex(ctx); err != nil {
-		return err
-	}
 	if err := x.db.WithContext(ctx).Where("1 = 1").Delete(&ContentIndex{}).Error; err != nil {
 		return fmt.Errorf("search: clearing the index: %w", err)
 	}
@@ -149,7 +144,10 @@ func (x *Indexer) Rebuild(ctx context.Context) error {
 			return fmt.Errorf("search: rebuilding %s: %w", pass.name, err)
 		}
 	}
-	return nil
+	// The backend's own rebuild goes last: a backend that keeps a derived index
+	// (Postgres full-text, built from this one) has to read the finished table,
+	// not the empty one.
+	return x.backend.RebuildIndex(ctx)
 }
 
 // IndexPage indexes one page, reading whatever it needs itself. It is the entry

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/csv"
 	"fmt"
 	"net/http"
@@ -63,9 +64,10 @@ func (s *Server) apiAuditList(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	emails := s.auditEmails(r.Context(), entries)
 	rows := make([]auditRow, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, s.auditRowOf(r, e))
+		rows = append(rows, auditRowOf(e, emails))
 	}
 	writeJSON(w, http.StatusOK, H{
 		"rows":        rows,
@@ -131,8 +133,9 @@ func (s *Server) apiAuditExport(w http.ResponseWriter, r *http.Request) {
 		s.logf("audit export: writing header: %v", err)
 		return
 	}
+	emails := s.auditEmails(r.Context(), entries)
 	for _, e := range entries {
-		if err := csvOut.Write(s.csvRow(r, e)); err != nil {
+		if err := csvOut.Write(csvRow(e, emails)); err != nil {
 			s.logf("audit export: writing row: %v", err)
 			return
 		}
@@ -148,10 +151,10 @@ func (s *Server) apiAuditExport(w http.ResponseWriter, r *http.Request) {
 var csvHeader = []string{"created_at", "user", "action", "object_type", "object_id", "summary", "details", "status", "result", "ip_address"}
 
 // csvRow renders one entry as CSV fields.
-func (s *Server) csvRow(r *http.Request, e audit.Entry) []string {
+func csvRow(e audit.Entry, emails map[uint]string) []string {
 	user := ""
 	if e.UserID != nil {
-		user = s.emailOf(r, *e.UserID)
+		user = auditUser(emails, *e.UserID)
 	}
 	objectID := ""
 	if e.ObjectID != nil {
@@ -295,7 +298,7 @@ func parseAuditTime(raw string, upper bool) (time.Time, error) {
 
 // auditRowOf resolves one entry for the API: the actor's email, the summary a
 // handler attached to the request, and whether the action was refused.
-func (s *Server) auditRowOf(r *http.Request, e audit.Entry) auditRow {
+func auditRowOf(e audit.Entry, emails map[uint]string) auditRow {
 	row := auditRow{
 		ID:         e.ID,
 		Action:     e.Action,
@@ -308,7 +311,7 @@ func (s *Server) auditRowOf(r *http.Request, e audit.Entry) auditRow {
 	}
 	if e.UserID != nil {
 		row.UserID = *e.UserID
-		row.User = s.emailOf(r, *e.UserID)
+		row.User = auditUser(emails, *e.UserID)
 	}
 	if e.ObjectID != nil {
 		row.ObjectID = *e.ObjectID
@@ -317,14 +320,47 @@ func (s *Server) auditRowOf(r *http.Request, e audit.Entry) auditRow {
 	return row
 }
 
-// emailOf resolves an account id to its email, falling back to "#id" when the
-// account has been deleted (the log outlives the account it names).
-func (s *Server) emailOf(r *http.Request, id uint) string {
-	var row struct{ Email string }
-	if err := s.db.WithContext(r.Context()).Table(auth.UserTable()).Select("email").Where("id = ?", id).Scan(&row).Error; err != nil || row.Email == "" {
-		return "#" + strconv.FormatUint(uint64(id), 10)
+// auditEmails resolves the actors named by entries, keyed by account id: one
+// query for the rows being shown rather than one per row. Ids are asked for in
+// chunks so a whole-log export stays inside a statement's parameter limit.
+func (s *Server) auditEmails(ctx context.Context, entries []audit.Entry) map[uint]string {
+	out := make(map[uint]string, len(entries))
+	wanted := make([]uint, 0, len(entries))
+	seen := make(map[uint]bool, len(entries))
+	for _, e := range entries {
+		if e.UserID != nil && *e.UserID != 0 && !seen[*e.UserID] {
+			seen[*e.UserID] = true
+			wanted = append(wanted, *e.UserID)
+		}
 	}
-	return row.Email
+	const chunk = 500
+	for len(wanted) > 0 {
+		n := min(chunk, len(wanted))
+		var rows []struct {
+			ID    uint
+			Email string
+		}
+		if err := s.db.WithContext(ctx).Table(auth.UserTable()).Select("id", "email").
+			Where("id IN ?", wanted[:n]).Scan(&rows).Error; err != nil {
+			return out
+		}
+		for _, row := range rows {
+			if row.Email != "" {
+				out[row.ID] = row.Email
+			}
+		}
+		wanted = wanted[n:]
+	}
+	return out
+}
+
+// auditUser names one account, falling back to "#id" for a deleted account (the
+// log outlives the account it names).
+func auditUser(emails map[uint]string, id uint) string {
+	if email, ok := emails[id]; ok {
+		return email
+	}
+	return "#" + strconv.FormatUint(uint64(id), 10)
 }
 
 // summaryOf pulls the "summary" field out of an entry's details JSON, so the

@@ -34,6 +34,15 @@ type PageQuery struct {
 // The narrowing and the paging happen in the database: a tree with thousands of
 // pages answers a listing without reading past the rows it returns.
 func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, error) {
+	// The subtrees to leave out are read once, not once per statement the listing
+	// makes (the count and the page).
+	var excluded []string
+	if len(q.NoSubtree) > 0 {
+		if err := s.db.WithContext(ctx).Model(&BasePage{}).
+			Where("id IN ?", q.NoSubtree).Pluck("path", &excluded).Error; err != nil {
+			return nil, 0, err
+		}
+	}
 	build := func() *gorm.DB {
 		tx := s.db.WithContext(ctx).Model(&BasePage{})
 		if q.ID != 0 {
@@ -52,17 +61,7 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 		if len(q.NotIn) > 0 {
 			tx = tx.Where("id NOT IN ?", q.NotIn)
 		}
-		if len(q.NoSubtree) > 0 {
-			var paths []string
-			if err := s.db.WithContext(ctx).Model(&BasePage{}).
-				Where("id IN ?", q.NoSubtree).Pluck("path", &paths).Error; err != nil {
-				return tx
-			}
-			for _, p := range paths {
-				tx = tx.Where("path != ? AND path NOT LIKE ?", p, p+".%")
-			}
-		}
-		return tx
+		return s.withoutSubtreesWhere(tx, excluded)
 	}
 
 	var total int64
@@ -89,31 +88,11 @@ func likeEscape(s string) string {
 }
 
 // GetDescendants returns all descendants of page, excluding the page itself,
-// ordered by path (`WHERE path <@ 'root.blog'`; the
-// portable prefix form is used here).
+// ordered by path.
 func (s *Store) GetDescendants(ctx context.Context, page *BasePage) ([]BasePage, error) {
 	var out []BasePage
-	err := s.db.WithContext(ctx).
-		Model(&BasePage{}).
-		Where("path LIKE ?", string(page.Path)+".%").
-		Order("path ASC").
-		Find(&out).Error
-	if err != nil {
-		return nil, err
-	}
-	s.stampURLs(ctx, out)
-	return out, nil
-}
-
-// GetLiveDescendants returns the live descendants of page (excluding it),
-// ordered by path — for sitemaps and navigation.
-func (s *Store) GetLiveDescendants(ctx context.Context, page *BasePage) ([]BasePage, error) {
-	var out []BasePage
-	err := s.db.WithContext(ctx).
-		Model(&BasePage{}).
-		Where("path LIKE ? AND live = ?", string(page.Path)+".%", true).
-		Order("path ASC").
-		Find(&out).Error
+	q := s.subtreeWhere(s.db.WithContext(ctx).Model(&BasePage{}), page.Path, false)
+	err := q.Order("path ASC").Find(&out).Error
 	if err != nil {
 		return nil, err
 	}
@@ -177,13 +156,10 @@ func (s *Store) GetLiveChildren(ctx context.Context, page *BasePage) ([]BasePage
 	return directChildrenQuery(ctx, s.db.WithContext(ctx), page.Path, true, s)
 }
 
-// directChildrenQuery matches paths exactly one segment below parentPath:
-// `path LIKE 'p.%' AND path NOT LIKE 'p.%.%'` (portable across SQLite and
-// PostgreSQL; on PostgreSQL the equivalent indexed operator is `path <@ p`).
+// directChildrenQuery matches paths exactly one segment below parentPath, in one
+// range read rather than a walk of the tree.
 func directChildrenQuery(ctx context.Context, q *gorm.DB, parentPath Ltree, liveOnly bool, s *Store) ([]BasePage, error) {
-	prefix := string(parentPath.ChildPath("%"))
-	q = q.Model(&BasePage{}).
-		Where("path LIKE ? AND path NOT LIKE ?", prefix, prefix+".%")
+	q = s.childrenWhere(q.Model(&BasePage{}), parentPath)
 	if liveOnly {
 		q = q.Where("live = ?", true)
 	}
@@ -214,6 +190,34 @@ func RelativeURL(base, path Ltree) string {
 		return "/" + rest
 	}
 	return "/" + strings.ReplaceAll(rest, ".", "/")
+}
+
+// GetPages returns the pages with the given ids, keyed by id, in one query. An
+// id that names no page is absent from the map.
+func (s *Store) GetPages(ctx context.Context, ids []uint) (map[uint]BasePage, error) {
+	out := make(map[uint]BasePage, len(ids))
+	wanted := make([]uint, 0, len(ids))
+	seen := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		if id != 0 && !seen[id] {
+			seen[id] = true
+			wanted = append(wanted, id)
+		}
+	}
+	if len(wanted) == 0 {
+		return out, nil
+	}
+	var rows []BasePage
+	if err := s.db.WithContext(ctx).
+		Model(&BasePage{}).
+		Where("id IN ?", wanted).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		out[rows[i].ID] = rows[i]
+	}
+	return out, nil
 }
 
 // GetPageByURLPath resolves a public URL path to its live page (for public
@@ -292,6 +296,8 @@ func (s *Store) AllLivePages(ctx context.Context) ([]BasePage, error) {
 }
 
 // ListPages returns pages ordered by path with optional content-type filter.
+// The tree fits in a dropdown only while it is small: a caller that offers one
+// should prefer PageList with a limit.
 func (s *Store) ListPages(ctx context.Context, contentType string) ([]BasePage, error) {
 	q := s.db.WithContext(ctx).Model(&BasePage{}).Order("path ASC")
 	if contentType != "" {

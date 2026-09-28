@@ -1,7 +1,18 @@
 // Small shared hooks: document titles, the unsaved-changes guard, and caches.
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker, type Blocker } from "react-router-dom";
+
+// Settles a value after a pause: a search box that asks the server waits for the
+// typing to stop instead of asking once per keystroke.
+export function useDebouncedValue<T>(value: T, ms = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return settled;
+}
 
 // Sets the browser tab title: "Pages · goTail admin".
 export function useDocumentTitle(title?: string) {

@@ -246,21 +246,62 @@ type revisionRow struct {
 	Status    string `json:"status"` // published | draft | published + draft | unpublished
 }
 
-// revisionAuthorName resolves the display name of the user who created the
-// revision (first + last name, falling back to the email).
+// revisionAuthorNames resolves the display names of several revision authors in
+// one query, keyed by user id. A missing account is absent from the map, which
+// callers read as an empty name.
+func (s *Server) revisionAuthorNames(ctx context.Context, ids []uint) map[uint]string {
+	out := make(map[uint]string, len(ids))
+	wanted := make([]uint, 0, len(ids))
+	seen := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		if id != 0 && !seen[id] {
+			seen[id] = true
+			wanted = append(wanted, id)
+		}
+	}
+	if len(wanted) == 0 {
+		return out
+	}
+	// The registered account model, so a project's own table resolves.
+	proto := auth.NewUser()
+	t := reflect.TypeOf(proto)
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	slicePtr := reflect.New(reflect.SliceOf(t))
+	if err := s.db.WithContext(ctx).Model(proto).Select("id", "first_name", "last_name", "email").
+		Where("id IN ?", wanted).Find(slicePtr.Interface()).Error; err != nil {
+		return out
+	}
+	slice := slicePtr.Elem()
+	for i := 0; i < slice.Len(); i++ {
+		e := slice.Index(i).Addr().Interface()
+		u, ok := e.(auth.UserModel)
+		if !ok {
+			continue
+		}
+		name := strings.TrimSpace(u.Base().FirstName + " " + u.Base().LastName)
+		if name == "" {
+			name = u.Base().Email
+		}
+		out[u.Base().ID] = name
+	}
+	return out
+}
+
+// revisionAuthorName resolves the display name of one revision's author, for
+// callers that have a single revision to show.
 func (s *Server) revisionAuthorName(ctx context.Context, userID uint) string {
-	if userID == 0 {
-		return ""
+	return s.revisionAuthorNames(ctx, []uint{userID})[userID]
+}
+
+// revisionAuthorIDs collects the author ids of several revisions.
+func revisionAuthorIDs(revs []versioning.Revision) []uint {
+	out := make([]uint, 0, len(revs))
+	for _, r := range revs {
+		out = append(out, r.CreatedBy)
 	}
-	u := auth.NewUser() // the registered account model, so a project's own table resolves
-	if s.db.WithContext(ctx).Select("first_name", "last_name", "email").First(u, userID).Error != nil {
-		return ""
-	}
-	name := strings.TrimSpace(u.Base().FirstName + " " + u.Base().LastName)
-	if name == "" {
-		return u.Base().Email
-	}
-	return name
+	return out
 }
 
 // revisionDisplayStatus returns the status stored with a revision (the page
@@ -289,10 +330,11 @@ func (s *Server) apiPageRevisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := make([]revisionRow, 0, len(revs))
+	authors := s.revisionAuthorNames(ctx, revisionAuthorIDs(revs))
 	for _, r := range revs {
 		rows = append(rows, revisionRow{
 			ID:        r.ID,
-			CreatedBy: s.revisionAuthorName(ctx, r.CreatedBy),
+			CreatedBy: authors[r.CreatedBy],
 			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			Status:    s.revisionDisplayStatus(r),
 		})

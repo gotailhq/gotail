@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Card } from "@heroui/react";
 import { api, ApiError } from "../api";
@@ -8,7 +8,7 @@ import { formPayload, useFormState } from "../formstate";
 import type { FieldView, PageRow } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
 import { useToast } from "../toast";
-import { pageIndexPath } from "../blocks/chooserdata";
+import { pageItemPath } from "../blocks/chooserdata";
 import { humanizeContentType, joinPath, slugify } from "../format";
 import { useDocumentTitle, useSaveShortcut } from "../hooks";
 
@@ -23,9 +23,6 @@ export function PageNewPage() {
   const parentParam = params.get("parent") ?? "";
   // The form description is a cached answer keyed by its path (see query.tsx).
   const { data, error: loadError } = useApiQuery<Form>("/pages/new");
-  // The parent picker's options are the whole page index, which is its own
-  // cached answer: the page screens read the same one.
-  const index = useApiQuery<{ rows: PageRow[] }>(pageIndexPath());
   const [error, setError] = useState("");
   const [dismissed, setDismissed] = useState("");
   const [busy, setBusy] = useState(false);
@@ -42,11 +39,11 @@ export function PageNewPage() {
   // error is cleared by the next attempt.
   const message = failed === dismissed ? "" : failed;
 
-  // Preselect the parent requested in the URL (e.g. from a section listing).
+  // Preselect the parent requested in the URL (e.g. from a section listing). The
+  // chooser is told the id and resolves the page itself.
   useEffect(() => {
     if (!data || !parentParam) return;
-    const exists = data.fields.find((f) => f.name === "parent")?.options?.some((o) => o.value === parentParam);
-    if (exists) form.setValue("parent", parentParam);
+    form.setValue("parent", parentParam);
     // form.setValue is stable across renders; only the loaded form matters here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, parentParam]);
@@ -59,10 +56,13 @@ export function PageNewPage() {
     [form]
   );
 
+  // The public URL preview needs the parent's URL: one page, not the whole
+  // index, and only once a parent is in the form.
   const parentId = Number(form.values["parent"] ?? "0");
-  const parent = useMemo(() => index.data?.rows.find((p) => p.id === parentId), [index.data, parentId]);
+  const { data: parentPage } = useApiQuery<{ rows: PageRow[] }>(pageItemPath(parentId), { enabled: parentId > 0 });
+  const parentUrl = parentPage?.rows[0]?.url;
   const slug = form.values["slug"] ?? "";
-  const publicUrl = parent ? joinPath(parent.url, slug) : undefined;
+  const publicUrl = parentUrl !== undefined && slug ? joinPath(parentUrl, slug) : undefined;
 
   useSaveShortcut(save);
 
@@ -92,7 +92,7 @@ export function PageNewPage() {
     <div>
       <PageHeader
         title="New page"
-        description={parent ? `Under “${parent.title}”` : undefined}
+        description={parentPage?.rows[0]?.title ? `Under “${parentPage.rows[0].title}”` : undefined}
         crumbs={[{ label: "Pages", url: "/pages" }, { label: "New page" }]}
       />
 

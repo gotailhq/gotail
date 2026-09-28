@@ -93,19 +93,40 @@ func (b *PortableBackend) Remove(ctx context.Context, contentType string, id uin
 	return nil
 }
 
-// Search runs a case-insensitive LIKE search over title and body. Title hits
-// score higher than body hits. Fuzzy mode widens each term with a wildcard.
+// Search runs a case-insensitive LIKE search over title and body. The match runs
+// in SQL, so a query reads back the rows that matched rather than the whole
+// index; the ranking then runs over those. Title hits score higher than body
+// hits. Fuzzy mode widens each term with a wildcard.
 func (b *PortableBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
 	}
+	queryTerms := terms(query, opts.Fuzzy)
 
-	var rows []ContentIndex
 	q := b.db.WithContext(ctx).Model(&ContentIndex{})
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}
+	// A row matches when any term appears in its title or its body. Searching the
+	// two columns as one string costs one pass per term instead of two, and a
+	// term never holds a space, so the test is exactly the two-column one.
+	//
+	// The match only moves into SQL for terms SQL folds the way Go does: LOWER in
+	// SQLite folds ASCII and nothing else, so a term holding another letter
+	// ("über") could match here and miss there. Those rows are read and matched
+	// below instead — slower, and always right.
+	if asciiTerms(queryTerms) {
+		conds := make([]string, 0, len(queryTerms))
+		args := make([]any, 0, len(queryTerms))
+		for _, term := range queryTerms {
+			conds = append(conds, `LOWER(coalesce(title, '') || ' ' || coalesce(body_text, '')) LIKE ? ESCAPE '\'`)
+			args = append(args, "%"+likeEscape(term)+"%")
+		}
+		q = q.Where(strings.Join(conds, " OR "), args...)
+	}
+
+	var rows []ContentIndex
 	if err := q.Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("search: querying index: %w", err)
 	}
@@ -120,7 +141,7 @@ func (b *PortableBackend) Search(ctx context.Context, query string, opts SearchO
 		bodyL := strings.ToLower(row.BodyText)
 		s := 0.0
 		matched := false
-		for _, term := range terms(query, opts.Fuzzy) {
+		for _, term := range queryTerms {
 			if matchText(titleL, term, opts.Fuzzy) {
 				s += 3.0
 				matched = true
@@ -202,6 +223,27 @@ func matchText(textL, term string, fuzzy bool) bool {
 		}
 	}
 	return false
+}
+
+// likeEscape escapes the wildcards of a LIKE pattern, so a search for "50%" asks
+// for the text and not for everything.
+func likeEscape(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	return strings.ReplaceAll(s, `_`, `\_`)
+}
+
+// asciiTerms reports whether every term is ASCII, which is when SQL's LOWER and
+// Go's agree on what the lowercase of a string is.
+func asciiTerms(terms []string) bool {
+	for _, term := range terms {
+		for i := 0; i < len(term); i++ {
+			if term[i] >= 0x80 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // excerpt returns a short window of body text around the first query match.

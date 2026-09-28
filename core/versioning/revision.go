@@ -43,15 +43,17 @@ func (s *Snapshot) Scan(v any) error {
 
 // Revision is the version history record.
 type Revision struct {
-	ID          uint      `gorm:"primarykey"`
-	ContentType string    `gorm:"size:100;index;not null"` // "blog.BlogPage"
-	ObjectID    uint      `gorm:"index;not null"`          // ID of the page/snippet
-	Data        Snapshot  `gorm:"type:jsonb;not null"`     // Full serialized snapshot
-	Comment     string    `gorm:"type:text"`              // User-provided note
+	ID uint `gorm:"primarykey"`
+	// content_type is the head of idx_revisions_object, the index an object's
+	// history is read with.
+	ContentType string    `gorm:"size:100;not null;index:idx_revisions_object,priority:1"` // "blog.BlogPage"
+	ObjectID    uint      `gorm:"index;not null;index:idx_revisions_object,priority:2"`    // ID of the page/snippet
+	Data        Snapshot  `gorm:"type:jsonb;not null"`                                     // Full serialized snapshot
+	Comment     string    `gorm:"type:text"`                                               // User-provided note
 	CreatedBy   uint      `gorm:"not null"`
-	CreatedAt   time.Time `gorm:"index;not null"`
-	IsPublished bool      `gorm:"default:false"`          // Was this revision the live version?
-	Status      string    `gorm:"size:32"`                // Status at creation time: draft | published | published + draft | unpublished
+	CreatedAt   time.Time `gorm:"index;not null;index:idx_revisions_object,priority:3,sort:desc"`
+	IsPublished bool      `gorm:"default:false"` // Was this revision the live version?
+	Status      string    `gorm:"size:32"`       // Status at creation time: draft | published | published + draft | unpublished
 }
 
 // TableName pins the table name.

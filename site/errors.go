@@ -205,9 +205,8 @@ func (h *Handler) errorData(r *http.Request, status int) ErrorData {
 	if !ok {
 		return data
 	}
-	if site, err := h.pages.GetSite(ctx, root.id); err == nil {
-		data.SiteName = site.SiteName
-	}
+	// The name came with the cached resolution, so a 404 costs no query for it.
+	data.SiteName = root.name
 	return data
 }
 
