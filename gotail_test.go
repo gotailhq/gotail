@@ -537,6 +537,50 @@ func captureDefaultLog(buf *bytes.Buffer) func() {
 	return func() { slog.SetDefault(prev) }
 }
 
+// TestMaintenanceLogFollowsDebug: what a maintenance pass did is extra output, so
+// it is logged with Debug set and held back without it — the pass runs either
+// way. The audit purge is the one to check, because it runs on the way to
+// listening, before anything is served.
+func TestMaintenanceLogFollowsDebug(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		debug bool
+		want  bool
+	}{
+		{name: "without debug", debug: false, want: false},
+		{name: "with debug", debug: true, want: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var logged bytes.Buffer
+			restore := captureDefaultLog(&logged)
+			defer restore()
+
+			app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, Debug: c.debug})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Close()
+
+			old := &audit.Entry{Action: "old.action", CreatedAt: time.Now().UTC().AddDate(0, 0, -10)}
+			if err := app.DB().Create(old).Error; err != nil {
+				t.Fatal(err)
+			}
+			app.StartAuditRetention()
+
+			var left int64
+			if err := app.DB().Model(&audit.Entry{}).Where("action = ?", "old.action").Count(&left).Error; err != nil {
+				t.Fatal(err)
+			}
+			if left != 0 {
+				t.Fatalf("the old entry was not purged, so there was nothing to log: %d left", left)
+			}
+			if got := strings.Contains(logged.String(), "purged audit log"); got != c.want {
+				t.Errorf("logged = %v, want %v: %q", got, c.want, logged.String())
+			}
+		})
+	}
+}
+
 // TestSecurityHeaders: every response carries the headers that keep a browser
 // from guessing about content type, framing or referrers â€” including the routes a
 // project mounts itself, which is why they are applied to the handler rather than

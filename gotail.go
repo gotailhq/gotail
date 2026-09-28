@@ -122,8 +122,9 @@ type Config struct {
 	// a snippet): the newest ones win and the rest are deleted. Unset (0) uses
 	// DefaultRevisionMaxPerObject; a negative value keeps every revision.
 	RevisionMaxPerObject int
-	// Debug prints a line to stdout for every request: method, path, status and
-	// duration.
+	// Debug prints a line to stdout for every request (method, path, status,
+	// duration) and keeps the framework's own informational logging, which is
+	// otherwise held back to warnings and errors.
 	Debug bool
 	// AuthUserModel lets the project bring its own account model: embed
 	// auth.User, add the fields the project needs and name the table.
@@ -366,7 +367,7 @@ func New(cfg Config) (*App, error) {
 		mediaStore: mediaStore,
 		catalog:    catalog,
 		searchB:    search.NewPortableBackend(db),
-		logger:     slog.Default(),
+		logger:     defaultLogger(cfg.Debug),
 	}
 	app.warnSecretKey(cfg.SecretKey)
 	return app, nil
@@ -383,6 +384,37 @@ func (a *App) SetLogger(l *slog.Logger) {
 			a.adminSrv.SetLogger(l)
 		}
 	}
+}
+
+// defaultLogger is the logger an app runs with when the project supplies none:
+// the standard one, held back to warnings and errors unless Config.Debug asks
+// for the running commentary — the daily audit purge and revision trim say what
+// they did, and that is extra output rather than something wrong. A logger
+// installed with SetLogger is used as it comes.
+func defaultLogger(debug bool) *slog.Logger {
+	l := slog.Default()
+	if debug {
+		return l
+	}
+	return slog.New(quiet{Handler: l.Handler()})
+}
+
+// quiet drops records below warnings. It wraps the handler instead of guarding
+// each call, so a line added later is quiet by default too.
+type quiet struct {
+	slog.Handler
+}
+
+func (h quiet) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= slog.LevelWarn && h.Handler.Enabled(ctx, level)
+}
+
+func (h quiet) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return quiet{Handler: h.Handler.WithAttrs(attrs)}
+}
+
+func (h quiet) WithGroup(name string) slog.Handler {
+	return quiet{Handler: h.Handler.WithGroup(name)}
 }
 
 // StartAuditRetention deletes audit entries older than the retention window,
