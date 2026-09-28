@@ -126,23 +126,14 @@ func TestThrottlingFollowsTheAttemptedAccount(t *testing.T) {
 	}
 }
 
-// TestSpreadingGuessesIsOutOfScope records a deliberate limit of the design.
-//
-// The throttle follows the account being tried, and only that. An attacker who
-// tries one password against many accounts trips nothing here: each account sees
-// a first failure, which is free. A per-address limit used to bound this, and was
-// removed — the address had to come from the request, so a caller picked their
-// own bucket and the limit was decoration, and an address is not a person, so a
-// shared one could put a whole office in a wait after somebody else's typos.
-//
-// What bounds spraying is therefore whatever sits in front of the application,
-// where the client's address is known rather than claimed. This test exists so
-// that the choice is visible rather than looking like an oversight: if the
-// framework ever throttles by address again, this is the test to revisit.
+// TestSpreadingGuessesIsOutOfScope: the throttle follows the account being
+// tried, so one password against many accounts trips nothing. Bounding that is
+// whatever sits in front of the application, where the client's address is
+// known rather than claimed.
 func TestSpreadingGuessesIsOutOfScope(t *testing.T) {
 	env := newEnv(t)
 
-	for i := 0; i < 100; i++ {
+	for i := 0; i < admin.LoginRateLimitMax+3; i++ {
 		if code := wrongPassword(t, env, fmt.Sprintf("spray-%d@test.dev", i)); code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d on a fresh account: %d, want 401 — one account's failures leaked to another", i, code)
 		}
