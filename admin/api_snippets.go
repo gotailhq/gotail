@@ -103,14 +103,41 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+	listFields := reg.Proto.ListFields()
+	// The listing is narrowed and paged in SQL: a snippet type with thousands of
+	// rows answers one page without reading all of them.
+	query := s.db.WithContext(ctx).Model(reg.Proto)
+	if p.ID != 0 {
+		query = query.Where("id = ?", p.ID)
+	} else if p.Query != "" {
+		like := "%" + strings.ToLower(likePattern(p.Query)) + "%"
+		conds := make([]string, 0, len(listFields))
+		args := make([]any, 0, len(listFields))
+		for _, name := range listFields {
+			conds = append(conds, "LOWER("+snippetColumn(name)+`) LIKE ? ESCAPE '\'`)
+			args = append(args, like)
+		}
+		if len(conds) > 0 {
+			query = query.Where(strings.Join(conds, " OR "), args...)
+		}
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		apiError(w, http.StatusInternalServerError, "listing snippets: "+err.Error())
+		return
+	}
 	slicePtr := reflect.New(reflect.SliceOf(t)) // *[]T
-	if err := s.db.WithContext(ctx).Model(reg.Proto).Order("id ASC").Find(slicePtr.Interface()).Error; err != nil {
+	page := query.Order("id ASC")
+	if p.PerPage > 0 {
+		page = page.Limit(p.PerPage).Offset((p.Page - 1) * p.PerPage)
+	}
+	if err := page.Find(slicePtr.Interface()).Error; err != nil {
 		apiError(w, http.StatusInternalServerError, "listing snippets: "+err.Error())
 		return
 	}
 	slice := slicePtr.Elem()
 
-	headers := append([]string{}, reg.Proto.ListFields()...)
+	headers := append([]string{}, listFields...)
 	type row struct {
 		ID    uint     `json:"id"`
 		Cells []string `json:"cells"`
@@ -120,7 +147,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		e := slice.Index(i)
 		id := e.FieldByName("ID").Uint()
 		r := row{ID: uint(id)}
-		for _, name := range reg.Proto.ListFields() {
+		for _, name := range listFields {
 			f := e.FieldByName(name)
 			if f.IsValid() {
 				r.Cells = append(r.Cells, fieldDisplay(f))
@@ -129,34 +156,30 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, r)
 	}
 
-	if p.ID != 0 {
-		matched := rows[:0]
-		for _, r := range rows {
-			if r.ID == p.ID {
-				matched = append(matched, r)
-			}
-		}
-		rows = matched
-	} else if p.Query != "" {
-		q := strings.ToLower(p.Query)
-		matched := rows[:0]
-		for _, r := range rows {
-			if strings.Contains(strings.ToLower(strings.Join(r.Cells, " ")), q) {
-				matched = append(matched, r)
-			}
-		}
-		rows = matched
-	}
-
-	total, start, end := slicePage(rows, p)
 	writeJSON(w, http.StatusOK, H{
 		"type_name": reg.DisplayName,
 		"headers":   headers,
-		"rows":      rows[start:end],
-		"total":     total,
+		"rows":      rows,
+		"total":     int(total),
 		"page":      p.Page,
-		"per_page":  effectivePerPage(p, total),
+		"per_page":  effectivePerPage(p, int(total)),
 	})
+}
+
+// snippetColumn is a snippet field's column name: GORM's snake_case of the
+// exported field, which is what the listing searches and orders by.
+func snippetColumn(field string) string {
+	var out []rune
+	for i, r := range field {
+		if r >= 'A' && r <= 'Z' {
+			if i > 0 {
+				out = append(out, '_')
+			}
+			r = r + ('a' - 'A')
+		}
+		out = append(out, r)
+	}
+	return string(out)
 }
 
 // apiSnippetNewForm returns the edit form fields for a fresh snippet, with

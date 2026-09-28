@@ -61,7 +61,7 @@ type Server struct {
 	secureCookies bool
 	// urlBasePath caches the default site's root path, which every page row's
 	// public URL is computed against (see Server.urlBase).
-	urlBasePath atomic.Pointer[string]
+	urlBasePath atomic.Pointer[urlBaseEntry]
 	// revisionMax caps how many revisions are kept per page or snippet; zero or
 	// negative keeps every one (see SetRevisionMaxPerObject).
 	revisionMax int

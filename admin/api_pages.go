@@ -45,68 +45,47 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		p := parseListPaging(r)
 		wanted := listFilter(r.URL.Query().Get("types"))
 		liveOnly := r.URL.Query().Get("live_only") == "true"
-		pages, err := s.pages.ListPages(ctx, "")
-		if err != nil {
-			apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
-			return
-		}
 		urlBase := s.urlBase(ctx)
-		// The subtrees to leave out, when any were named: a page's own path is
-		// what its descendants' paths start with, so those are one query.
-		var excluded []string
-		excludedIDs := make(map[uint]bool, len(p.Exclude)+1)
-		if len(p.Exclude) > 0 {
-			var below []page.BasePage
-			if err := s.db.WithContext(ctx).Where("id IN ?", p.Exclude).Find(&below).Error; err == nil {
-				for i := range below {
-					excluded = append(excluded, string(below[i].Path))
-				}
-			}
+		q := page.PageQuery{
+			ID:        p.ID,
+			Search:    p.Query,
+			Live:      liveOnly,
+			NoSubtree: p.Exclude,
+			Limit:     p.PerPage,
+			Offset:    (p.Page - 1) * p.PerPage,
 		}
 		// The abstract root holds the sites rather than being a page anyone can
-		// open, so a flat listing does not offer it. It is left out as a page of
-		// its own — its path is the prefix of the whole tree, so excluding it the
-		// way a page's subtree is excluded would leave nothing at all. Callers
-		// that need its id (the move dialog's top level) ask for it by id.
-		if root, err := s.pages.EnsureAbstractRoot(ctx); err == nil {
-			excludedIDs[root.ID] = true
-		}
-		// An id lookup asks for one page by name, so nothing is hidden from it —
-		// not even the abstract root, which a caller may be asking for exactly to
-		// name the top level.
-		if p.ID != 0 {
-			rows := make([]pageRow, 0, 1)
-			for i := range pages {
-				if pages[i].ID == p.ID {
-					rows = append(rows, flatRow(&pages[i], urlBase))
-				}
+		// open, so a flat listing does not offer it. It is left out on its own, not
+		// with its subtree: its path is the prefix of the whole tree. A caller that
+		// asks for it by id still gets it, which is how the move dialog names the
+		// top level.
+		if p.ID == 0 {
+			if root, err := s.pages.EnsureAbstractRoot(ctx); err == nil {
+				q.NotIn = append(q.NotIn, root.ID)
 			}
-			writeJSON(w, http.StatusOK, H{"rows": rows, "total": len(rows), "page": 1, "per_page": len(rows)})
+		}
+		// A type filter narrows in SQL when it names one type; several types are
+		// rare and cheap to check after the fact.
+		if len(wanted) == 1 {
+			for t := range wanted {
+				q.Type = t
+			}
+		}
+		pages, total, err := s.pages.PageList(ctx, q)
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
 			return
 		}
 		rows := make([]pageRow, 0, len(pages))
 		for i := range pages {
 			pg := &pages[i]
-			if excludedIDs[pg.ID] {
-				continue
-			}
-			if pathExcluded(string(pg.Path), excluded) {
-				continue
-			}
-			if p.Query != "" && !strings.Contains(strings.ToLower(pg.Title), strings.ToLower(p.Query)) {
-				continue
-			}
 			if !matchesFilter(wanted, pg.ContentType) {
-				continue
-			}
-			if liveOnly && !pg.Live {
 				continue
 			}
 			rows = append(rows, flatRow(pg, urlBase))
 		}
-		total, start, end := slicePage(rows, p)
 		writeJSON(w, http.StatusOK, H{
-			"rows":     rows[start:end],
+			"rows":     rows,
 			"total":    total,
 			"page":     p.Page,
 			"per_page": effectivePerPage(p, total),

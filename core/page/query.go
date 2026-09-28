@@ -7,6 +7,87 @@ import (
 	"gorm.io/gorm"
 )
 
+// PageQuery narrows and pages the flat listing of the page tree. Every field is
+// optional; the zero value lists the whole tree.
+type PageQuery struct {
+	// ID keeps one page, by id.
+	ID uint
+	// Type keeps one content type.
+	Type string
+	// Live keeps published pages only.
+	Live bool
+	// Search keeps pages whose title contains it, ignoring case.
+	Search string
+	// NotIn leaves pages out by id, on their own: the abstract root is not a
+	// page anyone can open, and it is the prefix of the whole tree.
+	NotIn []uint
+	// NoSubtree leaves pages out by id together with everything below them, which
+	// is what a move picker needs of the pages being moved.
+	NoSubtree []uint
+	// Limit and Offset page the result; Limit 0 means every row.
+	Limit  int
+	Offset int
+}
+
+// PageList returns the pages matching q, ordered by path, and how many match in
+// total — the count is what a pager needs, the rows are the page being shown.
+// The narrowing and the paging happen in the database: a tree with thousands of
+// pages answers a listing without reading past the rows it returns.
+func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, error) {
+	build := func() *gorm.DB {
+		tx := s.db.WithContext(ctx).Model(&BasePage{})
+		if q.ID != 0 {
+			tx = tx.Where("id = ?", q.ID)
+		}
+		if q.Type != "" {
+			tx = tx.Where("LOWER(content_type) = ?", strings.ToLower(q.Type))
+		}
+		if q.Live {
+			tx = tx.Where("live = ?", true)
+		}
+		if q.Search != "" {
+			like := "%" + strings.ToLower(likeEscape(q.Search)) + "%"
+			tx = tx.Where(`LOWER(title) LIKE ? ESCAPE '\'`, like)
+		}
+		if len(q.NotIn) > 0 {
+			tx = tx.Where("id NOT IN ?", q.NotIn)
+		}
+		if len(q.NoSubtree) > 0 {
+			var paths []string
+			if err := s.db.WithContext(ctx).Model(&BasePage{}).
+				Where("id IN ?", q.NoSubtree).Pluck("path", &paths).Error; err != nil {
+				return tx
+			}
+			for _, p := range paths {
+				tx = tx.Where("path != ? AND path NOT LIKE ?", p, p+".%")
+			}
+		}
+		return tx
+	}
+
+	var total int64
+	if err := build().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	tx := build().Order("path ASC")
+	if q.Limit > 0 {
+		tx = tx.Limit(q.Limit).Offset(q.Offset)
+	}
+	var out []BasePage
+	if err := tx.Find(&out).Error; err != nil {
+		return nil, 0, err
+	}
+	s.stampURLs(ctx, out)
+	return out, int(total), nil
+}
+
+// likeEscape escapes the wildcards of a LIKE pattern.
+func likeEscape(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	return strings.ReplaceAll(s, `_`, `\_`)
+}
+
 // GetDescendants returns all descendants of page, excluding the page itself,
 // ordered by path (`WHERE path <@ 'root.blog'`; the
 // portable prefix form is used here).

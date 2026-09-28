@@ -86,24 +86,6 @@ func matchesFilter(set map[string]bool, value string) bool {
 	return len(set) == 0 || set[streamfield.CanonicalExt(value)]
 }
 
-// slicePage reports the total count and the [start:end) slice of rows for
-// the requested page. Unpaginated requests return the whole slice.
-func slicePage[T any](rows []T, p listPaging) (total int, start, end int) {
-	total = len(rows)
-	if p.PerPage == 0 {
-		return total, 0, total
-	}
-	start = (p.Page - 1) * p.PerPage
-	end = start + p.PerPage
-	if start > total {
-		start, end = total, total
-	}
-	if end > total {
-		end = total
-	}
-	return total, start, end
-}
-
 // likePattern builds a SQL LIKE substring pattern with % and _ escaped so a
 // literal search term is not treated as wildcards. Pair with ESCAPE '\'.
 func likePattern(q string) string {
@@ -303,12 +285,12 @@ type crumb struct {
 
 // urlBase returns the path that public URLs are computed against: the default
 // site's root page, or the tree root when no site exists yet (a project that
-// has not been given a site still gets sensible URLs). The answer is cached
-// for the life of the server, since it is the same for every row and every
-// request until a site is edited.
+// has not been given a site still gets sensible URLs). The answer is cached and
+// tagged with the site version, which is what a site edit changes.
 func (s *Server) urlBase(ctx context.Context) page.Ltree {
-	if v := s.urlBasePath.Load(); v != nil {
-		return page.Ltree(*v)
+	version := s.pages.SiteVersion()
+	if v := s.urlBasePath.Load(); v != nil && v.version == version {
+		return v.path
 	}
 	out := page.Ltree(page.RootPath)
 	if site, err := s.pages.FindDefaultSite(ctx); err == nil {
@@ -316,9 +298,14 @@ func (s *Server) urlBase(ctx context.Context) page.Ltree {
 			out = root.Path
 		}
 	}
-	p := string(out)
-	s.urlBasePath.Store(&p)
+	s.urlBasePath.Store(&urlBaseEntry{version: version, path: out})
 	return out
+}
+
+// urlBaseEntry is the cached URL base and the site version it was resolved for.
+type urlBaseEntry struct {
+	version int64
+	path    page.Ltree
 }
 
 // pageBreadcrumbs builds the edit-page trail from the ltree path: "Pages",

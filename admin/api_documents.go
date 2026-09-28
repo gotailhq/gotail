@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 type documentRow struct {
@@ -60,28 +59,32 @@ func documentRowFrom(doc *media.Document) documentRow {
 func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
 	formats := listFilter(r.URL.Query().Get("formats"))
-	where := ""
-	var args []any
 	if p.ID != 0 {
-		where, args = "id = ?", []any{p.ID}
-	} else if p.Query != "" {
-		where, args = `title LIKE ? ESCAPE '\'`, []any{likePattern(p.Query)}
+		doc, err := s.mediaStore.DocumentByID(r.Context(), p.ID)
+		if err != nil {
+			apiError(w, http.StatusNotFound, "document not found")
+			return
+		}
+		row := documentRowFrom(doc.Base())
+		writeJSON(w, http.StatusOK, H{"documents": []documentRow{row}, "total": 1, "page": 1, "per_page": 1})
+		return
 	}
-	docs, err := s.mediaStore.Documents(r.Context(), where, args...)
+	docs, total, err := s.mediaStore.DocumentsPage(r.Context(), media.DocumentFilter{
+		Query:  p.Query,
+		Mimes:  mimesForFormats(formats),
+		Limit:  p.PerPage,
+		Offset: (p.Page - 1) * p.PerPage,
+	})
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, "listing documents: "+err.Error())
 		return
 	}
 	rows := make([]documentRow, 0, len(docs))
 	for i := range docs {
-		// Same mapping as the block's render check (see apiMediaList).
-		if row := documentRowFrom(&docs[i]); matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
-			rows = append(rows, row)
-		}
+		rows = append(rows, documentRowFrom(&docs[i]))
 	}
-	total, start, end := slicePage(rows, p)
 	writeJSON(w, http.StatusOK, H{
-		"documents": rows[start:end],
+		"documents": rows,
 		"total":     total,
 		"page":      p.Page,
 		"per_page":  effectivePerPage(p, total),

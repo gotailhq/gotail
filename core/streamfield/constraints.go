@@ -202,6 +202,24 @@ func ExtOfMime(mime string) string {
 	return m
 }
 
+// MimesForExt returns the MIME types that map to an extension, so a filter
+// written in the extension vocabulary ("jpeg") can be answered by a database
+// that stores MIME types ("image/jpeg"). An extension no MIME type maps to
+// returns nothing, which is a filter that matches nothing.
+func MimesForExt(ext string) []string {
+	ext = CanonicalExt(ext)
+	if ext == "" {
+		return nil
+	}
+	var out []string
+	for mime, mapped := range mimeExtensions {
+		if CanonicalExt(mapped) == ext {
+			out = append(out, mime)
+		}
+	}
+	return out
+}
+
 // mimeExtensions is the MIME-to-extension table every constraint comparison
 // goes through. It mirrors what the media library can store — core/media serves
 // a file by its extension — so an editor writes what they see.

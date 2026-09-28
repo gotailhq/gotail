@@ -93,40 +93,59 @@ func (s *Server) mediaRowFrom(ctx context.Context, img *media.Image) (mediaRow, 
 func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
 	formats := listFilter(r.URL.Query().Get("formats"))
-	where := ""
-	var args []any
 	if p.ID != 0 {
-		where, args = "id = ?", []any{p.ID}
-	} else if p.Query != "" {
-		like := likePattern(p.Query)
-		where = `title LIKE ? ESCAPE '\' OR alt_text LIKE ? ESCAPE '\'`
-		args = []any{like, like}
+		img, err := s.mediaStore.ImageByID(r.Context(), p.ID)
+		if err != nil {
+			apiError(w, http.StatusNotFound, "image not found")
+			return
+		}
+		row, err := s.mediaRowFrom(r.Context(), img.Base())
+		if err != nil {
+			s.logf("thumbnail for image %d: %v", p.ID, err)
+		}
+		writeJSON(w, http.StatusOK, H{"images": []mediaRow{row}, "total": 1, "page": 1, "per_page": 1})
+		return
 	}
-	imgs, err := s.mediaStore.Images(r.Context(), where, args...)
+	imgs, total, err := s.mediaStore.ImagesPage(r.Context(), media.ImageFilter{
+		Query:  p.Query,
+		Mimes:  mimesForFormats(formats),
+		Limit:  p.PerPage,
+		Offset: (p.Page - 1) * p.PerPage,
+	})
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, "listing images: "+err.Error())
 		return
 	}
+	// Only the rows being returned have their thumbnails resolved: the rest of
+	// the library is a count and a slice, not twenty round trips per page.
 	rows := make([]mediaRow, 0, len(imgs))
 	for i := range imgs {
 		row, err := s.mediaRowFrom(r.Context(), &imgs[i])
 		if err != nil {
 			s.logf("thumbnail for image %d: %v", imgs[i].ID, err)
 		}
-		// A format filter compares the stored MIME type through the same
-		// mapping the block's own render check uses, so the picker offers
-		// exactly what the block would accept.
-		if matchesFilter(formats, streamfield.ExtOfMime(row.Mime)) {
-			rows = append(rows, row)
-		}
+		rows = append(rows, row)
 	}
-	total, start, end := slicePage(rows, p)
 	writeJSON(w, http.StatusOK, H{
-		"images":   rows[start:end],
+		"images":   rows,
 		"total":    total,
 		"page":     p.Page,
 		"per_page": effectivePerPage(p, total),
 	})
+}
+
+// mimesForFormats turns the extension vocabulary a chooser is written in
+// ("jpeg", "pdf") into the MIME types the library stores. An unrecognised format
+// contributes nothing — it can match nothing anyway.
+func mimesForFormats(formats map[string]bool) []string {
+	if len(formats) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(formats))
+	for ext := range formats {
+		out = append(out, streamfield.MimesForExt(ext)...)
+	}
+	return out
 }
 
 // effectivePerPage is the per_page echoed in list responses: the requested

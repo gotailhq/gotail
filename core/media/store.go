@@ -309,6 +309,56 @@ func (s *Store) Images(ctx context.Context, where string, args ...any) ([]Image,
 	return out, nil
 }
 
+// ImageFilter narrows the image library for a picker or a list screen.
+type ImageFilter struct {
+	// Query searches the title and the alt text.
+	Query string
+	// Mimes keeps these MIME types, for a chooser that accepts only some
+	// formats. Empty keeps every one.
+	Mimes []string
+	// Limit and Offset page the result; Limit 0 means every matching row.
+	Limit  int
+	Offset int
+}
+
+// ImagesPage returns one page of the library, newest first, and how many images
+// match in total. Both the count and the page are narrowed in the database, so a
+// large library answers a listing without reading past the rows it returns.
+func (s *Store) ImagesPage(ctx context.Context, f ImageFilter) ([]Image, int, error) {
+	build := func() *gorm.DB {
+		tx := s.db.WithContext(ctx).Model(NewImage())
+		if f.Query != "" {
+			like := "%" + strings.ToLower(escapeLike(f.Query)) + "%"
+			tx = tx.Where(`LOWER(title) LIKE ? ESCAPE '\' OR LOWER(alt_text) LIKE ? ESCAPE '\'`, like, like)
+		}
+		if len(f.Mimes) > 0 {
+			tx = tx.Where("mime_type IN ?", f.Mimes)
+		}
+		return tx
+	}
+
+	var total int64
+	if err := build().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	q := build().Order("id DESC")
+	if f.Limit > 0 {
+		q = q.Limit(f.Limit).Offset(f.Offset)
+	}
+	var out []Image
+	if err := q.Find(&out).Error; err != nil {
+		return nil, 0, err
+	}
+	return out, int(total), nil
+}
+
+// escapeLike escapes the wildcards of a LIKE pattern.
+func escapeLike(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	return strings.ReplaceAll(s, `_`, `\_`)
+}
+
 // ImageByID loads an image of the registered model — the whole row, so a
 // project's own fields come with it.
 func (s *Store) ImageByID(ctx context.Context, id uint) (ImageModel, error) {
@@ -822,6 +872,48 @@ func (s *Store) Documents(ctx context.Context, where string, args ...any) ([]Doc
 		return nil, err
 	}
 	return out, nil
+}
+
+// DocumentFilter narrows the document library for a picker or a list screen.
+type DocumentFilter struct {
+	// Query searches the title.
+	Query string
+	// Mimes keeps these MIME types, for a chooser that accepts only some file
+	// types. Empty keeps every one.
+	Mimes []string
+	// Limit and Offset page the result; Limit 0 means every matching row.
+	Limit  int
+	Offset int
+}
+
+// DocumentsPage returns one page of the document library, newest first, and how
+// many documents match in total — both narrowed in the database.
+func (s *Store) DocumentsPage(ctx context.Context, f DocumentFilter) ([]Document, int, error) {
+	build := func() *gorm.DB {
+		tx := s.db.WithContext(ctx).Model(NewDocument())
+		if f.Query != "" {
+			like := "%" + strings.ToLower(escapeLike(f.Query)) + "%"
+			tx = tx.Where(`LOWER(title) LIKE ? ESCAPE '\'`, like)
+		}
+		if len(f.Mimes) > 0 {
+			tx = tx.Where("mime_type IN ?", f.Mimes)
+		}
+		return tx
+	}
+
+	var total int64
+	if err := build().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	q := build().Order("id DESC")
+	if f.Limit > 0 {
+		q = q.Limit(f.Limit).Offset(f.Offset)
+	}
+	var out []Document
+	if err := q.Find(&out).Error; err != nil {
+		return nil, 0, err
+	}
+	return out, int(total), nil
 }
 
 // DocumentByID loads a document of the registered model — the whole row, so a
