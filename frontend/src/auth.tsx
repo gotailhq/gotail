@@ -54,8 +54,14 @@ export function useAuth() {
 // hasPermission reports whether the signed-in account holds a permission. It is
 // the SPA-side mirror of the API's requirePerm middleware: the API is the
 // authority, this only decides what to show.
+//
+// An empty key is no access, which is what the API answers too (a blank key
+// grants nothing there). Without this the superuser check below would grant
+// anything at all — including a key that does not exist — and a screen using ""
+// to mean "not applicable" would show the control to exactly the people it
+// meant to hide it from.
 export function hasPermission(user: User | null, perm: string): boolean {
-  if (!user) return false;
+  if (!user || !perm) return false;
   if (user.is_superuser) return true;
   return (user.permissions ?? []).includes(perm);
 }
