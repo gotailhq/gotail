@@ -26,7 +26,7 @@ func (s *recordingStorage) Save(ctx context.Context, path string, r io.Reader) e
 func newProbeStore(t *testing.T) (*media.Store, *recordingStorage) {
 	t.Helper()
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
-	rec := &recordingStorage{StorageBackend: media.NewLocalStorage(t.TempDir())}
+	rec := &recordingStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
 	return media.NewStore(db, rec), rec
 }
 
@@ -246,7 +246,7 @@ func TestManyUploadsOfOneNameStayApart(t *testing.T) {
 // at — and the last reference must still clean it up. Both libraries.
 func TestDeletingOneOfTwoRowsSharingAFileKeepsTheFile(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
-	storage := media.NewLocalStorage(t.TempDir())
+	storage := media.NewLocalBackend(t.TempDir())
 	store := media.NewStore(db, storage)
 	ctx := context.Background()
 

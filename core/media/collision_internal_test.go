@@ -18,7 +18,7 @@ import (
 // uploader's file disappearing because another's happened to hash the same.
 func TestShortHashCollisionLengthensTheName(t *testing.T) {
 	db := testutil.NewTestDB(t, &Image{}, &Rendition{}, &Document{})
-	store := NewStore(db, NewLocalStorage(t.TempDir()))
+	store := NewStore(db, NewLocalBackend(t.TempDir()))
 	// One character: collisions are certain among a handful of files.
 	store.hashLen = 1
 	ctx := context.Background()
@@ -75,7 +75,7 @@ func TestShortHashCollisionLengthensTheName(t *testing.T) {
 // its own bytes.
 func TestShortHashCollisionIsResolvedNotGuessed(t *testing.T) {
 	db := testutil.NewTestDB(t, &Image{}, &Rendition{}, &Document{})
-	store := NewStore(db, NewLocalStorage(t.TempDir()))
+	store := NewStore(db, NewLocalBackend(t.TempDir()))
 	store.hashLen = 1
 	ctx := context.Background()
 

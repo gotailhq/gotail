@@ -57,7 +57,7 @@ func hasTitle(rows []map[string]any, title string) bool {
 // list needs.
 func TestSearchEndpoint(t *testing.T) {
 	env := newEnv(t)
-	indexer := search.NewIndexer(env.db, search.NewPortableBackend(env.db))
+	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
 	ctx := context.Background()
 
 	// One of each kind, written through the indexer the admin itself uses.
@@ -141,7 +141,7 @@ func TestSearchEndpoint(t *testing.T) {
 // permission check, so the check has to happen before the row is sent.
 func TestSearchRespectsPermissions(t *testing.T) {
 	env := newEnv(t)
-	indexer := search.NewIndexer(env.db, search.NewPortableBackend(env.db))
+	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
 	ctx := context.Background()
 
 	for _, e := range []search.Entry{
@@ -199,7 +199,7 @@ func TestSearchRespectsPermissions(t *testing.T) {
 // rebuild, and a link to a screen that no longer exists is worse than no link.
 func TestSearchStaleRowsAreNotOffered(t *testing.T) {
 	env := newEnv(t)
-	indexer := search.NewIndexer(env.db, search.NewPortableBackend(env.db))
+	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
 	ctx := context.Background()
 
 	for _, e := range []search.Entry{
@@ -228,7 +228,7 @@ func TestSearchWithoutIndexer(t *testing.T) {
 	}
 	sessions := auth.NewStore(db, 0)
 	enforcer := rbac.NewEnforcer()
-	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})
 
 	srv := admin.NewServer(db, sessions, enforcer, page.NewStore(db), ms, catalog, "Test Site", nil, nil)

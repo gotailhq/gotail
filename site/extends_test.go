@@ -171,7 +171,7 @@ func TestTemplatesExtendEachOther(t *testing.T) {
 	plain.BasePage.Title = "Plain"
 	add("plain", plain, "just a page")
 
-	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	h := New(db, pages, ms, t.TempDir(), "https://example.com")
 	mux := http.NewServeMux()
 	h.Register(mux)

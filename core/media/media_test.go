@@ -95,9 +95,9 @@ func TestParseFilter(t *testing.T) {
 	}
 }
 
-func TestLocalStorage(t *testing.T) {
+func TestLocalBackend(t *testing.T) {
 	ctx := context.Background()
-	s := media.NewLocalStorage(t.TempDir())
+	s := media.NewLocalBackend(t.TempDir())
 
 	if err := s.Save(ctx, "a/b/c.txt", bytes.NewReader([]byte("hello"))); err != nil {
 		t.Fatal(err)
@@ -136,13 +136,13 @@ func TestLocalStorage(t *testing.T) {
 	}
 }
 
-// TestLocalStorageRejectsTraversalOnEveryOperation pins the guard that the
+// TestLocalBackendRejectsTraversalOnEveryOperation pins the guard that the
 // unauthenticated /media/* route depends on: serveMedia hands the URL's path
 // straight to Get, so a path that escapes the root would be an arbitrary file
 // read. Every operation goes through safePath, and each of these must fail.
-func TestLocalStorageRejectsTraversalOnEveryOperation(t *testing.T) {
+func TestLocalBackendRejectsTraversalOnEveryOperation(t *testing.T) {
 	root := t.TempDir()
-	s := media.NewLocalStorage(root)
+	s := media.NewLocalBackend(root)
 	ctx := context.Background()
 
 	// A file outside the root that must stay unreachable.
@@ -179,7 +179,7 @@ func TestLocalStorageRejectsTraversalOnEveryOperation(t *testing.T) {
 
 func TestStoreUploadAndRenditions(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
-	storage := media.NewLocalStorage(t.TempDir())
+	storage := media.NewLocalBackend(t.TempDir())
 	s := media.NewStore(db, storage)
 	ctx := context.Background()
 
@@ -356,7 +356,7 @@ func TestOneRowPerSpec(t *testing.T) {
 // asked for, and a spec named twice is made once.
 func TestRenditionsInOneCall(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
-	s := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	ctx := media.WithStore(context.Background(), s)
 
 	img, err := s.Upload(ctx, "Photo", bytes.NewReader(makeJPEG(t, 400, 300)), 1)
@@ -422,7 +422,7 @@ func TestRenditionsInOneCall(t *testing.T) {
 // TestRenditionsManySpecs: a whole srcset in one call.
 func TestRenditionsManySpecs(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
-	s := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	ctx := media.WithStore(context.Background(), s)
 
 	img, err := s.Upload(ctx, "Photo", bytes.NewReader(makeJPEG(t, 200, 200)), 1)

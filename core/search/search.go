@@ -1,5 +1,5 @@
 // Package search provides full-text search over content.
-// The portable backend works on any GORM dialector (SQLite in tests); the
+// The simple backend works on any GORM dialector (SQLite in tests); the
 // Postgres FTS backend is isolated for production use.
 package search
 

@@ -43,7 +43,7 @@ func NewIndexer(db *gorm.DB, backend SearchBackend) *Indexer {
 		db:         db,
 		backend:    backend,
 		pageStore:  page.NewStore(db),
-		mediaStore: media.NewStore(db, media.NewLocalStorage("")),
+		mediaStore: media.NewStore(db, media.NewLocalBackend("")),
 	}
 }
 

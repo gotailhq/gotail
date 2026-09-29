@@ -386,6 +386,8 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `SiteName` | Name shown across the admin | `GoTail` |
 | `SecretKey` | Reserved for signed tokens | — |
 | `MediaDir` | Upload directory on disk | `media` |
+| `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
+| `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
 | `BaseURL` | Public base URL, used for sitemap and robots | — |
 | `AuditRetentionDays` | How long the audit log is kept | `7` (`-1` keeps everything) |

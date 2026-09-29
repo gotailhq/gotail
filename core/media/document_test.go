@@ -12,7 +12,7 @@ import (
 
 func TestStoreDocumentUpload(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Document{}, &media.Image{})
-	storage := media.NewLocalStorage(t.TempDir())
+	storage := media.NewLocalBackend(t.TempDir())
 	s := media.NewStore(db, storage)
 	ctx := context.Background()
 

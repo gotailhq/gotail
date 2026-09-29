@@ -401,7 +401,7 @@ func pageTemplateName(path string) string { return filepath.Base(path) }
 // names exactly that file. Nothing is parsed out of the request and no path is
 // assembled from it, so there is no rule here that could disagree with what is on
 // disk — the request either names a stored file or it is a 404. The storage layer
-// still refuses any path that escapes its root (see LocalStorage.safePath), which
+// still refuses any path that escapes its root (see LocalBackend.safePath), which
 // is the guard that matters for a public route.
 func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

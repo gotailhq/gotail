@@ -67,8 +67,17 @@ type Config struct {
 	// `openssl rand -base64 48` makes another.
 	SecretKey string
 	// MediaDir is the on-disk directory for uploaded files; defaults to
-	// "media".
+	// "media". It is where the built-in storage backend puts files.
 	MediaDir string
+	// Storage stores uploaded files: set it to a media.StorageBackend of your own
+	// (see core/media/storage.go). Unset uses
+	// media.NewLocalBackend(cfg.MediaDir), and whichever is in use is what the
+	// public URLs of images and documents are built from.
+	Storage media.StorageBackend
+	// Search indexes content and answers the admin's search: set it to a
+	// search.SearchBackend of your own (see core/search/search.go). Unset uses
+	// search.NewSimpleBackend(db).
+	Search search.SearchBackend
 	// MaxUploadSize is the largest file an upload may carry, in bytes. Unset (0)
 	// uses media.DefaultMaxUploadSize (32 MiB); a negative value removes the
 	// limit, for a project that really does want multi-gigabyte uploads.
@@ -354,8 +363,22 @@ func New(cfg Config) (*App, error) {
 	pages.SetBaseURL(cfg.BaseURL)
 	page.UseDefaultDB(db)
 	page.SetDefaultBaseURL(cfg.BaseURL)
-	mediaStore := media.NewStore(db, media.NewLocalStorage(cfg.MediaDir))
+	// Uploaded files go through the configured backend; the disk one otherwise.
+	// The backend is also what a stored image or document asks for its public URL
+	// (media.Image.URL), which is why it is installed process-wide the way the
+	// page defaults above are.
+	storage := cfg.MediaStorage()
+	media.UseDefaultStorage(storage)
+	mediaStore := media.NewStore(db, storage)
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{i18n.DefaultLocale: {}})
+
+	// The search backend answers the admin's search and does the indexing. The
+	// simple one is built here because it needs the database; a backend that
+	// does not (an HTTP service) is used as it comes.
+	searchBackend := cfg.Search
+	if searchBackend == nil {
+		searchBackend = search.NewSimpleBackend(db)
+	}
 
 	app := &App{
 		cfg:        cfg,
@@ -366,11 +389,26 @@ func New(cfg Config) (*App, error) {
 		pages:      pages,
 		mediaStore: mediaStore,
 		catalog:    catalog,
-		searchB:    search.NewPortableBackend(db),
+		searchB:    searchBackend,
 		logger:     defaultLogger(cfg.Debug),
 	}
 	app.warnSecretKey(cfg.SecretKey)
 	return app, nil
+}
+
+// MediaStorage is the backend uploaded files are stored with: Storage when the
+// project set one, the disk backend under MediaDir otherwise. The app uses it, and
+// a project building its own store over the same files should use it too, so the
+// two cannot disagree.
+func (c Config) MediaStorage() media.StorageBackend {
+	if c.Storage != nil {
+		return c.Storage
+	}
+	dir := c.MediaDir
+	if dir == "" {
+		dir = "media"
+	}
+	return media.NewLocalBackend(dir)
 }
 
 // SetLogger replaces the logger used for internal failures (a message that
@@ -529,10 +567,6 @@ func (a *App) pruneSessions() {
 // DB exposes the underlying database (for application migrations and
 // programmatic access).
 func (a *App) DB() *gorm.DB { return a.db }
-
-// MediaDir exposes the configured media directory (for programmatic media
-// stores that must share the app's storage location).
-func (a *App) MediaDir() string { return a.cfg.MediaDir }
 
 // Mux exposes the application's router after setup. It is a plain
 // http.ServeMux, so a project registers its own routes with the standard

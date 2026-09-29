@@ -38,7 +38,7 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	registerMediaModels(t)
 	ctx := context.Background()
 	db := testutil.NewTestDB(t, media.ImagePrototype(), &media.Rendition{}, media.DocumentPrototype())
-	store := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	store := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	if got := media.ImageTable(); got != "project_images" {
 		t.Fatalf("ImageTable = %q", got)

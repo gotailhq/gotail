@@ -252,11 +252,11 @@ func newEnv(t *testing.T) *testEnv {
 	sessions.Configure(auth.NewUserStore(db), testutil.SecretKey)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
-	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {"admin.save": "Save"}})
 
 	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site",
-		search.NewIndexer(db, search.NewPortableBackend(db)), redirect.NewStore(db))
+		search.NewIndexer(db, search.NewSimpleBackend(db)), redirect.NewStore(db))
 
 	// Abstract root page.
 	ctx := context.Background()
@@ -327,7 +327,7 @@ func (e *testEnv) restart(t *testing.T) {
 	e.sessions = auth.NewStore(e.db, 0)
 	e.sessions.Configure(auth.NewUserStore(e.db), testutil.SecretKey)
 	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, e.catalog, "Test Site",
-		search.NewIndexer(e.db, search.NewPortableBackend(e.db)), redirect.NewStore(e.db))
+		search.NewIndexer(e.db, search.NewSimpleBackend(e.db)), redirect.NewStore(e.db))
 }
 
 // doJSON sends a request with an optional JSON body and returns the recorder
@@ -1297,7 +1297,7 @@ func TestSetupFlow(t *testing.T) {
 	sessions.Configure(auth.NewUserStore(db), testutil.SecretKey)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
-	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})
 
 	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site", nil, nil)

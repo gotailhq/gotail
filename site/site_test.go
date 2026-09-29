@@ -75,7 +75,7 @@ func TestServePageSeeded(t *testing.T) {
 	}
 
 	pages := page.NewStore(db)
-	storage := media.NewLocalStorage(t.TempDir())
+	storage := media.NewLocalBackend(t.TempDir())
 	ms := media.NewStore(db, storage)
 
 	ctx := context.Background()
@@ -143,7 +143,7 @@ func TestServePageNoSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages := page.NewStore(db)
-	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	ctx := context.Background()
 	root, err := pages.EnsureAbstractRoot(ctx)
@@ -174,7 +174,7 @@ func TestServePageNoSite(t *testing.T) {
 func TestServeMedia(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.Rendition{})
 	pages := page.NewStore(db)
-	storage := media.NewLocalStorage(t.TempDir())
+	storage := media.NewLocalBackend(t.TempDir())
 	ms := media.NewStore(db, storage)
 
 	ctx := context.Background()
@@ -219,7 +219,7 @@ func TestSitemapAndRobots(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages := page.NewStore(db)
-	storage := media.NewLocalStorage(t.TempDir())
+	storage := media.NewLocalBackend(t.TempDir())
 	ms := media.NewStore(db, storage)
 
 	ctx := context.Background()
@@ -280,7 +280,7 @@ func TestSitemapAndRobots(t *testing.T) {
 func TestServeStatic(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
 	pages := page.NewStore(db)
-	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	staticDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(staticDir, "style.css"), []byte("body{color:red}"), 0o644); err != nil {

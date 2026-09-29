@@ -40,14 +40,14 @@ type ContentIndex struct {
 // TableName pins the table name.
 func (ContentIndex) TableName() string { return "content_index" }
 
-// PortableBackend is a LIKE-based search backend that works on any dialector.
-type PortableBackend struct {
+// SimpleBackend is a LIKE-based search backend that works on any dialector.
+type SimpleBackend struct {
 	db *gorm.DB
 }
 
-// NewPortableBackend builds the portable search backend over db.
-func NewPortableBackend(db *gorm.DB) *PortableBackend {
-	return &PortableBackend{db: db}
+// NewSimpleBackend builds the simple search backend over db.
+func NewSimpleBackend(db *gorm.DB) *SimpleBackend {
+	return &SimpleBackend{db: db}
 }
 
 // Index upserts the searchable representation of an object. data may contain
@@ -57,7 +57,7 @@ func NewPortableBackend(db *gorm.DB) *PortableBackend {
 // replaces its row rather than adding a second one — which is what makes it
 // safe to call from a save, twice, or from a rebuild that runs over content
 // already indexed.
-func (b *PortableBackend) Index(ctx context.Context, contentType string, id uint, data map[string]interface{}) error {
+func (b *SimpleBackend) Index(ctx context.Context, contentType string, id uint, data map[string]interface{}) error {
 	row := ContentIndex{
 		ContentType: contentType,
 		ObjectID:    id,
@@ -84,7 +84,7 @@ func (b *PortableBackend) Index(ctx context.Context, contentType string, id uint
 }
 
 // Remove drops the index row for (contentType, id).
-func (b *PortableBackend) Remove(ctx context.Context, contentType string, id uint) error {
+func (b *SimpleBackend) Remove(ctx context.Context, contentType string, id uint) error {
 	if err := b.db.WithContext(ctx).
 		Where("content_type = ? AND object_id = ?", contentType, id).
 		Delete(&ContentIndex{}).Error; err != nil {
@@ -97,7 +97,7 @@ func (b *PortableBackend) Remove(ctx context.Context, contentType string, id uin
 // in SQL, so a query reads back the rows that matched rather than the whole
 // index; the ranking then runs over those. Title hits score higher than body
 // hits. Fuzzy mode widens each term with a wildcard.
-func (b *PortableBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
+func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
@@ -192,9 +192,9 @@ func (b *PortableBackend) Search(ctx context.Context, query string, opts SearchO
 	return out, nil
 }
 
-// RebuildIndex is a no-op for the portable backend (the index table is the
+// RebuildIndex is a no-op for the simple backend (the index table is the
 // source of truth); it verifies the table exists.
-func (b *PortableBackend) RebuildIndex(ctx context.Context) error {
+func (b *SimpleBackend) RebuildIndex(ctx context.Context) error {
 	if err := b.db.WithContext(ctx).AutoMigrate(&ContentIndex{}); err != nil {
 		return fmt.Errorf("search: rebuilding index: %w", err)
 	}

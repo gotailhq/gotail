@@ -19,23 +19,63 @@ package media
 import (
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 )
 
-// URL is the public URL of an image. It is its storage path with the media
-// prefix, so it is stable for as long as the file is. The zero value and a record
-// with no file give an empty string, so a template can render it without checking.
+// storageHolder wraps the installed backend so the atomic value always holds the
+// same type, whatever backend it is.
+type storageHolder struct {
+	storage StorageBackend
+}
+
+// URL is the public URL of an image. It is its storage path turned into a URL by
+// the backend the app stores files with, so it is stable for as long as the file
+// is. The zero value and a record with no file give an empty string, so a template
+// can render it without checking.
 func (i Image) URL() string { return storedURL(i.File) }
 
 // URL is the public URL of a document.
 func (d Document) URL() string { return storedURL(d.File) }
 
-// storedURL maps a storage path to its public URL.
+// storedURL maps a storage path to its public URL. A record carries no backend of
+// its own, so this asks the one the app installed; without an app — a unit test, a
+// template rendering a record built by hand — it is the local convention.
 func storedURL(storedPath string) string {
 	if storedPath == "" {
 		return ""
 	}
-	return "/media/" + strings.TrimPrefix(storedPath, "/")
+	if b := storageForURLs(); b != nil {
+		return b.URL(storedPath)
+	}
+	return localURL(storedPath)
 }
+
+// localURL is the convention of the disk backend: a file under the media
+// directory is served at /media/<path>. It is the one place the rule lives; the
+// backend asks for it too.
+func localURL(storedPath string) string {
+	return "/media/" + strings.TrimPrefix(strings.TrimSpace(storedPath), "/")
+}
+
+// UseDefaultStorage makes b the backend public URLs are built from. Setting it to
+// nil puts the local convention back.
+func UseDefaultStorage(b StorageBackend) {
+	defaultStorage.Store(storageHolder{storage: b})
+}
+
+// storageForURLs returns the installed backend, or nil when there is none.
+func storageForURLs() StorageBackend {
+	holder, ok := defaultStorage.Load().(storageHolder)
+	if !ok {
+		return nil
+	}
+	return holder.storage
+}
+
+// defaultStorage is what storedURL asks. It is set by the app at startup, the way
+// page.SetDefaultBaseURL and page.UseDefaultDB are, because a stored record has to
+// be able to produce its URL without being handed a store.
+var defaultStorage atomic.Value // storageHolder
 
 // slugStem reduces a filename to something safe to put in a path: lower case, with
 // runs of anything that is not a letter, a digit or a dot replaced by a single

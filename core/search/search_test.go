@@ -9,13 +9,13 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-func setup(t *testing.T) *search.PortableBackend {
+func setup(t *testing.T) *search.SimpleBackend {
 	t.Helper()
 	db := testutil.NewTestDB(t, &search.ContentIndex{})
-	return search.NewPortableBackend(db)
+	return search.NewSimpleBackend(db)
 }
 
-func TestPortableSearch(t *testing.T) {
+func TestSimpleSearch(t *testing.T) {
 	b := setup(t)
 	ctx := context.Background()
 
@@ -84,10 +84,10 @@ func TestPortableSearch(t *testing.T) {
 	}
 }
 
-// TestPortableSearchWildcardsAndLetters covers the two ways a query could stop
+// TestSimpleSearchWildcardsAndLetters covers the two ways a query could stop
 // matching content that is there: a term holding a LIKE wildcard is text, not a
 // pattern, and a term with a letter SQL does not fold is matched in Go.
-func TestPortableSearchWildcardsAndLetters(t *testing.T) {
+func TestSimpleSearchWildcardsAndLetters(t *testing.T) {
 	b := setup(t)
 	ctx := context.Background()
 

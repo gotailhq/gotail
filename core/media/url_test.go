@@ -13,7 +13,7 @@ import (
 func newURLStore(t *testing.T) (*media.Store, media.StorageBackend) {
 	t.Helper()
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
-	storage := media.NewLocalStorage(t.TempDir())
+	storage := media.NewLocalBackend(t.TempDir())
 	return media.NewStore(db, storage), storage
 }
 

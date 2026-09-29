@@ -37,7 +37,7 @@ func newErrorEnv(t *testing.T) *errorEnv {
 		t.Fatal(err)
 	}
 	pages := page.NewStore(db)
-	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	ctx := context.Background()
 	root, err := pages.EnsureAbstractRoot(ctx)

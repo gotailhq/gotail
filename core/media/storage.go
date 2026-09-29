@@ -20,7 +20,7 @@ type StorageBackend interface {
 	Exists(ctx context.Context, path string) (bool, error)
 }
 
-// LocalStorage stores files under a local root directory. Paths are relative
+// LocalBackend stores files under a local root directory. Paths are relative
 // to the root; URL() maps them to /media/<path>. The paths carry the kind —
 // images/original/<hash>.<ext> for uploads, images/renditions/<hash>.<ext> for
 // the sizes made from them, documents/<hash>.<ext> for the document library — so
@@ -28,17 +28,17 @@ type StorageBackend interface {
 // confused with something derived from it. The name is the hash of the contents,
 // so a path is stable for as long as the bytes are: no date, and nothing to
 // break when a file is re-uploaded later.
-type LocalStorage struct {
+type LocalBackend struct {
 	root string
 }
 
-// NewLocalStorage builds a backend rooted at dir.
-func NewLocalStorage(dir string) *LocalStorage {
-	return &LocalStorage{root: dir}
+// NewLocalBackend builds a backend rooted at dir.
+func NewLocalBackend(dir string) *LocalBackend {
+	return &LocalBackend{root: dir}
 }
 
 // safePath joins the root with path, rejecting traversal outside the root.
-func (s *LocalStorage) safePath(path string) (string, error) {
+func (s *LocalBackend) safePath(path string) (string, error) {
 	p := strings.TrimSpace(path)
 	if p == "" {
 		return "", fmt.Errorf("media: empty storage path")
@@ -59,7 +59,7 @@ func (s *LocalStorage) safePath(path string) (string, error) {
 }
 
 // Save writes reader to root/path, creating parent directories.
-func (s *LocalStorage) Save(_ context.Context, path string, reader io.Reader) error {
+func (s *LocalBackend) Save(_ context.Context, path string, reader io.Reader) error {
 	full, err := s.safePath(path)
 	if err != nil {
 		return err
@@ -79,7 +79,7 @@ func (s *LocalStorage) Save(_ context.Context, path string, reader io.Reader) er
 }
 
 // Get opens root/path for reading.
-func (s *LocalStorage) Get(_ context.Context, path string) (io.ReadCloser, error) {
+func (s *LocalBackend) Get(_ context.Context, path string) (io.ReadCloser, error) {
 	full, err := s.safePath(path)
 	if err != nil {
 		return nil, err
@@ -92,7 +92,7 @@ func (s *LocalStorage) Get(_ context.Context, path string) (io.ReadCloser, error
 }
 
 // Delete removes root/path. Missing files are not an error.
-func (s *LocalStorage) Delete(_ context.Context, path string) error {
+func (s *LocalBackend) Delete(_ context.Context, path string) error {
 	full, err := s.safePath(path)
 	if err != nil {
 		return err
@@ -104,13 +104,14 @@ func (s *LocalStorage) Delete(_ context.Context, path string) error {
 	return nil
 }
 
-// URL maps a storage path to its public URL.
-func (s *LocalStorage) URL(path string) string {
-	return "/media/" + strings.TrimLeft(strings.TrimSpace(path), "/")
+// URL maps a storage path to its public URL: the local convention, which the
+// site serves from disk (see localURL).
+func (s *LocalBackend) URL(path string) string {
+	return localURL(path)
 }
 
 // Exists reports whether root/path exists.
-func (s *LocalStorage) Exists(_ context.Context, path string) (bool, error) {
+func (s *LocalBackend) Exists(_ context.Context, path string) (bool, error) {
 	full, err := s.safePath(path)
 	if err != nil {
 		return false, err

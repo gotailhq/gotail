@@ -90,7 +90,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	ctx := context.Background()
 
 	store := page.NewStore(db)
-	backend := search.NewPortableBackend(db)
+	backend := search.NewSimpleBackend(db)
 	indexer := search.NewIndexer(db, backend)
 
 	root, err := store.EnsureAbstractRoot(ctx)
@@ -134,7 +134,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	imgStore := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	imgStore := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	img, err := imgStore.Upload(ctx, "Blue square", bytes.NewReader(makeJPEG(t)), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func TestIndexerIsIdempotentAndRebuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	backend := search.NewPortableBackend(db)
+	backend := search.NewSimpleBackend(db)
 	indexer := search.NewIndexer(db, backend)
 
 	entry := search.Entry{Type: search.SnippetKey("idx_authors"), ID: 1, Title: "Ada", Body: "first", TypeLabel: "Snippet: Authors"}

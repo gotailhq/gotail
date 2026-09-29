@@ -53,7 +53,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 	sessions := auth.NewStore(db, 0)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
-	ms := media.NewStore(db, media.NewLocalStorage(t.TempDir()))
+	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {"admin.save": "Save"}})
 	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site", nil, nil)
 
