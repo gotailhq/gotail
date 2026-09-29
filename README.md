@@ -396,7 +396,6 @@ Everything is explicit, in your code — the framework reads no environment vari
 
 | Field | Meaning | Default |
 |---|---|---|
-| `Debug` | Prints every request (method, path, status, duration), and informs about what the framework is doing | `false` |
 | `SecretKey` | Signing secret for session authentication; changing it ends every session | — |
 | `DB` | `*gorm.DB`, the database the app runs on | SQLite at `gotail.db` |
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
@@ -413,6 +412,7 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `AuthUserModel` | Your account model, embedding `auth.User` | built-in `users` |
 | `ImageModel` | Your image model, embedding `media.Image` | built-in `images` |
 | `DocumentModel` | Your document model, embedding `media.Document` | built-in `documents` |
+| `Debug` | Prints every request (method, path, status, duration), and informs about what the framework is doing | `false` |
 
 
 ## Databases
