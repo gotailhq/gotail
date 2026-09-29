@@ -1,15 +1,20 @@
 package rbac
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/cache"
 )
 
 // Built-in role names. These are the groups seeded the first time the store is
@@ -202,11 +207,88 @@ func builtInRoles() []Role {
 type Store struct {
 	db *gorm.DB
 	en *Enforcer
+	// gens carries the counters of a shared cache, when the project set one.
+	gens *cache.Generations
+	// genMu guards policyGen, the counter stamp the installed policies were
+	// read at.
+	genMu     sync.Mutex
+	policyGen string
 }
+
+// defaultGens carries the counters of the app cache, when one was installed.
+var defaultGens atomic.Pointer[cache.Generations]
+
+// UseDefaultCache tells the package where the counters of the app cache live.
+// gotail.New calls it.
+func UseDefaultCache(c cache.Cache) { defaultGens.Store(cache.NewGenerations(c)) }
 
 // NewStore returns a group store backed by db. When en is non-nil, every write
 // reloads its policies.
-func NewStore(db *gorm.DB, en *Enforcer) *Store { return &Store{db: db, en: en} }
+func NewStore(db *gorm.DB, en *Enforcer) *Store {
+	s := &Store{db: db, en: en}
+	if g := defaultGens.Load(); g != nil {
+		s.gens = g
+	}
+	return s
+}
+
+// UseCache gives the store the counters of the app cache, so a policy written
+// by another instance is noticed here (see WatchPolicies).
+func (s *Store) UseCache(c cache.Cache) *Store {
+	s.gens = cache.NewGenerations(c)
+	return s
+}
+
+// WatchPolicies reloads the policies when the shared policy counter has moved
+// since they were installed, so a change made by another instance reaches this
+// one. One counter read, and a reload only when it moved.
+func (s *Store) WatchPolicies(ctx context.Context) bool {
+	stamp := s.gens.Stamp(ctx, cache.ScopePolicy)
+	s.genMu.Lock()
+	seen := s.policyGen
+	s.genMu.Unlock()
+	if stamp == seen {
+		return false
+	}
+	if err := s.Reload(); err != nil {
+		slog.Error("gotail rbac: reloading policies", "error", err)
+		return false
+	}
+	s.markPolicyGen(ctx)
+	return true
+}
+
+// BumpPolicies moves the shared policy counter on for a change the store did not
+// make itself, such as an account moving to another group. Other instances
+// reload when they see it (WatchPolicies).
+func (s *Store) BumpPolicies(ctx context.Context) {
+	if err := s.gens.Bump(ctx, cache.ScopePolicy); err != nil {
+		slog.Error("gotail rbac: bumping the policy counter", "error", err)
+	}
+	s.markPolicyGen(ctx)
+}
+
+// policiesChanged reloads the policies after a write, bumps the shared counter
+// and records the counter they were read at.
+func (s *Store) policiesChanged() error {
+	if err := s.Reload(); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	if err := s.gens.Bump(ctx, cache.ScopePolicy); err != nil {
+		slog.Error("gotail rbac: bumping the policy counter", "error", err)
+	}
+	s.markPolicyGen(ctx)
+	return nil
+}
+
+// markPolicyGen records the counter the installed policies were read at.
+func (s *Store) markPolicyGen(ctx context.Context) {
+	stamp := s.gens.Stamp(ctx, cache.ScopePolicy)
+	s.genMu.Lock()
+	s.policyGen = stamp
+	s.genMu.Unlock()
+}
 
 // DB exposes the underlying database (used by the admin for user counts).
 func (s *Store) DB() *gorm.DB { return s.db }
@@ -248,7 +330,11 @@ func (s *Store) EnsureStorage() error {
 	if err := s.seedAdminAccess(); err != nil {
 		return err
 	}
-	return s.Reload()
+	if err := s.Reload(); err != nil {
+		return err
+	}
+	s.markPolicyGen(context.Background())
+	return nil
 }
 
 // seedAdminAccess grants admin:access to every group once, the first time a
@@ -504,12 +590,8 @@ func (s *Store) CreateRole(role Role, perms []Perm) error {
 	if err := s.savePermissions(s.db, role.Name, rp); err != nil {
 		return err
 	}
-	return s.reload()
+	return s.policiesChanged()
 }
-
-// reload picks up a completed write, so an edit takes effect immediately
-// instead of at the next restart.
-func (s *Store) reload() error { return s.Reload() }
 
 // UpdateRole saves a group's label, description and permissions. Within the
 // same transaction it renames the group when newName differs, carrying the
@@ -558,7 +640,7 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.reload(); err != nil {
+	if err := s.policiesChanged(); err != nil {
 		return err
 	}
 	if newName != existing.Name {
@@ -615,7 +697,7 @@ func (s *Store) DeleteRole(name string) error {
 	}); err != nil {
 		return err
 	}
-	return s.reload()
+	return s.policiesChanged()
 }
 
 // savePermissions makes the stored permissions of a group exactly perms: rows

@@ -516,6 +516,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.enforcer.SetRole(rbac.UserKey(b.ID), "") // drop the stale role assignment
 	s.sessions.DestroyUser(b.ID)               // and any live session
+	s.roles.BumpPolicies(r.Context())          // the other instances must drop it too
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, u)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -647,6 +648,7 @@ func (s *Server) applyRole(u *auth.User) {
 		return
 	}
 	s.enforcer.SetRole(rbac.UserKey(u.ID), u.Role)
+	s.roles.BumpPolicies(context.Background())
 }
 
 // syncRoles loads every account's group into the enforcer at startup.

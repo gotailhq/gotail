@@ -2,9 +2,11 @@ package page
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
+	"github.com/gotailhq/gotail/core/cache"
 	"gorm.io/gorm"
 )
 
@@ -24,7 +26,7 @@ import (
 //	article.GetURL() // "/blog/hello"
 //
 // The fallback costs one query the first time and nothing afterwards: the
-// answer is cached and thrown away whenever a site changes (SiteVersion).
+// answer is cached and thrown away whenever a site changes (Store.SiteStamp).
 //
 // One default database per process is assumed, which is what a goTail app
 // already has. A page read through a Store uses that Store's own handle
@@ -40,11 +42,25 @@ func UseDefaultDB(db *gorm.DB) { defaultDB.Store(&db) }
 // pages the fallback resolves. gotail.New calls it from Config.BaseURL.
 func SetDefaultBaseURL(baseURL string) { defaultBaseURL.Store(&baseURL) }
 
+// UseDefaultCache tells the package where the counters that invalidate the
+// fallback cache live. gotail.New calls it.
+func UseDefaultCache(c cache.Cache) { defaultGens.Store(cache.NewGenerations(c)) }
+
+// defaultSiteStamp is the shared site counter when a cache was installed, and
+// this process's own site writes when none was.
+func defaultSiteStamp(ctx context.Context) string {
+	if g := defaultGens.Load(); g != nil {
+		return g.Stamp(ctx, cache.ScopeSites)
+	}
+	return strconv.FormatInt(localSiteVersion.Load(), 10)
+}
+
 // ResetDefaults drops the process-wide defaults UseDefaultDB and
 // SetDefaultBaseURL install. Intended for tests.
 func ResetDefaults() {
 	defaultDB.Store(nil)
 	defaultBaseURL.Store(nil)
+	defaultGens.Store(nil)
 	cachedRootPath.Store(nil)
 }
 
@@ -54,11 +70,11 @@ func ResetDefaults() {
 //
 // It takes a database so a Store can resolve through its own handle; the
 // fallback passes the default one. The answer is shared: the same database
-// backs every Store in a process, so they must agree, and SiteVersion
+// backs every Store in a process, so they must agree, and the site stamp
 // invalidates it when a site changes.
 func defaultRootPath(ctx context.Context, db *gorm.DB) (Ltree, error) {
-	version := siteVersion.Load()
-	if v := cachedRootPath.Load(); v != nil && v.version == version {
+	version := defaultSiteStamp(ctx)
+	if v := cachedRootPath.Load(); v != nil && v.stamp == version {
 		return v.path, nil
 	}
 	if db == nil {
@@ -90,19 +106,21 @@ func defaultRootPath(ctx context.Context, db *gorm.DB) (Ltree, error) {
 		}
 		root = top.Path
 	}
-	cachedRootPath.Store(&rootPathEntry{version: version, path: root})
+	cachedRootPath.Store(&rootPathEntry{stamp: version, path: root})
 	return root, nil
 }
 
 // rootPathEntry is one cached default-site root resolution.
 type rootPathEntry struct {
-	version int64
-	path    Ltree
+	stamp string
+	path  Ltree
 }
 
 var (
-	// cachedRootPath holds the resolved default site root, tagged with the
-	// SiteVersion it was read at.
+	// defaultGens carries the counters of the app cache, when one was installed.
+	defaultGens atomic.Pointer[cache.Generations]
+	// cachedRootPath holds the resolved default site root, tagged with the stamp
+	// it was read at.
 	cachedRootPath atomic.Pointer[rootPathEntry]
 	// defaultDB is the handle the fallback queries. Unexported: UseDefaultDB
 	// sets it.

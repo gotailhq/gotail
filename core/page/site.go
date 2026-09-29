@@ -3,9 +3,12 @@ package page
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
+	"github.com/gotailhq/gotail/core/cache"
 	"gorm.io/gorm"
 )
 
@@ -27,20 +30,27 @@ type Site struct {
 // TableName is the shared table for all sites.
 func (Site) TableName() string { return "sites" }
 
-// siteVersion changes whenever any Store mutates the sites table. It is
-// process-wide rather than per-Store on purpose: several Store values
-// routinely share one database (the app's, an admin's, an application's), and
-// a site edited through one must invalidate the caches held by another.
-var siteVersion atomic.Int64
+// localSiteVersion counts the sites written through any Store in this process.
+// It exists for the fallback in defaults.go, which resolves a root path with no
+// Store involved.
+var localSiteVersion atomic.Int64
 
-// SiteVersion returns a counter that changes whenever a site is created,
-// edited or deleted. Serving layers cache "which page serves / for this host",
-// because that is the same answer for every request; they compare this version
-// to learn when the cached answer is stale. Reading it is one atomic load.
-func (s *Store) SiteVersion() int64 { return siteVersion.Load() }
+// SiteStamp returns a value that changes whenever a site is created, edited or
+// deleted, in this process or another one. Caches derived from the sites table
+// are keyed by it.
+func (s *Store) SiteStamp(ctx context.Context) string {
+	local := strconv.FormatInt(s.writes.Load(), 10)
+	return local + "." + s.gens.Stamp(ctx, cache.ScopeSites)
+}
 
-// bumpSiteVersion invalidates every cache derived from the sites table.
-func (s *Store) bumpSiteVersion() { siteVersion.Add(1) }
+// siteChanged invalidates every cache derived from the sites table.
+func (s *Store) siteChanged(ctx context.Context) {
+	s.writes.Add(1)
+	localSiteVersion.Add(1)
+	if err := s.gens.Bump(ctx, cache.ScopeSites); err != nil {
+		slog.Error("gotail page: bumping the sites counter", "error", err)
+	}
+}
 
 // FindSiteForRequest resolves the site serving a request host: an exact
 // hostname match wins, then the default site. Port is not part of the match.
@@ -132,7 +142,7 @@ func (s *Store) CreateSite(ctx context.Context, site *Site) error {
 	if err := s.db.WithContext(ctx).Create(site).Error; err != nil {
 		return err
 	}
-	s.bumpSiteVersion() // cached host -> root resolutions are stale now
+	s.siteChanged(ctx) // cached host -> root resolutions are stale now
 	return nil
 }
 
@@ -160,7 +170,7 @@ func (s *Store) UpdateSite(ctx context.Context, site Site) error {
 	if err := s.db.WithContext(ctx).Model(&Site{}).Where("id = ?", site.ID).Updates(updates).Error; err != nil {
 		return err
 	}
-	s.bumpSiteVersion() // cached host -> root resolutions are stale now
+	s.siteChanged(ctx) // cached host -> root resolutions are stale now
 	return nil
 }
 
@@ -173,6 +183,6 @@ func (s *Store) DeleteSite(ctx context.Context, id uint) error {
 	if res.RowsAffected == 0 {
 		return ErrNotFound
 	}
-	s.bumpSiteVersion()
+	s.siteChanged(ctx)
 	return nil
 }

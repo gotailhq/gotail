@@ -9,17 +9,27 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/gotailhq/gotail/core/cache"
+	"github.com/gotailhq/gotail/core/media"
+	"gorm.io/gorm"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
 	"log"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/gotailhq/gotail/admin"
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
@@ -1093,5 +1103,569 @@ func TestPublicSiteErrorPages(t *testing.T) {
 	}
 	if body := w.Body.String(); !strings.Contains(body, "This page could not be found") {
 		t.Errorf("shipped 404 = %s", body)
+	}
+}
+
+// fakeSearch is a search backend of a project's own: it records what it was asked
+// to do and answers from memory, so a test can tell whether the app used it rather
+// than the built-in one.
+type fakeSearch struct {
+	mu       sync.Mutex
+	indexed  map[string]string // "type/id" -> body
+	rebuilt  bool
+	queries  []string
+	answered []search.SearchResult
+}
+
+func newFakeSearch(hits ...search.SearchResult) *fakeSearch {
+	return &fakeSearch{indexed: map[string]string{}, answered: hits}
+}
+
+func (f *fakeSearch) Index(_ context.Context, contentType string, id uint, data map[string]interface{}) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.indexed[contentType+"/"+itoa(id)] = str(data["body_text"])
+	return nil
+}
+
+func (f *fakeSearch) Remove(_ context.Context, contentType string, id uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.indexed, contentType+"/"+itoa(id))
+	return nil
+}
+
+func (f *fakeSearch) Search(_ context.Context, query string, _ search.SearchOptions) ([]search.SearchResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queries = append(f.queries, query)
+	return f.answered, nil
+}
+
+func (f *fakeSearch) RebuildIndex(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rebuilt = true
+	return nil
+}
+
+func (f *fakeSearch) indexedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.indexed)
+}
+
+// fakeStorage is a storage backend of a project's own: files are held in memory,
+// and their public URLs point somewhere the backend decides rather than at the
+// site's own /media path.
+type fakeStorage struct {
+	mu    sync.Mutex
+	files map[string][]byte
+	saved []string
+}
+
+func newFakeStorage() *fakeStorage {
+	return &fakeStorage{files: map[string][]byte{}}
+}
+
+func (f *fakeStorage) Save(_ context.Context, path string, reader io.Reader) error {
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.files[path] = data
+	f.saved = append(f.saved, path)
+	return nil
+}
+
+func (f *fakeStorage) Get(_ context.Context, path string) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	data, ok := f.files[path]
+	if !ok {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+func (f *fakeStorage) Delete(_ context.Context, path string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.files, path)
+	return nil
+}
+
+func (f *fakeStorage) URL(path string) string { return "https://files.example/" + path }
+
+func (f *fakeStorage) Exists(_ context.Context, path string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.files[path]
+	return ok, nil
+}
+
+func (f *fakeStorage) savedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.saved)
+}
+
+// TestCustomSearchBackendIsUsed: a project's own backend answers the search and
+// does the indexing, and the built-in one is not built at all.
+func TestCustomSearchBackendIsUsed(t *testing.T) {
+	fake := newFakeSearch(search.SearchResult{ContentType: "e2e.E2EPage", ID: 9, Title: "From the backend"})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Search: fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+
+	if app.Search() != search.SearchBackend(fake) {
+		t.Fatal("the app does not answer with the configured search backend")
+	}
+	if !fake.rebuilt {
+		t.Error("Setup did not rebuild through the configured backend")
+	}
+	// Setup indexes the content that already exists — the site's home page — so the
+	// backend is what the startup pass wrote to.
+	before := fake.indexedCount()
+	if before == 0 {
+		t.Error("Setup indexed nothing through the configured backend")
+	}
+
+	// Indexing goes to the backend, not to a table of its own.
+	if err := app.SearchIndexer().Index(context.Background(), search.Entry{
+		Type: "e2e.E2EPage", ID: 9, Title: "From a page", Body: "the body text",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if fake.indexedCount() != before+1 || fake.indexed["e2e.E2EPage/9"] != "the body text" {
+		t.Errorf("the backend holds %d entries (%v), want one more", fake.indexedCount(), fake.indexed)
+	}
+
+	// And a query reaches it.
+	hits, err := app.Search().Search(context.Background(), "anything", search.SearchOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.queries) != 1 || len(hits) != 1 || hits[0].Title != "From the backend" {
+		t.Errorf("queries = %v, hits = %+v", fake.queries, hits)
+	}
+}
+
+// TestCustomStorageBackendIsUsed: an upload is written through the configured
+// backend, and the URL a record reports comes from that backend rather than from
+// the site's own /media path.
+func TestCustomStorageBackendIsUsed(t *testing.T) {
+	storage := newFakeStorage()
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Storage: storage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		app.Close()
+		// The installed backend is process-wide, like the page defaults: put the
+		// convention back for whatever runs next.
+		media.UseDefaultStorage(nil)
+	}()
+	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
+		t.Fatal(err)
+	}
+	app.Setup()
+
+	// A record on its own asks the installed backend for its URL.
+	if got := (media.Image{File: "images/original/pic.png"}).URL(); got != "https://files.example/images/original/pic.png" {
+		t.Errorf("image URL = %q, want the backend's", got)
+	}
+
+	cookie := signIn(t, app, "admin@test.dev", "pw-admin-1")
+	uploaded := uploadImage(t, app, cookie)
+	if storage.savedCount() == 0 {
+		t.Fatal("the upload did not reach the configured backend")
+	}
+	if !strings.HasPrefix(uploaded, "https://files.example/") {
+		t.Errorf("the uploaded image's URL = %q, want the backend's", uploaded)
+	}
+}
+
+// TestMediaDirRootsTheDefaultStorage: with no Storage backend set, an upload is
+// written to disk under Config.MediaDir and keeps the /media URL prefix. The
+// custom-backend test above covers the other arm of Config.MediaStorage.
+func TestMediaDirRootsTheDefaultStorage(t *testing.T) {
+	dir := t.TempDir()
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		app.Close()
+		media.UseDefaultStorage(nil) // back to the convention for the next test
+	}()
+	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
+		t.Fatal(err)
+	}
+	app.Setup()
+
+	cookie := signIn(t, app, "admin@test.dev", "pw-admin-1")
+	fileURL := uploadImage(t, app, cookie)
+	if !strings.HasPrefix(fileURL, "/media/") {
+		t.Fatalf("the upload's URL = %q, want the disk backend's /media URL", fileURL)
+	}
+
+	// The URL spells out the stored path after /media/, and that path is where
+	// the file has to be on disk: MediaDir plus it.
+	stored := filepath.FromSlash(strings.TrimPrefix(fileURL, "/media/"))
+	path := filepath.Join(dir, stored)
+	if info, err := os.Stat(path); err != nil {
+		t.Errorf("the upload is not under MediaDir: %v", err)
+	} else if info.IsDir() {
+		t.Errorf("the upload is a directory, not a file: %s", path)
+	}
+}
+
+// signIn returns the session cookie for an account.
+func signIn(t *testing.T, app *App, email, password string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"email": email, "password": password})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/admin/api/login", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	app.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body.String())
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Name == auth.SessionCookieName {
+			return c.Value
+		}
+	}
+	t.Fatalf("no session cookie in %v", w.Result().Cookies())
+	return ""
+}
+
+// uploadImage posts a small PNG through the admin API and returns the row's
+// public URL.
+func uploadImage(t *testing.T, app *App, cookie string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("file", "pic.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	for x := 0; x < 2; x++ {
+		for y := 0; y < 2; y++ {
+			img.Set(x, y, color.RGBA{R: 10, G: 120, B: 200, A: 255})
+		}
+	}
+	if err := png.Encode(part, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/admin/api/media/upload", &buf)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
+	app.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("upload: %d %s", w.Code, w.Body.String())
+	}
+	var out struct {
+		Image struct {
+			FileURL string `json:"file_url"`
+		} `json:"image"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("upload answer: %v (%s)", err, w.Body.String())
+	}
+	if out.Image.FileURL == "" {
+		t.Fatalf("no file_url in %s", w.Body.String())
+	}
+	return out.Image.FileURL
+}
+
+// itoa keeps the fake backends' keys simple without pulling in fmt.
+func itoa(id uint) string {
+	if id == 0 {
+		return "0"
+	}
+	var digits []byte
+	for id > 0 {
+		digits = append([]byte{byte('0' + id%10)}, digits...)
+		id /= 10
+	}
+	return string(digits)
+}
+
+// str reads a string out of the data map the indexer hands a backend.
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+// TestDefaultDatabaseIsGotailDb: with no DB passed the app opens SQLite at
+// gotail.db in the working directory, migrates it, and closes it with the app.
+func TestDefaultDatabaseIsGotailDb(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	app, err := New(Config{SecretKey: testutil.SecretKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("gotail.db"); err != nil {
+		t.Fatalf("no gotail.db after New: %v", err)
+	}
+	if !app.DB().Migrator().HasTable(&page.BasePage{}) {
+		t.Error("the default database was not migrated")
+	}
+	if err := app.Close(); err != nil {
+		t.Errorf("closing the app: %v", err)
+	}
+}
+
+// TestPassedDatabaseIsLeftOpen: the handle the project passes is migrated and used,
+// and stays open when the app closes: it is the project's, and may be shared with
+// models of its own.
+func TestPassedDatabaseIsLeftOpen(t *testing.T) {
+	db := testutil.NewMemoryDB(t)
+
+	app, err := New(Config{DB: db, SecretKey: testutil.SecretKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !db.Migrator().HasTable(&page.BasePage{}) {
+		t.Error("the passed database was not migrated")
+	}
+	if err := app.Close(); err != nil {
+		t.Fatalf("closing the app: %v", err)
+	}
+	if err := db.Exec("SELECT 1").Error; err != nil {
+		t.Errorf("the passed database was closed with the app: %v", err)
+	}
+}
+
+// TestSiteChangeReachesAnotherInstance: two apps on one database with one shared
+// cache. A site re-pointed through neither app's own store is served by both.
+func TestSiteChangeReachesAnotherInstance(t *testing.T) {
+	db := testutil.NewMemoryDB(t)
+	shared := cache.NewMemory()
+	ctx := context.Background()
+
+	newApp := func() *App {
+		t.Helper()
+		app, err := New(Config{DB: db, Cache: shared, SecretKey: testutil.SecretKey, MediaDir: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { app.Close() })
+		app.Setup()
+		return app
+	}
+	first, second := newApp(), newApp()
+
+	site, home, err := first.SiteRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second instance resolves it too, so it holds an answer of its own.
+	if _, root, err := second.SiteRoot(ctx); err != nil || root.ID != home.ID {
+		t.Fatalf("second instance root err=%v, want page %d", err, home.ID)
+	}
+
+	// A write through a store belonging to neither app.
+	store := page.NewStore(db).UseCache(shared)
+	other := mkPage(t, store, home, "Other", "other")
+	moved := *site
+	moved.RootPageID = other.ID
+	if err := store.UpdateSite(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, root, err := second.SiteRoot(ctx); err != nil || root.ID != other.ID {
+		t.Errorf("second instance root err=%v, want page %d: the shared counter did not reach it", err, other.ID)
+	}
+}
+
+// TestRenderedPageIsCachedAcrossInstances: two apps on one database and one
+// shared cache. A page is rendered once and reused, and editing it makes the next
+// request render it again — through an instance that wrote nothing itself.
+func TestRenderedPageIsCachedAcrossInstances(t *testing.T) {
+	page.ResetPageTypes()
+	page.RegisterPageType(&e2ePage{})
+
+	db := testutil.NewMemoryDB(t)
+	shared := cache.NewMemory()
+	ctx := context.Background()
+
+	newApp := func() *App {
+		t.Helper()
+		app, err := New(Config{DB: db, Cache: shared, SecretKey: testutil.SecretKey, SiteName: "Cache"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { app.Close() })
+		app.Setup()
+		return app
+	}
+	first, second := newApp(), newApp()
+
+	store := page.NewStore(db).UseCache(shared)
+	_, home, err := first.SiteRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := mkPage(t, store, home, "Other", "other")
+	path := "/" + other.Slug
+
+	serve := func() (int, string) {
+		w := httptest.NewRecorder()
+		second.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w.Code, w.Body.String()
+	}
+
+	code, body := serve()
+	if code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", path, code)
+	}
+	rendered := shared.Size()
+	if rendered == 0 {
+		t.Fatal("the rendered page was not cached")
+	}
+
+	code, again := serve()
+	if code != http.StatusOK || again != body {
+		t.Fatalf("GET %s = %d %q, want the cached body", path, code, again)
+	}
+	if shared.Size() != rendered {
+		t.Errorf("the second request stored %d entries, want the %d already there", shared.Size(), rendered)
+	}
+
+	// The page changes, so its key does: the next request renders it again.
+	if err := db.Model(&page.BasePage{}).Where("id = ?", other.ID).Update("title", "Renamed").Error; err != nil {
+		t.Fatal(err)
+	}
+	if code, _ = serve(); code != http.StatusOK {
+		t.Fatalf("GET %s after the edit = %d, want 200", path, code)
+	}
+	if shared.Size() <= rendered {
+		t.Error("a page edit did not make the page be rendered again")
+	}
+}
+
+// failingLogin posts a wrong password and returns the status and body.
+func failingLogin(t *testing.T, app *App, email string) (int, string) {
+	t.Helper()
+	body := `{"email":"` + email + `","password":"wrong"}`
+	req := httptest.NewRequest("POST", "/admin/api/login", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+	return w.Code, w.Body.String()
+}
+
+// TestDisableLoginRateLimitTurnedOff: the config flag reaches the admin server,
+// so a project that stops guessing in front of the application gets plain
+// failures instead of a wait. Without it, the same sequence is throttled.
+func TestDisableLoginRateLimitTurnedOff(t *testing.T) {
+	app, err := New(Config{
+		DB:                    testutil.NewMemoryDB(t),
+		SecretKey:             testutil.SecretKey,
+		DisableLoginRateLimit: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+
+	// Twenty failures on the same account: many more than the allowance.
+	for i := 0; i < 20; i++ {
+		code, body := failingLogin(t, app, "someone@test.dev")
+		if code == http.StatusTooManyRequests {
+			t.Fatalf("attempt %d was throttled with the rate limit disabled: %s", i+1, body)
+		}
+		if code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: %d %s, want 401", i+1, code, body)
+		}
+	}
+}
+
+// TestFailedSignInsAreAuditedWithThrottlingOff: turning the delay off must not
+// turn the record of what was attempted off with it.
+func TestFailedSignInsAreAuditedWithThrottlingOff(t *testing.T) {
+	app, err := New(Config{
+		DB:                    testutil.NewMemoryDB(t),
+		SecretKey:             testutil.SecretKey,
+		DisableLoginRateLimit: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+
+	if code, body := failingLogin(t, app, "someone@test.dev"); code != http.StatusUnauthorized {
+		t.Fatalf("login: %d %s", code, body)
+	}
+
+	var count int64
+	if err := app.DB().Table("audit_log").
+		Where("action = ?", "login.failed").Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count == 0 {
+		t.Error("a failed sign-in was not recorded with throttling off")
+	}
+}
+
+// TestDefaultLoginLimit: with LoginRateLimitMax unset, New resolves it to the
+// admin package's default, so Config() reports the number actually in force
+// rather than the zero value.
+func TestDefaultLoginLimit(t *testing.T) {
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+
+	if got := app.Config().LoginRateLimitMax; got != admin.LoginRateLimitMax {
+		t.Errorf("Config().LoginRateLimitMax = %d with nothing set, want the admin default %d", got, admin.LoginRateLimitMax)
+	}
+}
+
+// TestConfigCarriesTheLoginLimit: the number the project sets is the number the
+// server uses.
+func TestConfigCarriesTheLoginLimit(t *testing.T) {
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, LoginRateLimitMax: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+
+	if got := app.Config().LoginRateLimitMax; got != 1 {
+		t.Errorf("Config().LoginRateLimitMax = %d, want 1", got)
+	}
+	// max is how many failures are free; the one that crosses it is still
+	// answered as a failure, and the throttle begins with the request after.
+	// With 1, that is: one free failure, then the crossing one, then the wait.
+	if code, body := failingLogin(t, app, "someone@test.dev"); code != http.StatusUnauthorized {
+		t.Fatalf("first failure: %d %s", code, body)
+	}
+	if code, body := failingLogin(t, app, "someone@test.dev"); code != http.StatusUnauthorized {
+		t.Fatalf("the failure that crosses a limit of 1: %d %s, want 401", code, body)
+	}
+	if code, body := failingLogin(t, app, "someone@test.dev"); code != http.StatusTooManyRequests {
+		t.Errorf("the request after a limit of 1: %d %s, want 429", code, body)
 	}
 }

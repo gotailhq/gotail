@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/gotailhq/gotail/core/cache"
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/seo"
@@ -31,11 +33,29 @@ type Store struct {
 	// over it needs ltree containment, which is indexed only by a GiST index
 	// this library does not create, so the prefix form is kept there.
 	postgres bool
+	// writes counts the sites this Store has written.
+	writes atomic.Int64
+	// gens carries the counters of a shared cache, when the project set one.
+	gens *cache.Generations
 }
 
-// NewStore creates a page Store on db.
+// NewStore creates a page Store on db. A cache installed with UseDefaultCache
+// carries its counters too, so a Store built outside gotail.New expires its
+// caches with the app's.
 func NewStore(db *gorm.DB) *Store {
-	return &Store{db: db, postgres: db.Dialector.Name() == "postgres"}
+	s := &Store{db: db, postgres: db.Dialector.Name() == "postgres"}
+	if g := defaultGens.Load(); g != nil {
+		s.gens = g
+	}
+	return s
+}
+
+// UseCache gives the Store the counters of the app cache, so a site written by
+// another instance expires this one too. Without one, caches expire on this
+// process's writes alone.
+func (s *Store) UseCache(c cache.Cache) *Store {
+	s.gens = cache.NewGenerations(c)
+	return s
 }
 
 // pathUpperBound is the exclusive end of the range a subtree prefix covers:

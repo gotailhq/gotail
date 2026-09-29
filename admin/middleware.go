@@ -49,6 +49,11 @@ func (s *Server) requirePerm(perm rbac.Perm) middleware {
 				apiError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
+			// Policies, and the groups accounts hold, written by another instance
+			// are picked up here.
+			if s.roles.WatchPolicies(r.Context()) {
+				s.syncRoles()
+			}
 			if sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), perm) {
 				next.ServeHTTP(w, r)
 				return

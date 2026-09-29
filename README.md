@@ -396,12 +396,14 @@ Everything is explicit, in your code — the framework reads no environment vari
 
 | Field | Meaning | Default |
 |---|---|---|
-| `DB` | `*gorm.DB`, the database the app runs on | SQLite at `gotail.db` |
-| `SiteName` | Name shown across the admin | `GoTail` |
+| `Debug` | Prints every request (method, path, status, duration), and informs about what the framework is doing | `false` |
 | `SecretKey` | Reserved for signed tokens | — |
-| `MediaDir` | Upload directory on disk | `media` |
+| `DB` | `*gorm.DB`, the database the app runs on | SQLite at `gotail.db` |
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
 | `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
+| `Cache` | `cache.Cache`, for site lookups and rendered pages | `cache.NewMemory()` |
+| `SiteName` | Name shown across the admin | `GoTail` |
+| `MediaDir` | Upload directory on disk | `media` |
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
 | `BaseURL` | Public base URL, used for sitemap and robots | — |
 | `AuditRetentionDays` | How long the audit log is kept | `7` (`-1` keeps everything) |
@@ -411,7 +413,6 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `AuthUserModel` | Your account model, embedding `auth.User` | built-in `users` |
 | `ImageModel` | Your image model, embedding `media.Image` | built-in `images` |
 | `DocumentModel` | Your document model, embedding `media.Document` | built-in `documents` |
-| `Debug` | Prints every request (method, path, status, duration), and informs about what the framework is doing | `false` |
 
 
 ## Databases

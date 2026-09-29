@@ -30,6 +30,7 @@ import (
 	"github.com/gotailhq/gotail/admin"
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/cache"
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
@@ -77,6 +78,9 @@ type Config struct {
 	// search.SearchBackend of your own (see core/search/search.go). Unset uses
 	// search.NewSimpleBackend(db).
 	Search search.SearchBackend
+	// Cache is the shared cache used by GoTail for derived state. Unset uses an
+	// in-memory cache local to the process.
+	Cache cache.Cache
 	// MaxUploadSize is the largest file an upload may carry, in bytes. Unset (0)
 	// uses media.DefaultMaxUploadSize (32 MiB); a negative value removes the
 	// limit, for a project that really does want multi-gigabyte uploads.
@@ -200,6 +204,7 @@ type App struct {
 	mediaStore *media.Store
 	catalog    *i18n.MessageCatalog
 	searchB    search.SearchBackend
+	appCache   cache.Cache
 	adminSrv   *admin.Server
 	siteH      *site.Handler
 	logger     *slog.Logger
@@ -356,12 +361,20 @@ func New(cfg Config) (*App, error) {
 	sessions := auth.NewStore(db, 0)
 	sessions.Configure(auth.NewUserStore(db), cfg.SecretKey)
 	enforcer := rbac.NewEnforcer()
-	pages := page.NewStore(db)
+	// The cache holds what the framework derives from the database. Without one,
+	// each process keeps its own, which is all a single instance needs.
+	appCache := cfg.Cache
+	if appCache == nil {
+		appCache = cache.NewMemory()
+	}
+	pages := page.NewStore(db).UseCache(appCache)
 	// Pages know their own public URL (BasePage.GetURL / GetAbsoluteURL). A
 	// page read through the store resolves the site root as it is read; a page
 	// read with plain GORM falls back to these process-wide defaults.
 	pages.SetBaseURL(cfg.BaseURL)
 	page.UseDefaultDB(db)
+	page.UseDefaultCache(appCache)
+	rbac.UseDefaultCache(appCache)
 	page.SetDefaultBaseURL(cfg.BaseURL)
 	// Uploaded files go through the configured backend; the disk one otherwise.
 	// The backend is also what a stored image or document asks for its public URL
@@ -391,6 +404,7 @@ func New(cfg Config) (*App, error) {
 		mediaStore: mediaStore,
 		catalog:    catalog,
 		searchB:    searchBackend,
+		appCache:   appCache,
 		logger:     defaultLogger(cfg.Debug),
 	}
 	app.warnSecretKey(cfg.SecretKey)
@@ -897,7 +911,7 @@ func (a *App) rebuildSearchIndex() {
 // on it, so a project that changes its mind later is a project that gives a
 // page type a template and restarts.
 func (a *App) mountPublicSite() {
-	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL).
+	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL).UseCache(a.appCache).
 		WithRedirects(a.redirects()).
 		// Somewhere to report what a visitor cannot be told: a 500's cause, a
 		// template that does not parse, an error page falling back.
@@ -1014,7 +1028,7 @@ func (a *App) resolveImageType(ctx context.Context, id uint) (string, error) {
 }
 
 // ReloadSite drops the cached default site and root page. It is called for you
-// when a site changes through page.Store (see Site.SiteVersion); it exists for
+// when a site changes through page.Store (see page.Store.SiteStamp). It exists
 // code that edits the sites table directly with SQL, which bypasses that
 // counter.
 func (a *App) ReloadSite() {
@@ -1036,12 +1050,12 @@ func (a *App) SiteRoot(ctx context.Context) (*page.Site, *page.BasePage, error) 
 // siteAndRoot resolves and caches the default site's root page. Both are
 // process-stable in practice — a site's root is set in the admin, not per
 // request — and every URL-producing path needs them, so a hit costs one atomic
-// load. The cache is keyed by page.Store.SiteVersion, so a site created,
+// load. The cache is keyed by page.Store.SiteStamp, so a site created,
 // edited or deleted in the admin is picked up on the next call rather than
 // serving stale URLs.
 func (a *App) siteAndRoot(ctx context.Context) (*page.Site, *page.BasePage, error) {
-	version := a.pages.SiteVersion()
-	if v := a.defaultSite.Load(); v != nil && v.version == version {
+	stamp := a.pages.SiteStamp(ctx)
+	if v := a.defaultSite.Load(); v != nil && v.stamp == stamp {
 		return &v.site, &v.root, nil
 	}
 	site, err := a.pages.FindDefaultSite(ctx)
@@ -1052,16 +1066,16 @@ func (a *App) siteAndRoot(ctx context.Context) (*page.Site, *page.BasePage, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	a.defaultSite.Store(&siteRoot{version: version, site: *site, root: *root})
+	a.defaultSite.Store(&siteRoot{stamp: stamp, site: *site, root: *root})
 	return site, root, nil
 }
 
 // siteRoot is the cached default site and its root page, tagged with the
-// SiteVersion it was read at.
+// stamp it was read at.
 type siteRoot struct {
-	version int64
-	site    page.Site
-	root    page.BasePage
+	stamp string
+	site  page.Site
+	root  page.BasePage
 }
 
 // resolvePageURL resolves a page ID to its public URL path (relative to the

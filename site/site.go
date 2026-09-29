@@ -3,7 +3,10 @@
 package site
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
@@ -13,6 +16,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/gotailhq/gotail/core/cache"
 	"text/template/parse"
 
 	"gorm.io/gorm"
@@ -42,9 +48,11 @@ type Handler struct {
 	// sees, a page template that does not parse. Nil logs to the standard logger.
 	logger *slog.Logger
 	// roots caches the site → root page resolution per request hostname:
-	// hostname -> *rootEntry. Entries expire when page.Store.SiteVersion
+	// hostname -> *rootEntry. Entries expire when page.Store.SiteStamp
 	// changes, so editing a site in the admin takes effect on the next request.
 	roots sync.Map
+	// cache holds rendered pages, when the app has one.
+	cache cache.Cache
 }
 
 // New builds the public site handler. staticDir is the on-disk directory of
@@ -57,6 +65,13 @@ func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir, bas
 // WithRedirects makes the handler serve redirects for paths no live page
 // answers. Without one it does not consult any: a project with redirects turned
 // off pays nothing for the feature, not a query that returns nothing.
+// UseCache caches rendered pages in c. A miss and a failure both mean the page is
+// rendered again.
+func (h *Handler) UseCache(c cache.Cache) *Handler {
+	h.cache = c
+	return h
+}
+
 func (h *Handler) WithRedirects(store *redirect.Store) *Handler {
 	h.redirects = store
 	return h
@@ -178,11 +193,66 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
+	key := h.pageKey(ctx, obj, templatePath)
+	if body, ok := h.cachedPage(ctx, key); ok {
+		writePage(w, body)
+		return
+	}
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, pageTemplateName(templatePath), obj); err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	h.storePage(ctx, key, buf.Bytes())
+	writePage(w, buf.Bytes())
+}
+
+// pageCacheTTL bounds how long a rendered page is reused. It is the backstop for
+// what the key cannot see: a layout, a snippet or a setting the template reads
+// changes no page row.
+const pageCacheTTL = time.Minute
+
+// pageKey identifies one rendered page: the page as it is now, the template file
+// it was rendered with, and the site stamp. The page is hashed rather than read
+// from a column, so any change to it produces a new key.
+func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, templatePath string) string {
+	content, err := json.Marshal(obj)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(content)
+	modified := int64(0)
+	if st, err := os.Stat(templatePath); err == nil {
+		modified = st.ModTime().UnixNano()
+	}
+	return fmt.Sprintf("page:%x:%s:%d:%s", sum[:8], templatePath, modified, h.pages.SiteStamp(ctx))
+}
+
+// cachedPage returns a rendered page, or false to render it.
+func (h *Handler) cachedPage(ctx context.Context, key string) ([]byte, bool) {
+	if h.cache == nil || key == "" {
+		return nil, false
+	}
+	body, ok, err := h.cache.Get(ctx, key)
+	if err != nil || !ok {
+		return nil, false
+	}
+	return body, true
+}
+
+// storePage keeps a rendered page.
+func (h *Handler) storePage(ctx context.Context, key string, body []byte) {
+	if h.cache == nil || key == "" {
+		return
+	}
+	_ = h.cache.Set(ctx, key, body, pageCacheTTL)
+}
+
+// writePage writes a rendered page and its content type.
+func writePage(w http.ResponseWriter, body []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	if err := t.ExecuteTemplate(w, pageTemplateName(templatePath), obj); err != nil {
-		h.serverError(w, r, err)
-	}
+	_, _ = w.Write(body)
 }
 
 // serveRedirect answers the request with a redirect when the path has one, and
@@ -217,16 +287,16 @@ func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID u
 
 // siteRoot resolves the materialized path of the page serving / for host. The
 // answer is cached per hostname, because it is the same for every request; a
-// site edited in the admin bumps page.Store.SiteVersion, which expires the
+// site edited in the admin bumps page.Store.SiteStamp, which expires the
 // entry, so the cache cannot outlive the data it was derived from.
 func (h *Handler) siteRoot(ctx context.Context, host string) (rootEntryValue, bool) {
 	key := strings.ToLower(strings.TrimSpace(host))
 	if i := strings.IndexByte(key, ':'); i >= 0 {
 		key = key[:i] // the port does not take part in matching
 	}
-	version := h.pages.SiteVersion()
+	stamp := h.pages.SiteStamp(ctx)
 	if cached, ok := h.roots.Load(key); ok {
-		if e, stale := cached.(*rootEntry); !stale || e.version != version {
+		if e, stale := cached.(*rootEntry); !stale || e.stamp != stamp {
 			h.roots.Delete(key)
 		} else {
 			return rootEntryValue{path: e.path, id: e.siteID, name: e.name}, e.path != ""
@@ -236,7 +306,7 @@ func (h *Handler) siteRoot(ctx context.Context, host string) (rootEntryValue, bo
 	if err != nil {
 		return rootEntryValue{}, false
 	}
-	h.roots.Store(key, &rootEntry{version: version, path: resolved.path, siteID: resolved.id, name: resolved.name})
+	h.roots.Store(key, &rootEntry{stamp: stamp, path: resolved.path, siteID: resolved.id, name: resolved.name})
 	return resolved, resolved.path != ""
 }
 
@@ -250,12 +320,12 @@ type rootEntryValue struct {
 }
 
 // rootEntry is one cached host -> root path resolution, tagged with the
-// SiteVersion it was read at.
+// stamp it was read at.
 type rootEntry struct {
-	version int64
-	path    page.Ltree
-	siteID  uint
-	name    string
+	stamp  string
+	path   page.Ltree
+	siteID uint
+	name   string
 }
 
 // toRootPath looks the site up and returns its root page's path.

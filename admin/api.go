@@ -286,10 +286,10 @@ type crumb struct {
 // urlBase returns the path that public URLs are computed against: the default
 // site's root page, or the tree root when no site exists yet (a project that
 // has not been given a site still gets sensible URLs). The answer is cached and
-// tagged with the site version, which is what a site edit changes.
+// tagged with the site stamp, which is what a site edit changes.
 func (s *Server) urlBase(ctx context.Context) page.Ltree {
-	version := s.pages.SiteVersion()
-	if v := s.urlBasePath.Load(); v != nil && v.version == version {
+	stamp := s.pages.SiteStamp(ctx)
+	if v := s.urlBasePath.Load(); v != nil && v.stamp == stamp {
 		return v.path
 	}
 	out := page.Ltree(page.RootPath)
@@ -298,14 +298,14 @@ func (s *Server) urlBase(ctx context.Context) page.Ltree {
 			out = root.Path
 		}
 	}
-	s.urlBasePath.Store(&urlBaseEntry{version: version, path: out})
+	s.urlBasePath.Store(&urlBaseEntry{stamp: stamp, path: out})
 	return out
 }
 
-// urlBaseEntry is the cached URL base and the site version it was resolved for.
+// urlBaseEntry is the cached URL base and the site stamp it was resolved for.
 type urlBaseEntry struct {
-	version int64
-	path    page.Ltree
+	stamp string
+	path  page.Ltree
 }
 
 // pageBreadcrumbs builds the edit-page trail from the ltree path: "Pages",
