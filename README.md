@@ -400,7 +400,7 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `DB` | `*gorm.DB`, the database the app runs on | SQLite at `gotail.db` |
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
 | `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
-| `Cache` | `cache.Cache`, for site lookups and rendered pages | `cache.NewMemory()` |
+| `Cache` | `cache.Cache`, for site lookups and rendered pages | `cache.Memory` |
 | `SiteName` | Name shown across the admin | `GoTail` |
 | `MediaDir` | Upload directory on disk | `media` |
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
