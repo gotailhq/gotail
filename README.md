@@ -65,14 +65,29 @@ The first start gives you a one-shot setup link. Open it, and create a superuser
 Open `main.go` and edit the gotail.Config struct to your liking. Some example:
 
 ```go
+import (
+	"log"
+
+	"github.com/glebarez/sqlite"
+	"github.com/gotailhq/gotail"
+	"gorm.io/gorm"
+
+	"mysite/models"
+)
+
 func main() {
+	db, err := gorm.Open(sqlite.Open("gotail.db"), &gorm.Config{})
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	app, err := gotail.New(gotail.Config{
-		DatabaseURL: "gotail.db", // SQLite by default; postgres://... also works
-		SiteName:    "My Site",
-		SecretKey:   "change-me",
-		MediaDir:    "media",
-		StaticDir:   "static",
-		BaseURL:     "",
+		DB:        db,
+		SiteName:  "My Site",
+		SecretKey: "change-me",
+		MediaDir:  "media",
+		StaticDir: "static",
+		BaseURL:   "",
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -340,7 +355,6 @@ func (MediaDocument) TableName() string { return "media_documents" }
 
 ```go
 app, err := gotail.New(gotail.Config{
-	DatabaseURL:   "gotail.db",
 	AuthUserModel: &models.Account{},
 	ImageModel:    &models.MediaImage{},
 	DocumentModel: &models.MediaDocument{},
@@ -382,7 +396,7 @@ Everything is explicit, in your code — the framework reads no environment vari
 
 | Field | Meaning | Default |
 |---|---|---|
-| `DatabaseURL` | SQLite path/DSN, or `postgres://...` | `:memory:` |
+| `DB` | `*gorm.DB`, the database the app runs on | SQLite at `gotail.db` |
 | `SiteName` | Name shown across the admin | `GoTail` |
 | `SecretKey` | Reserved for signed tokens | — |
 | `MediaDir` | Upload directory on disk | `media` |
@@ -402,7 +416,7 @@ Everything is explicit, in your code — the framework reads no environment vari
 
 ## Databases
 
-SQLite is the default, but you can use `:memory:` for temporary (clears on every re-run) or `postgres://` link if you have Postgres set up.
+With `DB` unset the app opens SQLite at `gotail.db` in the working directory (add it to your `.gitignore`). To use anything else — `:memory:` for a throwaway database, PostgreSQL, or SQLite with a pool, a busy timeout or query logging — open the handle yourself and pass it as `DB`: gotail migrates it, uses it as it comes, and leaves it open when the app closes.
 
 
 ## Development

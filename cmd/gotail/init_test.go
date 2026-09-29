@@ -98,7 +98,7 @@ func TestInitUsesTheSiteName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(main), `SiteName:    "Acme"`) {
+	if !strings.Contains(string(main), `SiteName:  "Acme"`) {
 		t.Errorf("main.go does not carry the site's name:\n%s", main)
 	}
 	page, err := os.ReadFile(filepath.Join(dir, "templates", "home_page.html"))
@@ -117,7 +117,7 @@ func TestInitUsesTheSiteName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(main2), `SiteName:    "He said \"hi\" <b>"`) {
+	if !strings.Contains(string(main2), `SiteName:  "He said \"hi\" <b>"`) {
 		t.Errorf("a name with quotes is not escaped for Go:\n%s", main2)
 	}
 }
@@ -205,7 +205,7 @@ func TestInitWithoutASiteNameTakesTheDirectoryName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(main), `SiteName:    "acme"`) {
+	if !strings.Contains(string(main), `SiteName:  "acme"`) {
 		t.Errorf("the site is not named after the directory:\n%s", main)
 	}
 	page, err := os.ReadFile(filepath.Join(dir, "templates", "home_page.html"))

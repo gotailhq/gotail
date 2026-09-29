@@ -3,20 +3,28 @@ package main
 import (
 	"log"
 
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+
 	"[[Module]]"
 	"[[Project]]/models"
 )
 
 func main() {
+	db, err := gorm.Open(sqlite.Open("gotail.db"), &gorm.Config{})
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// Warning: do not share the SecretKey and keep it out of version control. Read
 	// it from the environment instead when possible.
 	app, err := gotail.New(gotail.Config{
-		DatabaseURL: "gotail.db",
-		SiteName:    [[SiteNameQuoted]],
-		SecretKey:   [[SecretKeyQuoted]],
-		MediaDir:    "media",
-		StaticDir:   "static",
-		BaseURL:     "",
+		DB:        db,
+		SiteName:  [[SiteNameQuoted]],
+		SecretKey: [[SecretKeyQuoted]],
+		MediaDir:  "media",
+		StaticDir: "static",
+		BaseURL:   "",
 	})
 	if err != nil {
 		log.Fatal(err)

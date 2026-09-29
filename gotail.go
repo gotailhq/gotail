@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -48,10 +47,10 @@ import (
 
 // Config configures a GoTail application.
 type Config struct {
-	// DatabaseURL is a DSN: "postgres://user:pass@host/db" for PostgreSQL or
-	// any SQLite path (":memory:" for an in-memory database; empty defaults
-	// to ":memory:").
-	DatabaseURL string
+	// DB is the database the app runs on: your own handle, configured however the
+	// project needs it (driver, pool, logger, plugins). Unset opens SQLite at
+	// gotail.db, and only a database gotail opened itself is closed by App.Close.
+	DB *gorm.DB
 	// SiteName is the human-readable site name shown in the admin chrome.
 	SiteName string
 	// SecretKey is the project's signing secret: required, and meant to be random
@@ -204,6 +203,7 @@ type App struct {
 	adminSrv   *admin.Server
 	siteH      *site.Handler
 	logger     *slog.Logger
+	ownsDB     bool
 	stopAudit  chan struct{} // closes to stop the audit retention job
 	// indexer is the search index's writer, built on first use (see
 	// searchIndexer) because the admin server wants it while the app is still
@@ -314,7 +314,7 @@ func New(cfg Config) (*App, error) {
 		media.ResetModels()
 	}
 
-	db, err := openDB(cfg.DatabaseURL)
+	db, err := cfg.database()
 	if err != nil {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
@@ -382,6 +382,7 @@ func New(cfg Config) (*App, error) {
 
 	app := &App{
 		cfg:        cfg,
+		ownsDB:     cfg.DB == nil,
 		db:         db,
 		mux:        http.NewServeMux(),
 		sessions:   sessions,
@@ -409,6 +410,21 @@ func (c Config) MediaStorage() media.StorageBackend {
 		dir = "media"
 	}
 	return media.NewLocalBackend(dir)
+}
+
+// defaultDatabasePath is where the app's own SQLite database lives, when the
+// project brought none.
+const defaultDatabasePath = "gotail.db"
+
+// database is the handle the app runs on: the project's own handle, or SQLite at
+// defaultDatabasePath.
+func (c Config) database() (*gorm.DB, error) {
+	if c.DB != nil {
+		return c.DB, nil
+	}
+	return gorm.Open(sqlite.Open(defaultDatabasePath), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
 }
 
 // SetLogger replaces the logger used for internal failures (a message that
@@ -1332,32 +1348,20 @@ func setupToken() string {
 	return hex.EncodeToString(b)
 }
 
-// Close releases the database connection and stops background jobs.
+// Close stops background jobs and releases the database, when the app opened it.
+// A database the project passed in is left open: it is the project's, and may be
+// shared with models of its own.
 func (a *App) Close() error {
 	if a.stopAudit != nil {
 		close(a.stopAudit)
 		a.stopAudit = nil
+	}
+	if !a.ownsDB {
+		return nil
 	}
 	sqlDB, err := a.db.DB()
 	if err != nil {
 		return err
 	}
 	return sqlDB.Close()
-}
-
-// openDB opens the configured database. SQLite is the portable default;
-// postgres:// DSNs use the PostgreSQL driver (runtime only — all tests run
-// on SQLite).
-func openDB(url string) (*gorm.DB, error) {
-	if url == "" || !strings.HasPrefix(url, "postgres") {
-		if url == "" {
-			url = ":memory:"
-		}
-		return gorm.Open(sqlite.Open(url), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Silent),
-		})
-	}
-	return gorm.Open(postgres.Open(url), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
 }

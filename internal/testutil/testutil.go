@@ -42,7 +42,15 @@ func NewTestDB(t *testing.T, models ...any) *gorm.DB {
 	return open(t, dsn)
 }
 
-// open connects to a SQLite file and closes it with the test.
+// NewMemoryDB opens a fresh in-memory SQLite database, closed with the test. It
+// is for a test whose app migrates its own tables: there is nothing to copy, and
+// a file is slower than it needs to be.
+func NewMemoryDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	return open(t, ":memory:")
+}
+
+// open connects to a SQLite database and closes it with the test.
 func open(t *testing.T, dsn string) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{

@@ -25,7 +25,7 @@ func failingLogin(t *testing.T, app *App, email string) (int, string) {
 // failures instead of a wait. Without it, the same sequence is throttled.
 func TestDisableLoginRateLimitTurnedOff(t *testing.T) {
 	app, err := New(Config{
-		DatabaseURL:           ":memory:",
+		DB:                    testutil.NewMemoryDB(t),
 		SecretKey:             testutil.SecretKey,
 		DisableLoginRateLimit: true,
 	})
@@ -50,7 +50,7 @@ func TestDisableLoginRateLimitTurnedOff(t *testing.T) {
 // TestLoginRateLimitOnByDefault: the flag is the exception, so the default is
 // still to throttle.
 func TestLoginRateLimitOnByDefault(t *testing.T) {
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestLoginRateLimitOnByDefault(t *testing.T) {
 // turn the record of what was attempted off with it.
 func TestFailedSignInsAreAuditedWithThrottlingOff(t *testing.T) {
 	app, err := New(Config{
-		DatabaseURL:           ":memory:",
+		DB:                    testutil.NewMemoryDB(t),
 		SecretKey:             testutil.SecretKey,
 		DisableLoginRateLimit: true,
 	})
@@ -100,7 +100,7 @@ func TestFailedSignInsAreAuditedWithThrottlingOff(t *testing.T) {
 // TestConfigCarriesTheLoginLimit: the number the project sets is the number the
 // server uses.
 func TestConfigCarriesTheLoginLimit(t *testing.T) {
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, LoginRateLimitMax: 1})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, LoginRateLimitMax: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

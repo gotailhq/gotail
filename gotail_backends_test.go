@@ -132,7 +132,7 @@ func (f *fakeStorage) savedCount() int {
 // does the indexing, and the built-in one is not built at all.
 func TestCustomSearchBackendIsUsed(t *testing.T) {
 	fake := newFakeSearch(search.SearchResult{ContentType: "e2e.E2EPage", ID: 9, Title: "From the backend"})
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, Search: fake})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Search: fake})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 // the site's own /media path.
 func TestCustomStorageBackendIsUsed(t *testing.T) {
 	storage := newFakeStorage()
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, Storage: storage})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Storage: storage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestMediaDirIsTheDefaultStorage(t *testing.T) {
 	if cfg.MediaStorage() == nil {
 		t.Fatal("MediaStorage returned nothing")
 	}
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, MediaDir: dir})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

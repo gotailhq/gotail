@@ -63,7 +63,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldWd) }()
 
-	app, err := New(Config{SecretKey: testutil.SecretKey, DatabaseURL: ":memory:", SiteName: "Web Test", MediaDir: t.TempDir()})
+	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Web Test", MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,11 +209,11 @@ func TestAPIOnlyMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	app, err := New(Config{
-		SecretKey:   testutil.SecretKey,
-		DatabaseURL: ":memory:",
-		SiteName:    "Headless",
-		StaticDir:   staticDir,
-		MediaDir:    t.TempDir(),
+		SecretKey: testutil.SecretKey,
+		DB:        testutil.NewMemoryDB(t),
+		SiteName:  "Headless",
+		StaticDir: staticDir,
+		MediaDir:  t.TempDir(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestAPIOnlyMode(t *testing.T) {
 func TestShellEscapesSiteName(t *testing.T) {
 	page.ResetPageTypes()
 
-	app, err := New(Config{SecretKey: testutil.SecretKey, DatabaseURL: ":memory:", SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir()})
+	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestTemplatePathlessServedPageIs404(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldWd) }()
 
-	app, err := New(Config{SecretKey: testutil.SecretKey, DatabaseURL: ":memory:", SiteName: "Mixed", MediaDir: t.TempDir()})
+	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Mixed", MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

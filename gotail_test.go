@@ -66,9 +66,9 @@ func TestAppEndToEnd(t *testing.T) {
 	page.RegisterPageType(&e2ePage{})
 
 	app, err := New(Config{
-		DatabaseURL: ":memory:",
-		SiteName:    "E2E Site",
-		SecretKey:   testutil.SecretKey,
+		DB:        testutil.NewMemoryDB(t),
+		SiteName:  "E2E Site",
+		SecretKey: testutil.SecretKey,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestRevisionLimit(t *testing.T) {
 	}
 
 	// Unset: the default cap applies.
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestRevisionLimit(t *testing.T) {
 	}
 
 	// An explicit cap.
-	app2, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, RevisionMaxPerObject: 5})
+	app2, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, RevisionMaxPerObject: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestRevisionLimit(t *testing.T) {
 	}
 
 	// A negative cap keeps everything.
-	app3, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, RevisionMaxPerObject: -1})
+	app3, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, RevisionMaxPerObject: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestAuditRetention(t *testing.T) {
 	}
 
 	// The default window (0 â†’ DefaultAuditRetentionDays).
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestAuditRetention(t *testing.T) {
 	}
 
 	// An explicit window.
-	app2, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, AuditRetentionDays: 30})
+	app2, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, AuditRetentionDays: 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestAuditRetention(t *testing.T) {
 	}
 
 	// Negative keeps everything.
-	app3, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, AuditRetentionDays: -1})
+	app3, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, AuditRetentionDays: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestAuditRetention(t *testing.T) {
 // table is still migrated, so turning auditing back on later needs no migration
 // step (the admin-side switch itself is covered by admin's audit tests).
 func TestDisableAuditConfig(t *testing.T) {
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, SiteName: "Quiet", DisableAudit: true})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, SiteName: "Quiet", DisableAudit: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestDisableAuditConfig(t *testing.T) {
 }
 
 func TestCreateSuperuser(t *testing.T) {
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func newCacheEnv(t *testing.T) (*App, *page.Store, *page.BasePage) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
 
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, SiteName: "Cache"})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, SiteName: "Cache"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestServingReflectsSiteChange(t *testing.T) {
 // signing secret would only fail later, at the first thing that signs.
 func TestSecretKeyIsRequired(t *testing.T) {
 	for _, key := range []string{"", "   ", "\t\n"} {
-		app, err := New(Config{DatabaseURL: ":memory:", SecretKey: key})
+		app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: key})
 		if err == nil {
 			app.Close()
 			t.Errorf("a key of %q was accepted", key)
@@ -484,7 +484,7 @@ func TestSecretKeyShortIsWarnedNotRefused(t *testing.T) {
 	restore := captureDefaultLog(&logged)
 	defer restore()
 
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: "short"})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: "short"})
 	if err != nil {
 		t.Fatalf("a short key must not be refused: %v", err)
 	}
@@ -505,7 +505,7 @@ func TestSecretKeyLongIsQuiet(t *testing.T) {
 	restore := captureDefaultLog(&logged)
 	defer restore()
 
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,8 +516,8 @@ func TestSecretKeyLongIsQuiet(t *testing.T) {
 
 	logged.Reset()
 	exact, err := New(Config{
-		DatabaseURL: ":memory:",
-		SecretKey:   strings.Repeat("x", SecretKeyMinLength),
+		DB:        testutil.NewMemoryDB(t),
+		SecretKey: strings.Repeat("x", SecretKeyMinLength),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -555,7 +555,7 @@ func TestMaintenanceLogFollowsDebug(t *testing.T) {
 			restore := captureDefaultLog(&logged)
 			defer restore()
 
-			app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey, Debug: c.debug})
+			app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Debug: c.debug})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -586,7 +586,7 @@ func TestMaintenanceLogFollowsDebug(t *testing.T) {
 // project mounts itself, which is why they are applied to the handler rather than
 // per route.
 func TestSecurityHeaders(t *testing.T) {
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +621,7 @@ func TestSecurityHeaders(t *testing.T) {
 // outside the admin is sent a policy — the public site renders a project's
 // templates, so only the project can say what belongs in one.
 func TestAdminContentSecurityPolicy(t *testing.T) {
-	app, err := New(Config{DatabaseURL: ":memory:", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,9 +664,9 @@ func TestAdminContentSecurityPolicy(t *testing.T) {
 // using would lock visitors out.
 func TestSecurityHeadersHSTSOverHTTPS(t *testing.T) {
 	app, err := New(Config{
-		DatabaseURL: ":memory:",
-		SecretKey:   testutil.SecretKey,
-		BaseURL:     "https://example.com",
+		DB:        testutil.NewMemoryDB(t),
+		SecretKey: testutil.SecretKey,
+		BaseURL:   "https://example.com",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -699,7 +699,7 @@ func newSearchEnv(t *testing.T) *searchEnv {
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
 
-	app, err := New(Config{DatabaseURL: ":memory:", SiteName: "Search", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SiteName: "Search", SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +857,7 @@ func TestPagesSavedOutsideTheAdminAreIndexed(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
 
-	app, err := New(Config{DatabaseURL: ":memory:", SiteName: "Search", SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SiteName: "Search", SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -921,7 +921,7 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	page.RegisterPageType(&apiOnlyPage{}) // not templated: content with no URL
 	defer streamfield.ResetDefaultResolvers()
 
-	app, err := New(Config{SecretKey: testutil.SecretKey, DatabaseURL: ":memory:", SiteName: "Choosers", MediaDir: t.TempDir()})
+	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Choosers", MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1050,7 +1050,7 @@ func TestPublicSiteErrorPages(t *testing.T) {
 
 	newApp := func(cfg Config) (*App, http.Handler) {
 		t.Helper()
-		cfg.DatabaseURL = ":memory:"
+		cfg.DB = testutil.NewMemoryDB(t)
 		if cfg.MediaDir == "" {
 			cfg.MediaDir = t.TempDir()
 		}
