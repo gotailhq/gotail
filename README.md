@@ -397,7 +397,7 @@ Everything is explicit, in your code — the framework reads no environment vari
 | Field | Meaning | Default |
 |---|---|---|
 | `Debug` | Prints every request (method, path, status, duration), and informs about what the framework is doing | `false` |
-| `SecretKey` | Reserved for signed tokens | — |
+| `SecretKey` | Signing secret for session authentication; changing it ends every session | — |
 | `DB` | `*gorm.DB`, the database the app runs on | SQLite at `gotail.db` |
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
 | `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
