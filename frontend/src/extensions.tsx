@@ -123,6 +123,13 @@ export type ActionSpec = {
   // confirmLabel is what the dialog's button says, when the action's own label is
   // not an instruction — "Run the audit" rather than "Audit site".
   confirmLabel?: string;
+  // when decides whether the action is offered here at all: false and there is no
+  // button, no menu item and nothing to read. It is given the same context why is —
+  // the rows, the place, and in a form the values being edited — so a registration can
+  // be offered in a form and not in a row. Leaving it out offers the action everywhere
+  // it fits. For "offered, but not usable yet" use why instead: a disabled button
+  // teaches the editor what would make it available, a hidden one teaches nothing.
+  when?: (ctx: ActionContext) => boolean;
   // tone marks a destructive action, the way the framework draws its own.
   tone?: "default" | "danger";
   run: (ctx: ActionContext) => void | { results?: unknown[] } | Promise<void | { results?: unknown[] }>;
@@ -403,9 +410,10 @@ export function actionsFor(reg: Registry, q: ActionQuery): ActionView[] {
   const out: ActionView[] = [];
   for (const spec of reg.actions) {
     if (spec.resource !== q.resource || !placesOf(spec).includes(q.place) || !q.held(spec.perm)) continue;
+    const ctx = actionContext(q.helpers, q.resource, q.place, q.targets, { data: q.data, save: q.save, refresh: q.refresh });
+    if (!askWhen(spec, ctx)) continue;
     const fits = fitsTargets(spec, q.targets);
     if (!fits && q.place !== "toolbar") continue;
-    const ctx = actionContext(q.helpers, q.resource, q.place, q.targets, { data: q.data, save: q.save, refresh: q.refresh });
     const own = askWhy(spec, ctx);
     const why = fits ? own : reasonFor(spec, q.targets);
     out.push({ spec, why, disabled: !fits || !!own });
@@ -425,6 +433,18 @@ export function useActions(q: Omit<ActionQuery, "held" | "helpers">): ActionView
 
 // askWhy asks an action why it cannot run. A script''s own bug must not take the
 // screen down with it: a throw is treated as "no reason" and left in the console.
+// askWhen asks whether an action is offered here at all. A script that throws while
+// answering is taken to mean yes, so its own bug cannot take an action away from the
+// editor without saying so.
+export function askWhen(spec: ActionSpec, ctx: ActionContext): boolean {
+  try {
+    return spec.when?.(ctx) ?? true;
+  } catch (e) {
+    console.error(`gotail: the when of action ${spec.key} threw`, e);
+    return true;
+  }
+}
+
 export function askWhy(spec: ActionSpec, ctx: ActionContext): string {
   try {
     return spec.why?.(ctx) ?? "";

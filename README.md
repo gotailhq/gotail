@@ -459,10 +459,12 @@ Actions can be registered for any screen, in any of three places — the toolbar
 gotailAdmin.registerPageAction({
   key: "export",
   label: "Export",
+  description: "Download as JSON.",      // the tooltip, and the menu item's second line
   place: ["toolbar", "row", "form"],     // the selection toolbar, the row's icons, the form's action bar
   perm: "page:view",
   types: ["models.ArticlePage"],
-  why: ({ pages }) => "",                // the reason shown when the action is unavailable
+  why: ({ pages }) => "",                // disables the action if any message returned
+  when: ({ pages }) => pages.some((p) => p.live),  // hiddes it completely unless live page is selected
   confirm: ({ pages }) => `Export ${pages.length} page(s)?`,
   run: async ({ pages, api, toast, refresh, data, save }) => {
     if (save) await save();              // the form's own save, the one Publish uses

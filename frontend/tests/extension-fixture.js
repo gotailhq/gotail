@@ -96,8 +96,27 @@
       label: "Word count",
       description: "Count the words in this document.",
       place: ["row"],
+      // Says yes here, so the checks that expect this action to be offered also cover
+      // the case where when answers true.
+      when: function (ctx) {
+        return !!ctx.documents[0].label;
+      },
       run: function (ctx) {
         ctx.toast("ok", "Counted " + ctx.documents[0].label + ".");
+      },
+    });
+
+    // Registered and never offered: what a project uses when an action would only
+    // confuse the editor on this screen — the wrong content, a feature it has off.
+    g.registerMediaAction({
+      key: "fixture.mediaHidden",
+      label: "Never offered",
+      place: ["row"],
+      when: function () {
+        return false;
+      },
+      run: function (ctx) {
+        ctx.toast("error", "This must never run.");
       },
     });
 

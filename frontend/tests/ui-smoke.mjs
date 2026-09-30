@@ -671,6 +671,13 @@ async function checkExtensionPoints() {
     mediaMenu.describedText.includes("Look for missing alt text"),
     JSON.stringify(mediaMenu)
   );
+  // The fourth row action says when: false, so it is not there at all — no button, no
+  // item, nothing to read.
+  check(
+    "an action whose when says no is not offered at all",
+    mediaMenu.labels.length === 3 && !mediaMenu.labels.some((text) => text.includes("Never offered")),
+    JSON.stringify(mediaMenu.labelCount ?? mediaMenu.labels)
+  );
   check(
     "the menu holds every action registered for the row",
     ["Check image", "Suggest alt text", "Show metadata"].every((label) =>
