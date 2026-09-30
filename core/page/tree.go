@@ -221,10 +221,17 @@ func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
 
 // GetPageByPath loads a BasePage by its materialized path.
 func (s *Store) GetPageByPath(ctx context.Context, path Ltree) (*BasePage, error) {
-	var p BasePage
-	if err := s.db.WithContext(ctx).Where("path = ?", string(path)).First(&p).Error; err != nil {
+	// Find, not First: a URL that matches no page is a 404, which is the usual
+	// answer for a mistyped address and for every asset a browser asks for. First
+	// would write "record not found" to the query log for each of them.
+	var found []BasePage
+	if err := s.db.WithContext(ctx).Where("path = ?", string(path)).Limit(1).Find(&found).Error; err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
 		return nil, ErrNotFound
 	}
+	p := found[0]
 	s.stampURLBases(ctx, &p)
 	return &p, nil
 }

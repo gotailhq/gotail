@@ -498,3 +498,52 @@ func TestAdminTagsPrecedeTheBundle(t *testing.T) {
 		t.Errorf("the tags are not before the bundle: tags at %d, bundle at %d:\n%s", i, j, got)
 	}
 }
+
+// TestPublicFavicon: the icon a browser asks for on every site is answered from the
+// static directory or the admin's own, rather than falling through the page and
+// redirect lookups to a 404.
+func TestPublicFavicon(t *testing.T) {
+	page.ResetPageTypes()
+	// A type that renders nothing: the icon is served for an API-only project too.
+	page.RegisterPageType(&apiOnlyPage{})
+
+	staticDir := t.TempDir()
+	app, err := New(Config{
+		SecretKey: testutil.SecretKey,
+		DB:        testutil.NewMemoryDB(t),
+		SiteName:  "Favicon",
+		StaticDir: staticDir,
+		MediaDir:  t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+
+	get := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/favicon.ico", nil))
+		return w
+	}
+
+	w := get()
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /favicon.ico = %d, want 200", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/") {
+		t.Errorf("Content-Type = %q, want an image", ct)
+	}
+	if w.Body.Len() == 0 {
+		t.Error("the icon is empty")
+	}
+
+	// The project's own icon wins.
+	own := []byte("\x00\x00\x01\x00project icon")
+	if err := os.WriteFile(filepath.Join(staticDir, "favicon.ico"), own, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); got.Body.String() != string(own) {
+		t.Errorf("served %q, want the project's own icon", got.Body.String())
+	}
+}

@@ -417,10 +417,6 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `Debug` | Prints every request (method, path, status, duration), and informs about what the framework is doing | `false` |
 
 
-## Databases
-
-With `DB` unset the app opens SQLite at `gotail.db` in the working directory (add it to your `.gitignore`). To use anything else — `:memory:` for a throwaway database, PostgreSQL, or SQLite with a pool, a busy timeout or query logging — open the handle yourself and pass it as `DB`: gotail migrates it, uses it as it comes, and leaves it open when the app closes.
-
 
 ## Admin extensions
 

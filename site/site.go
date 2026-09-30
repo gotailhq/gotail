@@ -36,7 +36,10 @@ type Handler struct {
 	mediaStore *media.Store
 	staticDir  string
 	baseURL    string
-	templates  sync.Map // page template path -> *template.Template (cached, page parsed in)
+	// favicon answers /favicon.ico when the project has no icon of its own: the
+	// admin's, passed in by the application. Nil means the path 404s.
+	favicon   []byte
+	templates sync.Map // page template path -> *template.Template (cached, page parsed in)
 	// layouts caches the shared set of a template directory: its layouts and
 	// partials, parsed once. Every page in that directory gets a copy of it with
 	// the page parsed in, so one page's blocks never reach another page.
@@ -77,6 +80,13 @@ func (h *Handler) WithRedirects(store *redirect.Store) *Handler {
 	return h
 }
 
+// UseFavicon is the icon the site answers /favicon.ico with when the project has
+// none in its static directory. Left unset, the path is a 404 like any other.
+func (h *Handler) UseFavicon(icon []byte) *Handler {
+	h.favicon = icon
+	return h
+}
+
 // Register mounts the public routes on mux: media and static files, the SEO
 // endpoints, and page serving for everything else — any path nothing else
 // claims is a page URL. More specific patterns (the admin's /admin/, media
@@ -95,9 +105,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 }
 
 // RegisterAssets mounts the routes that serve files rather than pages: stored
-// media at /media/* and the project's static directory at /static/*. Neither
-// is a catch-all, so they coexist with an application's own routes and with
-// the admin's.
+// media at /media/*, the project's static directory at /static/*, and the icon
+// browsers ask for on every site they visit at /favicon.ico. None is a
+// catch-all, so they coexist with an application's own routes and with the
+// admin's.
 //
 // They stay served even when no page type renders a public page: the admin's
 // media library points its thumbnails at /media/*, and a project's own
@@ -106,29 +117,58 @@ func (h *Handler) Register(mux *http.ServeMux) {
 func (h *Handler) RegisterAssets(mux *http.ServeMux) {
 	mux.HandleFunc("GET /media/{path...}", h.serveMedia)
 	mux.HandleFunc("GET /static/{path...}", h.serveStatic)
+	// Answered here rather than by page serving: a browser asks for it on every
+	// site it visits, and without a route the request reaches the page and redirect
+	// lookups, logs a miss in each and ends in a 404.
+	mux.HandleFunc("GET /favicon.ico", h.serveFavicon)
 }
 
 // serveStatic serves a file from the project's static directory (e.g.
 // /static/style.css -> <staticDir>/style.css). Paths that escape the
 // directory are rejected with 404.
 func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
-	rel := strings.TrimPrefix(r.PathValue("path"), "/")
-	root, err := filepath.Abs(h.staticDir)
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	full, err := filepath.Abs(filepath.Join(root, rel))
-	if err != nil || !strings.HasPrefix(full, root+string(os.PathSeparator)) {
-		h.notFound(w, r)
-		return
-	}
-	info, err := os.Stat(full)
-	if err != nil || info.IsDir() {
+	full, ok := h.staticFile(strings.TrimPrefix(r.PathValue("path"), "/"))
+	if !ok {
 		h.notFound(w, r)
 		return
 	}
 	http.ServeFile(w, r, full)
+}
+
+// staticFile resolves a path inside the project's static directory, reporting
+// whether it is a file that exists there. A path that escapes the directory is
+// not one.
+func (h *Handler) staticFile(rel string) (string, bool) {
+	root, err := filepath.Abs(h.staticDir)
+	if err != nil {
+		return "", false
+	}
+	full, err := filepath.Abs(filepath.Join(root, rel))
+	if err != nil || !strings.HasPrefix(full, root+string(os.PathSeparator)) {
+		return "", false
+	}
+	info, err := os.Stat(full)
+	if err != nil || info.IsDir() {
+		return "", false
+	}
+	return full, true
+}
+
+// serveFavicon answers the icon a browser asks for on every site it visits. The
+// project's own static/favicon.ico wins; otherwise the application's, which is the
+// admin's icon unless a project hands over another.
+func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
+	if full, ok := h.staticFile("favicon.ico"); ok {
+		http.ServeFile(w, r, full)
+		return
+	}
+	if len(h.favicon) == 0 {
+		h.notFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/x-icon")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(h.favicon)
 }
 
 // ServePage serves the live page at the request URL. It is exported because it

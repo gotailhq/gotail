@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -43,6 +44,51 @@ func (s *Store) SiteStamp(ctx context.Context) string {
 	return local + "." + s.gens.Stamp(ctx, cache.ScopeSites)
 }
 
+// loopbackHosts are the spellings of the local machine that a site's hostname
+// can use.
+var loopbackHosts = []string{"localhost", "127.0.0.1", "::1"}
+
+// requestHostname is the host part of a Request's Host header: lower case, with
+// the port removed. An IPv6 literal is bracketed when it carries a port, and its
+// colons are part of the address either way, so only a host with a single colon
+// and digits after it is cut.
+func requestHostname(host string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if strings.HasPrefix(host, "[") {
+		if end := strings.IndexByte(host, ']'); end > 0 {
+			return host[1:end]
+		}
+		return host
+	}
+	first := strings.IndexByte(host, ':')
+	if first >= 0 && strings.LastIndexByte(host, ':') == first && isDigits(host[first+1:]) {
+		return host[:first]
+	}
+	return host
+}
+
+// isDigits reports whether s is one or more digits, which is what a port is.
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// loopbackName reports whether a hostname is the machine itself.
+func loopbackName(host string) bool {
+	if host == "localhost" || host == "::1" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // siteChanged invalidates every cache derived from the sites table.
 func (s *Store) siteChanged(ctx context.Context) {
 	s.writes.Add(1)
@@ -53,42 +99,48 @@ func (s *Store) siteChanged(ctx context.Context) {
 }
 
 // FindSiteForRequest resolves the site serving a request host: an exact
-// hostname match wins, then the default site. Port is not part of the match.
+// hostname match wins, then any other spelling of the loopback host, then the
+// default site. Port is not part of the match.
 func (s *Store) FindSiteForRequest(ctx context.Context, host string) (*Site, error) {
-	host = strings.ToLower(strings.TrimSpace(host))
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		host = host[:i] // strip the port from "host:port"
+	host = requestHostname(host)
+	// One query for the host and every spelling of the loopback host: the hostnames
+	// a site might be configured with, asked for at once. Asking twice would leave a
+	// miss in the query log for a request that is perfectly ordinary.
+	wanted := []string{host}
+	if loopbackName(host) {
+		// localhost and 127.0.0.1 are the same machine. A site is configured with
+		// one spelling and reached with another — a browser, curl and a test each
+		// pick their own — so either has to answer for both.
+		wanted = append(wanted, loopbackHosts...)
 	}
-	var out Site
-	err := s.db.WithContext(ctx).Where("hostname = ?", host).First(&out).Error
-	if err == nil {
-		return &out, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	var found []Site
+	if err := s.db.WithContext(ctx).Where("hostname IN ?", wanted).Order("id").Find(&found).Error; err != nil {
 		return nil, err
 	}
-	var dflt Site
-	err = s.db.WithContext(ctx).Where("is_default_site = ?", true).First(&dflt).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrNoSite
+	// The exact spelling wins over another way of writing the same host.
+	for i := range found {
+		if strings.EqualFold(found[i].Hostname, host) {
+			return &found[i], nil
+		}
 	}
-	if err != nil {
-		return nil, err
+	if len(found) > 0 {
+		return &found[0], nil
 	}
-	return &dflt, nil
+	return s.FindDefaultSite(ctx)
 }
 
-// FindDefaultSite returns the default site, or ErrNoSite when there is none.
+// FindDefaultSite returns the default site, or ErrNoSite when there is none. It
+// reads with Find rather than First: a database with no default site is a state to
+// report, not a query error to log on every request.
 func (s *Store) FindDefaultSite(ctx context.Context) (*Site, error) {
-	var out Site
-	err := s.db.WithContext(ctx).Where("is_default_site = ?", true).First(&out).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrNoSite
-	}
-	if err != nil {
+	var found []Site
+	if err := s.db.WithContext(ctx).Where("is_default_site = ?", true).Order("id").Limit(1).Find(&found).Error; err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if len(found) == 0 {
+		return nil, ErrNoSite
+	}
+	return &found[0], nil
 }
 
 // EnsureDefaultSite creates the default site pointing at rootPage when no

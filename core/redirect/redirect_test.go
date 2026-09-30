@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/redirect"
 	"github.com/gotailhq/gotail/internal/testutil"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // newEnv builds a database with a page tree and one site, which is what a
@@ -387,5 +390,35 @@ func TestDeleteByPage(t *testing.T) {
 	}
 	if len(left) != 1 || left[0].OldPath != "/elsewhere" {
 		t.Errorf("after cleanup: %+v", left)
+	}
+}
+
+// gormQuiet fails a test when gorm reports a query error, which keeps the rule "a
+// lookup that finds nothing is an answer, not an error" honest: First logs every
+// miss, Find logs none.
+type gormQuiet struct {
+	logger.Interface
+	t *testing.T
+}
+
+func (l gormQuiet) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
+	if err == nil {
+		return
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		l.t.Errorf("gorm logged a missing row: %v", err)
+		return
+	}
+	l.t.Logf("gorm reported: %v", err)
+}
+
+// TestResolveMissIsQuiet: a path with no redirect is the usual answer — every 404
+// walks this — and it must not write to the query log.
+func TestResolveMissIsQuiet(t *testing.T) {
+	quiet := &gormQuiet{Interface: logger.Default, t: t}
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}).Session(&gorm.Session{Logger: quiet})
+	s := redirect.NewStore(db)
+	if got, ok := s.Resolve(context.Background(), 1, "/nothing-serves-this"); ok {
+		t.Errorf("a path with no redirect resolved to %+v", got)
 	}
 }

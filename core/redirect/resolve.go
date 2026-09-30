@@ -5,8 +5,6 @@ import (
 	"errors"
 	"strings"
 
-	"gorm.io/gorm"
-
 	"github.com/gotailhq/gotail/core/page"
 )
 
@@ -110,17 +108,20 @@ func relativePath(url string) (string, bool) {
 
 // byPath loads the redirect for a path, or nil when there is none.
 func (s *Store) byPath(ctx context.Context, siteID uint, path string) (*Redirect, error) {
-	var out Redirect
+	// Find, not First: most paths have no redirect — every 404 checks — and First
+	// logs a miss for each of those checks.
+	var found []Redirect
 	err := s.db.WithContext(ctx).
 		Where("site_id = ? AND old_path = ?", siteID, path).
-		First(&out).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
+		Limit(1).
+		Find(&found).Error
 	if err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if len(found) == 0 {
+		return nil, nil
+	}
+	return &found[0], nil
 }
 
 // livePage loads a published page, or fails for one that is gone or is a draft.

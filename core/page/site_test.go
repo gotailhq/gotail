@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/internal/testutil"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func newSiteStore(t *testing.T) (*page.Store, *page.BasePage) {
@@ -83,6 +86,31 @@ func TestFindSiteForRequest(t *testing.T) {
 	if site.Hostname != "exact.example" || site.IsDefaultSite {
 		t.Errorf("expected exact match, got %+v", site)
 	}
+
+	// One spelling of the loopback host answers for the others: a site configured
+	// as localhost is reached as 127.0.0.1 and as [::1], with or without a port.
+	if err := s.CreateSite(ctx, &page.Site{Hostname: "localhost", Port: 8081, RootPageID: root.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"localhost", "LOCALHOST:8081", "127.0.0.1", "127.0.0.1:8081", "::1", "[::1]:8081"} {
+		site, err := s.FindSiteForRequest(ctx, host)
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		if site.Hostname != "localhost" {
+			t.Errorf("%s resolved to %q, want the localhost site", host, site.Hostname)
+		}
+	}
+
+	// And the same rule the other way: a site configured with the address is
+	// reached by the name. Its own store, so no earlier site can match first.
+	ipStore, ipRoot := newSiteStore(t)
+	if err := ipStore.CreateSite(ctx, &page.Site{Hostname: "127.0.0.1", Port: 8081, RootPageID: ipRoot.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ipStore.FindSiteForRequest(ctx, "localhost:8081"); err != nil || got.Hostname != "127.0.0.1" {
+		t.Errorf("localhost resolved to %+v (err %v), want the 127.0.0.1 site", got, err)
+	}
 }
 
 func TestSiteCRUD(t *testing.T) {
@@ -140,5 +168,46 @@ func TestRelativeURL(t *testing.T) {
 		if got := page.RelativeURL(root, path); got != want {
 			t.Errorf("RelativeURL(root, %q) = %q, want %q", path, got, want)
 		}
+	}
+}
+
+// gormQuiet fails a test when gorm reports a query error. It keeps the rule "a
+// lookup that finds nothing is an answer, not an error" honest: First logs every
+// miss, Find logs none.
+type gormQuiet struct {
+	logger.Interface
+	t *testing.T
+}
+
+func (l gormQuiet) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
+	if err == nil {
+		return
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		l.t.Errorf("gorm logged a missing row: %v", err)
+		return
+	}
+	l.t.Logf("gorm reported: %v", err)
+}
+
+// TestLookupsThatFindNothingAreQuiet: the lookups a request makes when nothing
+// matches — a host no site claims, a URL no page serves — answer without a line in
+// the query log. Before this, a request to a hostname other than the site's own
+// logged a miss on every visit, and so did every 404.
+func TestLookupsThatFindNothingAreQuiet(t *testing.T) {
+	registerTestTypes(t)
+	quiet := &gormQuiet{Interface: logger.Default, t: t}
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}).Session(&gorm.Session{Logger: quiet})
+	s := page.NewStore(db)
+	ctx := context.Background()
+
+	for _, host := range []string{"unknown.example", "127.0.0.1", "localhost:8081", "[::1]:8081"} {
+		if _, err := s.FindSiteForRequest(ctx, host); !errors.Is(err, page.ErrNoSite) {
+			t.Errorf("%s = %v, want ErrNoSite", host, err)
+		}
+	}
+
+	if _, err := s.GetPageByPath(ctx, page.Ltree("root.nothing.here")); !errors.Is(err, page.ErrNotFound) {
+		t.Errorf("missing page = %v, want ErrNotFound", err)
 	}
 }

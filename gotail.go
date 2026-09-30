@@ -931,6 +931,8 @@ func (a *App) rebuildSearchIndex() {
 // page type a template and restarts.
 func (a *App) mountPublicSite() {
 	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL).UseCache(a.appCache).
+		// The icon for /favicon.ico when the project has none of its own.
+		UseFavicon(adminFavicon()).
 		WithRedirects(a.redirects()).
 		// Somewhere to report what a visitor cannot be told: a 500's cause, a
 		// template that does not parse, an error page falling back.

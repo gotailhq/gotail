@@ -23,6 +23,16 @@ import (
 //go:embed all:frontend/dist
 var webFS embed.FS
 
+// adminFavicon is the admin's icon, which a site answers /favicon.ico with when the
+// project has none of its own: browsers ask for it on every site they visit.
+func adminFavicon() []byte {
+	icon, err := fs.ReadFile(webFS, "frontend/dist/favicon.ico")
+	if err != nil {
+		return nil
+	}
+	return icon
+}
+
 // assetETags remembers the ETag of every embedded asset. The bytes cannot
 // change while the process runs, so each file is hashed once and the answer is
 // reused; a revalidation is then a header comparison rather than a body.
