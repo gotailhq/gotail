@@ -401,6 +401,8 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
 | `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
 | `Cache` | `cache.Cache`, for site lookups and rendered pages | `cache.Memory` |
+| `AdminScripts` | URLs the admin loads on every page, after its own code | — |
+| `AdminStyles` | Style sheet URLs the admin loads | — |
 | `SiteName` | Name shown across the admin | `GoTail` |
 | `MediaDir` | Upload directory on disk | `media` |
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
@@ -420,6 +422,37 @@ Everything is explicit, in your code — the framework reads no environment vari
 With `DB` unset the app opens SQLite at `gotail.db` in the working directory (add it to your `.gitignore`). To use anything else — `:memory:` for a throwaway database, PostgreSQL, or SQLite with a pool, a busy timeout or query logging — open the handle yourself and pass it as `DB`: gotail migrates it, uses it as it comes, and leaves it open when the app closes.
 
 
+## Admin extensions
+
+The admin loads scripts you give it, after its own code, so a project — or a library the project imports — can add to the admin without rebuilding it.
+
+A project points at URLs it serves itself:
+
+```go
+gotail.Config{
+	AdminScripts: []string{"/my-admin/charts.js"},
+	AdminStyles:  []string{"/my-admin/charts.css"},
+}
+```
+
+A library ships its own bytes instead, from its own package:
+
+```go
+app.RegisterAdminScript(chartsJS)
+app.RegisterAdminStyle(chartsCSS)
+```
+
+Either way the script registers against the API the shell defines before anything else runs:
+
+```js
+gotailAdmin.registerNavItem({ label: "Reports", to: "/reports", perm: "page:view", render: (el, { api }) => { … } });
+gotailAdmin.registerDashboardCard({ title: "Sales", render: (el, { api }) => { … } });
+gotailAdmin.registerBlockEditor("struct.chart", { render: (el, { value, onChange }) => { … } });
+
+gotailAdmin.ready(({ api, hasPerm, navigate, toast, ui }) => { … });
+```
+
+`api`, `hasPerm`, `navigate` and `toast` are the ones the admin's own screens use, and `ui.mount(el, element)` renders with the admin's React and its components — a script that brings its own React breaks hooks and context. None of it authorizes anything: the API decides, and `hasPerm` only keeps the UI honest.
 ## Development
 
 ```sh

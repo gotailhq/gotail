@@ -2,6 +2,8 @@ package gotail
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -368,5 +370,131 @@ func TestTemplatePathlessServedPageIs404(t *testing.T) {
 	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "HOME-PAGE") {
 		t.Errorf("GET / = %d %q", w.Code, w.Body.String())
+	}
+}
+
+// adminExtrasApp builds a started app whose admin shell can be served.
+func adminExtrasApp(t *testing.T, cfg Config) *App {
+	t.Helper()
+	cfg.DB = testutil.NewMemoryDB(t)
+	cfg.SecretKey = testutil.SecretKey
+	cfg.MediaDir = t.TempDir()
+	if cfg.SiteName == "" {
+		cfg.SiteName = "Extras"
+	}
+	app, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	app.Setup()
+	return app
+}
+
+// serveAdmin answers one request through the app's handler.
+func serveAdmin(app *App, path string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	return w
+}
+
+// adminScriptURL is where a script's bytes are served from.
+func adminScriptURL(script []byte) string {
+	sum := sha256.Sum256(script)
+	return "/admin/ext/" + hex.EncodeToString(sum[:8]) + ".js"
+}
+
+// adminStyleURL is the same for a style sheet.
+func adminStyleURL(style []byte) string {
+	sum := sha256.Sum256(style)
+	return "/admin/ext/" + hex.EncodeToString(sum[:8]) + ".css"
+}
+
+// TestAdminScriptIsServedAndLoaded: a script registered with the app is served
+// from a URL carrying its hash and loaded by the admin shell, once, after the
+// bootstrap that defines the API it registers against.
+func TestAdminScriptIsServedAndLoaded(t *testing.T) {
+	app := adminExtrasApp(t, Config{})
+	script := []byte("window.gotailAdmin.ready(function () { document.title = 'charts'; });\n")
+	app.RegisterAdminScript(script)
+	app.RegisterAdminScript(script) // the same bytes are one asset
+
+	shell := serveAdmin(app, "/admin/").Body.String()
+	url := adminScriptURL(script)
+	if n := strings.Count(shell, `src="`+url+`"`); n != 1 {
+		t.Errorf("the shell carries the script %d times, want 1:\n%s", n, shell)
+	}
+	bootstrap := adminScriptURL([]byte(adminBootstrap))
+	if i, j := strings.Index(shell, bootstrap), strings.Index(shell, url); i < 0 || j < 0 || i > j {
+		t.Errorf("the bootstrap is not the first script: bootstrap at %d, script at %d", i, j)
+	}
+	// The bundle's own tag is in the body, so everything the shell carries in
+	// its head — the bootstrap included — is defined before the bundle runs.
+	if i, j := strings.Index(shell, bootstrap), strings.Index(shell, "/admin/assets/"); i < 0 || j < 0 || i > j {
+		t.Errorf("the bootstrap does not come before the bundle: bootstrap at %d, bundle at %d", i, j)
+	}
+
+	w := serveAdmin(app, url)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", url, w.Code)
+	}
+	if got := w.Body.Bytes(); string(got) != string(script) {
+		t.Errorf("served %q, want %q", got, script)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
+		t.Errorf("Content-Type = %q, want javascript", ct)
+	}
+	if cc := w.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("Cache-Control = %q, want an immutable asset", cc)
+	}
+	if code := serveAdmin(app, "/admin/ext/0000000000000000.js").Code; code != http.StatusNotFound {
+		t.Errorf("an unregistered script = %d, want 404", code)
+	}
+}
+
+// TestAdminStyleAndConfigURLs: style sheets are served and linked, the URLs
+// Config points at are loaded after the registered scripts, and an URL from
+// another origin is allowed by the admin's policy.
+func TestAdminStyleAndConfigURLs(t *testing.T) {
+	app := adminExtrasApp(t, Config{
+		AdminScripts: []string{"/my-admin/charts.js", "https://cdn.example.com/plot.js"},
+		AdminStyles:  []string{"https://cdn.example.com/plot.css"},
+	})
+	style := []byte(".chart { height: 12rem }\n")
+	app.RegisterAdminStyle(style)
+
+	w := serveAdmin(app, "/admin/")
+	shell := w.Body.String()
+	styleURL := adminStyleURL(style)
+	if !strings.Contains(shell, `href="`+styleURL+`"`) {
+		t.Errorf("the shell does not link the registered style:\n%s", shell)
+	}
+	bootstrap, local, cdn := strings.Index(shell, "/admin/ext/"), strings.Index(shell, "/my-admin/charts.js"), strings.Index(shell, "https://cdn.example.com/plot.js")
+	if bootstrap < 0 || local < 0 || cdn < 0 || !(bootstrap < local && local < cdn) {
+		t.Errorf("load order is wrong: bootstrap %d, configured path %d, cdn %d", bootstrap, local, cdn)
+	}
+
+	csp := w.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "script-src '"+"self' https://cdn.example.com") {
+		t.Errorf("the policy does not allow the configured script origin: %q", csp)
+	}
+	if !strings.Contains(csp, "style-src '"+"self' 'unsafe-inline' https://cdn.example.com") {
+		t.Errorf("the policy does not allow the configured style origin: %q", csp)
+	}
+	if strings.Contains(csp, "/my-admin") {
+		t.Errorf("a same-origin path needs no policy source of its own: %q", csp)
+	}
+}
+
+// TestAdminTagsPrecedeTheBundle: the tags go before the bundle's own script tag
+// even when something else mentions an asset path first.
+func TestAdminTagsPrecedeTheBundle(t *testing.T) {
+	x := newAdminExtras()
+	html := []byte(`<head><link rel="modulepreload" href="/admin/assets/index.js">` +
+		`<script type="module" src="/admin/assets/index.js"></script></head><body></body>`)
+	got := string(x.inject(html))
+	i, j := strings.Index(got, "/admin/ext/"), strings.Index(got, `<script type="module" src="/admin/assets/`)
+	if i < 0 || j < 0 || i > j {
+		t.Errorf("the tags are not before the bundle: tags at %d, bundle at %d:\n%s", i, j, got)
 	}
 }

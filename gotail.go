@@ -81,6 +81,12 @@ type Config struct {
 	// Cache is the shared cache used by GoTail for derived state. Unset uses an
 	// in-memory cache local to the process.
 	Cache cache.Cache
+	// AdminScripts are URLs loaded on every admin page, after the framework's own
+	// code and whatever a library registered with RegisterAdminScript.
+	// AdminStyles is the same for style sheets. An entry may be a path this app
+	// serves or an absolute URL.
+	AdminScripts []string
+	AdminStyles  []string
 	// MaxUploadSize is the largest file an upload may carry, in bytes. Unset (0)
 	// uses media.DefaultMaxUploadSize (32 MiB); a negative value removes the
 	// limit, for a project that really does want multi-gigabyte uploads.
@@ -205,6 +211,7 @@ type App struct {
 	catalog    *i18n.MessageCatalog
 	searchB    search.SearchBackend
 	appCache   cache.Cache
+	extras     *adminExtras
 	adminSrv   *admin.Server
 	siteH      *site.Handler
 	logger     *slog.Logger
@@ -393,6 +400,10 @@ func New(cfg Config) (*App, error) {
 		searchBackend = search.NewSimpleBackend(db)
 	}
 
+	// What the admin loads besides the framework's own bundle.
+	extras := newAdminExtras()
+	extras.addURLs(cfg.AdminScripts, cfg.AdminStyles)
+
 	app := &App{
 		cfg:        cfg,
 		ownsDB:     cfg.DB == nil,
@@ -405,6 +416,7 @@ func New(cfg Config) (*App, error) {
 		catalog:    catalog,
 		searchB:    searchBackend,
 		appCache:   appCache,
+		extras:     extras,
 		logger:     defaultLogger(cfg.Debug),
 	}
 	app.warnSecretKey(cfg.SecretKey)
@@ -1218,7 +1230,7 @@ func (a *App) setupNoRoute() {
 	if !a.fallbacksWired.CompareAndSwap(false, true) {
 		return
 	}
-	spa := func(w http.ResponseWriter, r *http.Request) { serveSPA(w, r, a.cfg.SiteName) }
+	spa := func(w http.ResponseWriter, r *http.Request) { serveSPA(w, r, a.cfg.SiteName, a.extras) }
 	a.mux.HandleFunc("/admin/", spa)
 	a.mux.HandleFunc("/admin", spa)
 }

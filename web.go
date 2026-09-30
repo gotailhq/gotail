@@ -88,32 +88,44 @@ const siteMeta = `name="gotail-site" content=""`
 // The site's name goes in too. It is the one piece of site information the
 // client needs before it has a session — the sign-in screen says which site it
 // is signing into — and every API route that could answer is behind one.
-func theShell(siteName string) (string, []byte, string) {
+func theShell(siteName string, extras *adminExtras) (string, []byte, string) {
 	bundleOnce.Do(buildBundle)
-	if v, ok := shells.Load(siteName); ok {
+	key := siteName
+	if extras != nil {
+		key = extras.key(siteName)
+	}
+	if v, ok := shells.Load(key); ok {
 		s := v.(shell)
 		return buildID, s.html, s.etag
 	}
 	html := bytes.Replace(shellBase, []byte(siteMeta),
 		[]byte(`name="gotail-site" content="`+template.HTMLEscapeString(siteName)+`"`), 1)
+	if extras != nil {
+		html = extras.inject(html)
+	}
 	sum := sha256.Sum256(html)
 	s := shell{html: html, etag: `"` + hex.EncodeToString(sum[:8]) + `"`}
-	shells.Store(siteName, s)
+	shells.Store(key, s)
 	return buildID, s.html, s.etag
 }
 
-// setAdminCSP puts DefaultAdminCSP on the response. The public site is sent
-// none: it renders a project's templates.
-func setAdminCSP(w http.ResponseWriter) {
-	w.Header().Set("Content-Security-Policy", DefaultAdminCSP)
+// setAdminCSP puts the admin's policy on the response: the default, plus the
+// origins of anything the app loads from elsewhere. The public site is sent none:
+// it renders a project's templates.
+func setAdminCSP(w http.ResponseWriter, extras *adminExtras) {
+	if extras == nil {
+		w.Header().Set("Content-Security-Policy", DefaultAdminCSP)
+		return
+	}
+	w.Header().Set("Content-Security-Policy", extras.csp())
 }
 
 // serveSPA serves the embedded SPA for /admin/* paths. A request matching an
 // asset (JS, CSS, fonts, images) is served directly; anything else falls back
 // to index.html so the client-side router can handle it. siteName is the name
 // the shell carries for the sign-in screen.
-func serveSPA(w http.ResponseWriter, r *http.Request, siteName string) {
-	setAdminCSP(w)
+func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *adminExtras) {
+	setAdminCSP(w, extras)
 	rel := ""
 	switch p := r.URL.Path; {
 	case p == "/admin" || p == "/admin/":
@@ -121,7 +133,19 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string) {
 	case strings.HasPrefix(p, "/admin/"):
 		rel = strings.TrimPrefix(p, "/admin/")
 	}
-	id, html, etag := theShell(siteName)
+	id, html, etag := theShell(siteName, extras)
+
+	// The app's own scripts and style sheets are served before the embedded
+	// bundle is looked in: they are content-addressed and live outside it.
+	if rest, ok := strings.CutPrefix(rel, "ext/"); ok {
+		if extras != nil && extras.serve(w, "ext/"+rest) {
+			return
+		}
+		// A file that was never registered, or a URL from an older build: a
+		// browser asking for a script cannot use the shell.
+		http.NotFound(w, r)
+		return
+	}
 
 	if rel != "" && rel != "index.html" && !strings.Contains(rel, "..") {
 		path, versioned := assetPath(rel, id)

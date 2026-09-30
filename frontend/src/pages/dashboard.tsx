@@ -3,6 +3,7 @@ import { Table } from "@heroui/react";
 import { ApiError } from "../api";
 import { useApiQuery } from "../query";
 import { ActionButton, EmptyState, ErrorBanner, MutedText, PageHeader, RevisionStatus, SectionTitle, StatCard, TableSurface } from "../ui";
+import { ExtensionCards } from "../extensions";
 import { FileIcon, HistoryIcon, ImageIcon, PagesIcon, SnippetIcon } from "../icons";
 import { useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
@@ -57,6 +58,9 @@ export function DashboardPage() {
           <StatCard key={s.label} label={s.label} value={s.value} to={s.to} icon={s.icon} />
         ))}
       </div>
+
+      {/* Cards a script registered (see extensions.tsx). */}
+      <ExtensionCards />
 
       {/* Snippet types are optional: a project without any registered type gets
           no empty section, just the revisions feed. */}

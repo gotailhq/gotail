@@ -1,6 +1,7 @@
 import { createBrowserRouter, Outlet } from "react-router-dom";
 import { PERM, RequireAuth } from "./auth";
 import { Shell } from "./chrome";
+import { ExtensionRoute } from "./extensions";
 import { RequireAdminAccess, RequirePermission } from "./guard";
 import { AuditLogPage } from "./pages/audit-log";
 import { DashboardPage } from "./pages/dashboard";
@@ -100,7 +101,9 @@ export const router = createBrowserRouter(
         { path: "audit", element: gate(PERM.auditView, <AuditLogPage />) },
         // Unknown client routes (and router errors) render the admin's own
         // not-found screen instead of React Router's default error page.
-        { path: "*", element: <NotFoundPage />, errorElement: <NotFoundPage /> },
+        // A page a script registered answers for its own path; anything else
+        // renders the admin's not-found screen.
+        { path: "*", element: <ExtensionRoute />, errorElement: <NotFoundPage /> },
       ],
     },
   ],

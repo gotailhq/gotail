@@ -5,6 +5,8 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+
+import { ExtensionIcon, useRegistry } from "./extensions";
 import { Button } from "@heroui/react";
 import { hasPermission, logout, PERM, useAuth, type User } from "./auth";
 import { mark } from "./brand";
@@ -205,6 +207,15 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
     }
   }
   const isDirectSettingsPage = settingTypes.some((t) => loc.pathname === `/settings/${t.table}`);
+
+  // Entries a script registered (see extensions.tsx). They carry the permission
+  // that reveals them, so the sidebar hides what the API would refuse.
+  const registered = useRegistry();
+  for (const n of registered.nav) {
+    const item: NavItem = { to: n.to, label: n.label, icon: <ExtensionIcon className="size-4" />, perm: n.perm };
+    if (n.group === "site") siteItems.push(item);
+    else contentItems.push(item);
+  }
 
   const visibleContent = contentItems.filter((i) => can(i.perm));
   const visibleSite = siteItems.filter((i) => can(i.perm));

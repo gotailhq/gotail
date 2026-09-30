@@ -22,6 +22,7 @@ import { PrimitiveEditor } from "./primitives";
 import { RichTextEditor } from "./richtext";
 import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
 import { RawJsonEditor } from "./rawjson";
+import { ExtensionBlockEditor, useBlockEditor } from "../extensions";
 import { initialBlockValue, type StreamItem } from "./streamfield";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { IconAction } from "../ui";
@@ -45,6 +46,12 @@ export function BlockEditor({
   onChange: (v: any) => void;
   excludePageId?: number;
 }) {
+  // A script can supply the editor for one block type — that is what gives a
+  // library's own block a real editor instead of the raw-JSON fallback — and it
+  // replaces the framework's editor for that type.
+  const custom = useBlockEditor(view.type);
+  if (custom) return <ExtensionBlockEditor spec={custom} value={value} onChange={onChange} />;
+
   const v = value ?? {};
   switch (view.kind) {
     case "text":

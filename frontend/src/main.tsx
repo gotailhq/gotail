@@ -1,11 +1,12 @@
-import { Component, type ReactNode } from "react";
+import { Component, useEffect, type ReactNode } from "react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
 import { Alert, Toast } from "@heroui/react";
 
 import "./index.css";
-import { AuthProvider } from "./auth";
+import { AuthProvider, useAuth } from "./auth";
+import { install } from "./extensions";
 import { QueryProvider } from "./query";
 import { router } from "./router";
 
@@ -39,12 +40,24 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
+// Extensions drains what the shell's scripts registered and installs the helpers
+// they were promised. It re-runs when the account changes, because hasPerm
+// depends on who is signed in.
+function Extensions() {
+  const { user } = useAuth();
+  useEffect(() => {
+    install({ user, navigate: (to) => router.navigate(to) });
+  }, [user]);
+  return null;
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary>
       <Toast.Provider placement="bottom" />
       <QueryProvider>
         <AuthProvider>
+          <Extensions />
           <RouterProvider router={router} />
         </AuthProvider>
       </QueryProvider>
