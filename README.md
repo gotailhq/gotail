@@ -511,3 +511,15 @@ npm run build   # tsc --noEmit && vite build
 ```
 
 Then compile the server again (`go build`, or restart `go run .`) so the new bundle is embedded.
+
+The checks under `frontend/tests` run against a server that is already up. The ones that drive a browser need Chrome listening on `:9333`; the others only need the server:
+
+```sh
+cd frontend
+node tests/dayrange.test.mjs     # the date filter's presets, with the clock pinned
+node tests/ui-smoke.mjs          # the admin screens, over CDP
+node tests/ui-permissions.mjs    # what an account's group may see, over CDP
+node tests/ui-audit.mjs          # the audit log's date filter, over CDP
+./tests/verify-pages.ps1         # the SPA and the JSON API, by request
+./tests/rev-e2e.ps1              # revisions end to end, by request
+```

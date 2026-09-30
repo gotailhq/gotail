@@ -12,7 +12,7 @@
 //
 // Run it in several zones to exercise the maths:
 //
-//   $env:TZ = "Europe/Kiev"; node dayrange.test.mjs
+//   $env:TZ = "Europe/Kiev"; node tests/dayrange.test.mjs
 
 const FIXED_NOW = new Date(2026, 8, 19, 0, 7, 0).getTime();
 const RealDate = Date;
@@ -27,7 +27,7 @@ class FakeDate extends RealDate {
 }
 globalThis.Date = FakeDate;
 
-const { dayRange, matchesPreset, dayRangeLabel, endDay, startDay, localBounds } = await import("./src/dayrange.ts");
+const { dayRange, matchesPreset, dayRangeLabel, endDay, startDay, localBounds } = await import("../src/dayrange.ts");
 
 let failures = 0;
 const check = (name, ok, detail = "") => {

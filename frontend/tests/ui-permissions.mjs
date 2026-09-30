@@ -9,7 +9,7 @@
 //   - the API refuses those routes anyway (the SPA is not the authority)
 //   - /admin/settings/groups is refused and therefore has no sidebar entry
 //
-// Usage: node ui-permissions.mjs [base-url]   (Chrome must listen on :9333)
+// Usage: node tests/ui-permissions.mjs [base-url]   (Chrome must listen on :9333)
 
 const BASE = process.argv[2] ?? "http://localhost:8081";
 const CDP = "http://127.0.0.1:9333";

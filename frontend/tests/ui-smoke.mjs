@@ -4,7 +4,9 @@
 // (such as a checkbox whose control never renders) that type-checking and the
 // JSON API tests cannot see.
 //
-// Usage: node ui-smoke.mjs [base-url]   (default http://localhost:8081)
+// Usage: node tests/ui-smoke.mjs [base-url]   (default http://localhost:8081)
+
+import { readFileSync } from "node:fs";
 
 const BASE = process.argv[2] ?? "http://localhost:8081";
 const CDP = "http://127.0.0.1:9333";
@@ -92,6 +94,12 @@ await new Promise((resolve, reject) => {
 const session = new Session(ws);
 await session.send("Runtime.enable");
 await session.send("Page.enable");
+
+// The extension the checks are about, injected into every document before the
+// shell's own scripts: the fixture waits for the bootstrap and registers against
+// it, which is the path a project's script takes (see extension-fixture.js).
+const extensionFixture = readFileSync(new URL("./extension-fixture.js", import.meta.url), "utf8");
+await session.send("Page.addScriptToEvaluateOnNewDocument", { source: extensionFixture });
 
 // 1. The login screen renders (proves the bundle boots without a render error).
 // The profile is left signed in by the run before this one, so sign out first:
@@ -271,10 +279,10 @@ check(
   await session.evaluate("location.pathname")
 );
 
-// 9b. Extension points, in a function of their own: the checks are about what a
-// registered script reaches, so a project that serves no admin script skips them
-// rather than failing them.
+// 9b. Extension points: what the injected fixture registered has to reach the
+// screens. It is a function of its own only to keep this file readable.
 async function checkExtensionPoints() {
+  check("the injected extension registered with the shell", (await session.evaluate("window.__gotailExtReady === true")) === true);
   // 9b. Extension points. The demo serves demo/extension.js to its own admin, so
   // what a project registers has to travel through the shell's bootstrap, its
   // queue and the registry before it reaches a screen.
@@ -575,11 +583,7 @@ async function checkExtensionPoints() {
 
 }
 
-if (await session.evaluate(`window.__gotailExtReady === true`)) {
-  await checkExtensionPoints();
-} else {
-  console.log("SKIP  the extension checks: no admin script is registered here (demo/extension.js)");
-}
+await checkExtensionPoints();
 
 // 10. The sidebar footer is one account row — avatar and name opening the profile,
 // a single log-out button beside them — that lines up, stays inside the sidebar,
