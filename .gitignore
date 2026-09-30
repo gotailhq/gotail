@@ -29,3 +29,4 @@ frontend/.build/
 .DS_Store
 Thumbs.db
 frontend/.tmp/
+.chrome-ext-profile/

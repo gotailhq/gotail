@@ -91,6 +91,8 @@ function autoCompleteFor(kind: string): string {
   return kind === "password" ? "new-password" : "off";
 }
 
+import { ExtensionFieldEditor, useFieldEditor } from "./extensions";
+
 export function Field({
   field,
   form,
@@ -133,6 +135,21 @@ export function Field({
   // them without a slot prop throws at render time. `Description` is fine
   // because it carries slot="description".
   const withHint = (control: ReactNode) => (hint ? <div>{control}{hint}</div> : control);
+
+  // A script's own editor for this field kind, when one registered it: a
+  // project's field type otherwise renders as the plain input the switch falls
+  // back to.
+  const custom = useFieldEditor(field.kind);
+  if (custom) {
+    return withHint(
+      <ExtensionFieldEditor
+        spec={custom}
+        view={field}
+        value={form.values[field.name] ?? ""}
+        onChange={(v) => set(v as string)}
+      />
+    );
+  }
 
   switch (field.kind) {
     case "select": {

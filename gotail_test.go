@@ -11,6 +11,7 @@ import (
 	"errors"
 	"github.com/gotailhq/gotail/core/cache"
 	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/rbac"
 	"gorm.io/gorm"
 	"image"
 	"image/color"
@@ -1667,5 +1668,41 @@ func TestConfigCarriesTheLoginLimit(t *testing.T) {
 	}
 	if code, body := failingLogin(t, app, "someone@test.dev"); code != http.StatusTooManyRequests {
 		t.Errorf("the request after a limit of 1: %d %s, want 429", code, body)
+	}
+}
+
+// TestAdminExtensionRoute: a route the project or a library registers before
+// Setup is mounted with the admin and answers behind its session check.
+func TestAdminExtensionRoute(t *testing.T) {
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+
+	app.RegisterAdminRoute("charts", rbac.Perm("charts:view"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	app.Setup()
+
+	get := func(cookie string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/admin/api/ext/charts/sales", nil)
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
+		}
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, req)
+		return w
+	}
+
+	if w := get(""); w.Code != http.StatusUnauthorized {
+		t.Errorf("with no session: %d, want 401", w.Code)
+	}
+	if _, err := app.CreateSuperuser("ext@test.dev", "pw-ext", "Ext", "User"); err != nil {
+		t.Fatal(err)
+	}
+	if w := get(signIn(t, app, "ext@test.dev", "pw-ext")); w.Code != http.StatusOK {
+		t.Errorf("as a superuser: %d %s, want 200", w.Code, w.Body.String())
 	}
 }

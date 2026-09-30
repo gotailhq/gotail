@@ -448,11 +448,49 @@ Either way the script registers against the API the shell defines before anythin
 gotailAdmin.registerNavItem({ label: "Reports", to: "/reports", perm: "page:view", render: (el, { api }) => { … } });
 gotailAdmin.registerDashboardCard({ title: "Sales", render: (el, { api }) => { … } });
 gotailAdmin.registerBlockEditor("struct.chart", { render: (el, { value, onChange }) => { … } });
+gotailAdmin.registerFieldEditor("myapp.rating", { render: (el, { value, onChange, view }) => { … } });
+gotailAdmin.registerSlot("page.header", (el, { pageId, type, api }) => { … });
+gotailAdmin.on("save", ({ id, type, data }) => { … });
 
 gotailAdmin.ready(({ api, hasPerm, navigate, toast, ui }) => { … });
 ```
 
 `api`, `hasPerm`, `navigate` and `toast` are the ones the admin's own screens use, and `ui.mount(el, element)` renders with the admin's React and its components — a script that brings its own React breaks hooks and context. None of it authorizes anything: the API decides, and `hasPerm` only keeps the UI honest.
+
+Actions on pages go in three places, and one registration can claim several:
+
+```js
+gotailAdmin.registerPageAction({
+  key: "translate",
+  label: "Translate",
+  place: ["toolbar", "row", "editor"],   // the selection toolbar, the row icons, the editor's bottom bar
+  perm: "page:view",
+  types: ["models.ArticlePage"],         // only these page types; applies(page) for anything else
+  why: (pages) => "",                    // the reason shown when the action is unavailable
+  confirm: (pages) => `Translate ${pages.length} page(s)?`,
+  run: async ({ pages, api, toast, refresh, data, save }) => {
+    if (save) await save();              // the editor's own save, the one Publish uses
+    const { results } = await api.post("/ext/charts/translate", { ids: pages.map((p) => p.id) });
+    return { results };                  // reported per page; the failures stay selected
+  },
+});
+```
+
+An action that does not fit the selection stays in the toolbar, disabled, saying why — the way Move already behaves for a mixed selection — while a row or the editor hides it.
+
+An extension's own endpoints are registered with the app, and inherit the admin's session, permission and audit handling:
+
+```go
+var chartsView = rbac.RegisterGroupsSection("charts", "Charts", "The sales charts.").
+	Add("charts:view", "See the sales charts.")
+
+app.RegisterAdminRoute("charts", chartsView, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Mounted at /admin/api/ext/charts/…, which the admin's own client reaches
+	// as api.get("/ext/charts/sales").
+}))
+```
+
+
 ## Development
 
 ```sh

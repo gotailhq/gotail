@@ -212,11 +212,14 @@ type App struct {
 	searchB    search.SearchBackend
 	appCache   cache.Cache
 	extras     *adminExtras
-	adminSrv   *admin.Server
-	siteH      *site.Handler
-	logger     *slog.Logger
-	ownsDB     bool
-	stopAudit  chan struct{} // closes to stop the audit retention job
+	// extRoutes are extension endpoints registered before the admin was built;
+	// mountAdmin mounts them.
+	extRoutes []extRoute
+	adminSrv  *admin.Server
+	siteH     *site.Handler
+	logger    *slog.Logger
+	ownsDB    bool
+	stopAudit chan struct{} // closes to stop the audit retention job
 	// indexer is the search index's writer, built on first use (see
 	// searchIndexer) because the admin server wants it while the app is still
 	// being assembled.
@@ -806,6 +809,10 @@ func (a *App) mountAdmin() {
 	// recorded, so it needs the default applied too.
 	srv.SetRevisionMaxPerObject(a.revisionMaxPerObject())
 	srv.Mount(a.mux)
+	for _, r := range a.extRoutes {
+		srv.HandleExtension(r.name, r.perm, r.handler)
+	}
+	a.extRoutes = nil
 	a.adminSrv = srv
 }
 

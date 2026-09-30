@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip, Tabs } from "@heroui/react";
 import { api, ApiError } from "../api";
@@ -11,9 +11,10 @@ import { ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { pageItemPath } from "../blocks/chooserdata";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { ExtensionIcon, invokePageAction, publish as publishEvent, Slot, useExtras, usePageActions, type PageRef } from "../extensions";
 
 type EditData = {
-  page: { id: number; path: string; live: boolean; has_unpublished_changes?: boolean; breadcrumbs: Crumb[] };
+  page: { id: number; path: string; type: string; live: boolean; has_unpublished_changes?: boolean; breadcrumbs: Crumb[] };
   fields: FieldView[];
 };
 
@@ -122,6 +123,10 @@ export function PageEditPage() {
   const title = data?.page.breadcrumbs.length ? data.page.breadcrumbs[data.page.breadcrumbs.length - 1].label : "Edit page";
   useDocumentTitle(title);
 
+  // What a page-header listener is given. It holds nothing that changes per
+  // keystroke, so filling the header does not rebuild it while someone types.
+  const headerCtx = useMemo(() => ({ pageId: Number(id), type: data?.page.type }), [id, data?.page.type]);
+
   // The page's own URL, asked for by id rather than read out of a whole-tree
   // index: one row is what the preview needs.
   const { data: own } = useApiQuery<{ rows: { id: number; url?: string }[] }>(pageItemPath(Number(id) || 0), { enabled: !!id });
@@ -145,6 +150,9 @@ export function PageEditPage() {
     try {
       await api.put(`/pages/${id}`, formPayload(data.fields, form));
       toast("ok", "Draft saved");
+      // The stored values are what a listener cares about, so this is published
+      // before the form is reset.
+      publishEvent("save", { id, type: data.page.type, data: { ...form.values } });
       form.reset();
       setBlamedTab("");
       // Refreshes live/has_unpublished_changes so the action bar stays accurate,
@@ -255,6 +263,8 @@ export function PageEditPage() {
         {page.live ? <Chip color="success" variant="soft">Live</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
         {page.has_unpublished_changes && <Chip color="warning" variant="soft">Unpublished changes</Chip>}
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
+        {/* A place a script can add to (see extensions.tsx). */}
+        <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
 
       {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
@@ -325,6 +335,14 @@ export function PageEditPage() {
             <ActionButton to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
               Revisions
             </ActionButton>
+            <EditorActions
+              id={Number(id)}
+              type={data.page.type}
+              title={title}
+              live={isLive}
+              data={form.values}
+              save={save}
+            />
           </>
         }
         destructive={
@@ -366,5 +384,60 @@ export function PageEditPage() {
 
       <UnsavedChangesDialog guard={guard} />
     </div>
+  );
+}
+
+// EditorActions renders the actions a script registered for the page editor. It is
+// a component of its own so the registry hooks live in one place, and it keeps its
+// own busy state: the framework's Save and Publish stay usable while a script's
+// action runs.
+function EditorActions({
+  id,
+  type,
+  title,
+  live,
+  data,
+  save,
+}: {
+  id: number;
+  type: string;
+  title: string;
+  live: boolean;
+  data: Record<string, unknown>;
+  save: () => Promise<void>;
+}) {
+  const refs = useMemo<PageRef[]>(() => [{ id, type, title, live }], [id, type, title, live]);
+  const actions = usePageActions("editor", refs);
+  const helpers = useExtras();
+  const [running, setRunning] = useState("");
+  if (!helpers || actions.length === 0) return null;
+  return (
+    <>
+      {actions.map(({ spec, why, disabled }) => (
+        <span key={spec.key} className="inline-flex" title={why || undefined}>
+          <Button
+            type="button"
+            size="sm"
+            variant="tertiary"
+            isPending={running === spec.key}
+            isDisabled={running !== "" || disabled}
+            onPress={() => {
+              setRunning(spec.key);
+              void invokePageAction(spec, {
+                ...helpers,
+                place: "editor",
+                pages: refs,
+                refresh: () => {},
+                data,
+                save,
+              }).finally(() => setRunning(""));
+            }}
+          >
+            <ExtensionIcon className="size-4" />
+            {spec.label}
+          </Button>
+        </span>
+      ))}
+    </>
   );
 }

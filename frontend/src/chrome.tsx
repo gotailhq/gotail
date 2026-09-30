@@ -6,7 +6,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
-import { ExtensionIcon, useRegistry } from "./extensions";
+import { ExtensionIcon, useRegistry, useScreenWatch } from "./extensions";
 import { Button } from "@heroui/react";
 import { hasPermission, logout, PERM, useAuth, type User } from "./auth";
 import { mark } from "./brand";
@@ -123,6 +123,8 @@ function AccountRow({ user, onLogout }: { user: User; onLogout: () => void }) {
 // full width). One value, so the two can never drift apart.
 export function Shell({ children, contentWidth = "72rem" }: { children: ReactNode; contentWidth?: string }) {
   const { user, siteName } = useAuth();
+  // Scripts are told which screen is open (see extensions.tsx).
+  useScreenWatch();
   const loc = useLocation();
   const nav = useNavigate();
   const [navOpen, setNavOpen] = useState(false);

@@ -94,8 +94,16 @@ await session.send("Runtime.enable");
 await session.send("Page.enable");
 
 // 1. The login screen renders (proves the bundle boots without a render error).
+// The profile is left signed in by the run before this one, so sign out first:
+// the login screen is what these first checks are about.
+await render(session, "/admin/");
+await session.evaluate(`fetch("/admin/api/logout", { method: "POST", credentials: "same-origin" }).then((r) => r.status)`);
 let dom = await render(session, "/admin/login");
 check("login screen renders the form", dom.includes("password") || dom.includes("Password"));
+// The password field asks the browser for a saved login. It is checked here,
+// where the login screen really renders: later in the run a session is live, so
+// /admin/login is not a screen at all.
+check("the login form allows the browser's saved login", dom.includes('autocomplete="current-password"'));
 check("login screen has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
 
 // 2. Sign in (same-origin fetch: the session cookie lands in this profile).
@@ -254,9 +262,188 @@ dom = await render(session, `/admin/users/${adminID}`);
 check("the account edit form marks its password as a new password", dom.includes('autocomplete="new-password"'));
 check("the account edit form turns autofill off for the address", dom.includes('autocomplete="off"'));
 
-// The login screen is the one place the browser may fill, and it says so.
+// Signed in, the login screen is not reachable: the app sends the account to the
+// dashboard rather than showing a form it would only refuse.
 dom = await render(session, "/admin/login");
-check("the login form still allows the saved login", dom.includes('autocomplete="current-password"'));
+check(
+  "a live session is sent away from the login screen",
+  (await session.evaluate("location.pathname")) === "/admin",
+  await session.evaluate("location.pathname")
+);
+
+// 9b. Extension points, in a function of their own: the checks are about what a
+// registered script reaches, so a project that serves no admin script skips them
+// rather than failing them.
+async function checkExtensionPoints() {
+  // 9b. Extension points. The demo serves demo/extension.js to its own admin, so
+  // what a project registers has to travel through the shell's bootstrap, its
+  // queue and the registry before it reaches a screen.
+  await render(session, "/admin/");
+  const extDash = JSON.parse(
+    await session.evaluate(`JSON.stringify({
+      ready: window.__gotailExtReady === true,
+      slot: !!document.querySelector('[data-ext-slot="dashboard.afterStats"]'),
+      stats: document.body.innerHTML.includes("Live page") || document.body.innerHTML.includes("Live pages"),
+      events: window.__gotailExtEvents || [],
+    })`)
+  );
+  check("a registered script's ready callback ran", extDash.ready, JSON.stringify(extDash));
+  check("the dashboard screen rendered", extDash.stats === true, JSON.stringify(extDash));
+  check("a registered slot renders on the dashboard", extDash.slot, JSON.stringify(extDash));
+  check("the signIn event reached the script", extDash.events.some((e) => e.startsWith("signIn:")), JSON.stringify(extDash.events));
+
+  // The pages list: selecting rows shows the registered toolbar actions, and one
+  // the selected type does not support stays disabled, saying why.
+  await render(session, "/admin/pages");
+  const extToolbar = JSON.parse(
+    await session.evaluate(`(() => {
+      const boxes = [...document.querySelectorAll('tbody input[type="checkbox"]')];
+      boxes.forEach((b) => b.click());
+      return new Promise((resolve) => setTimeout(() => {
+        const buttons = [...document.querySelectorAll("button")];
+        const byText = (t) => buttons.find((b) => (b.textContent || "").trim() === t);
+        const off = (b) => !b || b.disabled === true || b.getAttribute("aria-disabled") === "true";
+        const seo = byText("SEO check");
+        const article = byText("Article only");
+        const labelled = document.querySelectorAll('[aria-label="SEO check"], [title="SEO check"]');
+        resolve(JSON.stringify({
+          rows: boxes.length,
+          seo: !!seo,
+          seoDisabled: off(seo),
+          article: !!article,
+          articleDisabled: off(article),
+          reason: (article && article.closest("span[title]") && article.closest("span[title]").getAttribute("title")) || "",
+          rowAction: labelled.length,
+          events: window.__gotailExtEvents || [],
+        }));
+      }, 900));
+    })()`)
+  );
+  check("the pages list has rows to select", extToolbar.rows > 0, JSON.stringify(extToolbar));
+  check("a registered action is offered in the selection toolbar", extToolbar.seo, JSON.stringify(extToolbar));
+  check("an action the selected type supports is enabled", extToolbar.seo === true && extToolbar.seoDisabled === false, JSON.stringify(extToolbar));
+  check(
+    "an action the selected type does not support is disabled with a reason",
+    extToolbar.article === true && extToolbar.articleDisabled === true && extToolbar.reason.length > 0,
+    JSON.stringify(extToolbar)
+  );
+  check("a registered row action renders its icon", extToolbar.rowAction > 0, JSON.stringify(extToolbar));
+  check("the screen event reached the script", extToolbar.events.some((e) => e.startsWith("screen:")), JSON.stringify(extToolbar.events));
+
+  // A page the smoke test makes for itself, then deletes: the demo's own rows may
+  // predate required fields, and this section is about the extension points rather
+  // than about repairing content.
+  const probeSlug = `ext-probe-${Date.now()}`;
+  const probe = JSON.parse(
+    await session.evaluate(`(async () => {
+      const list = await fetch("/admin/api/pages", { credentials: "same-origin" }).then((r) => r.json());
+      const home = (list.rows || []).find((r) => r.type === "models.HomePage");
+      const created = await fetch("/admin/api/pages", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parent: String(home ? home.id : 0), content_type: "models.ArticlePage", title: "Extension probe", slug: ${JSON.stringify(probeSlug)} }),
+      }).then((r) => r.json());
+      const id = created && (created.id || (created.page && created.page.id));
+      if (!id) return JSON.stringify({ id: "", created });
+      const filled = await fetch("/admin/api/pages/" + id, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Extension probe", slug: ${JSON.stringify(probeSlug)}, subtitle: "Probe", author: "Probe", summary: "<p>Probe</p>" }),
+      }).then((r) => r.status);
+      return JSON.stringify({ id: String(id), filled });
+    })()`)
+  );
+  check("the smoke test can make a page to edit", probe.id !== "" && probe.filled === 200, JSON.stringify(probe));
+
+  await render(session, `/admin/pages/${probe.id}`);
+  const extEditor = JSON.parse(
+    await session.evaluate(`(() => {
+      const slot = document.querySelector('[data-ext-slot="page.header"]');
+      const seo = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "SEO check");
+      const input = document.querySelector('input[name="title"]');
+      return JSON.stringify({
+        header: !!slot,
+        headerText: slot ? slot.textContent : "",
+        seo: !!seo,
+        title: input ? input.value : "",
+      });
+    })()`)
+  );
+  check("a registered slot renders in the page header", extEditor.header, JSON.stringify(extEditor));
+  check("the header slot was given the page id", extEditor.headerText.includes(probe.id), JSON.stringify(extEditor));
+  check("a registered action is offered in the editor's action bar", extEditor.seo, JSON.stringify(extEditor));
+
+  const extRun = JSON.parse(
+    await session.evaluate(`(() => {
+      const seo = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "SEO check");
+      if (seo) seo.click();
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        toast: document.body.innerHTML.includes("SEO check ran for 1 page(s) in the editor"),
+      })), 1400));
+    })()`)
+  );
+  check("running a registered action reports through the admin's toast", extRun.toast, JSON.stringify(extRun));
+
+  // The save event, through the helper an action is given: the title is edited the
+  // way a person edits it, then the action asks the framework to save.
+  await session.evaluate(`window.gotailAdmin.registerPageAction({ key: "harness.save", label: "Harness save", place: ["editor"], run: (ctx) => ctx.save() })`);
+  await session.evaluate(`document.querySelector('input[name="title"]').focus()`);
+  await session.send("Input.insertText", { text: " edited" });
+  await sleep(400);
+  const dirtyChip = await session.evaluate(`document.body.innerHTML.includes("Unsaved edits")`);
+  const saveButton = await session.evaluate(`(() => {
+    const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "Harness save");
+    if (b) b.click();
+    return !!b;
+  })()`);
+  await sleep(2400);
+  const extSave = JSON.parse(
+    await session.evaluate(`JSON.stringify({
+      saves: (window.__gotailExtEvents || []).filter((e) => e.startsWith("save:")),
+      toast: document.body.innerHTML.includes("Draft saved"),
+    })`)
+  );
+  check("the editor reports the form as edited", dirtyChip === true, `dirty=${dirtyChip}`);
+  check(
+    "an action's save helper persists the draft and fires the save event",
+    saveButton === true && extSave.saves.includes("save:models.ArticlePage") && extSave.toast === true,
+    JSON.stringify({ saveButton, dirty: dirtyChip, ...extSave })
+  );
+  const storedTitle = await session.evaluate(`fetch("/admin/api/pages/${probe.id}", { credentials: "same-origin" }).then((r) => r.json()).then((d) => (d.fields || []).find((f) => f.name === "title").value)`);
+  check("the save the action asked for reached the database", storedTitle === "Extension probe edited", `title=[${storedTitle}]`);
+
+  // A field editor registered at runtime takes its field kind over, and a reload
+  // takes it back: registration belongs to the page, not to the project.
+  const extField = JSON.parse(
+    await session.evaluate(`(() => {
+      window.gotailAdmin.registerFieldEditor("text", {
+        render: (el) => {
+          el.setAttribute("data-ext-field", "text");
+          el.textContent = "extension editor";
+        },
+      });
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        replaced: document.querySelectorAll('[data-ext-field="text"]').length,
+      })), 900));
+    })()`)
+  );
+  check("a registered field editor takes over its field kind", extField.replaced > 0, JSON.stringify(extField));
+  await render(session, `/admin/pages/${probe.id}`);
+  const extFieldGone = await session.evaluate(`document.querySelectorAll('[data-ext-field="text"]').length`);
+  check("a runtime registration does not outlive the page it was made on", extFieldGone === 0, `count=${extFieldGone}`);
+
+  const probeRemoved = await session.evaluate(`fetch("/admin/api/pages/${probe.id}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
+  check("the smoke test's own page is deleted again", probeRemoved === 200 || probeRemoved === 204, `status=${probeRemoved}`);
+
+}
+
+if (await session.evaluate(`window.__gotailExtReady === true`)) {
+  await checkExtensionPoints();
+} else {
+  console.log("SKIP  the extension checks: no admin script is registered here (demo/extension.js)");
+}
 
 // 10. The sidebar footer is one account row — avatar and name opening the profile,
 // a single log-out button beside them — that lines up, stays inside the sidebar,

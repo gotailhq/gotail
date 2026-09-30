@@ -19,7 +19,7 @@ import (
 // loaded says so rather than failing as undefined somewhere else.
 const adminBootstrap = `(function () {
   var g = (window.gotailAdmin = window.gotailAdmin || {});
-  g.version = 1;
+  g.version = 2;
   g.queue = g.queue || [];
   function push(kind) {
     return function (spec) { g.queue.push({ kind: kind, spec: spec }); return spec; };
@@ -27,6 +27,16 @@ const adminBootstrap = `(function () {
   g.registerNavItem = push("nav");
   g.registerDashboardCard = push("card");
   g.registerBlockEditor = push("blockEditor");
+  g.registerFieldEditor = push("fieldEditor");
+  g.registerPageAction = push("pageAction");
+  g.registerSlot = function (name, slot) {
+    g.queue.push({ kind: "slot", spec: { name: name, slot: slot } });
+    return slot;
+  };
+  g.on = function (event, fn) {
+    g.queue.push({ kind: "on", spec: { event: event, fn: fn } });
+    return fn;
+  };
   g.ready = function (fn) { g.queue.push({ kind: "ready", spec: fn }); };
   ["api", "hasPerm", "navigate", "toast", "ui"].forEach(function (name) {
     g[name] = function () {

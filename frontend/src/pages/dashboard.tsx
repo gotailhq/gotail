@@ -3,7 +3,7 @@ import { Table } from "@heroui/react";
 import { ApiError } from "../api";
 import { useApiQuery } from "../query";
 import { ActionButton, EmptyState, ErrorBanner, MutedText, PageHeader, RevisionStatus, SectionTitle, StatCard, TableSurface } from "../ui";
-import { ExtensionCards } from "../extensions";
+import { ExtensionCards, Slot } from "../extensions";
 import { FileIcon, HistoryIcon, ImageIcon, PagesIcon, SnippetIcon } from "../icons";
 import { useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
@@ -58,6 +58,9 @@ export function DashboardPage() {
           <StatCard key={s.label} label={s.label} value={s.value} to={s.to} icon={s.icon} />
         ))}
       </div>
+
+      {/* A place a script can add to, without registering a card of its own. */}
+      <Slot name="dashboard.afterStats" />
 
       {/* Cards a script registered (see extensions.tsx). */}
       <ExtensionCards />

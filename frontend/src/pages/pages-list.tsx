@@ -4,6 +4,17 @@ import { Button, Checkbox, Modal, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { PageRow } from "../types";
+import {
+  ExtensionIcon,
+  invokePageAction,
+  pageActionsFor,
+  useExtras,
+  usePageActions,
+  useRegistry,
+  type PageActionPlace,
+  type PageActionSpec,
+  type PageRef,
+} from "../extensions";
 import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ChooseModal } from "../blocks/chooser-modal";
 import { hasPermission, PERM, useAuth } from "../auth";
@@ -205,6 +216,30 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   ];
   const usable = actions.filter((a) => can(a.perm));
 
+  // Actions a script registered (see extensions.tsx). They run inside the
+  // toolbar's own busy state and report into the same per-page failure panel,
+  // so one action runs at a time whichever side registered it.
+  const reg = useRegistry();
+  const helpers = useExtras();
+  const selectedPages: PageRef[] = rows.filter((r) => selected.has(r.id));
+  const registered = usePageActions("toolbar", selectedPages);
+
+  const runRegistered = (spec: PageActionSpec, pages: PageRef[], place: PageActionPlace) => async () => {
+    if (!helpers) return;
+    setBusy(spec.key);
+    try {
+      const results = await invokePageAction(spec, {
+        ...helpers,
+        place,
+        pages,
+        refresh: () => void invalidateApi("/pages"),
+      });
+      if (results) setFailures(results as BulkResult[]);
+    } finally {
+      setBusy("");
+    }
+  };
+
   return (
     <>
       {ids.length > 0 && (
@@ -226,6 +261,20 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
               >
                 {a.icon}
                 {a.label}
+              </Button>
+            </span>
+          ))}
+          {registered.map(({ spec, why, disabled }) => (
+            <span key={spec.key} className="inline-flex" title={why || undefined}>
+              <Button
+                size="sm"
+                variant="secondary"
+                isPending={busy === spec.key}
+                isDisabled={busy !== "" || disabled}
+                onPress={() => void runRegistered(spec, selectedPages, "toolbar")()}
+              >
+                <ExtensionIcon className="size-4" />
+                {spec.label}
               </Button>
             </span>
           ))}
@@ -323,6 +372,15 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                           icon={<PlusIcon className="size-4" />}
                         />
                         <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
+                        {pageActionsFor(reg, "row", [r], (perm?: string) => !perm || can(perm)).map(({ spec }) => (
+                          <IconAction
+                            key={spec.key}
+                            label={spec.label}
+                            icon={<ExtensionIcon className="size-4" />}
+                            isDisabled={busy !== ""}
+                            onPress={() => void runRegistered(spec, [r], "row")()}
+                          />
+                        ))}
                         {r.live && (
                           <IconAction
                             label={`Open ${r.title || "page"} on the live site`}

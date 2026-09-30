@@ -420,6 +420,10 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 	case kindBool:
 		fv.SetBool(form == "1" || form == "true")
 	case kindNumber:
+		if form == "" {
+			fv.Set(reflect.Zero(t)) // an emptied field stores no number
+			return nil
+		}
 		n, err := strconv.ParseInt(form, 10, 64)
 		if err != nil {
 			return fmt.Errorf("invalid number %q", form)
@@ -441,7 +445,8 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 		}
 	case kindFloat:
 		if form == "" {
-			return nil // leave zero value
+			fv.Set(reflect.Zero(t)) // an emptied field stores no number
+			return nil
 		}
 		n, err := strconv.ParseFloat(form, 64)
 		if err != nil {
@@ -455,6 +460,10 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 		}
 		fv.SetFloat(n)
 	case kindImage, kindDocument, kindSnippet:
+		if form == "" {
+			fv.Set(reflect.Zero(t)) // cleared: the field stores no reference
+			return nil
+		}
 		n, err := strconv.ParseUint(form, 10, 64)
 		if err != nil {
 			return fmt.Errorf("invalid id %q", form)
@@ -462,7 +471,8 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 		fv.SetUint(n)
 	case kindTime:
 		if form == "" {
-			return nil // leave zero time
+			fv.Set(reflect.Zero(t)) // an emptied field stores no time
+			return nil
 		}
 		// The SPA date controls submit one of three shapes, and the shape is
 		// what carries the editor's chosen mode: a bare date (midnight), a

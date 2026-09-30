@@ -311,6 +311,7 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 		"page": H{
 			"id":                      base.ID,
 			"path":                    string(base.Path),
+			"type":                    base.ContentType,
 			"live":                    base.Live,
 			"has_unpublished_changes": base.HasUnpublishedChanges,
 			"breadcrumbs":             s.pageBreadcrumbs(r.Context(), base),

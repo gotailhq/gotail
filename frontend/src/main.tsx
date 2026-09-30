@@ -6,7 +6,7 @@ import { Alert, Toast } from "@heroui/react";
 
 import "./index.css";
 import { AuthProvider, useAuth } from "./auth";
-import { install } from "./extensions";
+import { install, useSignInWatch } from "./extensions";
 import { QueryProvider } from "./query";
 import { router } from "./router";
 
@@ -45,6 +45,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 // depends on who is signed in.
 function Extensions() {
   const { user } = useAuth();
+  useSignInWatch();
   useEffect(() => {
     install({ user, navigate: (to) => router.navigate(to) });
   }, [user]);
