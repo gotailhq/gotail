@@ -422,12 +422,12 @@ Everything is explicit, in your code — the framework reads no environment vari
 
 The admin loads scripts you give it, after its own code, so a project — or a library the project imports — can add to the admin without rebuilding it.
 
-A project points at URLs it serves itself:
+A project points at files it serves in static folder:
 
 ```go
 gotail.Config{
-	AdminScripts: []string{"/my-admin/charts.js"},
-	AdminStyles:  []string{"/my-admin/charts.css"},
+	AdminScripts: []string{"/charts.js"},
+	AdminStyles:  []string{"/charts.css"},
 }
 ```
 
