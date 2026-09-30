@@ -15,9 +15,17 @@ import { api } from "./api";
 import { hasPermission, useAuth, type User } from "./auth";
 import { NotFoundPage } from "./pages/not-found";
 
-// PageRef is as much of a page as an extension's action gets: enough to decide
-// what it applies to and to name it in a sentence.
-export type PageRef = { id: number; type: string; title: string; live: boolean };
+// ActionTarget is as much of one row — or of the object a form is editing — as an
+// extension's action gets: an id to act on, a label to name it with, and whatever
+// else that screen happens to know about it.
+export type ActionTarget = {
+  id: number | string;
+  label: string;
+  // type is the resource's own subtype: a page's content type, an image's mime
+  // type, a snippet's table. Empty where the resource has none.
+  type?: string;
+  [key: string]: unknown;
+};
 
 // Extras is what a script gets when it runs: the same client, permissions and
 // navigation the admin's own screens use. Nothing here authorizes anything — the
@@ -68,44 +76,114 @@ export type SlotSpec = (el: HTMLElement, ctx: Record<string, unknown> & Extras) 
 // signed in — rather than which widget happened to open.
 export type LifecycleEvent = "screen" | "save" | "signIn";
 
-export type PageActionPlace = "toolbar" | "row" | "editor";
+// ActionResource names the screens an action can be registered for.
+export type ActionResource =
+  | "pages"
+  | "media"
+  | "documents"
+  | "snippets"
+  | "redirects"
+  | "sites"
+  | "groups"
+  | "users"
+  | "settings";
 
-// PageActionSpec is one action on the pages list or the page editor. pages is
-// always an array — the selection, the one row, or the page being edited — so one
-// action can be offered in several places without special-casing.
-export type PageActionSpec = {
+// ActionPlace is where an action is offered: the selection toolbar, the row's own
+// icons, or the action bar of the form a screen shows.
+export type ActionPlace = "toolbar" | "row" | "form";
+
+// ActionSpec is one action on one screen. Which screen is the registration
+// function a script calls — registerPageAction, registerMediaAction and so on — so
+// the spec says only what to show and what to do. targets is always an array: the
+// selection, the one row, or the object being edited.
+export type ActionSpec = {
   key: string;
   label: string;
-  place: PageActionPlace | PageActionPlace[];
+  place: ActionPlace | ActionPlace[];
   perm?: string;
-  // types and applies decide which pages it is offered for. A list of content
-  // type names ("models.ArticlePage") covers the common case; applies adds
-  // anything else the row knows.
+  // types and applies decide which rows it is offered for. types compares the
+  // resource's own subtype — a page's content type, an image's mime type, a
+  // snippet's table — and applies adds anything else the row knows.
   types?: string[];
-  applies?: (page: PageRef) => boolean;
-  why?: (pages: PageRef[]) => string;
-  confirm?: (pages: PageRef[]) => string;
-  run: (ctx: PageActionContext) => void | { results?: unknown[] } | Promise<void | { results?: unknown[] }>;
+  applies?: (target: ActionTarget) => boolean;
+  // why is the reason the action cannot be used here: any text disables it and is
+  // shown as the reason, an empty string leaves it enabled. Leaving it out is the
+  // same as returning "". It is given the same context run is — the rows, the place
+  // the action is being offered in, and in a form the values being edited — so one
+  // registration can answer differently in a toolbar, a row and a form.
+  why?: (ctx: ActionContext) => string;
+  // confirm, when it returns text, asks before running: the dialog shows that text
+  // and the action runs only if it is confirmed. Offered in a toolbar and a form; a
+  // row's icon button has no room for a question.
+  confirm?: (ctx: ActionContext) => string;
+  // confirmLabel is what the dialog's button says, when the action's own label is
+  // not an instruction — "Run the audit" rather than "Audit site".
+  confirmLabel?: string;
+  // tone marks a destructive action, the way the framework draws its own.
+  tone?: "default" | "danger";
+  run: (ctx: ActionContext) => void | { results?: unknown[] } | Promise<void | { results?: unknown[] }>;
 };
 
-export type PageActionContext = Extras & {
-  place: PageActionPlace;
-  pages: PageRef[];
-  // refresh reloads the list the action ran from. Empty in the editor, whose
-  // form owns its own state.
-  refresh: () => void;
-  // data and save exist in the editor: the form's current values (unsaved edits
-  // included) and the save the framework's own Publish uses.
-  data?: Record<string, unknown>;
-  save?: () => Promise<void>;
-};
+// ActionContext is what run is called with. The rows travel under the resource's
+// own name — pages for a page action, media for a media action — so a script reads
+// ctx.pages, the same word as in registerPageAction.
+export type ActionContext = Extras &
+  Partial<Record<ActionResource, ActionTarget[]>> & {
+    resource: ActionResource;
+    place: ActionPlace;
+    // refresh reloads the list the action ran from. Empty in a form, which owns
+    // its own state.
+    refresh: () => void;
+    // data and save exist in a form: the current values (unsaved edits included)
+    // and the save the framework's own buttons use.
+    data?: Record<string, unknown>;
+    save?: () => Promise<void>;
+  };
+
+// actionContext builds that context: one place knows how a resource's name maps
+// onto the rows it acts on.
+export function actionContext(
+  helpers: Extras,
+  resource: ActionResource,
+  place: ActionPlace,
+  targets: ActionTarget[],
+  opts: { refresh?: () => void; data?: Record<string, unknown>; save?: () => Promise<void> } = {}
+): ActionContext {
+  return {
+    ...helpers,
+    resource,
+    place,
+    refresh: opts.refresh ?? (() => {}),
+    data: opts.data,
+    save: opts.save,
+    [resource]: targets,
+  };
+}
+
+// An action as the registry keeps it: the spec plus the screen its registration
+// function was for.
+type RegisteredAction = ActionSpec & { resource: ActionResource };
+
+// The registration functions, one per screen: a script says which screen it means by
+// the name it calls.
+const ACTION_NAMES: [ActionResource, string][] = [
+  ["pages", "Page"],
+  ["media", "Media"],
+  ["documents", "Document"],
+  ["snippets", "Snippet"],
+  ["redirects", "Redirect"],
+  ["sites", "Site"],
+  ["groups", "Group"],
+  ["users", "User"],
+  ["settings", "Setting"],
+];
 
 export type Registry = {
   nav: NavSpec[];
   cards: CardSpec[];
   editors: Map<string, BlockEditorSpec>;
   fieldEditors: Map<string, FieldEditorSpec>;
-  pageActions: PageActionSpec[];
+  actions: RegisteredAction[];
   slots: Map<string, SlotSpec[]>;
   listeners: Map<string, ((ctx: Record<string, unknown>) => void)[]>;
   ready: ((extras: Extras) => void)[];
@@ -116,7 +194,7 @@ const empty: Registry = {
   cards: [],
   editors: new Map(),
   fieldEditors: new Map(),
-  pageActions: [],
+  actions: [],
   slots: new Map(),
   listeners: new Map(),
   ready: [],
@@ -154,8 +232,15 @@ export function publish(event: LifecycleEvent, ctx: Record<string, unknown>) {
   }
 }
 
-// apply adds one registration.
+// apply adds one registration. The screen an action is for travels in the queue
+// kind ("action:pages"), so one path serves every registration function.
 function apply(kind: string, spec: unknown) {
+  if (kind.startsWith("action:")) {
+    const resource = kind.slice("action:".length) as ActionResource;
+    if (isAction(spec)) registry.actions.push({ ...spec, resource });
+    emit();
+    return;
+  }
   switch (kind) {
     case "nav":
       if (isNav(spec)) registry.nav.push(spec);
@@ -169,9 +254,7 @@ function apply(kind: string, spec: unknown) {
     case "fieldEditor":
       if (isFieldEditor(spec)) registry.fieldEditors.set(spec.kind, spec.editor);
       break;
-    case "pageAction":
-      if (isPageAction(spec)) registry.pageActions.push(spec);
-      break;
+
     case "slot":
       if (isSlot(spec)) registry.slots.set(spec.name, [...(registry.slots.get(spec.name) ?? []), spec.slot]);
       break;
@@ -207,8 +290,8 @@ function isFieldEditor(spec: unknown): spec is { kind: string; editor: FieldEdit
   const s = spec as { kind: string; editor: FieldEditorSpec };
   return !!s && typeof s.kind === "string" && !!s.editor && typeof s.editor.render === "function";
 }
-function isPageAction(spec: unknown): spec is PageActionSpec {
-  const s = spec as PageActionSpec;
+function isAction(spec: unknown): spec is ActionSpec {
+  const s = spec as ActionSpec;
   return !!s && typeof s.key === "string" && typeof s.label === "string" && typeof s.run === "function" && !!s.place;
 }
 function isSlot(spec: unknown): spec is { name: string; slot: SlotSpec } {
@@ -246,7 +329,11 @@ export function install(helpers: { user: User | null; navigate: (to: string) => 
   g.registerDashboardCard = (spec: CardSpec) => apply("card", spec);
   g.registerBlockEditor = (type: string, editor: BlockEditorSpec) => apply("blockEditor", { type, editor });
   g.registerFieldEditor = (kind: string, editor: FieldEditorSpec) => apply("fieldEditor", { kind, editor });
-  g.registerPageAction = (spec: PageActionSpec) => apply("pageAction", spec);
+  for (const [resource, name] of ACTION_NAMES) {
+    // Each function is the same mechanism with the screen already filled in, so a
+    // script never passes a resource.
+    g[`register${name}Action`] = (spec: ActionSpec) => apply(`action:${resource}`, spec);
+  }
   g.registerSlot = (name: string, slot: SlotSpec) => apply("slot", { name, slot });
   g.on = (event: LifecycleEvent, fn: (ctx: Record<string, unknown>) => void) => apply("on", { event, fn });
   g.ready = (fn: (e: Extras) => void) => apply("ready", fn);
@@ -286,45 +373,76 @@ export function useSlots(name: string): SlotSpec[] {
   return reg.slots.get(name) ?? [];
 }
 
-// pageActionsFor is one place's actions, with the reason each is unavailable. The
-// toolbar keeps an action that does not fit the selection — disabled, saying why,
-// the way Move already behaves — while a row or the editor hides it, since there
-// a disabled button on every page is noise.
+// actionsFor is one place's actions for one resource, with the reason each is
+// unavailable. A toolbar keeps an action that does not fit the selection —
+// disabled, saying why, the way Move already behaves — while a row or a form hides
+// it, since there a disabled button on every row or screen is noise.
 //
 // It is a plain function as well as a hook's body because a table asks it once per
 // row, and a hook cannot be called in a loop.
-export function pageActionsFor(
-  reg: Registry,
-  place: PageActionPlace,
-  pages: PageRef[],
-  held: (perm?: string) => boolean
-): { spec: PageActionSpec; why: string; disabled: boolean }[] {
-  const out: { spec: PageActionSpec; why: string; disabled: boolean }[] = [];
-  for (const spec of reg.pageActions) {
-    if (!placesOf(spec).includes(place) || !held(spec.perm)) continue;
-    const fits = fitsPages(spec, pages);
-    if (!fits && place !== "toolbar") continue;
-    const own = spec.why?.(pages) ?? "";
-    const why = fits ? own : reasonFor(spec, pages);
+// ActionQuery is what a screen asks with: which screen and place, which rows, what
+// the account may do, and — in a form — the values being edited.
+export type ActionQuery = {
+  resource: ActionResource;
+  place: ActionPlace;
+  targets: ActionTarget[];
+  held: (perm?: string) => boolean;
+  helpers: Extras;
+  data?: Record<string, unknown>;
+  save?: () => Promise<void>;
+  refresh?: () => void;
+};
+
+export type ActionView = { spec: ActionSpec; why: string; disabled: boolean };
+
+export function actionsFor(reg: Registry, q: ActionQuery): ActionView[] {
+  const out: ActionView[] = [];
+  for (const spec of reg.actions) {
+    if (spec.resource !== q.resource || !placesOf(spec).includes(q.place) || !q.held(spec.perm)) continue;
+    const fits = fitsTargets(spec, q.targets);
+    if (!fits && q.place !== "toolbar") continue;
+    const ctx = actionContext(q.helpers, q.resource, q.place, q.targets, { data: q.data, save: q.save, refresh: q.refresh });
+    const own = askWhy(spec, ctx);
+    const why = fits ? own : reasonFor(spec, q.targets);
     out.push({ spec, why, disabled: !fits || !!own });
   }
   return out;
 }
 
-// usePageActions is the same for one screen's selection.
-export function usePageActions(
-  place: PageActionPlace,
-  pages: PageRef[]
-): { spec: PageActionSpec; why: string; disabled: boolean }[] {
+// useActions is the same for one screen, with the helpers and the account's
+// permissions filled in.
+export function useActions(q: Omit<ActionQuery, "held" | "helpers">): ActionView[] {
   const reg = useRegistry();
   const held = useHasPerm();
-  return pageActionsFor(reg, place, pages, held);
+  const helpers = useExtras();
+  if (!helpers) return [];
+  return actionsFor(reg, { ...q, held, helpers });
 }
 
-// invokePageAction runs one action and reports what it returned. A script's
-// failure is told to the user rather than left in the console: the button did
-// nothing, and silence would read as a bug in the admin.
-export async function invokePageAction(spec: PageActionSpec, ctx: PageActionContext): Promise<unknown[] | undefined> {
+// askWhy asks an action why it cannot run. A script''s own bug must not take the
+// screen down with it: a throw is treated as "no reason" and left in the console.
+export function askWhy(spec: ActionSpec, ctx: ActionContext): string {
+  try {
+    return spec.why?.(ctx) ?? "";
+  } catch (err) {
+    console.error(`gotailAdmin: why of "${spec.key}" failed`, err);
+    return "";
+  }
+}
+
+// askConfirm is the same for the text a confirmation dialog shows.
+export function askConfirm(spec: ActionSpec, ctx: ActionContext): string {
+  try {
+    return spec.confirm?.(ctx) ?? "";
+  } catch (err) {
+    console.error(`gotailAdmin: confirm of "${spec.key}" failed`, err);
+    return "";
+  }
+}
+// invokeAction runs one action and reports what it returned. A script's failure is
+// told to the user rather than left in the console: the button did nothing, and
+// silence would read as a bug in the admin.
+export async function invokeAction(spec: ActionSpec, ctx: ActionContext): Promise<unknown[] | undefined> {
   try {
     const out = await spec.run(ctx);
     return (out as { results?: unknown[] } | undefined)?.results;
@@ -334,24 +452,24 @@ export async function invokePageAction(spec: PageActionSpec, ctx: PageActionCont
   }
 }
 
-function placesOf(spec: PageActionSpec): PageActionPlace[] {
+function placesOf(spec: ActionSpec): ActionPlace[] {
   return Array.isArray(spec.place) ? spec.place : [spec.place];
 }
 
-// fitsPages reports whether an action is offered for these pages.
-function fitsPages(spec: PageActionSpec, pages: PageRef[]): boolean {
-  if (pages.length === 0) return false;
-  return pages.every((p) => (!spec.types || spec.types.includes(p.type)) && (!spec.applies || spec.applies(p)));
+// fitsTargets reports whether an action is offered for these rows.
+function fitsTargets(spec: ActionSpec, targets: ActionTarget[]): boolean {
+  if (targets.length === 0) return false;
+  return targets.every((t) => (!spec.types || spec.types.includes(t.type ?? "")) && (!spec.applies || spec.applies(t)));
 }
 
-// reasonFor is what a disabled toolbar button says: which page types it wanted.
-function reasonFor(spec: PageActionSpec, pages: PageRef[]): string {
+// reasonFor is what a disabled button says: which types it wanted.
+function reasonFor(spec: ActionSpec, targets: ActionTarget[]): string {
   if (spec.types?.length) {
     const names = spec.types.map(humanizeType).join(", ");
-    const all = pages.every((p) => spec.types?.includes(p.type));
-    return all ? `${spec.label} is unavailable for the selected pages.` : `Only ${names} pages.`;
+    const all = targets.every((t) => spec.types?.includes(t.type ?? ""));
+    return all ? `${spec.label} is unavailable here.` : `Only ${names}.`;
   }
-  return `${spec.label} is unavailable for the selected pages.`;
+  return `${spec.label} is unavailable here.`;
 }
 
 // humanizeType turns a content type name into something to read: "models.

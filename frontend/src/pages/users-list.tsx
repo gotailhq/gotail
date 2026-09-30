@@ -4,6 +4,7 @@ import { ApiError } from "../api";
 import { useApiQuery } from "../query";
 import type { UserRow } from "../types";
 import { ActionButton, EmptyState, ErrorBanner, IconLink, LinkButton, MutedText, PageHeader, TableSurface } from "../ui";
+import { RowActions } from "../extension-actions";
 import { PencilIcon, PlusIcon, UsersIcon } from "../icons";
 import { useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
@@ -113,6 +114,7 @@ export function UsersListPage() {
                             </span>
                           </Table.Cell>
                           <Table.Cell style={{ textAlign: "right" }}>
+                            <RowActions resource="users" target={{ id: u.id, label: u.email }} />
                             <IconLink to={`/users/${u.id}`} label={`Edit ${u.email}`} icon={<PencilIcon className="size-4" />} />
                           </Table.Cell>
                         </Table.Row>

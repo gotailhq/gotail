@@ -5,6 +5,7 @@ import { api, ApiError, uploadDocument } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { MediaDocument } from "../types";
 import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
+import { RowActions } from "../extension-actions";
 import { ExternalLinkIcon, FileIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
@@ -239,6 +240,7 @@ export function DocumentsListPage() {
                             <Table.Cell className="text-muted">{doc.size_kb}</Table.Cell>
                             <Table.Cell style={{ textAlign: "right" }}>
                               <div className="flex items-center justify-end gap-2">
+                                <RowActions resource="documents" target={{ id: doc.id, label: doc.title }} />
                                 <IconAction
                                   label={`Edit ${doc.title}`}
                                   icon={<PencilIcon className="size-4" />}

@@ -435,14 +435,14 @@ gotail.Config{
 }
 ```
 
-A library ships its own bytes instead, from its own package:
+Or pass bytes directly with:
 
 ```go
 app.RegisterAdminScript(chartsJS)
 app.RegisterAdminStyle(chartsCSS)
 ```
 
-Either way the script registers against the API the shell defines before anything else runs:
+Either way the script registers and you get have access to `gotailAdmin.` in your JS:
 
 ```js
 gotailAdmin.registerNavItem({ label: "Reports", to: "/reports", perm: "page:view", render: (el, { api }) => { … } });
@@ -457,28 +457,28 @@ gotailAdmin.ready(({ api, hasPerm, navigate, toast, ui }) => { … });
 
 `api`, `hasPerm`, `navigate` and `toast` are the ones the admin's own screens use, and `ui.mount(el, element)` renders with the admin's React and its components — a script that brings its own React breaks hooks and context. None of it authorizes anything: the API decides, and `hasPerm` only keeps the UI honest.
 
-Actions on pages go in three places, and one registration can claim several:
+Actions can be registered for any screen, in any of three places — the toolbar above a selection, a row's own icons, and the action bar of a form. Each screen has its own function — `registerPageAction`, `registerMediaAction`, `registerDocumentAction`, `registerSnippetAction`, `registerRedirectAction`, `registerSiteAction`, `registerGroupAction`, `registerUserAction`, `registerSettingAction` — so a script says which screen it means by the name it calls:
 
 ```js
 gotailAdmin.registerPageAction({
-  key: "translate",
-  label: "Translate",
-  place: ["toolbar", "row", "editor"],   // the selection toolbar, the row icons, the editor's bottom bar
+  key: "export",
+  label: "Export",
+  place: ["toolbar", "row", "form"],     // the selection toolbar, the row's icons, the form's action bar
   perm: "page:view",
-  types: ["models.ArticlePage"],         // only these page types; applies(page) for anything else
-  why: (pages) => "",                    // the reason shown when the action is unavailable
-  confirm: (pages) => `Translate ${pages.length} page(s)?`,
+  types: ["models.ArticlePage"],
+  why: ({ pages }) => "",                // the reason shown when the action is unavailable
+  confirm: ({ pages }) => `Export ${pages.length} page(s)?`,
   run: async ({ pages, api, toast, refresh, data, save }) => {
-    if (save) await save();              // the editor's own save, the one Publish uses
-    const { results } = await api.post("/ext/charts/translate", { ids: pages.map((p) => p.id) });
+    if (save) await save();              // the form's own save, the one Publish uses
+    const { results } = await api.post("/ext/charts/export", { ids: pages.map((p) => p.id) });
     return { results };                  // reported per page; the failures stay selected
   },
 });
 ```
 
-An action that does not fit the selection stays in the toolbar, disabled, saying why — the way Move already behaves for a mixed selection — while a row or the editor hides it.
+`confirm` asks before running — in a selection toolbar and in a form, not on a row's icon button — and `tone: "danger"` draws it as a destructive action. A list's rows carry only what that list returns, so a condition on a field of the record belongs in the form place, where the context's `data` holds the values being edited.
 
-An extension's own endpoints are registered with the app, and inherit the admin's session, permission and audit handling:
+You can register your own admin APIs with the app, and inherit the admin's session, permission and audit handling:
 
 ```go
 var chartsView = rbac.RegisterGroupsSection("charts", "Charts", "The sales charts.").

@@ -7,6 +7,7 @@ import { formPayload, useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { FormActions } from "../extension-actions";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
@@ -84,7 +85,7 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
       )}
 
       {data && (
-        <FormActionBar hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions resource="sites" targets={[{ id: id || "new", label: form.values["hostname"] || "Site" }]} data={form.values} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="site-form" isPending={busy}>
             Save site
           </Button>

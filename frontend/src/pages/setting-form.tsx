@@ -7,6 +7,7 @@ import { formPayload, useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { FormActions } from "../extension-actions";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
@@ -79,7 +80,7 @@ export function SettingFormPage() {
             </form>
           </Card>
 
-          <FormActionBar hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+          <FormActionBar secondary={<FormActions resource="settings" targets={[{ id: table ?? "settings", label: table ?? "Settings" }]} data={form.values} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
             <Button type="submit" form="setting-form" isPending={busy}>
               Save
             </Button>

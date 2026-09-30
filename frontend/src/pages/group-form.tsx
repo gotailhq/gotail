@@ -15,6 +15,7 @@ import {
   SectionTitle,
   UnsavedChangesDialog,
 } from "../ui";
+import { FormActions } from "../extension-actions";
 import { GroupsIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
@@ -267,7 +268,7 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
       )}
 
       {data && (
-        <FormActionBar hint={dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions resource="groups" targets={[{ id: name || "new", label: form.values["name"] || name || "Group" }]} data={form.values} save={save} />} hint={dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="group-form" isPending={busy}>
             {mode === "new" ? "Create group" : "Save group"}
           </Button>

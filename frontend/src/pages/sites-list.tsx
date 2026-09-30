@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { SiteRow } from "../types";
 import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
+import { RowActions } from "../extension-actions";
 import { GlobeIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
@@ -101,6 +102,7 @@ export function SitesListPage() {
                         <Table.Cell className="text-muted">{s.root_page_title || "—"}</Table.Cell>
                         <Table.Cell style={{ textAlign: "right" }}>
                           <div className="flex items-center justify-end gap-1">
+                            <RowActions resource="sites" target={{ id: s.id, label: s.hostname || s.site_name }} />
                             <IconLink to={`/settings/sites/${s.id}`} label={`Edit ${s.hostname}`} icon={<PencilIcon className="size-4" />} />
                             <IconConfirmAction
                               title="Delete site"

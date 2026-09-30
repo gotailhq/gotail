@@ -13,6 +13,7 @@ import {
   PageHeader,
   TableSurface,
 } from "../ui";
+import { RowActions } from "../extension-actions";
 import { GroupsIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
@@ -141,6 +142,7 @@ export function GroupsListPage() {
                         </Table.Cell>
                         <Table.Cell style={{ textAlign: "right" }}>
                           <div className="flex items-center justify-end gap-1">
+                            <RowActions resource="groups" target={{ id: r.name, label: r.label }} />
                             <IconLink
                               to={`/settings/groups/${r.name}`}
                               label={`Edit ${r.label}`}

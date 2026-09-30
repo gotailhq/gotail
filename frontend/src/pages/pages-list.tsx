@@ -6,14 +6,16 @@ import { invalidateApi, useApiQuery } from "../query";
 import type { PageRow } from "../types";
 import {
   ExtensionIcon,
-  invokePageAction,
-  pageActionsFor,
+  actionContext,
+  actionsFor,
+  askConfirm,
+  invokeAction,
+  useActions,
   useExtras,
-  usePageActions,
   useRegistry,
-  type PageActionPlace,
-  type PageActionSpec,
-  type PageRef,
+  type ActionPlace,
+  type ActionSpec,
+  type ActionTarget,
 } from "../extensions";
 import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ChooseModal } from "../blocks/chooser-modal";
@@ -21,6 +23,7 @@ import { hasPermission, PERM, useAuth } from "../auth";
 import { useToast } from "../toast";
 import {
   ActionButton,
+  ConfirmAction,
   EmptyState,
   ErrorBanner,
   ExternalLink,
@@ -221,19 +224,19 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   // so one action runs at a time whichever side registered it.
   const reg = useRegistry();
   const helpers = useExtras();
-  const selectedPages: PageRef[] = rows.filter((r) => selected.has(r.id));
-  const registered = usePageActions("toolbar", selectedPages);
+  const selectedPages: ActionTarget[] = rows
+    .filter((r) => selected.has(r.id))
+    .map((r) => ({ id: r.id, label: r.title || "page", type: r.type, live: r.live }));
+  const registered = useActions({ resource: "pages", place: "toolbar", targets: selectedPages });
 
-  const runRegistered = (spec: PageActionSpec, pages: PageRef[], place: PageActionPlace) => async () => {
+  const runRegistered = (spec: ActionSpec, targets: ActionTarget[], place: ActionPlace) => async () => {
     if (!helpers) return;
     setBusy(spec.key);
     try {
-      const results = await invokePageAction(spec, {
-        ...helpers,
-        place,
-        pages,
-        refresh: () => void invalidateApi("/pages"),
-      });
+      const results = await invokeAction(
+        spec,
+        actionContext(helpers, "pages", place, targets, { refresh: () => void invalidateApi("/pages") })
+      );
       if (results) setFailures(results as BulkResult[]);
     } finally {
       setBusy("");
@@ -264,20 +267,38 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
               </Button>
             </span>
           ))}
-          {registered.map(({ spec, why, disabled }) => (
-            <span key={spec.key} className="inline-flex" title={why || undefined}>
-              <Button
-                size="sm"
-                variant="secondary"
-                isPending={busy === spec.key}
-                isDisabled={busy !== "" || disabled}
-                onPress={() => void runRegistered(spec, selectedPages, "toolbar")()}
-              >
-                <ExtensionIcon className="size-4" />
-                {spec.label}
-              </Button>
-            </span>
-          ))}
+          {registered.map(({ spec, why, disabled }) => {
+            const ctx = helpers
+              ? actionContext(helpers, "pages", "toolbar", selectedPages, { refresh: () => void invalidateApi("/pages") })
+              : null;
+            const question = ctx && !disabled ? askConfirm(spec, ctx) : "";
+            return (
+              <span key={spec.key} className="inline-flex" title={why || undefined}>
+                {question ? (
+                  <ConfirmAction
+                    title={spec.label}
+                    body={question}
+                    label={spec.label}
+                    confirmLabel={spec.confirmLabel ?? spec.label}
+                    danger={spec.tone === "danger"}
+                    icon={<ExtensionIcon className="size-4" />}
+                    action={async () => runRegistered(spec, selectedPages, "toolbar")()}
+                  />
+                ) : (
+                  <Button
+                    size="sm"
+                    variant={spec.tone === "danger" ? "danger-soft" : "secondary"}
+                    isPending={busy === spec.key}
+                    isDisabled={busy !== "" || disabled}
+                    onPress={() => void runRegistered(spec, selectedPages, "toolbar")()}
+                  >
+                    <ExtensionIcon className="size-4" />
+                    {spec.label}
+                  </Button>
+                )}
+              </span>
+            );
+          })}
           <Button size="sm" variant="ghost" onPress={() => setSelected(new Set())}>
             Clear
           </Button>
@@ -372,13 +393,22 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                           icon={<PlusIcon className="size-4" />}
                         />
                         <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
-                        {pageActionsFor(reg, "row", [r], (perm?: string) => !perm || can(perm)).map(({ spec }) => (
+                        {(helpers
+                          ? actionsFor(reg, {
+                              resource: "pages",
+                              place: "row",
+                              targets: [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }],
+                              held: (perm?: string) => !perm || can(perm),
+                              helpers,
+                            })
+                          : []
+                        ).map(({ spec, why, disabled }) => (
                           <IconAction
                             key={spec.key}
-                            label={spec.label}
+                            label={why ? `${spec.label} — ${why}` : spec.label}
                             icon={<ExtensionIcon className="size-4" />}
-                            isDisabled={busy !== ""}
-                            onPress={() => void runRegistered(spec, [r], "row")()}
+                            isDisabled={busy !== "" || disabled}
+                            onPress={() => void runRegistered(spec, [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }], "row")()}
                           />
                         ))}
                         {r.live && (

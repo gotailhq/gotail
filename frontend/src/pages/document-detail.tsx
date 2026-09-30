@@ -7,6 +7,7 @@ import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { DocumentDetailData } from "../types";
 import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { FormActions } from "../extension-actions";
 import { ExternalLinkIcon, FileIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
@@ -127,6 +128,7 @@ export function DocumentDetailPage() {
       </Card>
 
       <FormActionBar
+        secondary={<FormActions resource="documents" targets={[{ id: id || "new", label: form.values["title"] || "Document" }]} data={form.values} save={save} />}
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         destructive={
           <ConfirmAction

@@ -7,6 +7,7 @@ import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { MediaDetailData } from "../types";
 import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { FormActions } from "../extension-actions";
 import { ExternalLinkIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
@@ -141,6 +142,7 @@ export function MediaDetailPage() {
       </div>
 
       <FormActionBar
+        secondary={<FormActions resource="media" targets={[{ id: id || "new", label: form.values["title"] || "Image" }]} data={form.values} save={save} />}
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         destructive={
           <ConfirmAction

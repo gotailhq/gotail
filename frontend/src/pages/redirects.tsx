@@ -3,6 +3,7 @@ import { Chip, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
+import { RowActions } from "../extension-actions";
 import { LinkIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
@@ -145,6 +146,7 @@ export function RedirectsPage() {
                         </Table.Cell>
                         <Table.Cell style={{ textAlign: "right" }}>
                           <div className="flex items-center justify-end gap-1">
+                            <RowActions resource="redirects" target={{ id: r.id, label: r.old_path, type: r.to_kind }} />
                             <IconLink
                               to={`/settings/redirects/${r.id}`}
                               label={`Edit the redirect for ${r.old_path}`}

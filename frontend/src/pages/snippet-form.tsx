@@ -8,6 +8,7 @@ import { singularName } from "../format";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, FormSection, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { FormActions } from "../extension-actions";
 import { HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
@@ -118,9 +119,11 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
         <FormActionBar
           hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
           secondary={
-            // History exists once the snippet does; the same action sits in the
-            // same place on a page.
-            mode === "edit" ? (
+            <>
+              <FormActions resource="snippets" targets={[{ id: id || "new", label: snippetTable || "Snippet" }]} data={form.values} save={save} />
+              {/* History exists once the snippet does; the same action sits in the
+                  same place on a page. */}
+              {mode === "edit" ? (
               <ActionButton
                 to={`/snippets/${snippetTable}/${id}/revisions`}
                 variant="tertiary"
@@ -128,7 +131,8 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
               >
                 Revisions
               </ActionButton>
-            ) : undefined
+              ) : undefined}
+            </>
           }
           destructive={
             mode === "edit" ? (

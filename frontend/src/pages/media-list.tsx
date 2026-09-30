@@ -6,6 +6,7 @@ import { invalidateApi, useApiQuery } from "../query";
 import type { MediaImage } from "../types";
 import { thumbURL } from "../types";
 import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
+import { RowActions } from "../extension-actions";
 import { ExternalLinkIcon, ImageIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
@@ -251,6 +252,7 @@ export function MediaListPage() {
                             <Table.Cell className="text-muted">{img.size_kb}</Table.Cell>
                             <Table.Cell style={{ textAlign: "right" }}>
                               <div className="flex items-center justify-end gap-2">
+                                <RowActions resource="media" target={{ id: img.id, label: img.title }} />
                                 <IconAction
                                   label={`Edit ${img.title}`}
                                   icon={<PencilIcon className="size-4" />}

@@ -7,6 +7,7 @@ import { Field } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
+import { FormActions } from "../extension-actions";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut } from "../hooks";
 
@@ -87,7 +88,7 @@ export function UserFormPage() {
       )}
 
       {data && (
-        <FormActionBar hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions resource="users" targets={[{ id: "new", label: form.values["email"] || "New account" }]} data={form.values} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="user-new-form" isPending={busy}>
             Create user
           </Button>
