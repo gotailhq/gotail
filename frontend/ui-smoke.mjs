@@ -328,6 +328,23 @@ async function checkExtensionPoints() {
     JSON.stringify(extToolbar)
   );
   check("a registered row action renders its icon", extToolbar.rowAction > 0, JSON.stringify(extToolbar));
+  // One registration in two places: it refuses the list and accepts the editor, and
+  // why is told which place it is answering for.
+  const placeRow = JSON.parse(
+    await session.evaluate(`(() => {
+      const found = [...document.querySelectorAll("[aria-label], [title]")].find((el) =>
+        (el.getAttribute("aria-label") || el.getAttribute("title") || "").startsWith("Where am I")
+      );
+      const button = found && (found.tagName === "BUTTON" ? found : found.querySelector("button"));
+      return JSON.stringify({
+        offered: !!button,
+        disabled: !!button && (button.disabled === true || button.getAttribute("aria-disabled") === "true"),
+        label: found ? found.getAttribute("aria-label") || found.getAttribute("title") || "" : "",
+      });
+    })()`)
+  );
+  check("a page action can refuse the row place", placeRow.offered && placeRow.disabled, JSON.stringify(placeRow));
+  check("with the reason it returned for that place", placeRow.label.includes("Not from the list"), JSON.stringify(placeRow));
   check("the screen event reached the script", extToolbar.events.some((e) => e.startsWith("screen:")), JSON.stringify(extToolbar.events));
 
   // A page the smoke test makes for itself, then deletes: the demo's own rows may
@@ -374,13 +391,27 @@ async function checkExtensionPoints() {
   check("a registered slot renders in the page header", extEditor.header, JSON.stringify(extEditor));
   check("the header slot was given the page id", extEditor.headerText.includes(probe.id), JSON.stringify(extEditor));
   check("a registered action is offered in the editor's action bar", extEditor.seo, JSON.stringify(extEditor));
+  const placeForm = JSON.parse(
+    await session.evaluate(`(() => {
+      const button = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Where am I");
+      const off = !!button && (button.disabled === true || button.getAttribute("aria-disabled") === "true");
+      if (button && !off) button.click();
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        offered: !!button,
+        disabled: off,
+        toast: document.body.innerHTML.includes("Ran from the form."),
+      })), 1400));
+    })()`)
+  );
+  check("and accept it in the editor", placeForm.offered && !placeForm.disabled, JSON.stringify(placeForm));
+  check("running it there knows the place", placeForm.toast, JSON.stringify(placeForm));
 
   const extRun = JSON.parse(
     await session.evaluate(`(() => {
       const seo = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "SEO check");
       if (seo) seo.click();
       return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
-        toast: document.body.innerHTML.includes("SEO check ran for 1 page(s) in the editor"),
+        toast: document.body.innerHTML.includes("SEO check ran for 1 page(s) in the form"),
       })), 1400));
     })()`)
   );
@@ -388,7 +419,7 @@ async function checkExtensionPoints() {
 
   // The save event, through the helper an action is given: the title is edited the
   // way a person edits it, then the action asks the framework to save.
-  await session.evaluate(`window.gotailAdmin.registerPageAction({ key: "harness.save", label: "Harness save", place: ["editor"], run: (ctx) => ctx.save() })`);
+  await session.evaluate(`window.gotailAdmin.registerPageAction({ key: "harness.save", label: "Harness save", place: ["form"], run: (ctx) => ctx.save() })`);
   await session.evaluate(`document.querySelector('input[name="title"]').focus()`);
   await session.send("Input.insertText", { text: " edited" });
   await sleep(400);
@@ -433,6 +464,111 @@ async function checkExtensionPoints() {
   await render(session, `/admin/pages/${probe.id}`);
   const extFieldGone = await session.evaluate(`document.querySelectorAll('[data-ext-field="text"]').length`);
   check("a runtime registration does not outlive the page it was made on", extFieldGone === 0, `count=${extFieldGone}`);
+
+  // The same mechanism on another list and on a Settings screen, which is where a
+  // project most often wants a button of its own.
+  await render(session, "/admin/media");
+  const mediaRow = JSON.parse(
+    await session.evaluate(`(() => {
+      const found = document.querySelector('[aria-label="Check image"], [title="Check image"]');
+      // The label may sit on a wrapper: click the button itself.
+      const button = found && (found.tagName === "BUTTON" ? found : found.querySelector("button"));
+      if (button) button.click();
+      window.__mediaProbe = {
+        rows: document.querySelectorAll("tbody tr").length,
+        labels: [...document.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label")).slice(0, 12),
+      };
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        offered: !!button,
+        toast: document.body.innerHTML.includes("Checked "),
+        probe: window.__mediaProbe,
+      })), 1400));
+    })()`)
+  );
+  check("a registered row action appears on the media list", mediaRow.offered, JSON.stringify(mediaRow));
+  check("running it reports through the admin's toast", mediaRow.toast, JSON.stringify(mediaRow));
+  // A row action whose reason is not empty is offered disabled, with that text as
+  // its tooltip.
+  const mediaBlocked = JSON.parse(
+    await session.evaluate(`(() => {
+      // The reason is part of the label, so match by prefix.
+      const found = [...document.querySelectorAll("[aria-label], [title]")].find((el) =>
+        (el.getAttribute("aria-label") || el.getAttribute("title") || "").startsWith("Suggest alt text")
+      );
+      const button = found && (found.tagName === "BUTTON" ? found : found.querySelector("button"));
+      const labelled = button && (button.getAttribute("aria-label") || button.getAttribute("title"));
+      return JSON.stringify({
+        offered: !!button,
+        disabled: !!button && (button.disabled === true || button.getAttribute("aria-disabled") === "true"),
+        reason: labelled || "",
+      });
+    })()`)
+  );
+  check("a row action with a reason is offered disabled", mediaBlocked.offered && mediaBlocked.disabled, JSON.stringify(mediaBlocked));
+  check("the reason it returned is the button's tooltip", mediaBlocked.reason.includes("already has a title"), JSON.stringify(mediaBlocked));
+
+
+  await render(session, "/admin/settings/sites/new");
+  // This one asks first: the dialog carries the text confirm returned, and only the
+  // dialog's own button runs the action.
+  const siteAsk = JSON.parse(
+    await session.evaluate(`(() => {
+      const trigger = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Audit site");
+      if (trigger) trigger.click();
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        offered: !!trigger,
+        asked: document.body.innerHTML.includes("Audit the settings of this site?"),
+        confirmButton: [...document.querySelectorAll("button")].some((b) => (b.textContent || "").trim() === "Run the audit"),
+        ran: document.body.innerHTML.includes("Audited "),
+      })), 900));
+    })()`)
+  );
+  check("a registered form action appears in a Settings screen", siteAsk.offered, JSON.stringify(siteAsk));
+  check("a confirm action asks before running", siteAsk.asked && siteAsk.confirmButton, JSON.stringify(siteAsk));
+  check("and does not run until it is confirmed", siteAsk.ran === false, JSON.stringify(siteAsk));
+
+  const siteRan = JSON.parse(
+    await session.evaluate(`(() => {
+      const confirmButton = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Run the audit");
+      if (confirmButton) confirmButton.click();
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        toast: document.body.innerHTML.includes("Audited "),
+      })), 1600));
+    })()`)
+  );
+  check("confirming it runs the action", siteRan.toast, JSON.stringify(siteRan));
+  // A form action whose reason comes from a field: disabled while that field is
+  // empty, enabled as soon as the editor types in it.
+  const emptyHost = JSON.parse(
+    await session.evaluate(`(() => {
+      const button = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Ping host");
+      const wrapper = button && button.closest("span[title]");
+      return JSON.stringify({
+        offered: !!button,
+        disabled: !!button && (button.disabled === true || button.getAttribute("aria-disabled") === "true"),
+        reason: wrapper ? wrapper.getAttribute("title") : "",
+      });
+    })()`)
+  );
+  check("a form action can be disabled by a field's value", emptyHost.offered && emptyHost.disabled, JSON.stringify(emptyHost));
+  check("the reason it gave is the one it returned", emptyHost.reason.includes("Set a hostname first"), JSON.stringify(emptyHost));
+
+  await session.evaluate(`document.querySelector('input[name="hostname"]').focus()`);
+  await session.send("Input.insertText", { text: "example.com" });
+  await sleep(600);
+  const filledHost = JSON.parse(
+    await session.evaluate(`(() => {
+      const button = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Ping host");
+      const off = !!button && (button.disabled === true || button.getAttribute("aria-disabled") === "true");
+      if (button && !off) button.click();
+      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+        enabled: !!button && !off,
+        toast: document.body.innerHTML.includes("Pinged example.com"),
+      })), 1400));
+    })()`)
+  );
+  check("filling the field enables the action", filledHost.enabled, JSON.stringify(filledHost));
+  check("and running it reads the value the editor typed", filledHost.toast, JSON.stringify(filledHost));
 
   const probeRemoved = await session.evaluate(`fetch("/admin/api/pages/${probe.id}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
   check("the smoke test's own page is deleted again", probeRemoved === 200 || probeRemoved === 204, `status=${probeRemoved}`);
