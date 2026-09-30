@@ -246,6 +246,7 @@ export function ActionButton({
 // without changing shape.
 export function IconAction({
   label,
+  hint,
   icon,
   variant = "ghost",
   onPress,
@@ -255,6 +256,10 @@ export function IconAction({
   onMouseDown,
 }: {
   label: string;
+  // hint is the sentence the tooltip adds to the label — what the action does, or why
+  // it cannot. It lives here because this span sets the title itself: a title on a
+  // wrapper around it would be shadowed.
+  hint?: string;
   icon: ReactNode;
   variant?: "primary" | "secondary" | "tertiary" | "ghost" | "outline" | "danger" | "danger-soft";
   onPress?: () => void;
@@ -266,7 +271,7 @@ export function IconAction({
   onMouseDown?: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
-    <span className="inline-flex" title={label}>
+    <span className="inline-flex" title={hint ? `${label} — ${hint}` : label}>
       <Button
         size="sm"
         variant={active ? "secondary" : variant}
@@ -419,6 +424,8 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   danger = true,
   trigger,
+  isOpen,
+  onOpenChange,
   action,
 }: {
   title: string;
@@ -427,17 +434,27 @@ export function ConfirmDialog({
   cancelLabel?: string;
   danger?: boolean;
   // Render prop: call the given callback from the trigger's own press handler.
-  trigger: (open: () => void) => ReactNode;
+  // Omit it to open the dialog from outside — a menu item does — and drive it with
+  // isOpen instead.
+  trigger?: (open: () => void) => ReactNode;
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
   action: () => Promise<void> | void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isShown = isOpen ?? open;
+  // Every close goes through here, so a controlled dialog tells its owner as well.
+  const setShown = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
 
   return (
     <>
-      {trigger(() => setOpen(true))}
-      <AlertDialog.Backdrop isOpen={open} onOpenChange={setOpen}>
+      {trigger?.(() => setShown(true))}
+      <AlertDialog.Backdrop isOpen={isShown} onOpenChange={setShown}>
         <AlertDialog.Container>
           <AlertDialog.Dialog className="sm:max-w-[440px]">
             <AlertDialog.Header>
@@ -466,7 +483,7 @@ export function ConfirmDialog({
                     setBusy(true);
                     try {
                       await action();
-                      setOpen(false);
+                      setShown(false);
                     } catch (e) {
                       setError(e instanceof Error ? e.message : "Action failed");
                     } finally {

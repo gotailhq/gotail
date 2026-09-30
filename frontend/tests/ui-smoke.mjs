@@ -5,6 +5,17 @@
 // JSON API tests cannot see.
 //
 // Usage: node tests/ui-smoke.mjs [base-url]   (default http://localhost:8081)
+//
+// Chrome must already be listening on :9333 with a window at least 1280x900 wide
+// (the sidebar checks measure layout):
+//
+//   chrome --headless=new --remote-debugging-port=9333 --window-size=1280,900 \
+//          --user-data-dir=<somewhere> about:blank
+//
+// Two environment variables shorten the loop: GOTAIL_SMOKE_ONLY=extensions runs just
+// the extension checks, GOTAIL_SMOKE_EMAIL / GOTAIL_SMOKE_PASSWORD sign in as someone
+// else. The run ends with its own timing: what it waited for, and which checks were
+// slowest to reach.
 
 import { readFileSync } from "node:fs";
 
@@ -12,11 +23,84 @@ const BASE = process.argv[2] ?? "http://localhost:8081";
 const CDP = "http://127.0.0.1:9333";
 const EMAIL = process.env.GOTAIL_SMOKE_EMAIL ?? "admin@example.com";
 const PASSWORD = process.env.GOTAIL_SMOKE_PASSWORD ?? "secret123";
+// GOTAIL_SMOKE_ONLY=extensions runs one section of the suite, for the loop you are in.
+const ONLY = process.env.GOTAIL_SMOKE_ONLY ?? "";
+const startedAt = Date.now();
+let quietMs = 0;
+let waitMs = 0;
+// gaps records how long each check took to be reached, which is how the harness says
+// where its own time goes.
+let lastCheckAt = Date.now();
+const gaps = [];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// A run that stops should say where it stopped, rather than ending on a stack trace:
+// the last check it reached is what the next look needs. A top-level await that
+// rejects arrives as an uncaught exception, so both are covered.
+const stopped = (err) => {
+  console.log("");
+  console.log(`the run stopped: ${err?.message ?? err}`);
+  if (gaps.length) console.log(`the last check it reached was: ${gaps[gaps.length - 1][1]}`);
+  // A socket that is still open means the page is wedged; a closed one means its tab
+  // went away. Only synchronous work belongs in here.
+  console.log(`the debugger socket is ${["connecting", "open", "closing", "closed"][ws.readyState] ?? ws.readyState}`);
+  process.exit(1);
+};
+process.on("unhandledRejection", stopped);
+process.on("uncaughtException", stopped);
+
+// waitFor polls an expression in the page until it is true, and returns whether it
+// ever was. Waiting for the thing a check is about — a toast, a dialog, a menu item —
+// costs what the app takes instead of what a sleep guessed.
+async function waitFor(session, expression, timeout = 10000) {
+  const started = Date.now();
+  for (;;) {
+    const ok = await session
+      .evaluate(`(() => { try { return !!(${expression}); } catch (e) { return false; } })()`)
+      .catch(() => false);
+    if (ok) {
+      waitMs += Date.now() - started;
+      return true;
+    }
+    if (Date.now() - started > timeout) {
+      waitMs += Date.now() - started;
+      return false;
+    }
+    await sleep(50);
+  }
+}
+
+// quiet waits for the app to stop changing the DOM, which is what "the screen has
+// rendered" means here. The counter comes from a MutationObserver injected into every
+// document with the extension fixture.
+async function quiet(session, stable = 250, timeout = 15000) {
+  const started = Date.now();
+  let last = -1;
+  let since = Date.now();
+  for (;;) {
+    const mutations = await session.evaluate("window.__domMutations ?? 0").catch(() => 0);
+    if (mutations !== last) {
+      last = mutations;
+      since = Date.now();
+    }
+    if (Date.now() - since >= stable) {
+      quietMs += Date.now() - started;
+      return Date.now() - started;
+    }
+    if (Date.now() - started > timeout) {
+      quietMs += timeout;
+      return timeout;
+    }
+    await sleep(25);
+  }
+}
+
 let failures = 0;
 function check(name, ok, detail = "") {
+  const now = Date.now();
+  gaps.push([now - lastCheckAt, name]);
+  lastCheckAt = now;
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok || !detail ? "" : ` — ${detail}`}`);
   if (!ok) failures++;
 }
@@ -34,6 +118,7 @@ class Session {
     this.pending = new Map();
     this.console = [];
     this.errors = [];
+    this.dialogs = [];
     ws.addEventListener("message", (e) => {
       const msg = JSON.parse(e.data);
       if (msg.id && this.pending.has(msg.id)) {
@@ -41,6 +126,13 @@ class Session {
         this.pending.delete(msg.id);
         msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
         return;
+      }
+      // A screen with unsaved edits asks the browser to confirm leaving it. Over the
+      // protocol that dialog blocks the page until it is answered, so the next
+      // evaluate would simply never return: it is accepted here and remembered.
+      if (msg.method === "Page.javascriptDialogOpening") {
+        this.dialogs.push(msg.params.message);
+        void this.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined);
       }
       if (msg.method === "Runtime.consoleAPICalled") {
         const text = (msg.params.args ?? []).map((a) => a.value ?? a.description ?? "").join(" ");
@@ -52,26 +144,39 @@ class Session {
     });
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, timeout = 6000) {
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.ws.send(JSON.stringify({ id, method, params }));
       setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(`${method} timed out`));
-      }, 30000);
+      }, timeout);
     });
   }
 
-  async evaluate(expression) {
-    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "evaluate failed");
-    return r.result.value;
+  // evaluate retries a reply that never came. A document being replaced mid-expression
+  // can swallow one — the reply belongs to a context that no longer exists — and that
+  // is not the page failing the check, so it is asked again rather than reported.
+  async evaluate(expression, attempts = 3) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+        if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "evaluate failed");
+        return r.result.value;
+      } catch (e) {
+        if (attempt >= attempts || !/timed out/.test(e.message)) throw e;
+        await sleep(200);
+      }
+    }
   }
 
-  async goto(url, settle = 2500) {
-    await this.send("Page.navigate", { url });
-    await sleep(settle);
+  async goto(url, settle) {
+    // A navigation whose reply never arrives is not fatal: the page may already be
+    // committing the next one. What the checks need is a rendered screen, and quiet()
+    // is what establishes that.
+    await this.send("Page.navigate", { url }).catch(() => undefined);
+    return quiet(this, settle);
   }
 }
 
@@ -80,9 +185,30 @@ async function render(session, path, text = "") {
   await session.goto(`${BASE}${path}`);
   if (text) {
     await session.evaluate(text);
-    await sleep(2500);
+    await quiet(session);
   }
   return session.evaluate("document.body.innerHTML");
+}
+
+// finish closes the tab and reports, so the whole suite and a single-section run end
+// the same way.
+async function finish() {
+  await session.send("Page.close").catch(() => undefined);
+  ws.close();
+  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+  // Where the run spent its time: the checks that took longest to reach, so a slow
+  // suite points at itself instead of being guessed about.
+  const slowest = [...gaps].sort((a, b) => b[0] - a[0]).slice(0, 5);
+  console.log("");
+  for (const [ms, name] of slowest) {
+    console.log(`  ${(ms / 1000).toFixed(1)}s before  ${name.slice(0, 60)}`);
+  }
+  console.log(
+    failures === 0
+      ? `ALL UI CHECKS PASSED (${seconds}s: ${(quietMs / 1000).toFixed(1)}s waiting for screens, ${(waitMs / 1000).toFixed(1)}s polling for conditions)`
+      : `${failures} UI CHECK(S) FAILED (${seconds}s)`
+  );
+  process.exit(failures === 0 ? 0 : 1);
 }
 
 const target = await newTarget();
@@ -100,6 +226,12 @@ await session.send("Page.enable");
 // it, which is the path a project's script takes (see extension-fixture.js).
 const extensionFixture = readFileSync(new URL("./extension-fixture.js", import.meta.url), "utf8");
 await session.send("Page.addScriptToEvaluateOnNewDocument", { source: extensionFixture });
+
+// Counts DOM changes, so that "the screen has rendered" can be waited for rather than
+// guessed at with a fixed sleep (see quiet()).
+await session.send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `window.__domMutations = 0; new MutationObserver(() => { window.__domMutations++; }).observe(document, { subtree: true, childList: true, attributes: true }); window.__until = (cond, cap = 3000) => new Promise((resolve) => { const t0 = Date.now(); const tick = () => { if (cond() || Date.now() - t0 > cap) resolve(); else setTimeout(tick, 40); }; tick(); });`,
+});
 
 // 1. The login screen renders (proves the bundle boots without a render error).
 // The profile is left signed in by the run before this one, so sign out first:
@@ -121,6 +253,13 @@ await session.evaluate(`fetch("/admin/api/login", {
   credentials: "same-origin",
   body: JSON.stringify({ email: ${JSON.stringify(EMAIL)}, password: ${JSON.stringify(PASSWORD)} }),
 }).then((r) => r.status)`);
+
+// A section at a time, for the loop you are in: `GOTAIL_SMOKE_ONLY=extensions` signs
+// in and then runs only the extension checks, which is a fraction of the whole suite.
+if (ONLY === "extensions") {
+  await checkExtensionPoints();
+  await finish();
+}
 
 // 3. The Settings screen shows Sites and Groups on one line.
 dom = await render(session, "/admin/settings");
@@ -194,7 +333,7 @@ const clickPermission = (key, on) => `(() => {
 
 const before = await session.evaluate(`document.querySelectorAll('[data-slot="checkbox"][data-selected="true"]').length`);
 const clicked = await session.evaluate(clickPermission("page:approve", true));
-await sleep(500);
+await waitFor(session, `document.querySelectorAll('[data-slot="checkbox"][data-selected="true"]').length !== ${before}`);
 const after = await session.evaluate(`document.querySelectorAll('[data-slot="checkbox"][data-selected="true"]').length`);
 check("clicking a permission ticks it", clicked === "ok" && after === before + 1, `clicked=${clicked} before=${before} after=${after}`);
 check("ticking a permission marks the form dirty", await session.evaluate("document.body.innerHTML.includes('Unsaved edits')"));
@@ -203,7 +342,7 @@ check("the selected count follows the tick", Number(counted.match(/(\d+) of/)?.[
 
 // Press the form's own Save button and wait for the redirect back to the list.
 await session.evaluate(`document.querySelector('button[type="submit"][form="group-form"]').click()`);
-await sleep(2500);
+await waitFor(session, `location.pathname.endsWith("/settings/groups")`);
 const backToList = await session.evaluate("location.pathname");
 check("saving returns to the groups list", backToList === "/admin/settings/groups", backToList);
 check("the saved group appears in the list", (await session.evaluate("document.body.innerHTML")).includes("UI smoke group"));
@@ -404,11 +543,11 @@ async function checkExtensionPoints() {
       const button = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Where am I");
       const off = !!button && (button.disabled === true || button.getAttribute("aria-disabled") === "true");
       if (button && !off) button.click();
-      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+      return new Promise((resolve) => window.__until(() => document.body.innerHTML.includes("Ran from the form."), 3000).then(() => resolve(JSON.stringify({
         offered: !!button,
         disabled: off,
         toast: document.body.innerHTML.includes("Ran from the form."),
-      })), 1400));
+      }))));
     })()`)
   );
   check("and accept it in the editor", placeForm.offered && !placeForm.disabled, JSON.stringify(placeForm));
@@ -418,9 +557,9 @@ async function checkExtensionPoints() {
     await session.evaluate(`(() => {
       const seo = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "SEO check");
       if (seo) seo.click();
-      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+      return new Promise((resolve) => window.__until(() => document.body.innerHTML.includes("SEO check ran for 1 page(s) in the form"), 3000).then(() => resolve(JSON.stringify({
         toast: document.body.innerHTML.includes("SEO check ran for 1 page(s) in the form"),
-      })), 1400));
+      }))));
     })()`)
   );
   check("running a registered action reports through the admin's toast", extRun.toast, JSON.stringify(extRun));
@@ -428,16 +567,35 @@ async function checkExtensionPoints() {
   // The save event, through the helper an action is given: the title is edited the
   // way a person edits it, then the action asks the framework to save.
   await session.evaluate(`window.gotailAdmin.registerPageAction({ key: "harness.save", label: "Harness save", place: ["form"], run: (ctx) => ctx.save() })`);
+  await waitFor(session, `[...document.querySelectorAll("button")].some((b) => (b.textContent || "").trim() === "More")`);
+  // That is the third action in the form place, so the framework stops drawing them
+  // as buttons and offers one menu instead.
+  const formCollapsed = JSON.parse(
+    await session.evaluate(`(() => {
+      const labels = [...document.querySelectorAll("button")].map((x) => (x.textContent || "").trim());
+      return JSON.stringify({ more: labels.includes("More"), loose: labels.includes("SEO check") });
+    })()`)
+  );
+  check(
+    "the form place collapses into a menu at the third action",
+    formCollapsed.more && !formCollapsed.loose,
+    JSON.stringify(formCollapsed)
+  );
   await session.evaluate(`document.querySelector('input[name="title"]').focus()`);
   await session.send("Input.insertText", { text: " edited" });
-  await sleep(400);
+  await waitFor(session, `document.body.innerHTML.includes("Unsaved edits")`);
   const dirtyChip = await session.evaluate(`document.body.innerHTML.includes("Unsaved edits")`);
   const saveButton = await session.evaluate(`(() => {
-    const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "Harness save");
-    if (b) b.click();
-    return !!b;
+    const more = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "More");
+    if (!more) return false;
+    more.click();
+    return new Promise((resolve) => setTimeout(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes("Harness save"));
+      if (item) item.click();
+      resolve(!!item);
+    }, 700));
   })()`);
-  await sleep(2400);
+  await waitFor(session, `document.body.innerHTML.includes("Draft saved")`);
   const extSave = JSON.parse(
     await session.evaluate(`JSON.stringify({
       saves: (window.__gotailExtEvents || []).filter((e) => e.startsWith("save:")),
@@ -463,9 +621,9 @@ async function checkExtensionPoints() {
           el.textContent = "extension editor";
         },
       });
-      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+      return new Promise((resolve) => window.__until(() => document.querySelectorAll('[data-ext-field="text"]').length, 3000).then(() => resolve(JSON.stringify({
         replaced: document.querySelectorAll('[data-ext-field="text"]').length,
-      })), 900));
+      }))));
     })()`)
   );
   check("a registered field editor takes over its field kind", extField.replaced > 0, JSON.stringify(extField));
@@ -473,47 +631,107 @@ async function checkExtensionPoints() {
   const extFieldGone = await session.evaluate(`document.querySelectorAll('[data-ext-field="text"]').length`);
   check("a runtime registration does not outlive the page it was made on", extFieldGone === 0, `count=${extFieldGone}`);
 
-  // The same mechanism on another list and on a Settings screen, which is where a
-  // project most often wants a button of its own.
+  // The media list registers three row actions, which is one more than fit as
+  // buttons: they collapse into a menu, and an unavailable one carries its reason as
+  // the item's description, where there is room for it.
   await render(session, "/admin/media");
-  const mediaRow = JSON.parse(
+  const mediaCollapsed = JSON.parse(
     await session.evaluate(`(() => {
-      const found = document.querySelector('[aria-label="Check image"], [title="Check image"]');
-      // The label may sit on a wrapper: click the button itself.
-      const button = found && (found.tagName === "BUTTON" ? found : found.querySelector("button"));
-      if (button) button.click();
-      window.__mediaProbe = {
-        rows: document.querySelectorAll("tbody tr").length,
-        labels: [...document.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label")).slice(0, 12),
-      };
-      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
-        offered: !!button,
+      const triggers = document.querySelectorAll('tbody tr button[aria-label="More actions"]').length;
+      // The actions are no longer buttons of their own.
+      const loose = document.querySelector('[aria-label="Check image"], [title="Check image"]');
+      return JSON.stringify({ triggers, loose: !!loose });
+    })()`)
+  );
+  check(
+    "more than two actions in a place collapse into one menu",
+    mediaCollapsed.triggers > 0 && !mediaCollapsed.loose,
+    JSON.stringify(mediaCollapsed)
+  );
+
+  const mediaMenu = JSON.parse(
+    await session.evaluate(`(() => {
+      const trigger = document.querySelector('tbody tr button[aria-label="More actions"]');
+      if (trigger) trigger.click();
+      return new Promise((resolve) => window.__until(() => document.querySelectorAll('[role="menuitem"]').length > 0, 3000).then(() => {
+        const items = [...document.querySelectorAll('[role="menuitem"]')];
+        const blocked = items.find((el) => el.textContent.includes("Suggest alt text"));
+        const described = items.find((el) => el.textContent.includes("Check image"));
+        resolve(JSON.stringify({
+          labels: items.map((el) => el.textContent),
+          blockedDisabled: !!blocked && blocked.getAttribute("aria-disabled") === "true",
+          blockedText: blocked ? blocked.textContent : "",
+          describedText: described ? described.textContent : "",
+        }));
+      }));
+    })()`)
+  );
+  check(
+    "an available item says what it does",
+    mediaMenu.describedText.includes("Look for missing alt text"),
+    JSON.stringify(mediaMenu)
+  );
+  check(
+    "the menu holds every action registered for the row",
+    ["Check image", "Suggest alt text", "Show metadata"].every((label) =>
+      mediaMenu.labels.some((text) => text.includes(label))
+    ),
+    JSON.stringify(mediaMenu)
+  );
+  check(
+    "an unavailable item is disabled and says why",
+    mediaMenu.blockedDisabled && mediaMenu.blockedText.includes("already has a title"),
+    JSON.stringify(mediaMenu)
+  );
+
+  const mediaRan = JSON.parse(
+    await session.evaluate(`(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes("Check image"));
+      if (item) item.click();
+      return new Promise((resolve) => window.__until(() => document.body.innerHTML.includes("Checked "), 3000).then(() => resolve(JSON.stringify({
         toast: document.body.innerHTML.includes("Checked "),
-        probe: window.__mediaProbe,
-      })), 1400));
+        menuClosed: document.querySelectorAll('[role="menuitem"]').length === 0,
+      }))));
     })()`)
   );
-  check("a registered row action appears on the media list", mediaRow.offered, JSON.stringify(mediaRow));
-  check("running it reports through the admin's toast", mediaRow.toast, JSON.stringify(mediaRow));
-  // A row action whose reason is not empty is offered disabled, with that text as
-  // its tooltip.
-  const mediaBlocked = JSON.parse(
+  check("running one from the menu reports through the admin's toast", mediaRan.toast, JSON.stringify(mediaRan));
+
+  // Whatever the project under test registered for the documents list — the demo
+  // registers three there — is offered on it as well, and running one works. The
+  // checks are skipped when a project offers none, so this stays a check of the
+  // mechanism rather than of one project's script.
+  await render(session, "/admin/documents");
+  const projectMenu = JSON.parse(
     await session.evaluate(`(() => {
-      // The reason is part of the label, so match by prefix.
-      const found = [...document.querySelectorAll("[aria-label], [title]")].find((el) =>
-        (el.getAttribute("aria-label") || el.getAttribute("title") || "").startsWith("Suggest alt text")
-      );
-      const button = found && (found.tagName === "BUTTON" ? found : found.querySelector("button"));
-      const labelled = button && (button.getAttribute("aria-label") || button.getAttribute("title"));
-      return JSON.stringify({
-        offered: !!button,
-        disabled: !!button && (button.disabled === true || button.getAttribute("aria-disabled") === "true"),
-        reason: labelled || "",
-      });
+      const row = document.querySelector("tbody tr");
+      const more = row && row.querySelector('button[aria-label="More actions"]');
+      if (more) more.click();
+      return new Promise((resolve) => window.__until(() => document.querySelectorAll('[role="menuitem"]').length > 0, 3000).then(() => resolve(JSON.stringify({
+        trigger: !!more,
+        items: [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent.trim()),
+      })), 700));
     })()`)
   );
-  check("a row action with a reason is offered disabled", mediaBlocked.offered && mediaBlocked.disabled, JSON.stringify(mediaBlocked));
-  check("the reason it returned is the button's tooltip", mediaBlocked.reason.includes("already has a title"), JSON.stringify(mediaBlocked));
+  if (projectMenu.trigger) {
+    check(
+      "a project's own row actions are offered on the documents list",
+      projectMenu.items.length > 0,
+      JSON.stringify(projectMenu)
+    );
+    const projectRan = JSON.parse(
+      await session.evaluate(`(() => {
+        const label = ${JSON.stringify("Count words")};
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes(label));
+        if (item) item.click();
+        return new Promise((resolve) => window.__until(() => document.body.innerHTML.includes("Counted "), 3000).then(() => resolve(JSON.stringify({
+          ran: !!item,
+          toast: document.body.innerHTML.includes("Counted "),
+        }))));
+      })()`)
+    );
+    check("running it works, and the screen survives it", projectRan.ran && projectRan.toast, JSON.stringify(projectRan));
+    check("the documents screen has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
+  }
 
 
   await render(session, "/admin/settings/sites/new");
@@ -523,12 +741,12 @@ async function checkExtensionPoints() {
     await session.evaluate(`(() => {
       const trigger = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Audit site");
       if (trigger) trigger.click();
-      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+      return new Promise((resolve) => window.__until(() => document.body.innerHTML.includes("Audit the settings of this site?"), 3000).then(() => resolve(JSON.stringify({
         offered: !!trigger,
         asked: document.body.innerHTML.includes("Audit the settings of this site?"),
         confirmButton: [...document.querySelectorAll("button")].some((b) => (b.textContent || "").trim() === "Run the audit"),
         ran: document.body.innerHTML.includes("Audited "),
-      })), 900));
+      }))));
     })()`)
   );
   check("a registered form action appears in a Settings screen", siteAsk.offered, JSON.stringify(siteAsk));
@@ -539,9 +757,9 @@ async function checkExtensionPoints() {
     await session.evaluate(`(() => {
       const confirmButton = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Run the audit");
       if (confirmButton) confirmButton.click();
-      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+      return new Promise((resolve) => window.__until(() => document.body.innerHTML.includes("Audited "), 3000).then(() => resolve(JSON.stringify({
         toast: document.body.innerHTML.includes("Audited "),
-      })), 1600));
+      }))));
     })()`)
   );
   check("confirming it runs the action", siteRan.toast, JSON.stringify(siteRan));
@@ -563,20 +781,27 @@ async function checkExtensionPoints() {
 
   await session.evaluate(`document.querySelector('input[name="hostname"]').focus()`);
   await session.send("Input.insertText", { text: "example.com" });
-  await sleep(600);
+  // The action enables once the field's value reaches it.
+  await waitFor(session, `[...document.querySelectorAll("button")].some((b) => (b.textContent || "").trim() === "Ping host" && !b.disabled)`);
   const filledHost = JSON.parse(
     await session.evaluate(`(() => {
       const button = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Ping host");
       const off = !!button && (button.disabled === true || button.getAttribute("aria-disabled") === "true");
       if (button && !off) button.click();
-      return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify({
+      return new Promise((resolve) => window.__until(() => document.body.innerHTML.includes("Pinged example.com"), 3000).then(() => resolve(JSON.stringify({
         enabled: !!button && !off,
         toast: document.body.innerHTML.includes("Pinged example.com"),
-      })), 1400));
+      }))));
     })()`)
   );
   check("filling the field enables the action", filledHost.enabled, JSON.stringify(filledHost));
   check("and running it reads the value the editor typed", filledHost.toast, JSON.stringify(filledHost));
+  // An action that can run describes itself where a tooltip can be read: the same
+  // sentence the row's icon or the menu item would carry.
+  const described = await session.evaluate(
+    `typeof [...document.querySelectorAll("[title]")].find((el) => (el.getAttribute("title") || "").includes("Ask the site's own host whether it answers")) !== "undefined"`
+  );
+  check("an action that can run describes itself on hover", described === true, `title=${described}`);
 
   const probeRemoved = await session.evaluate(`fetch("/admin/api/pages/${probe.id}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
   check("the smoke test's own page is deleted again", probeRemoved === 200 || probeRemoved === 204, `status=${probeRemoved}`);
@@ -587,8 +812,9 @@ await checkExtensionPoints();
 
 // 10. The sidebar footer is one account row — avatar and name opening the profile,
 // a single log-out button beside them — that lines up, stays inside the sidebar,
-// and shortens a long address instead of widening it.
-await session.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+// and shortens a long address instead of widening it. The window size comes from
+// Chrome's own --window-size, not from an emulation override: changing the device
+// metrics mid-run is what used to wedge the page here.
 await render(session, "/admin/pages");
 const me = JSON.parse(await session.evaluate(`fetch("/admin/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => JSON.stringify(d.user))`));
 const footer = JSON.parse(
@@ -674,7 +900,7 @@ if (footer.missing) {
   // The row really opens the profile, and the button really signs out. The SPA
   // runs with basename "/admin", so both the href and the path carry it.
   await session.evaluate(`document.querySelector('#admin-sidebar a[href*="/users/"]').click()`);
-  await sleep(1500);
+  await waitFor(session, `location.pathname.startsWith("/admin/users/")`);
   check(
     "clicking the account row opens the profile",
     (await session.evaluate("location.pathname")) === `/admin/users/${me.id}`,
@@ -682,7 +908,7 @@ if (footer.missing) {
   );
 
   await session.evaluate(`document.querySelector('#admin-sidebar button[aria-label="Log out"]').click()`);
-  await sleep(2000);
+  await waitFor(session, `location.pathname === "/admin/login"`);
   check("logging out leaves the admin", (await session.evaluate("location.pathname")) === "/admin/login", await session.evaluate("location.pathname"));
   const afterLogout = await session.evaluate(`fetch("/admin/api/me", { credentials: "same-origin" }).then((r) => r.status)`);
   check("the session is gone after logging out", afterLogout === 401, `status=${afterLogout}`);
@@ -697,9 +923,5 @@ if (footer.missing) {
   }).then((r) => r.status)`);
 }
 
-await session.send("Page.close").catch(() => undefined);
-ws.close();
+await finish();
 
-console.log("");
-console.log(failures === 0 ? "ALL UI CHECKS PASSED" : `${failures} UI CHECK(S) FAILED`);
-process.exit(failures === 0 ? 0 : 1);

@@ -218,3 +218,23 @@ body {
     transition: none;
   }
 }
+/* An action menu. Opening one points focus at the trigger and then at the first item,
+   and on a screen loaded directly the browser counts that as keyboard-visible focus, so
+   HeroUI draws the ring it draws for the keyboard — in --focus (the accent). A button
+   that was merely clicked therefore came up with a halo around it, the same way the
+   login screen's email field rings when it is focused on load.
+
+   The ring goes for both routes HeroUI uses — the attribute React Aria sets and the
+   pseudo-class the browser sets — and what says where the keyboard is becomes the item's
+   own surface, the one hovering paints. */
+[data-slot="menu-item"][data-focus-visible="true"],
+[data-slot="menu-item"]:focus-visible,
+.gotail-menu-trigger[data-focus-visible="true"],
+.gotail-menu-trigger:focus-visible {
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+[data-slot="menu-item"][data-focus-visible="true"] {
+  background-color: var(--surface-secondary);
+}

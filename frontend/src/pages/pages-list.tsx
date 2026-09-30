@@ -5,7 +5,6 @@ import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { PageRow } from "../types";
 import {
-  ExtensionIcon,
   actionContext,
   actionsFor,
   askConfirm,
@@ -17,13 +16,13 @@ import {
   type ActionSpec,
   type ActionTarget,
 } from "../extensions";
+import { ActionControls } from "../extension-actions";
 import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ChooseModal } from "../blocks/chooser-modal";
 import { hasPermission, PERM, useAuth } from "../auth";
 import { useToast } from "../toast";
 import {
   ActionButton,
-  ConfirmAction,
   EmptyState,
   ErrorBanner,
   ExternalLink,
@@ -267,38 +266,28 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
               </Button>
             </span>
           ))}
-          {registered.map(({ spec, why, disabled }) => {
-            const ctx = helpers
-              ? actionContext(helpers, "pages", "toolbar", selectedPages, { refresh: () => void invalidateApi("/pages") })
-              : null;
-            const question = ctx && !disabled ? askConfirm(spec, ctx) : "";
-            return (
-              <span key={spec.key} className="inline-flex" title={why || undefined}>
-                {question ? (
-                  <ConfirmAction
-                    title={spec.label}
-                    body={question}
-                    label={spec.label}
-                    confirmLabel={spec.confirmLabel ?? spec.label}
-                    danger={spec.tone === "danger"}
-                    icon={<ExtensionIcon className="size-4" />}
-                    action={async () => runRegistered(spec, selectedPages, "toolbar")()}
-                  />
-                ) : (
-                  <Button
-                    size="sm"
-                    variant={spec.tone === "danger" ? "danger-soft" : "secondary"}
-                    isPending={busy === spec.key}
-                    isDisabled={busy !== "" || disabled}
-                    onPress={() => void runRegistered(spec, selectedPages, "toolbar")()}
-                  >
-                    <ExtensionIcon className="size-4" />
-                    {spec.label}
-                  </Button>
-                )}
-              </span>
-            );
-          })}
+          <ActionControls
+            layout="buttons"
+            variant="secondary"
+            groupDisabled={busy !== ""}
+            actions={registered.map(({ spec, why, disabled }) => {
+              const ctx = helpers
+                ? actionContext(helpers, "pages", "toolbar", selectedPages, { refresh: () => void invalidateApi("/pages") })
+                : null;
+              return {
+                key: spec.key,
+                label: spec.label,
+                description: spec.description ?? "",
+                reason: why,
+                disabled,
+                tone: spec.tone,
+                question: ctx && !disabled ? askConfirm(spec, ctx) : "",
+                confirmLabel: spec.confirmLabel,
+                running: busy === spec.key,
+                run: () => void runRegistered(spec, selectedPages, "toolbar")(),
+              };
+            })}
+          />
           <Button size="sm" variant="ghost" onPress={() => setSelected(new Set())}>
             Clear
           </Button>
@@ -393,24 +382,37 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                           icon={<PlusIcon className="size-4" />}
                         />
                         <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
-                        {(helpers
-                          ? actionsFor(reg, {
-                              resource: "pages",
-                              place: "row",
-                              targets: [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }],
-                              held: (perm?: string) => !perm || can(perm),
-                              helpers,
-                            })
-                          : []
-                        ).map(({ spec, why, disabled }) => (
-                          <IconAction
-                            key={spec.key}
-                            label={why ? `${spec.label} — ${why}` : spec.label}
-                            icon={<ExtensionIcon className="size-4" />}
-                            isDisabled={busy !== "" || disabled}
-                            onPress={() => void runRegistered(spec, [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }], "row")()}
-                          />
-                        ))}
+                        <ActionControls
+                          layout="row"
+                          groupDisabled={busy !== ""}
+                          actions={
+                            helpers
+                              ? actionsFor(reg, {
+                                  resource: "pages",
+                                  place: "row",
+                                  targets: [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }],
+                                  held: (perm?: string) => !perm || can(perm),
+                                  helpers,
+                                }).map(({ spec, why, disabled }) => ({
+                                  key: spec.key,
+                                  label: spec.label,
+                                  description: spec.description ?? "",
+                                  reason: why,
+                                  disabled,
+                                  tone: spec.tone,
+                                  question: "",
+                                  confirmLabel: spec.confirmLabel,
+                                  running: busy === spec.key,
+                                  run: () =>
+                                    void runRegistered(
+                                      spec,
+                                      [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }],
+                                      "row"
+                                    )(),
+                                }))
+                              : []
+                          }
+                        />
                         {r.live && (
                           <IconAction
                             label={`Open ${r.title || "page"} on the live site`}

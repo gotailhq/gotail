@@ -99,6 +99,10 @@ export type ActionPlace = "toolbar" | "row" | "form";
 export type ActionSpec = {
   key: string;
   label: string;
+  // description is what the action does, in one sentence: the button's tooltip, and
+  // the second line of its menu item. Where why has something to say, that wins —
+  // why it cannot run matters more than what it would have done.
+  description?: string;
   place: ActionPlace | ActionPlace[];
   perm?: string;
   // types and applies decide which rows it is offered for. types compares the

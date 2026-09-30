@@ -61,6 +61,7 @@
     g.registerMediaAction({
       key: "fixture.mediaCheck",
       label: "Check image",
+      description: "Look for missing alt text on this image.",
       place: ["row"],
       run: function (ctx) {
         ctx.toast("ok", "Checked " + ctx.media[0].label + ".");
@@ -76,6 +77,27 @@
       },
       run: function (ctx) {
         ctx.toast("ok", "Suggested alt text.");
+      },
+    });
+
+    // A third row action, so the media list is the place with more actions than fit
+    // as buttons: those collapse into a menu.
+    g.registerMediaAction({
+      key: "fixture.mediaMeta",
+      label: "Show metadata",
+      place: ["row"],
+      run: function (ctx) {
+        ctx.toast("ok", "Metadata for " + ctx.media[0].label + ".");
+      },
+    });
+
+    g.registerDocumentAction({
+      key: "fixture.docWords",
+      label: "Word count",
+      description: "Count the words in this document.",
+      place: ["row"],
+      run: function (ctx) {
+        ctx.toast("ok", "Counted " + ctx.documents[0].label + ".");
       },
     });
 
@@ -97,6 +119,7 @@
     g.registerSiteAction({
       key: "fixture.siteHost",
       label: "Ping host",
+      description: "Ask the site's own host whether it answers.",
       place: ["form"],
       why: function (ctx) {
         var values = ctx.data || {};
