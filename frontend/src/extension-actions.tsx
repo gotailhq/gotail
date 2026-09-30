@@ -204,12 +204,17 @@ function ActionMenu({
                 id={item.key}
                 textValue={item.label}
                 isDisabled={busy || item.disabled}
-                className="flex flex-col items-start gap-1"
+                className="flex flex-row items-start gap-2"
               >
-                <Label>{item.label}</Label>
-                {item.reason || item.description ? (
-                  <Description>{item.reason || item.description}</Description>
-                ) : null}
+                {/* The icon the buttons carry, so a place that collapsed into a menu
+                    does not read as a plainer list than one that did not. */}
+                <ExtensionIcon className="mt-0.5 size-4 shrink-0" />
+                <span className="flex flex-col items-start gap-1">
+                  <Label>{item.label}</Label>
+                  {item.reason || item.description ? (
+                    <Description>{item.reason || item.description}</Description>
+                  ) : null}
+                </span>
               </Dropdown.Item>
             ))}
           </Dropdown.Menu>
