@@ -7,7 +7,7 @@
 // screen is one line. They are also where the "one or two actions stay buttons, more
 // of them become a menu" rule lives, so every place that offers actions keeps the
 // same shape however many a script registers.
-import { useState, type Key } from "react";
+import { useEffect, useState, type Key } from "react";
 import { Button, ButtonGroup, Description, Dropdown, Label } from "@heroui/react";
 
 import {
@@ -16,13 +16,16 @@ import {
   askConfirm,
   blockContext,
   invokeAction,
+  richTextContext,
   useActions,
   useBlockActions,
   useExtras,
+  useRichTextActions,
   type ActionResource,
   type ActionSpec,
   type ActionSpecBase,
   type ActionTarget,
+  type RichText,
 } from "./extensions";
 import { ChevronDownIcon, EllipsisIcon } from "./icons";
 import { invalidateApi } from "./query";
@@ -67,6 +70,7 @@ export function ActionControls({
   variant = "tertiary",
   limit = DEFAULT_LIMIT,
   leading = false,
+  keepFocus = false,
   groupDisabled = false,
 }: {
   actions: ActionItem[];
@@ -79,6 +83,9 @@ export function ActionControls({
   // leading puts the group at the head of the row it sits in. Only a table row's actions
   // cell asks for that — a block header and a toolbar keep their own order.
   leading?: boolean;
+  // keepFocus stops a press from moving focus out of a rich text field, which would take
+  // the editor's selection with it and leave an action with nothing to act on.
+  keepFocus?: boolean;
   // True while something else on the screen is running, so nothing is offered twice.
   groupDisabled?: boolean;
 }) {
@@ -92,14 +99,21 @@ export function ActionControls({
   if (actions.length > limit) {
     return (
       <span className={leadingClass}>
-        <ActionMenu actions={actions} layout={layout} variant={variant} groupDisabled={groupDisabled} />
+        <ActionMenu actions={actions} layout={layout} variant={variant} groupDisabled={groupDisabled} keepFocus={keepFocus} />
       </span>
     );
   }
   return (
     <span className={leadingClass}>
       {actions.map((item) => (
-        <ActionButton key={item.key} item={item} layout={layout} variant={variant} groupDisabled={groupDisabled} />
+        <ActionButton
+          key={item.key}
+          item={item}
+          layout={layout}
+          variant={variant}
+          groupDisabled={groupDisabled}
+          keepFocus={keepFocus}
+        />
       ))}
     </span>
   );
@@ -111,6 +125,7 @@ function ActionButton({
   variant,
   groupDisabled,
   className,
+  keepFocus,
 }: {
   item: ActionItem;
   layout: "row" | "buttons";
@@ -119,6 +134,8 @@ function ActionButton({
   // Extra classes for the wrapper a label carries, so the caller can style where the
   // button sits.
   className?: string;
+  // keepFocus stops the press from taking focus out of a rich text field.
+  keepFocus?: boolean;
 }) {
   const blocked = groupDisabled || item.disabled;
   // The line worth reading: what it does, or — when it cannot run — why not.
@@ -131,6 +148,7 @@ function ActionButton({
         icon={<ExtensionIcon className="size-3.5 sm:size-4" />}
         isDisabled={blocked || item.running}
         onPress={item.run}
+        onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
       />
     );
   }
@@ -181,11 +199,13 @@ function ActionMenu({
   layout,
   variant,
   groupDisabled,
+  keepFocus = false,
 }: {
   actions: ActionItem[];
   layout: "row" | "buttons";
   variant: "tertiary" | "secondary";
   groupDisabled: boolean;
+  keepFocus?: boolean;
 }) {
   const [asking, setAsking] = useState<ActionItem | null>(null);
   const busy = groupDisabled || actions.some((item) => item.running);
@@ -229,7 +249,12 @@ function ActionMenu({
   return (
     <>
       {layout === "row" ? (
-        <span className="inline-flex" title="More actions">
+        <span
+          className="inline-flex"
+          title="More actions"
+          // Pressing the trigger must not take the selection out of a rich text field.
+          onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
+        >
           <Dropdown>
             <Button
               size="sm"
@@ -397,5 +422,44 @@ export function BlockActions({
         void invokeAction(spec, blockContext(helpers, { block, page, data })).finally(() => setRunning(""));
       })}
     />
+  );
+}
+
+// RichTextActions is what a rich text field offers, in its own toolbar beside the
+// formatting buttons. build is called for each answer and again when one runs, so an
+// action that reads the selection reads it as it is at that moment and not as it was
+// when the field last re-rendered.
+export function RichTextActions({ build }: { build: () => RichText }) {
+  const helpers = useExtras();
+  const [running, setRunning] = useState("");
+  // The editor's selection is not React state: nothing re-renders when it moves, so a
+  // why that reads it — "select some text first" — would keep answering from the last
+  // render. This re-renders the buttons as the selection changes, which is what makes
+  // them come alive when the editor is used.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setTick((n) => n + 1);
+    document.addEventListener("selectionchange", bump);
+    return () => document.removeEventListener("selectionchange", bump);
+  }, []);
+  const views = useRichTextActions({ field: build() });
+  if (!helpers || views.length === 0) return null;
+  return (
+    <>
+      {/* A divider, only when there is something to divide: the field's own buttons are
+          on the left of it. */}
+      <span className="mx-1 h-5 w-px self-center bg-separator" />
+      <ActionControls
+        layout="row"
+        // keepFocus keeps the editor's selection alive through the press: an action that
+        // inserts markup has nothing to insert into if the button takes focus first.
+        keepFocus
+        // No confirm here either: the toolbar is a row of icon buttons.
+        actions={actionItems(views, running, () => "", (spec) => {
+          setRunning(spec.key);
+          void invokeAction(spec, richTextContext(helpers, build())).finally(() => setRunning(""));
+        })}
+      />
+    </>
   );
 }

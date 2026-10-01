@@ -453,7 +453,7 @@ gotailAdmin.ready(({ api, hasPerm, navigate, toast, ui }) => { … });
 
 `api`, `hasPerm`, `navigate` and `toast` are the ones the admin's own screens use, and `ui.mount(el, element)` renders with the admin's React and its components — a script that brings its own React breaks hooks and context. None of it authorizes anything: the API decides, and `hasPerm` only keeps the UI honest.
 
-Actions can be registered for any screen, in any of three places — the toolbar above a selection, a row's own icons, and the action bar of a form. Each screen has its own function — `registerPageAction`, `registerMediaAction`, `registerDocumentAction`, `registerSnippetAction`, `registerRedirectAction`, `registerSiteAction`, `registerGroupAction`, `registerUserAction`, `registerSettingAction`, `registerBlockAction` — so a script says which screen it means by the name it calls:
+Actions can be registered for any screen, in any of three places — the toolbar above a selection, a row's own icons, and the action bar of a form. Each screen has its own function — `registerPageAction`, `registerMediaAction`, `registerDocumentAction`, `registerSnippetAction`, `registerRedirectAction`, `registerSiteAction`, `registerGroupAction`, `registerUserAction`, `registerSettingAction` — so a script says which screen it means by the name it calls:
 
 ```js
 gotailAdmin.registerPageAction({
@@ -474,7 +474,7 @@ gotailAdmin.registerPageAction({
 });
 ```
 
-`confirm` asks before running — in a selection toolbar and in a form, not on a row's icon button — and `tone: "danger"` draws it as a destructive action. A list's rows carry only what that list returns, so a condition on a field of the record belongs in the form place, where the context's `data` holds the values being edited.
+`registerBlockAction` and `registerRichTextAction` are the same, but for blocks and rich text editors instead of whole screens.
 
 You can register your own admin APIs with the app, and inherit the admin's session, permission and audit handling:
 

@@ -146,6 +146,26 @@ export type ActionSpecBase = Omit<ActionSpec, "place">;
 // has room for an icon button, which cannot ask a question.
 export type BlockActionSpec = Omit<ActionSpecBase, "confirm" | "confirmLabel">;
 
+// RichTextActionSpec is one action in a rich text field's toolbar. Like a block action it
+// is a button with a tooltip, so it has neither a place nor a confirm.
+export type RichTextActionSpec = Omit<ActionSpecBase, "confirm" | "confirmLabel">;
+
+// RichText is what a rich text action is handed: the field it sits in, and what it can do
+// to it. Writing is deliberate — an action that could only read would have nothing to
+// do — and whether a write is safe is the script author's call, not the field's.
+export type RichText = {
+  // name is the field's name, the key its value is stored under.
+  name: string;
+  // html is the field's value as it stands, unsaved edits included.
+  html: string;
+  // selection is the text the editor has selected, or "".
+  selection: string;
+  // setHTML replaces the whole value; insert drops markup in at the caret, replacing the
+  // selection — which is what wrapping the selected text in something wants.
+  setHTML: (html: string) => void;
+  insert: (html: string) => void;
+};
+
 // ActionContext is what run is called with. The rows travel under the resource's
 // own name — pages for a page action, media for a media action — so a script reads
 // ctx.pages, the same word as in registerPageAction.
@@ -163,6 +183,8 @@ export type ActionContext = Extras &
     // blocks is the block a block action is offered on: one entry, the block being
     // edited, whose id is the editor's own handle for it.
     blocks?: ActionTarget[];
+    // richText is the field a rich text action sits in.
+    richText?: RichText;
   };
 
 // actionContext builds that context: one place knows how a resource's name maps
@@ -210,6 +232,7 @@ export type Registry = {
   fieldEditors: Map<string, FieldEditorSpec>;
   actions: RegisteredAction[];
   blockActions: BlockActionSpec[];
+  richTextActions: RichTextActionSpec[];
   slots: Map<string, SlotSpec[]>;
   listeners: Map<string, ((ctx: Record<string, unknown>) => void)[]>;
   ready: ((extras: Extras) => void)[];
@@ -222,6 +245,7 @@ const empty: Registry = {
   fieldEditors: new Map(),
   actions: [],
   blockActions: [],
+  richTextActions: [],
   slots: new Map(),
   listeners: new Map(),
   ready: [],
@@ -274,6 +298,9 @@ function apply(kind: string, spec: unknown) {
       break;
     case "blockAction":
       if (isBlockAction(spec)) registry.blockActions.push(spec);
+      break;
+    case "richTextAction":
+      if (isBlockAction(spec)) registry.richTextActions.push(spec);
       break;
     case "card":
       if (isCard(spec)) registry.cards.push(spec);
@@ -508,6 +535,38 @@ export function useBlockActions(q: Omit<BlockActionQuery, "held" | "helpers">): 
   const helpers = useExtras();
   if (!helpers) return [];
   return blockActionsFor(reg, { ...q, held, helpers });
+}
+
+// richTextContext is the context a rich text action runs with.
+export function richTextContext(helpers: Extras, field: RichText): ActionContext {
+  return { ...helpers, resource: "pages", place: "form", refresh: () => {}, richText: field };
+}
+
+// richTextActionsFor answers with the same view a screen's actions produce, so the
+// field's buttons carry the same reasons and the same disabled state.
+export function richTextActionsFor(
+  reg: Registry,
+  q: { field: RichText; held: (perm?: string) => boolean; helpers: Extras; data?: Record<string, unknown> },
+): ActionView[] {
+  const out: ActionView[] = [];
+  for (const spec of reg.richTextActions) {
+    if (!q.held(spec.perm)) continue;
+    const ctx = richTextContext(q.helpers, q.field);
+    if (!askWhen(spec, ctx)) continue;
+    const why = askWhy(spec, ctx);
+    out.push({ spec, why, disabled: !!why });
+  }
+  return out;
+}
+
+// useRichTextActions is richTextActionsFor for one field, with the helpers and the
+// account's permissions filled in.
+export function useRichTextActions(q: { field: RichText }): ActionView[] {
+  const reg = useRegistry();
+  const held = useHasPerm();
+  const helpers = useExtras();
+  if (!helpers) return [];
+  return richTextActionsFor(reg, { ...q, held, helpers });
 }
 
 // askWhy asks an action why it cannot run. A script''s own bug must not take the

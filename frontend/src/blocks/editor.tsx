@@ -75,6 +75,7 @@ export function BlockEditor({
         <RichTextEditor
           html={typeof v === "string" ? v : ""}
           onChange={onChange}
+          name="html"
         />
       );
     case "raw_html":

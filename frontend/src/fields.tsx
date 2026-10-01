@@ -221,7 +221,7 @@ export function Field({
       return (
         <div>
           <Label className="block text-sm font-medium">{labelText}</Label>
-          <RichTextEditor html={form.values[field.name] ?? ""} onChange={set} />
+          <RichTextEditor html={form.values[field.name] ?? ""} onChange={set} name={field.name} />
           {help}
           {hint}
         </div>
