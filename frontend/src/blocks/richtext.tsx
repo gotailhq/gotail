@@ -143,7 +143,7 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
 
   return (
     <div className="mt-1 overflow-hidden rounded-lg border border-border bg-field">
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-separator bg-surface-secondary px-2 py-1.5">
+      <div className="editor-toolbar flex flex-wrap items-center gap-1.5 border-b border-separator bg-surface-secondary px-2 py-1.5">
         <IconAction label="Bold" icon={<BoldIcon className="size-4" />} onPress={() => exec("bold")} onMouseDown={keepSelection} />
         <IconAction label="Italic" icon={<ItalicIcon className="size-4" />} onPress={() => exec("italic")} onMouseDown={keepSelection} />
         <IconAction label="Heading" icon={<HeadingIcon className="size-4" />} onPress={() => exec("formatBlock", "h2")} onMouseDown={keepSelection} />
@@ -179,7 +179,9 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
           }}
           onMouseDown={keepSelection}
         />
-        <span className="flex-1" />
+        {/* On a narrow screen the toolbar is one row that scrolls, so the spacer that
+            pushes the actions to the right would only add empty scroll width. */}
+        <span className="flex-1 max-sm:hidden" />
         {/* What a script registered for rich text: its own buttons, past the formatting
             the framework provides and before the source toggle. */}
         <RichTextActions build={build} />
@@ -198,14 +200,14 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
         contentEditable
         suppressContentEditableWarning
         data-placeholder="Write the content…"
-        className={`editor-surface p-3 text-sm outline-none ${sourceMode ? "hidden" : "min-h-36"}`}
+        className={`editor-surface p-3 text-base outline-none sm:text-sm ${sourceMode ? "hidden" : "min-h-36"}`}
         onInput={() => {
           if (ref.current) onChange(ref.current.innerHTML);
         }}
       />
       {sourceMode && (
         <textarea
-          className="min-h-36 w-full resize-y bg-field p-3 font-mono text-xs text-foreground outline-none"
+          className="min-h-36 w-full resize-y bg-field p-3 font-mono text-base text-foreground outline-none sm:text-xs"
           value={source}
           onChange={(e) => {
             setSource(e.target.value);

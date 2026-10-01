@@ -118,6 +118,12 @@ body {
 .form-section__body {
   display: grid;
   grid-template-rows: 1fr;
+  /* One column, and never wider than the section. Without this the track is sized by
+     its content: a single wide row inside a section — a toolbar, a table, a field whose
+     line will not break — widens the column past the screen and scrolls the whole page
+     sideways. minmax(0, 1fr) pins the track to the section's own width and lets what is
+     inside it wrap instead. */
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 20px;
   visibility: visible;
   transition:
@@ -149,6 +155,10 @@ body {
    because its body is hidden from the accessibility tree and the screen both. */
 .form-section__body > * {
   min-height: 0;
+  /* The same for the width. A grid item's automatic minimum size is its content on both
+     axes, and overflow: clip alone does not always clear the column one, so a field that
+     cannot shrink would pin the track at its width. */
+  min-width: 0;
   overflow: clip;
   overflow-clip-margin: 6px;
 }
@@ -277,4 +287,32 @@ body {
   .button-group:has(.gotail-action-promoted) .gotail-group-separator {
     display: none;
   }
+}
+
+/* A phone gets a toolbar that fits its field. The buttons are 32px, sized for a mouse,
+   and eight of them at 44px need more width than a phone's form column has — which is
+   what pushed the row past the field and cut the last buttons off. 36px is the size that
+   fits, and it is still bigger than the mouse-sized button it replaces. */
+@media (max-width: 639px) {
+  /* The class is doubled so these win against the utilities on the element itself: at
+     equal specificity whichever comes later in the sheet would decide, and Tailwind's
+     gap-1.5 with px-2 is what made the row a few pixels too wide to hold its buttons. */
+  .editor-toolbar.editor-toolbar {
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
+
+  .editor-toolbar button {
+    width: 2.25rem;
+    min-width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+/* The block cards carry the trap the form section had, one level deeper: a grid item's
+   automatic minimum size is its content, so a single line inside a block that will not
+   break — a long title, a url, a chooser's subtitle — widens the card to that line's
+   width. The section then clips it, and the block looks cut off with no way to reach the
+   rest. min-width: 0 lets the card be the width of its column and the line ellipsize. */
+.ring-room {
+  min-width: 0;
 }
