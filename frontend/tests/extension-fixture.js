@@ -106,6 +106,26 @@
       },
     });
 
+    g.registerMediaAction({
+      key: "fixture.mediaReview",
+      label: "Send for review",
+      description: "Ask an editor to look at this image.",
+      place: ["row"],
+      run: function (ctx) {
+        ctx.toast("ok", "Sent " + ctx.media[0].label + " for review.");
+      },
+    });
+
+    g.registerMediaAction({
+      key: "fixture.mediaRename",
+      label: "Rename file",
+      description: "Rename the stored file, keeping its url.",
+      place: ["row"],
+      run: function (ctx) {
+        ctx.toast("ok", "Renamed " + ctx.media[0].label + ".");
+      },
+    });
+
     // Registered and never offered: what a project uses when an action would only
     // confuse the editor on this screen — the wrong content, a feature it has off.
     g.registerMediaAction({

@@ -573,12 +573,18 @@ async function checkExtensionPoints() {
   const formCollapsed = JSON.parse(
     await session.evaluate(`(() => {
       const labels = [...document.querySelectorAll("button")].map((x) => (x.textContent || "").trim());
-      return JSON.stringify({ more: labels.includes("More"), loose: labels.includes("SEO check") });
+      // A collapsed bar keeps its first action as a button and hides the rest behind
+      // the chevron, so the trigger has no text of its own.
+      return JSON.stringify({
+        more: !!document.querySelector('button[aria-label="More actions"]'),
+        promoted: labels.includes("SEO check"),
+        second: labels.includes("Where am I"),
+      });
     })()`)
   );
   check(
-    "the form place collapses into a menu at the third action",
-    formCollapsed.more && !formCollapsed.loose,
+    "the form place collapses once it is past two actions",
+    formCollapsed.more && formCollapsed.promoted && !formCollapsed.second,
     JSON.stringify(formCollapsed)
   );
   await session.evaluate(`document.querySelector('input[name="title"]').focus()`);
@@ -586,7 +592,7 @@ async function checkExtensionPoints() {
   await waitFor(session, `document.body.innerHTML.includes("Unsaved edits")`);
   const dirtyChip = await session.evaluate(`document.body.innerHTML.includes("Unsaved edits")`);
   const saveButton = await session.evaluate(`(() => {
-    const more = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "More");
+    const more = document.querySelector('button[aria-label="More actions"]');
     if (!more) return false;
     more.click();
     return new Promise((resolve) => setTimeout(() => {
@@ -644,7 +650,7 @@ async function checkExtensionPoints() {
     })()`)
   );
   check(
-    "more than two actions in a place collapse into one menu",
+    "more than four actions in a place collapse into one menu",
     mediaCollapsed.triggers > 0 && !mediaCollapsed.loose,
     JSON.stringify(mediaCollapsed)
   );
@@ -675,12 +681,12 @@ async function checkExtensionPoints() {
   // item, nothing to read.
   check(
     "an action whose when says no is not offered at all",
-    mediaMenu.labels.length === 3 && !mediaMenu.labels.some((text) => text.includes("Never offered")),
+    mediaMenu.labels.length === 5 && !mediaMenu.labels.some((text) => text.includes("Never offered")),
     JSON.stringify(mediaMenu.labelCount ?? mediaMenu.labels)
   );
   check(
     "the menu holds every action registered for the row",
-    ["Check image", "Suggest alt text", "Show metadata"].every((label) =>
+    ["Check image", "Suggest alt text", "Show metadata", "Send for review", "Rename file"].every((label) =>
       mediaMenu.labels.some((text) => text.includes(label))
     ),
     JSON.stringify(mediaMenu)

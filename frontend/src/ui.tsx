@@ -2,7 +2,7 @@
 // These replace the old hand-rolled Tailwind class strings so every page uses
 // the same accessible, theme-aware controls.
 
-import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useHref, useNavigate } from "react-router-dom";
 import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
@@ -211,6 +211,28 @@ export function ExternalLink({
   );
 }
 
+// BarLabel is what a button in an action bar shows: on a narrow screen the icon stays
+// and the label goes, so a bar of them still fits, and the icon loses a little size to
+// keep the row breathable. A button with no icon keeps its label — there would be
+// nothing left of it — and a label that is not plain text is left alone too, since it
+// may carry more than words.
+function BarLabel({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
+  if (!icon || typeof children !== "string") {
+    return (
+      <>
+        {icon}
+        {children}
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="[&_svg]:size-3.5 sm:[&_svg]:size-4">{icon}</span>
+      <span className="hidden sm:inline">{children}</span>
+    </>
+  );
+}
+
 // A HeroUI Button that navigates through the SPA router (for primary actions
 // in page headers and action bars). Defaults to the accent-filled variant so
 // the main action on a page is the one colored thing on it; use "outline" for
@@ -231,9 +253,13 @@ export function ActionButton({
 }) {
   const nav = useNavigate();
   return (
-    <Button size={size} variant={variant} onPress={() => nav(to)}>
-      {icon}
-      {children}
+    <Button
+      size={size}
+      variant={variant}
+      aria-label={icon && typeof children === "string" ? children : undefined}
+      onPress={() => nav(to)}
+    >
+      <BarLabel icon={icon}>{children}</BarLabel>
     </Button>
   );
 }
@@ -306,9 +332,13 @@ export function ExternalButton({
   size?: "sm" | "md" | "lg";
 }) {
   return (
-    <Button size={size} variant={variant} onPress={() => window.open(href, "_blank", "noopener")}>
-      {icon}
-      {children}
+    <Button
+      size={size}
+      variant={variant}
+      aria-label={icon && typeof children === "string" ? children : undefined}
+      onPress={() => window.open(href, "_blank", "noopener")}
+    >
+      <BarLabel icon={icon}>{children}</BarLabel>
     </Button>
   );
 }
@@ -527,9 +557,15 @@ export function ConfirmAction({
       confirmLabel={confirmLabel ?? label}
       danger={danger}
       trigger={(open) => (
-        <Button size="sm" type="button" variant={danger ? "danger-soft" : "secondary"} className="shrink-0" onPress={open}>
-          {icon}
-          {label}
+        <Button
+          size="sm"
+          type="button"
+          variant={danger ? "danger-soft" : "secondary"}
+          className="shrink-0"
+          aria-label={icon ? label : undefined}
+          onPress={open}
+        >
+          <BarLabel icon={icon}>{label}</BarLabel>
         </Button>
       )}
       action={action}
@@ -564,7 +600,7 @@ export function IconConfirmAction({
       trigger={(open) => (
         <span className="inline-flex" title={label}>
           <Button size="sm" type="button" variant={danger ? "danger-soft" : "tertiary"} className="size-8 min-w-8 rounded-full p-0" aria-label={label} onPress={open}>
-            {icon}
+            <span className="[&_svg]:size-3.5 sm:[&_svg]:size-4">{icon}</span>
           </Button>
         </span>
       )}
@@ -737,7 +773,10 @@ export function FormActionBar({
         <span className="flex-1" />
       )}
       {(secondary || destructive) && (
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
+        // ms-auto so the group sits at the right edge on narrow screens too, where the
+        // hint above is dropped and there is no flexible spacer left to push it there.
+        // Above xl the hint does that job, so the auto margin stands aside.
+        <span className="ms-auto flex shrink-0 flex-wrap items-center gap-2 xl:ms-0">
           {secondary}
           {destructive}
         </span>

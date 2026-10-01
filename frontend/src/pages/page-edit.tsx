@@ -1,13 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Button, Card, Chip, Tabs } from "@heroui/react";
+import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Tabs } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
 import { formPayload, useFormState } from "../formstate";
 import type { Crumb, FieldView } from "../types";
 import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FormActionBar, FormSection, PageHeader, UnsavedChangesDialog } from "../ui";
-import { ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
+import { ChevronDownIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { pageItemPath } from "../blocks/chooserdata";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
@@ -359,26 +359,53 @@ export function PageEditPage() {
           />
         }
       >
-        <Button type="button" isPending={busy} onPress={save}>
-          Save draft
-        </Button>
-        {/* A live page can both publish new draft changes and go offline; an
-            unpublished page only has Publish. Publishing with nothing pending is
-            a no-op, so it stays disabled in that case. Unsaved edits enable it:
-            publish saves them first. */}
-        <Button
-          type="button"
-          variant="outline"
-          isDisabled={busy || (page.live && !page.has_unpublished_changes && !form.dirty)}
-          onPress={publish}
-        >
-          {isLive ? "Republish" : "Publish"}
-        </Button>
-        {page.live && (
-          <Button type="button" variant="outline" isDisabled={busy} onPress={unpublish}>
-            Unpublish
+        {/* One button for saving and publishing, with the occasional actions behind the
+            arrow: saving the draft is what an editor does all day. A live page can both
+            publish new draft changes and go offline; an unpublished page only has
+            Publish. Publishing with nothing pending is a no-op, so it is disabled in
+            that case — unsaved edits enable it, because publish saves them first. */}
+        <ButtonGroup size="sm">
+          <Button type="button" isPending={busy} onPress={save}>
+            Save draft
           </Button>
-        )}
+          <Dropdown>
+            <Button
+              type="button"
+              size="sm"
+              className="gotail-menu-trigger"
+              aria-label="Publishing actions"
+              isDisabled={busy}
+            >
+              <ButtonGroup.Separator className="gotail-group-separator" />
+              <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
+            </Button>
+            <Dropdown.Popover placement="bottom end">
+              <Dropdown.Menu aria-label="Publishing actions">
+                <Dropdown.Item
+                  id="publish"
+                  textValue={isLive ? "Republish" : "Publish"}
+                  isDisabled={page.live && !page.has_unpublished_changes && !form.dirty}
+                  onAction={publish}
+                  className="flex flex-col items-start gap-1"
+                >
+                  <Label>{isLive ? "Republish" : "Publish"}</Label>
+                  <Description>Saves the draft and puts it on the live site.</Description>
+                </Dropdown.Item>
+                {page.live ? (
+                  <Dropdown.Item
+                    id="unpublish"
+                    textValue="Unpublish"
+                    onAction={unpublish}
+                    className="flex flex-col items-start gap-1"
+                  >
+                    <Label>Unpublish</Label>
+                    <Description>Takes the page off the live site, keeping the draft.</Description>
+                  </Dropdown.Item>
+                ) : null}
+              </Dropdown.Menu>
+            </Dropdown.Popover>
+          </Dropdown>
+        </ButtonGroup>
       </FormActionBar>
 
       <UnsavedChangesDialog guard={guard} />

@@ -8,7 +8,7 @@
 // of them become a menu" rule lives, so every place that offers actions keeps the
 // same shape however many a script registers.
 import { useState, type Key } from "react";
-import { Button, Description, Dropdown, Label } from "@heroui/react";
+import { Button, ButtonGroup, Description, Dropdown, Label } from "@heroui/react";
 
 import {
   ExtensionIcon,
@@ -50,10 +50,10 @@ export type ActionItem = {
   run: () => void;
 };
 
-// AS_BUTTONS is how many actions of one place still fit as buttons. Beyond it they
-// move into a menu: a list row and an action bar stay readable no matter how many a
-// script registers.
-const AS_BUTTONS = 2;
+// DEFAULT_LIMIT is how many actions of a place still fit as buttons, beyond which they
+// move into a menu. A form asks for fewer — see FormActions — because an action bar is
+// read beside the record it saves.
+const DEFAULT_LIMIT = 3;
 
 // ActionControls renders the actions of one place: buttons while there are one or
 // two, and a single menu once there are more. Every place that offers an extension
@@ -62,6 +62,7 @@ export function ActionControls({
   actions,
   layout,
   variant = "tertiary",
+  limit = DEFAULT_LIMIT,
   groupDisabled = false,
 }: {
   actions: ActionItem[];
@@ -69,19 +70,30 @@ export function ActionControls({
   // or an action bar, where they carry their label.
   layout: "row" | "buttons";
   variant?: "tertiary" | "secondary";
+  // How many stay buttons here before the rest move into the menu.
+  limit?: number;
   // True while something else on the screen is running, so nothing is offered twice.
   groupDisabled?: boolean;
 }) {
   if (actions.length === 0) return null;
-  if (actions.length > AS_BUTTONS) {
-    return <ActionMenu actions={actions} layout={layout} variant={variant} groupDisabled={groupDisabled} />;
+  // A list row leads with its actions, so the menu a condensed group turns into sits
+  // where the buttons were, rather than trailing the framework's own Edit and Delete.
+  // A toolbar and a form's action bar keep their order: only a table row moves.
+  const leading =
+    layout === "row" ? "inline-flex items-center gap-1 order-first" : "inline-flex items-center gap-1";
+  if (actions.length > limit) {
+    return (
+      <span className={leading}>
+        <ActionMenu actions={actions} layout={layout} variant={variant} groupDisabled={groupDisabled} />
+      </span>
+    );
   }
   return (
-    <>
+    <span className={leading}>
       {actions.map((item) => (
         <ActionButton key={item.key} item={item} layout={layout} variant={variant} groupDisabled={groupDisabled} />
       ))}
-    </>
+    </span>
   );
 }
 
@@ -90,11 +102,15 @@ function ActionButton({
   layout,
   variant,
   groupDisabled,
+  className,
 }: {
   item: ActionItem;
   layout: "row" | "buttons";
   variant: "tertiary" | "secondary";
   groupDisabled: boolean;
+  // Extra classes for the wrapper a label carries, so the caller can style where the
+  // button sits.
+  className?: string;
 }) {
   const blocked = groupDisabled || item.disabled;
   // The line worth reading: what it does, or — when it cannot run — why not.
@@ -104,7 +120,7 @@ function ActionButton({
       <IconAction
         label={item.label}
         hint={hint}
-        icon={<ExtensionIcon className="size-4" />}
+        icon={<ExtensionIcon className="size-3.5 sm:size-4" />}
         isDisabled={blocked || item.running}
         onPress={item.run}
       />
@@ -120,30 +136,37 @@ function ActionButton({
         label={item.label}
         confirmLabel={item.confirmLabel ?? item.label}
         danger={item.tone === "danger"}
-        icon={<ExtensionIcon className="size-4" />}
+        icon={<ExtensionIcon className="size-3.5 sm:size-4" />}
         action={async () => item.run()}
       />
     );
   }
   return (
-    <span className="inline-flex" title={hint || undefined}>
+    <span className={className ? `inline-flex ${className}` : "inline-flex"} title={hint || undefined}>
       <Button
         type="button"
         size="sm"
         variant={item.tone === "danger" ? "danger-soft" : variant}
+        aria-label={item.label}
         isPending={item.running}
         isDisabled={blocked || item.running}
         onPress={item.run}
       >
-        <ExtensionIcon className="size-4" />
-        {item.label}
+        <ExtensionIcon className="size-3.5 sm:size-4" />
+        {/* A narrow screen shows the icon alone: the label is what will not fit, and
+            aria-label keeps the button named without it. */}
+        <span className="hidden sm:inline">{item.label}</span>
       </Button>
     </span>
   );
 }
 
-// ActionMenu is the shape a place takes once it has more than AS_BUTTONS actions:
-// one trigger, and the actions inside. A disabled action carries its reason as the
+// ActionMenu is the shape a place takes once it has more actions than fit as buttons.
+//
+// A bar keeps its first action as a button and puts the rest behind a chevron trigger in
+// the same group, so the labelled action stays one press away and the arrow turns while
+// the menu is open. A row has no labels to show, so every action goes behind the three
+// dots and none is singled out. Either way a disabled action carries its reason as the
 // item's description, which is where there is finally room for it.
 function ActionMenu({
   actions,
@@ -158,9 +181,11 @@ function ActionMenu({
 }) {
   const [asking, setAsking] = useState<ActionItem | null>(null);
   const busy = groupDisabled || actions.some((item) => item.running);
+  const first = layout === "buttons" ? actions[0] : undefined;
+  const inMenu = first ? actions.slice(1) : actions;
 
   const choose = (key: Key) => {
-    const item = actions.find((candidate) => candidate.key === key);
+    const item = inMenu.find((candidate) => candidate.key === key);
     if (!item || busy || item.disabled) return;
     // A confirmation opens the same dialog the buttons use, driven from here: the
     // menu is closing, so there is no trigger button to hang it on.
@@ -168,11 +193,36 @@ function ActionMenu({
     else item.run();
   };
 
+  // What both triggers open.
+  const menu = (
+    <Dropdown.Menu aria-label="More actions" onAction={choose}>
+      {inMenu.map((item) => (
+        <Dropdown.Item
+          key={item.key}
+          id={item.key}
+          textValue={item.label}
+          isDisabled={busy || item.disabled}
+          className="flex flex-row items-start gap-2"
+        >
+          {/* The icon the buttons carry, so a place that collapsed into a menu does
+              not read as a plainer list than one that did not. */}
+          <ExtensionIcon className="mt-0.5 size-4 shrink-0" />
+          <span className="flex flex-col items-start gap-1">
+            <Label>{item.label}</Label>
+            {item.reason || item.description ? (
+              <Description>{item.reason || item.description}</Description>
+            ) : null}
+          </span>
+        </Dropdown.Item>
+      ))}
+    </Dropdown.Menu>
+  );
+
   return (
     <>
-      <Dropdown>
-        {layout === "row" ? (
-          <span className="inline-flex" title="More actions">
+      {layout === "row" ? (
+        <span className="inline-flex" title="More actions">
+          <Dropdown>
             <Button
               size="sm"
               type="button"
@@ -181,45 +231,36 @@ function ActionMenu({
               aria-label="More actions"
               isDisabled={busy}
             >
-              <EllipsisIcon className="size-4" />
+              <EllipsisIcon className="size-3.5 sm:size-4" />
             </Button>
-          </span>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
+            <Dropdown.Popover placement="bottom end">{menu}</Dropdown.Popover>
+          </Dropdown>
+        </span>
+      ) : (
+        <ButtonGroup size="sm" variant={variant}>
+          <ActionButton
+            item={first!}
+            layout="buttons"
             variant={variant}
-            className="gotail-menu-trigger"
-            isDisabled={busy}
-          >
-            More
-            <ChevronDownIcon className="size-4" />
-          </Button>
-        )}
-        <Dropdown.Popover placement="bottom end">
-          <Dropdown.Menu aria-label="More actions" onAction={choose}>
-            {actions.map((item) => (
-              <Dropdown.Item
-                key={item.key}
-                id={item.key}
-                textValue={item.label}
-                isDisabled={busy || item.disabled}
-                className="flex flex-row items-start gap-2"
-              >
-                {/* The icon the buttons carry, so a place that collapsed into a menu
-                    does not read as a plainer list than one that did not. */}
-                <ExtensionIcon className="mt-0.5 size-4 shrink-0" />
-                <span className="flex flex-col items-start gap-1">
-                  <Label>{item.label}</Label>
-                  {item.reason || item.description ? (
-                    <Description>{item.reason || item.description}</Description>
-                  ) : null}
-                </span>
-              </Dropdown.Item>
-            ))}
-          </Dropdown.Menu>
-        </Dropdown.Popover>
-      </Dropdown>
+            groupDisabled={groupDisabled}
+            className="gotail-action-promoted"
+          />
+          <Dropdown>
+            <Button
+              type="button"
+              size="sm"
+              variant={variant}
+              className="gotail-menu-trigger"
+              aria-label="More actions"
+              isDisabled={busy}
+            >
+              <ButtonGroup.Separator className="gotail-group-separator" />
+              <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
+            </Button>
+            <Dropdown.Popover placement="bottom end">{menu}</Dropdown.Popover>
+          </Dropdown>
+        </ButtonGroup>
+      )}
       {asking ? (
         <ConfirmDialog
           title={asking.label}
@@ -309,6 +350,8 @@ export function FormActions({
   return (
     <ActionControls
       layout="buttons"
+      // Two, not three: a form's action bar is read beside the record it saves.
+      limit={2}
       actions={actionItems(actions, running, context, (spec) => {
         setRunning(spec.key);
         void invokeAction(spec, actionContext(helpers, resource, "form", targets, { data, save })).finally(() => setRunning(""));

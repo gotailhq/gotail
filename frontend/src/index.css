@@ -238,3 +238,43 @@ body {
 [data-slot="menu-item"][data-focus-visible="true"] {
   background-color: var(--surface-secondary);
 }
+
+/* The arrow on an action menu's trigger. It points up while the menu is shut — the menu
+   opens above the bar — and turns down as the menu opens. aria-expanded is the one thing
+   React Aria reliably sets on the trigger, so that is all this reads. */
+.gotail-menu-chevron {
+  transform: rotate(180deg);
+  transition: transform 150ms var(--ease-out-quad);
+}
+
+.gotail-menu-trigger[aria-expanded="true"] .gotail-menu-chevron {
+  transform: rotate(0deg);
+}
+
+/* An action group's promoted button carries its tooltip in a wrapper, which puts it one
+   level below where HeroUI's own group rules look — they round the group's first and
+   last child. These are the same two corners, one level down. */
+.button-group > span:first-child > .button {
+  border-start-start-radius: calc(var(--radius) * 3);
+  border-end-start-radius: calc(var(--radius) * 3);
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+/* On a narrow screen a collapsed group is only the arrow: the promoted label goes, and
+   the arrow takes the whole shape rather than sitting beside a gap where it was. */
+@media (max-width: 639px) {
+  .gotail-action-promoted {
+    display: none;
+  }
+
+  .button-group:has(.gotail-action-promoted) > .button:last-child {
+    border-radius: calc(var(--radius) * 3);
+  }
+
+  /* With the promoted button gone the divider inside the arrow has nothing to divide,
+     so it goes too: the arrow stands alone. */
+  .button-group:has(.gotail-action-promoted) .gotail-group-separator {
+    display: none;
+  }
+}

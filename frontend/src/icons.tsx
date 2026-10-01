@@ -117,10 +117,12 @@ export const ChevronUpIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Three dots: the trigger for the actions that did not fit as buttons.
+// Three dots, stacked: the trigger for the actions that did not fit as buttons.
 export const EllipsisIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M12 5.5h.01M12 12h.01M12 18.5h.01" />
+    <circle cx="12" cy="5" r="1" />
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="12" cy="19" r="1" />
   </Svg>
 );
 export const ChevronDownIcon = (p: IconProps) => (
