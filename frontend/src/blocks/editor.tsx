@@ -26,6 +26,7 @@ import { ExtensionBlockEditor, useBlockEditor } from "../extensions";
 import { initialBlockValue, type StreamItem } from "./streamfield";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { IconAction } from "../ui";
+import { BlockActions } from "../extension-actions";
 
 // ---------------------------------------------------------------------------
 // One block's editor, dispatched on its BlockView kind
@@ -781,6 +782,12 @@ export function StreamEditor({
                   </button>
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
+                  {/* What a script registered for this kind of block, ahead of the
+                      block's own reordering and its remove button. */}
+                  <BlockActions
+                    type={item.type}
+                    block={{ id: uid, label: view?.label ?? item.type, type: item.type, value: item }}
+                  />
                   <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={i === 0} onPress={() => move(uid, uids[i - 1] ?? uid)} />
                   <IconAction
                     label="Move down"

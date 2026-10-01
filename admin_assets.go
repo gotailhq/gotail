@@ -19,7 +19,7 @@ import (
 // loaded says so rather than failing as undefined somewhere else.
 const adminBootstrap = `(function () {
   var g = (window.gotailAdmin = window.gotailAdmin || {});
-  g.version = 3;
+  g.version = 4;
   g.queue = g.queue || [];
   function push(kind) {
     return function (spec) { g.queue.push({ kind: kind, spec: spec }); return spec; };
@@ -28,6 +28,7 @@ const adminBootstrap = `(function () {
   g.registerDashboardCard = push("card");
   g.registerBlockEditor = push("blockEditor");
   g.registerFieldEditor = push("fieldEditor");
+  g.registerBlockAction = push("blockAction");
   [
     ["pages", "Page"],
     ["media", "Media"],

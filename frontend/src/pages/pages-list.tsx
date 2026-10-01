@@ -14,6 +14,7 @@ import {
   useRegistry,
   type ActionPlace,
   type ActionSpec,
+  type ActionSpecBase,
   type ActionTarget,
 } from "../extensions";
 import { ActionControls } from "../extension-actions";
@@ -228,7 +229,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
     .map((r) => ({ id: r.id, label: r.title || "page", type: r.type, live: r.live }));
   const registered = useActions({ resource: "pages", place: "toolbar", targets: selectedPages });
 
-  const runRegistered = (spec: ActionSpec, targets: ActionTarget[], place: ActionPlace) => async () => {
+  const runRegistered = (spec: ActionSpecBase, targets: ActionTarget[], place: ActionPlace) => async () => {
     if (!helpers) return;
     setBusy(spec.key);
     try {
@@ -384,6 +385,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                         <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
                         <ActionControls
                           layout="row"
+                          leading
                           groupDisabled={busy !== ""}
                           actions={
                             helpers

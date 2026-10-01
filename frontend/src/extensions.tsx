@@ -135,6 +135,17 @@ export type ActionSpec = {
   run: (ctx: ActionContext) => void | { results?: unknown[] } | Promise<void | { results?: unknown[] }>;
 };
 
+// ActionSpecBase is an action without the place it is offered in. A block action is
+// offered on a block, beside that block's own move and remove buttons, so it has no
+// place to name — and everything that reads an action only needs these fields.
+export type ActionSpecBase = Omit<ActionSpec, "place">;
+
+// BlockActionSpec is one action on one block. types picks which kinds of block it is
+// offered on, the same field a screen's action uses for a page's content type; an action
+// with no types is offered on every block. There is no confirm: the block header only
+// has room for an icon button, which cannot ask a question.
+export type BlockActionSpec = Omit<ActionSpecBase, "confirm" | "confirmLabel">;
+
 // ActionContext is what run is called with. The rows travel under the resource's
 // own name — pages for a page action, media for a media action — so a script reads
 // ctx.pages, the same word as in registerPageAction.
@@ -149,6 +160,9 @@ export type ActionContext = Extras &
     // and the save the framework's own buttons use.
     data?: Record<string, unknown>;
     save?: () => Promise<void>;
+    // blocks is the block a block action is offered on: one entry, the block being
+    // edited, whose id is the editor's own handle for it.
+    blocks?: ActionTarget[];
   };
 
 // actionContext builds that context: one place knows how a resource's name maps
@@ -195,6 +209,7 @@ export type Registry = {
   editors: Map<string, BlockEditorSpec>;
   fieldEditors: Map<string, FieldEditorSpec>;
   actions: RegisteredAction[];
+  blockActions: BlockActionSpec[];
   slots: Map<string, SlotSpec[]>;
   listeners: Map<string, ((ctx: Record<string, unknown>) => void)[]>;
   ready: ((extras: Extras) => void)[];
@@ -206,6 +221,7 @@ const empty: Registry = {
   editors: new Map(),
   fieldEditors: new Map(),
   actions: [],
+  blockActions: [],
   slots: new Map(),
   listeners: new Map(),
   ready: [],
@@ -256,6 +272,9 @@ function apply(kind: string, spec: unknown) {
     case "nav":
       if (isNav(spec)) registry.nav.push(spec);
       break;
+    case "blockAction":
+      if (isBlockAction(spec)) registry.blockActions.push(spec);
+      break;
     case "card":
       if (isCard(spec)) registry.cards.push(spec);
       break;
@@ -288,6 +307,10 @@ function apply(kind: string, spec: unknown) {
 function isNav(spec: unknown): spec is NavSpec {
   const s = spec as NavSpec;
   return !!s && typeof s.label === "string" && typeof s.to === "string";
+}
+function isBlockAction(spec: unknown): spec is BlockActionSpec {
+  const s = spec as BlockActionSpec;
+  return !!s && typeof s.key === "string" && typeof s.label === "string" && typeof s.run === "function";
 }
 function isCard(spec: unknown): spec is CardSpec {
   const s = spec as CardSpec;
@@ -404,7 +427,7 @@ export type ActionQuery = {
   refresh?: () => void;
 };
 
-export type ActionView = { spec: ActionSpec; why: string; disabled: boolean };
+export type ActionView = { spec: ActionSpecBase; why: string; disabled: boolean };
 
 export function actionsFor(reg: Registry, q: ActionQuery): ActionView[] {
   const out: ActionView[] = [];
@@ -431,12 +454,68 @@ export function useActions(q: Omit<ActionQuery, "held" | "helpers">): ActionView
   return actionsFor(reg, { ...q, held, helpers });
 }
 
+// BlockActionQuery is what one block asks: which block it is, which page it is on, and
+// the form it sits in.
+export type BlockActionQuery = {
+  type: string;
+  block: ActionTarget;
+  page?: ActionTarget;
+  held: (perm?: string) => boolean;
+  helpers: Extras;
+  data?: Record<string, unknown>;
+  save?: () => Promise<void>;
+};
+
+// blockContext is the context a block action runs with — the same one its why and when
+// were asked with, so an action cannot be told one thing and handed another.
+export function blockContext(
+  helpers: Extras,
+  q: { block: ActionTarget; page?: ActionTarget; data?: Record<string, unknown>; save?: () => Promise<void> },
+): ActionContext {
+  return {
+    ...helpers,
+    resource: "pages",
+    place: "form",
+    refresh: () => {},
+    data: q.data,
+    save: q.save,
+    blocks: [q.block],
+    ...(q.page ? { pages: [q.page] } : {}),
+  };
+}
+
+// blockActionsFor answers with the same view a screen's actions produce, so a block's
+// buttons carry the same reasons and the same disabled state. The block action has no
+// screen of its own, so its context says what it is: a block on the page being edited.
+export function blockActionsFor(reg: Registry, q: BlockActionQuery): ActionView[] {
+  const out: ActionView[] = [];
+  for (const spec of reg.blockActions) {
+    if (!q.held(spec.perm)) continue;
+    if (spec.types && !spec.types.includes(q.type)) continue;
+    const ctx = blockContext(q.helpers, q);
+    if (!askWhen(spec, ctx)) continue;
+    const why = askWhy(spec, ctx);
+    out.push({ spec, why, disabled: !!why });
+  }
+  return out;
+}
+
+// useBlockActions is blockActionsFor for one block, with the helpers and the account's
+// permissions filled in.
+export function useBlockActions(q: Omit<BlockActionQuery, "held" | "helpers">): ActionView[] {
+  const reg = useRegistry();
+  const held = useHasPerm();
+  const helpers = useExtras();
+  if (!helpers) return [];
+  return blockActionsFor(reg, { ...q, held, helpers });
+}
+
 // askWhy asks an action why it cannot run. A script''s own bug must not take the
 // screen down with it: a throw is treated as "no reason" and left in the console.
 // askWhen asks whether an action is offered here at all. A script that throws while
 // answering is taken to mean yes, so its own bug cannot take an action away from the
 // editor without saying so.
-export function askWhen(spec: ActionSpec, ctx: ActionContext): boolean {
+export function askWhen(spec: ActionSpecBase, ctx: ActionContext): boolean {
   try {
     return spec.when?.(ctx) ?? true;
   } catch (e) {
@@ -445,7 +524,7 @@ export function askWhen(spec: ActionSpec, ctx: ActionContext): boolean {
   }
 }
 
-export function askWhy(spec: ActionSpec, ctx: ActionContext): string {
+export function askWhy(spec: ActionSpecBase, ctx: ActionContext): string {
   try {
     return spec.why?.(ctx) ?? "";
   } catch (err) {
@@ -455,7 +534,7 @@ export function askWhy(spec: ActionSpec, ctx: ActionContext): string {
 }
 
 // askConfirm is the same for the text a confirmation dialog shows.
-export function askConfirm(spec: ActionSpec, ctx: ActionContext): string {
+export function askConfirm(spec: ActionSpecBase, ctx: ActionContext): string {
   try {
     return spec.confirm?.(ctx) ?? "";
   } catch (err) {
@@ -466,7 +545,7 @@ export function askConfirm(spec: ActionSpec, ctx: ActionContext): string {
 // invokeAction runs one action and reports what it returned. A script's failure is
 // told to the user rather than left in the console: the button did nothing, and
 // silence would read as a bug in the admin.
-export async function invokeAction(spec: ActionSpec, ctx: ActionContext): Promise<unknown[] | undefined> {
+export async function invokeAction(spec: ActionSpecBase, ctx: ActionContext): Promise<unknown[] | undefined> {
   try {
     const out = await spec.run(ctx);
     return (out as { results?: unknown[] } | undefined)?.results;

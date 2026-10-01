@@ -14,11 +14,14 @@ import {
   ExtensionIcon,
   actionContext,
   askConfirm,
+  blockContext,
   invokeAction,
   useActions,
+  useBlockActions,
   useExtras,
   type ActionResource,
   type ActionSpec,
+  type ActionSpecBase,
   type ActionTarget,
 } from "./extensions";
 import { ChevronDownIcon, EllipsisIcon } from "./icons";
@@ -63,6 +66,7 @@ export function ActionControls({
   layout,
   variant = "tertiary",
   limit = DEFAULT_LIMIT,
+  leading = false,
   groupDisabled = false,
 }: {
   actions: ActionItem[];
@@ -72,6 +76,9 @@ export function ActionControls({
   variant?: "tertiary" | "secondary";
   // How many stay buttons here before the rest move into the menu.
   limit?: number;
+  // leading puts the group at the head of the row it sits in. Only a table row's actions
+  // cell asks for that — a block header and a toolbar keep their own order.
+  leading?: boolean;
   // True while something else on the screen is running, so nothing is offered twice.
   groupDisabled?: boolean;
 }) {
@@ -79,17 +86,18 @@ export function ActionControls({
   // A list row leads with its actions, so the menu a condensed group turns into sits
   // where the buttons were, rather than trailing the framework's own Edit and Delete.
   // A toolbar and a form's action bar keep their order: only a table row moves.
-  const leading =
-    layout === "row" ? "inline-flex items-center gap-1 order-first" : "inline-flex items-center gap-1";
+  const leadingClass = leading
+    ? "inline-flex items-center gap-1 order-first"
+    : "inline-flex items-center gap-1";
   if (actions.length > limit) {
     return (
-      <span className={leading}>
+      <span className={leadingClass}>
         <ActionMenu actions={actions} layout={layout} variant={variant} groupDisabled={groupDisabled} />
       </span>
     );
   }
   return (
-    <span className={leading}>
+    <span className={leadingClass}>
       {actions.map((item) => (
         <ActionButton key={item.key} item={item} layout={layout} variant={variant} groupDisabled={groupDisabled} />
       ))}
@@ -280,10 +288,10 @@ function ActionMenu({
 
 // actionItems prepares what a query returned for rendering, given how each one runs.
 function actionItems(
-  actions: { spec: ActionSpec; why: string; disabled: boolean }[],
+  actions: { spec: ActionSpecBase; why: string; disabled: boolean }[],
   running: string,
-  question: (spec: ActionSpec, disabled: boolean) => string,
-  run: (spec: ActionSpec) => void
+  question: (spec: ActionSpecBase, disabled: boolean) => string,
+  run: (spec: ActionSpecBase) => void
 ): ActionItem[] {
   return actions.map(({ spec, why, disabled }) => ({
     key: spec.key,
@@ -308,6 +316,7 @@ export function RowActions({ resource, target }: { resource: ActionResource; tar
   return (
     <ActionControls
       layout="row"
+      leading
       actions={actionItems(
         actions,
         running,
@@ -343,7 +352,7 @@ export function FormActions({
   const helpers = useExtras();
   const [running, setRunning] = useState("");
   if (!helpers || actions.length === 0) return null;
-  const context = (spec: ActionSpec, disabled: boolean) => {
+  const context = (spec: ActionSpecBase, disabled: boolean) => {
     const ctx = actionContext(helpers, resource, "form", targets, { data, save });
     return disabled ? "" : askConfirm(spec, ctx);
   };
@@ -355,6 +364,37 @@ export function FormActions({
       actions={actionItems(actions, running, context, (spec) => {
         setRunning(spec.key);
         void invokeAction(spec, actionContext(helpers, resource, "form", targets, { data, save })).finally(() => setRunning(""));
+      })}
+    />
+  );
+}
+
+// BlockActions is what a block offers, drawn beside that block's own move and remove
+// buttons. One component per block: each asks the registry for itself, which is also
+// what makes a hook legal here at all, since the blocks are a list.
+export function BlockActions({
+  type,
+  block,
+  page,
+  data,
+}: {
+  type: string;
+  block: ActionTarget;
+  page?: ActionTarget;
+  data?: Record<string, unknown>;
+}) {
+  const helpers = useExtras();
+  const [running, setRunning] = useState("");
+  const views = useBlockActions({ type, block, page, data });
+  if (!helpers || views.length === 0) return null;
+  return (
+    <ActionControls
+      layout="row"
+      // No confirm: a block header has room for an icon button and a tooltip, not for a
+      // question. A block action that needs one should be a form action instead.
+      actions={actionItems(views, running, () => "", (spec) => {
+        setRunning(spec.key);
+        void invokeAction(spec, blockContext(helpers, { block, page, data })).finally(() => setRunning(""));
       })}
     />
   );

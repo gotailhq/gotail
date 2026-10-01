@@ -453,7 +453,7 @@ gotailAdmin.ready(({ api, hasPerm, navigate, toast, ui }) => { … });
 
 `api`, `hasPerm`, `navigate` and `toast` are the ones the admin's own screens use, and `ui.mount(el, element)` renders with the admin's React and its components — a script that brings its own React breaks hooks and context. None of it authorizes anything: the API decides, and `hasPerm` only keeps the UI honest.
 
-Actions can be registered for any screen, in any of three places — the toolbar above a selection, a row's own icons, and the action bar of a form. Each screen has its own function — `registerPageAction`, `registerMediaAction`, `registerDocumentAction`, `registerSnippetAction`, `registerRedirectAction`, `registerSiteAction`, `registerGroupAction`, `registerUserAction`, `registerSettingAction` — so a script says which screen it means by the name it calls:
+Actions can be registered for any screen, in any of three places — the toolbar above a selection, a row's own icons, and the action bar of a form. Each screen has its own function — `registerPageAction`, `registerMediaAction`, `registerDocumentAction`, `registerSnippetAction`, `registerRedirectAction`, `registerSiteAction`, `registerGroupAction`, `registerUserAction`, `registerSettingAction`, `registerBlockAction` — so a script says which screen it means by the name it calls:
 
 ```js
 gotailAdmin.registerPageAction({
