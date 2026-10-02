@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/url"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -61,12 +63,14 @@ const adminBootstrap = `(function () {
 `
 
 // adminExtras is what one app adds to its admin: the scripts and style sheets it
-// serves itself, and the URLs Config points at. Every asset it serves carries the
-// hash of its bytes in its URL, so registering the same bytes twice is one URL
-// loaded once, and an upgrade busts the browser cache with no version to bump.
+// serves itself, and the URLs Config points at. Each asset is served under the name it
+// was registered with, versioned by the hash of its bytes, so registering the same bytes
+// twice loads them once and an upgrade needs no version to bump.
 type adminExtras struct {
 	mu      sync.Mutex
-	assets  map[string]adminAsset // path under /admin/, e.g. "ext/1f2e3d4c.js"
+	dev     bool                  // serve under the registered names, revalidated
+	assets  map[string]adminAsset // path under /admin/, e.g. "ext/dashboard.js"
+	sums    map[string]string     // content hash -> the one path that loads it
 	scripts []string              // asset paths and URLs, in load order
 	styles  []string
 	tags    []byte // the tags the shell carries
@@ -76,56 +80,65 @@ type adminExtras struct {
 type adminAsset struct {
 	body []byte
 	mime string
+	sum  string // hash of the bytes, which is the version in the URL
 }
 
-// newAdminExtras builds the extras every app starts with: the bootstrap script,
-// which is what lets any later script register.
-func newAdminExtras() *adminExtras {
-	x := &adminExtras{assets: map[string]adminAsset{}}
-	x.registerScript([]byte(adminBootstrap))
+// dev: serve under the registered names, revalidated instead of versioned
+func newAdminExtras(dev bool) *adminExtras {
+	x := &adminExtras{dev: dev, assets: map[string]adminAsset{}, sums: map[string]string{}}
+	x.registerScript("gotail-bootstrap.js", []byte(adminBootstrap))
 	return x
 }
 
-// RegisterAdminScript serves script with the admin and loads it on every admin
-// page. A library ships its own code this way: the app serves the bytes under a
-// URL carrying their hash, so nothing is copied into the project's tree and no
-// file layout has to be agreed on.
-func (a *App) RegisterAdminScript(script []byte) {
-	a.extras.registerScript(script)
+// Use the provided name as a filename.
+func (a *App) RegisterAdminScript(name string, script []byte) {
+	a.extras.registerScript(name, script)
 }
 
-// RegisterAdminStyle serves style and loads it on every admin page.
-func (a *App) RegisterAdminStyle(style []byte) {
-	a.extras.registerStyle(style)
+// RegisterAdminScript for a style sheet.
+func (a *App) RegisterAdminStyle(name string, style []byte) {
+	a.extras.registerStyle(name, style)
 }
 
 // registerScript adds a script and returns the path it is served at.
-func (x *adminExtras) registerScript(body []byte) string {
-	return x.add(body, "text/javascript; charset=utf-8", ".js")
+func (x *adminExtras) registerScript(name string, body []byte) string {
+	return x.add(name, body, "text/javascript; charset=utf-8", ".js")
 }
 
 // registerStyle adds a style sheet and returns the path it is served at.
-func (x *adminExtras) registerStyle(body []byte) string {
-	return x.add(body, "text/css; charset=utf-8", ".css")
+func (x *adminExtras) registerStyle(name string, body []byte) string {
+	return x.add(name, body, "text/css; charset=utf-8", ".css")
 }
 
-// add stores one asset under a content-addressed path.
-func (x *adminExtras) add(body []byte, mime, ext string) string {
+// Store the asset under the sanitized name, keyed by the hash of its bytes.
+func (x *adminExtras) add(name string, body []byte, mime, ext string) string {
+	clean := strings.ReplaceAll(name, "\\", "/")
+	base := strings.TrimSuffix(path.Base(clean), path.Ext(path.Base(clean)))
+	if base == "" || base == "." || base == ".." {
+		base = "asset"
+	}
+	p := "ext/" + base + ext
+
 	sum := sha256.Sum256(body)
-	path := "ext/" + hex.EncodeToString(sum[:8]) + ext
+	sumHex := hex.EncodeToString(sum[:8])
+
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if _, ok := x.assets[path]; ok {
-		return path
+	x.assets[p] = adminAsset{body: body, mime: mime, sum: sumHex}
+	if _, loaded := x.sums[sumHex]; loaded {
+		// Already loaded under another name: served here too, asked for once.
+		return p
 	}
-	x.assets[path] = adminAsset{body: body, mime: mime}
+	x.sums[sumHex] = p
+	list := &x.scripts
 	if ext == ".css" {
-		x.styles = append(x.styles, path)
-	} else {
-		x.scripts = append(x.scripts, path)
+		list = &x.styles
+	}
+	if !slices.Contains(*list, p) {
+		*list = append(*list, p)
 	}
 	x.rebuildLocked()
-	return path
+	return p
 }
 
 // addURLs records the URLs Config points at. They are served elsewhere — the
@@ -153,12 +166,12 @@ func (x *adminExtras) rebuildLocked() {
 	var b strings.Builder
 	h := sha256.New()
 	for _, s := range x.styles {
-		href := adminAssetURL(s)
+		href := x.assetURL(s)
 		b.WriteString(`<link rel="stylesheet" href="` + href + `">` + "\n")
 		h.Write([]byte("css:" + href + "\n"))
 	}
 	for _, s := range x.scripts {
-		src := adminAssetURL(s)
+		src := x.assetURL(s)
 		b.WriteString(`<script type="module" src="` + src + `"></script>` + "\n")
 		h.Write([]byte("js:" + src + "\n"))
 	}
@@ -166,11 +179,13 @@ func (x *adminExtras) rebuildLocked() {
 	x.digest = hex.EncodeToString(h.Sum(nil)[:6])
 }
 
-// adminAssetURL is a registered path as the shell refers to it. A configured URL
-// — absolute, or a path the project serves — is used as it is.
-func adminAssetURL(s string) string {
+// The registered path, with the hash of its bytes as the version unless in dev.
+func (x *adminExtras) assetURL(s string) string {
 	if u, err := url.Parse(s); err == nil && (u.Host != "" || strings.HasPrefix(s, "/")) {
 		return s
+	}
+	if a, ok := x.assets[s]; ok && a.sum != "" && !x.dev {
+		return "/admin/" + s + "?v=" + a.sum
 	}
 	return "/admin/" + s
 }
@@ -223,17 +238,26 @@ func bundleScriptStart(html []byte) int {
 
 // serve answers a request for one of the app's own assets — path is what follows
 // /admin/ — and reports whether it was one.
-func (x *adminExtras) serve(w http.ResponseWriter, path string) bool {
+func (x *adminExtras) serve(w http.ResponseWriter, r *http.Request, path string) bool {
 	x.mu.Lock()
 	a, ok := x.assets[path]
 	x.mu.Unlock()
 	if !ok {
 		return false
 	}
-	// The URL carries the hash of these bytes, so this answer is what that URL
-	// means from now on.
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	etag := `"` + a.sum + `"`
+	w.Header().Set("ETag", etag)
 	w.Header().Set("Content-Type", a.mime)
+	// Keep a versioned URL; revalidate one without a version.
+	if !x.dev && r.URL.Query().Get("v") == a.sum {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+		if etagMatches(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return true
+		}
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(a.body)
 	return true

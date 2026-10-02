@@ -88,15 +88,17 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		}
 	}
 
-	// The shell points at a versioned build: its asset URLs carry the id of the
-	// bundle, which is what lets every asset be cached forever without hashing
-	// the file names (see serveSPA and vite.config.ts).
+	// The shell points at a versioned build: its asset paths carry the id of the bundle.
 	shell := doGet("/admin")
-	versioned := regexp.MustCompile(`/admin/assets/([0-9a-f]+)/index\.js`).FindStringSubmatch(shell.Body.String())
-	if versioned == nil {
-		t.Fatalf("the shell does not reference a versioned entry: %s", shell.Body.String())
+	const marker = "/admin/assets/"
+	at := strings.Index(shell.Body.String(), marker)
+	if at < 0 {
+		t.Fatalf("the shell does not reference the bundle: %s", shell.Body.String())
 	}
-	buildID := versioned[1]
+	buildID, _, ok := strings.Cut(shell.Body.String()[at+len(marker):], "/")
+	if !ok || buildID == "" {
+		t.Fatalf("the shell's asset path carries no build id: %s", shell.Body.String())
+	}
 
 	// The shell carries the site's name, because the sign-in screen is the one
 	// screen that needs it before anyone has a session.
@@ -398,16 +400,16 @@ func serveAdmin(app *App, path string) *httptest.ResponseRecorder {
 	return w
 }
 
-// adminScriptURL is where a script's bytes are served from.
-func adminScriptURL(script []byte) string {
+// adminScriptURL is where a script registered under name is served from.
+func adminScriptURL(name string, script []byte) string {
 	sum := sha256.Sum256(script)
-	return "/admin/ext/" + hex.EncodeToString(sum[:8]) + ".js"
+	return "/admin/ext/" + name + "?v=" + hex.EncodeToString(sum[:8])
 }
 
 // adminStyleURL is the same for a style sheet.
-func adminStyleURL(style []byte) string {
+func adminStyleURL(name string, style []byte) string {
 	sum := sha256.Sum256(style)
-	return "/admin/ext/" + hex.EncodeToString(sum[:8]) + ".css"
+	return "/admin/ext/" + name + "?v=" + hex.EncodeToString(sum[:8])
 }
 
 // TestAdminScriptIsServedAndLoaded: a script registered with the app is served
@@ -416,15 +418,15 @@ func adminStyleURL(style []byte) string {
 func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 	app := adminExtrasApp(t, Config{})
 	script := []byte("window.gotailAdmin.ready(function () { document.title = 'charts'; });\n")
-	app.RegisterAdminScript(script)
-	app.RegisterAdminScript(script) // the same bytes are one asset
+	app.RegisterAdminScript("charts.js", script)
+	app.RegisterAdminScript("dashboard.js", script) // the same bytes are one asset
 
 	shell := serveAdmin(app, "/admin/").Body.String()
-	url := adminScriptURL(script)
+	url := adminScriptURL("charts.js", script)
 	if n := strings.Count(shell, `src="`+url+`"`); n != 1 {
 		t.Errorf("the shell carries the script %d times, want 1:\n%s", n, shell)
 	}
-	bootstrap := adminScriptURL([]byte(adminBootstrap))
+	bootstrap := adminScriptURL("gotail-bootstrap.js", []byte(adminBootstrap))
 	if i, j := strings.Index(shell, bootstrap), strings.Index(shell, url); i < 0 || j < 0 || i > j {
 		t.Errorf("the bootstrap is not the first script: bootstrap at %d, script at %d", i, j)
 	}
@@ -452,6 +454,29 @@ func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 	}
 }
 
+// TestAdminAssetsInDevelopment: with Debug the shell loads the names the assets were
+// registered with, and they are revalidated instead of versioned.
+func TestAdminAssetsInDevelopment(t *testing.T) {
+	app := adminExtrasApp(t, Config{Debug: true})
+	app.RegisterAdminScript("dashboard.js", []byte("window.gotailAdmin.ready(function () {});\n"))
+
+	shell := serveAdmin(app, "/admin/").Body.String()
+	if !strings.Contains(shell, `src="/admin/ext/dashboard.js"`) {
+		t.Errorf("development does not load the registered name: %s", shell)
+	}
+	if !strings.Contains(shell, `src="/admin/assets/index.js"`) {
+		t.Errorf("development does not keep the bundle's own URL: %s", shell)
+	}
+
+	w := serveAdmin(app, "/admin/ext/dashboard.js")
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /admin/ext/dashboard.js = %d, want 200", w.Code)
+	}
+	if cc := w.Header().Get("Cache-Control"); !strings.Contains(cc, "no-cache") {
+		t.Errorf("Cache-Control = %q, want revalidation", cc)
+	}
+}
+
 // TestAdminStyleAndConfigURLs: style sheets are served and linked, the URLs
 // Config points at are loaded after the registered scripts, and an URL from
 // another origin is allowed by the admin's policy.
@@ -461,11 +486,11 @@ func TestAdminStyleAndConfigURLs(t *testing.T) {
 		AdminStyles:  []string{"https://cdn.example.com/plot.css"},
 	})
 	style := []byte(".chart { height: 12rem }\n")
-	app.RegisterAdminStyle(style)
+	app.RegisterAdminStyle("chart.css", style)
 
 	w := serveAdmin(app, "/admin/")
 	shell := w.Body.String()
-	styleURL := adminStyleURL(style)
+	styleURL := adminStyleURL("chart.css", style)
 	if !strings.Contains(shell, `href="`+styleURL+`"`) {
 		t.Errorf("the shell does not link the registered style:\n%s", shell)
 	}
@@ -489,7 +514,7 @@ func TestAdminStyleAndConfigURLs(t *testing.T) {
 // TestAdminTagsPrecedeTheBundle: the tags go before the bundle's own script tag
 // even when something else mentions an asset path first.
 func TestAdminTagsPrecedeTheBundle(t *testing.T) {
-	x := newAdminExtras()
+	x := newAdminExtras(false)
 	html := []byte(`<head><link rel="modulepreload" href="/admin/assets/index.js">` +
 		`<script type="module" src="/admin/assets/index.js"></script></head><body></body>`)
 	got := string(x.inject(html))

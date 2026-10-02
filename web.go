@@ -38,13 +38,12 @@ func adminFavicon() []byte {
 // reused; a revalidation is then a header comparison rather than a body.
 var assetETags sync.Map // path -> `"…"`
 
-// theBundle is the embedded admin build: the digest that versions its URLs, and
-// index.html with that digest in its asset paths. The digest is computed once;
-// the shell is built once per site name, because the name is what distinguishes
-// two apps served by one process.
+// The embedded admin build: the digest that versions its asset URLs, and index.html both
+// as built (development) and with that digest in its paths (deployment).
 var (
 	bundleOnce sync.Once
 	buildID    string
+	shellDev   []byte
 	shellBase  []byte
 	shells     sync.Map // site name -> shell
 )
@@ -64,7 +63,10 @@ type shell struct {
 // trick: a chunk is imported relative to the module that imports it, so a
 // versioned entry (…/assets/<id>/index.js) pulls …/assets/<id>/pages-list.js
 // with it. Every asset of a build is therefore cacheable forever, while the
-// file names on disk stay what they are (see vite.config.ts).
+// file names on disk stay what they are.
+//
+// Development is served the file as built, so its asset URLs are the names on disk and
+// are revalidated (see serveSPA).
 func buildBundle() {
 	sum := sha256.New()
 	_ = fs.WalkDir(webFS, "frontend/dist", func(path string, d fs.DirEntry, err error) error {
@@ -85,6 +87,7 @@ func buildBundle() {
 	if err != nil {
 		return
 	}
+	shellDev = html
 	shellBase = []byte(strings.ReplaceAll(string(html), `"/admin/assets/`, `"/admin/assets/`+buildID+`/`))
 }
 
@@ -101,14 +104,18 @@ const siteMeta = `name="gotail-site" content=""`
 func theShell(siteName string, extras *adminExtras) (string, []byte, string) {
 	bundleOnce.Do(buildBundle)
 	key := siteName
+	base := shellBase
 	if extras != nil {
 		key = extras.key(siteName)
+		if extras.dev {
+			base = shellDev
+		}
 	}
 	if v, ok := shells.Load(key); ok {
 		s := v.(shell)
 		return buildID, s.html, s.etag
 	}
-	html := bytes.Replace(shellBase, []byte(siteMeta),
+	html := bytes.Replace(base, []byte(siteMeta),
 		[]byte(`name="gotail-site" content="`+template.HTMLEscapeString(siteName)+`"`), 1)
 	if extras != nil {
 		html = extras.inject(html)
@@ -148,7 +155,7 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 	// The app's own scripts and style sheets are served before the embedded
 	// bundle is looked in: they are content-addressed and live outside it.
 	if rest, ok := strings.CutPrefix(rel, "ext/"); ok {
-		if extras != nil && extras.serve(w, "ext/"+rest) {
+		if extras != nil && extras.serve(w, r, "ext/"+rest) {
 			return
 		}
 		// A file that was never registered, or a URL from an older build: a

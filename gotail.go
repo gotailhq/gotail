@@ -403,8 +403,9 @@ func New(cfg Config) (*App, error) {
 		searchBackend = search.NewSimpleBackend(db)
 	}
 
-	// What the admin loads besides the framework's own bundle.
-	extras := newAdminExtras()
+	// What the admin loads besides the framework's own bundle. Debug serves those assets
+	// under their registered names, revalidated instead of versioned.
+	extras := newAdminExtras(cfg.Debug)
 	extras.addURLs(cfg.AdminScripts, cfg.AdminStyles)
 
 	app := &App{
