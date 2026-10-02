@@ -17,8 +17,9 @@ func newURLStore(t *testing.T) (*media.Store, media.StorageBackend) {
 	return media.NewStore(db, storage), storage
 }
 
-// TestURLCarriesTheFilename: the stored name — and therefore the URL — is the
-// name the file arrived under, reduced to something a path can hold.
+// TestURLCarriesTheFilename: the stored name — and therefore the URL — is the title the
+// editor gave, or the name the file arrived under when there is no title, reduced to
+// something a path can hold.
 func TestURLCarriesTheFilename(t *testing.T) {
 	store, storage := newURLStore(t)
 	ctx := context.Background()
@@ -27,8 +28,17 @@ func TestURLCarriesTheFilename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if img.File != "images/original/team-photo-final.jpg" {
-		t.Errorf("stored path = %q, want the slug of the filename and the sniffed type", img.File)
+	if img.File != "images/original/team-photo.jpg" {
+		t.Errorf("stored path = %q, want the slug of the title and the sniffed type", img.File)
+	}
+
+	// Without a title there is nothing to name it after but the file itself.
+	untitled, err := store.UploadNamed(ctx, "", "Team Photo (final).JPG", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if untitled.File != "images/original/team-photo-final.jpg" {
+		t.Errorf("stored path = %q, want the slug of the filename", untitled.File)
 	}
 	// The URL is the stored path with the media prefix, and it resolves to the
 	// file: no second name, no rule that could disagree with the first.
@@ -58,7 +68,7 @@ func TestUploadWithoutAFilenameGetsAGenericName(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
 
-	img, err := store.Upload(ctx, "no name", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	img, err := store.Upload(ctx, "", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +125,7 @@ func TestIdenticalUploadsWithTheSameNameShareOneFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.UploadNamed(ctx, "two", "photo.jpg", bytes.NewReader(body), 0)
+	second, err := store.UploadNamed(ctx, "one", "photo.jpg", bytes.NewReader(body), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

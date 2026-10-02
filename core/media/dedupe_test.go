@@ -75,7 +75,7 @@ func TestIdenticalUploadsShareOneFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.Upload(ctx, "two", bytes.NewReader(body), 0)
+	second, err := store.Upload(ctx, "one", bytes.NewReader(body), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestManyUploadsOfOneNameStayApart(t *testing.T) {
 	if len(seen) != 25 {
 		t.Errorf("%d distinct paths for 25 uploads", len(seen))
 	}
-	if !seen["images/original/photo.jpg"] {
+	if !seen["images/original/same.jpg"] {
 		t.Error("the first upload did not get the plain name")
 	}
 }

@@ -231,7 +231,13 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	}
 	ext := extForMime(mime)
 	sum := md5.Sum(data)
-	stem := slugStem(filename, ext)
+	// The title names the stored file when there is one: it is what an editor will look
+	// for. An upload without a title is named after the file it arrived as.
+	name := filename
+	if strings.TrimSpace(title) != "" {
+		name = title
+	}
+	stem := slugStem(name, ext)
 	if stem == "" {
 		stem = "file"
 	}
