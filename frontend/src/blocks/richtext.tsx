@@ -115,7 +115,9 @@ function toggleList(root: HTMLElement) {
   else s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
 }
 
-export function RichTextEditor({ html, onChange, name = "" }: { html: string; onChange: (html: string) => void; name?: string }) {
+type Props = { html: string; onChange: (html: string) => void; label: string; name?: string };
+
+export function RichTextEditor({ html, onChange, label, name = "" }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const sourceBox = useRef<HTMLTextAreaElement>(null);
   const [sourceMode, setSourceMode] = useState(false);
@@ -176,9 +178,9 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
           write(sourceBox.current.value);
           return;
         }
+        const lost = range && !selectedIn(ref.current); // focus() makes a new one
         ref.current?.focus();
-        const now = window.getSelection();
-        if (range && !selectedIn(ref.current)) now?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
+        if (lost) window.getSelection()?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
         exec("insertHTML", value);
       },
     };
@@ -235,6 +237,9 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
         ref={ref}
         contentEditable
         suppressContentEditableWarning
+        role="textbox"
+        aria-multiline="true"
+        aria-label={label}
         data-placeholder="Write the content…"
         className={`editor-surface p-3 text-base outline-none sm:text-sm ${sourceMode ? "hidden" : "min-h-36"}`}
         onInput={() => {
@@ -246,6 +251,7 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
       {sourceMode && (
         <textarea
           ref={sourceBox}
+          aria-label={label}
           className="min-h-36 w-full resize-y bg-field p-3 font-mono text-base text-foreground outline-none sm:text-xs"
           value={source}
           onChange={(e) => {

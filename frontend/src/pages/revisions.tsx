@@ -17,7 +17,7 @@ import {
   TableSurface,
 } from "../ui";
 import { HistoryIcon } from "../icons";
-import { formatDateTime, parseServerTime, timeAgo } from "../format";
+import { asText, excerpts, formatDateTime, parseServerTime, timeAgo } from "../format";
 import { useDocumentTitle, useFailure } from "../hooks";
 
 const diffChip: Record<string, "success" | "danger" | "warning" | "accent"> = {
@@ -26,20 +26,6 @@ const diffChip: Record<string, "success" | "danger" | "warning" | "accent"> = {
   changed: "warning",
   blocks_reordered: "accent",
 };
-
-function fmtValue(v: unknown): string {
-  if (v === null || v === undefined) return "";
-  if (typeof v === "string") return v;
-  try {
-    return JSON.stringify(v);
-  } catch {
-    return String(v);
-  }
-}
-
-function short(s: string, n = 160): string {
-  return s.length > n ? s.slice(0, n) + "…" : s;
-}
 
 // Restoring gives a page a new draft, but changes a snippet at once.
 export function PageRevisionsPage() {
@@ -82,7 +68,7 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
     fetchApiQuery<DiffResult>(`${base}/${revId}/compare`)
       .then((d) => {
         setDiff(d);
-        setDiffMode(`Revision ${revId} vs the current content`);
+        setDiffMode(`What restoring revision ${revId} would change`);
       })
       .catch((e) => failure.show(e, "Compare failed"))
       .finally(() => setBusy(false));
@@ -285,7 +271,7 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
                           <Table.Column style={{ minWidth: "220px" }}>After</Table.Column>
                         </Table.Header>
                         <Table.Body>
-                          {diff.fields.map((f, i) => (
+                          {diff.fields.map((f) => ({ ...f, texts: excerpts(asText(f.old), asText(f.new)) })).map((f, i) => (
                             <Table.Row key={i}>
                               <Table.Cell className="font-medium">{f.field}</Table.Cell>
                               <Table.Cell>
@@ -294,10 +280,10 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
                                 </Chip>
                               </Table.Cell>
                               <Table.Cell>
-                                <span className="font-mono text-xs text-muted">{short(fmtValue(f.old)) || "—"}</span>
+                                <span className="font-mono text-xs text-muted">{f.texts[0] || "—"}</span>
                               </Table.Cell>
                               <Table.Cell>
-                                <span className="font-mono text-xs">{short(fmtValue(f.new)) || "—"}</span>
+                                <span className="font-mono text-xs">{f.texts[1] || "—"}</span>
                               </Table.Cell>
                             </Table.Row>
                           ))}

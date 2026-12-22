@@ -105,7 +105,7 @@ export async function saveDraft(page: Page) {
   await expect(page.getByText("Draft saved")).toBeVisible();
 }
 
-export const editor = (page: Page) => page.locator(".editor-surface");
+export const editor = (page: Page) => page.getByRole("textbox", { name: "Body" });
 
 // holdSaves keeps the answers to PUT requests back until release is called.
 export async function holdSaves(page: Page) {

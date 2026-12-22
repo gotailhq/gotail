@@ -15,41 +15,32 @@ export class ApiError extends Error {
   }
 }
 
-function errorParts(data: unknown, fallback: string): [string, string[]] {
-  if (!data || typeof data !== "object") return [fallback, []];
-  const body = data as Record<string, unknown>;
-  const message = "error" in body ? String(body.error) : fallback;
-  const fields = Array.isArray(body.fields) ? body.fields.map(String) : [];
-  return [message, fields];
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null; // empty, or not from the API
+  }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(BASE + path, {
-    method,
-    credentials: "same-origin",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+// send throws an ApiError for every answer that is not a success.
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(BASE + path, { credentials: "same-origin", ...init });
+  if (res.ok) return res;
   // The session has expired. A 401 from /me or /login is for the caller to handle.
   if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {
     window.location.assign("/admin/login");
     throw new ApiError(401, "Session expired — sign in again.");
   }
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  let data: unknown = null;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      // non-JSON body
-    }
-  }
-  if (!res.ok) {
-    const [msg, fields] = errorParts(data, res.statusText);
-    throw new ApiError(res.status, msg, fields);
-  }
-  return data as T;
+  const body = parse(await res.text()) as { error?: unknown; fields?: unknown } | null;
+  const fields = Array.isArray(body?.fields) ? body.fields.map(String) : [];
+  throw new ApiError(res.status, String(body?.error ?? res.statusText), fields);
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const json = body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = await send(path, { method, ...json });
+  return (res.status === 204 ? undefined : parse(await res.text())) as T;
 }
 
 export const api = {
@@ -59,57 +50,22 @@ export const api = {
   del: <T>(path: string) => request<T>("DELETE", path),
 };
 
-export async function uploadMedia(file: File, title: string, altText = ""): Promise<{ image: MediaImage }> {
-  const fd = new FormData();
-  fd.append("file", file);
-  if (title) fd.append("title", title);
-  if (altText) fd.append("alt_text", altText);
-  return (await uploadMultipart("/media/upload", fd)) as { image: MediaImage };
+async function upload<T>(path: string, file: File, texts: Record<string, string>): Promise<T> {
+  const body = new FormData();
+  body.append("file", file);
+  for (const [name, text] of Object.entries(texts)) if (text) body.append(name, text);
+  return parse(await (await send(path, { method: "POST", body })).text()) as T;
 }
 
-export async function uploadDocument(file: File, title: string): Promise<{ document: MediaDocument }> {
-  const fd = new FormData();
-  fd.append("file", file);
-  if (title) fd.append("title", title);
-  return (await uploadMultipart("/documents/upload", fd)) as { document: MediaDocument };
-}
+export const uploadMedia = (file: File, title: string, altText = "") =>
+  upload<{ image: MediaImage }>("/media/upload", file, { title, alt_text: altText });
 
-async function uploadMultipart(path: string, fd: FormData): Promise<unknown> {
-  const res = await fetch(BASE + path, {
-    method: "POST",
-    credentials: "same-origin",
-    body: fd,
-  });
-  const text = await res.text();
-  let data: unknown = null;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      // non-JSON body
-    }
-  }
-  if (!res.ok) {
-    const [msg, fields] = errorParts(data, res.statusText);
-    throw new ApiError(res.status, msg, fields);
-  }
-  return data;
-}
+export const uploadDocument = (file: File, title: string) => upload<{ document: MediaDocument }>("/documents/upload", file, { title });
 
 // download saves a file from the API. It uses fetch and not a plain link, so that a
 // refusal becomes a readable error.
 export async function download(path: string): Promise<void> {
-  const res = await fetch(BASE + path, { credentials: "same-origin" });
-  if (!res.ok) {
-    let msg = res.statusText;
-    try {
-      const data = JSON.parse(await res.text()) as { error?: string };
-      if (data.error) msg = data.error;
-    } catch {
-      // non-JSON body: keep the status text
-    }
-    throw new ApiError(res.status, msg);
-  }
+  const res = await send(path);
   const disposition = res.headers.get("Content-Disposition") ?? "";
   const match = /filename="?([^";]+)"?/.exec(disposition);
   const name = match?.[1] ?? "download";

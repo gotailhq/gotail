@@ -176,10 +176,9 @@ test("the year of a date can be typed again", async ({ page, cms }) => {
 
 test("an old block shows what is stored, not today's default", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "struct.card", value: { title: "Old" } }) })}`);
-  const inputs = page.getByRole("listitem").filter({ hasText: "Tone" }).getByRole("textbox");
-  await expect(inputs).toHaveCount(2);
-  await expect(inputs.first()).toHaveValue("Old");
-  await expect(inputs.last()).toHaveValue("");
+  const card = page.getByRole("listitem").filter({ hasText: "Tone" });
+  await expect(card.getByRole("textbox", { name: "Title" })).toHaveValue("Old");
+  await expect(card.getByRole("textbox", { name: "Tone" })).toHaveValue("");
 });
 
 test("a block whose type is gone can be removed", async ({ page, cms }) => {

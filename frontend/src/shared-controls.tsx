@@ -229,12 +229,10 @@ export function DateRangeControl({
   };
   return (
     <Popover isOpen={open} onOpenChange={setOpen}>
-      <Popover.Trigger>
-        <Button size="sm" variant="outline">
-          <CalendarIcon className="size-4" />
-          {dayRangeLabel(value)}
-        </Button>
-      </Popover.Trigger>
+      <Button size="sm" variant="outline">
+        <CalendarIcon className="size-4" />
+        {dayRangeLabel(value)}
+      </Button>
       <Popover.Content className="p-4">
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
           {DAY_RANGE_DAYS.map((days) => (

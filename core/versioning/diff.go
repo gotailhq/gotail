@@ -1,6 +1,7 @@
 package versioning
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,12 +19,12 @@ const (
 	DiffReordered = "blocks_reordered"
 )
 
-// FieldDiff is one changed field. Old and New are JSON, or "" when absent.
+// FieldDiff is one changed field. Old and New are nil when absent.
 type FieldDiff struct {
-	Field  string
-	Status string
-	Old    string
-	New    string
+	Field  string          `json:"field"`
+	Status string          `json:"status"`
+	Old    json.RawMessage `json:"old"`
+	New    json.RawMessage `json:"new"`
 }
 
 // DiffResult aggregates the differences for display.
@@ -41,15 +42,6 @@ func decodeSnapshot(s Snapshot) (map[string]interface{}, error) {
 		return nil, fmt.Errorf("versioning: decoding snapshot: %w", err)
 	}
 	return m, nil
-}
-
-// canonicalJSON returns a stable JSON encoding for comparison.
-func canonicalJSON(v interface{}) (string, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
 }
 
 // DiffRevisions compares two revisions field by field, with rev1ID as the old side.
@@ -113,21 +105,21 @@ func diffMaps(old, new map[string]interface{}) []FieldDiff {
 	}
 	sort.Strings(sorted)
 
-	var out []FieldDiff
+	out := []FieldDiff{}
 	for _, key := range sorted {
 		ov, inOld := old[key]
 		nv, inNew := new[key]
 		switch {
 		case !inNew:
-			oldJSON, _ := canonicalJSON(ov)
+			oldJSON, _ := json.Marshal(ov)
 			out = append(out, FieldDiff{Field: key, Status: DiffRemoved, Old: oldJSON})
 		case !inOld:
-			newJSON, _ := canonicalJSON(nv)
+			newJSON, _ := json.Marshal(nv)
 			out = append(out, FieldDiff{Field: key, Status: DiffAdded, New: newJSON})
 		default:
-			oldJSON, e1 := canonicalJSON(ov)
-			newJSON, e2 := canonicalJSON(nv)
-			if e1 != nil || e2 != nil || oldJSON == newJSON {
+			oldJSON, e1 := json.Marshal(ov)
+			newJSON, e2 := json.Marshal(nv)
+			if e1 != nil || e2 != nil || bytes.Equal(oldJSON, newJSON) {
 				continue
 			}
 			oldItems, oldIsStream := streamItems(ov)
@@ -195,14 +187,14 @@ func diffStreamBlocks(field string, oldItems, newItems []map[string]interface{})
 	oldJSON, newJSON := itemsJSON(oldItems), itemsJSON(newItems)
 	var out []FieldDiff
 	for _, i := range unmatched(oldJSON, newJSON) {
-		out = append(out, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffRemoved, Old: oldJSON[i]})
+		out = append(out, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffRemoved, Old: json.RawMessage(oldJSON[i])})
 	}
 	for _, i := range unmatched(newJSON, oldJSON) {
-		out = append(out, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffAdded, New: newJSON[i]})
+		out = append(out, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffAdded, New: json.RawMessage(newJSON[i])})
 	}
 	if len(out) == 0 && !slices.Equal(oldJSON, newJSON) {
-		oldAll, _ := canonicalJSON(oldItems)
-		newAll, _ := canonicalJSON(newItems)
+		oldAll, _ := json.Marshal(oldItems)
+		newAll, _ := json.Marshal(newItems)
 		out = []FieldDiff{{Field: field, Status: DiffReordered, Old: oldAll, New: newAll}}
 	}
 	return out
@@ -211,7 +203,8 @@ func diffStreamBlocks(field string, oldItems, newItems []map[string]interface{})
 func itemsJSON(items []map[string]interface{}) []string {
 	out := make([]string, len(items))
 	for i, it := range items {
-		out[i], _ = canonicalJSON(it)
+		b, _ := json.Marshal(it)
+		out[i] = string(b)
 	}
 	return out
 }

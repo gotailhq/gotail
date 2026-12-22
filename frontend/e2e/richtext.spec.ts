@@ -32,7 +32,7 @@ test("formatting buttons are off in the source view, which keeps its text", asyn
   const path = await cms.page();
   await page.goto(`.${path}`);
   await page.getByRole("button", { name: "View source" }).click();
-  await page.locator(".editor-toolbar ~ textarea").fill("<p>From the source</p>");
+  await page.getByRole("textbox", { name: "Body" }).fill("<p>From the source</p>");
   for (const name of ["Bold", "Italic", "Heading", "Bulleted list", "Insert link", "Clear formatting"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeDisabled();
   }

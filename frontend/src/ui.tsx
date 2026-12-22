@@ -13,7 +13,7 @@ export const muted = "text-muted";
 
 export function ErrorBanner({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
   return (
-    <Alert status="danger" className="mb-4">
+    <Alert status="danger" role="alert" className="mb-4">
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Description>{children}</Alert.Description>

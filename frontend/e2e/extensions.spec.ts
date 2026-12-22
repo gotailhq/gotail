@@ -34,7 +34,9 @@ test("a script action that asks first keeps the selection", async ({ page, cms }
   await page.goto(`.${await cms.page()}`);
   await editor(page).getByText("Text").selectText();
   await page.getByRole("button", { name: "Quote" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Quote" }).click();
+  const question = page.getByRole("alertdialog");
+  await question.getByText("Quote it?").click();
+  await question.getByRole("button", { name: "Quote" }).click();
   await expect(editor(page)).toHaveText("[Text]");
 });
 

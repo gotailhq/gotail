@@ -48,16 +48,12 @@ export function BlockEditor({
       return <PrimitiveEditor kind={view.kind} value={v.value} onChange={(nv) => onChange({ ...v, value: nv })} view={view} />;
     case "rich_text":
       return (
-        <RichTextEditor
-          html={typeof v === "string" ? v : ""}
-          onChange={onChange}
-          name="html"
-        />
+        <RichTextEditor html={typeof v === "string" ? v : ""} onChange={onChange} label={view.label} name="html" />
       );
     case "raw_html":
       return (
         <textarea
-          aria-label="Raw HTML"
+          aria-label={view.label}
           className="mt-1 min-h-24 w-full rounded-lg border border-border bg-field p-3 font-mono text-xs text-foreground"
           value={typeof v === "string" ? v : ""}
           onChange={(e) => onChange(e.target.value)}
@@ -67,7 +63,7 @@ export function BlockEditor({
       return (
         <Input
           type="url"
-          aria-label="Embed URL"
+          aria-label={view.label}
           className="mt-1 w-full"
           placeholder="https://www.youtube.com/watch?v=…"
           value={typeof v === "string" ? v : ""}
@@ -76,7 +72,7 @@ export function BlockEditor({
       );
     case "choice":
       return (
-        <Select className="mt-1 w-full" name={`choice-${view.type}`} value={typeof v === "string" ? v : ""} placeholder="— Choose —" onChange={(nv) => onChange(String(nv ?? ""))}>
+        <Select aria-label={view.label} className="mt-1 w-full" name={`choice-${view.type}`} value={typeof v === "string" ? v : ""} placeholder="— Choose —" onChange={(nv) => onChange(String(nv ?? ""))}>
           <Select.Trigger>
             <Select.Value />
             <Select.Indicator />
@@ -156,7 +152,7 @@ export function BlockEditor({
                 <PrimitiveEditor kind={f.kind} value={fieldValues[i]} onChange={(nv) => onChange({ ...v, [f.name]: nv })} name={f.label} />
               ) : f.block ? (
                 <BlockEditor
-                  view={f.block}
+                  view={{ ...f.block, label: f.label }}
                   value={fieldValues[i]}
                   onChange={(nv) => onChange({ ...v, [f.name]: nv })}
                   excludePageId={excludePageId}

@@ -303,7 +303,7 @@ export function accountChanged(user: User | null) {
 function mountReact(el: HTMLElement, node: React.ReactNode): () => void {
   const root = createRoot(el);
   root.render(node);
-  return () => root.unmount();
+  return () => queueMicrotask(() => root.unmount()); // React may still be drawing
 }
 
 // useRegistry re-renders a screen when something registers.

@@ -22,9 +22,8 @@ test("without a link the screen says where to find it", async ({ page }) => {
 test("a wrong link makes no account and keeps what was typed", async ({ page, request }) => {
   await page.goto("./setup?token=wrong");
   await fillIn(page);
-  const answer = page.waitForResponse("**/admin/api/setup");
   await create(page).click();
-  expect((await answer).status()).toBe(404);
+  await expect(page.getByText("This setup link no longer works.")).toBeVisible();
   await expect(create(page)).toBeEnabled();
   await expect(page.getByLabel("Email")).toHaveValue(account.email);
   expect((await request.post("api/login", { data: account })).status()).toBe(401);

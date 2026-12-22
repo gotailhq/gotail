@@ -76,9 +76,8 @@ func TestSnippetRevisionsFlow(t *testing.T) {
 	if len(fields) != 1 || fmt.Sprint(fields[0].(map[string]any)["field"]) != "name" {
 		t.Fatalf("diff fields = %v", fields)
 	}
-	// Diff values are raw JSON.
-	if got := fmt.Sprint(fields[0].(map[string]any)["old"]); got != `"Jane"` {
-		t.Errorf("diff old = %q, want %q", got, `"Jane"`)
+	if got := fields[0].(map[string]any)["old"]; got != "Jane" {
+		t.Errorf("diff old = %v, want Jane", got)
 	}
 
 	w, out = doJSON(t, env, "GET", base+"/revisions/"+fmt.Sprint(oldest["id"])+"/compare", env.admin, nil)

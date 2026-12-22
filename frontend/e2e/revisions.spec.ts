@@ -21,7 +21,7 @@ test("an older version can be compared and brought back", async ({ page, cms }) 
 
   const change = page.getByRole("grid", { name: "Diff" }).getByRole("row").filter({ hasText: "headline" }).getByRole("gridcell");
   await first.getByRole("button", { name: "Compare with current" }).click();
-  await expect(change).toHaveText(["changed", /Second/, /First/]);
+  await expect(change).toHaveText(["changed", "Second", "First"]);
 
   for (const [side, version] of [["Older", old], ["Newer", first]] as const) {
     const id = (await version.getByRole("rowheader").innerText()).trim();
@@ -30,7 +30,7 @@ test("an older version can be compared and brought back", async ({ page, cms }) 
     await expect(page.getByRole("listbox")).toHaveCount(0);
   }
   await page.getByRole("button", { name: "Compare", exact: true }).click();
-  await expect(change).toHaveText(["changed", /Old/, /First/]);
+  await expect(change).toHaveText(["changed", "Old", "First"]);
 
   await first.getByRole("button", { name: "Restore" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Restore" }).click();

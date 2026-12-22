@@ -34,7 +34,7 @@ async function openLog() {
 
 const log = () => screen.findByRole("grid", { name: "Audit log" });
 
-const dates = async (label: string) => (await screen.findAllByRole("button", { name: label })).at(-1)!;
+const dates = (label: string) => screen.findByRole("button", { name: label });
 
 async function openDates(user: UserEvent, label = "Any dates") {
   await user.click(await dates(label));

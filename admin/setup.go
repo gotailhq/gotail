@@ -25,7 +25,7 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
 	if !s.setupValid(in.Token) {
-		w.WriteHeader(http.StatusNotFound)
+		apiError(w, http.StatusNotFound, "This setup link no longer works. Sign in if the first account exists, or use the newest link that the server printed.")
 		return
 	}
 	if auth.NormalizeEmail(in.Email) == "" {

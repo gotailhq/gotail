@@ -276,11 +276,7 @@ func (s *Server) apiPageRevisionDiff(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "diff: "+err.Error())
 		return
 	}
-	fields := make([]H, 0, len(diffs))
-	for _, d := range diffs {
-		fields = append(fields, H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
-	}
-	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": fields})
+	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": diffs})
 }
 
 // apiPageRevisionCompare diffs one revision against the page's current content.
@@ -305,11 +301,7 @@ func (s *Server) apiPageRevisionCompare(w http.ResponseWriter, r *http.Request) 
 		apiError(w, http.StatusInternalServerError, "compare: "+err.Error())
 		return
 	}
-	fields := make([]H, 0, len(res.Fields))
-	for _, d := range res.Fields {
-		fields = append(fields, H{"field": d.Field, "status": d.Status, "old": d.Old, "new": d.New})
-	}
-	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
+	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": res.Fields})
 }
 
 // apiPageRevisionRestore makes a revision the page's draft. It does not publish: the route

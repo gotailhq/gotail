@@ -52,12 +52,43 @@ export function initials(value: string): string {
   return letters.toUpperCase();
 }
 
+// asText is a stored value the way a person reads it.
+export function asText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+// excerpts cuts two long texts to the part where they start to differ.
+export function excerpts(before: string, after: string, length = 160): [string, string] {
+  let same = 0;
+  while (same < before.length && before[same] === after[same]) same++;
+  const start = Math.max(before.length, after.length) > length ? Math.max(0, same - 40) : 0;
+  const cut = (text: string) => (start ? "…" : "") + text.slice(start, start + length) + (text.length > start + length ? "…" : "");
+  return [cut(before), cut(after)];
+}
+
+const latin = (pairs: string) => Object.fromEntries(pairs.split(" ").map((pair) => pair.split(":")));
+// What a slug makes of the letters that are more than an a to z with an accent.
+const LETTERS: Record<string, string> = latin(
+  "ß:ss æ:ae œ:oe ø:o ł:l đ:d ð:d þ:th ı:i " +
+    "а:a б:b в:v г:g ґ:g д:d ђ:dj е:e ё:yo є:ye ж:zh з:z и:i і:i ї:yi й:y ј:j к:k л:l љ:lj м:m н:n њ:nj о:o п:p р:r " +
+    "с:s т:t ћ:c у:u ў:u ф:f х:kh ц:ts ч:ch џ:dz ш:sh щ:shch ъ: ы:y ь: э:e ю:yu я:ya " +
+    "α:a β:v γ:g δ:d ε:e ζ:z η:i θ:th ι:i κ:k λ:l μ:m ν:n ξ:x ο:o π:p ρ:r σ:s ς:s τ:t υ:y φ:f χ:ch ψ:ps ω:o"
+);
+const UKRAINIAN: Record<string, string> = { ...LETTERS, ...latin("г:h и:y") };
+
 // Turns a title into a URL slug ("My First Page!" -> "my-first-page").
-export function slugify(value: string): string {
-  return value
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
+export function slugify(title: string): string {
+  const text = title.toLowerCase();
+  const letters = /[іїєґ]/.test(text) ? UKRAINIAN : LETTERS;
+  const write = (c: string) => {
+    const plain = c.normalize("NFKD").replace(/\p{M}/gu, "");
+    return letters[c] ?? letters[plain] ?? plain;
+  };
+  return Array.from(text.normalize("NFC"), write)
+    .join("")
+    .replace(/['’]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }

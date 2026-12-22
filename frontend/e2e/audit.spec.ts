@@ -26,7 +26,7 @@ test("the search finds an action by the words that a person would use", async ({
 test("the dates and the CSV work with the real log", async ({ page, cms }) => {
   await cms.page();
   await page.goto("./audit");
-  await page.getByRole("button", { name: "Any dates" }).last().click();
+  await page.getByRole("button", { name: "Any dates" }).click();
   const today = page.waitForResponse((r) => r.url().includes("/audit?") && r.url().includes("from="));
   await page.getByRole("dialog").getByRole("button", { name: "Today", exact: true }).click();
   expect((await today).status()).toBe(200);

@@ -43,6 +43,13 @@ describe("without a session", () => {
     expect(assign.mock.calls).toEqual([["/admin/login"]]);
   });
 
+  it("a download and an upload open it too", async () => {
+    vi.stubGlobal("fetch", async () => HttpResponse.json({ error: "not signed in" }, { status: 401 }));
+    await expect(download("/file")).rejects.toMatchObject({ status: 401 });
+    await expect(uploadMedia(new File([], "a.png"), "")).rejects.toMatchObject({ status: 401 });
+    expect(assign.mock.calls).toEqual([["/admin/login"], ["/admin/login"]]);
+  });
+
   it.each(["/me", "/login"])("%s says so itself", async (path) => {
     answer("get", path, { error: "not signed in" }, 401);
     await expect(api.get(path)).rejects.toMatchObject({ status: 401, message: "not signed in" });
