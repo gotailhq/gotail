@@ -1,6 +1,8 @@
 package snippet_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gotailhq/gotail/core/snippet"
@@ -194,4 +196,19 @@ func TestUnknownListAndSearchFieldsAreRefused(t *testing.T) {
 			snippet.RegisterSnippet(model)
 		}()
 	}
+}
+
+type countryCode struct {
+	Author
+	ID string `gorm:"primaryKey"`
+}
+
+func TestRegistryNeedsANumberAsTheKey(t *testing.T) {
+	snippet.ResetSnippets()
+	defer func() {
+		if message := fmt.Sprint(recover()); !strings.Contains(message, `"authors": countryCode needs a whole number as its primary key`) {
+			t.Errorf("registering a text as the primary key: %v", message)
+		}
+	}()
+	snippet.RegisterSnippet(countryCode{})
 }

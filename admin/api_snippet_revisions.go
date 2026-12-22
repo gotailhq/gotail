@@ -58,14 +58,15 @@ func (s *Server) snippetRestoreWriter(ctx context.Context, table string, id uint
 	return s.saveSnippet(ctx, reg, inst)
 }
 
-// recordSnippetRevision stores a snippet's current content as a revision, unless the
+// recordSnippetRevision stores a snippet as the database has it as a revision, unless the
 // latest one is identical. The status is always "published": a snippet has no draft.
-func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registration, inst reflect.Value, comment string) {
-	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
-	if id == 0 {
+func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registration, id uint, comment string) {
+	inst, err := s.snippetInstance(ctx, reg, id)
+	if err != nil {
+		s.logf("recording a revision of %s %d: %v", reg.Proto.TableName(), id, err)
 		return
 	}
-	data := contentSnapshot(snippetFormFields(reg, inst))
+	contentType, data := snippetContentType(reg.Proto.TableName()), contentSnapshot(snippetFormFields(reg, inst))
 	if s.revisionMatchesLatest(ctx, contentType, id, data) {
 		return
 	}
@@ -105,7 +106,7 @@ func (s *Server) apiSnippetRevisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
+	contentType, id := snippetContentType(reg.Proto.TableName()), reg.ID(inst.Interface())
 	revs, err := s.revisions.ListRevisions(ctx, contentType, id)
 	if err != nil {
 		s.fail(w, r, "listing revisions", err)
@@ -144,7 +145,7 @@ func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ctx := r.Context()
-	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
+	contentType, id := snippetContentType(reg.Proto.TableName()), reg.ID(inst.Interface())
 	for _, rid := range []uint{fromID, toID} {
 		if _, ok := s.snippetRevision(w, r, contentType, id, rid); !ok {
 			return
@@ -169,7 +170,7 @@ func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Reques
 		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
-	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
+	contentType, id := snippetContentType(reg.Proto.TableName()), reg.ID(inst.Interface())
 	if _, ok := s.snippetRevision(w, r, contentType, id, revID); !ok {
 		return
 	}
@@ -193,7 +194,7 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ctx := r.Context()
-	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
+	contentType, id := snippetContentType(reg.Proto.TableName()), reg.ID(inst.Interface())
 	rev, ok := s.snippetRevision(w, r, contentType, id, revID)
 	if !ok {
 		return
@@ -202,8 +203,6 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 		s.saveError(w, r, err)
 		return
 	}
-	if inst, err := s.snippetInstance(ctx, reg, id); err == nil {
-		s.recordSnippetRevision(ctx, reg, inst, fmt.Sprintf("Restored revision #%d", rev.ID))
-	}
+	s.recordSnippetRevision(ctx, reg, id, fmt.Sprintf("Restored revision #%d", rev.ID))
 	writeJSON(w, http.StatusOK, H{"message": "Revision restored"})
 }

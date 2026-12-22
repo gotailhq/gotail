@@ -2,12 +2,12 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"reflect"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/snippet"
@@ -15,7 +15,6 @@ import (
 	"github.com/gotailhq/gotail/internal/lookup"
 )
 
-// snippetReg looks up the snippet registration for :table, answering 404.
 func (s *Server) snippetReg(w http.ResponseWriter, r *http.Request) (*snippet.Registration, bool) {
 	reg, ok := snippet.LookupSnippet(r.PathValue("table"))
 	if !ok {
@@ -47,7 +46,6 @@ func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
-// freshInstance allocates a new *T for the registration.
 func freshInstance(reg *snippet.Registration) reflect.Value {
 	return reflect.ValueOf(reg.New()) // *T
 }
@@ -94,11 +92,9 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	}
 	query := s.db.WithContext(ctx).Model(reg.Proto)
 	if p.ID != 0 {
-		query = query.Where("id = ?", p.ID)
+		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.ID})
 	} else if p.Query != "" {
-		if columns := s.searchColumns(reg); len(columns) > 0 {
-			query = query.Where(lookup.Contains(p.Query, columns...))
-		}
+		query = query.Where(s.searchIn(reg, p.Query))
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -106,7 +102,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slicePtr := reflect.New(reflect.SliceOf(t)) // *[]T
-	page := query.Order("id ASC")
+	page := query.Order(clause.OrderByColumn{Column: clause.PrimaryColumn})
 	if p.PerPage > 0 {
 		page = page.Limit(p.PerPage).Offset((p.Page - 1) * p.PerPage)
 	}
@@ -124,8 +120,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	rows := make([]row, 0, slice.Len())
 	for i := 0; i < slice.Len(); i++ {
 		e := slice.Index(i)
-		id := e.FieldByName("ID").Uint()
-		r := row{ID: uint(id)}
+		r := row{ID: reg.ID(e.Interface())}
 		for _, f := range listFields {
 			r.Cells = append(r.Cells, cellText(f, e.FieldByIndex(f.Index)))
 		}
@@ -142,24 +137,50 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// searchColumns returns the columns of SearchFields, or of ListFields when there are none.
-func (s *Server) searchColumns(reg *snippet.Registration) []string {
+// searchIn looks for text in SearchFields, or in ListFields when there are none.
+func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
+	found := s.db.Where("1 = 0")
 	stmt := &gorm.Statement{DB: s.db}
 	if err := stmt.Parse(reg.Proto); err != nil {
-		return nil
+		return found
 	}
 	names := reg.Proto.SearchFields()
 	if len(names) == 0 {
 		names = reg.Proto.ListFields()
 	}
-	var out []string
 	for _, name := range names {
 		f, _ := formfield.FindAny(stmt.Schema.ModelType, name)
-		if col := stmt.Schema.LookUpField(f.Name); col != nil && col.DBName != "" {
-			out = append(out, col.DBName)
+		col := stmt.Schema.LookUpField(f.Name)
+		if col == nil || col.DBName == "" {
+			continue
+		}
+		switch kind, mode := controlOf(f), dateMode(f); {
+		case kind == kindTime && mode != "date":
+			if from, to, ok := timeSpan(mode, text); ok {
+				found = found.Or(clause.And(clause.Gte{Column: col.DBName, Value: from}, clause.Lt{Column: col.DBName, Value: to}))
+			}
+		case kind != kindCheckbox:
+			found = found.Or(lookup.Contains(text, col.DBName))
 		}
 	}
-	return out
+	return found
+}
+
+// timeSpan is the month, day or minute that text names the way a list writes it.
+func timeSpan(mode, text string) (from, to time.Time, ok bool) {
+	var err error
+	if mode == "time" {
+		from, err = time.Parse("2006-01-02 15:04", "2000-01-01 "+text)
+		return from, from.Add(time.Minute), err == nil
+	}
+	if from, err = time.ParseInLocation("2006-01", text, time.Local); err == nil {
+		return from, from.AddDate(0, 1, 0), true
+	}
+	if from, err = time.ParseInLocation("2006-01-02", text, time.Local); err == nil {
+		return from, from.AddDate(0, 0, 1), true
+	}
+	from, err = time.ParseInLocation("2006-01-02 15:04", text, time.Local)
+	return from, from.Add(time.Minute), err == nil
 }
 
 // apiSnippetNewForm returns the form for a new snippet, with the declared defaults.
@@ -178,7 +199,7 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"id": snippetID(inst), "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
+	writeJSON(w, http.StatusOK, H{"id": reg.ID(inst.Interface()), "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
 func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
@@ -200,9 +221,9 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	auditObject(r, "snippet", snippetID(inst), snippetName(reg, inst))
-	s.recordSnippetRevision(r.Context(), reg, inst, "Created")
-	writeJSON(w, http.StatusCreated, H{"id": snippetID(inst)})
+	auditObject(r, "snippet", reg.ID(inst.Interface()), snippetName(reg, inst))
+	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst.Interface()), "Created")
+	writeJSON(w, http.StatusCreated, H{"id": reg.ID(inst.Interface())})
 }
 
 func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.Registration, reflect.Value, bool) {
@@ -240,16 +261,9 @@ func (s *Server) saveSnippet(ctx context.Context, reg *snippet.Registration, ins
 	if err := s.saveForm(ctx, inst.Interface()); err != nil {
 		return err
 	}
-	s.searchSnippet(ctx, reg.Proto.TableName(), snippetID(inst))
+	s.searchSnippet(ctx, reg.Proto.TableName(), reg.ID(inst.Interface()))
 	hooks.Fire(ctx, hooks.HookAfterSave, inst.Interface())
 	return nil
-}
-
-func snippetID(inst reflect.Value) uint {
-	if id := inst.Elem().FieldByName("ID"); id.IsValid() {
-		return uint(id.Uint())
-	}
-	return 0
 }
 
 func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
@@ -269,7 +283,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	s.recordSnippetRevision(r.Context(), reg, inst, "")
+	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst.Interface()), "")
 	writeJSON(w, http.StatusOK, H{"message": "Snippet saved"})
 }
 
@@ -283,7 +297,7 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, inst.Interface())
-	s.searchSnippetRemoved(r.Context(), reg.Proto.TableName(), snippetID(inst))
+	s.searchSnippetRemoved(r.Context(), reg.Proto.TableName(), reg.ID(inst.Interface()))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -305,5 +319,5 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 		}
 		return x.Local().Format("2006-01-02 15:04")
 	}
-	return fmt.Sprint(v.Interface())
+	return valueText(f, v)
 }

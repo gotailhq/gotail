@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/gotailhq/gotail/internal/formfield"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // FieldGroup is one panel of the edit form: a heading and the fields under it, named by
@@ -86,7 +87,10 @@ type Registration struct {
 	New         func() any // fresh instance via reflect.New
 	Meta        SnippetMeta
 	DisplayName string
+	key         lookup.Key
 }
+
+func (r *Registration) ID(row any) uint { return r.key.Get(row) }
 
 var (
 	regMu    sync.RWMutex
@@ -114,11 +118,16 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	}
 	formfield.CheckEmbedded(t)
 	checkFields(table, t, model)
+	key, err := lookup.KeyOf(model)
+	if err != nil {
+		panic(fmt.Sprintf("snippet: table %q: %v", table, err))
+	}
 	reg := &Registration{
 		Proto:       model,
 		New:         func() any { return reflect.New(t).Interface() },
 		Meta:        model.Meta(),
 		DisplayName: displayName,
+		key:         key,
 	}
 
 	regMu.Lock()

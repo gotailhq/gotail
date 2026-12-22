@@ -1,7 +1,6 @@
 package search
 
 import (
-	"reflect"
 	"strings"
 
 	"github.com/gotailhq/gotail/core/media"
@@ -64,7 +63,7 @@ func SnippetEntry(reg *snippet.Registration, inst any) (Entry, bool) {
 	}
 	return Entry{
 		Type:      SnippetKey(table),
-		ID:        rowID(inst),
+		ID:        reg.ID(inst),
 		Title:     title,
 		Body:      body,
 		TypeLabel: "Snippet: " + reg.DisplayName,
@@ -119,20 +118,3 @@ func SnippetKey(table string) string { return snippetPrefix + table }
 func SettingKey(table string) string { return settingPrefix + table }
 
 const settingID = 1 // a setting has one row
-
-func rowID(v any) uint {
-	rv := reflect.ValueOf(v)
-	for rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
-			return 0
-		}
-		rv = rv.Elem()
-	}
-	if rv.Kind() != reflect.Struct {
-		return 0
-	}
-	if f := rv.FieldByName("ID"); f.IsValid() && f.CanUint() {
-		return uint(f.Uint())
-	}
-	return 0
-}
