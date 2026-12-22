@@ -11,6 +11,7 @@ export function defaultBlockValue(kind: string): any {
     case "text":
     case "email":
     case "url":
+    case "regex":
     case "textarea":
     case "rich_text":
     case "raw_html":
@@ -30,8 +31,6 @@ export function defaultBlockValue(kind: string): any {
     case "document_chooser":
     case "image_chooser":
       return 0;
-    case "regex":
-      return { value: "" };
     case "snippet_chooser":
       return { snippet_type: "", snippet_id: 0 };
     case "struct":

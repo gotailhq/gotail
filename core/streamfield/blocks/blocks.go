@@ -226,29 +226,67 @@ func (b DecimalBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
 
-// RegexBlock is a string validated against a regular expression.
+// RegexBlock is a string that has to match Pattern as a whole. Hint tells editors how.
 type RegexBlock struct {
-	Pattern string `json:"pattern"`
+	Pattern string `json:"-"`
+	Hint    string `json:"-"`
 	Value   string `json:"value"`
+
+	typeID string
 }
 
-func (b RegexBlock) Type() string { return "regex" }
+func (b RegexBlock) Type() string {
+	if b.typeID != "" {
+		return b.typeID
+	}
+	return "regex"
+}
+func (b RegexBlock) ScalarKey() string { return "value" }
 func (b RegexBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Regex", Icon: "bracket", Description: "Text validated by a regular expression", Category: "Field"}
+	meta := streamfield.BlockMeta{Label: humanize(b.Type()), Icon: "bracket", Description: b.Hint, Category: "Field"}
+	if meta.Description == "" {
+		meta.Description = "Text validated by a regular expression"
+	}
+	return meta
 }
 func (b RegexBlock) Validate() error {
+	re, err := b.compiled()
+	if err != nil {
+		return err
+	}
+	if re.MatchString(b.Value) {
+		return nil
+	}
+	if b.Hint != "" {
+		return fmt.Errorf("%q does not have the expected format: %s", b.Value, b.Hint)
+	}
+	return fmt.Errorf("%q does not have the expected format", b.Value)
+}
+
+func (b RegexBlock) compiled() (*regexp.Regexp, error) {
 	if b.Pattern == "" {
-		return errors.New("pattern is required")
+		return nil, fmt.Errorf("the block type %q has no pattern", b.Type())
 	}
 	re, err := regexp.Compile(`^(?:` + b.Pattern + `)$`)
 	if err != nil {
-		return fmt.Errorf("invalid pattern %q: %w", b.Pattern, err)
+		return nil, fmt.Errorf("the pattern %q of the block type %q is not valid: %w", b.Pattern, b.Type(), err)
 	}
-	if !re.MatchString(b.Value) {
-		return fmt.Errorf("value %q does not match pattern %q", b.Value, b.Pattern)
-	}
-	return nil
+	return re, nil
 }
+
+// RegisterRegexBlock registers a RegexBlock under its own name. It panics on a bad pattern.
+func RegisterRegexBlock(typeID, pattern, hint string) streamfield.Block {
+	block := &RegexBlock{Pattern: pattern, Hint: hint, typeID: typeID}
+	if _, err := block.compiled(); err != nil {
+		panic("streamfield: " + err.Error())
+	}
+	streamfield.RegisterNamed(typeID, block, func() streamfield.Block {
+		fresh := *block
+		return &fresh
+	})
+	return block
+}
+
 func (b RegexBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }

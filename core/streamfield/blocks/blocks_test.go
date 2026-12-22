@@ -586,3 +586,43 @@ func TestNestedBlocksKeepTheirSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestRegexBlocks(t *testing.T) {
+	setup(t)
+	postcode := blocks.RegisterRegexBlock("text.postcode", `\d{5}`, "five digits")
+	allowed := []streamfield.Block{postcode, blocks.RegexBlock{Pattern: "[A-Z]+"}}
+
+	for _, tc := range []struct {
+		name    string
+		item    streamfield.TypedBlock
+		refusal string
+	}{
+		{"named", streamfield.TypedBlock{Type: "text.postcode", Value: json.RawMessage(`"01001"`)}, ""},
+		{"named, wrong", streamfield.TypedBlock{Type: "text.postcode", Value: json.RawMessage(`"0100"`)}, "five digits"},
+		{"plain", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`"ABC"`)}, ""},
+		{"plain, wrong", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`"abc"`)}, `"abc"`},
+		{"its own pattern", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`{"pattern":".*","value":"abc"}`)}, `"abc"`},
+	} {
+		b, err := streamfield.DecodeItem(allowed, tc.item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = b.Validate()
+		if (err != nil) != (tc.refusal != "") || err != nil && !strings.Contains(err.Error(), tc.refusal) {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.refusal)
+		}
+		if stored, err := json.Marshal(b); err != nil || strings.Contains(string(stored), "attern") {
+			t.Errorf("%s is stored as %s, %v", tc.name, stored, err)
+		}
+	}
+	if meta := postcode.Meta(); meta.Label != "Postcode" || meta.Description != "five digits" {
+		t.Errorf("meta = %+v", meta)
+	}
+
+	defer func() {
+		if recover() == nil {
+			t.Error("a pattern that does not compile was registered")
+		}
+	}()
+	blocks.RegisterRegexBlock("text.broken", "(", "")
+}

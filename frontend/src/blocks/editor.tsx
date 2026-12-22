@@ -36,6 +36,7 @@ export function BlockEditor({
     case "text":
     case "email":
     case "url":
+    case "regex":
     case "textarea":
     case "number":
     case "checkbox":
@@ -43,9 +44,6 @@ export function BlockEditor({
     case "time":
     case "datetime":
       return <PrimitiveEditor kind={view.kind} value={value} onChange={onChange} view={view} />;
-    case "regex":
-      // The value is an object, because it also carries the pattern.
-      return <PrimitiveEditor kind={view.kind} value={v.value} onChange={(nv) => onChange({ ...v, value: nv })} view={view} />;
     case "rich_text":
       return (
         <RichTextEditor html={typeof v === "string" ? v : ""} onChange={onChange} label={view.label} name="html" />
