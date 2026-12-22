@@ -11,6 +11,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // auditRow is one entry in the Audit log list. User is empty when nobody was signed in.
@@ -239,7 +240,7 @@ func (s *Server) actorIDsMatching(r *http.Request, word string) []uint {
 	var ids []uint
 	err := s.db.WithContext(r.Context()).
 		Table(auth.UserTable()).
-		Where(`email LIKE ? ESCAPE '\'`, likePattern(word)).
+		Where(lookup.Contains(word, "email")).
 		Limit(200). // enough accounts to match a person's name; not a user directory
 		Pluck("id", &ids).Error
 	if err != nil {

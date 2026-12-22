@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -13,6 +12,7 @@ import (
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/internal/formfield"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // snippetReg looks up the snippet registration for :table, answering 404.
@@ -96,15 +96,8 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	if p.ID != 0 {
 		query = query.Where("id = ?", p.ID)
 	} else if p.Query != "" {
-		like := strings.ToLower(likePattern(p.Query))
-		var conds []string
-		var args []any
-		for _, col := range s.searchColumns(reg) {
-			conds = append(conds, "LOWER(CAST("+col+` AS TEXT)) LIKE ? ESCAPE '\'`)
-			args = append(args, like)
-		}
-		if len(conds) > 0 {
-			query = query.Where(strings.Join(conds, " OR "), args...)
+		if columns := s.searchColumns(reg); len(columns) > 0 {
+			query = query.Where(lookup.Contains(p.Query, columns...))
 		}
 	}
 	var total int64
@@ -163,7 +156,7 @@ func (s *Server) searchColumns(reg *snippet.Registration) []string {
 	for _, name := range names {
 		f, _ := formfield.FindAny(stmt.Schema.ModelType, name)
 		if col := stmt.Schema.LookUpField(f.Name); col != nil && col.DBName != "" {
-			out = append(out, stmt.Quote(col.DBName))
+			out = append(out, col.DBName)
 		}
 	}
 	return out

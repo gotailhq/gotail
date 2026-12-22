@@ -1,4 +1,4 @@
-// Package lookup reads rows that may not exist. GORM's log looks past files named .gen.go.
+// Package lookup has the queries GORM has no method for. Its log looks past files named .gen.go.
 package lookup
 
 import (

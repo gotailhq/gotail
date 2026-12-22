@@ -74,14 +74,6 @@ func listFilter(raw string) map[string]bool {
 	return out
 }
 
-// likePattern builds a LIKE substring pattern with wildcards escaped, for ESCAPE '\'.
-func likePattern(q string) string {
-	q = strings.ReplaceAll(q, `\`, `\\`)
-	q = strings.ReplaceAll(q, `%`, `\%`)
-	q = strings.ReplaceAll(q, `_`, `\_`)
-	return "%" + q + "%"
-}
-
 // apiFieldError is apiError naming the fields at fault, so the editor can open their tab.
 func apiFieldError(w http.ResponseWriter, status int, message string, fields ...string) {
 	writeJSON(w, status, H{"error": message, "fields": fields})

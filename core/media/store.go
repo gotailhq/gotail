@@ -240,8 +240,7 @@ func (s *Store) ImagesPage(ctx context.Context, f ImageFilter) ([]Image, int, er
 	build := func() *gorm.DB {
 		tx := s.db.WithContext(ctx).Model(NewImage())
 		if f.Query != "" {
-			like := "%" + strings.ToLower(escapeLike(f.Query)) + "%"
-			tx = tx.Where(`LOWER(title) LIKE ? ESCAPE '\' OR LOWER(alt_text) LIKE ? ESCAPE '\'`, like, like)
+			tx = tx.Where(lookup.Contains(f.Query, "title", "alt_text"))
 		}
 		if f.Mimes != nil {
 			tx = tx.Where("mime_type IN ?", f.Mimes)
@@ -262,12 +261,6 @@ func (s *Store) ImagesPage(ctx context.Context, f ImageFilter) ([]Image, int, er
 		return nil, 0, err
 	}
 	return out, int(total), nil
-}
-
-func escapeLike(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `%`, `\%`)
-	return strings.ReplaceAll(s, `_`, `\_`)
 }
 
 // ImageByID loads an image of the registered model, with a project's own fields.
@@ -655,8 +648,7 @@ func (s *Store) DocumentsPage(ctx context.Context, f DocumentFilter) ([]Document
 	build := func() *gorm.DB {
 		tx := s.db.WithContext(ctx).Model(NewDocument())
 		if f.Query != "" {
-			like := "%" + strings.ToLower(escapeLike(f.Query)) + "%"
-			tx = tx.Where(`LOWER(title) LIKE ? ESCAPE '\'`, like)
+			tx = tx.Where(lookup.Contains(f.Query, "title"))
 		}
 		if f.Mimes != nil {
 			tx = tx.Where("mime_type IN ?", f.Mimes)

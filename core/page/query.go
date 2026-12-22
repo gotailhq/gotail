@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // PageQuery filters and pages PageList. The zero value lists the whole tree.
@@ -47,8 +49,7 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 			tx = tx.Where("live = ?", true)
 		}
 		if q.Search != "" {
-			like := "%" + strings.ToLower(likeEscape(q.Search)) + "%"
-			tx = tx.Where(`LOWER(title) LIKE ? ESCAPE '\'`, like)
+			tx = tx.Where(lookup.Contains(q.Search, "title"))
 		}
 		if len(q.NotIn) > 0 {
 			tx = tx.Where("id NOT IN ?", q.NotIn)
@@ -70,13 +71,6 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 	}
 	s.stampURLs(ctx, out)
 	return out, int(total), nil
-}
-
-// likeEscape escapes the wildcards of a LIKE pattern.
-func likeEscape(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `%`, `\%`)
-	return strings.ReplaceAll(s, `_`, `\_`)
 }
 
 // GetDescendants returns the pages below page, ordered by path.

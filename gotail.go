@@ -43,7 +43,6 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/core/versioning"
 	"github.com/gotailhq/gotail/internal/lookup"
-	_ "github.com/gotailhq/gotail/internal/sqlitelower"
 	"github.com/gotailhq/gotail/site"
 )
 

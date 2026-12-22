@@ -10,6 +10,8 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // ContentIndex is the table of searchable text, with one row per object.
@@ -93,13 +95,11 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}
-	conds := make([]string, 0, len(queryTerms))
-	args := make([]any, 0, len(queryTerms))
+	found := b.db
 	for _, term := range queryTerms {
-		conds = append(conds, `LOWER(coalesce(title, '') || ' ' || coalesce(body_text, '')) LIKE ? ESCAPE '\'`)
-		args = append(args, "%"+likeEscape(term)+"%")
+		found = found.Or(lookup.Contains(term, "title", "body_text"))
 	}
-	q = q.Where(strings.Join(conds, " OR "), args...)
+	q = q.Where(found)
 
 	var rows []ContentIndex
 	if err := q.Find(&rows).Error; err != nil {
@@ -191,13 +191,6 @@ func matchText(textL, term string, fuzzy bool) bool {
 		}
 	}
 	return false
-}
-
-// likeEscape escapes LIKE wildcards, so a search for "50%" looks for that text.
-func likeEscape(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `%`, `\%`)
-	return strings.ReplaceAll(s, `_`, `\_`)
 }
 
 // excerpt returns about size letters, not bytes, of body around the first match of query.

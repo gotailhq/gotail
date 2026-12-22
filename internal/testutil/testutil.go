@@ -14,8 +14,6 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-
-	_ "github.com/gotailhq/gotail/internal/sqlitelower"
 )
 
 // SecretKey is a gotail.Config.SecretKey for tests.

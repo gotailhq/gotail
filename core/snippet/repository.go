@@ -153,19 +153,14 @@ func (r *Repository[T]) Search(ctx context.Context, query string, fields []strin
 
 	var zero T
 	q := r.db.WithContext(ctx).Model(&zero)
-	for i, name := range fields {
+	for _, name := range fields {
 		if !columnNames[T]()[name] {
 			return nil, fmt.Errorf("snippet: unknown search field %q", name)
-		}
-		if i == 0 {
-			q = q.Where(name+" LIKE ?", "%"+query+"%")
-		} else {
-			q = q.Or(name+" LIKE ?", "%"+query+"%")
 		}
 	}
 
 	var items []T
-	if err := q.Find(&items).Error; err != nil {
+	if err := q.Where(lookup.Contains(query, fields...)).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil

@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // Entry is one recorded action. UserID is nil when nobody was signed in, as in a failed
@@ -173,15 +176,11 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Entry, int64, error) {
 	if f.Query != "" {
 		// Every word must match somewhere, in any order and in any column.
 		for _, word := range QueryWords(f.Query) {
-			pattern := likePattern(word)
-			cond := `(LOWER(action) LIKE ? ESCAPE '\' OR LOWER(object_type) LIKE ? ESCAPE '\' OR LOWER(details) LIKE ? ESCAPE '\' OR ip_address LIKE ? ESCAPE '\'`
-			args := []any{pattern, pattern, pattern, pattern}
+			found := lookup.Contains(word, "action", "object_type", "details", "ip_address")
 			if ids := f.ActorsByWord[word]; len(ids) > 0 {
-				cond += " OR user_id IN ?"
-				args = append(args, ids)
+				found = clause.Or(found, gorm.Expr("user_id IN ?", ids))
 			}
-			cond += ")"
-			q = q.Where(cond, args...)
+			q = q.Where(found)
 		}
 	}
 
@@ -252,12 +251,4 @@ func QueryWords(query string) []string {
 		out = append(out, f)
 	}
 	return out
-}
-
-// likePattern builds a LIKE substring pattern. Pair it with ESCAPE '\'.
-func likePattern(q string) string {
-	q = strings.ReplaceAll(q, `\`, `\\`)
-	q = strings.ReplaceAll(q, "%", `\%`)
-	q = strings.ReplaceAll(q, "_", `\_`)
-	return "%" + q + "%"
 }
