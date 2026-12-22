@@ -19,8 +19,7 @@ func TestPageSignals(t *testing.T) {
 	p.BasePage.Slug = "s"
 
 	var called []string
-	// A handler typed to the page type hears about that type; one that asked for
-	// the base page hears about every page, and reads the fields they all have.
+	// A handler receives only its own page type, or every page if it takes a BasePage.
 	hooks.BeforeSave(func(ctx context.Context, p *SectionPage) error {
 		called = append(called, "saving")
 		return nil
@@ -37,7 +36,6 @@ func TestPageSignals(t *testing.T) {
 		t.Errorf("signal order = %v", called)
 	}
 
-	// A hook returning an error refuses the save.
 	hooks.BeforeSave(func(ctx context.Context, p *SectionPage) error {
 		return errors.New("boom")
 	})

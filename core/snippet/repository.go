@@ -23,8 +23,7 @@ type ListOptions struct {
 // DefaultPageSize is used when ListOptions.PageSize is zero.
 const DefaultPageSize = 20
 
-// Repository is a generic CRUD repository for a registered snippet model.
-// T must be the concrete model type (not a pointer).
+// Repository reads and writes snippets of type T, which must not be a pointer.
 type Repository[T any] struct {
 	db *gorm.DB
 }
@@ -34,8 +33,7 @@ func NewRepository[T any](db *gorm.DB) *Repository[T] {
 	return &Repository[T]{db: db}
 }
 
-// dbColumn resolves the GORM column name for a struct field: the gorm
-// "column:" tag wins, otherwise the default NamingStrategy applies.
+// dbColumn returns a field's column: its gorm "column:" tag, else GORM's default name.
 func dbColumn(f reflect.StructField) (string, bool) {
 	for _, part := range strings.Split(f.Tag.Get("gorm"), ";") {
 		part = strings.TrimSpace(part)
@@ -48,8 +46,7 @@ func dbColumn(f reflect.StructField) (string, bool) {
 	return naming.ColumnName("", f.Name), true
 }
 
-// columnNames returns the GORM column names of T's exported fields (for
-// validating sort/filter/search input and building safe SQL identifiers).
+// columnNames is the allowlist that keeps sort, filter and search names safe in SQL.
 func columnNames[T any]() map[string]bool {
 	var zero T
 	t := reflect.TypeOf(zero)
@@ -143,8 +140,7 @@ func (r *Repository[T]) Delete(ctx context.Context, id uint) error {
 	return r.db.WithContext(ctx).Delete(&item, id).Error
 }
 
-// Search returns snippets whose search fields contain the query (case-insensitive
-// LIKE match on any of the given fields). An empty query yields no results.
+// Search returns the snippets where one of the given fields contains query.
 func (r *Repository[T]) Search(ctx context.Context, query string, fields []string) ([]T, error) {
 	query = strings.TrimSpace(query)
 	if query == "" || len(fields) == 0 {

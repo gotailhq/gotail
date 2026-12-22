@@ -7,10 +7,8 @@ import (
 	"strings"
 )
 
-// RenderHTML renders a loaded snippet instance as simple inline HTML for
-// public use (for example from a SnippetRenderer): its non-empty string
-// fields in declaration order, the first wrapped in <strong>, all values
-// escaped. Bookkeeping and non-string fields are skipped.
+// RenderHTML renders a snippet's non-empty string fields as escaped inline HTML, the
+// first one in <strong>.
 func RenderHTML(inst any) template.HTML {
 	v := reflect.ValueOf(inst)
 	if v.Kind() == reflect.Pointer {

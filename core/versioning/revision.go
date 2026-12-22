@@ -12,8 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Snapshot is a full serialized object stored as jsonb (portable JSON:
-// SQLite in tests, Postgres jsonb in production).
+// Snapshot is a full serialized object, stored as JSON.
 type Snapshot json.RawMessage
 
 // Value implements driver.Valuer.
@@ -43,17 +42,15 @@ func (s *Snapshot) Scan(v any) error {
 
 // Revision is the version history record.
 type Revision struct {
-	ID uint `gorm:"primarykey"`
-	// content_type is the head of idx_revisions_object, the index an object's
-	// history is read with.
+	ID          uint      `gorm:"primarykey"`
 	ContentType string    `gorm:"size:100;not null;index:idx_revisions_object,priority:1"` // "blog.BlogPage"
 	ObjectID    uint      `gorm:"index;not null;index:idx_revisions_object,priority:2"`    // ID of the page/snippet
-	Data        Snapshot  `gorm:"type:jsonb;not null"`                                     // Full serialized snapshot
-	Comment     string    `gorm:"type:text"`                                               // User-provided note
+	Data        Snapshot  `gorm:"type:jsonb;not null"`
+	Comment     string    `gorm:"type:text"` // User-provided note
 	CreatedBy   uint      `gorm:"not null"`
 	CreatedAt   time.Time `gorm:"index;not null;index:idx_revisions_object,priority:3,sort:desc"`
-	IsPublished bool      `gorm:"default:false"` // Was this revision the live version?
-	Status      string    `gorm:"size:32"`       // Status at creation time: draft | published | published + draft | unpublished
+	IsPublished bool      `gorm:"default:false"` // Was this revision ever published?
+	Status      string    `gorm:"size:32"`       // draft | published | published + draft | unpublished
 }
 
 // TableName pins the table name.
@@ -77,16 +74,13 @@ func NewStore(db *gorm.DB) *Store {
 	return &Store{db: db}
 }
 
-// SetLiveReader wires the function that reads live object data (used by
-// CompareWithLive).
+// SetLiveReader sets the function CompareWithLive reads the live object with.
 func (s *Store) SetLiveReader(fn LiveReader) { s.liveReader = fn }
 
-// SetLiveWriter wires the function that writes a snapshot to the live object
-// (used by RestoreRevision).
+// SetLiveWriter sets the function RestoreRevision writes the live object with.
 func (s *Store) SetLiveWriter(fn LiveWriter) { s.liveWriter = fn }
 
-// CreateRevision stores a new revision for (contentType, objectID). The data
-// is JSON-serialized into the snapshot.
+// CreateRevision stores data as a new JSON revision of the object.
 func (s *Store) CreateRevision(ctx context.Context, contentType string, objectID uint, data interface{}, userID uint, comment string) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
@@ -128,7 +122,7 @@ func (s *Store) GetRevision(ctx context.Context, revisionID uint) (*Revision, er
 	return &rev, nil
 }
 
-// MarkPublished flags a revision as the live version.
+// MarkPublished marks a revision as published.
 func (s *Store) MarkPublished(ctx context.Context, revisionID uint) error {
 	return s.db.WithContext(ctx).Model(&Revision{}).Where("id = ?", revisionID).
 		Update("is_published", true).Error

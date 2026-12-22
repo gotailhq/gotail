@@ -9,14 +9,11 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// GetURL lets a page know its own public URL without the caller resolving the
-// site, which is what makes a listing loop and a template simple.
 func TestGetURL(t *testing.T) {
 	store, root := newTestStore(t)
 	ctx := context.Background()
 	store.SetBaseURL("https://example.com")
-	// The fallback reads a process-wide base URL, as gotail.New installs from
-	// Config.BaseURL.
+	// For the hand-built page below, which has no URL base.
 	page.SetDefaultBaseURL("https://example.com")
 	t.Cleanup(page.ResetDefaults)
 
@@ -29,8 +26,7 @@ func TestGetURL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// No site exists in this fixture, so every page is measured from the
-	// abstract root.
+	// There is no site here, so URLs are measured from the abstract root.
 	got, err := store.GetPage(ctx, section.GetBasePage().ID)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +38,6 @@ func TestGetURL(t *testing.T) {
 		t.Errorf("GetAbsoluteURL = %q", got.GetAbsoluteURL())
 	}
 
-	// Children carry it too, from the same single resolution.
 	kids := []*SectionPage{}
 	for _, slug := range []string{"one", "two"} {
 		p := &SectionPage{}
@@ -69,8 +64,7 @@ func TestGetURL(t *testing.T) {
 		}
 	}
 
-	// A page built by hand, with nothing stamped on it, resolves through the
-	// process-wide fallback: no Store, no context, one cached lookup.
+	// A hand-built page falls back to the cached site root.
 	var handMade page.BasePage
 	handMade.Path = page.Ltree("root.blog")
 	if got := handMade.GetURL(); got != "/blog" {
@@ -90,15 +84,12 @@ func TestGetURL(t *testing.T) {
 		t.Errorf("after WithURLBase, GetAbsoluteURL = %q", handMade.GetAbsoluteURL())
 	}
 
-	// A page whose path is outside the site root has no URL under it.
 	outside := page.BasePage{Path: page.Ltree("elsewhere.page")}
 	if got := outside.GetURL(); got != "" {
 		t.Errorf("a page outside the site root reports %q, want empty", got)
 	}
 }
 
-// TestGetURLInTemplate is the case the method exists for: a menu rendered by a
-// template, where there is no App to ask.
 func TestGetURLInTemplate(t *testing.T) {
 	store, root := newTestStore(t)
 	ctx := context.Background()
@@ -133,8 +124,6 @@ func TestGetURLInTemplate(t *testing.T) {
 	}
 }
 
-// TestGetURLFollowsSiteChange checks that the URL a page reports is not frozen
-// from an earlier site configuration.
 func TestGetURLFollowsSiteChange(t *testing.T) {
 	store, root := newTestStore(t)
 	ctx := context.Background()

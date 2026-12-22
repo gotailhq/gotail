@@ -10,18 +10,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// extrasModel describes the derived 1:1 storage table for one content type.
-// The proto is a runtime-built struct: BaseID (PK, = pages.id) plus each
-// exported non-embedded field of the page struct, with its original tags.
+// extrasModel is the table of one page type's own fields. proto is BaseID (the page ID)
+// plus each exported, non-embedded field of the type.
 type extrasModel struct {
 	proto reflect.Type
 	table string // explicit GORM table name
 }
 
-// deriveExtras builds the storage model for a page type's extra fields, or
-// nil when the type declares none. The page type declares its fields once and
-// the framework creates the 1:1 side table with real columns from them
-// (multi-table inheritance).
+// deriveExtras builds the storage model for a page type's own fields, or nil without any.
 func deriveExtras(proto PageInterface) *extrasModel {
 	t := reflect.ValueOf(proto).Elem().Type()
 
@@ -63,7 +59,6 @@ func deriveExtras(proto PageInterface) *extrasModel {
 	return &extrasModel{proto: reflect.StructOf(fields), table: table}
 }
 
-// lookupExtras returns the storage model for a content type.
 func lookupExtras(contentType string) (*extrasModel, bool) {
 	typeMu.RLock()
 	defer typeMu.RUnlock()
@@ -74,8 +69,7 @@ func lookupExtras(contentType string) (*extrasModel, bool) {
 	return e, true
 }
 
-// AllExtrasModels returns a fresh instance of every registered extras model,
-// keyed by content type (for AutoMigrate).
+// AllExtrasModels returns an empty row of every extras table, keyed by content type.
 func AllExtrasModels() map[string]any {
 	typeMu.RLock()
 	defer typeMu.RUnlock()
@@ -98,8 +92,7 @@ func ExtrasTableName(contentType string) string {
 	return m.table
 }
 
-// populateExtrasRow builds a fresh extras row value for p with BaseID set and
-// the page's extra fields copied in.
+// populateExtrasRow copies p's own fields into a new extras row for baseID.
 func populateExtrasRow(m *extrasModel, p PageInterface, baseID uint) (any, error) {
 	row := reflect.New(m.proto).Interface()
 	rv := reflect.ValueOf(row).Elem()
@@ -124,8 +117,7 @@ func populateExtrasRow(m *extrasModel, p PageInterface, baseID uint) (any, error
 	return row, nil
 }
 
-// saveExtras upserts the extras row for p within tx. Page types without extra
-// fields are a no-op.
+// saveExtras inserts or updates p's extras row.
 func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	base := p.GetBasePage()
 	m, ok := lookupExtras(p.ContentType())
@@ -142,8 +134,7 @@ func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	return nil
 }
 
-// loadExtras fills p's extra fields from the storage table. A missing row
-// leaves the fields at their zero values.
+// loadExtras fills p's own fields. Without a stored row they keep their zero values.
 func loadExtras(ctx context.Context, db *gorm.DB, base *BasePage, p PageInterface) error {
 	m, ok := lookupExtras(base.ContentType)
 	if !ok {
@@ -176,8 +167,7 @@ func loadExtras(ctx context.Context, db *gorm.DB, base *BasePage, p PageInterfac
 	return nil
 }
 
-// deleteExtras removes the extras rows for the given page IDs across all
-// registered extras tables.
+// deleteExtras removes the extras rows of the given pages from every table.
 func deleteExtras(ctx context.Context, tx *gorm.DB, ids []uint) error {
 	typeMu.RLock()
 	tables := make([]string, 0, len(pageTypes))
@@ -222,9 +212,7 @@ func extrasChanged(ctx context.Context, tx *gorm.DB, base *BasePage, p PageInter
 	return !reflect.DeepEqual(row, existing), nil
 }
 
-// MigrateExtras migrates the storage tables of all registered page types and
-// (re)creates their read views. Both live here so that a caller preparing the
-// page schema gets the plain-GORM read path from the same call.
+// MigrateExtras migrates the tables of the registered page types and rebuilds the views.
 func MigrateExtras(db *gorm.DB) error {
 	for ct, model := range AllExtrasModels() {
 		if err := db.Table(ExtrasTableName(ct)).AutoMigrate(model); err != nil {

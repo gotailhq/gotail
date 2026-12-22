@@ -42,7 +42,6 @@ func TestCreatePageComputesPathDepthAndSortOrder(t *testing.T) {
 		t.Errorf("root numchild = %d, want 1", rootAfter.NumChild)
 	}
 
-	// Second sibling gets sort_order 1.
 	p2 := &SectionPage{}
 	p2.BasePage.Title = "About"
 	p2.BasePage.Slug = "about"
@@ -66,7 +65,6 @@ func TestCreatePageEnforcesTreeConstraints(t *testing.T) {
 		t.Error("CreatePage under disallowed parent should fail")
 	}
 
-	// Section under a blog post: BlogPostPage allows no children.
 	sp := &SectionPage{}
 	sp.BasePage.Title = "S"
 	sp.BasePage.Slug = "s"
@@ -74,7 +72,6 @@ func TestCreatePageEnforcesTreeConstraints(t *testing.T) {
 		t.Error("CreatePage under leaf type should fail")
 	}
 
-	// Duplicate sibling slug.
 	s1 := &SectionPage{}
 	s1.BasePage.Title = "A"
 	s1.BasePage.Slug = "dup"
@@ -88,7 +85,6 @@ func TestCreatePageEnforcesTreeConstraints(t *testing.T) {
 		t.Error("duplicate sibling slug should fail")
 	}
 
-	// Invalid slug.
 	bad := &SectionPage{}
 	bad.BasePage.Title = "Bad"
 	bad.BasePage.Slug = "has space"
@@ -96,7 +92,6 @@ func TestCreatePageEnforcesTreeConstraints(t *testing.T) {
 		t.Errorf("want ErrInvalidSlug, got %v", err)
 	}
 
-	// Empty title.
 	noTitle := &SectionPage{}
 	noTitle.BasePage.Slug = "ok"
 	if err := s.CreatePage(ctx, root, noTitle); err == nil {
@@ -108,7 +103,6 @@ func TestMovePageRewritesSubtree(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
 
-	// Build: root.a / a.b / b.c  and  root.d
 	mk := func(parent *page.BasePage, title, slug string) *SectionPage {
 		p := &SectionPage{}
 		p.BasePage.Title = title
@@ -159,7 +153,6 @@ func TestMovePageRewritesSubtree(t *testing.T) {
 		t.Errorf("d numchild = %d, want 1", dAfter.NumChild)
 	}
 
-	// Cannot move a page under its own descendant.
 	var bAfter page.BasePage
 	if err := s.DB().First(&bAfter, b.GetBasePage().ID).Error; err != nil {
 		t.Fatal(err)
@@ -168,7 +161,6 @@ func TestMovePageRewritesSubtree(t *testing.T) {
 		t.Error("move under own descendant should fail")
 	}
 
-	// Cannot move root.
 	var rootBase page.BasePage
 	if err := s.DB().First(&rootBase, root.ID).Error; err != nil {
 		t.Fatal(err)
@@ -178,11 +170,7 @@ func TestMovePageRewritesSubtree(t *testing.T) {
 	}
 }
 
-// TestMovePageRespectsTreeTypes: a move changes a page's parent, so it has to
-// satisfy both sides of the type rules — the destination's allowed children and
-// the moved page's allowed parents — exactly as a create does. SectionPage
-// allows Sections and BlogPosts under it; BlogPostPage allows only a Section as
-// its parent and holds nothing itself.
+// A move must satisfy the new parent's allowed children and the page's allowed parents.
 func TestMovePageRespectsTreeTypes(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -218,20 +206,15 @@ func TestMovePageRespectsTreeTypes(t *testing.T) {
 	b := mkSection(root, "b")
 	post := mkPost(a.GetBasePage(), "post")
 
-	// A post's AllowedParentTypes names sections only: it cannot be moved to the
-	// root, which a section may call home. The root allows any child, so only
-	// the post's own rule can refuse this.
+	// The root allows any child, so only the post's own rule can refuse this.
 	if err := s.MovePage(ctx, reload(post.GetBasePage()), root); err == nil {
 		t.Error("moving a post to the root should fail: posts allow a section as parent")
 	}
 
-	// A post holds nothing, so a section cannot be moved under it.
 	if err := s.MovePage(ctx, reload(a.GetBasePage()), reload(post.GetBasePage())); err == nil {
 		t.Error("moving a section under a post should fail: posts allow no children")
 	}
 
-	// A section under a section is fine in both directions, and its children
-	// come along without being re-checked — a move changes no parent's type.
 	if err := s.MovePage(ctx, reload(a.GetBasePage()), reload(b.GetBasePage())); err != nil {
 		t.Errorf("moving a section under a section: %v", err)
 	}
@@ -244,8 +227,6 @@ func TestMovePageRespectsTreeTypes(t *testing.T) {
 	}
 }
 
-// TestMovePageToTheTopLevel: the abstract root is a destination like any other,
-// so a page can be moved back out of every section and its children come along.
 func TestMovePageToTheTopLevel(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -346,7 +327,6 @@ func TestReorderPage(t *testing.T) {
 		}
 	}
 
-	// Move "c" to the front.
 	var cBase page.BasePage
 	if err := s.DB().First(&cBase, pages[2].GetBasePage().ID).Error; err != nil {
 		t.Fatal(err)
@@ -416,8 +396,6 @@ func TestTreeQueries(t *testing.T) {
 		t.Errorf("siblings of d = %d, want 2", len(sibs))
 	}
 
-	// GetLiveChildren filters in SQL, so a draft child never reaches the
-	// caller. Publishing B makes only B live; C stays a draft.
 	if err := s.Publish(ctx, b); err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +413,6 @@ func TestTreeQueries(t *testing.T) {
 	if len(all) != 1 || all[0].Slug != "b" {
 		t.Errorf("children of a = %+v", all)
 	}
-	// With the child a draft again, the live read returns nothing.
 	if err := s.Unpublish(ctx, b); err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +432,6 @@ func TestTreeQueries(t *testing.T) {
 		t.Errorf("children of root = %d, want 2", len(children))
 	}
 
-	// URL resolution. Mark b (root.a.b, url /a/b) live.
 	if err := s.DB().Model(&page.BasePage{}).Where("id = ?", b.GetBasePage().ID).
 		UpdateColumn("live", true).Error; err != nil {
 		t.Fatal(err)
@@ -540,9 +516,6 @@ func TestSaveDraftSetsUnpublishedChanges(t *testing.T) {
 	}
 }
 
-// TestSavePagePersistsAllFields verifies that SavePage writes every editable
-// column via a map update, so zero values (cleared SEO fields) persist too,
-// and that a blank title is rejected.
 func TestSavePagePersistsAllFields(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -580,9 +553,6 @@ func TestSavePagePersistsAllFields(t *testing.T) {
 	}
 }
 
-// TestSavePageSlugChangeRewritesSubtree verifies that renaming a page's slug
-// rewrites the materialized paths of the page and all of its descendants,
-// and that renaming onto a sibling's slug is rejected.
 func TestSavePageSlugChangeRewritesSubtree(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -631,9 +601,7 @@ func TestSavePageSlugChangeRewritesSubtree(t *testing.T) {
 	}
 }
 
-// TestSavePageRootSlugChange verifies that the root page's slug is editable
-// and that changing it leaves its fixed ltree path ("root") and all
-// descendants' paths untouched.
+// The root's slug can change, but its path stays "root".
 func TestSavePageRootSlugChange(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -717,7 +685,6 @@ func TestExtrasRoundTrip(t *testing.T) {
 		t.Errorf("extras rows with author_id=7: %d, want 1", count)
 	}
 
-	// Editing an extra field on a live page marks unpublished changes.
 	if err := s.Publish(ctx, p); err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +700,6 @@ func TestExtrasRoundTrip(t *testing.T) {
 		t.Error("expected HasUnpublishedChanges after extra-field edit")
 	}
 
-	// Deleting the page removes its extras row.
 	if err := s.DeletePage(ctx, p.GetBasePage(), false); err != nil {
 		t.Fatal(err)
 	}
@@ -744,7 +710,6 @@ func TestExtrasRoundTrip(t *testing.T) {
 		t.Errorf("extras rows after delete: %d, want 0", count)
 	}
 
-	// A type without extra fields has no extras table.
 	if page.ExtrasTableName("root.RootPage") != "" {
 		t.Error("RootPage should have no extras table")
 	}

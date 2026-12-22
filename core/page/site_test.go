@@ -66,7 +66,6 @@ func TestFindSiteForRequest(t *testing.T) {
 	if err := s.EnsureDefaultSite(ctx, "default.example", root.ID); err != nil {
 		t.Fatal(err)
 	}
-	// No exact match: falls back to the default site.
 	site, err := s.FindSiteForRequest(ctx, "unknown.example")
 	if err != nil {
 		t.Fatal(err)
@@ -87,8 +86,7 @@ func TestFindSiteForRequest(t *testing.T) {
 		t.Errorf("expected exact match, got %+v", site)
 	}
 
-	// One spelling of the loopback host answers for the others: a site configured
-	// as localhost is reached as 127.0.0.1 and as [::1], with or without a port.
+	// Every loopback name finds the localhost site, with or without a port.
 	if err := s.CreateSite(ctx, &page.Site{Hostname: "localhost", Port: 8081, RootPageID: root.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -102,8 +100,7 @@ func TestFindSiteForRequest(t *testing.T) {
 		}
 	}
 
-	// And the same rule the other way: a site configured with the address is
-	// reached by the name. Its own store, so no earlier site can match first.
+	// A separate store, so no earlier site can match first.
 	ipStore, ipRoot := newSiteStore(t)
 	if err := ipStore.CreateSite(ctx, &page.Site{Hostname: "127.0.0.1", Port: 8081, RootPageID: ipRoot.ID}); err != nil {
 		t.Fatal(err)
@@ -120,11 +117,9 @@ func TestSiteCRUD(t *testing.T) {
 	if err := s.CreateSite(ctx, &page.Site{Hostname: "a.example", SiteName: "A", RootPageID: root.ID}); err != nil {
 		t.Fatal(err)
 	}
-	// Duplicate hostname is rejected.
 	if err := s.CreateSite(ctx, &page.Site{Hostname: "a.example", RootPageID: root.ID}); err == nil {
 		t.Error("duplicate hostname accepted")
 	}
-	// Empty hostname is rejected.
 	if err := s.CreateSite(ctx, &page.Site{RootPageID: root.ID}); err == nil {
 		t.Error("empty hostname accepted")
 	}
@@ -171,9 +166,7 @@ func TestRelativeURL(t *testing.T) {
 	}
 }
 
-// gormQuiet fails a test when gorm reports a query error. It keeps the rule "a
-// lookup that finds nothing is an answer, not an error" honest: First logs every
-// miss, Find logs none.
+// gormQuiet fails the test when GORM logs a missing row. First does that, Find does not.
 type gormQuiet struct {
 	logger.Interface
 	t *testing.T
@@ -190,10 +183,7 @@ func (l gormQuiet) Trace(ctx context.Context, begin time.Time, fc func() (string
 	l.t.Logf("gorm reported: %v", err)
 }
 
-// TestLookupsThatFindNothingAreQuiet: the lookups a request makes when nothing
-// matches — a host no site claims, a URL no page serves — answer without a line in
-// the query log. Before this, a request to a hostname other than the site's own
-// logged a miss on every visit, and so did every 404.
+// TestLookupsThatFindNothingAreQuiet: an unknown host or path must not log an error.
 func TestLookupsThatFindNothingAreQuiet(t *testing.T) {
 	registerTestTypes(t)
 	quiet := &gormQuiet{Interface: logger.Default, t: t}

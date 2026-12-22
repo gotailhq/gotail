@@ -1,7 +1,4 @@
-// Package snippet provides the generic CRUD abstraction for content managed
-// outside the page tree. A model registers itself as a
-// snippet and gains an admin list/edit UI plus a typed repository for
-// programmatic access.
+// Package snippet registers content types that the admin manages outside the page tree.
 package snippet
 
 import (
@@ -12,28 +9,21 @@ import (
 	"sync"
 )
 
-// FieldGroup is one panel of the snippet edit form, Wagtail-style: a heading
-// plus the model's field names in display order. A field not listed in any
-// group is hidden from the form; an empty Title orders and hides fields
-// without adding a heading. Widget and value come from the model's struct
-// definition, so only the field names are needed; per-field display label
-// and help text use the label/help struct tags. Required-ness follows gorm's
-// nullability convention: a plain string field is required, *string makes it
-// optional.
+// FieldGroup is one panel of the edit form: a heading and the fields under it, named by
+// Go field name or json tag. A field in no panel is hidden; an empty Title shows no
+// heading. A plain string field is required, a *string one is optional.
 type FieldGroup struct {
 	Title  string   `json:"title"`
 	Fields []string `json:"fields"`
 }
 
-// reservedFieldNames are bookkeeping fields that can never appear in an edit
-// form; they must not be listed in EditFields. Mirrors admin.skipFieldNames.
+// reservedFieldNames never appear in a form. Keep in step with admin's skipFieldNames.
 var reservedFieldNames = map[string]bool{
 	"ID": true, "CreatedAt": true, "UpdatedAt": true, "DeletedAt": true,
 	"BasePage": true, "SEOFields": true, "Data": true,
 }
 
-// formField finds an exported, form-eligible field of t by Go name or JSON
-// tag.
+// formField finds a form field of t by Go name or json tag.
 func formField(t reflect.Type, name string) (reflect.StructField, bool) {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
@@ -50,16 +40,12 @@ func formField(t reflect.Type, name string) (reflect.StructField, bool) {
 	return reflect.StructField{}, false
 }
 
-// hasFormField reports whether name names an exported, form-eligible field of
-// t: either its Go name or its JSON tag.
 func hasFormField(t reflect.Type, name string) bool {
 	_, ok := formField(t, name)
 	return ok
 }
 
-// defaultAssignable reports whether val can be written to a field of type t:
-// the exact type (after dereferencing pointers), or an integer value that
-// fits the field's integer width. A nil val is treated as absent.
+// defaultAssignable accepts t's own type, or a signed integer that fits a sized integer.
 func defaultAssignable(t reflect.Type, val any) bool {
 	if val == nil {
 		return true
@@ -77,7 +63,7 @@ func defaultAssignable(t reflect.Type, val any) bool {
 	}
 	var n int64
 	if isUintKind(vt.Kind()) {
-		n = int64(dv.Uint()) // a uint64 above MaxInt64 wraps negative; only a uint64 target accepts it, handled below
+		n = int64(dv.Uint())
 	} else {
 		n = dv.Int()
 	}
@@ -121,10 +107,7 @@ func isUintKind(k reflect.Kind) bool {
 	return false
 }
 
-// checkDefaults validates Defaults() against the model's struct fields so a
-// typo or wrong type fails fast at registration: an unknown key, a field
-// hidden by EditFields panels, and a value that cannot be written to the
-// field's type all panic.
+// checkDefaults panics on a wrong Defaults entry, so a mistake fails at registration.
 func checkDefaults(table string, t reflect.Type, groups []FieldGroup, defaults map[string]any) {
 	if len(defaults) == 0 {
 		return
@@ -155,9 +138,7 @@ func checkDefaults(table string, t reflect.Type, groups []FieldGroup, defaults m
 	}
 }
 
-// checkEditFields validates EditFields() against the model's struct fields so
-// a typo fails fast at registration instead of silently hiding a field from
-// the form.
+// checkEditFields panics on wrong panels, so a mistake fails at registration.
 func checkEditFields(table string, t reflect.Type, groups []FieldGroup) {
 	names := map[string]bool{}
 	for _, g := range groups {
@@ -176,8 +157,7 @@ func checkEditFields(table string, t reflect.Type, groups []FieldGroup) {
 	if len(groups) == 0 {
 		return // no panels: every field is offered, so nothing is hidden
 	}
-	// A panel declaration is the whole form description: a required field left
-	// out could never be satisfied, so fail fast instead of breaking saves.
+	// A hidden required field could never be filled in, so the row could not be saved.
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		if !f.IsExported() || f.Anonymous || reservedFieldNames[f.Name] {
@@ -197,12 +177,8 @@ func checkEditFields(table string, t reflect.Type, groups []FieldGroup) {
 	}
 }
 
-// SnippetMeta is the admin presentation metadata for a snippet type: an
-// optional icon — a path relative to the project's static directory (PNG or
-// SVG), served at /static/<icon> and shown next to the type in the snippets
-// directory; when it is empty the section's default glyph is shown, and
-// DisableIcon disables the row icon entirely. Direct gives the type its own
-// entry in the sidebar's Content group instead of listing it under Snippets.
+// SnippetMeta is how the admin presents a snippet type. Icon is a PNG or SVG path under
+// the static directory; Direct gives the type its own sidebar entry under Content.
 type SnippetMeta struct {
 	Icon        string
 	DisableIcon bool
@@ -210,25 +186,19 @@ type SnippetMeta struct {
 	Description string
 }
 
-// SnippetInterface marks a model as manageable in the admin outside the page
-// tree. The interface carries only metadata; all persistence goes through the
-// generic Repository.
+// SnippetInterface is implemented by every snippet model. It holds only metadata.
 type SnippetInterface interface {
 	TableName() string
 	DisplayName() string      // Plural name for the admin menu, e.g. "Authors"
 	ListFields() []string     // Fields shown in the list view
-	SearchFields() []string   // Fields searched by the admin search box
+	SearchFields() []string   // Not used: the admin searches ListFields
 	EditFields() []FieldGroup // Grouped fields for the edit form
 	Meta() SnippetMeta        // Admin presentation metadata (zero value is fine)
-	// Defaults pre-fills the new form with natural Go values, keyed by form
-	// field name (the json tag). nil means no defaults; only new forms are
-	// affected — the edit form always shows stored values.
+	// Defaults pre-fills the form of a new snippet, keyed by Go field name or json tag.
 	Defaults() map[string]any
 }
 
-// Registration is a registered snippet type: its prototype, a factory for
-// fresh instances, and its presentation metadata. DisplayName falls back to
-// the table name when the model does not provide one.
+// Registration is a registered snippet type. DisplayName falls back to the table name.
 type Registration struct {
 	Proto       SnippetInterface
 	New         func() any // fresh instance via reflect.New
@@ -241,10 +211,7 @@ var (
 	snippets = map[string]*Registration{}
 )
 
-// RegisterSnippet registers a snippet model under its table name. All admin
-// presentation metadata comes from the model itself (DisplayName() and
-// Meta()); empty values are fine. The factory allocates fresh instances via
-// reflection, so the caller's prototype is never mutated by CRUD operations.
+// RegisterSnippet registers a snippet model under its table name.
 func RegisterSnippet(model SnippetInterface) *Registration {
 	if model == nil {
 		panic("snippet: cannot register nil model")

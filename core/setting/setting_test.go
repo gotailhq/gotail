@@ -100,12 +100,10 @@ func TestStoreSingleton(t *testing.T) {
 	ctx := context.Background()
 	store := setting.NewStore[demoSettings](db)
 
-	// No row yet: Get reports record-not-found.
 	if _, err := store.Get(ctx); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("Get on empty table: %v", err)
 	}
 
-	// First Save creates the singleton.
 	first := &demoSettings{ContactEmail: "hello@example.com", FooterText: "Footer one", Enabled: true}
 	if err := store.Save(ctx, first); err != nil {
 		t.Fatalf("create save: %v", err)

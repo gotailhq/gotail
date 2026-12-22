@@ -53,7 +53,6 @@ func TestRegistry(t *testing.T) {
 		t.Errorf("registration = %+v", reg)
 	}
 
-	// Factory returns a fresh instance.
 	a := reg.New().(*Author)
 	b := reg.New().(*Author)
 	if a == b {
@@ -81,8 +80,6 @@ func (brokenAuthor) EditFields() []snippet.FieldGroup {
 func (brokenAuthor) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
 func (brokenAuthor) Defaults() map[string]any  { return nil }
 
-// TestRegisterRejectsUnknownEditField ensures a typo in EditFields fails fast
-// at registration instead of silently hiding the field from the form.
 func TestRegisterRejectsUnknownEditField(t *testing.T) {
 	snippet.ResetSnippets()
 	defer snippet.ResetSnippets()
@@ -123,8 +120,7 @@ func (badDefaultHidden) DisplayName() string    { return "Bad Default Hidden" }
 func (badDefaultHidden) ListFields() []string   { return nil }
 func (badDefaultHidden) SearchFields() []string { return nil }
 
-// Bio is optional, so hiding it passes the required-field check; the default
-// for a hidden field is what must fail.
+// Bio is optional, so it may be hidden; its default is what must fail.
 func (badDefaultHidden) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
 }
@@ -165,8 +161,6 @@ func (badDefaultOverflow) Meta() snippet.SnippetMeta { return snippet.SnippetMet
 // An integer default that does not fit the field's width.
 func (badDefaultOverflow) Defaults() map[string]any { return map[string]any{"Count": int(300)} }
 
-// TestRegisterRejectsBadDefaults ensures Defaults() misconfiguration fails fast
-// at registration: unknown key, hidden field, wrong type, integer overflow.
 func TestRegisterRejectsBadDefaults(t *testing.T) {
 	snippet.ResetSnippets()
 	defer snippet.ResetSnippets()
@@ -249,7 +243,6 @@ func TestRepositoryList(t *testing.T) {
 		t.Fatalf("page2 = %d items", len(page2))
 	}
 
-	// Sort by name descending.
 	desc, _, err := repo.List(ctx, snippet.ListOptions{PageSize: 10, SortBy: "name", SortDir: "desc"})
 	if err != nil {
 		t.Fatal(err)
@@ -258,13 +251,11 @@ func TestRepositoryList(t *testing.T) {
 		t.Errorf("sorted = %v", names(desc))
 	}
 
-	// Filter.
 	filt, totalF, err := repo.List(ctx, snippet.ListOptions{Filters: map[string]string{"name": "Beta"}})
 	if err != nil || len(filt) != 1 || totalF != 1 {
 		t.Fatalf("filter = %d items, total = %d, %v", len(filt), totalF, err)
 	}
 
-	// Unknown sort field is rejected.
 	if _, _, err := repo.List(ctx, snippet.ListOptions{SortBy: "nope"}); err == nil {
 		t.Error("unknown sort field should be rejected")
 	}

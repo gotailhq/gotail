@@ -16,8 +16,6 @@ func pruneStore(t *testing.T) (*versioning.Store, *gorm.DB) {
 	return versioning.NewStore(db), db
 }
 
-// TestPruneToMaxPerObject keeps the newest few of every object, independently
-// per object and without touching objects that are already under the cap.
 func TestPruneToMaxPerObject(t *testing.T) {
 	store, _ := pruneStore(t)
 	ctx := context.Background()
@@ -44,7 +42,6 @@ func TestPruneToMaxPerObject(t *testing.T) {
 	if len(page) != 2 {
 		t.Fatalf("page kept %d revisions, want 2", len(page))
 	}
-	// The newest survive: the last one written is the one still listed first.
 	if got := string(page[0].Data); got != `{"n":3}` {
 		t.Errorf("newest page revision = %s, want the last written", got)
 	}
@@ -59,8 +56,6 @@ func TestPruneToMaxPerObject(t *testing.T) {
 	}
 }
 
-// TestPruneObject trims one object only, which is what the admin calls as each
-// revision is recorded.
 func TestPruneObject(t *testing.T) {
 	store, _ := pruneStore(t)
 	ctx := context.Background()

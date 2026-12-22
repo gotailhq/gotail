@@ -5,8 +5,7 @@ import (
 	"fmt"
 )
 
-// RestoreRevision overwrites the live object with the revision's snapshot.
-// A LiveWriter must be configured (see Store.SetLiveWriter).
+// RestoreRevision overwrites the live object with the revision and marks it published.
 func (s *Store) RestoreRevision(ctx context.Context, revisionID uint) error {
 	if s.liveWriter == nil {
 		return fmt.Errorf("versioning: no live writer configured")

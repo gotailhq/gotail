@@ -6,9 +6,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// barePage embeds BasePage and declares nothing else: no GetBasePage accessor.
-// It is what a page type now looks like — the embedding provides the accessor,
-// and the page type only answers the four questions the framework asks.
+// barePage is a minimal page type: it embeds BasePage and has no GetBasePage of its own.
 type barePage struct {
 	page.BasePage `gorm:"embedded"`
 	Body          string `json:"body"`
@@ -19,17 +17,13 @@ func (p barePage) AllowedParentTypes() []string { return nil }
 func (p barePage) AllowedChildTypes() []string  { return nil }
 func (p barePage) TemplatePath() string         { return "" }
 
-// TestEmbeddedBasePageIsEnough pins down that a page type needs no accessor
-// method: embedding BasePage promotes GetBasePage to the pointer type, and the
-// promoted method returns the embedded BasePage itself rather than a copy —
-// which is what every caller mutates (CreatePage sets Id and Path on it).
+// TestEmbeddedBasePageIsEnough checks that the promoted GetBasePage returns the embedded
+// BasePage itself, not a copy.
 func TestEmbeddedBasePageIsEnough(t *testing.T) {
-	// Compile-time: registering a bare type has to work.
 	page.ResetPageTypes()
 	page.RegisterPageType(&barePage{})
 	t.Cleanup(page.ResetPageTypes)
 
-	// And the framework can reach the base fields through the interface.
 	inst, err := page.NewPageInstance("bare.BarePage")
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +41,6 @@ func TestEmbeddedBasePageIsEnough(t *testing.T) {
 		t.Fatal("GetBasePage returned a copy, so changes to it would go nowhere")
 	}
 
-	// Writing through the interface reaches the page's own fields.
 	base.Title = "Hello"
 	base.Slug = "hello"
 	if p.Title != "Hello" || p.Slug != "hello" {
@@ -58,9 +51,6 @@ func TestEmbeddedBasePageIsEnough(t *testing.T) {
 	}
 }
 
-// TestBasePageGetBasePageNilSafe covers the promotion detail that matters
-// inside the embedded type: unlike the hand-written accessor it replaces,
-// BasePage.GetBasePage cannot dereference a nil pointer.
 func TestBasePageGetBasePageNilSafe(t *testing.T) {
 	var b *page.BasePage
 	if got := b.GetBasePage(); got != nil {

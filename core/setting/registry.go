@@ -1,9 +1,4 @@
-// Package setting provides the singleton-settings abstraction: a model
-// registers itself as a setting and gains exactly one editable row, managed
-// under Settings in the admin. Unlike snippets, a setting type is not a
-// collection — there is at most one entry per registered type, so projects
-// can store their own configuration values (contact details, footer text,
-// feature flags) as structured, admin-editable data.
+// Package setting registers settings: models with at most one row, edited in the admin.
 package setting
 
 import (
@@ -14,9 +9,7 @@ import (
 	"sync"
 )
 
-// formField finds an exported, form-eligible field of t by Go name or JSON
-// tag. Bookkeeping fields are skipped; settings carry no BasePage/SEOFields,
-// so the store's bookkeeping set is sufficient here.
+// formField finds a form field of t by Go name or json tag.
 func formField(t reflect.Type, name string) (reflect.StructField, bool) {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
@@ -33,9 +26,7 @@ func formField(t reflect.Type, name string) (reflect.StructField, bool) {
 	return reflect.StructField{}, false
 }
 
-// defaultAssignable reports whether val can be written to a field of type t:
-// the exact type (after dereferencing pointers), or an integer value that
-// fits the field's integer width. A nil val is treated as absent.
+// defaultAssignable accepts t's own type, or a signed integer that fits a sized integer.
 func defaultAssignable(t reflect.Type, val any) bool {
 	if val == nil {
 		return true
@@ -53,7 +44,7 @@ func defaultAssignable(t reflect.Type, val any) bool {
 	}
 	var n int64
 	if isUintKind(vt.Kind()) {
-		n = int64(dv.Uint()) // a uint64 above MaxInt64 wraps negative; only a uint64 target accepts it, handled below
+		n = int64(dv.Uint())
 	} else {
 		n = dv.Int()
 	}
@@ -97,9 +88,7 @@ func isUintKind(k reflect.Kind) bool {
 	return false
 }
 
-// checkDefaults validates Defaults() against the model's struct fields so a
-// typo or wrong type fails fast at registration. Settings forms offer every
-// field flat, so there is no hidden-field case to check.
+// checkDefaults panics on a wrong Defaults entry, so a mistake fails at registration.
 func checkDefaults(table string, t reflect.Type, defaults map[string]any) {
 	if len(defaults) == 0 {
 		return
@@ -115,13 +104,8 @@ func checkDefaults(table string, t reflect.Type, defaults map[string]any) {
 	}
 }
 
-// SettingMeta is the admin presentation metadata for a setting type: an
-// optional icon — a path relative to the project's static directory (PNG or
-// SVG), served at /static/<icon> and shown next to the type in the Settings
-// directory; when it is empty the section's default glyph is shown, and
-// DisableIcon disables the row icon entirely. Direct gives the type its own
-// entry in the sidebar's Site group instead of listing it on the Settings
-// page.
+// SettingMeta is how the admin presents a setting type. Icon is a PNG or SVG path under
+// the static directory; Direct gives the type its own sidebar entry under Site.
 type SettingMeta struct {
 	Icon        string
 	DisableIcon bool
@@ -129,21 +113,16 @@ type SettingMeta struct {
 	Description string
 }
 
-// SettingInterface marks a model as a project setting: one row, editable in
-// the admin under Settings. The interface carries only metadata; all
-// persistence goes through the generic Store.
+// SettingInterface is implemented by every setting model. It holds only metadata.
 type SettingInterface interface {
 	TableName() string
 	DisplayName() string // Singular name for the admin, e.g. "Site settings"
 	Meta() SettingMeta   // Admin presentation metadata (zero value is fine)
-	// Defaults pre-fills the form with natural Go values, keyed by form field
-	// name (the json tag), when the singleton row does not exist yet. nil
-	// means no defaults; once saved, stored values always win.
+	// Defaults fills the form until the first save, keyed by Go field name or json tag.
 	Defaults() map[string]any
 }
 
-// Registration is a registered setting type: its prototype, a factory for
-// fresh instances, and its presentation metadata.
+// Registration is a registered setting type.
 type Registration struct {
 	Proto SettingInterface
 	New   func() any // fresh instance via reflect.New
@@ -155,10 +134,7 @@ var (
 	settings = map[string]*Registration{}
 )
 
-// RegisterSetting registers a setting model under its table name. All admin
-// presentation metadata comes from the model itself (DisplayName() and
-// Meta()); empty values are fine. The factory allocates fresh instances via
-// reflection, so the caller's prototype is never mutated by form operations.
+// RegisterSetting registers a setting model under its table name.
 func RegisterSetting(model SettingInterface) *Registration {
 	if model == nil {
 		panic("setting: cannot register nil model")

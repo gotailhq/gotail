@@ -7,25 +7,19 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// Ref is a typed reference to one snippet of type T: the model stores only
-// the snippet ID in a plain integer column, and the snippet type is fixed at
-// compile time by T. Rendering materializes the snippet through the
-// process-wide SnippetRenderer, the same path SnippetChooserBlock uses.
+// Ref is a reference to one snippet of type T, stored as its ID.
 type Ref[T SnippetInterface] uint
 
 // ID returns the referenced snippet's primary key (0 = unset).
 func (r Ref[T]) ID() uint { return uint(r) }
 
-// SnippetTable returns T's table name. It doubles as the marker the admin
-// form machinery uses to recognize Ref fields, since generic instantiations
-// are distinct types and cannot be matched by exact type.
+// SnippetTable returns T's table name. The admin recognizes Ref fields by this method.
 func (r Ref[T]) SnippetTable() string {
 	var t T
 	return t.TableName()
 }
 
-// HTML renders the referenced snippet for public templates; the zero value
-// or a failed resolution renders nothing instead of failing the page.
+// HTML renders the referenced snippet, or nothing when it is unset or fails to render.
 func (r Ref[T]) HTML() template.HTML {
 	if r == 0 {
 		return ""

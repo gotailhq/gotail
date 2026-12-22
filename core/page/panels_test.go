@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// panelPage is a page type whose panels are set per test, so the validation can
-// be exercised without one type per case.
+// panelPage is a page type whose panels are set per test.
 type panelPage struct {
 	BasePage
 	Headline string  `json:"headline"`
@@ -28,8 +27,7 @@ var panelDeclaration struct {
 func (panelPage) EditFields() []FieldGroup    { return panelDeclaration.content }
 func (panelPage) PromoteFields() []FieldGroup { return panelDeclaration.promote }
 
-// check validates one declaration the way registration does, with the panics
-// turned into a message the test can look at.
+// check returns the panic message of checkPanels, or "" when it accepts the panels.
 func check(t *testing.T, content, promote []FieldGroup) (message string) {
 	t.Helper()
 	panelDeclaration.content, panelDeclaration.promote = content, promote
@@ -116,8 +114,6 @@ func TestPanelValidation(t *testing.T) {
 	}
 }
 
-// TestFieldNameResolution: a panel may name a field the way it is written in Go
-// or the way the form keys it, and both answer the same canonical name.
 func TestFieldNameResolution(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"Body", "body"},

@@ -6,10 +6,7 @@ import (
 	"strings"
 )
 
-// Ltree is a custom GORM type for the PostgreSQL ltree materialized-path
-// column. On non-PostgreSQL databases (e.g. SQLite in
-// tests) the value is stored as plain text, which keeps subtree queries
-// portable via prefix matching.
+// Ltree is a materialized path, stored as an ltree on PostgreSQL and as text on SQLite.
 type Ltree string
 
 // String returns the dot-separated path, e.g. "root.blog.my_post".
@@ -50,8 +47,7 @@ func (l Ltree) IsAncestorOf(other Ltree) bool {
 	return len(other) > len(l) && string(other)[:len(prefix)] == prefix
 }
 
-// PathForURL is the reverse of RelativeURL: the path below l that a
-// site-relative URL names, one segment per URL part.
+// PathForURL is the reverse of RelativeURL: the path below l that url names.
 func (l Ltree) PathForURL(url string) Ltree {
 	out := l
 	for _, seg := range strings.Split(strings.Trim(url, "/"), "/") {
@@ -72,7 +68,7 @@ func (l Ltree) Slug() string {
 	return segs[len(segs)-1]
 }
 
-// GormDataType declares the column type for PostgreSQL.
+// GormDataType declares the column type.
 func (l Ltree) GormDataType() string { return "ltree" }
 
 // Value implements driver.Valuer.

@@ -3,10 +3,7 @@ package page
 // RootPageContentType is the content type of the abstract tree root.
 const RootPageContentType = "root.RootPage"
 
-// RootPage is the abstract tree root: an invisible container that anchors all
-// page paths. It has no template and is never served or shown in the admin;
-// its children are the top-level pages, each of which can be a Site's root
-// page (serving / for that site).
+// RootPage is the abstract page at the top of the tree. It is never served.
 type RootPage struct {
 	BasePage `gorm:"embedded"`
 }

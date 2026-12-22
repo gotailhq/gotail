@@ -5,17 +5,8 @@ import (
 	"fmt"
 )
 
-// Revision history grows with every save, so it is capped: each object keeps its
-// newest N revisions (gotail.Config.RevisionMaxPerObject, applied by
-// PruneToMaxPerObject at startup and by PruneObject as each revision is
-// recorded). Nothing ages out on its own — a count is the limit, because that is
-// what bounds the table whatever the site's traffic.
-
-// PruneToMaxPerObject keeps each object's newest max revisions and deletes the
-// rest, returning how many went. A max of zero or less does nothing.
-//
-// The ranking is a window function, which both SQLite (3.25+) and PostgreSQL
-// have, so one statement covers both backends.
+// PruneToMaxPerObject deletes all but the newest max revisions of each object. A max of
+// zero or less deletes nothing.
 func (s *Store) PruneToMaxPerObject(ctx context.Context, max int) (int64, error) {
 	if max <= 0 {
 		return 0, nil
@@ -36,10 +27,7 @@ func (s *Store) PruneToMaxPerObject(ctx context.Context, max int) (int64, error)
 	return res.RowsAffected, nil
 }
 
-// PruneObject trims one object's history to its newest max revisions. The caller
-// uses it right after recording a revision, so the cap holds as history is
-// written rather than only after a startup pass. A max of zero or less does
-// nothing.
+// PruneObject is PruneToMaxPerObject for a single object.
 func (s *Store) PruneObject(ctx context.Context, contentType string, objectID uint, max int) (int64, error) {
 	if max <= 0 {
 		return 0, nil

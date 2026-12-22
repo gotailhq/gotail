@@ -8,19 +8,10 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// The page types registered by registerTestTypes give us both shapes: a type
-// with extra fields (blog.BlogPostPage) and one without (root.RootPage).
-//
-// The view for blog.BlogPostPage is the point of these tests: it must let
-// plain GORM read a page as a single flat table, with the page columns and the
-// type's own columns side by side.
-
 func blogView() string { return page.ViewName("blog.BlogPostPage") }
 
 func TestViewNaming(t *testing.T) {
 	registerTestTypes(t)
-	// Derived from the type's storage table, prefixed so that an application's
-	// own <something>_view is never mistaken for one of ours.
 	if got := blogView(); got != "page_blog_post_pages" {
 		t.Errorf("blog view = %q, want page_blog_post_pages", got)
 	}
@@ -35,8 +26,7 @@ func TestViewNaming(t *testing.T) {
 	}
 }
 
-// seedBlogPost creates a section under the root and one blog post under it,
-// and returns the store plus the post's id.
+// seedBlogPost creates a section with one blog post and returns the post's id.
 func seedBlogPost(t *testing.T) (*page.Store, uint) {
 	t.Helper()
 	store, root := newTestStore(t)
@@ -80,14 +70,12 @@ func TestViewReadsAsOneTable(t *testing.T) {
 	}
 	got := posts[0]
 
-	// The type's own columns.
 	if got.Excerpt != "An excerpt" || got.AuthorID != 7 {
 		t.Errorf("extras columns missing: %+v", got)
 	}
 	if !got.Date.Equal(time.Date(2026, 3, 14, 9, 0, 0, 0, time.UTC)) {
 		t.Errorf("date = %v", got.Date)
 	}
-	// The page columns, from the same row.
 	if got.ID != id || got.Title != "Hello" || got.Slug != "hello" || !got.Live {
 		t.Errorf("page columns missing: %+v", got.BasePage)
 	}
@@ -103,9 +91,6 @@ func TestViewSupportsFiltersOnTypeColumns(t *testing.T) {
 	store, _ := seedBlogPost(t)
 	view := blogView()
 
-	// A filter on the page type's own column, by its own name, with an index
-	// behind it if the project adds one. This is what the JSON-column layout
-	// would have given up.
 	var hit []BlogPostPage
 	if err := store.DB().Table(view).Where("author_id = ?", 7).Find(&hit).Error; err != nil {
 		t.Fatal(err)
@@ -138,7 +123,6 @@ func TestViewSupportsFiltersOnTypeColumns(t *testing.T) {
 func TestViewServesOnlyItsOwnType(t *testing.T) {
 	store, _ := seedBlogPost(t)
 
-	// The section is a different page type; its rows must not appear.
 	var posts []BlogPostPage
 	if err := store.DB().Table(blogView()).Find(&posts).Error; err != nil {
 		t.Fatal(err)
@@ -149,7 +133,6 @@ func TestViewServesOnlyItsOwnType(t *testing.T) {
 		}
 	}
 
-	// And the other type has its own view, with its own column.
 	var sections []SectionPage
 	if err := store.DB().Table(page.ViewName("section.SectionPage")).Find(&sections).Error; err != nil {
 		t.Fatal(err)
@@ -187,12 +170,9 @@ func TestCreateViewsIsIdempotentAndKeepsForeignViews(t *testing.T) {
 	store, _ := seedBlogPost(t)
 	db := store.DB()
 
-	// A view the application owns.
 	if err := db.Exec("CREATE VIEW app_view AS SELECT 1 AS one").Error; err != nil {
 		t.Fatal(err)
 	}
-	// Re-running must not fail (SQLite cannot replace a view in place) and
-	// must leave the application's view alone.
 	if err := page.CreateViews(db); err != nil {
 		t.Fatalf("second CreateViews: %v", err)
 	}
@@ -211,7 +191,6 @@ func TestCreateViewsIsIdempotentAndKeepsForeignViews(t *testing.T) {
 		t.Error("the page view is missing after regeneration")
 	}
 
-	// The rebuilt view still works.
 	var posts []BlogPostPage
 	if err := db.Table(blogView()).Find(&posts).Error; err != nil {
 		t.Fatal(err)

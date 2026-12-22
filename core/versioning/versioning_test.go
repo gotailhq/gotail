@@ -158,8 +158,7 @@ func TestDiffRevisions(t *testing.T) {
 	}
 }
 
-// TestDiffIgnoresPayloadShape covers revisions written before a single-value
-// block was stored bare: the same content in either shape is not a change.
+// The two stored shapes of a single-value block must compare equal.
 func TestDiffIgnoresPayloadShape(t *testing.T) {
 	streamfield.ResetBlocks()
 	blocks.RegisterAll()

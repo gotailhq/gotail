@@ -34,8 +34,7 @@ func (p SectionPage) AllowedChildTypes() []string {
 }
 func (p SectionPage) TemplatePath() string { return "" }
 
-// BlogPostPage is a leaf page with content-type-specific fields, used to test
-// single-table-inheritance extras encoding.
+// BlogPostPage has fields of its own and is allowed only under a section.
 type BlogPostPage struct {
 	page.BasePage `gorm:"embedded"`
 	Date          time.Time `json:"date"`

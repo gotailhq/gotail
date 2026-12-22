@@ -8,20 +8,17 @@ import (
 	"gorm.io/gorm"
 )
 
-// Store is the typed accessor for one registered setting type. The row is a
-// singleton: there is at most one, and Save creates it on first use.
+// Store reads and writes the single row of setting type T.
 type Store[T any] struct {
 	db *gorm.DB
 }
 
-// NewStore builds a store over db for model type T (the concrete struct, not
-// a pointer).
+// NewStore builds a store for T, which must be the struct type, not a pointer.
 func NewStore[T any](db *gorm.DB) *Store[T] {
 	return &Store[T]{db: db}
 }
 
-// Get loads the singleton row. It returns gorm.ErrRecordNotFound when no row
-// exists yet — settings are created on first save, not at registration time.
+// Get loads the row. It returns gorm.ErrRecordNotFound before the first save.
 func (s *Store[T]) Get(ctx context.Context) (*T, error) {
 	var item T
 	if err := s.db.WithContext(ctx).First(&item).Error; err != nil {
@@ -30,9 +27,7 @@ func (s *Store[T]) Get(ctx context.Context) (*T, error) {
 	return &item, nil
 }
 
-// Save persists the singleton: it creates the row when none exists yet,
-// otherwise updates the existing row in place, preserving its primary key and
-// timestamps.
+// Save creates the row, or updates the existing one and keeps its ID.
 func (s *Store[T]) Save(ctx context.Context, item *T) error {
 	if item == nil {
 		return errors.New("setting: cannot save nil item")
@@ -49,11 +44,9 @@ func (s *Store[T]) Save(ctx context.Context, item *T) error {
 	return s.db.WithContext(ctx).Save(&existing).Error
 }
 
-// CopyEditable copies every exported, non-bookkeeping field from src to dst.
-// Bookkeeping fields (primary key and timestamps) belong to the existing row;
-// the admin settings API reuses it when updating a singleton in place.
 var bookkeeping = map[string]bool{"ID": true, "CreatedAt": true, "UpdatedAt": true, "DeletedAt": true}
 
+// CopyEditable copies every exported field except the bookkeeping ones from src to dst.
 func CopyEditable(dst, src reflect.Value) {
 	for i := 0; i < dst.NumField(); i++ {
 		f := dst.Type().Field(i)

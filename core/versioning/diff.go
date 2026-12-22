@@ -17,8 +17,7 @@ const (
 	DiffReordered = "blocks_reordered"
 )
 
-// FieldDiff is one field-level difference between two snapshots. Old/New are
-// JSON-encoded values ("" when absent).
+// FieldDiff is one changed field. Old and New are JSON, or "" when absent.
 type FieldDiff struct {
 	Field  string
 	Status string
@@ -32,7 +31,6 @@ type DiffResult struct {
 	HasChanges bool
 }
 
-// decodeSnapshot parses a snapshot into a JSON object map.
 func decodeSnapshot(s Snapshot) (map[string]interface{}, error) {
 	if len(s) == 0 {
 		return nil, fmt.Errorf("versioning: empty snapshot")
@@ -53,9 +51,7 @@ func canonicalJSON(v interface{}) (string, error) {
 	return string(b), nil
 }
 
-// DiffRevisions computes the field-level diff between two revisions
-// (rev1 = old, rev2 = new). StreamField values (wire format {"items":[...]})
-// are compared block-by-block so added/removed/reordered blocks are visible.
+// DiffRevisions compares two revisions field by field, with rev1ID as the old side.
 func (s *Store) DiffRevisions(ctx context.Context, rev1ID, rev2ID uint) ([]FieldDiff, error) {
 	rev1, err := s.GetRevision(ctx, rev1ID)
 	if err != nil {
@@ -76,8 +72,7 @@ func (s *Store) DiffRevisions(ctx context.Context, rev1ID, rev2ID uint) ([]Field
 	return diffMaps(m1, m2), nil
 }
 
-// CompareWithLive diffs a revision against the current live object (what
-// would change if the revision were published).
+// CompareWithLive returns what restoring a revision would change in the live object.
 func (s *Store) CompareWithLive(ctx context.Context, revisionID uint) (*DiffResult, error) {
 	if s.liveReader == nil {
 		return nil, fmt.Errorf("versioning: no live reader configured")
@@ -103,8 +98,6 @@ func decodeOrEmpty(s Snapshot) map[string]interface{} {
 	return m
 }
 
-// diffMaps compares two JSON object maps field by field, in sorted field
-// order so the output is deterministic.
 func diffMaps(old, new map[string]interface{}) []FieldDiff {
 	keys := make(map[string]bool, len(old)+len(new))
 	for k := range old {
@@ -136,7 +129,6 @@ func diffMaps(old, new map[string]interface{}) []FieldDiff {
 			if e1 != nil || e2 != nil || oldJSON == newJSON {
 				continue
 			}
-			// StreamField wire format: compare block by block.
 			oldItems, oldIsStream := streamItems(ov)
 			newItems, newIsStream := streamItems(nv)
 			if oldIsStream && newIsStream {
@@ -149,9 +141,7 @@ func diffMaps(old, new map[string]interface{}) []FieldDiff {
 	return out
 }
 
-// streamItems extracts the block list from a StreamField wire value, with every
-// payload in its canonical shape: a revision written before single-value blocks
-// were stored bare then compares equal to the same content written after.
+// streamItems returns the blocks of a StreamField value, each in canonical shape.
 func streamItems(v interface{}) ([]map[string]interface{}, bool) {
 	obj, ok := v.(map[string]interface{})
 	if !ok {
@@ -172,8 +162,7 @@ func streamItems(v interface{}) ([]map[string]interface{}, bool) {
 	return items, true
 }
 
-// canonicalItem returns one stream item with its payload in canonical shape. A
-// block type that is not registered is left as it is.
+// canonicalItem gives old and new payload shapes the same form, so they compare equal.
 func canonicalItem(item map[string]interface{}) map[string]interface{} {
 	typeID, _ := item["type"].(string)
 	b, ok := streamfield.LookupBlock(typeID)
@@ -200,9 +189,7 @@ func canonicalItem(item map[string]interface{}) map[string]interface{} {
 	return canonical
 }
 
-// diffStreamBlocks compares two block lists: added/removed blocks are
-// reported individually; identical multisets in different order yield a
-// single reordering entry.
+// diffStreamBlocks reports added and removed blocks, else a changed order as one entry.
 func diffStreamBlocks(field string, oldItems, newItems []map[string]interface{}) []FieldDiff {
 	var out []FieldDiff
 	oldKeys := make(map[string]int)
@@ -245,7 +232,7 @@ func diffStreamBlocks(field string, oldItems, newItems []map[string]interface{})
 		out = append(out, added...)
 		return out
 	}
-	// Same multiset: check ordering.
+	// Same set of blocks: check the order.
 	for i := range oldItems {
 		okJSON, _ := canonicalJSON(oldItems[i])
 		nwJSON, _ := canonicalJSON(newItems[i])

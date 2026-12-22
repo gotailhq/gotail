@@ -10,42 +10,11 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// Reading a page with plain GORM needs one table that holds both the shared
-// page columns and the page type's own columns, because GORM maps one struct
-// to one table and cannot pick a Go type per row. Storage stays split — the
-// tree operations need a single `pages` table for every page, whatever its
-// type — so the read path gets a view that joins the two:
-//
-//	article_page_view  =  pages  JOIN  article_pages
-//
-// With it, fetching a page type is what a GORM user expects:
-//
-//	var articles []models.ArticlePage
-//	db.Table("article_page_view").Where("live = ?", true).Find(&articles)
-//
-// No MaterializePage, no GetBasePage, no registry lookup at read time: the
-// columns are the struct's fields, so filtering and sorting work on real
-// columns under their own names (WHERE rating > 5, ORDER BY scheduled_at).
-//
-// Views are derived data: they are regenerated from the registered page types
-// on every start, so adding a field to a page type needs no migration for the
-// read path. They own no data, and nothing is duplicated between the two
-// tables.
-
-// viewPrefix names the views this package generates. It is a prefix rather
-// than a suffix so that a view an application creates for itself (commonly
-// `<something>_view`) is never mistaken for one of ours: only views starting
-// with page_ are dropped and rebuilt.
+// viewPrefix marks generated views. CreateViews drops every view that starts with it.
 const viewPrefix = "page_"
 
-// ViewName returns the view that serves contentType as one flat table, or ""
-// when the type has no extra fields (such a page is fully described by the
-// `pages` row, so `pages` itself is queryable).
-//
-// The name is derived from the type's storage table:
-//
-//	models.ArticlePage -> article_pages -> page_article_pages
-//	section.SectionPage -> section_pages -> page_section_pages
+// ViewName returns the read view of contentType, e.g. "page_article_pages", or "" when
+// the type has no extra fields.
 func ViewName(contentType string) string {
 	m, ok := lookupExtras(contentType)
 	if !ok {
@@ -54,8 +23,7 @@ func ViewName(contentType string) string {
 	return viewPrefix + m.table
 }
 
-// AllViewNames returns the view of every registered page type, keyed by
-// content type (types without extra fields are omitted).
+// AllViewNames returns the views of all page types that have one, keyed by content type.
 func AllViewNames() map[string]string {
 	typeMu.RLock()
 	defer typeMu.RUnlock()
@@ -68,13 +36,8 @@ func AllViewNames() map[string]string {
 	return out
 }
 
-// CreateViews (re)creates one view per registered page type that has extra
-// fields, so a page type can be read as a single table. It is safe to call on
-// every start: views are dropped and rebuilt, so a field added to a page type
-// appears without a data migration.
-//
-// The views are read-only. Writes continue to go through Store, which keeps
-// the `pages` row and the extras row in the same transaction.
+// CreateViews rebuilds one read-only view per page type with extra fields. The view joins
+// "pages" with the type's own table, so plain GORM can read both as one.
 func CreateViews(db *gorm.DB) error {
 	ctx := context.Background()
 	if err := dropManagedViews(ctx, db); err != nil {
@@ -92,9 +55,7 @@ func CreateViews(db *gorm.DB) error {
 	return nil
 }
 
-// dropManagedViews removes the views this package created, so a stale one (a
-// renamed page type, a removed field) cannot survive a restart. Only views
-// named like ours are touched.
+// dropManagedViews drops every view named with viewPrefix, so no stale view survives.
 func dropManagedViews(ctx context.Context, db *gorm.DB) error {
 	var names []string
 	switch db.Dialector.Name() {
@@ -122,8 +83,6 @@ func dropManagedViews(ctx context.Context, db *gorm.DB) error {
 	return nil
 }
 
-// viewDDL builds the CREATE VIEW statement for one page type: every column of
-// the `pages` row followed by every column of the type's extras row.
 func viewDDL(contentType string) (string, error) {
 	table := ExtrasTableName(contentType)
 	view := ViewName(contentType)
@@ -152,14 +111,11 @@ func viewDDL(contentType string) (string, error) {
 	), nil
 }
 
-// basePageColumns returns the column names of BasePage, including the embedded
-// SEO fields, in declaration order.
 func basePageColumns() ([]string, error) {
 	return structColumns(reflect.TypeOf(BasePage{}))
 }
 
-// extrasColumns returns the extras table's columns except its base_id foreign
-// key, which the join already provides as `id`.
+// extrasColumns leaves out base_id, which the view already has as id.
 func extrasColumns(contentType string) ([]string, error) {
 	m, ok := lookupExtras(contentType)
 	if !ok {
@@ -179,8 +135,7 @@ func extrasColumns(contentType string) ([]string, error) {
 	return out, nil
 }
 
-// structColumns maps a struct type to its GORM column names, flattening
-// embedded structs (SEOFields) like GORM does.
+// structColumns returns the GORM column names of t, including embedded structs.
 func structColumns(t reflect.Type) ([]string, error) {
 	naming := schema.NamingStrategy{}
 	var out []string
@@ -202,8 +157,7 @@ func structColumns(t reflect.Type) ([]string, error) {
 	return out, nil
 }
 
-// columnName resolves a field's column: an explicit `column:` tag wins,
-// otherwise GORM's naming strategy applies (Subtitle -> subtitle).
+// columnName returns a field's column: its `column:` tag, else GORM's default name.
 func columnName(naming schema.NamingStrategy, f reflect.StructField) string {
 	for _, part := range strings.Split(f.Tag.Get("gorm"), ";") {
 		part = strings.TrimSpace(part)

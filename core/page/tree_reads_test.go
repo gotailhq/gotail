@@ -15,8 +15,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// sqlCapture records the statements a query issued, so a test can ask the
-// database to explain the SQL the tree reads really use.
+// sqlCapture is a GORM logger that records the statements it sees.
 type sqlCapture struct {
 	mu  sync.Mutex
 	sql []string
@@ -56,8 +55,8 @@ func (c *sqlCapture) statements() []string {
 	return append([]string(nil), c.sql...)
 }
 
-// TestTreeRewritesAreOneStatementEach pins the batching: what a save, a rename, a
-// move or a reorder costs is the same however many rows are below the page.
+// TestTreeRewritesAreOneStatementEach: a rename or move must take the same number of
+// writes whatever the size of the subtree.
 func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -81,7 +80,7 @@ func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 		return top
 	}
 
-	// writes runs fn and counts the statements that wrote.
+	// writes counts the UPDATE statements that fn runs.
 	writes := func(fn func() error) int {
 		t.Helper()
 		cap := &sqlCapture{}
@@ -100,8 +99,8 @@ func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 		return n
 	}
 
-	small := subtree("small", 1)  // 3 pages below the root's child
-	large := subtree("large", 10) // 21
+	small := subtree("small", 1)  // 3 pages
+	large := subtree("large", 10) // 21 pages
 	dest := mk(root, "dest")
 
 	small.BasePage.Slug = "small-renamed"
@@ -121,8 +120,6 @@ func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		mk(dest.GetBasePage(), "sibling-"+strconv.Itoa(i))
 	}
-	// Reordering writes every sibling a place, so this is where one statement in
-	// place of one per sibling shows.
 	oneKid := mk(root, "one-kid")
 	mk(oneKid.GetBasePage(), "only-child")
 	manyKids := mk(root, "many-kids")
@@ -135,8 +132,6 @@ func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 		t.Errorf("reordering with 1 sibling took %d writes, with 15 took %d", smallReorder, largeReorder)
 	}
 
-	// The writes still left the tree consistent: a rename does not change slugs,
-	// only the paths below the page.
 	var moved page.BasePage
 	if err := s.DB().Where("slug = ?", "large-renamed").First(&moved).Error; err != nil {
 		t.Fatal(err)
@@ -166,7 +161,6 @@ func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 	}
 }
 
-// explain returns the query plan of a statement.
 func explain(t *testing.T, db *gorm.DB, sql string) string {
 	t.Helper()
 	var rows []struct{ Detail string }
@@ -180,9 +174,7 @@ func explain(t *testing.T, db *gorm.DB, sql string) string {
 	return strings.Join(details, "; ")
 }
 
-// TestTreeRangeCoversEverySlug reads a subtree whose slugs sit on the edges of
-// the range: digits, hyphens and underscores sort above "/", which a prefix
-// bound of "x./" would leave out.
+// TestTreeRangeCoversEverySlug reads slugs that sort near both ends of the range.
 func TestTreeRangeCoversEverySlug(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -222,7 +214,6 @@ func TestTreeRangeCoversEverySlug(t *testing.T) {
 		t.Errorf("descendants = %d (%v), want %d", len(desc), slugsOf(desc), len(slugs)+2)
 	}
 
-	// A sibling sorting either side of the bound is not in the range.
 	for _, p := range append(kids, desc...) {
 		if p.Path == neighbour.Path {
 			t.Fatalf("the range reached a sibling: %q", p.Path)
@@ -238,10 +229,8 @@ func slugsOf(pages []page.BasePage) []string {
 	return out
 }
 
-// TestSubtreeReadIsIndexed pins the plan: a subtree read is a range on the path
-// index, not a scan of the page table. An index on deleted_at — which the model
-// used to declare — is what made the planner choose the scan instead, so this
-// fails if one comes back.
+// TestSubtreeReadIsIndexed: subtree reads must use the path index. An index on deleted_at
+// would make SQLite pick that one instead.
 func TestSubtreeReadIsIndexed(t *testing.T) {
 	registerTestTypes(t)
 	ctx := context.Background()
