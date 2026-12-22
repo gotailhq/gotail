@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Checkbox, Chip, Description } from "@heroui/react";
 import { api } from "../api";
@@ -15,7 +16,8 @@ import {
   SectionTitle,
   UnsavedChangesDialog,
 } from "../ui";
-import { FormActions } from "../extension-actions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { GroupsIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -134,8 +136,8 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
         return mode === "new" ? api.post<RoleForm>("/roles", group) : api.put<RoleForm>(`/roles/${name}`, group);
       });
       toast("ok", mode === "new" ? `Group “${saved.label || saved.name}” created` : "Group saved");
-      guard.allow();
       await invalidateApi("/roles", "/users");
+      flushSync(() => setTicked(null));
       nav("/settings/groups");
     } catch (err) {
       failure.show(err, "Failed to save the group");
@@ -147,6 +149,8 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
   const fields = data?.fields ?? [];
   const textFields = useMemo(() => fields.filter((f) => f.name !== "permissions"), [fields]);
   const totalPermissions = (data?.permissions.groups ?? []).reduce((n, g) => n + g.permissions.length, 0);
+
+  const scope: FormScope = { resource: "groups", targets: [{ id: name || "new", label: form.values["name"] || name || "Group" }], data: { ...form.data, permissions: selected }, save };
 
   return (
     <div>
@@ -178,13 +182,7 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
                 </span>
               </SectionTitle>
             </Card.Header>
-            <form
-              id="group-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void save();
-              }}
-            >
+            <ScopedForm id="group-form" scope={scope} locked={busy}>
               <Card.Content className="space-y-5">
                 {textFields.map((f) => (
                   <Field key={f.name} field={f} form={form} />
@@ -207,7 +205,7 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
                   </MutedText>
                 )}
               </Card.Content>
-            </form>
+            </ScopedForm>
           </Card>
 
           <div className="mt-6">
@@ -231,7 +229,7 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
       )}
 
       {data && (
-        <FormActionBar secondary={<FormActions resource="groups" targets={[{ id: name || "new", label: form.values["name"] || name || "Group" }]} data={{ ...form.data, permissions: selected }} save={save} />} hint={dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions {...scope} />} hint={dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="group-form" isPending={busy}>
             {mode === "new" ? "Create group" : "Save group"}
           </Button>

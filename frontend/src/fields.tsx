@@ -11,8 +11,9 @@ import { RichTextEditor } from "./blocks/richtext";
 export type FormState = {
   values: Record<string, string>;
   checked: Record<string, boolean>;
-  // True while the form differs from the loaded record (see formstate.ts).
+  // Whether the form differs from the loaded record: as drawn, and at the moment of the call.
   dirty: boolean;
+  hasEdits: () => boolean;
   setValue: (name: string, value: string) => void;
   setCheckedValue: (name: string, checked: boolean) => void;
   data: Record<string, string>; // as submit sends it: a checkbox is "1" or ""

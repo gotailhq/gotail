@@ -7,7 +7,8 @@ import { useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
-import { FormActions } from "../extension-actions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { LinkIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -54,6 +55,8 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
   }
 
   const redirect = data?.redirect;
+
+  const scope: FormScope = { resource: "redirects", targets: [{ id: id || "new", label: redirect?.old_path ?? "New redirect", type: redirect?.to_kind }], data: form.data, save };
 
   return (
     <div>
@@ -103,13 +106,7 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
               </span>
             </SectionTitle>
           </Card.Header>
-          <form
-            id="redirect-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
+          <ScopedForm id="redirect-form" scope={scope} locked={busy}>
             <Card.Content className="space-y-5">
               {data.fields.map((f) => (
                 <Field key={f.name} field={f} form={form} />
@@ -119,19 +116,14 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
                 paths that were never a page here.
               </MutedText>
             </Card.Content>
-          </form>
+          </ScopedForm>
         </Card>
       )}
 
       {data && (
         <FormActionBar
           secondary={
-            <FormActions
-              resource="redirects"
-              targets={[{ id: id || "new", label: redirect?.old_path ?? "New redirect", type: redirect?.to_kind }]}
-              data={form.data}
-              save={save}
-            />
+            <FormActions {...scope} />
           }
           hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         >

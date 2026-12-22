@@ -7,6 +7,8 @@ import { Field } from "../fields";
 import { useFormState } from "../formstate";
 import type { FieldView, PageRow } from "../types";
 import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
+import { ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { useToast } from "../toast";
 import { pageItemPath } from "../blocks/chooserdata";
 import { humanizeContentType, joinPath, slugify } from "../format";
@@ -74,6 +76,8 @@ export function PageNewPage() {
 
   const backTo = parentParam ? `/pages?section=${parentParam}` : "/pages";
 
+  const scope: FormScope = { resource: "pages", targets: [{ id: "new", label: form.values["title"] || "New page", type: form.values["content_type"] }], data: form.data, save };
+
   return (
     <div>
       <PageHeader
@@ -89,13 +93,7 @@ export function PageNewPage() {
           <Card.Header>
             <SectionTitle>Page details</SectionTitle>
           </Card.Header>
-          <form
-            id="page-new-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
+          <ScopedForm id="page-new-form" scope={scope} locked={busy}>
             <Card.Content className="space-y-5">
               {data.fields.map((f) => (
                 <Field
@@ -117,7 +115,7 @@ export function PageNewPage() {
                 The page is created as a draft. You can add content on the next screen and publish it when it is ready.
               </MutedText>
             </Card.Content>
-          </form>
+          </ScopedForm>
         </Card>
       )}
 

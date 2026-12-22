@@ -7,6 +7,7 @@ import { Button, Input, Label, ListBox, ScrollShadow, Select, TextField } from "
 import { api, ApiError, uploadDocument, uploadMedia } from "../api";
 import { Field } from "../fields";
 import { useFormState } from "../formstate";
+import { FormScopeContext, type FormScope } from "../extensions";
 import type { FieldView, MediaDocument, MediaImage, PageRow } from "../types";
 import { thumbURL } from "../types";
 import {
@@ -129,6 +130,7 @@ function MediaUploadPanel({
   const pickFile = (f: File | null) => {
     if (f && !acceptsFile(f.name, formats)) {
       setFile(null);
+      setTitle(titleFromFile(title, null, file));
       setError(`${f.name} is not one of the types this field accepts (${formats.join(", ")}).`);
       return;
     }
@@ -232,7 +234,7 @@ function MediaUploadPanel({
 }
 
 // SnippetCreatePanel is the form for a new snippet. The modal's footer submits it by id.
-function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (id: number) => void }) {
+function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; table: string; onCreated: (id: number) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { data, error: loadError } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
@@ -242,9 +244,7 @@ function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (i
   const form = useFormState(data?.fields ?? []);
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    e.stopPropagation(); // as above
+  async function save() {
     if (!data || busy) return;
     setBusy(true);
     setError("");
@@ -257,12 +257,26 @@ function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (i
     }
   }
 
+  const scope: FormScope = { resource: "snippets", targets: [{ id: "new", label: "New entry", type: table }], data: form.data, save };
+
   return (
-    <form id="snippet-create-form" onSubmit={submit} className="space-y-3">
+    <form
+      id={formId}
+      onSubmit={(e) => {
+        e.preventDefault();
+        e.stopPropagation(); // as above
+        void save();
+      }}
+      className="space-y-3"
+    >
       {failed && <p className="text-xs text-danger">{failed}</p>}
       <ScrollShadow.Root className="max-h-90 space-y-3 pr-1">
         {data ? (
-          data.fields.map((f) => <Field key={f.name} field={f} form={form} />)
+          <FormScopeContext.Provider value={scope}>
+            {data.fields.map((f) => (
+              <Field key={f.name} field={f} form={form} />
+            ))}
+          </FormScopeContext.Provider>
         ) : (
           <MutedText>Loading the form…</MutedText>
         )}
@@ -497,7 +511,7 @@ export function SnippetChooser({
           type
             ? {
                 label: "Add snippet",
-                render: (onCreated) => <SnippetCreatePanel table={type} onCreated={onCreated} />,
+                render: (formId, onCreated) => <SnippetCreatePanel formId={formId} table={type} onCreated={onCreated} />,
               }
             : undefined
         }
@@ -540,7 +554,7 @@ export function SnippetPicker({ table, value, onChange }: { table: string; value
         initialId={value}
         create={{
           label: "Add snippet",
-          render: (onCreated) => <SnippetCreatePanel table={table} onCreated={onCreated} />,
+          render: (formId, onCreated) => <SnippetCreatePanel formId={formId} table={table} onCreated={onCreated} />,
         }}
         emptyHint={<span className="mt-1 block">No snippets of this type yet.</span>}
         onPick={(id) => onChange(id)}

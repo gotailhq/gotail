@@ -50,8 +50,8 @@ export function NumberControl({
   name?: string;
   help?: ReactNode;
 }) {
-  const num = value == null || !Number.isFinite(Number(value)) ? undefined : Number(value);
-  const whole = Number.isInteger(step) && Number.isInteger(num ?? 0);
+  const num = value == null || value === "" ? NaN : Number(value);
+  const whole = Number.isInteger(step) && (Number.isNaN(num) || Number.isInteger(num));
   return (
     <NumberField.Root
       className="w-full"
@@ -60,6 +60,8 @@ export function NumberControl({
       step={step}
       formatOptions={{ maximumFractionDigits: whole ? 0 : 15 }}
       commitBehavior="validate" // clamping would show another number than is stored
+      validationBehavior="aria" // the server says what is wrong, where the browser would only block the form
+      isInvalid={num < (min ?? -Infinity) || num > (max ?? Infinity)}
       aria-label={name}
       value={num}
       onChange={(n) => onChange(Number.isFinite(n) ? n : null)}

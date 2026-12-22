@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Tabs } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { PERM, hasPermission, useAuth } from "../auth";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
 import { useFormState } from "../formstate";
@@ -40,6 +41,7 @@ const TAB_STRIP_GAP = 12;
 
 export function PageEditPage() {
   const { id } = useParams();
+  const { user } = useAuth();
   const [busy, setBusy] = useState(false);
   const [openTab, setOpenTab] = useState("");
   // The tab strip, and the scroll position before a tab switch.
@@ -89,7 +91,7 @@ export function PageEditPage() {
 
   async function save() {
     if (!data || busy) return;
-    if (!form.dirty) {
+    if (!form.hasEdits()) {
       // Save stays enabled, because HeroUI's disabled style is hard to read.
       toast("ok", "No changes to save");
       return;
@@ -116,15 +118,15 @@ export function PageEditPage() {
     failure.clear();
     try {
       // Publish acts on the stored draft, so save unsaved edits first.
-      if (form.dirty) await form.submit((body) => api.put(`/pages/${id}`, body));
+      if (form.hasEdits()) await form.submit((body) => api.put(`/pages/${id}`, body));
       await api.post(`/pages/${id}/publish`, undefined);
       toast("ok", isLive ? "Page republished" : "Page published");
       setBlamedTab("");
-      await invalidateApi("/pages");
     } catch (err) {
       failure.show(err, "Failed to publish");
       if (err instanceof ApiError) openBlamedTab(err.fields);
     } finally {
+      await invalidateApi("/pages"); // also after a refusal: the draft may be saved
       setBusy(false);
     }
   }
@@ -166,6 +168,8 @@ export function PageEditPage() {
   if (!data) return null;
 
   const { page, fields } = data;
+  const can = (perm: string) => hasPermission(user, perm);
+  const offersUnpublish = page.live && can(PERM.pageUnpublish);
 
   const tabs = tabsOf(fields);
   const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
@@ -298,43 +302,47 @@ export function PageEditPage() {
           <Button type="button" isPending={busy} onPress={save}>
             Save draft
           </Button>
-          <Dropdown>
-            <Button
-              type="button"
-              size="sm"
-              className="gotail-menu-trigger"
-              aria-label="Publishing actions"
-              isDisabled={busy}
-            >
-              <ButtonGroup.Separator className="gotail-group-separator" />
-              <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
-            </Button>
-            <Dropdown.Popover placement="bottom end">
-              <Dropdown.Menu aria-label="Publishing actions">
-                <Dropdown.Item
-                  id="publish"
-                  textValue={isLive ? "Republish" : "Publish"}
-                  isDisabled={page.live && !page.has_unpublished_changes && !form.dirty}
-                  onAction={publish}
-                  className="flex flex-col items-start gap-1"
-                >
-                  <Label>{isLive ? "Republish" : "Publish"}</Label>
-                  <Description>Saves the draft and puts it on the live site.</Description>
-                </Dropdown.Item>
-                {page.live ? (
-                  <Dropdown.Item
-                    id="unpublish"
-                    textValue="Unpublish"
-                    onAction={unpublish}
-                    className="flex flex-col items-start gap-1"
-                  >
-                    <Label>Unpublish</Label>
-                    <Description>Takes the page off the live site, keeping the draft.</Description>
-                  </Dropdown.Item>
-                ) : null}
-              </Dropdown.Menu>
-            </Dropdown.Popover>
-          </Dropdown>
+          {(can(PERM.pagePublish) || offersUnpublish) && (
+            <Dropdown>
+              <Button
+                type="button"
+                size="sm"
+                className="gotail-menu-trigger"
+                aria-label="Publishing actions"
+                isDisabled={busy}
+              >
+                <ButtonGroup.Separator className="gotail-group-separator" />
+                <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
+              </Button>
+              <Dropdown.Popover placement="bottom end">
+                <Dropdown.Menu aria-label="Publishing actions">
+                  {can(PERM.pagePublish) ? (
+                    <Dropdown.Item
+                      id="publish"
+                      textValue={isLive ? "Republish" : "Publish"}
+                      isDisabled={page.live && !page.has_unpublished_changes && !form.dirty}
+                      onAction={publish}
+                      className="flex flex-col items-start gap-1"
+                    >
+                      <Label>{isLive ? "Republish" : "Publish"}</Label>
+                      <Description>Saves the draft and puts it on the live site.</Description>
+                    </Dropdown.Item>
+                  ) : null}
+                  {offersUnpublish ? (
+                    <Dropdown.Item
+                      id="unpublish"
+                      textValue="Unpublish"
+                      onAction={unpublish}
+                      className="flex flex-col items-start gap-1"
+                    >
+                      <Label>Unpublish</Label>
+                      <Description>Takes the page off the live site, keeping the draft.</Description>
+                    </Dropdown.Item>
+                  ) : null}
+                </Dropdown.Menu>
+              </Dropdown.Popover>
+            </Dropdown>
+          )}
         </ButtonGroup>
       </FormActionBar>
 

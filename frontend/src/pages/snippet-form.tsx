@@ -7,8 +7,8 @@ import { Field, fieldSections } from "../fields";
 import { useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
-import { FormActions } from "../extension-actions";
-import { FormScopeContext, type FormScope } from "../extensions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -86,15 +86,8 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
               <SectionTitle>Details</SectionTitle>
             </Card.Header>
           )}
-          <form
-            id="snippet-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
+          <ScopedForm id="snippet-form" scope={scope} locked={busy}>
             <Card.Content>
-              <FormScopeContext.Provider value={scope}>
                 {secs.map((s, i) => (
                   <FormSection key={i} title={s.title}>
                     {s.fields.map((f) => (
@@ -102,9 +95,8 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
                     ))}
                   </FormSection>
                 ))}
-              </FormScopeContext.Provider>
             </Card.Content>
-          </form>
+          </ScopedForm>
         </Card>
       )}
 

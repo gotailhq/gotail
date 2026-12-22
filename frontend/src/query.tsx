@@ -14,6 +14,7 @@ export const queryClient = new QueryClient({
       staleTime: 30_000,
       gcTime: 5 * 60_000,
       refetchOnWindowFocus: false,
+      structuralSharing: false, // a form must see every answer, even one like the last
     },
   },
 });

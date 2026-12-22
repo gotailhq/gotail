@@ -7,8 +7,8 @@ import { useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
-import { FormActions } from "../extension-actions";
-import { FormScopeContext, type FormScope } from "../extensions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
@@ -61,21 +61,13 @@ export function SettingFormPage() {
             <Card.Header>
               <SectionTitle>Details</SectionTitle>
             </Card.Header>
-            <form
-              id="setting-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void save();
-              }}
-            >
+            <ScopedForm id="setting-form" scope={scope}>
               <Card.Content className="space-y-5">
-                <FormScopeContext.Provider value={scope}>
                   {data.fields.map((f) => (
                     <Field key={f.name} field={f} form={form} />
                   ))}
-                </FormScopeContext.Provider>
               </Card.Content>
-            </form>
+            </ScopedForm>
           </Card>
 
           <FormActionBar secondary={<FormActions {...scope} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>

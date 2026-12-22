@@ -1,5 +1,5 @@
 // The buttons and menus for actions that scripts registered (see extensions.tsx).
-import { useContext, useEffect, useState, type Key } from "react";
+import { useContext, useEffect, useRef, useState, type Key, type ReactNode } from "react";
 import { Button, ButtonGroup, Description, Dropdown, Label } from "@heroui/react";
 
 import {
@@ -35,10 +35,10 @@ type ActionItem = {
   reason: string;
   disabled: boolean;
   running: boolean;
-  // The question to ask before running, or "".
-  ask: () => string;
-  run: () => void;
+  press: () => Press;
 };
+
+type Press = { question: string; run: () => void };
 
 // DEFAULT_LIMIT is how many actions are shown as buttons before a menu takes over.
 const DEFAULT_LIMIT = 3;
@@ -59,18 +59,24 @@ export function ActionControls({
   limit?: number;
   // leading puts the actions before the row's own buttons.
   leading?: boolean;
-  // keepFocus stops a press from taking the focus, and with it the selection, out of a
-  // rich text field.
+  // keepFocus leaves the focus, and with it the selection, in a rich text field.
   keepFocus?: boolean;
   // True while something else on the screen is running.
   groupDisabled?: boolean;
 }) {
-  const [asking, setAsking] = useState<{ item: ActionItem; question: string } | null>(null);
+  const [asking, setAsking] = useState<({ item: ActionItem } & Press) | null>(null);
+  // A confirmed action waits until the dialog is gone, because nothing behind it can be edited.
+  const confirmed = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (asking) return;
+    confirmed.current?.();
+    confirmed.current = undefined;
+  }, [asking]);
   if (actions.length === 0) return null;
   const press = (item: ActionItem) => {
-    const question = item.ask();
-    if (question) setAsking({ item, question });
-    else item.run();
+    const pressed = item.press();
+    if (pressed.question) setAsking({ item, ...pressed });
+    else pressed.run();
   };
   const shared = { layout, variant, groupDisabled, keepFocus, press };
   return (
@@ -88,7 +94,9 @@ export function ActionControls({
           danger={asking.item.spec.tone === "danger"}
           isOpen
           onOpenChange={(open) => !open && setAsking(null)}
-          action={asking.item.run}
+          action={() => {
+            confirmed.current = asking.run;
+          }}
         />
       )}
     </span>
@@ -215,8 +223,7 @@ type Reports = {
   onResults?: (results: unknown[]) => void;
 };
 
-// useActionItems turns actions into buttons. context is asked again for each press, so that
-// an action gets the state of that moment.
+// useActionItems gives an action the context of the moment its button is pressed.
 export function useActionItems(views: ActionView[], context: () => ActionContext, { onRunning, onResults }: Reports = {}): ActionItem[] {
   const [running, setRunning] = useState("");
   const show = (key: string) => {
@@ -228,15 +235,23 @@ export function useActionItems(views: ActionView[], context: () => ActionContext
     reason: why,
     disabled,
     running: running === spec.key,
-    ask: () => askConfirm(spec, context()),
-    run: () => {
-      show(spec.key);
-      void invokeAction(spec, context()).then((results) => {
-        show("");
-        if (results) onResults?.(results);
-      });
+    press: () => {
+      const ctx = context();
+      const run = () => {
+        show(spec.key);
+        void invokeAction(spec, ctx).then((results) => {
+          show("");
+          if (results) (onResults ?? ((r) => toastRefusal(spec, ctx, r)))(results);
+        });
+      };
+      return { question: askConfirm(spec, ctx), run };
     },
   }));
+}
+
+function toastRefusal(spec: ActionSpecBase, ctx: ActionContext, results: unknown[]) {
+  const refused = (results as { ok?: boolean; error?: string }[]).find((r) => r.ok === false);
+  if (refused) ctx.toast("err", refused.error || `${spec.label} failed`);
 }
 
 export function RowActions({
@@ -251,10 +266,25 @@ export function RowActions({
   return <ActionControls layout="row" leading groupDisabled={isDisabled} actions={items} />;
 }
 
-// FormActions goes in FormActionBar's secondary slot.
 export function FormActions(scope: FormScope) {
   const items = useActionItems(useActions({ ...scope, place: "form" }), () => scopeContext(scope));
   return <ActionControls layout="buttons" limit={2} actions={items} />;
+}
+
+// ScopedForm is a screen's form. locked is for one that closes after a save.
+export function ScopedForm({ id, scope, locked, children }: { id: string; scope: FormScope; locked?: boolean; children: ReactNode }) {
+  return (
+    <form
+      id={id}
+      inert={locked}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void scope.save?.();
+      }}
+    >
+      <FormScopeContext.Provider value={scope}>{children}</FormScopeContext.Provider>
+    </form>
+  );
 }
 
 export function BlockActions({ block }: { block: ActionTarget }) {
@@ -265,8 +295,7 @@ export function BlockActions({ block }: { block: ActionTarget }) {
 
 export function RichTextActions({ build }: { build: () => RichText }) {
   const scope = useContext(FormScopeContext);
-  // The selection is not React state, so render again when it changes: a when or why may
-  // depend on it.
+  // The selection is not React state, and a when or why may depend on it.
   const [, setTick] = useState(0);
   useEffect(() => {
     const bump = () => setTick((n) => n + 1);

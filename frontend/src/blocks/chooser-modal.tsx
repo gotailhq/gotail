@@ -1,6 +1,6 @@
 // The dialog of every chooser: a search box, a paged list and a Select button.
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { Button, Modal, Spinner, Table } from "@heroui/react";
 import { PlusIcon } from "../icons";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
@@ -273,7 +273,7 @@ export function ChooseModal<T>({
   toolbar?: ReactNode;
   // A button that replaces the list with a form for a new record. The dialog's footer
   // submits that form by formId, so the panel must not have a submit button of its own.
-  create?: { label: string; formId?: string; render: (onCreated: (id: number) => void, onCancel: () => void) => ReactNode };
+  create?: { label: string; render: (formId: string, onCreated: (id: number) => void, onCancel: () => void) => ReactNode };
   // A creation area that is always visible above the search box, such as the upload panel.
   inlineCreate?: { render: (onCreated: (id: number) => void) => ReactNode };
   // Shown when the list is empty.
@@ -289,6 +289,7 @@ export function ChooseModal<T>({
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const formId = useId();
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   // The pages opened to get to the level on screen. Empty is the top of the tree.
@@ -387,7 +388,7 @@ export function ChooseModal<T>({
 
               {creating && create ? (
                 <div className="rounded-lg border border-border bg-surface-secondary p-3">
-                  {create.render(handleCreated, () => setCreating(false))}
+                  {create.render(formId, handleCreated, () => setCreating(false))}
                 </div>
               ) : (
                 <>
@@ -460,7 +461,7 @@ export function ChooseModal<T>({
                   <Button variant="ghost" onPress={() => setCreating(false)}>
                     Cancel
                   </Button>
-                  <Button type="submit" form={create.formId ?? "snippet-create-form"} variant="primary">
+                  <Button type="submit" form={formId} variant="primary">
                     {create.label}
                   </Button>
                 </>

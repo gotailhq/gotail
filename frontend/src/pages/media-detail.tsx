@@ -7,7 +7,8 @@ import { Field } from "../fields";
 import { useFormState } from "../formstate";
 import type { MediaDetailData } from "../types";
 import { ActionButton, ConfirmAction, ErrorBanner, FailureBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
-import { FormActions } from "../extension-actions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { ExternalLinkIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -30,7 +31,7 @@ export function MediaDetailPage() {
 
   async function save() {
     if (!data || busy) return;
-    if (!form.dirty) {
+    if (!form.hasEdits()) {
       toast("ok", "No changes to save");
       return;
     }
@@ -72,6 +73,8 @@ export function MediaDetailPage() {
 
   const { image, fields } = data;
 
+  const scope: FormScope = { resource: "media", targets: [{ id: id || "new", label: form.values["title"] || "Image", type: image.mime }], data: form.data, save };
+
   return (
     <div>
       <PageHeader
@@ -109,25 +112,19 @@ export function MediaDetailPage() {
           <Card.Header>
             <SectionTitle>Details</SectionTitle>
           </Card.Header>
-          <form
-            id="media-detail-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
+          <ScopedForm id="media-detail-form" scope={scope}>
             <Card.Content className="space-y-5">
               {fields.map((f) => (
                 <Field key={f.name} field={f} form={form} />
               ))}
               <MutedText>Thumbnails and crops are generated from this file; editing these fields never touches it.</MutedText>
             </Card.Content>
-          </form>
+          </ScopedForm>
         </Card>
       </div>
 
       <FormActionBar
-        secondary={<FormActions resource="media" targets={[{ id: id || "new", label: form.values["title"] || "Image", type: data.image.mime }]} data={form.data} save={save} />}
+        secondary={<FormActions {...scope} />}
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         destructive={
           <ConfirmAction

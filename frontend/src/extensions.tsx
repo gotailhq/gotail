@@ -331,9 +331,9 @@ export type ActionView = { spec: ActionSpecBase; why: string; disabled: boolean 
 // viewOf says how an action is offered. One that does not fit the targets is left out, or
 // disabled with the reason when unfit is set.
 function viewOf(spec: ActionSpecBase, ctx: ActionContext, held: (perm?: string) => boolean, targets?: ActionTarget[], unfit = false): ActionView[] {
-  if (!held(spec.perm) || !askWhen(spec, ctx)) return [];
+  if (!held(spec.perm)) return [];
   const fits = !targets || fitsTargets(spec, targets);
-  if (!fits && !unfit) return [];
+  if ((!fits && !unfit) || !askWhen(spec, ctx)) return [];
   const why = fits ? askWhy(spec, ctx) : reasonFor(spec, targets);
   return [{ spec, why, disabled: !!why }];
 }

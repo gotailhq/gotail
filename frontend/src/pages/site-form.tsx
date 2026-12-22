@@ -7,7 +7,8 @@ import { useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
-import { FormActions } from "../extension-actions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
@@ -43,6 +44,8 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
     }
   }
 
+  const scope: FormScope = { resource: "sites", targets: [{ id: id || "new", label: form.values["hostname"] || "Site" }], data: form.data, save };
+
   return (
     <div>
       <PageHeader
@@ -59,7 +62,7 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
           <Card.Header>
             <SectionTitle>Site</SectionTitle>
           </Card.Header>
-          <form id="site-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <ScopedForm id="site-form" scope={scope} locked={busy}>
             <Card.Content className="space-y-5">
               {data.fields.map((f) => (
                 <Field key={f.name} field={f} form={form} />
@@ -69,12 +72,12 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
                 the default site.
               </MutedText>
             </Card.Content>
-          </form>
+          </ScopedForm>
         </Card>
       )}
 
       {data && (
-        <FormActionBar secondary={<FormActions resource="sites" targets={[{ id: id || "new", label: form.values["hostname"] || "Site" }]} data={form.data} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions {...scope} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="site-form" isPending={busy}>
             Save site
           </Button>

@@ -7,7 +7,8 @@ import { Field } from "../fields";
 import { useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
-import { FormActions } from "../extension-actions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useFailure } from "../hooks";
 
@@ -46,6 +47,8 @@ export function UserFormPage() {
 
   useSaveShortcut(save);
 
+  const scope: FormScope = { resource: "users", targets: [{ id: "new", label: form.values["email"] || "New account" }], data: form.data, save };
+
   return (
     <div>
       <PageHeader
@@ -61,25 +64,19 @@ export function UserFormPage() {
           <Card.Header>
             <SectionTitle>Account</SectionTitle>
           </Card.Header>
-          <form
-            id="user-new-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
+          <ScopedForm id="user-new-form" scope={scope} locked={busy}>
             <Card.Content className="space-y-5">
               {data.fields.map((f) => (
                 <Field key={f.name} field={f} form={form} />
               ))}
               <MutedText>GoTail does not send invitation emails yet — pass the password on yourself.</MutedText>
             </Card.Content>
-          </form>
+          </ScopedForm>
         </Card>
       )}
 
       {data && (
-        <FormActionBar secondary={<FormActions resource="users" targets={[{ id: "new", label: form.values["email"] || "New account" }]} data={form.data} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions {...scope} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="user-new-form" isPending={busy}>
             Create user
           </Button>

@@ -180,6 +180,124 @@ check("a decimal is not rounded", async (page) => {
 const newSnippet = async (page, table, values) => (await page.api("POST", `/snippets/${table}`, values)).body.id;
 const parts = (...items) => JSON.stringify({ items });
 
+check("a decimal does not block the save button", async (page) => {
+  const id = await newSnippet(page, "movies", { Name: "Solaris" });
+  await page.open(`/snippets/movies/${id}`, input("Name"));
+  if (await value(page, await page.labelled("Stars"))) return "an empty number shows a value";
+  await page.type(await page.labelled("Price"), "1.5");
+  await page.click("Save");
+  await page.until(() => location.pathname.endsWith("/movies"));
+  return same(await field(page, `/snippets/movies/${id}`, "Price"), "1.5");
+});
+
+check("a number out of range is explained", async (page) => {
+  const id = await newSnippet(page, "movies", { Name: "Stalker" });
+  await page.open(`/snippets/movies/${id}`, input("Name"));
+  await page.type(await page.labelled("Stars"), "7");
+  await page.click("Save");
+  return (await toast(page, "must be at most 5")) ? "" : "no reason given";
+});
+
+check("typing while an entry is saved does not lock its form", async (page) => {
+  const id = await newSnippet(page, "movies", { Name: "Mirror" });
+  await page.open(`/snippets/movies/${id}`, input("Name"));
+  await hold(page);
+  await page.type(input("Name"), "Mirror 2");
+  await page.save();
+  await page.until(() => window.held);
+  await page.send("Input.insertText", { text: "x" });
+  await page.run(() => window.release());
+  if (!(await page.until(() => location.pathname.endsWith("/movies")))) return "still on the form";
+  return same(await field(page, `/snippets/movies/${id}`, "Name"), "Mirror 2");
+});
+
+check("a refused publish does not bring the old text back", async (page) => {
+  const path = await newPage(page);
+  await page.open(path, input("headline"));
+  await page.run(() => {
+    const real = window.fetch;
+    window.fetch = (url, init) =>
+      String(url).endsWith("/publish") ? Promise.resolve(new Response('{"error":"not today"}', { status: 403 })) : real(url, init);
+  });
+  await page.type(input("headline"), "New");
+  await page.click("Publishing actions");
+  await page.click("[role=menuitem]");
+  if (!(await toast(page, "not today"))) return "no error";
+  await page.click("a[href='/admin/pages']");
+  await page.until(() => document.querySelector("main table"));
+  await page.run((p) => history.pushState({}, "", `/admin${p}`) ?? dispatchEvent(new PopStateEvent("popstate", { state: {} })), path);
+  await page.until((s) => document.querySelector(s), input("headline"));
+  return same(await value(page, input("headline")), "New");
+});
+
+check("a script can change the text and save it", async (page) => {
+  for (const source of [false, true]) {
+    const path = await newPage(page);
+    await page.open(path, ".editor-surface p");
+    if (source) await page.click("View source");
+    else await page.run(() => getSelection().selectAllChildren(document.querySelector(".editor-surface p")));
+    await page.click("Finish");
+    if (!(await toast(page, "Draft saved"))) return "it was not saved";
+    const problem = same(await field(page, path, "body"), source ? "<p>Text</p>AB" : "<p>AB</p>");
+    if (problem) return problem;
+  }
+});
+
+check("a script action that asks first keeps the selection", async (page) => {
+  const path = await newPage(page);
+  await page.open(path, ".editor-surface p");
+  await page.run(() => getSelection().selectAllChildren(document.querySelector(".editor-surface p")));
+  await page.click("Quote");
+  await page.until(() => document.querySelector("[role=alertdialog]"));
+  await page.click("[role=alertdialog] button:last-of-type");
+  const text = await page.until(() => document.querySelector(".editor-surface").textContent.replace("Text", "") && document.querySelector(".editor-surface").textContent);
+  return same(text, "[Text]");
+});
+
+check("a snippet made two choosers deep is the one that is saved", async (page) => {
+  const path = await newPage(page, { parts: parts({ type: "any_snippet", value: { snippet_type: "movies", snippet_id: 0 } }) });
+  await page.open(path, "main");
+  await page.click("Choose snippet");
+  await page.click("Add snippet");
+  await page.type(await page.labelled("Name"), "Outer movie");
+  await page.click("[role=dialog] form button[type=button]:not([aria-label])");
+  await page.until(() => document.querySelectorAll("[role=dialog]").length === 2);
+  await page.click("Add snippet");
+  await page.until(() => [...document.querySelectorAll("[role=dialog]")].at(-1).querySelector("form input"));
+  await page.run(() => [...document.querySelectorAll("[role=dialog]")].at(-1).querySelector("form input").setAttribute("id", "inner-name"));
+  await page.type("#inner-name", "Inner author");
+  await page.click("Add snippet");
+  await sleep(500);
+  const count = async (table, q) => (await page.api("GET", `/snippets/${table}?q=${q}`)).body.total;
+  return same([await count("authors", "Inner"), await count("movies", "Outer")], [1, 0]);
+});
+
+check("a list goes back when its last page is emptied", async (page) => {
+  await page.run(async () => {
+    for (let i = 0; i < 21; i++) {
+      const form = new FormData();
+      form.append("file", new File([`text ${i}`], `file-${i}.txt`, { type: "text/plain" }));
+      await fetch("/admin/api/documents/upload", { method: "POST", body: form });
+    }
+  });
+  await page.open("/documents", "main table");
+  await page.click("[data-slot=pagination-link]:not([data-active=true])");
+  if (!(await page.until(() => document.querySelectorAll("main tbody tr").length === 1))) return "page 2 did not open";
+  await page.click("main tbody [aria-label^=Delete]");
+  await page.click("[role=alertdialog] button:last-of-type");
+  return (await page.until(() => document.querySelectorAll("main tbody tr").length === 20)) ? "" : "an empty list is left";
+});
+
+check("a value that the server corrects is shown", async (page) => {
+  const made = await page.api("POST", "/users", { email: "trim@example.com", password: "secret123", first_name: "Ann" });
+  await page.open(`/users/${made.body.id}`, input("first_name"));
+  await page.type(input("first_name"), "Ann  ");
+  await page.save();
+  await toast(page, "Account saved");
+  await sleep(300);
+  return same(await value(page, input("first_name")), "Ann");
+});
+
 check("a snippet made in a chooser does not send the form behind it", async (page) => {
   await page.open("/snippets/movies/new", input("Name"));
   await page.type(input("Name"), "Half done");
@@ -251,7 +369,7 @@ check("a block whose type is gone can be removed", async (page) => {
   await page.click("[aria-label='Remove block']");
   await toast(page, "Unsaved edits");
   await page.save();
-  await toast(page, "Draft saved");
+  if (!(await toast(page, "Draft saved"))) return page.run(() => "not saved: " + document.querySelector("main").innerText);
   return same(JSON.parse(await field(page, path, "parts")).items, [{ type: "char", value: "Stays" }]);
 });
 
@@ -299,6 +417,7 @@ check("the sidebar marks one entry", async (page) => {
   const id = await newSnippet(page, "movies", { Name: "Marked" });
   for (const [path, want] of [[`/snippets/movies/${id}`, "Movies"], ["/snippets/authors", "Snippets"]]) {
     await page.open(path, "main h2");
+    await page.until(() => document.querySelector("#admin-sidebar [aria-current=page]"));
     const got = await page.run(() => [...document.querySelectorAll("#admin-sidebar [aria-current=page]")].map((a) => a.textContent));
     const problem = same(got, [want]);
     if (problem) return `${path}: ${problem}`;

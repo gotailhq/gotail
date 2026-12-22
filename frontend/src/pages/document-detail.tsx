@@ -7,7 +7,8 @@ import { Field } from "../fields";
 import { useFormState } from "../formstate";
 import type { DocumentDetailData } from "../types";
 import { ActionButton, ConfirmAction, ErrorBanner, FailureBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
-import { FormActions } from "../extension-actions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { ExternalLinkIcon, FileIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -30,7 +31,7 @@ export function DocumentDetailPage() {
 
   async function save() {
     if (!data || busy) return;
-    if (!form.dirty) {
+    if (!form.hasEdits()) {
       toast("ok", "No changes to save");
       return;
     }
@@ -72,6 +73,8 @@ export function DocumentDetailPage() {
 
   const { document: doc, fields } = data;
 
+  const scope: FormScope = { resource: "documents", targets: [{ id: id || "new", label: form.values["title"] || "Document", type: doc.mime }], data: form.data, save };
+
   return (
     <div>
       <PageHeader
@@ -99,24 +102,18 @@ export function DocumentDetailPage() {
         <Card.Header>
           <SectionTitle>Details</SectionTitle>
         </Card.Header>
-        <form
-          id="document-detail-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-        >
+        <ScopedForm id="document-detail-form" scope={scope}>
           <Card.Content className="space-y-5">
             {fields.map((f) => (
               <Field key={f.name} field={f} form={form} />
             ))}
             <MutedText>Editing these fields never touches the stored file.</MutedText>
           </Card.Content>
-        </form>
+        </ScopedForm>
       </Card>
 
       <FormActionBar
-        secondary={<FormActions resource="documents" targets={[{ id: id || "new", label: form.values["title"] || "Document", type: data.document.mime }]} data={form.data} save={save} />}
+        secondary={<FormActions {...scope} />}
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         destructive={
           <ConfirmAction

@@ -13,6 +13,21 @@ gotailAdmin.ready(function (extras) {
     },
   });
   gotailAdmin.registerRichTextAction({ key: "sign", label: "Add a signature", run: function (ctx) { ctx.richText.insert("Yours"); } });
+  gotailAdmin.registerRichTextAction({
+    key: "quote",
+    label: "Quote",
+    confirm: function () { return "Quote it?"; },
+    run: function (ctx) { ctx.richText.insert("[" + ctx.richText.selection + "]"); },
+  });
+  gotailAdmin.registerRichTextAction({
+    key: "finish",
+    label: "Finish",
+    run: function (ctx) {
+      ctx.richText.insert("A");
+      ctx.richText.insert("B");
+      return ctx.save();
+    },
+  });
   gotailAdmin.registerSnippetAction({
     key: "greet",
     label: "Greet",

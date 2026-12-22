@@ -97,6 +97,8 @@ type movie struct {
 	ID    uint `gorm:"primaryKey"`
 	Name  string
 	Maker snippet.Ref[author]
+	Price float64
+	Stars *int `gotail:"min=1,max=5"`
 }
 
 func (movie) TableName() string                { return "movies" }

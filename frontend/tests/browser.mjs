@@ -184,7 +184,11 @@ class Page {
       const { x, y, width, height } = el.getBoundingClientRect();
       const still = window.lastSpot === `${t} ${x} ${y}`; // not while the screen is moving
       window.lastSpot = `${t} ${x} ${y}`;
-      return width && still ? { x: x + width / 2, y: y + height / 2 } : undefined;
+      const moves = (a) => a.playState === "running" && a.timeline instanceof DocumentTimeline && a.effect?.target?.contains(el);
+      if (!width || !still || document.getAnimations().some(moves)) return undefined;
+      const at = { x: x + width / 2, y: y + height / 2 };
+      const hit = document.elementFromPoint(at.x, at.y);
+      return el.contains(hit) || hit?.closest("label")?.contains(el) ? at : undefined;
     }, target);
     if (!at) throw new Error(`nothing to click: ${target}`);
     await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });

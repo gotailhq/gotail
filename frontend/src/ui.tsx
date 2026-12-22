@@ -722,6 +722,11 @@ export function EmptyState({
 }
 
 export function Pager({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (p: number) => void }) {
+  // Deleting the last rows can leave the list on a page that is gone.
+  const last = Math.max(1, totalPages);
+  useEffect(() => {
+    if (page > last) onPage(last);
+  }, [page, last, onPage]);
   if (!Number.isFinite(totalPages) || totalPages <= 1) return null;
   const pages = pagerWindow(page, totalPages);
   return (

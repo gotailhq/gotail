@@ -116,6 +116,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   const [busy, setBusy] = useState("");
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [inDialog, setInDialog] = useState<number[]>([]);
   const [failures, setFailures] = useState<BulkResult[]>([]);
 
   const can = (perm: string) => hasPermission(user, perm);
@@ -167,9 +168,22 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
       perm: PERM.pageMove,
       why: movable ? "" : "Pages can only be moved together if they are of the same type.",
       icon: <MoveIcon className="size-4" />,
-      run: () => setMoving(true),
+      run: () => {
+        setInDialog(ids);
+        setMoving(true);
+      },
     },
-    { key: "delete", label: "Delete", perm: PERM.pageDelete, why: "", icon: <TrashIcon className="size-4" />, run: () => setDeleting(true) },
+    {
+      key: "delete",
+      label: "Delete",
+      perm: PERM.pageDelete,
+      why: "",
+      icon: <TrashIcon className="size-4" />,
+      run: () => {
+        setInDialog(ids);
+        setDeleting(true);
+      },
+    },
   ];
   const usable = actions.filter((a) => can(a.perm));
 
@@ -339,20 +353,20 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
 
       {moving && (
         <MoveDialog
-          ids={ids}
+          ids={inDialog}
           busy={busy === "move"}
           onClose={() => setMoving(false)}
-          onMove={(parent) => send("move", ids, { parent })}
+          onMove={(parent) => send("move", inDialog, { parent })}
         />
       )}
 
       <ConfirmDialog
-        title={`Delete ${ids.length} page${ids.length === 1 ? "" : "s"}?`}
+        title={`Delete ${inDialog.length} page${inDialog.length === 1 ? "" : "s"}?`}
         body="Everything below them is deleted too. This cannot be undone."
         confirmLabel="Delete"
         isOpen={deleting}
         onOpenChange={setDeleting}
-        action={() => send("delete", ids).then(() => undefined)}
+        action={() => send("delete", inDialog).then(() => undefined)}
       />
 
       {failures.length > 0 && (

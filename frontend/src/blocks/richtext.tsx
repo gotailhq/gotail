@@ -51,8 +51,7 @@ function clearAll(root: HTMLElement): string {
   return out.join("");
 }
 
-// caretOffset is a caret position as a number of characters, which survives a rebuild of
-// the markup.
+// caretOffset is a caret position in characters, which survives a rebuild of the markup.
 function caretOffset(root: HTMLElement, node: Node, offset: number): number {
   const range = document.createRange();
   range.selectNodeContents(root);
@@ -84,6 +83,11 @@ function caretAt(root: HTMLElement, offset: number) {
   selection?.addRange(range);
 }
 
+function selectedIn(root: HTMLElement | null): Range | null {
+  const s = window.getSelection();
+  return s?.anchorNode && root?.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null;
+}
+
 // linkTarget completes an address typed without https:// or mailto:.
 function linkTarget(typed: string): string {
   const url = typed.trim();
@@ -113,11 +117,11 @@ function toggleList(root: HTMLElement) {
 
 export function RichTextEditor({ html, onChange, name = "" }: { html: string; onChange: (html: string) => void; name?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const sourceBox = useRef<HTMLTextAreaElement>(null);
   const [sourceMode, setSourceMode] = useState(false);
   const [source, setSource] = useState(html);
 
-  // The value can arrive after mount. While the editor has the focus it is left alone, so
-  // that typing is not overwritten.
+  // While the editor has the focus it is left alone, so that typing is not overwritten.
   useEffect(() => {
     const el = ref.current;
     if (!el || document.activeElement === el) return;
@@ -125,8 +129,11 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
     document.execCommand("defaultParagraphSeparator", false, "p");
   }, [html, sourceMode]);
 
+  useEffect(() => sourceBox.current?.setSelectionRange(sourceBox.current.value.length, sourceBox.current.value.length), [sourceMode]);
+
   const write = (value: string) => {
     if (ref.current) ref.current.innerHTML = value;
+    if (sourceBox.current) sourceBox.current.value = value;
     setSource(value);
     onChange(value);
   };
@@ -154,14 +161,28 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
     setSourceMode(!sourceMode);
   };
 
-  // What a registered action is given, read again for each call.
-  const build = (): RichText => ({
-    name,
-    html: sourceMode ? source : (ref.current?.innerHTML ?? html),
-    selection: ref.current?.contains(window.getSelection()?.anchorNode ?? null) ? String(window.getSelection()) : "",
-    setHTML: write,
-    insert: (value) => (sourceMode ? write(source + value) : exec("insertHTML", value)),
-  });
+  // What a registered action is given. It keeps the selection, which a dialog takes away.
+  const build = (): RichText => {
+    const area = sourceBox.current;
+    const range = selectedIn(ref.current);
+    return {
+      name,
+      html: area?.value ?? ref.current?.innerHTML ?? html,
+      selection: area ? area.value.slice(area.selectionStart, area.selectionEnd) : String(range ?? ""),
+      setHTML: write,
+      insert: (value) => {
+        if (sourceBox.current) {
+          sourceBox.current.setRangeText(value, sourceBox.current.selectionStart, sourceBox.current.selectionEnd, "end");
+          write(sourceBox.current.value);
+          return;
+        }
+        ref.current?.focus();
+        const now = window.getSelection();
+        if (range && !selectedIn(ref.current)) now?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
+        exec("insertHTML", value);
+      },
+    };
+  };
 
   return (
     <div className="mt-1 overflow-hidden rounded-lg border border-border bg-field">
@@ -224,6 +245,7 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
       />
       {sourceMode && (
         <textarea
+          ref={sourceBox}
           className="min-h-36 w-full resize-y bg-field p-3 font-mono text-base text-foreground outline-none sm:text-xs"
           value={source}
           onChange={(e) => {

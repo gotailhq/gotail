@@ -18,7 +18,8 @@ import {
   SectionTitle,
   UnsavedChangesDialog,
 } from "../ui";
-import { FormActions } from "../extension-actions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import type { FormScope } from "../extensions";
 import { TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -44,7 +45,7 @@ export function UserDetailPage() {
 
   async function save() {
     if (!data || busy) return;
-    if (!form.dirty) {
+    if (!form.hasEdits()) {
       toast("ok", "No changes to save");
       return;
     }
@@ -90,6 +91,8 @@ export function UserDetailPage() {
   const canManage = fields.some((f) => f.name === "role");
   const readOnly = !user.can_edit;
 
+  const scope: FormScope = { resource: "users", targets: [{ id: user.id, label: user.email }], data: form.data, save: readOnly ? undefined : save };
+
   return (
     <div>
       <PageHeader
@@ -120,13 +123,7 @@ export function UserDetailPage() {
         <Card.Header>
           <SectionTitle>Account</SectionTitle>
         </Card.Header>
-        <form
-          id="user-detail-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-        >
+        <ScopedForm id="user-detail-form" scope={scope}>
           <Card.Content className="space-y-5">
             {readOnly && <MutedText>This account is a superuser. Only another superuser can change it.</MutedText>}
             {fields.map((f) => (
@@ -138,12 +135,12 @@ export function UserDetailPage() {
               </MutedText>
             )}
           </Card.Content>
-        </form>
+        </ScopedForm>
       </Card>
 
       <FormActionBar
         hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
-        secondary={<FormActions resource="users" targets={[{ id: user.id, label: user.email }]} data={form.data} save={readOnly ? undefined : save} />}
+        secondary={<FormActions {...scope} />}
         destructive={
           // The API refuses to delete your own account.
           !user.is_self && !readOnly ? (
