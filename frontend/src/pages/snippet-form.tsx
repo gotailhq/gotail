@@ -4,7 +4,6 @@ import { Button, Card, Chip } from "@heroui/react";
 import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
-import { singularName } from "../format";
 import { useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
@@ -40,7 +39,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
     failure.clear();
     try {
       await form.submit((body) => (mode === "new" ? api.post(listPath, body) : api.put(`${listPath}/${id}`, body)));
-      toast("ok", `${name} saved`);
+      toast("ok", "Entry saved");
       await invalidateApi("/snippets");
       nav(listPath);
     } catch (err) {
@@ -54,7 +53,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   async function del() {
     if (mode !== "edit" || !id) return;
     await api.del(`/snippets/${snippetTable}/${id}`);
-    toast("ok", `${name} deleted`);
+    toast("ok", "Entry deleted");
     guard.allow();
     await invalidateApi("/snippets");
     nav(listPath);
@@ -63,7 +62,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   return (
     <div>
       <PageHeader
-        title={mode === "new" ? `Add ${singularName(name) || name}` : `Edit ${singularName(name) || name}`}
+        title={mode === "new" ? "New entry" : "Edit entry"}
         crumbs={[{ label: data?.type_name ?? "Snippets", url: listPath }, { label: mode === "new" ? "New" : "Edit" }]}
       >
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
@@ -118,11 +117,9 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
           destructive={
             mode === "edit" ? (
               <ConfirmAction
-                title={`Delete this ${singularName(name) || name}?`}
+                title="Delete this entry?"
                 body={
-                  <>
-                    <strong>{name}</strong> will be removed, along with anything that references it. This cannot be undone.
-                  </>
+                  <>This entry will be removed. Content that references it will lose it. This cannot be undone.</>
                 }
                 label="Delete"
                 confirmLabel="Delete"

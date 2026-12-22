@@ -30,7 +30,7 @@ import {
 import { useApiQuery } from "../query";
 import { ChooseModal } from "./chooser-modal";
 import { CloseIcon, FileIcon, PagesIcon, SnippetIcon, UploadIcon } from "../icons";
-import { fileSize, singularName } from "../format";
+import { fileSize, titleFromFile } from "../format";
 import { IconAction, MutedText } from "../ui";
 
 function ChooserCard({
@@ -134,11 +134,12 @@ function MediaUploadPanel({
     }
     setError("");
     setFile(f);
-    if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
+    setTitle(titleFromFile(title, f, file));
   };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    e.stopPropagation(); // or React also submits the form the chooser is in
     if (!file || busy) return;
     setBusy(true);
     setError("");
@@ -243,6 +244,7 @@ function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (i
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    e.stopPropagation(); // as above
     if (!data || busy) return;
     setBusy(true);
     setError("");
@@ -368,7 +370,7 @@ export function MediaChooser({
       <ChooserCard
         icon={<FileIcon className="size-5" />}
         thumbnail={isDoc || !sel ? undefined : thumbURL(sel)}
-        title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()} #${value}` : `No ${noun} chosen`}
+        title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()}${noun.slice(1)} #${value}` : `No ${noun} chosen`}
         subtitle={
           isDoc
             ? sel
@@ -443,12 +445,7 @@ export function SnippetChooser({
     [allTypes, pinned]
   );
 
-  const typeName = useMemo(() => typesList.find((t) => t.table === type)?.display_name ?? "", [typesList, type]);
-
-  const pickType = (t: string) => {
-    setType(t);
-    onChange(t, 0);
-  };
+  const typeName = allTypes.find((t) => t.table === value.type)?.display_name;
 
   const showTypePicker = !pinned || pinned.length > 1;
   const clearType = pinned?.length === 1 ? pinned[0] : value.type;
@@ -457,8 +454,8 @@ export function SnippetChooser({
     <div>
       <ChooserCard
         icon={<SnippetIcon className="size-5" />}
-        title={sel?.label ?? (value.id ? `Snippet #${value.id}` : "Choose snippet")}
-        subtitle={typeName || undefined}
+        title={sel?.label ?? (value.id ? `Snippet #${value.id}` : "No snippet chosen")}
+        subtitle={typeName}
         actionLabel={value.type && value.id ? "Change snippet" : "Choose snippet"}
         onOpen={() => setOpen(true)}
         onClear={clearType && value.id ? () => onChange(clearType, 0) : undefined}
@@ -471,10 +468,10 @@ export function SnippetChooser({
           path: (q, page) => (type ? snippetRowsPath(type, q, page) : ""),
           items: snippetChoices,
         }}
-        initialId={value.id}
+        initialId={type === value.type ? value.id : 0}
         toolbar={
           showTypePicker ? (
-            <Select className="w-full" name="snippet-type" value={type || "__none__"} placeholder="— Choose snippet type —" onChange={(v) => pickType(String(v ?? "") === "__none__" ? "" : String(v))}>
+            <Select className="w-full" name="snippet-type" value={type || "__none__"} placeholder="— Choose snippet type —" onChange={(v) => setType(v === "__none__" ? "" : String(v ?? ""))}>
               <Select.Trigger>
                 <Select.Value />
                 <Select.Indicator />
@@ -499,7 +496,7 @@ export function SnippetChooser({
         create={
           type
             ? {
-                label: `Add ${singularName(typeName) || "snippet"}`,
+                label: "Add snippet",
                 render: (onCreated) => <SnippetCreatePanel table={type} onCreated={onCreated} />,
               }
             : undefined
@@ -526,7 +523,7 @@ export function SnippetPicker({ table, value, onChange }: { table: string; value
     <div>
       <ChooserCard
         icon={<SnippetIcon className="size-5" />}
-        title={sel?.label ?? `Snippet #${value}`}
+        title={sel?.label ?? (value ? `Snippet #${value}` : "No snippet chosen")}
         subtitle={typeName || undefined}
         actionLabel={value ? "Change snippet" : "Choose snippet"}
         onOpen={() => setOpen(true)}
@@ -542,7 +539,7 @@ export function SnippetPicker({ table, value, onChange }: { table: string; value
         }}
         initialId={value}
         create={{
-          label: `Add ${singularName(typeName) || "snippet"}`,
+          label: "Add snippet",
           render: (onCreated) => <SnippetCreatePanel table={table} onCreated={onCreated} />,
         }}
         emptyHint={<span className="mt-1 block">No snippets of this type yet.</span>}

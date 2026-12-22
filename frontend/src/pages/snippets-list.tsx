@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { Table } from "@heroui/react";
 import { api } from "../api";
@@ -7,33 +7,20 @@ import { ActionButton, EmptyState, FailureBanner, IconConfirmAction, IconLink, L
 import { RowActions } from "../extension-actions";
 import { PencilIcon, PlusIcon, SnippetIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useFailure } from "../hooks";
-import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
+import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
+import { CHOOSER_PER_PAGE, listParams } from "../blocks/chooserdata";
 
 type ListData = { type_name: string; headers: string[]; rows: { id: number; cells: string[] }[]; total: number };
 
 export function SnippetsListPage() {
   const { table: snippetTable } = useParams();
-  const [query, setQuery] = useState("");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
-  const { data, error: loadError, refetch } = useApiQuery<ListData>(`/snippets/${snippetTable}?${params.toString()}`);
+  const { query, setQuery, q, page, setPage } = useListSearch();
+  const { data, error: loadError, refetch } = useApiQuery<ListData>(`/snippets/${snippetTable}?${listParams(q, page)}`, {
+    placeholderData: keepPreviousData,
+  });
   const failure = useFailure(loadError, "Failed to load snippets");
   const toast = useToast();
   useDocumentTitle(data?.type_name ?? "Snippets");
-
-  // Debounced search: typing settles into q, which restarts at page 1.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const next = query.trim();
-      if (next !== q) {
-        setQ(next);
-        setPage(1);
-      }
-    }, 300);
-    return () => clearTimeout(t);
-  }, [query, q]);
 
   const del = (id: number) =>
     api.del(`/snippets/${snippetTable}/${id}`).then(async () => {
@@ -44,7 +31,6 @@ export function SnippetsListPage() {
   const rows = data?.rows ?? [];
   const total = data?.total ?? 0;
   const name = data?.type_name ?? "Snippets";
-  const singular = name.endsWith("s") ? name.slice(0, -1).toLowerCase() : name.toLowerCase();
   const newPath = `/snippets/${snippetTable}/new`;
 
   return (
@@ -58,26 +44,26 @@ export function SnippetsListPage() {
         }
       >
         <ActionButton to={newPath} icon={<PlusIcon className="size-4" />}>
-          Add {singular}
+          Add entry
         </ActionButton>
       </PageHeader>
 
       <FailureBanner failure={failure} retry={refetch} />
       
-      {data && total === 0 && (
+      {data && total === 0 && !q && (
         <EmptyState
           icon={<SnippetIcon className="size-5" />}
           title={`No ${name.toLowerCase()} yet`}
           description="Snippets are edited in place and stay in sync everywhere they are used."
           action={
             <ActionButton to={newPath} icon={<PlusIcon className="size-4" />}>
-              Add {singular}
+              Add entry
             </ActionButton>
           }
         />
       )}
 
-      {data && total > 0 && (
+      {data && (total > 0 || q) && (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <SearchInput value={query} onChange={setQuery} placeholder={`Search ${name.toLowerCase()}`} />
@@ -115,13 +101,13 @@ export function SnippetsListPage() {
                         ))}
                         <Table.Cell style={{ textAlign: "right" }}>
                           <div className="flex items-center justify-end gap-1">
-                            <RowActions resource="snippets" target={{ id: r.id, label: r.cells[0] || singular, type: snippetTable }} />
-                            <IconLink to={`/snippets/${snippetTable}/${r.id}`} label={`Edit ${r.cells[0] || singular}`} icon={<PencilIcon className="size-4" />} />
+                            <RowActions resource="snippets" target={{ id: r.id, label: r.cells[0] || "entry", type: snippetTable }} />
+                            <IconLink to={`/snippets/${snippetTable}/${r.id}`} label={`Edit ${r.cells[0] || "entry"}`} icon={<PencilIcon className="size-4" />} />
                             <IconConfirmAction
-                              title={`Delete ${singular}`}
+                              title="Delete this entry?"
                               body={
                                 <>
-                                  This {singular} will be removed. Content that references it will lose it. This cannot be undone.
+                                  This entry will be removed. Content that references it will lose it. This cannot be undone.
                                 </>
                               }
                               label="Delete"

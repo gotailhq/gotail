@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button, Chip, Table } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { download } from "../api";
@@ -15,7 +15,7 @@ import {
 } from "../ui";
 import { HistoryIcon, UploadIcon } from "../icons";
 import { DateRangeControl, type DayRange } from "../lazy-controls";
-import { useDocumentTitle, useFailure } from "../hooks";
+import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
 import { useToast } from "../toast";
 import { formatDateTime, parseServerTime } from "../format";
 
@@ -29,13 +29,12 @@ function detailText(row: AuditRow): string {
 const PER_PAGE = 25;
 
 export function AuditLogPage() {
-  const [query, setQuery] = useState("");
   const [action, setAction] = useState("");
   const [failedOnly, setFailedOnly] = useState(false);
   // Empty by default: a preset range would make older entries look missing.
   const [range, setRange] = useState<DayRange>({});
   const [customOpen, setCustomOpen] = useState(false);
-  const [page, setPage] = useState(1);
+  const { query, setQuery, q, page, setPage } = useListSearch();
   const [exporting, setExporting] = useState(false);
   const toast = useToast();
   useDocumentTitle("Audit log");
@@ -43,31 +42,25 @@ export function AuditLogPage() {
   // Shared with the CSV export, so that a download matches what is on screen.
   const filterParams = useMemo(() => {
     const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
+    if (q) params.set("q", q);
     if (action) params.set("action", action);
     if (failedOnly) params.set("failed", "1");
     if (range.start) params.set("from", range.start);
     if (range.end) params.set("to", range.end);
     return params;
-  }, [query, action, failedOnly, range]);
+  }, [q, action, failedOnly, range]);
 
   const listParams = new URLSearchParams(filterParams);
   listParams.set("page", String(page));
   listParams.set("per_page", String(PER_PAGE));
   const { data, error: loadError, refetch } = useApiQuery<ListData>(`/audit?${listParams.toString()}`, {
     placeholderData: keepPreviousData,
+    staleTime: 0,
   });
   const failure = useFailure(loadError, "Failed to load the audit log");
 
   const { data: actionData } = useApiQuery<{ actions: string[] }>("/audit/actions");
   const actions = actionData?.actions ?? [];
-
-  // Not a debounce: useApiQuery above already sends a request for every keystroke, and
-  // this repeats the last one after a pause.
-  useEffect(() => {
-    const t = window.setTimeout(() => void refetch(), query ? 250 : 0);
-    return () => window.clearTimeout(t);
-  }, [filterParams, page, refetch]);
 
   async function exportCSV() {
     if (exporting) return;
@@ -111,10 +104,7 @@ export function AuditLogPage() {
         <div className="min-w-[220px] flex-1">
           <SearchInput
             value={query}
-            onChange={(v) => {
-              setQuery(v);
-              setPage(1);
-            }}
+            onChange={setQuery}
             placeholder={`Search the log (${data?.search_help ?? "action, object, address or who did it"})`}
           />
         </div>

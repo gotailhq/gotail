@@ -1,6 +1,6 @@
-// Checks the admin's forms in a real browser.
+// Checks the admin in a real browser.
 //
-// Usage: node frontend/tests/forms.mjs [part of a check's name]
+// Usage: node frontend/tests/admin.mjs [part of a check's name]
 
 import { sleep, start } from "./browser.mjs";
 
@@ -177,6 +177,141 @@ check("a decimal is not rounded", async (page) => {
   return same(await field(page, path, "price"), "12.34567");
 });
 
+const newSnippet = async (page, table, values) => (await page.api("POST", `/snippets/${table}`, values)).body.id;
+const parts = (...items) => JSON.stringify({ items });
+
+check("a snippet made in a chooser does not send the form behind it", async (page) => {
+  await page.open("/snippets/movies/new", input("Name"));
+  await page.type(input("Name"), "Half done");
+  await page.click("Choose snippet");
+  await page.click("Add snippet");
+  await page.type(`[role=dialog] ${input("Name")}`, "Ann");
+  await page.click("[role=dialog] button[type=submit]");
+  await page.until(() => !document.querySelector("#snippet-create-form"));
+  await sleep(300);
+  const { body } = await page.api("GET", "/snippets/movies");
+  return same(body.rows.some((r) => r.cells[0] === "Half done"), false) || same(await page.run(() => location.pathname), "/admin/snippets/movies/new");
+});
+
+check("cancelling a chooser keeps the choice", async (page) => {
+  const id = await newSnippet(page, "authors", { Name: "Kept" });
+  const path = await newPage(page, { parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: id } }) });
+  await page.open(path, input("title"));
+  await page.click("Change snippet");
+  await page.click("[role=dialog] [data-slot=select-trigger], [role=dialog] .select__trigger");
+  await page.click("Movies");
+  if (!(await page.until(() => document.querySelector("[role=dialog] .select__value").innerText.includes("Movies")))) return "the type did not change";
+  await page.click("Cancel");
+  await sleep(300);
+  return same(await page.run(() => document.body.innerText.includes("Unsaved edits")), false);
+});
+
+check("a formatting button in source view keeps the source", async (page) => {
+  const path = await newPage(page);
+  await page.open(path, "[aria-label='View source']");
+  await page.click("View source");
+  await page.type(".editor-toolbar + div + textarea", "<p>From the source</p>");
+  if (await page.run(() => !document.querySelector("[aria-label=Bold]").disabled)) await page.click("Bold");
+  await page.save();
+  await toast(page, "Draft saved");
+  return same(await field(page, path, "body"), "<p>From the source</p>");
+});
+
+check("the year of a date can be typed again", async (page) => {
+  const path = await newPage(page, { starts: "2024-03-14" });
+  await page.open(path, "[data-type=year]");
+  await page.run(() => document.querySelector("[data-type=year]").focus());
+  for (const digit of "2025") await page.key(digit, `Digit${digit}`);
+  await page.save();
+  await toast(page, "Draft saved");
+  return same((await field(page, path, "starts")).slice(0, 10), "2025-03-14");
+});
+
+check("an old block shows what is stored, not today's default", async (page) => {
+  const path = await newPage(page, { parts: parts({ type: "struct.card", value: { title: "Old" } }) });
+  await page.open(path, input("title"));
+  const shown = await page.run(() => [...document.querySelectorAll("input")].map((i) => i.value));
+  return same([shown.includes("Old"), shown.includes("calm")], [true, false]);
+});
+
+check("a search that finds nothing keeps its box", async (page) => {
+  await newSnippet(page, "movies", { Name: "Alien" });
+  await page.open("/snippets/movies", "input[type=search]");
+  await page.type("input[type=search]", "zzz");
+  if (!(await page.until(() => document.body.innerText.includes("No match for")))) return "no message about the empty result";
+  return same(await page.run(() => [document.activeElement.type, document.activeElement.value]), ["search", "zzz"]);
+});
+
+check("the global search opens what is shown", async (page) => {
+  const alpha = await newSnippet(page, "movies", { Name: "Alphaville" });
+  const beta = await newSnippet(page, "movies", { Name: "Betamax" });
+  const box = "[role=dialog] input";
+  await page.click("Search all content");
+  await page.type(box, "alphaville");
+  if (!(await page.until(() => document.querySelector("[role=listbox] button")?.innerText.includes("Alphaville")))) return "Alphaville was not found";
+  await page.type(box, "betamax");
+  await page.key("Enter", "Enter");
+  await page.until(() => document.querySelector("[role=listbox] button")?.innerText.includes("Betamax"));
+  if (await page.run((id) => location.pathname.endsWith(`/${id}`), alpha)) return "Enter opened a result of the last search";
+  await page.key("Enter", "Enter");
+  return (await page.until((id) => location.pathname.endsWith(`/movies/${id}`), beta)) ? "" : "Enter did not open Betamax";
+});
+
+check("the sidebar marks one entry", async (page) => {
+  const id = await newSnippet(page, "movies", { Name: "Marked" });
+  for (const [path, want] of [[`/snippets/movies/${id}`, "Movies"], ["/snippets/authors", "Snippets"]]) {
+    await page.open(path, "main h2");
+    const got = await page.run(() => [...document.querySelectorAll("#admin-sidebar [aria-current=page]")].map((a) => a.textContent));
+    const problem = same(got, [want]);
+    if (problem) return `${path}: ${problem}`;
+  }
+});
+
+check("a refused move keeps the dialog open", async (page) => {
+  const path = await newPage(page);
+  await page.open("/pages", "main table");
+  await page.click(`[aria-label="Select ${await page.run(async (p) => (await (await fetch(`/admin/api${p}`)).json()).page.breadcrumbs.at(-1).label, path)}"]`);
+  await page.click("Move");
+  await page.click("Top level");
+  await page.run(() => (window.fetch = () => Promise.reject(new Error("offline"))));
+  await page.click("Move here");
+  await toast(page, "The action failed");
+  return same(await page.run(() => !!document.querySelector("[role=dialog]")), true);
+});
+
+check("deleting several pages asks first", async (page) => {
+  const path = await newPage(page);
+  const title = await field(page, path, "title");
+  await page.open("/pages", "main table");
+  await page.click(`[aria-label="Select ${title}"]`);
+  await page.click("Delete");
+  if (!(await page.until(() => document.querySelector("[role=alertdialog]")))) return "no question";
+  return same((await page.api("GET", path)).status, 200);
+});
+
+check("a screen that breaks leaves the sidebar", async (page) => {
+  await page.run(() => {
+    const real = window.fetch;
+    window.fetch = (url, init) => (String(url).startsWith("/admin/api/pages") ? Promise.resolve(new Response("{}")) : real(url, init));
+  });
+  await page.click("Pages");
+  await page.until(() => document.body.innerText.includes("Something went wrong") || document.body.innerText.includes("Unexpected"));
+  page.errors = [];
+  return same(await page.run(() => !!document.querySelector("main")?.innerText.includes("Something went wrong on this screen")), true);
+});
+
+check("an account without access can sign out", async (page, newTab) => {
+  const other = await newTab({ own: true });
+  await other.open("/login", "input");
+  await page.api("POST", "/roles", { name: "readers", permissions: [] });
+  await page.api("POST", "/users", { email: "reader@example.com", password: "secret123", role: "readers", is_active: "1" });
+  const { status } = await other.api("POST", "/login", { email: "reader@example.com", password: "secret123" });
+  if (status !== 200) return `sign-in answered ${status}`;
+  await other.open("/", "button");
+  await other.click("Sign out");
+  return (await other.until(() => location.pathname === "/admin/login" && document.querySelector("input[type=password]"))) ? "" : "still on the same screen";
+});
+
 const { newTab, stop } = await start();
 let failures = 0;
 try {
@@ -191,7 +326,7 @@ try {
       let problem;
       try {
         await page.open("/", "main");
-        problem = (await c.fn(page)) || page.errors.join(" | ");
+        problem = (await c.fn(page, newTab)) || page.errors.join(" | ");
       } catch (err) {
         problem = err.message;
       }

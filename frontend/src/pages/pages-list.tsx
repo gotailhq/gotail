@@ -23,6 +23,7 @@ import { hasPermission, PERM, useAuth } from "../auth";
 import { useToast } from "../toast";
 import {
   ActionButton,
+  ConfirmDialog,
   EmptyState,
   ExternalLink,
   FailureBanner,
@@ -111,7 +112,7 @@ type PagesAction = {
   // Why the action cannot be used on this selection, shown on hover. Empty when it can.
   why: string;
   icon: React.ReactNode;
-  run: (ids: number[]) => Promise<void>;
+  run: () => unknown;
 };
 
 // slot: null keeps React Aria's table from overriding a checkbox's own state.
@@ -123,12 +124,13 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState("");
   const [moving, setMoving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [failures, setFailures] = useState<BulkResult[] | null>(null);
 
   const can = (perm: string) => hasPermission(user, perm);
 
-  // send runs one action on the pages and returns the ones that were refused.
-  async function send(action: string, ids: number[], extra?: Record<string, unknown>): Promise<BulkResult[]> {
+  // send runs one action on the pages and answers whether it worked for all of them.
+  async function send(action: string, ids: number[], extra?: Record<string, unknown>): Promise<boolean> {
     setBusy(action);
     try {
       const answer = await api.post<{ results: BulkResult[] }>("/pages/bulk", { action, ids, ...extra });
@@ -144,11 +146,11 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
       // Keep the failed pages selected, for a second attempt.
       const here = new Set(rows.map((r) => r.id));
       setSelected(new Set(failed.map((r) => r.id).filter((id) => here.has(id))));
-      return failed;
+      return failed.length === 0;
     } catch (e) {
       toast("err", e instanceof ApiError ? e.message : "The action failed");
       // The selection stays, so that the action can be tried again.
-      return [];
+      return false;
     } finally {
       setBusy("");
     }
@@ -162,17 +164,17 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   const someSelected = ids.length > 0 && !allSelected;
 
   const actions: PagesAction[] = [
-    { key: "publish", label: "Publish", perm: PERM.pagePublish, why: "", icon: <UploadIcon className="size-4" />, run: (ids) => send("publish", ids).then(() => undefined) },
-    { key: "unpublish", label: "Unpublish", perm: PERM.pageUnpublish, why: "", icon: <ExternalLinkIcon className="size-4" />, run: (ids) => send("unpublish", ids).then(() => undefined) },
+    { key: "publish", label: "Publish", perm: PERM.pagePublish, why: "", icon: <UploadIcon className="size-4" />, run: () => send("publish", ids) },
+    { key: "unpublish", label: "Unpublish", perm: PERM.pageUnpublish, why: "", icon: <ExternalLinkIcon className="size-4" />, run: () => send("unpublish", ids) },
     {
       key: "move",
       label: "Move",
       perm: PERM.pageMove,
       why: movable ? "" : "Pages can only be moved together if they are of the same type.",
       icon: <MoveIcon className="size-4" />,
-      run: async () => setMoving(true),
+      run: () => setMoving(true),
     },
-    { key: "delete", label: "Delete", perm: PERM.pageDelete, why: "", icon: <TrashIcon className="size-4" />, run: (ids) => send("delete", ids).then(() => undefined) },
+    { key: "delete", label: "Delete", perm: PERM.pageDelete, why: "", icon: <TrashIcon className="size-4" />, run: () => setDeleting(true) },
   ];
   const usable = actions.filter((a) => can(a.perm));
 
@@ -211,7 +213,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                 variant={a.key === "delete" ? "danger-soft" : "secondary"}
                 isPending={busy === a.key}
                 isDisabled={busy !== "" || !!a.why}
-                onPress={() => void a.run(ids)}
+                onPress={() => void a.run()}
               >
                 {a.icon}
                 {a.label}
@@ -306,12 +308,12 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                     </Table.Cell>
                     <Table.Cell className="text-muted">{humanizeContentType(r.type)}</Table.Cell>
                     <Table.Cell>
-                      {r.live ? (
-                        <ExternalLink href={r.url || "/"} className="text-muted hover:text-accent hover:underline" title="Open the live page">
-                          {r.url || "/"}
+                      {r.live && r.url ? (
+                        <ExternalLink href={r.url} className="text-muted hover:text-accent hover:underline" title="Open the live page">
+                          {r.url}
                         </ExternalLink>
                       ) : (
-                        <span className="text-muted">{r.url || "/"}</span>
+                        <span className="text-muted">{r.url || "Not on any site"}</span>
                       )}
                     </Table.Cell>
                     <Table.Cell>
@@ -354,11 +356,11 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                               run: () => void runRegistered(spec, [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }], "row")(),
                             }))}
                         />
-                        {r.live && (
+                        {r.live && r.url && (
                           <IconAction
                             label={`Open ${r.title || "page"} on the live site`}
                             icon={<ExternalLinkIcon className="size-4" />}
-                            href={r.url || "/"}
+                            href={r.url}
                           />
                         )}
                       </div>
@@ -381,14 +383,18 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
           ids={ids}
           busy={busy === "move"}
           onClose={() => setMoving(false)}
-          onMove={async (parent) => {
-            const failed = await send("move", ids, { parent });
-            // A refused page keeps the dialog open, to choose another destination.
-            if (failed.length > 0) return;
-            setMoving(false);
-          }}
+          onMove={(parent) => send("move", ids, { parent })}
         />
       )}
+
+      <ConfirmDialog
+        title={`Delete ${ids.length} page${ids.length === 1 ? "" : "s"}?`}
+        body="Everything below them is deleted too. This cannot be undone."
+        confirmLabel="Delete"
+        isOpen={deleting}
+        onOpenChange={setDeleting}
+        action={() => send("delete", ids).then(() => undefined)}
+      />
 
       {failures && (
         <Modal isOpen onOpenChange={() => setFailures(null)}>
@@ -431,7 +437,7 @@ function MoveDialog({
   ids: number[];
   busy: boolean;
   onClose: () => void;
-  onMove: (parent: number) => Promise<void>;
+  onMove: (parent: number) => Promise<boolean>;
 }) {
   const exclude = ids.length > 0 ? { exclude: ids } : undefined;
   return (
@@ -454,7 +460,7 @@ function MoveDialog({
       }}
       topLevel={{ value: 0, label: "Top level", hint: "Not inside any other page" }}
       emptyHint={<span className="mt-1 block">There is nowhere to move this to.</span>}
-      onPick={(parent) => void onMove(parent)}
+      onPick={onMove}
     />
   );
 }

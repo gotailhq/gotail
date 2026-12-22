@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker, type Blocker } from "react-router-dom";
 import { ApiError } from "./api";
 
-// The value, once it has not changed for ms.
-export function useDebouncedValue<T>(value: T, ms = 300): T {
-  const [settled, setSettled] = useState(value);
+// The search box and the page number of a list. q follows the box after a pause, and starts
+// at page 1 again.
+export function useListSearch() {
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState({ q: "", page: 1 });
   useEffect(() => {
-    const t = setTimeout(() => setSettled(value), ms);
+    const t = setTimeout(() => setAt((a) => (a.q === query.trim() ? a : { q: query.trim(), page: 1 })), 300);
     return () => clearTimeout(t);
-  }, [value, ms]);
-  return settled;
+  }, [query]);
+  const setPage = useCallback((page: number) => setAt((a) => ({ ...a, page })), []);
+  return { query, setQuery, ...at, setPage };
 }
 
 // Sets the browser tab title: "Pages · goTail admin".

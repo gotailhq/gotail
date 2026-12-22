@@ -4,9 +4,20 @@ import { Input, Switch, TextArea } from "@heroui/react";
 import type { BlockView } from "../types";
 import { DateControl, NumberControl } from "../lazy-controls";
 
-export function PrimitiveEditor({ kind, value, onChange, view }: { kind: string; value: any; onChange: (v: any) => void; view?: BlockView }) {
+export function PrimitiveEditor({
+  kind,
+  value,
+  onChange,
+  view,
+  name = view?.label,
+}: {
+  kind: string;
+  value: any;
+  onChange: (v: any) => void;
+  view?: BlockView;
+  name?: string;
+}) {
   const s = typeof value === "string" ? value : "";
-  const name = view?.label;
   switch (kind) {
     case "textarea":
       return <TextArea aria-label={name} className="min-h-24 w-full" value={s} onChange={(e) => onChange(e.target.value)} />;

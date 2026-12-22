@@ -3,7 +3,6 @@ import { Table } from "@heroui/react";
 import { useApiQuery } from "../query";
 import { EmptyState, FailureBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { ChevronRightIcon, PlusIcon, SnippetIcon } from "../icons";
-import { singularName } from "../format";
 import { SNIPPET_TYPES_PATH, type SnippetType } from "../blocks/chooserdata";
 import { useDocumentTitle, useFailure } from "../hooks";
 
@@ -14,7 +13,7 @@ export function SnippetsIndexPage() {
   // Not useSnippetTypes, which would hide a failed request.
   const { data: typesData, error: typesError, refetch } = useApiQuery<{ types: SnippetType[] }>(SNIPPET_TYPES_PATH);
   // The counts are optional, so a failure to load them is not shown.
-  const { data: dash } = useApiQuery<Dash>("/dashboard");
+  const { data: dash } = useApiQuery<Dash>("/dashboard", { staleTime: 0 });
   useDocumentTitle("Snippets");
 
   const types = typesData?.types;
@@ -85,7 +84,7 @@ export function SnippetsIndexPage() {
                             />
                             <IconLink
                               to={`/snippets/${t.table}/new`}
-                              label={`Add ${singularName(t.display_name) || "snippet"}`}
+                              label={`Add to ${t.display_name}`}
                               icon={<PlusIcon className="size-4" />}
                             />
                           </div>

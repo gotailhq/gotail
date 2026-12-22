@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Button, Chip, Modal, Spinner } from "@heroui/react";
-import { keepPreviousData } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "./api";
 import { useApiQuery } from "./query";
@@ -47,28 +46,22 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
     return () => cancelAnimationFrame(raf);
   }, [open]);
 
+  const wanted = query.trim();
   useEffect(() => {
-    const t = setTimeout(() => setQ(query.trim()), SEARCH_DEBOUNCE_MS);
+    const t = setTimeout(() => setQ(wanted), wanted ? SEARCH_DEBOUNCE_MS : 0);
     return () => clearTimeout(t);
-  }, [query]);
+  }, [wanted]);
 
-  // Each term is its own cache entry, so a late answer cannot replace a newer one.
   const path = `/search?q=${encodeURIComponent(q)}&limit=${RESULT_LIMIT}`;
-  const { data, error, isPending, isFetching } = useApiQuery<SearchResponse>(path, {
+  const { data, error, isPending } = useApiQuery<SearchResponse>(path, {
     enabled: !!q,
-    placeholderData: keepPreviousData,
   });
-  const results = useMemo(() => (Array.isArray(data?.results) ? data.results : []), [data]);
-  const loading = !!q && (isPending || isFetching);
+  const loading = wanted !== q || (!!q && isPending);
+  const results = useMemo(() => (q && !loading ? (data?.results ?? []) : []), [data, q, loading]);
 
   useEffect(() => {
     setActive(results.length > 0 ? 0 : -1);
   }, [results]);
-
-  useEffect(() => {
-    if (!error) return;
-    setActive(-1);
-  }, [error]);
 
   const openResult = useCallback(
     (r: SearchResult) => {
@@ -127,8 +120,9 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
                       key={`${r.type}:${r.id}`}
                       type="button"
                       onClick={() => openResult(r)}
-                      // The pointer and the arrows move the same highlight.
+                      // The pointer, the focus and the arrows move the same highlight.
                       onMouseEnter={() => setActive(i)}
+                      onFocus={() => setActive(i)}
                       aria-selected={i === active}
                       className={`flex w-full flex-col gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors ${
                         i === active ? "border-focus bg-accent-soft" : "border-border bg-surface hover:bg-surface-hover"

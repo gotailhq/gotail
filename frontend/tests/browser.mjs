@@ -44,14 +44,22 @@ export async function start() {
   ]);
   const base = await firstMatch(site, "stdout", /(http:\S+)\s/);
   const debug = await firstMatch(chrome, "stderr", /ws:\/\/([^/]+)\//);
+  const browser = await Page.connect((await (await fetch(`http://${debug}/json/version`)).json()).webSocketDebuggerUrl);
   // Every tab acts as if it had the focus, so that several can be used at the same time.
-  const newTab = async () => {
-    const tab = await (await fetch(`http://${debug}/json/new?about:blank`, { method: "PUT" })).json();
-    return Page.open(tab.webSocketDebuggerUrl, base);
+  // One with own set shares no session with the others.
+  const newTab = async ({ own = false } = {}) => {
+    const context = own ? await browser.send("Target.createBrowserContext") : {};
+    const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", ...context });
+    const page = await Page.connect(`ws://${debug}/devtools/page/${targetId}`);
+    page.base = base;
+    await page.send("Runtime.enable");
+    await page.send("Page.enable");
+    await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    return page;
   };
   const stop = async () => {
     site.stdin.end();
-    await (await newTab()).send("Browser.close").catch(() => undefined);
+    await browser.send("Browser.close").catch(() => undefined);
     await sleep(500);
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -63,9 +71,8 @@ export async function start() {
 }
 
 class Page {
-  static async open(url, base) {
+  static async connect(url) {
     const page = new Page();
-    page.base = base;
     page.errors = [];
     page.waiting = new Map();
     page.ws = new WebSocket(url);
@@ -74,9 +81,6 @@ class Page {
       page.ws.onerror = fail;
     });
     page.ws.onmessage = (e) => page.#receive(JSON.parse(e.data));
-    await page.send("Runtime.enable");
-    await page.send("Page.enable");
-    await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     return page;
   }
 
@@ -147,12 +151,14 @@ class Page {
 
   // type replaces what an input holds, with real key events.
   async type(selector, text) {
-    await this.run((s) => {
+    const found = await this.until((s) => {
       const el = document.querySelector(s);
       el.scrollIntoView({ block: "center" });
       el.focus();
       el.select?.();
+      return true;
     }, selector);
+    if (!found) throw new Error(`nothing to type in: ${selector}`);
     await this.send("Input.insertText", { text });
   }
 
@@ -175,8 +181,10 @@ class Page {
         .findLast((b) => b.textContent.trim() === t || b.getAttribute("aria-label") === t);
       if (!el) return undefined;
       el.scrollIntoView({ block: "center" });
-      const r = el.getBoundingClientRect();
-      return r.width ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : undefined;
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const still = window.lastSpot === `${t} ${x} ${y}`; // not while the screen is moving
+      window.lastSpot = `${t} ${x} ${y}`;
+      return width && still ? { x: x + width / 2, y: y + height / 2 } : undefined;
     }, target);
     if (!at) throw new Error(`nothing to click: ${target}`);
     await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });

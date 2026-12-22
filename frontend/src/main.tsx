@@ -10,7 +10,7 @@ import { accountChanged, install } from "./extensions";
 import { QueryProvider } from "./query";
 import { router } from "./router";
 
-// Catches render errors outside the router. The router shows its own error screen.
+// Catches render errors outside the router, which has pages/screen-error.tsx.
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
 

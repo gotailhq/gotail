@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Modal, Spinner, Table } from "@heroui/react";
-import { keepPreviousData } from "@tanstack/react-query";
 import { PlusIcon } from "../icons";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { CheckIcon, ChevronRightIcon } from "../icons";
@@ -284,7 +283,8 @@ export function ChooseModal<T>({
   actionPending?: boolean;
   // The top of the tree as a pick above the list.
   topLevel?: { value: number; label: string; hint?: string };
-  onPick: (id: number) => void;
+  // The dialog stays open when this answers false.
+  onPick: (id: number) => void | Promise<boolean>;
 }) {
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
@@ -297,6 +297,7 @@ export function ChooseModal<T>({
   const browsing = !!browse && q === "";
   const current = trail.length > 0 ? trail[trail.length - 1].id : 0;
 
+  const resource = resourcePath(list.path("", 1));
   useEffect(() => {
     if (open) {
       setQuery("");
@@ -306,7 +307,7 @@ export function ChooseModal<T>({
       setCreating(false);
       setTrail([]);
     }
-  }, [open]);
+  }, [open, resource]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -321,15 +322,16 @@ export function ChooseModal<T>({
   });
 
   // The previous page stays on screen while the next one loads.
-  const { data, isPending } = useApiQuery<T>(list.path(q, page), {
-    enabled: open && !browsing,
-    placeholderData: keepPreviousData,
+  const path = list.path(q, page);
+  const { data, isPending } = useApiQuery<T>(path, {
+    enabled: open && !browsing && path !== "",
+    placeholderData: (rows, from) => (resourcePath(String(from?.queryKey[1])) === resource ? rows : undefined),
   });
   const loaded: FetchResult = data && !browsing ? list.items(data) : { items: [], total: 0 };
   const browseItems: ChooserItem[] = level && browsing && browse ? browse.items(level) : [];
   const items: ChooserItem[] = browsing ? browseItems : loaded.items;
   const total = browsing ? browseItems.length : Number.isFinite(loaded.total) ? loaded.total : loaded.items.length;
-  const loading = open && (browsing ? levelPending : isPending);
+  const loading = open && (browsing ? levelPending : path !== "" && isPending);
   const greyed = browsing && browseItems.some((i) => i.selectable === false);
   // A search has to match the top level's label to show it.
   const topLevelShown = topLevel && (browsing || topLevel.label.toLowerCase().includes(q.toLowerCase()));
@@ -342,9 +344,9 @@ export function ChooseModal<T>({
       setQ("");
       setPage(1);
       setSelected(id);
-      void invalidateApi(resourcePath(list.path("", 1)));
+      void invalidateApi(resource);
     },
-    [list]
+    [resource]
   );
 
   // Select the field's current value once it is in the list.
@@ -471,9 +473,8 @@ export function ChooseModal<T>({
                     variant="primary"
                     isPending={actionPending}
                     isDisabled={selected === null}
-                    onPress={() => {
-                      if (selected !== null) onPick(selected);
-                      onOpenChange(false);
+                    onPress={async () => {
+                      if (selected === null || (await onPick(selected)) !== false) onOpenChange(false);
                     }}
                   >
                     {actionLabel ?? `Select ${noun}`}

@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api, uploadMedia } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
@@ -9,9 +10,9 @@ import { ConfirmAction, EmptyState, FailureBanner, IconAction, MutedText, PageHe
 import { RowActions } from "../extension-actions";
 import { ExternalLinkIcon, ImageIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useFailure } from "../hooks";
-import { fileSize } from "../format";
-import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
+import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
+import { fileSize, titleFromFile } from "../format";
+import { CHOOSER_PER_PAGE, listParams } from "../blocks/chooserdata";
 
 type ListData = { images: MediaImage[]; total: number };
 
@@ -21,32 +22,17 @@ export function MediaListPage() {
   const [altText, setAltText] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [query, setQuery] = useState("");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
+  const { query, setQuery, q, page, setPage } = useListSearch();
   const toast = useToast();
   const nav = useNavigate();
   useDocumentTitle("Images");
 
-  const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
-  const { data, error: loadError } = useApiQuery<ListData>(`/media?${params.toString()}`);
+  const { data, error: loadError } = useApiQuery<ListData>(`/media?${listParams(q, page)}`, { placeholderData: keepPreviousData });
   const failure = useFailure(loadError, "Failed to load images");
-
-  // Debounced search: typing settles into q, which restarts at page 1.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const next = query.trim();
-      if (next !== q) {
-        setQ(next);
-        setPage(1);
-      }
-    }, 300);
-    return () => clearTimeout(t);
-  }, [query, q]);
 
   const pickFile = (f: File | null) => {
     setFile(f);
-    if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
+    setTitle(titleFromFile(title, f, file));
   };
 
   async function upload(e: React.FormEvent) {
@@ -174,7 +160,7 @@ export function MediaListPage() {
             </Card.Content>
           </Card>
 
-          {total === 0 ? (
+          {total === 0 && !q ? (
             <EmptyState
               icon={<ImageIcon className="size-5" />}
               title="No images yet"

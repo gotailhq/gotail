@@ -152,12 +152,9 @@ body {
     transition: none;
   }
 }
-/* No focus ring in action menus: the browser can show it after a mouse click too. A
-   focused item gets a background instead. */
+/* A focused item of an action menu gets a background instead of a ring. */
 [data-slot="menu-item"][data-focus-visible="true"],
-[data-slot="menu-item"]:focus-visible,
-.gotail-menu-trigger[data-focus-visible="true"],
-.gotail-menu-trigger:focus-visible {
+[data-slot="menu-item"]:focus-visible {
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
 }

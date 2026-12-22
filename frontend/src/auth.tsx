@@ -1,10 +1,10 @@
 // The signed-in account. The session is a cookie of the Go server, and /admin/api/me
 // answers with the account and its permissions.
 
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api } from "./api";
-import { queryClient, resetApiCache, useApiQuery } from "./query";
+import { queryClient, useApiQuery } from "./query";
 
 export type User = {
   id: number;
@@ -92,11 +92,16 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   return children;
 }
 
-export async function logout() {
-  try {
-    await api.post<void>("/logout", undefined);
-  } catch {
-    // The client goes to /login regardless.
-  }
-  resetApiCache();
+// LogoutPage ends the session and loads the admin again, so that nothing of this account
+// stays in memory. A link to /logout alone does not sign anybody out.
+export function LogoutPage() {
+  const asked = useLocation().state === "asked";
+  useEffect(() => {
+    if (!asked) return;
+    void api
+      .post("/logout")
+      .catch(() => undefined)
+      .then(() => window.location.replace("/admin/login"));
+  }, [asked]);
+  return asked ? null : <Navigate to="/" replace />;
 }

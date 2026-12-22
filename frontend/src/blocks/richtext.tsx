@@ -97,6 +97,12 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
     if (!sourceMode && el.innerHTML !== html) el.innerHTML = html;
   }, [html, sourceMode]);
 
+  const write = (value: string) => {
+    if (ref.current) ref.current.innerHTML = value;
+    setSource(value);
+    onChange(value);
+  };
+
   const exec = (cmd: string, arg?: string) => {
     ref.current?.focus();
     document.execCommand(cmd, false, arg);
@@ -106,35 +112,31 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
   const toggleSource = () => {
     if (!sourceMode) {
       setSource(ref.current?.innerHTML ?? html);
-      setSourceMode(true);
     } else {
-      if (ref.current) ref.current.innerHTML = source;
-      setSourceMode(false);
-      onChange(source);
+      write(source);
     }
+    setSourceMode(!sourceMode);
   };
 
   // What a registered action is given, read again for each call.
   const build = (): RichText => ({
     name,
-    html: ref.current?.innerHTML ?? html,
-    selection: window.getSelection()?.toString() ?? "",
-    setHTML: (value) => {
-      if (ref.current) ref.current.innerHTML = value;
-      onChange(value);
-    },
-    insert: (value) => exec("insertHTML", value),
+    html: sourceMode ? source : (ref.current?.innerHTML ?? html),
+    selection: ref.current?.contains(window.getSelection()?.anchorNode ?? null) ? String(window.getSelection()) : "",
+    setHTML: write,
+    insert: (value) => (sourceMode ? write(source + value) : exec("insertHTML", value)),
   });
 
   return (
     <div className="mt-1 overflow-hidden rounded-lg border border-border bg-field">
       <div className="editor-toolbar flex flex-wrap items-center gap-1.5 border-b border-separator bg-surface-secondary px-2 py-1.5">
-        <IconAction label="Bold" icon={<BoldIcon className="size-4" />} onPress={() => exec("bold")} onMouseDown={keepSelection} />
-        <IconAction label="Italic" icon={<ItalicIcon className="size-4" />} onPress={() => exec("italic")} onMouseDown={keepSelection} />
-        <IconAction label="Heading" icon={<HeadingIcon className="size-4" />} onPress={() => exec("formatBlock", "h2")} onMouseDown={keepSelection} />
-        <IconAction label="Bulleted list" icon={<ListIcon className="size-4" />} onPress={() => exec("insertUnorderedList")} onMouseDown={keepSelection} />
+        <IconAction label="Bold" icon={<BoldIcon className="size-4" />} onPress={() => exec("bold")} isDisabled={sourceMode} onMouseDown={keepSelection} />
+        <IconAction label="Italic" icon={<ItalicIcon className="size-4" />} onPress={() => exec("italic")} isDisabled={sourceMode} onMouseDown={keepSelection} />
+        <IconAction label="Heading" icon={<HeadingIcon className="size-4" />} onPress={() => exec("formatBlock", "h2")} isDisabled={sourceMode} onMouseDown={keepSelection} />
+        <IconAction label="Bulleted list" icon={<ListIcon className="size-4" />} onPress={() => exec("insertUnorderedList")} isDisabled={sourceMode} onMouseDown={keepSelection} />
         <IconAction
           label="Insert link"
+          isDisabled={sourceMode}
           icon={<LinkIcon className="size-4" />}
           onPress={() => {
             const url = window.prompt("Link URL");
@@ -144,6 +146,7 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
         />
         <IconAction
           label="Clear formatting"
+          isDisabled={sourceMode}
           icon={<EraserIcon className="size-4" />}
           onPress={() => {
             const el = ref.current;

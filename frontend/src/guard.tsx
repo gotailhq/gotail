@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { EmptyState, PageHeader } from "./ui";
 import { LockIcon } from "./icons";
-import { hasPermission, logout, PERM, useAuth } from "./auth";
+import { hasPermission, PERM, useAuth } from "./auth";
 import { useDocumentTitle } from "./hooks";
 
 const reasons: Record<string, string> = {
@@ -38,7 +38,7 @@ export function NoAdminAccessPage() {
             </>
           }
           action={
-            <Button size="sm" variant="primary" onPress={() => void logout().then(() => nav("/login"))}>
+            <Button size="sm" variant="primary" onPress={() => nav("/logout", { state: "asked" })}>
               Sign out
             </Button>
           }

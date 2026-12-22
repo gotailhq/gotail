@@ -9,7 +9,7 @@ import { RichTextEditor } from "./richtext";
 import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
 import { RawJsonEditor } from "./rawjson";
 import { ExtensionBlockEditor, useBlockEditor } from "../extensions";
-import { initialBlockValue, type StreamItem } from "./streamfield";
+import { defaultBlockValue, initialBlockValue, type StreamItem } from "./streamfield";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { IconAction } from "../ui";
 import { BlockActions } from "../extension-actions";
@@ -144,10 +144,8 @@ export function BlockEditor({
       );
     case "struct":
       const fieldValues = (view.fields ?? []).map((f: BlockField) => {
-        if (v[f.name] !== undefined && v[f.name] !== null) return v[f.name];
-        if (f.default !== undefined && f.default !== null) return f.default;
-        if (f.block) return initialBlockValue(f.block);
-        return undefined;
+        // Not the declared default: it is for new blocks, and is not what the site shows.
+        return v[f.name] ?? (f.block ? defaultBlockValue(f.block.kind) : undefined);
       });
       return (
         <div className="mt-1 space-y-3">
@@ -155,7 +153,7 @@ export function BlockEditor({
             <div key={f.name}>
               <Label className="block text-sm font-medium">{f.label}</Label>
               {f.kind ? (
-                <PrimitiveEditor kind={f.kind} value={fieldValues[i]} onChange={(nv) => onChange({ ...v, [f.name]: nv })} />
+                <PrimitiveEditor kind={f.kind} value={fieldValues[i]} onChange={(nv) => onChange({ ...v, [f.name]: nv })} name={f.label} />
               ) : f.block ? (
                 <BlockEditor
                   view={f.block}

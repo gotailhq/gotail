@@ -23,7 +23,7 @@ export function DashboardPage() {
   const { user, siteName } = useAuth();
   useDocumentTitle("Dashboard");
 
-  const { data, error: loadError } = useApiQuery<Dash>("/dashboard");
+  const { data, error: loadError } = useApiQuery<Dash>("/dashboard", { staleTime: 0 });
   // The dashboard sends display names only; the types add the table to link to.
   const snippetTypes = useSnippetTypes();
   const error = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the dashboard") : "";

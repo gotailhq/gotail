@@ -132,7 +132,7 @@ function pageItem(row: PageRow, why: string): ChooserItem {
   return {
     id: row.id,
     title: row.title || `#${row.id}`,
-    subtitle: row.url || "/",
+    subtitle: row.url || "Not on any site",
     meta: humanizeContentType(row.type),
     status: row.live ? (row.has_unpublished_changes ? "published + draft" : "published") : "draft",
     subpages: row.numchild ?? 0,

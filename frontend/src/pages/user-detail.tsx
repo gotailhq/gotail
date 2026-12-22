@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api } from "../api";
+import { hasPermission, PERM, useAuth } from "../auth";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
 import { useFormState } from "../formstate";
@@ -26,6 +27,7 @@ type UserData = { user: UserDetail; fields: FieldView[] };
 
 export function UserDetailPage() {
   const { id } = useParams();
+  const { user: me } = useAuth();
   const [busy, setBusy] = useState(false);
 
   const { data, error: loadError } = useApiQuery<UserData>(`/users/${id}`);
@@ -105,7 +107,7 @@ export function UserDetailPage() {
         ) : (
           <Chip color="default" variant="soft">{user.role_label || user.role || "No group"}</Chip>
         )}
-        {canManage && (
+        {canManage && hasPermission(me, PERM.settingsView) && (
           <ActionButton to="/settings/groups" variant="outline" size="sm">
             Manage groups
           </ActionButton>

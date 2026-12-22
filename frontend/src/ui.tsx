@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Link, useHref, useNavigate } from "react-router-dom";
+import { Link, useHref, useLinkClickHandler, useNavigate } from "react-router-dom";
 import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
 import type { Failure } from "./hooks";
 import type { Crumb } from "./types";
@@ -154,17 +154,10 @@ export function LinkButton({
   title?: string;
   className?: string;
 }) {
-  const nav = useNavigate();
-  const href = useHref(to);
+  const go = useLinkClickHandler(to);
   return (
-    <HeroLink
-      href={href}
-      className={className}
-      onClick={(e) => {
-        e.preventDefault();
-        nav(to);
-      }}
-    >
+    // The handler leaves Ctrl+click and the like to the browser.
+    <HeroLink href={useHref(to)} className={className} onClick={(e) => go(e as React.MouseEvent<HTMLAnchorElement>)}>
       <span title={title}>{children}</span>
     </HeroLink>
   );
@@ -362,21 +355,12 @@ export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
 }
 
 function CrumbItem({ crumb, isLast }: { crumb: Crumb; isLast: boolean }) {
-  const nav = useNavigate();
-  const href = useHref(crumb.url ?? "/");
   return (
     <li className="breadcrumbs__item" aria-current={isLast ? "page" : undefined}>
       {crumb.url && !isLast ? (
-        <a
-          href={href}
-          className="breadcrumbs__link"
-          onClick={(e) => {
-            e.preventDefault();
-            nav(crumb.url!);
-          }}
-        >
+        <Link to={crumb.url} className="breadcrumbs__link">
           {crumb.label}
-        </a>
+        </Link>
       ) : (
         <span className="breadcrumbs__link" data-current="true">
           {crumb.label}
@@ -417,6 +401,7 @@ export function ConfirmDialog({
   const isShown = isOpen ?? open;
   // Every close goes through here, so a controlled dialog tells its owner as well.
   const setShown = (next: boolean) => {
+    if (next) setError(null);
     setOpen(next);
     onOpenChange?.(next);
   };

@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { ExtensionIcon, useRegistry, useScreenWatch } from "./extensions";
 import { Button } from "@heroui/react";
-import { hasPermission, logout, PERM, useAuth, type User } from "./auth";
+import { hasPermission, PERM, useAuth, type User } from "./auth";
 import { mark } from "./brand";
 import { initials } from "./format";
 import { useSnippetTypes } from "./blocks/chooserdata";
@@ -37,10 +37,7 @@ function typeIcon(icon: string | null, fallback: ReactNode): ReactNode {
   return null;
 }
 
-function isActive(pathname: string, to: string) {
-  if (to === "/") return pathname === "/";
-  return pathname === to || pathname.startsWith(to + "/");
-}
+const isActive = (pathname: string, to: string) => pathname === to || pathname.startsWith(to + "/");
 
 function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate: () => void }) {
   return (
@@ -161,7 +158,6 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
       });
     }
   }
-  const isDirectSnippetPage = snippetTypes.some((t) => loc.pathname === `/snippets/${t.table}`);
   if (snippetTypes.some((t) => !t.direct)) {
     contentItems.push({ to: "/snippets", label: "Snippets", icon: <SnippetIcon className="size-4" />, perm: PERM.snippetView });
   }
@@ -177,7 +173,6 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
       });
     }
   }
-  const isDirectSettingsPage = settingTypes.some((t) => loc.pathname === `/settings/${t.table}`);
 
   // Entries that scripts registered (see extensions.tsx).
   const registered = useRegistry();
@@ -190,6 +185,11 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   const visibleContent = contentItems.filter((i) => can(i.perm));
   const visibleSite = siteItems.filter((i) => can(i.perm));
   const showTeam = can(PERM.userManage);
+  // The longest match, because a direct type's entry is also below /snippets or /settings.
+  const active = [...visibleContent, ...visibleSite, { to: "/users" }]
+    .map((i) => i.to)
+    .filter((to) => isActive(loc.pathname, to))
+    .sort((a, b) => b.length - a.length)[0];
 
   const sidebar = (
     <aside
@@ -209,7 +209,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
         >
           <img src={mark} alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg object-contain" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-base font-semibold tracking-tight text-white">goTail</span>
+            <span className="block truncate text-base font-semibold tracking-tight text-white">GoTail</span>
             {siteName && (
               <span className="block truncate text-xs text-zinc-400" title={siteName}>
                 {siteName}
@@ -239,8 +239,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
               <NavLink
                 key={item.to}
                 item={item}
-                // A direct type's own page would match /snippets by prefix too.
-                active={isActive(loc.pathname, item.to) && (item.to !== "/snippets" || !isDirectSnippetPage)}
+                active={item.to === active}
                 onNavigate={() => setNavOpen(false)}
               />
             ))}
@@ -250,7 +249,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
           <NavGroup title="Team">
             <NavLink
               item={{ to: "/users", label: "Users", icon: <UsersIcon className="size-4" /> }}
-              active={isActive(loc.pathname, "/users")}
+              active={active === "/users"}
               onNavigate={() => setNavOpen(false)}
             />
           </NavGroup>
@@ -261,8 +260,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
               <NavLink
                 key={item.to}
                 item={item}
-                // A direct type's own page would match /settings by prefix too.
-                active={isActive(loc.pathname, item.to) && (item.to !== "/settings" || !isDirectSettingsPage)}
+                active={item.to === active}
                 onNavigate={() => setNavOpen(false)}
               />
             ))}
@@ -271,7 +269,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
       </nav>
 
       <div className="mt-4 border-t border-white/10 pt-3">
-        {user && <AccountRow user={user} onLogout={() => void logout().then(() => nav("/login"))} />}
+        {user && <AccountRow user={user} onLogout={() => nav("/logout", { state: "asked" })} />}
       </div>
     </aside>
   );
@@ -305,7 +303,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
           </Button>
           <span className="flex items-center gap-2 font-semibold">
             <img src={mark} alt="" width={24} height={24} className="size-6 rounded-md object-contain" />
-            goTail
+            GoTail
           </span>
           {siteName && <span className="truncate text-sm text-muted">{siteName}</span>}
         </header>

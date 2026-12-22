@@ -1,9 +1,11 @@
-// Command uitest serves a small site for frontend/tests/forms.mjs. It prints its address and
+// Command uitest serves a small site for frontend/tests/admin.mjs. It prints its address and
 // stops when its standard input closes.
 package main
 
 import (
+	"context"
 	"fmt"
+	"html/template"
 	"io"
 	"log"
 	"net"
@@ -18,17 +20,45 @@ import (
 	"github.com/gotailhq/gotail/core/richtext"
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
+
+type articleParts struct{}
+
+func (articleParts) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.CharBlock{}, anySnippet{}, card}
+}
+
+var card = blocks.RegisterStructBlock("struct.card",
+	blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+	blocks.StructField{Name: "tone", Block: blocks.CharBlock{}, Default: "calm"},
+)
+
+// anySnippet is a project's own block, edited with one of the admin's editors.
+type anySnippet struct {
+	SnippetType string `json:"snippet_type"`
+	SnippetID   uint   `json:"snippet_id"`
+}
+
+func (anySnippet) Type() string                                        { return "any_snippet" }
+func (anySnippet) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{Label: "Any snippet"} }
+func (anySnippet) Validate() error                                     { return nil }
+func (anySnippet) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
+func (anySnippet) Describe() streamfield.BlockView {
+	return streamfield.BlockView{Kind: "snippet_chooser", SnippetTypes: []string{"authors", "movies"}}
+}
 
 type article struct {
 	page.BasePage `gorm:"embedded"`
-	Headline      string            `json:"headline"`
-	Notes         string            `json:"notes" gorm:"type:text"`
-	Body          richtext.RichText `json:"body"`
-	Cover         media.ImageRef    `json:"cover"`
-	Rating        int               `json:"rating" gotail:"min=1,max=5"`
-	Price         float64           `json:"price"`
-	Starts        *time.Time        `json:"starts" gotail:"date"`
+	Headline      string                           `json:"headline"`
+	Notes         string                           `json:"notes" gorm:"type:text"`
+	Body          richtext.RichText                `json:"body"`
+	Parts         streamfield.Schema[articleParts] `json:"parts"`
+	Cover         media.ImageRef                   `json:"cover"`
+	Rating        int                              `json:"rating" gotail:"min=1,max=5"`
+	Price         float64                          `json:"price"`
+	Starts        *time.Time                       `json:"starts" gotail:"date"`
 }
 
 func (article) ContentType() string          { return "models.Article" }
@@ -60,6 +90,20 @@ func (author) EditFields() []snippet.FieldGroup { return nil }
 func (author) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 func (author) Defaults() map[string]any         { return nil }
 
+type movie struct {
+	ID    uint `gorm:"primaryKey"`
+	Name  string
+	Maker snippet.Ref[author]
+}
+
+func (movie) TableName() string                { return "movies" }
+func (movie) DisplayName() string              { return "Movies" }
+func (movie) ListFields() []string             { return []string{"Name"} }
+func (movie) SearchFields() []string           { return []string{"Name"} }
+func (movie) EditFields() []snippet.FieldGroup { return nil }
+func (movie) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{Direct: true} }
+func (movie) Defaults() map[string]any         { return nil }
+
 func main() {
 	dir, err := os.MkdirTemp("", "gotail-uitest-")
 	check(err)
@@ -72,12 +116,14 @@ func main() {
 		MediaDir:  filepath.Join(dir, "media"),
 	})
 	check(err)
+	streamfield.RegisterBlock(anySnippet{})
 	app.RegisterPageType(&article{})
 	app.RegisterSetting(&options{})
 	app.RegisterSnippet(&author{})
-	script, err := os.ReadFile("frontend/tests/forms-extension.js")
+	app.RegisterSnippet(&movie{})
+	script, err := os.ReadFile("frontend/tests/admin-extension.js")
 	check(err)
-	app.RegisterAdminScript("forms-extension.js", script)
+	app.RegisterAdminScript("admin-extension.js", script)
 	app.Setup()
 	_, err = app.CreateSuperuser("admin@example.com", "secret123", "Ada", "Admin")
 	check(err)

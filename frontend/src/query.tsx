@@ -55,9 +55,3 @@ export function invalidateApi(...prefixes: string[]): Promise<void> {
     )
   ).then(() => undefined);
 }
-
-// resetApiCache empties the cache at sign-out, because the next account must not see what
-// this one had open.
-export function resetApiCache() {
-  queryClient.clear();
-}
