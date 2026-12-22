@@ -240,7 +240,7 @@ func (b RegexBlock) Validate() error {
 	if b.Pattern == "" {
 		return errors.New("pattern is required")
 	}
-	re, err := regexp.Compile(`^` + b.Pattern + `$`)
+	re, err := regexp.Compile(`^(?:` + b.Pattern + `)$`)
 	if err != nil {
 		return fmt.Errorf("invalid pattern %q: %w", b.Pattern, err)
 	}

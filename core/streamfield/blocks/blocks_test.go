@@ -156,6 +156,7 @@ func TestFieldValidationTable(t *testing.T) {
 		{"decimal bad", blocks.DecimalBlock{Value: "12.5.7"}, true},
 		{"regex fullmatch", blocks.RegexBlock{Pattern: `^\d+$`, Value: "42"}, false},
 		{"regex no match", blocks.RegexBlock{Pattern: `\d+`, Value: "abc"}, true},
+		{"regex matches one choice of two", blocks.RegexBlock{Pattern: `cat|dog`, Value: "catfish"}, true},
 		{"regex bad pattern", blocks.RegexBlock{Pattern: `(`, Value: "x"}, true},
 	}
 	for _, c := range cases {
