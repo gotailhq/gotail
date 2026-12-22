@@ -504,3 +504,16 @@ func TestRoleNameValidation(t *testing.T) {
 		t.Errorf("NormalizeRoleName = %q", got)
 	}
 }
+
+func TestAGroupIsSavedWithItsPermissionsOrNotAtAll(t *testing.T) {
+	env := setup(t)
+	if err := env.db.Migrator().DropTable(&rbac.RolePermission{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.sto.CreateRole(rbac.Role{Name: "half"}, []rbac.Perm{rbac.PermPageView}); err == nil {
+		t.Fatal("a group was created without a place for its permissions")
+	}
+	if exists, err := env.sto.RoleExists("half"); err != nil || exists {
+		t.Errorf("the group without permissions exists: %v, %v", exists, err)
+	}
+}

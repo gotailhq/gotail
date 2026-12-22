@@ -376,10 +376,12 @@ func (s *Store) CreateRole(role Role, perms []Perm) error {
 	// Reusing the name of a deleted default group does not make this one a default.
 	role.IsBuiltIn = false
 	rp := uniquePermissions(perms)
-	if err := s.db.Create(&role).Error; err != nil {
-		return fmt.Errorf("rbac: creating role: %w", err)
-	}
-	if err := s.savePermissions(s.db, role.Name, rp); err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&role).Error; err != nil {
+			return fmt.Errorf("rbac: creating role: %w", err)
+		}
+		return s.savePermissions(tx, role.Name, rp)
+	}); err != nil {
 		return err
 	}
 	return s.policiesChanged()
