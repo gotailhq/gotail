@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -930,6 +931,10 @@ func (a *App) Run(addr string) error {
 	if !a.setupDone.Load() {
 		panic("gotail: Run needs a prepared app; call app.Setup() before app.Run()")
 	}
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
 	a.StartAuditRetention()
 	a.PruneRevisions()
 	a.pruneSessions()
@@ -942,23 +947,31 @@ func (a *App) Run(addr string) error {
 	if a.cfg.Debug {
 		handler = logRequests(handler, os.Stdout)
 	}
-	srv := &http.Server{Addr: addr, Handler: handler}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop) // a second signal ends the program at once
+	defer stop()
+	return serve(ctx, l, handler)
+}
 
-	go func() {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-		<-sig
-		fmt.Println("Stopping the server…")
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
-	}()
+const shutdownTimeout = 10 * time.Second
 
-	err := srv.ListenAndServe()
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
+func serve(ctx context.Context, l net.Listener, handler http.Handler) error {
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(l) }()
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
 	}
-	return err
+	fmt.Println("Stopping the server…")
+	wait, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if errors.Is(srv.Shutdown(wait), context.DeadlineExceeded) {
+		fmt.Printf("Some requests were still running after %s and were cut off.\n", shutdownTimeout)
+		return srv.Close()
+	}
+	return nil
 }
 
 // setupLink returns the link for creating the first admin, or "" when a superuser

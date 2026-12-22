@@ -1,0 +1,62 @@
+package gotail
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+)
+
+func TestStoppingWaitsForRunningRequests(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, finish := make(chan struct{}), make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-finish
+		_, _ = io.WriteString(w, "done")
+	})
+	ctx, stop := context.WithCancel(context.Background())
+	stopped, answer := make(chan error, 1), make(chan string, 1)
+	go func() { stopped <- serve(ctx, l, handler) }()
+	go func() {
+		res, err := http.Get("http://" + l.Addr().String())
+		if err != nil {
+			answer <- err.Error()
+			return
+		}
+		body, _ := io.ReadAll(res.Body)
+		answer <- string(body)
+	}()
+
+	<-started
+	stop()
+	select {
+	case err := <-stopped:
+		t.Fatalf("the server stopped during a request: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(finish)
+	if got := <-answer; got != "done" {
+		t.Errorf("the running request got %q", got)
+	}
+	if err := <-stopped; err != nil {
+		t.Errorf("stopping reported %v", err)
+	}
+}
+
+func TestRunReportsATakenAddress(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	app := adminExtrasApp(t, Config{})
+	if err := app.Run(l.Addr().String()); err == nil {
+		t.Error("Run gave no error for an address in use")
+	}
+}
