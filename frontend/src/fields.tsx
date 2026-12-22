@@ -15,7 +15,8 @@ export type FormState = {
   dirty: boolean;
   setValue: (name: string, value: string) => void;
   setCheckedValue: (name: string, checked: boolean) => void;
-  reset: () => void;
+  // Sends the form. Edits made while send is running stay unsaved edits.
+  submit: <T>(send: (body: Record<string, string>) => Promise<T>) => Promise<T>;
   // The page being edited, which its own blocks' page choosers leave out.
   excludePageId?: number;
 };
@@ -243,12 +244,12 @@ export function Field({
     case "number": {
       const raw = form.values[field.name] ?? "";
       return withHint(
-        <NumberControl value={raw} onChange={(n) => set(n == null ? "" : String(n))} min={field.min} max={field.max} step={field.step} label={labelText} help={help} />
+        <NumberControl value={raw} onChange={(n) => set(n == null ? "" : String(n))} min={field.min} max={field.max} step={field.step} label={<Label>{labelText}</Label>} help={help} />
       );
     }
     case "datetime": {
       const mode = field.date_mode ?? "datetime";
-      return withHint(<DateControl mode={mode} value={form.values[field.name] ?? ""} onChange={set} label={labelText} help={help} />);
+      return withHint(<DateControl mode={mode} value={form.values[field.name] ?? ""} onChange={set} label={<Label>{labelText}</Label>} help={help} />);
     }
     case "file":
       // A native input, because HeroUI's TextField does not expose the chosen file.

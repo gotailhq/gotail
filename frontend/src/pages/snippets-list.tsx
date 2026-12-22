@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Table } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
-import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, LinkButton, MutedText, PageHeader, Pager, SearchInput, TableSurface } from "../ui";
+import { ActionButton, EmptyState, FailureBanner, IconConfirmAction, IconLink, LinkButton, MutedText, PageHeader, Pager, SearchInput, TableSurface } from "../ui";
 import { RowActions } from "../extension-actions";
 import { PencilIcon, PlusIcon, SnippetIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
 
 type ListData = { type_name: string; headers: string[]; rows: { id: number; cells: string[] }[]; total: number };
@@ -19,9 +19,7 @@ export function SnippetsListPage() {
   const [page, setPage] = useState(1);
   const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
   const { data, error: loadError, refetch } = useApiQuery<ListData>(`/snippets/${snippetTable}?${params.toString()}`);
-  const [dismissed, setDismissed] = useState("");
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load snippets") : "";
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load snippets");
   const toast = useToast();
   useDocumentTitle(data?.type_name ?? "Snippets");
 
@@ -64,14 +62,7 @@ export function SnippetsListPage() {
         </ActionButton>
       </PageHeader>
 
-      {message && (
-        <ErrorBanner onDismiss={() => setDismissed(message)}>
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
       
       {data && total === 0 && (
         <EmptyState

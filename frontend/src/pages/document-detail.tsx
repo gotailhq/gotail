@@ -1,27 +1,24 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import type { DocumentDetailData } from "../types";
-import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, ErrorBanner, FailureBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { FormActions } from "../extension-actions";
 import { ExternalLinkIcon, FileIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
 // The editable fields include those that the project's Config.DocumentModel adds.
 export function DocumentDetailPage() {
   const { id } = useParams();
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [dismissed, setDismissed] = useState("");
 
   const { data, error: loadError } = useApiQuery<DocumentDetailData>(`/documents/${id}`);
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the document") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load the document");
 
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -38,14 +35,13 @@ export function DocumentDetailPage() {
       return;
     }
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      await api.put(`/documents/${id}`, formPayload(data.fields, form));
+      await form.submit((body) => api.put(`/documents/${id}`, body));
       toast("ok", "Document saved");
-      form.reset();
       await invalidateApi("/documents");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save the document");
+      failure.show(err, "Failed to save the document");
     } finally {
       setBusy(false);
     }
@@ -65,7 +61,7 @@ export function DocumentDetailPage() {
   if (loadError && !data) {
     return (
       <div>
-        <ErrorBanner>{failed}</ErrorBanner>
+        <ErrorBanner>{failure.message}</ErrorBanner>
         <ActionButton to="/documents" variant="outline">
           Back to documents
         </ActionButton>
@@ -86,7 +82,7 @@ export function DocumentDetailPage() {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       <div className="mb-6 flex max-w-3xl items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-secondary text-muted">

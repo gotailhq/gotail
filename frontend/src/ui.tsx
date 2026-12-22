@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { createPortal } from "react-dom";
 import { Link, useHref, useNavigate } from "react-router-dom";
 import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
+import type { Failure } from "./hooks";
 import type { Crumb } from "./types";
 import { logo } from "./brand";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon } from "./icons";
@@ -23,6 +24,20 @@ export function ErrorBanner({ children, onDismiss }: { children: ReactNode; onDi
         </Button>
       )}
     </Alert>
+  );
+}
+
+export function FailureBanner({ failure, retry }: { failure: Failure; retry?: () => unknown }) {
+  if (!failure.message) return null;
+  return (
+    <ErrorBanner onDismiss={failure.dismiss}>
+      {failure.message}
+      {retry && (
+        <button type="button" onClick={() => void retry()} className="ml-2 cursor-pointer underline">
+          Retry
+        </button>
+      )}
+    </ErrorBanner>
   );
 }
 

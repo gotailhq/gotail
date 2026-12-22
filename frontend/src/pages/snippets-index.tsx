@@ -1,13 +1,11 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Table } from "@heroui/react";
-import { ApiError } from "../api";
 import { useApiQuery } from "../query";
-import { EmptyState, ErrorBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
+import { EmptyState, FailureBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { ChevronRightIcon, PlusIcon, SnippetIcon } from "../icons";
 import { singularName } from "../format";
 import { SNIPPET_TYPES_PATH, type SnippetType } from "../blocks/chooserdata";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 
 type Dash = { snippets: { name: string; count: number }[] };
 
@@ -17,13 +15,11 @@ export function SnippetsIndexPage() {
   const { data: typesData, error: typesError, refetch } = useApiQuery<{ types: SnippetType[] }>(SNIPPET_TYPES_PATH);
   // The counts are optional, so a failure to load them is not shown.
   const { data: dash } = useApiQuery<Dash>("/dashboard");
-  const [dismissed, setDismissed] = useState("");
   useDocumentTitle("Snippets");
 
   const types = typesData?.types;
   const listed = (types ?? []).filter((t) => !t.direct);
-  const failed = typesError ? (typesError instanceof ApiError ? typesError.message : "Failed to load snippet types") : "";
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(typesError, "Failed to load snippet types");
   const counts: Record<string, number> = Object.fromEntries((dash?.snippets ?? []).map((s) => [s.name, s.count]));
 
   const total = listed.length;
@@ -39,14 +35,7 @@ export function SnippetsIndexPage() {
         }
       />
 
-      {message && (
-        <ErrorBanner onDismiss={() => setDismissed(message)}>
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
       
       {types && types.length === 0 && (
         <EmptyState

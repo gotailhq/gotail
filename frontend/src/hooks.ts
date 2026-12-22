@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker, type Blocker } from "react-router-dom";
+import { ApiError } from "./api";
 
 // The value, once it has not changed for ms.
 export function useDebouncedValue<T>(value: T, ms = 300): T {
@@ -21,6 +22,30 @@ export function useDocumentTitle(title?: string) {
       document.title = previous;
     };
   }, [title]);
+}
+
+export type Failure = {
+  message: string;
+  // Shows why an action failed: what the API said, or else the fallback.
+  show: (err: unknown, fallback?: string) => void;
+  clear: () => void;
+  dismiss: () => void;
+};
+
+const reasonOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
+
+export function useFailure(loadError: Error | null, fallback: string): Failure {
+  const [action, setAction] = useState("");
+  const [dismissed, setDismissed] = useState<Error | null>(null);
+  return {
+    message: action || (loadError && loadError !== dismissed ? reasonOf(loadError, fallback) : ""),
+    show: (err, text = "") => setAction(typeof err === "string" ? err : reasonOf(err, text)),
+    clear: () => setAction(""),
+    dismiss: () => {
+      setAction("");
+      setDismissed(loadError);
+    },
+  };
 }
 
 export type UnsavedGuard = {
@@ -78,10 +103,15 @@ export function useSaveShortcut(save: () => void | Promise<void>) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        void ref.current();
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      // A number field passes on what is typed when it loses the focus.
+      const input = document.activeElement;
+      if (input instanceof HTMLInputElement) {
+        input.blur();
+        input.focus();
       }
+      setTimeout(() => void ref.current());
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

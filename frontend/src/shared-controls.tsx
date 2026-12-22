@@ -9,30 +9,28 @@ import { CalendarIcon } from "./icons";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
+// The year has four digits even while it is being typed: 2, 20, 202, 2026.
+const dayText = (d: { year: number; month: number; day: number }) => `${String(d.year).padStart(4, "0")}-${pad2(d.month)}-${pad2(d.day)}`;
+
 function parseLocalDate(s: string): CalendarDate | null {
-  if (!s) return null;
   const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (!m) return null;
-  return new CalendarDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  return m && new CalendarDate(Number(m[1]), Number(m[2]), Number(m[3]));
 }
 
 function parseLocalDateTime(s: string): CalendarDateTime | null {
   const d = parseLocalDate(s);
   if (!d) return null;
-  // "YYYY-MM-DDTHH:mm[:ss]" without a zone parses as local time.
-  const dt = new Date(s);
-  if (isNaN(dt.getTime())) return null;
-  return new CalendarDateTime(d.year, d.month, d.day, dt.getHours(), dt.getMinutes());
+  const t = parseLocalTime(s.slice(s.indexOf("T") + 1));
+  return new CalendarDateTime(d.year, d.month, d.day, t?.hour ?? 0, t?.minute ?? 0);
 }
 
 function parseLocalTime(s: string): Time | null {
-  if (!s) return null;
   const m = s.match(/^(\d{1,2}):(\d{1,2})/);
   if (!m) return null;
   return new Time(Number(m[1]), Number(m[2]));
 }
 
-// onChange gets null when the input is cleared.
+// onChange gets null when the input is cleared. name labels a control without a label.
 export function NumberControl({
   value,
   onChange,
@@ -40,6 +38,7 @@ export function NumberControl({
   max,
   step,
   label,
+  name,
   help,
 }: {
   value: any;
@@ -48,17 +47,20 @@ export function NumberControl({
   max?: number;
   step?: number;
   label?: ReactNode;
+  name?: string;
   help?: ReactNode;
 }) {
   const num = value == null || !Number.isFinite(Number(value)) ? undefined : Number(value);
-  // With step 1 the control would round a fraction away.
-  const effectiveStep = step ?? (String(value ?? "").includes(".") ? 0.01 : 1);
+  const whole = Number.isInteger(step) && Number.isInteger(num ?? 0);
   return (
     <NumberField.Root
       className="w-full"
       minValue={min}
       maxValue={max}
-      step={effectiveStep}
+      step={step}
+      formatOptions={{ maximumFractionDigits: whole ? 0 : 15 }}
+      commitBehavior="validate" // clamping would show another number than is stored
+      aria-label={name}
       value={num}
       onChange={(n) => onChange(Number.isFinite(n) ? n : null)}
     >
@@ -78,17 +80,19 @@ export function DateControl({
   value,
   onChange,
   label,
+  name,
   help,
 }: {
   mode: "date" | "time" | "datetime";
   value: string;
   onChange: (v: string) => void;
   label?: ReactNode;
+  name?: string;
   help?: ReactNode;
 }) {
   if (mode === "time") {
     return (
-      <TimeField.Root className="w-full" value={parseLocalTime(value)} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
+      <TimeField.Root className="w-full" aria-label={name} value={parseLocalTime(value)} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
         {label}
         <TimeField.Group>
           <TimeField.Input>
@@ -120,7 +124,7 @@ export function DateControl({
   );
   if (mode === "date") {
     return (
-      <DatePicker.Root className="w-full" granularity="day" value={parseLocalDate(value)} onChange={(d) => onChange(d ? `${d.year}-${pad2(d.month)}-${pad2(d.day)}` : "")}>
+      <DatePicker.Root className="w-full" aria-label={name} granularity="day" value={parseLocalDate(value)} onChange={(d) => onChange(d ? dayText(d) : "")}>
         {() => (
           <>
             {label}
@@ -144,9 +148,10 @@ export function DateControl({
   return (
     <DatePicker.Root
       className="w-full"
+      aria-label={name}
       granularity="minute"
       value={parseLocalDateTime(value)}
-      onChange={(dt) => onChange(dt ? `${dt.year}-${pad2(dt.month)}-${pad2(dt.day)}T${pad2(dt.hour)}:${pad2(dt.minute)}:${pad2(dt.second)}` : "")}
+      onChange={(dt) => onChange(dt ? `${dayText(dt)}T${pad2(dt.hour)}:${pad2(dt.minute)}:${pad2(dt.second)}` : "")}
     >
       {({ state }) => (
         <>

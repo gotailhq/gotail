@@ -1,14 +1,13 @@
 // The Settings screen: cards for the admin's own sections, and a table of the project's
 // setting types without a sidebar entry of their own.
 
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Card, Table } from "@heroui/react";
-import { ApiError } from "../api";
 import { useApiQuery } from "../query";
 import type { SettingsSection } from "../types";
-import { ActionButton, EmptyState, ErrorBanner, IconLink, LinkButton, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
+import { ActionButton, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
 import { GlobeIcon, GroupsIcon, HistoryIcon, LinkIcon, PencilIcon, PlusIcon, SettingsIcon } from "../icons";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 
 type SettingsData = {
   locales: string;
@@ -65,9 +64,7 @@ export function SettingsPage() {
   useDocumentTitle("Settings");
 
   const { data, error, refetch } = useApiQuery<SettingsData>("/settings");
-  const [dismissed, setDismissed] = useState("");
-  const failed = error ? (error instanceof ApiError ? error.message : "Failed to load settings") : "";
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(error, "Failed to load settings");
 
   const sections = [
     data?.show_sites && (
@@ -104,14 +101,7 @@ export function SettingsPage() {
     <div>
       <PageHeader title="Settings" description="Project configuration: sites, groups, redirects and editable setting types." />
 
-      {message && (
-        <ErrorBanner onDismiss={() => setDismissed(message)}>
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
 
       <div className="max-w-5xl space-y-6">
         {sections.length > 0 && (

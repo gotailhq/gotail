@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError, uploadDocument } from "../api";
+import { api, uploadDocument } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { MediaDocument } from "../types";
-import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
+import { ConfirmAction, EmptyState, FailureBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
 import { RowActions } from "../extension-actions";
 import { ExternalLinkIcon, FileIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 import { fileSize } from "../format";
 import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
 
@@ -20,7 +20,6 @@ function extOf(url: string) {
 }
 
 export function DocumentsListPage() {
-  const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,15 +27,13 @@ export function DocumentsListPage() {
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  const [dismissed, setDismissed] = useState("");
   const toast = useToast();
   const nav = useNavigate();
   useDocumentTitle("Documents");
 
   const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
   const { data, error: loadError } = useApiQuery<ListData>(`/documents?${params.toString()}`);
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load documents") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load documents");
 
   // Debounced search: typing settles into q, which restarts at page 1.
   useEffect(() => {
@@ -63,7 +60,7 @@ export function DocumentsListPage() {
       return;
     }
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
       await uploadDocument(file, title);
       toast("ok", `“${title || file.name}” uploaded`);
@@ -71,7 +68,7 @@ export function DocumentsListPage() {
       setTitle("");
       await invalidateApi("/documents");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Upload failed");
+      failure.show(err, "Upload failed");
     } finally {
       setBusy(false);
     }
@@ -83,7 +80,7 @@ export function DocumentsListPage() {
       toast("ok", "Title saved");
       await invalidateApi("/documents");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save title");
+      failure.show(err, "Failed to save title");
     }
   }
 
@@ -93,7 +90,7 @@ export function DocumentsListPage() {
       toast("ok", "Document deleted");
       await invalidateApi("/documents");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Delete failed");
+      failure.show(err, "Delete failed");
     }
   }
 
@@ -111,7 +108,7 @@ export function DocumentsListPage() {
         }
       />
 
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       {data && (
         <>

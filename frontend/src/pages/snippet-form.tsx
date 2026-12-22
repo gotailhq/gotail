@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
 import { singularName } from "../format";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import type { FieldView } from "../types";
-import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, FormSection, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { FormActions } from "../extension-actions";
 import { HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
 type Form = { type_name: string; fields: FieldView[] };
 
@@ -20,8 +20,6 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   const { data, error: loadError } = useApiQuery<Form>(
     mode === "new" ? `/snippets/${snippetTable}/new` : `/snippets/${snippetTable}/${id}`
   );
-  const [error, setError] = useState("");
-  const [dismissed, setDismissed] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -34,26 +32,19 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   const hasGroups = secs.some((s) => s.title !== "");
   useDocumentTitle(`${mode === "new" ? "New" : "Edit"} ${name}`);
 
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load the form");
 
   async function save() {
     if (!data || busy) return;
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      if (mode === "new") {
-        await api.post(`/snippets/${snippetTable}`, formPayload(data.fields, form));
-      } else {
-        await api.put(`/snippets/${snippetTable}/${id}`, formPayload(data.fields, form));
-      }
+      await form.submit((body) => (mode === "new" ? api.post(listPath, body) : api.put(`${listPath}/${id}`, body)));
       toast("ok", `${name} saved`);
-      form.reset();
-      guard.allow();
       await invalidateApi("/snippets");
       nav(listPath);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save");
+      failure.show(err, "Failed to save");
       setBusy(false);
     }
   }
@@ -78,7 +69,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
       
       {data && (
         <Card className="max-w-3xl">

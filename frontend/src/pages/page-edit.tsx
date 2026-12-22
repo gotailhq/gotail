@@ -4,13 +4,13 @@ import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Tabs } f
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import type { Crumb, FieldView } from "../types";
-import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FormActionBar, FormSection, PageHeader, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, PageHeader, UnsavedChangesDialog } from "../ui";
 import { ChevronDownIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { pageItemPath } from "../blocks/chooserdata";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 import { publish as publishEvent, Slot } from "../extensions";
 import { FormActions } from "../extension-actions";
 
@@ -38,18 +38,9 @@ type FieldTab = { name: string; fields: FieldView[] };
 // The gap in pixels above the tab strip when a tab switch scrolls back to it.
 const TAB_STRIP_GAP = 12;
 
-// The key gives each page a fresh editor. The router reuses the element, so the open tab
-// and a dismissed error would otherwise carry over to the next page.
-export function PageEditRoute() {
-  const { id } = useParams();
-  return <PageEditPage key={id} />;
-}
-
 export function PageEditPage() {
   const { id } = useParams();
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [dismissed, setDismissed] = useState("");
   const [openTab, setOpenTab] = useState("");
   // The tab strip, and the scroll position before a tab switch.
   const strip = useRef<HTMLDivElement>(null);
@@ -76,8 +67,7 @@ export function PageEditPage() {
   }
 
   const { data, error: loadError } = useApiQuery<EditData>(`/pages/${id}`);
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the page") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load the page");
 
   // This page cannot be chosen in its own blocks, where it would link to itself.
   const form = useFormState(data?.fields ?? [], { excludePageId: Number(id) || 0 });
@@ -105,15 +95,15 @@ export function PageEditPage() {
       return;
     }
     setBusy(true);
+    failure.clear();
     try {
-      await api.put(`/pages/${id}`, formPayload(data.fields, form));
+      await form.submit((body) => api.put(`/pages/${id}`, body));
       toast("ok", "Draft saved");
       publishEvent("save", { id, type: data.page.type, data: { ...form.values } });
-      form.reset();
       setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save the draft");
+      failure.show(err, "Failed to save the draft");
       if (err instanceof ApiError) openBlamedTab(err.fields);
     } finally {
       setBusy(false);
@@ -123,18 +113,16 @@ export function PageEditPage() {
   async function publish() {
     if (!data) return;
     setBusy(true);
+    failure.clear();
     try {
       // Publish acts on the stored draft, so save unsaved edits first.
-      if (form.dirty) {
-        await api.put(`/pages/${id}`, formPayload(data.fields, form));
-      }
+      if (form.dirty) await form.submit((body) => api.put(`/pages/${id}`, body));
       await api.post(`/pages/${id}/publish`, undefined);
       toast("ok", isLive ? "Page republished" : "Page published");
-      form.reset();
       setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to publish");
+      failure.show(err, "Failed to publish");
       if (err instanceof ApiError) openBlamedTab(err.fields);
     } finally {
       setBusy(false);
@@ -144,13 +132,13 @@ export function PageEditPage() {
   async function unpublish() {
     if (!data) return;
     setBusy(true);
+    failure.clear();
     try {
       await api.post(`/pages/${id}/unpublish`, undefined);
       toast("ok", "Page unpublished");
-      // No form.reset(): unsaved edits survive taking the page offline.
       await invalidateApi("/pages");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to unpublish");
+      failure.show(err, "Failed to unpublish");
     } finally {
       setBusy(false);
     }
@@ -168,7 +156,7 @@ export function PageEditPage() {
   if (loadError && !data) {
     return (
       <div>
-        <ErrorBanner>{failed}</ErrorBanner>
+        <ErrorBanner>{failure.message}</ErrorBanner>
         <ActionButton to="/pages" variant="outline">
           Back to pages
         </ActionButton>
@@ -196,13 +184,17 @@ export function PageEditPage() {
       <PageHeader
         title={title}
         description={
-          publicPath !== undefined ? (
+          publicPath ? (
             <span className="inline-flex items-center gap-1.5">
               Public URL
-              <ExternalLink href={publicPath || "/"} className="inline-flex items-center gap-1 font-mono text-accent hover:underline">
-                {publicPath || "/"}
-                <ExternalLinkIcon className="size-3.5" />
-              </ExternalLink>
+              {isLive ? (
+                <ExternalLink href={publicPath} className="inline-flex items-center gap-1 font-mono text-accent hover:underline">
+                  {publicPath}
+                  <ExternalLinkIcon className="size-3.5" />
+                </ExternalLink>
+              ) : (
+                <span className="font-mono">{publicPath}</span>
+              )}
             </span>
           ) : undefined
         }
@@ -213,7 +205,7 @@ export function PageEditPage() {
         <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
 
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       {/* The panels stay mounted while hidden, so that their editors keep their state.
           index.css hides them (.tabs__panel[inert]). */}
@@ -266,8 +258,8 @@ export function PageEditPage() {
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
         secondary={
           <>
-            {publicPath !== undefined && (
-              <ExternalButton href={publicPath || "/"} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
+            {isLive && publicPath && (
+              <ExternalButton href={publicPath} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
                 View live
               </ExternalButton>
             )}

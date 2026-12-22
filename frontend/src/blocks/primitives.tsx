@@ -6,14 +6,15 @@ import { DateControl, NumberControl } from "../lazy-controls";
 
 export function PrimitiveEditor({ kind, value, onChange, view }: { kind: string; value: any; onChange: (v: any) => void; view?: BlockView }) {
   const s = typeof value === "string" ? value : "";
+  const name = view?.label;
   switch (kind) {
     case "textarea":
-      return <TextArea className="min-h-24 w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
+      return <TextArea aria-label={name} className="min-h-24 w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
     case "number":
-      return <NumberControl value={value} onChange={onChange} min={view?.min} max={view?.max} step={view?.step} />;
+      return <NumberControl value={value} onChange={onChange} min={view?.min} max={view?.max} step={view?.step} name={name} />;
     case "checkbox":
       return (
-        <Switch isSelected={!!value} onChange={(b) => onChange(b)}>
+        <Switch aria-label={name} isSelected={!!value} onChange={(b) => onChange(b)}>
           <Switch.Content>
             <Switch.Control>
               <Switch.Thumb />
@@ -23,14 +24,14 @@ export function PrimitiveEditor({ kind, value, onChange, view }: { kind: string;
         </Switch>
       );
     case "date":
-      return <DateControl mode="date" value={s} onChange={onChange} />;
+      return <DateControl mode="date" value={s} onChange={onChange} name={name} />;
     case "time":
-      return <DateControl mode="time" value={s} onChange={onChange} />;
+      return <DateControl mode="time" value={s} onChange={onChange} name={name} />;
     case "datetime":
-      return <DateControl mode="datetime" value={s} onChange={onChange} />;
+      return <DateControl mode="datetime" value={s} onChange={onChange} name={name} />;
     default: {
       const type = kind === "email" ? "email" : kind === "url" ? "url" : "text";
-      return <Input type={type} className="w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
+      return <Input aria-label={name} type={type} className="w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
     }
   }
 }

@@ -1,12 +1,11 @@
-import { useState } from "react";
 import { Chip, Table } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { RoleRow } from "../types";
 import {
   ActionButton,
   EmptyState,
-  ErrorBanner,
+  FailureBanner,
   IconConfirmAction,
   IconLink,
   MutedText,
@@ -16,7 +15,7 @@ import {
 import { RowActions } from "../extension-actions";
 import { GroupsIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 
 type ListData = { roles: RoleRow[] };
 
@@ -34,9 +33,7 @@ export function GroupsListPage() {
   useDocumentTitle("Groups");
 
   const { data, error, refetch } = useApiQuery<ListData>("/roles");
-  const [dismissed, setDismissed] = useState("");
-  const failed = error ? (error instanceof ApiError ? error.message : "Failed to load groups") : "";
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(error, "Failed to load groups");
 
   const del = (name: string) =>
     api.del(`/roles/${name}`).then(async () => {
@@ -62,14 +59,7 @@ export function GroupsListPage() {
         </ActionButton>
       </PageHeader>
 
-      {message && (
-        <ErrorBanner onDismiss={() => setDismissed(message)}>
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
 
       {data && roles.length === 0 && (
         <EmptyState

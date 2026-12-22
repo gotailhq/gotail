@@ -24,12 +24,11 @@ import { useToast } from "../toast";
 import {
   ActionButton,
   EmptyState,
-  ErrorBanner,
   ExternalLink,
+  FailureBanner,
   IconAction,
   IconLink,
   LinkButton,
-
   MutedText,
   PageHeader,
   RevisionStatus,
@@ -37,7 +36,7 @@ import {
 } from "../ui";
 import { ChevronRightIcon, ExternalLinkIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { humanizeContentType } from "../format";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 
 type ListData = { rows: PageRow[]; crumbs?: { label: string; url?: string; last?: boolean }[] };
 
@@ -47,9 +46,7 @@ export function PagesListPage() {
   const section = params.get("section");
 
   const { data, error: loadError, refetch } = useApiQuery<ListData>(`/pages${section ? `?parent_id=${section}` : ""}`);
-  const [dismissed, setDismissed] = useState("");
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load pages") : "";
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load pages");
 
   const crumbs = data?.crumbs ?? [];
   const sectionCrumb = crumbs.length > 0 ? crumbs[crumbs.length - 1] : undefined;
@@ -69,14 +66,7 @@ export function PagesListPage() {
         </ActionButton>
       </PageHeader>
 
-      {message && (
-        <ErrorBanner onDismiss={() => setDismissed(message)}>
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
       
       {data && data.rows.length === 0 && (
         <EmptyState

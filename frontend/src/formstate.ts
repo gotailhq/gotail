@@ -1,67 +1,65 @@
 // The state of a form that the API describes as a list of FieldView.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
+import { flushSync } from "react-dom";
 import type { FieldView } from "./types";
 import type { FormState } from "./fields";
 
-type Snapshot = { values: Record<string, string>; checked: Record<string, boolean> };
+type Values = Record<string, string>;
+type Flags = Record<string, boolean>;
+type Content = { values: Values; checked: Flags };
+
+function contentOf(fields: FieldView[]): Content {
+  const out: Content = { values: {}, checked: {} };
+  for (const f of fields) {
+    out.values[f.name] = (f.kind === "select" ? f.options?.find((o) => o.selected)?.value : f.value) ?? "";
+    out.checked[f.name] = !!f.checked;
+  }
+  return out;
+}
+
+// merge takes the new values, but keeps what was edited since base.
+function merge<T>(edited: Record<string, T>, base: Record<string, T>, next: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(next).map(([name, v]) => [name, edited[name] === base[name] ? v : edited[name]]));
+}
+
+const differs = <T,>(a: Record<string, T>, b: Record<string, T>) => Object.keys(a).some((name) => a[name] !== b[name]);
 
 export function useFormState(fields: FieldView[], opts: { excludePageId?: number } = {}): FormState {
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
-  // The description the form was last filled from, so that a re-render keeps the edits.
-  const lastFields = useRef<FieldView[] | null>(null);
-  // The loaded values, used to tell "edited" from "untouched".
-  const snapshot = useRef<Snapshot>({ values: {}, checked: {} });
+  const [seen, setSeen] = useState(fields);
+  // What the server holds, used to tell "edited" from "untouched".
+  const [saved, setSaved] = useState(() => contentOf(fields));
+  const [values, setValues] = useState(saved.values);
+  const [checked, setChecked] = useState(saved.checked);
 
-  useEffect(() => {
-    if (fields.length === 0 || fields === lastFields.current) return;
-    lastFields.current = fields;
-    const v: Record<string, string> = {};
-    const c: Record<string, boolean> = {};
-    for (const f of fields) {
-      if (f.kind === "select") {
-        v[f.name] = f.options?.find((o) => o.selected)?.value ?? "";
-      } else if (f.value !== undefined) {
-        v[f.name] = f.value;
-      }
-      c[f.name] = !!f.checked;
-    }
-    snapshot.current = { values: { ...v }, checked: { ...c } };
-    setValues(v);
-    setChecked(c);
-  }, [fields]);
-
-  const reset = useCallback(() => {
-    setValues({ ...snapshot.current.values });
-    setChecked({ ...snapshot.current.checked });
-  }, []);
-
-  const dirty = useMemo(() => {
-    if (fields.length === 0) return false;
-    return JSON.stringify(values) !== JSON.stringify(snapshot.current.values) || JSON.stringify(checked) !== JSON.stringify(snapshot.current.checked);
-  }, [values, checked, fields.length]);
+  if (fields.length > 0 && fields !== seen) {
+    const next = contentOf(fields);
+    setSeen(fields);
+    setSaved(next);
+    setValues(seen.length > 0 ? merge(values, saved.values, next.values) : next.values);
+    setChecked(seen.length > 0 ? merge(checked, saved.checked, next.checked) : next.checked);
+  }
 
   return {
     values,
     checked,
-    dirty,
+    dirty: differs(values, saved.values) || differs(checked, saved.checked),
     setValue: (name, value) => setValues((s) => ({ ...s, [name]: value })),
     setCheckedValue: (name, b) => setChecked((s) => ({ ...s, [name]: b })),
-    reset,
+    submit: async (send) => {
+      const body: Values = {};
+      for (const f of fields) body[f.name] = f.kind === "checkbox" ? (checked[f.name] ? "1" : "") : values[f.name];
+      const answer = await send(body);
+      // A password is not shown again, unless a new one was typed meanwhile.
+      const sent = { ...values };
+      for (const f of fields) if (f.kind === "password") sent[f.name] = "";
+      // At once, so that a navigation right after it does not find unsaved edits.
+      flushSync(() => {
+        setSaved({ values: sent, checked });
+        setValues((now) => merge(now, values, sent));
+      });
+      return answer;
+    },
     excludePageId: opts.excludePageId,
   };
-}
-
-// Builds the JSON body: every field as a raw string, checkbox as "1"/"".
-export function formPayload(fields: FieldView[], form: FormState): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const f of fields) {
-    if (f.kind === "checkbox") {
-      out[f.name] = form.checked[f.name] ? "1" : "";
-    } else {
-      out[f.name] = form.values[f.name] ?? "";
-    }
-  }
-  return out;
 }

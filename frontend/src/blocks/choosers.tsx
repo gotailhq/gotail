@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { Button, Input, Label, ListBox, ScrollShadow, Select, TextField } from "@heroui/react";
 import { api, ApiError, uploadDocument, uploadMedia } from "../api";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import type { FieldView, MediaDocument, MediaImage, PageRow } from "../types";
 import { thumbURL } from "../types";
 import {
@@ -247,7 +247,7 @@ function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (i
     setBusy(true);
     setError("");
     try {
-      const res = await api.post<{ id: number }>(`/snippets/${table}`, formPayload(data.fields, form));
+      const res = await form.submit((body) => api.post<{ id: number }>(`/snippets/${table}`, body));
       onCreated(res.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save");

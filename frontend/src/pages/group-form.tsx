@@ -1,14 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Checkbox, Chip, Description } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { PermissionGroupView, RoleForm } from "../types";
 import {
   ActionButton,
-  ErrorBanner,
+  FailureBanner,
   FormActionBar,
   MutedText,
   PageHeader,
@@ -18,7 +18,7 @@ import {
 import { FormActions } from "../extension-actions";
 import { GroupsIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
 function PermissionSection({
   group,
@@ -95,15 +95,12 @@ function samePermissions(a: string[], b: string[]): boolean {
 export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
   const { name } = useParams();
   const path = mode === "new" ? "/roles/new" : `/roles/${name}`;
-  const { data } = useApiQuery<RoleForm>(path);
-  const [selected, setSelected] = useState<string[]>([]);
-  // The saved permissions, so that a tick counts as an unsaved edit.
-  const [loaded, setLoaded] = useState<string[]>([]);
-  // seeded is true once the boxes hold the group at this path. Later answers are
-  // ignored, so that a refetch does not undo unsaved ticks.
-  const flag = useRef(path);
-  const seeded = useRef(false);
-  const [error, setError] = useState("");
+  const { data, error: loadError } = useApiQuery<RoleForm>(path);
+  const failure = useFailure(loadError, "Failed to load the group");
+  // The ticked boxes, or null until one is changed.
+  const [ticked, setTicked] = useState<string[] | null>(null);
+  const loaded = data?.permissions.selected ?? [];
+  const selected = ticked ?? loaded;
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -114,48 +111,34 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
   useDocumentTitle(mode === "new" ? "Add group" : "Edit group");
   useSaveShortcut(save);
 
-  if (path !== flag.current) {
-    flag.current = path;
-    seeded.current = false;
-  }
-  if (data && !seeded.current) {
-    seeded.current = true;
-    const current = data.permissions.selected ?? [];
-    setSelected(current);
-    setLoaded(current);
-  }
-
   function toggle(key: string, on: boolean) {
-    setSelected((s) => (on ? (s.includes(key) ? s : [...s, key]) : s.filter((k) => k !== key)));
+    toggleSection([key], on);
   }
 
   function toggleSection(keys: string[], on: boolean) {
-    setSelected((s) => (on ? [...s.filter((k) => !keys.includes(k)), ...keys] : s.filter((k) => !keys.includes(k))));
+    setTicked((now) => [...(now ?? loaded).filter((k) => !keys.includes(k)), ...(on ? keys : [])]);
   }
 
   async function save() {
     if (!data || busy) return;
     const groupName = (form.values["name"] ?? "").trim();
     if (!groupName) {
-      setError("Name is required.");
+      failure.show("Name is required.");
       return;
     }
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      const payload = { ...formPayload(textFields, form), name: groupName, permissions: selected };
-      const saved =
-        mode === "new"
-          ? await api.post<RoleForm>("/roles", payload)
-          : await api.put<RoleForm>(`/roles/${name}`, payload);
+      const saved = await form.submit((body) => {
+        const group = { ...body, name: groupName, permissions: selected };
+        return mode === "new" ? api.post<RoleForm>("/roles", group) : api.put<RoleForm>(`/roles/${name}`, group);
+      });
       toast("ok", mode === "new" ? `Group “${saved.label || saved.name}” created` : "Group saved");
-      form.reset();
-      setLoaded(selected);
       guard.allow();
       await invalidateApi("/roles", "/users");
       nav("/settings/groups");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save the group");
+      failure.show(err, "Failed to save the group");
       setBusy(false);
     }
   }
@@ -182,7 +165,7 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
         )}
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       {data && (
         <>

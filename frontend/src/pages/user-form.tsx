@@ -1,26 +1,23 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, Card } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import type { FieldView } from "../types";
-import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
+import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
 import { FormActions } from "../extension-actions";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useFailure } from "../hooks";
 
 type Form = { fields: FieldView[] };
 
 export function UserFormPage() {
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [dismissed, setDismissed] = useState("");
 
   const { data, error: loadError } = useApiQuery<Form>("/users/new");
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load the form");
 
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -30,19 +27,19 @@ export function UserFormPage() {
   async function save() {
     if (!data || busy) return;
     if (!(form.values["email"] ?? "").trim() || !(form.values["password"] ?? "")) {
-      setError("Email and password are required.");
+      failure.show("Email and password are required.");
       return;
     }
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      const created = await api.post<{ id: number }>("/users", formPayload(data.fields, form));
+      const created = await form.submit((body) => api.post<{ id: number }>("/users", body));
       toast("ok", `${form.values["email"]} can now sign in`);
       // The groups screen counts accounts, so it changes too.
       await invalidateApi("/users", "/roles");
       nav(`/users/${created.id}`, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not create the user");
+      failure.show(err, "Could not create the user");
       setBusy(false);
     }
   }
@@ -57,7 +54,7 @@ export function UserFormPage() {
         crumbs={[{ label: "Users", url: "/users" }, { label: "Add user" }]}
       />
 
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       {data && (
         <Card className="max-w-3xl">

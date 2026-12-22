@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Card } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import type { FieldView, PageRow } from "../types";
-import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
+import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle } from "../ui";
 import { useToast } from "../toast";
 import { pageItemPath } from "../blocks/chooserdata";
 import { humanizeContentType, joinPath, slugify } from "../format";
-import { useDocumentTitle, useSaveShortcut } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useFailure } from "../hooks";
 
 type Form = { fields: FieldView[] };
 
@@ -19,8 +19,6 @@ export function PageNewPage() {
   const [params] = useSearchParams();
   const parentParam = params.get("parent") ?? "";
   const { data, error: loadError } = useApiQuery<Form>("/pages/new");
-  const [error, setError] = useState("");
-  const [dismissed, setDismissed] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -30,8 +28,7 @@ export function PageNewPage() {
 
   useDocumentTitle("New page");
 
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load the form");
 
   useEffect(() => {
     if (!data || !parentParam) return;
@@ -59,18 +56,18 @@ export function PageNewPage() {
   async function save() {
     if (!data || busy) return;
     if (!(form.values["title"] ?? "").trim() || !slug.trim()) {
-      setError("Title and slug are required.");
+      failure.show("Title and slug are required.");
       return;
     }
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      const created = await api.post<{ id: number }>("/pages", formPayload(data.fields, form));
+      const created = await form.submit((body) => api.post<{ id: number }>("/pages", body));
       toast("ok", "Page created — add content and publish when ready");
       await invalidateApi("/pages");
       nav("/pages/" + created.id, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not create the page");
+      failure.show(err, "Could not create the page");
       setBusy(false);
     }
   }
@@ -85,7 +82,7 @@ export function PageNewPage() {
         crumbs={[{ label: "Pages", url: "/pages" }, { label: "New page" }]}
       />
 
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
       
       {data && (
         <Card className="max-w-3xl">

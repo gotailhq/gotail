@@ -537,8 +537,8 @@ func TestNumberBlockDescribe(t *testing.T) {
 	if b.Kind != "number" || b.Type != "number.rating" {
 		t.Fatalf("describe = %+v", b)
 	}
-	if b.Min == nil || *b.Min != 0 || b.Max == nil || *b.Max != 5 || b.Step != nil {
-		t.Errorf("params = min %v max %v step %v", b.Min, b.Max, b.Step)
+	if b.Min == nil || *b.Min != 0 || b.Max == nil || *b.Max != 5 || b.Step == nil || *b.Step != 1 {
+		t.Errorf("params = min %v max %v step %v, want 0, 5 and 1", b.Min, b.Max, b.Step)
 	}
 	if b.Label != "Rating" { // humanize takes the part after the last dot, like choice.category -> "Category"
 		t.Errorf("label = %q", b.Label)

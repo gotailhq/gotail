@@ -8,8 +8,7 @@ import {
   ActionButton,
   ConfirmAction,
   EmptyState,
-  ErrorBanner,
-
+  FailureBanner,
   MutedText,
   PageHeader,
   RevisionStatus,
@@ -19,7 +18,7 @@ import {
 } from "../ui";
 import { HistoryIcon } from "../icons";
 import { formatDateTime, parseServerTime, timeAgo } from "../format";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 
 const diffChip: Record<string, "success" | "danger" | "warning" | "accent"> = {
   added: "success",
@@ -57,26 +56,23 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
   const base = isSnippet ? `/snippets/${table}/${id}/revisions` : `/pages/${id}/revisions`;
   const backTo = isSnippet ? `/snippets/${table}/${id}` : `/pages/${id}`;
   const noun = isSnippet ? "snippet" : "page";
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [diff, setDiff] = useState<DiffResult | null>(null);
   const [diffMode, setDiffMode] = useState("");
   const [fromSel, setFromSel] = useState("0");
   const [toSel, setToSel] = useState("0");
-  const [dismissed, setDismissed] = useState("");
   useDocumentTitle("Revisions");
 
   const { data, error: loadError, refetch } = useApiQuery<RevisionListData>(base);
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load revisions") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load revisions");
 
   // A comparison belongs to one history, so another record starts without it.
   useEffect(() => {
     setDiff(null);
     setDiffMode("");
     setNotice("");
-    setError("");
+    failure.clear();
     setFromSel("0");
     setToSel("0");
   }, [base]);
@@ -88,7 +84,7 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
         setDiff(d);
         setDiffMode(`Revision ${revId} vs the current content`);
       })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Compare failed"))
+      .catch((e) => failure.show(e, "Compare failed"))
       .finally(() => setBusy(false));
   };
 
@@ -102,7 +98,7 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
         setDiff(d);
         setDiffMode(`Revision ${from} → revision ${to}`);
       })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Diff failed"))
+      .catch((e) => failure.show(e, "Diff failed"))
       .finally(() => setBusy(false));
   };
 
@@ -135,14 +131,7 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
         </ActionButton>
       </PageHeader>
 
-      {message && (
-        <ErrorBanner onDismiss={() => setDismissed(message)}>
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
       {notice && <SuccessBanner>{notice}</SuccessBanner>}
       
       {data && revisions.length === 0 && (

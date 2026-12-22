@@ -1,27 +1,24 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import type { MediaDetailData } from "../types";
-import { ActionButton, ConfirmAction, ErrorBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, ErrorBanner, FailureBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { FormActions } from "../extension-actions";
 import { ExternalLinkIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
 // The editable fields include those that the project's Config.ImageModel adds.
 export function MediaDetailPage() {
   const { id } = useParams();
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [dismissed, setDismissed] = useState("");
 
   const { data, error: loadError } = useApiQuery<MediaDetailData>(`/media/${id}`);
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the image") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load the image");
 
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -38,14 +35,13 @@ export function MediaDetailPage() {
       return;
     }
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      await api.put(`/media/${id}`, formPayload(data.fields, form));
+      await form.submit((body) => api.put(`/media/${id}`, body));
       toast("ok", "Image saved");
-      form.reset();
       await invalidateApi("/media");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save the image");
+      failure.show(err, "Failed to save the image");
     } finally {
       setBusy(false);
     }
@@ -65,7 +61,7 @@ export function MediaDetailPage() {
   if (loadError && !data) {
     return (
       <div>
-        <ErrorBanner>{failed}</ErrorBanner>
+        <ErrorBanner>{failure.message}</ErrorBanner>
         <ActionButton to="/media" variant="outline">
           Back to images
         </ActionButton>
@@ -86,7 +82,7 @@ export function MediaDetailPage() {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
         <Card>

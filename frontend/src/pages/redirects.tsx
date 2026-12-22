@@ -1,12 +1,11 @@
-import { useState } from "react";
 import { Chip, Table } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
-import { ActionButton, EmptyState, ErrorBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
+import { ActionButton, EmptyState, FailureBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { RowActions } from "../extension-actions";
 import { LinkIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 
 // One row of the list (Go: redirectRow in admin/api_redirects.go).
 export type RedirectRow = {
@@ -33,9 +32,7 @@ export function RedirectsPage() {
   useDocumentTitle("Redirects");
 
   const { data, error, refetch } = useApiQuery<ListData>("/redirects");
-  const [dismissed, setDismissed] = useState("");
-  const failed = error ? (error instanceof ApiError ? error.message : "Failed to load redirects") : "";
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(error, "Failed to load redirects");
 
   const del = (id: number) =>
     api.del(`/redirects/${id}`).then(async () => {
@@ -63,14 +60,7 @@ export function RedirectsPage() {
         </ActionButton>
       </PageHeader>
 
-      {message && (
-        <ErrorBanner onDismiss={() => setDismissed(message)}>
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
 
       {data && redirects.length === 0 && (
         <EmptyState

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Chip, Table } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
-import { ApiError, download } from "../api";
+import { download } from "../api";
 import { useApiQuery } from "../query";
 import type { AuditRow } from "../types";
 import {
   EmptyState,
-  ErrorBanner,
+  FailureBanner,
   MutedText,
   PageHeader,
   Pager,
@@ -15,7 +15,7 @@ import {
 } from "../ui";
 import { HistoryIcon, UploadIcon } from "../icons";
 import { DateRangeControl, type DayRange } from "../lazy-controls";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 import { useToast } from "../toast";
 import { formatDateTime, parseServerTime } from "../format";
 
@@ -37,8 +37,6 @@ export function AuditLogPage() {
   const [customOpen, setCustomOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState("");
-  const [dismissed, setDismissed] = useState("");
   const toast = useToast();
   useDocumentTitle("Audit log");
 
@@ -59,8 +57,7 @@ export function AuditLogPage() {
   const { data, error: loadError, refetch } = useApiQuery<ListData>(`/audit?${listParams.toString()}`, {
     placeholderData: keepPreviousData,
   });
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the audit log") : "";
-  const message = exportError || (failed === dismissed ? "" : failed);
+  const failure = useFailure(loadError, "Failed to load the audit log");
 
   const { data: actionData } = useApiQuery<{ actions: string[] }>("/audit/actions");
   const actions = actionData?.actions ?? [];
@@ -75,13 +72,13 @@ export function AuditLogPage() {
   async function exportCSV() {
     if (exporting) return;
     setExporting(true);
-    setExportError("");
+    failure.clear();
     try {
       const params = new URLSearchParams(filterParams);
       await download(`/audit/export.csv?${params.toString()}`);
       toast("ok", "Audit log downloaded");
     } catch (e) {
-      setExportError(e instanceof ApiError ? e.message : "Could not download the audit log");
+      failure.show(e, "Could not download the audit log");
     } finally {
       setExporting(false);
     }
@@ -108,19 +105,7 @@ export function AuditLogPage() {
         </Button>
       </PageHeader>
 
-      {message && (
-        <ErrorBanner
-          onDismiss={() => {
-            setExportError("");
-            setDismissed(failed);
-          }}
-        >
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="min-w-[220px] flex-1">

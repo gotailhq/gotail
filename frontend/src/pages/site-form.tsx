@@ -1,23 +1,23 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
-import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { FormActions } from "../extension-actions";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
 type Form = { fields: FieldView[] };
 
 export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
   const { id } = useParams();
   const path = mode === "new" ? "/sites/new" : `/sites/${id}`;
-  const { data } = useApiQuery<Form>(path);
-  const [error, setError] = useState("");
+  const { data, error: loadError } = useApiQuery<Form>(path);
+  const failure = useFailure(loadError, "Failed to load the site");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -31,21 +31,14 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
   async function save() {
     if (!data || busy) return;
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      const payload = formPayload(data.fields, form);
-      if (mode === "new") {
-        await api.post("/sites", payload);
-      } else {
-        await api.put(`/sites/${id}`, payload);
-      }
+      await form.submit((body) => (mode === "new" ? api.post("/sites", body) : api.put(`/sites/${id}`, body)));
       toast("ok", "Site saved");
-      form.reset();
-      guard.allow();
       await invalidateApi("/sites");
       nav("/settings/sites");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save the site");
+      failure.show(err, "Failed to save the site");
       setBusy(false);
     }
   }
@@ -59,7 +52,7 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      <FailureBanner failure={failure} />
       
       {data && (
         <Card className="max-w-3xl">

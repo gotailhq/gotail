@@ -160,6 +160,9 @@ func (n *numberInstance) Describe() streamfield.BlockView {
 	v.Min = n.Params.Min
 	v.Max = n.Params.Max
 	v.Step = n.Params.Step
+	if v.Step == nil && n.kind == NumberInt {
+		v.Step = F64(1)
+	}
 	return v
 }
 

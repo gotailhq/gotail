@@ -1,22 +1,21 @@
 import { useEffect, useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError, uploadMedia } from "../api";
+import { api, uploadMedia } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { MediaImage } from "../types";
 import { thumbURL } from "../types";
-import { ConfirmAction, EmptyState, ErrorBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
+import { ConfirmAction, EmptyState, FailureBanner, IconAction, MutedText, PageHeader, Pager, SearchInput, SectionTitle, TableSurface } from "../ui";
 import { RowActions } from "../extension-actions";
 import { ExternalLinkIcon, ImageIcon, PencilIcon, TrashIcon, UploadIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 import { fileSize } from "../format";
 import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
 
 type ListData = { images: MediaImage[]; total: number };
 
 export function MediaListPage() {
-  const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [altText, setAltText] = useState("");
@@ -25,15 +24,13 @@ export function MediaListPage() {
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  const [dismissed, setDismissed] = useState("");
   const toast = useToast();
   const nav = useNavigate();
   useDocumentTitle("Images");
 
   const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
   const { data, error: loadError } = useApiQuery<ListData>(`/media?${params.toString()}`);
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load images") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load images");
 
   // Debounced search: typing settles into q, which restarts at page 1.
   useEffect(() => {
@@ -60,7 +57,7 @@ export function MediaListPage() {
       return;
     }
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
       await uploadMedia(file, title, altText);
       toast("ok", `“${title || file.name}” uploaded`);
@@ -69,7 +66,7 @@ export function MediaListPage() {
       setAltText("");
       await invalidateApi("/media");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Upload failed");
+      failure.show(err, "Upload failed");
     } finally {
       setBusy(false);
     }
@@ -81,7 +78,7 @@ export function MediaListPage() {
       toast("ok", "Alt text saved");
       await invalidateApi("/media");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save alt text");
+      failure.show(err, "Failed to save alt text");
     }
   }
 
@@ -91,7 +88,7 @@ export function MediaListPage() {
       toast("ok", "Image deleted");
       await invalidateApi("/media");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Delete failed");
+      failure.show(err, "Delete failed");
     }
   }
 
@@ -109,7 +106,7 @@ export function MediaListPage() {
         }
       />
 
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
       
       {data && (
         <>

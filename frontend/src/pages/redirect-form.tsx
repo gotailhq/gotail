@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
-import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { LinkIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 import type { RedirectRow } from "./redirects";
 
 type Form = {
@@ -25,8 +25,8 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
   const pathParam = params.get("path") ?? "";
   const query = mode === "new" && pathParam ? `?path=${encodeURIComponent(pathParam)}` : "";
   const path = mode === "new" ? `/redirects/new${query}` : `/redirects/${id}`;
-  const { data } = useApiQuery<Form>(path);
-  const [error, setError] = useState("");
+  const { data, error: loadError } = useApiQuery<Form>(path);
+  const failure = useFailure(loadError, "Failed to load the redirect");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -40,21 +40,14 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
   async function save() {
     if (!data || busy) return;
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      const payload = formPayload(data.fields, form);
-      if (mode === "new") {
-        await api.post("/redirects", payload);
-      } else {
-        await api.put(`/redirects/${id}`, payload);
-      }
+      await form.submit((body) => (mode === "new" ? api.post("/redirects", body) : api.put(`/redirects/${id}`, body)));
       toast("ok", mode === "new" ? "Redirect added" : "Redirect saved");
-      form.reset();
-      guard.allow();
       await invalidateApi("/redirects");
       nav("/settings/redirects");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save the redirect");
+      failure.show(err, "Failed to save the redirect");
       setBusy(false);
     }
   }
@@ -73,7 +66,7 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       {redirect && (
         <div className="mb-5 max-w-3xl">

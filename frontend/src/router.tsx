@@ -1,4 +1,5 @@
-import { createBrowserRouter, Outlet } from "react-router-dom";
+import { Fragment } from "react";
+import { createBrowserRouter, Outlet, useLocation } from "react-router-dom";
 import { PERM, RequireAuth } from "./auth";
 import { Shell } from "./chrome";
 import { ExtensionRoute } from "./extensions";
@@ -14,7 +15,7 @@ import { SetupPage } from "./pages/setup";
 import { MediaDetailPage } from "./pages/media-detail";
 import { MediaListPage } from "./pages/media-list";
 import { NotFoundPage } from "./pages/not-found";
-import { PageEditRoute } from "./pages/page-edit";
+import { PageEditPage } from "./pages/page-edit";
 import { PageNewPage } from "./pages/page-new";
 import { PagesListPage } from "./pages/pages-list";
 import { PageRevisionsPage, SnippetRevisionsPage } from "./pages/revisions";
@@ -34,8 +35,16 @@ import { UsersListPage } from "./pages/users-list";
 // Screens are not loaded lazily: each is only a few kB, so a request would cost more than
 // it saves.
 
+// Fresh gives each address its own screen. The router reuses the element of a route, so what
+// was typed or opened on one page would otherwise carry over to the next.
+function Fresh({ children }: { children: React.ReactElement }) {
+  return <Fragment key={useLocation().pathname}>{children}</Fragment>;
+}
+
 const gate = (perm: string, element: React.ReactElement) => (
-  <RequirePermission perm={perm}>{element}</RequirePermission>
+  <RequirePermission perm={perm}>
+    <Fresh>{element}</Fresh>
+  </RequirePermission>
 );
 
 export const router = createBrowserRouter(
@@ -56,7 +65,7 @@ export const router = createBrowserRouter(
         { index: true, element: <DashboardPage /> },
         { path: "pages", element: gate(PERM.pageView, <PagesListPage />) },
         { path: "pages/new", element: gate(PERM.pageView, <PageNewPage />) },
-        { path: "pages/:id", element: gate(PERM.pageView, <PageEditRoute />) },
+        { path: "pages/:id", element: gate(PERM.pageView, <PageEditPage />) },
         { path: "pages/:id/revisions", element: gate(PERM.pageView, <PageRevisionsPage />) },
         { path: "snippets", element: gate(PERM.snippetView, <SnippetsIndexPage />) },
         { path: "snippets/:table", element: gate(PERM.snippetView, <SnippetsListPage />) },
@@ -70,7 +79,7 @@ export const router = createBrowserRouter(
         { path: "users", element: gate(PERM.userManage, <UsersListPage />) },
         { path: "users/new", element: gate(PERM.userManage, <UserFormPage />) },
         // Not gated: every account may open its own profile, and the API checks the rest.
-        { path: "users/:id", element: <UserDetailPage /> },
+        { path: "users/:id", element: <Fresh><UserDetailPage /></Fresh> },
         { path: "settings", element: gate(PERM.settingsView, <SettingsPage />) },
         { path: "settings/sites", element: gate(PERM.settingsView, <SitesListPage />) },
         { path: "settings/sites/new", element: gate(PERM.settingsView, <SiteFormPage mode="new" />) },

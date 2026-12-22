@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import type { FieldView, UserDetail } from "../types";
 import {
   ActionButton,
   ConfirmAction,
   ErrorBanner,
+  FailureBanner,
   FormActionBar,
   MutedText,
   PageHeader,
@@ -18,20 +19,17 @@ import {
 } from "../ui";
 import { TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 import { formatDateTime, parseServerTime } from "../format";
 
 type UserData = { user: UserDetail; fields: FieldView[] };
 
 export function UserDetailPage() {
   const { id } = useParams();
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [dismissed, setDismissed] = useState("");
 
   const { data, error: loadError } = useApiQuery<UserData>(`/users/${id}`);
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the account") : error;
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(loadError, "Failed to load the account");
 
   const form = useFormState(data?.fields ?? []);
   const nav = useNavigate();
@@ -48,15 +46,14 @@ export function UserDetailPage() {
       return;
     }
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      await api.put(`/users/${id}`, formPayload(data.fields, form));
+      await form.submit((body) => api.put(`/users/${id}`, body));
       toast("ok", "Account saved");
-      form.reset();
       // The groups screen counts accounts, so it changes too.
       await invalidateApi("/users", "/roles");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save the account");
+      failure.show(err, "Failed to save the account");
     } finally {
       setBusy(false);
     }
@@ -76,7 +73,7 @@ export function UserDetailPage() {
   if (loadError && !data) {
     return (
       <div>
-        <ErrorBanner>{failed}</ErrorBanner>
+        <ErrorBanner>{failure.message}</ErrorBanner>
         <ActionButton to="/users" variant="outline">
           Back to users
         </ActionButton>
@@ -114,7 +111,7 @@ export function UserDetailPage() {
           </ActionButton>
         )}
       </PageHeader>
-      {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       <Card className="max-w-3xl">
         <Card.Header>

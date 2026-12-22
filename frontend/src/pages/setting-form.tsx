@@ -1,43 +1,42 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { Field } from "../fields";
-import { formPayload, useFormState } from "../formstate";
+import { useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
-import { ActionButton, ErrorBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { FormActions } from "../extension-actions";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
 type SettingForm = { type_name: string; description: string; fields: FieldView[] };
 
 // The form of one setting type, which has a single row: there is no list and no new form.
 export function SettingFormPage() {
   const { table } = useParams();
-  const { data } = useApiQuery<SettingForm>(`/settings/${table}`);
-  const [error, setError] = useState("");
+  const { data, error: loadError } = useApiQuery<SettingForm>(`/settings/${table}`);
+  const failure = useFailure(loadError, "Failed to load the setting");
   const [busy, setBusy] = useState(false);
   const form = useFormState(data?.fields ?? []);
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
 
   const name = data?.type_name ?? "settings";
-  useDocumentTitle(`Settings â ${name}`);
+  useDocumentTitle(`Settings — ${name}`);
 
   async function save() {
     if (!data || busy) return;
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
-      await api.put(`/settings/${table}`, formPayload(data.fields, form));
+      await form.submit((body) => api.put(`/settings/${table}`, body));
       toast("ok", `${name} saved`);
-      form.reset();
-      guard.allow();
       await invalidateApi("/settings");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save");
+      failure.show(err, "Failed to save");
+    } finally {
       setBusy(false);
     }
   }
@@ -50,7 +49,7 @@ export function SettingFormPage() {
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      {error && <ErrorBanner onDismiss={() => setError("")}>{error}</ErrorBanner>}
+      <FailureBanner failure={failure} />
 
       {data && (
         <>

@@ -1,13 +1,11 @@
-import { useState } from "react";
 import { Table } from "@heroui/react";
-import { ApiError } from "../api";
 import { useApiQuery } from "../query";
 import type { UserRow } from "../types";
-import { ActionButton, EmptyState, ErrorBanner, IconLink, LinkButton, MutedText, PageHeader, TableSurface } from "../ui";
+import { ActionButton, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader, TableSurface } from "../ui";
 import { RowActions } from "../extension-actions";
 import { PencilIcon, PlusIcon, UsersIcon } from "../icons";
 import { useAuth } from "../auth";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
 import { formatDateTime, parseServerTime, timeAgo } from "../format";
 
 type ListData = { users: UserRow[] };
@@ -24,9 +22,7 @@ export function UsersListPage() {
   useDocumentTitle("Users");
 
   const { data, error, refetch } = useApiQuery<ListData>("/users");
-  const [dismissed, setDismissed] = useState("");
-  const failed = error ? (error instanceof ApiError ? error.message : "Failed to load users") : "";
-  const message = failed === dismissed ? "" : failed;
+  const failure = useFailure(error, "Failed to load users");
 
   const users = data?.users ?? [];
   const active = users.filter((u) => u.is_active).length;
@@ -46,14 +42,7 @@ export function UsersListPage() {
         </ActionButton>
       </PageHeader>
 
-      {message && (
-        <ErrorBanner onDismiss={() => setDismissed(message)}>
-          {message}
-          <button type="button" onClick={() => void refetch()} className="ml-2 cursor-pointer underline">
-            Retry
-          </button>
-        </ErrorBanner>
-      )}
+      <FailureBanner failure={failure} retry={refetch} />
 
       {data && users.length === 0 && (
         <EmptyState

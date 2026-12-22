@@ -94,6 +94,9 @@ func modelFields(v reflect.Value) []modelField {
 			fv.Checked = fv.Value == "true"
 		case kindNumber:
 			fv.MinValue, fv.MaxValue, fv.Step = numberParams(f)
+			if k := baseType(f.Type).Kind(); fv.Step == nil && k != reflect.Float32 && k != reflect.Float64 {
+				fv.Step = new(1.0)
+			}
 		case kindTime:
 			fv.DateMode = dateMode(f)
 		case kindSnippet:
