@@ -4,6 +4,7 @@ package snippet
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"sync"
 
@@ -18,8 +19,14 @@ type FieldGroup struct {
 	Fields []string `json:"fields"`
 }
 
-// checkFields panics on wrong panels or defaults, so a mistake fails at registration.
-func checkFields(table string, t reflect.Type, groups []FieldGroup, defaults map[string]any) {
+// checkFields panics on wrong field names or defaults, so a mistake fails at registration.
+func checkFields(table string, t reflect.Type, model SnippetInterface) {
+	for _, name := range append(slices.Clone(model.ListFields()), model.SearchFields()...) {
+		if _, ok := formfield.FindAny(t, name); !ok {
+			panic(fmt.Sprintf("snippet: table %q lists or searches unknown field %q", table, name))
+		}
+	}
+	groups, defaults := model.EditFields(), model.Defaults()
 	shown := map[string]bool{}
 	for _, g := range groups {
 		for _, name := range g.Fields {
@@ -66,7 +73,7 @@ type SnippetInterface interface {
 	TableName() string
 	DisplayName() string      // Plural name for the admin menu, e.g. "Authors"
 	ListFields() []string     // Fields shown in the list view
-	SearchFields() []string   // Not used: the admin searches ListFields
+	SearchFields() []string   // Fields the admin searches; nil means ListFields
 	EditFields() []FieldGroup // Grouped fields for the edit form
 	Meta() SnippetMeta        // Admin presentation metadata (zero value is fine)
 	// Defaults pre-fills the form of a new snippet, keyed by Go field name or json tag.
@@ -105,7 +112,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	checkFields(table, t, model.EditFields(), model.Defaults())
+	checkFields(table, t, model)
 	reg := &Registration{
 		Proto:       model,
 		New:         func() any { return reflect.New(t).Interface() },

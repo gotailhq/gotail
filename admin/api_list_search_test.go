@@ -5,7 +5,25 @@ import (
 	"testing"
 
 	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/snippet"
 )
+
+// testProduct has columns whose names do not follow from the field names alone.
+type testProduct struct {
+	ID      uint `gorm:"primarykey"`
+	Name    string
+	EANCode string
+	SKU     string `gorm:"column:stock_no"`
+	Price   float64
+}
+
+func (testProduct) TableName() string                { return "test_products" }
+func (testProduct) DisplayName() string              { return "Products" }
+func (testProduct) ListFields() []string             { return []string{"Name", "EANCode", "SKU", "Price"} }
+func (testProduct) SearchFields() []string           { return nil }
+func (testProduct) EditFields() []snippet.FieldGroup { return nil }
+func (testProduct) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+func (testProduct) Defaults() map[string]any         { return nil }
 
 func searchTotal(t *testing.T, env *testEnv, list, query string) int {
 	t.Helper()
@@ -14,6 +32,34 @@ func searchTotal(t *testing.T, env *testEnv, list, query string) int {
 		t.Fatalf("%s %q: %d %v", list, query, w.Code, out)
 	}
 	return asInt(out["total"])
+}
+
+func TestSnippetSearchFindsEveryField(t *testing.T) {
+	env := newEnv(t)
+	for _, row := range []any{
+		&testProduct{Name: "Kettle", EANCode: "590-7", SKU: "KT-1", Price: 24.5},
+		&testProduct{Name: "Toaster", EANCode: "111-2", SKU: "TO-1", Price: 31},
+	} {
+		if err := env.db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, query := range []string{"kettle", "590-7", "kt-1", "24.5"} {
+		if n := searchTotal(t, env, "snippets/test_products?", query); n != 1 {
+			t.Errorf("%q found %d products, want 1", query, n)
+		}
+	}
+}
+
+func TestSnippetSearchUsesSearchFields(t *testing.T) {
+	env := newEnv(t)
+	bio := "Writes about tea"
+	if err := env.db.Create(&author{Name: "Jane", Bio: &bio}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n := searchTotal(t, env, "snippets/test_authors?", "tea"); n != 1 {
+		t.Errorf("a search field that is not listed found %d authors, want 1", n)
+	}
 }
 
 func TestListsIgnoreCaseInEveryAlphabet(t *testing.T) {

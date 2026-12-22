@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/internal/formfield"
@@ -73,8 +75,7 @@ func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldVie
 	return fields
 }
 
-// apiSnippetList returns the table headers and one row per snippet. It takes q (searches
-// the listed columns), page, per_page and id (a single item).
+// apiSnippetList returns the table headers and one page of rows that match q, or one id.
 func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -87,16 +88,19 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	listFields := reg.Proto.ListFields()
+	listFields := make([]reflect.StructField, len(reg.Proto.ListFields()))
+	for i, name := range reg.Proto.ListFields() {
+		listFields[i], _ = formfield.FindAny(t, name) // checked at registration
+	}
 	query := s.db.WithContext(ctx).Model(reg.Proto)
 	if p.ID != 0 {
 		query = query.Where("id = ?", p.ID)
 	} else if p.Query != "" {
-		like := "%" + strings.ToLower(likePattern(p.Query)) + "%"
-		conds := make([]string, 0, len(listFields))
-		args := make([]any, 0, len(listFields))
-		for _, name := range listFields {
-			conds = append(conds, "LOWER("+snippetColumn(name)+`) LIKE ? ESCAPE '\'`)
+		like := strings.ToLower(likePattern(p.Query))
+		var conds []string
+		var args []any
+		for _, col := range s.searchColumns(reg) {
+			conds = append(conds, "LOWER(CAST("+col+` AS TEXT)) LIKE ? ESCAPE '\'`)
 			args = append(args, like)
 		}
 		if len(conds) > 0 {
@@ -119,7 +123,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	}
 	slice := slicePtr.Elem()
 
-	headers := append([]string{}, listFields...)
+	headers := append([]string{}, reg.Proto.ListFields()...)
 	type row struct {
 		ID    uint     `json:"id"`
 		Cells []string `json:"cells"`
@@ -129,12 +133,8 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		e := slice.Index(i)
 		id := e.FieldByName("ID").Uint()
 		r := row{ID: uint(id)}
-		for _, name := range listFields {
-			cell := ""
-			if f, ok := t.FieldByName(name); ok {
-				cell = cellText(f, e.FieldByIndex(f.Index))
-			}
-			r.Cells = append(r.Cells, cell)
+		for _, f := range listFields {
+			r.Cells = append(r.Cells, cellText(f, e.FieldByIndex(f.Index)))
 		}
 		rows = append(rows, r)
 	}
@@ -149,19 +149,24 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// snippetColumn is a field's name in snake_case, used as its column name.
-func snippetColumn(field string) string {
-	var out []rune
-	for i, r := range field {
-		if r >= 'A' && r <= 'Z' {
-			if i > 0 {
-				out = append(out, '_')
-			}
-			r = r + ('a' - 'A')
-		}
-		out = append(out, r)
+// searchColumns returns the columns of SearchFields, or of ListFields when there are none.
+func (s *Server) searchColumns(reg *snippet.Registration) []string {
+	stmt := &gorm.Statement{DB: s.db}
+	if err := stmt.Parse(reg.Proto); err != nil {
+		return nil
 	}
-	return string(out)
+	names := reg.Proto.SearchFields()
+	if len(names) == 0 {
+		names = reg.Proto.ListFields()
+	}
+	var out []string
+	for _, name := range names {
+		f, _ := formfield.FindAny(stmt.Schema.ModelType, name)
+		if col := stmt.Schema.LookUpField(f.Name); col != nil && col.DBName != "" {
+			out = append(out, stmt.Quote(col.DBName))
+		}
+	}
+	return out
 }
 
 // apiSnippetNewForm returns the form for a new snippet, with the declared defaults.

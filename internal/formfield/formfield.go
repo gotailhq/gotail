@@ -74,6 +74,13 @@ func Find(t reflect.Type, name string) (reflect.StructField, bool) {
 	return reflect.StructField{}, false
 }
 
+func FindAny(t reflect.Type, name string) (reflect.StructField, bool) {
+	if f, ok := t.FieldByName(name); ok && f.IsExported() {
+		return f, true
+	}
+	return Find(t, name)
+}
+
 // Required reports whether a field must not be empty. A string must not, a *string may.
 func Required(f reflect.StructField) bool {
 	return f.Type.Kind() == reflect.String

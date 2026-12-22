@@ -20,8 +20,8 @@ type Author struct {
 
 func (Author) TableName() string      { return "authors" }
 func (Author) DisplayName() string    { return "Authors" }
-func (Author) ListFields() []string   { return []string{"name", "is_active"} }
-func (Author) SearchFields() []string { return []string{"name", "bio"} }
+func (Author) ListFields() []string   { return []string{"Name", "Bio"} }
+func (Author) SearchFields() []string { return []string{"Name", "Bio"} }
 func (Author) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{
 		{Title: "Profile", Fields: []string{"Name", "Bio", "IsActive"}},
@@ -294,4 +294,27 @@ func names(a []Author) []string {
 		out[i] = x.Name
 	}
 	return out
+}
+
+type badListField struct{ Author }
+
+func (badListField) TableName() string    { return "bad_list_field" }
+func (badListField) ListFields() []string { return []string{"Nmae"} }
+
+type badSearchField struct{ Author }
+
+func (badSearchField) TableName() string      { return "bad_search_field" }
+func (badSearchField) SearchFields() []string { return []string{"Boi"} }
+
+func TestUnknownListAndSearchFieldsAreRefused(t *testing.T) {
+	for _, model := range []snippet.SnippetInterface{badListField{}, badSearchField{}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s was registered", model.TableName())
+				}
+			}()
+			snippet.RegisterSnippet(model)
+		}()
+	}
 }
