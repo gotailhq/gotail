@@ -100,10 +100,10 @@ func (s *Server) apiOpen(method, pattern string, h http.HandlerFunc, perms ...rb
 }
 
 func (s *Server) apiWith(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
-	handler := http.Handler(h)
 	if method != "GET" {
-		handler = finished(h)
+		h = finished(h)
 	}
+	handler := readable(h)
 	for i := len(perms) - 1; i >= 0; i-- {
 		handler = s.requirePerm(perms[i])(handler)
 	}
@@ -188,7 +188,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("PUT", "/admin/api/users/{id}", s.apiUserUpdate)
 	s.api("DELETE", "/admin/api/users/{id}", s.apiUserDelete, rbac.PermUserManage)
 
-	// Groups (the role matrix), managed from Settings → Groups.
 	s.api("GET", "/admin/api/roles", s.apiRolesList, rbac.PermSettingsView)
 	s.api("GET", "/admin/api/roles/new", s.apiRoleNewForm, rbac.PermSettingsEdit)
 	s.api("POST", "/admin/api/roles", s.apiRoleCreate, rbac.PermSettingsEdit)

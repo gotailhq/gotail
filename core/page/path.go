@@ -34,12 +34,16 @@ func (p Path) IsAncestorOf(other Path) bool {
 	return p == other || strings.HasPrefix(string(other), string(p)+".")
 }
 
-// PathForURL is the reverse of RelativeURL: the path below p that url names.
+// PathForURL is the reverse of RelativeURL. It is "" for a URL that no page can have.
 func (p Path) PathForURL(url string) Path {
 	for _, slug := range strings.Split(strings.Trim(url, "/"), "/") {
-		if slug != "" {
-			p = p.ChildPath(slug)
+		if slug == "" {
+			continue
 		}
+		if ValidateSlug(slug) != nil {
+			return ""
+		}
+		p = p.ChildPath(slug)
 	}
 	return p
 }

@@ -2,7 +2,11 @@ package redirect
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"unicode/utf8"
+
+	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/internal/lookup"
@@ -28,14 +32,13 @@ func (r Resolution) Target() string {
 	return r.Path
 }
 
-// maxHops bounds how many redirects in a row are followed.
 const maxHops = 10
 
 // Resolve follows the redirect for a site-relative path, and any redirects it leads to.
 // It returns false when there is none, when it loops, and when it ends at a page that is
 // gone or not published.
 func (s *Store) Resolve(ctx context.Context, siteID uint, path string) (Resolution, bool) {
-	if s == nil || siteID == 0 {
+	if s == nil || siteID == 0 || !utf8.ValidString(path) || strings.Contains(path, "\x00") {
 		return Resolution{}, false
 	}
 	seen := map[string]bool{}
@@ -90,19 +93,15 @@ func relativePath(url string) (string, bool) {
 
 // byPath loads the redirect for a path, or nil when there is none.
 func (s *Store) byPath(ctx context.Context, siteID uint, path string) (*Redirect, error) {
-	// Find, not First, which would log "record not found" for every 404.
-	var found []Redirect
-	err := s.db.WithContext(ctx).
-		Where("site_id = ? AND old_path = ?", siteID, path).
-		Limit(1).
-		Find(&found).Error
+	var found Redirect
+	err := lookup.First(s.db.WithContext(ctx).Where("site_id = ? AND old_path = ?", siteID, path), &found)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if len(found) == 0 {
-		return nil, nil
-	}
-	return &found[0], nil
+	return &found, nil
 }
 
 // livePage loads a published page, or fails for one that is gone or is a draft.

@@ -206,6 +206,9 @@ func readPage(tx *gorm.DB, id uint) (*BasePage, error) {
 
 // GetPageByPath loads a BasePage by its materialized path.
 func (s *Store) GetPageByPath(ctx context.Context, path Path) (*BasePage, error) {
+	if path == "" {
+		return nil, ErrNotFound
+	}
 	var p BasePage
 	err := lookup.First(s.db.WithContext(ctx).Where("path = ?", string(path)), &p)
 	if errors.Is(err, gorm.ErrRecordNotFound) {

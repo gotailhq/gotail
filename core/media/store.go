@@ -140,7 +140,8 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	if err != nil {
 		return nil, err
 	}
-	filename := baseName(strings.TrimSpace(info.OriginalFilename))
+	info.Title, info.AltText = storable(info.Title), storable(info.AltText)
+	filename := baseName(strings.TrimSpace(storable(info.OriginalFilename)))
 	name := info.Title
 	if imageExts[strings.ToLower(filepath.Ext(name))] {
 		name = withoutExt(name)
@@ -173,6 +174,11 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 		}
 	}
 	return img, nil
+}
+
+// storable drops what PostgreSQL cannot store: NUL characters and broken UTF-8.
+func storable(s string) string {
+	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
 }
 
 // hasRenditionsTable lets a store without that table, as in some tests, still upload.
@@ -566,7 +572,7 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	if _, _, _, err := imageHeader(data); err == nil {
 		return nil, refusal.New("This file is an image. Upload it under Images.")
 	}
-	filename = baseName(strings.TrimSpace(filename))
+	title, filename = storable(title), baseName(strings.TrimSpace(storable(filename)))
 	ext := strings.ToLower(filepath.Ext(filename))
 	if !safeExt(ext) {
 		ext = ".bin"

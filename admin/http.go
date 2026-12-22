@@ -4,11 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 
@@ -112,7 +116,10 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		apiError(w, http.StatusBadRequest, "expected a JSON request body")
 		return false
 	}
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err == nil {
+		err = json.Unmarshal([]byte(withoutNUL.Replace(string(body))), v)
+	}
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
@@ -121,6 +128,21 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		apiError(w, http.StatusBadRequest, "invalid JSON body")
 	}
 	return err == nil
+}
+
+// withoutNUL drops NUL, which PostgreSQL cannot store, from a JSON text but keeps "\\u0000".
+var withoutNUL = strings.NewReplacer(`\\`, `\\`, `\u0000`, "")
+
+// readable refuses an address that is not text, since PostgreSQL cannot search for it.
+func readable(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query, err := url.QueryUnescape(r.URL.RawQuery)
+		if text := r.URL.Path + query; err != nil || !utf8.ValidString(text) || strings.Contains(text, "\x00") {
+			apiError(w, http.StatusBadRequest, "The address has characters that cannot be read.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func isJSONContentType(ct string) bool {

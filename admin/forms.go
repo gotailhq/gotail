@@ -268,7 +268,7 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 		return parseTime(dateMode(f), v, text)
 	case kind == kindStream:
 		stream := reflect.New(v.Type())
-		if err := json.Unmarshal([]byte(text), stream.Interface()); err != nil {
+		if err := json.Unmarshal([]byte(withoutNUL.Replace(text)), stream.Interface()); err != nil {
 			return fmt.Errorf("is not valid: %w", err)
 		}
 		if s, ok := stream.Interface().(streamfield.ValidatableSchema); ok {
