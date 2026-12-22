@@ -10,43 +10,31 @@ import (
 	"github.com/gotailhq/gotail/core/redirect"
 )
 
-// Redirects, managed under Settings.
-//
-// The screen is deliberately plain: a list, a form, and validation that refuses
-// a redirect which could not work. Nothing here creates a redirect by itself — a
-// slug change is someone deciding to change a URL, and if they want the old one
-// to keep working they say so — so every row is something a person meant, and
-// the list stays worth reading.
+// Redirects are only added by hand: changing a slug does not create one.
 
 // redirectRow is one redirect as the screen shows it.
 type redirectRow struct {
 	ID uint `json:"id"`
 	// OldPath is the path that no longer resolves, site-relative.
 	OldPath string `json:"old_path"`
-	// ToKind is "page" or "url", so a row can say which it is without the SPA
-	// inspecting two fields to find out.
+	// ToKind is "page" or "url".
 	ToKind string `json:"to_kind"`
 	// To is what the row displays: the destination page's title, or the URL.
 	To string `json:"to"`
-	// ToURL is the public URL a page destination currently resolves to. Empty
-	// for a URL destination, and for a page that is not published.
+	// ToURL is the page's public URL. Empty for a URL destination or an unpublished page.
 	ToURL  string `json:"to_url,omitempty"`
 	PageID *uint  `json:"page_id"`
 	URL    string `json:"url"`
-	// Temporary marks a 302; the usual answer is a 301, so the flag says which
-	// of the two this row is not.
+	// Temporary marks a 302 instead of a 301.
 	Temporary bool   `json:"temporary"`
 	SiteID    uint   `json:"site_id"`
 	Hostname  string `json:"hostname,omitempty"`
 	CreatedAt string `json:"created_at"`
-	// Broken marks a redirect whose page destination is gone or unpublished: it
-	// is stored, it can be edited, and it will not serve anyone.
+	// Broken marks a redirect to a page that is gone or unpublished: it serves nobody.
 	Broken bool `json:"broken,omitempty"`
 }
 
-// apiRedirectsList returns every site's redirects, each resolved enough for a
-// reader to see where it leads. The list is per site because a redirect is:
-// the same path on two hosts is two different rows.
+// apiRedirectsList returns the redirects of every site.
 func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sites, err := s.pages.ListSites(ctx)
@@ -68,7 +56,6 @@ func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"redirects": rows})
 }
 
-// redirectRow renders one redirect for the list and for the edit screen.
 func (s *Server) redirectRow(ctx context.Context, site page.Site, rd redirect.Redirect) redirectRow {
 	row := redirectRow{
 		ID:        rd.ID,
@@ -90,8 +77,6 @@ func (s *Server) redirectRow(ctx context.Context, site page.Site, rd redirect.Re
 		}
 		row.To = p.Title
 		if !p.Live {
-			// The row survives, but nothing serves it until the page is
-			// published again: a redirect to a draft would publish the draft.
 			row.Broken = true
 			return row
 		}
@@ -103,14 +88,7 @@ func (s *Server) redirectRow(ctx context.Context, site page.Site, rd redirect.Re
 	return row
 }
 
-// redirectDestinationFields describes the part of a redirect that can change:
-// where it goes, and whether the move is temporary. rd is the redirect being
-// edited, or nil for a new one.
-//
-// The page destination is a chooser rather than a select of every page: a site
-// with hundreds of pages makes a dropdown unusable, and the chooser searches and
-// pages through them. Its value is the page id as a string, which is what the
-// save handlers read back.
+// redirectDestinationFields are the fields that stay editable. rd is nil for a new one.
 func (s *Server) redirectDestinationFields(ctx context.Context, rd *redirect.Redirect) ([]FieldView, error) {
 	fields := []FieldView{
 		{Name: "page", Label: "Send visitors to a page", Kind: "page",
@@ -138,10 +116,7 @@ func (s *Server) redirectDestinationFields(ctx context.Context, rd *redirect.Red
 	return fields, nil
 }
 
-// apiRedirectNewForm describes the form for adding a redirect: the site and the
-// old path it answers for, then the destination. ?path= pre-fills the path, so
-// a screen that knows the URL that just stopped working can offer a link here
-// with it already in place.
+// apiRedirectNewForm returns the form for a new redirect. ?path= fills in the old path.
 func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	fields, err := s.redirectDestinationFields(ctx, nil)
@@ -172,10 +147,8 @@ func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"fields": append(head, fields...)})
 }
 
-// apiRedirectEditForm describes the form for changing where a redirect goes,
-// with the redirect itself beside it. The path and the site are not fields: a
-// redirect that answers for a different path is a different redirect, so the
-// screen shows them and the API does not accept changes to them.
+// apiRedirectEditForm returns a redirect and the form for its destination. The path and
+// the site cannot change.
 func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -193,8 +166,7 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// The row carries the hostname the list shows; a site that has since been
-	// deleted leaves it empty rather than failing the screen.
+	// A deleted site leaves the hostname empty.
 	var site page.Site
 	_ = s.db.WithContext(ctx).First(&site, rd.SiteID).Error
 	writeJSON(w, http.StatusOK, H{"redirect": s.redirectRow(ctx, site, *rd), "fields": fields})
@@ -250,8 +222,6 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"message": "Redirect saved"})
 }
 
-// apiRedirectDelete removes a redirect. The old path simply stops answering,
-// which is the state it was in before the redirect existed.
 func (s *Server) apiRedirectDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -265,14 +235,11 @@ func (s *Server) apiRedirectDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// redirectFromValues reads the destination out of a submitted form. The last
-// result is false when the form was answered with an error.
+// redirectFromValues reads a redirect from form values, or answers with an error.
 func redirectFromValues(w http.ResponseWriter, vals map[string]string) (*redirect.Redirect, bool) {
 	rd := redirect.Redirect{
-		OldPath: vals["old_path"],
-		URL:     strings.TrimSpace(vals["url"]),
-		// The checkbox is "temporary", so an absent field is the permanent
-		// redirect it usually is; that also makes an old client's body safe.
+		OldPath:   vals["old_path"],
+		URL:       strings.TrimSpace(vals["url"]),
 		Temporary: boolValue(vals["temporary"]),
 	}
 	if raw := strings.TrimSpace(vals["page"]); raw != "" {
@@ -287,8 +254,7 @@ func redirectFromValues(w http.ResponseWriter, vals map[string]string) (*redirec
 	return &rd, true
 }
 
-// decodeForm reads a form body: the flat map of string values the SPA submits
-// for every generic form.
+// decodeForm reads the values of a submitted form, or answers with an error.
 func decodeForm(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
 	var vals map[string]string
 	if err := decodeJSON(r, &vals); err != nil {
@@ -298,8 +264,7 @@ func decodeForm(w http.ResponseWriter, r *http.Request) (map[string]string, bool
 	return vals, true
 }
 
-// boolValue reads a checkbox out of a form body, which arrives as "true" or
-// "false" from the SPA and as "on"/"1"/nothing from anything else.
+// boolValue reads a checkbox out of a form body.
 func boolValue(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "true", "on", "1", "yes":
@@ -308,8 +273,7 @@ func boolValue(v string) bool {
 	return false
 }
 
-// redirectStatus puts a refusal in the right HTTP class: a conflict for a target
-// that is taken or nonsensical, a bad request for a shape that is wrong.
+// redirectStatus is 409 for a path that is taken or points at itself, otherwise 400.
 func redirectStatus(err error) int {
 	if err == redirect.ErrExists || err == redirect.ErrPathInUse || err == redirect.ErrSelf {
 		return http.StatusConflict

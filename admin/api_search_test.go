@@ -17,7 +17,6 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// searchRows pulls the "results" array out of a search response.
 func searchRows(t *testing.T, out map[string]any) []map[string]any {
 	t.Helper()
 	raw, ok := out["results"].([]any)
@@ -52,15 +51,11 @@ func hasTitle(rows []map[string]any, title string) bool {
 	return false
 }
 
-// TestSearchEndpoint covers what the admin's search box answers: one query over
-// every kind of content, each hit carrying the label and the route the result
-// list needs.
 func TestSearchEndpoint(t *testing.T) {
 	env := newEnv(t)
 	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
 	ctx := context.Background()
 
-	// One of each kind, written through the indexer the admin itself uses.
 	for _, e := range []search.Entry{
 		{Type: "test.TestPage", ID: 11, Title: "Invoice notes", Body: "march paperwork", Page: true, Live: true, HasLive: true, TypeLabel: "Page", Path: "/invoice-notes"},
 		{Type: search.SnippetKey("test_authors"), ID: 3, Title: "Ada Lovelace", Body: "wrote invoices", TypeLabel: "Snippet: Authors"},
@@ -72,8 +67,6 @@ func TestSearchEndpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A page that is not published travels with its state, so the list can say
-	// "draft" without asking again.
 	if err := indexer.Index(ctx, search.Entry{Type: "test.TestPage", ID: 12, Title: "Invoice draft", Body: "unfinished", Page: true, Live: false, HasLive: true, TypeLabel: "Page"}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +84,6 @@ func TestSearchEndpoint(t *testing.T) {
 	for _, r := range rows {
 		byTitle[fmt.Sprint(r["title"])] = r
 	}
-	// Each kind routes to its own screen, and the label says which it is.
 	for title, want := range map[string][2]string{
 		"Invoice notes":    {"Page", "/pages/11"},
 		"Ada Lovelace":     {"Snippet: Authors", "/snippets/test_authors/3"},
@@ -123,22 +115,18 @@ func TestSearchEndpoint(t *testing.T) {
 		t.Error("a body hit came back without an excerpt")
 	}
 
-	// An empty query is not a request to search the world.
 	w, out = doJSON(t, env, "GET", "/admin/api/search?q=%20", env.admin, nil)
 	if w.Code != http.StatusOK || len(searchRows(t, out)) != 0 {
 		t.Errorf("blank query: %d %v", w.Code, out)
 	}
 
-	// A query with no matches answers 200 and nothing in it.
 	w, out = doJSON(t, env, "GET", "/admin/api/search?q=zzzz", env.admin, nil)
 	if w.Code != http.StatusOK || len(searchRows(t, out)) != 0 {
 		t.Errorf("unmatched query: %d %v", w.Code, out)
 	}
 }
 
-// TestSearchRespectsPermissions covers the filtering: every account may search,
-// but a result is only shown from a section its group can open — a link is not a
-// permission check, so the check has to happen before the row is sent.
+// A link is not a permission check, so a result the account may not open is not sent.
 func TestSearchRespectsPermissions(t *testing.T) {
 	env := newEnv(t)
 	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
@@ -170,10 +158,7 @@ func TestSearchRespectsPermissions(t *testing.T) {
 		t.Errorf("an editor without settings:view was shown a setting: %v", rowTitles(rows))
 	}
 
-	// An account with no group cannot use the admin at all, so the search box is
-	// refused before it can answer: there is nothing to filter for it. It has to be
-	// a genuinely plain account — a superuser reaches everything whatever group it
-	// is in, so creating one here would test nothing.
+	// No group, and not a superuser, who would have every permission.
 	plain, err := createAccount(env.db, "plain@test.dev", "pw-plain", "Plain", "User", "")
 	if err != nil {
 		t.Fatal(err)
@@ -186,17 +171,13 @@ func TestSearchRespectsPermissions(t *testing.T) {
 		t.Errorf("an account with no group reached the search API: %d", w.Code)
 	}
 
-	// The superuser sees everything.
 	w, out = doJSON(t, env, "GET", "/admin/api/search?q=invoice", env.admin, nil)
 	if rows := searchRows(t, out); len(rows) != 4 {
 		t.Errorf("the superuser found %d of 4: %v", len(rows), rowTitles(rows))
 	}
 }
 
-// TestSearchStaleRowsAreNotOffered covers the other half of a result: a row
-// whose content type no longer has a screen is not offered. A project that
-// unregisters a snippet type leaves its index rows behind until the next
-// rebuild, and a link to a screen that no longer exists is worse than no link.
+// The index may still hold rows of a type that is no longer registered.
 func TestSearchStaleRowsAreNotOffered(t *testing.T) {
 	env := newEnv(t)
 	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
@@ -218,9 +199,6 @@ func TestSearchStaleRowsAreNotOffered(t *testing.T) {
 	}
 }
 
-// TestSearchWithoutIndexer covers a server built without one: the route is not
-// registered at all, so a request for it is answered by the mux's own 404 rather
-// than by a handler that always fails.
 func TestSearchWithoutIndexer(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &auth.User{})
 	if err := auth.Migrate(db); err != nil {

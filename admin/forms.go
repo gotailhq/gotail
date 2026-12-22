@@ -13,11 +13,8 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// FieldView describes one form field for the JSON API consumed by the React
-// SPA. Kind is one of: text, email, password, number, checkbox, datetime,
-// textarea, stream, select, file. Stream fields additionally carry
-// AllowedBlocks describing every block type the field accepts, so the SPA can
-// render a proper block editor instead of raw JSON.
+// FieldView describes one form field for the admin's React app. Kind is the control to
+// show. AllowedBlocks lists the block types a stream field accepts.
 type FieldView struct {
 	Name          string                  `json:"name"`
 	Label         string                  `json:"label"`
@@ -29,14 +26,9 @@ type FieldView struct {
 	Required      bool                    `json:"required,omitempty"`
 	AllowedBlocks []streamfield.BlockView `json:"allowed_blocks,omitempty"`
 	SnippetTable  string                  `json:"snippet_table,omitempty"` // typed snippet refs
-	// AllowRoot marks a page field that also accepts the top of the tree: the
-	// parent of a page, where "not inside any other page" is a real answer rather
-	// than a missing one.
+	// AllowRoot lets a page field take the top of the tree as its value.
 	AllowRoot bool `json:"allow_root,omitempty"`
-	// Tab is the editor tab a field belongs to — a page's Content or Promote —
-	// and empty on every form that has none, which is all of them but a page's.
-	// It is the framework's split, never a page type's: a type lays its own
-	// fields out in panels instead (see Group).
+	// Tab is the page editor's tab, Content or Promote. Other forms leave it empty.
 	Tab      string   `json:"tab,omitempty"`
 	Group    string   `json:"group,omitempty"`     // panel heading; consecutive fields share one
 	DateMode string   `json:"date_mode,omitempty"` // time fields: date | datetime (default) | time
@@ -45,8 +37,7 @@ type FieldView struct {
 	Step     *float64 `json:"step,omitempty"`
 }
 
-// Option is one choice of a select control; Selected marks the option
-// preselected.
+// Option is one choice of a select control.
 type Option struct {
 	Value    string `json:"value"`
 	Label    string `json:"label"`
@@ -70,7 +61,7 @@ const (
 	kindSnippet
 )
 
-// fieldSpec is one editable field of an object, in stable declaration order.
+// fieldSpec is one editable field of an object.
 type fieldSpec struct {
 	Name         string
 	GoName       string // Go field name; Name is its JSON tag when present
@@ -80,18 +71,16 @@ type fieldSpec struct {
 	Value        string                  // current value rendered as a string
 	Allowed      []streamfield.BlockView // stream fields: allowed block descriptions
 	SnippetTable string                  // typed snippet refs: the snippet table
-	Group        string                  // from the gotail tag: the panel/tab the field lives in
-	Required     bool                    // gorm-style: plain string is required, *string optional
-	DateMode     string                  // time fields: "date", "time" or "datetime" (default)
-	MinValue     *float64                // number fields: declared min/max/step from the gotail tag
+	Group        string
+	Required     bool     // gorm-style: plain string is required, *string optional
+	DateMode     string   // time fields: "date", "time" or "datetime" (default)
+	MinValue     *float64 // number fields: declared min/max/step from the gotail tag
 	MaxValue     *float64
 	Step         *float64
 }
 
-// isRequiredField applies gorm's nullability convention to form fields: a
-// field declared as plain string must carry a non-empty value; *string makes
-// it optional. Other kinds (checkbox, number, time, stream, choosers) have
-// natural empty states and are never required.
+// isRequiredField follows GORM's nullability: a string, rich text included, must not be
+// empty, a *string may be. Other kinds are never required.
 func isRequiredField(f reflect.StructField) bool {
 	t := f.Type
 	if t.Kind() == reflect.Pointer {
@@ -107,22 +96,13 @@ var skipFieldNames = map[string]bool{
 
 // formBindOptions tunes how a submitted body is written onto a model.
 type formBindOptions struct {
-	// skip names the fields the caller writes itself (its own base fields), in
-	// both JSON and Go spelling.
+	// skip names the fields the caller writes itself, by json or Go name.
 	skip map[string]bool
-	// present writes only the fields the body actually carries. A form screen
-	// submits every field, so the default (false) means "an absent field is
-	// empty"; a partial update — the media library's inline alt-text save —
-	// sets it so one field can be edited without clearing the rest.
+	// present leaves alone the fields the body does not carry, instead of emptying them.
 	present bool
 }
 
-// bindFormValues copies JSON form values into a model instance, one struct field
-// at a time. It is generic over models, so pages, snippets, settings, accounts,
-// images and documents all bind their forms with it. Values arrive as strings
-// (the SPA submits raw form values; checkboxes send "1" when checked and "" when
-// unchecked); a required field — a plain string, by the gorm-style nullability
-// convention — is refused when empty.
+// bindFormValues copies submitted values into inst, refusing an empty required field.
 func bindFormValues(inst reflect.Value, vals map[string]string, opt formBindOptions) error {
 	v := inst.Elem()
 	for i := 0; i < v.NumField(); i++ {
@@ -157,9 +137,7 @@ func bindFormValues(inst reflect.Value, vals map[string]string, opt formBindOpti
 	return nil
 }
 
-// objectFields extracts the editable fields of v (a concrete page or snippet
-// struct) for generic form rendering. Embedded BasePage/SEOFields and
-// bookkeeping fields are skipped; SEO is handled explicitly by callers.
+// objectFields returns the editable fields of v, without embedded and bookkeeping fields.
 func objectFields(v reflect.Value) []fieldSpec {
 	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
@@ -196,10 +174,7 @@ func objectFields(v reflect.Value) []fieldSpec {
 	return out
 }
 
-// dateMode reads the gotail tag on a time.Time field: "date" or "time".
-// Anything else — no tag, or an unrecognized value — is "datetime", so
-// existing models keep their current behaviour unchanged. The mode decides
-// which control the SPA renders and how the stored value is serialized.
+// dateMode reads the gotail tag of a time field: "date", "time", or else "datetime".
 func dateMode(f reflect.StructField) string {
 	switch f.Tag.Get("gotail") {
 	case "date", "time":
@@ -209,11 +184,8 @@ func dateMode(f reflect.StructField) string {
 	}
 }
 
-// numberParams reads the numeric constraints a developer declares on a
-// number field via the gotail tag: "min=0,max=5,step=0.01" — comma-separated
-// key=value pairs. min/max are enforced server-side on save; step is UI-only
-// (it steers the SPA's NumberField). Malformed pairs are ignored, so a tag
-// carrying other information keeps working.
+// numberParams reads a gotail tag like "min=0,max=5,step=0.01". min and max are enforced
+// on save; step only steers the control. Malformed pairs are ignored.
 func numberParams(f reflect.StructField) (min, max, step *float64) {
 	tag := f.Tag.Get("gotail")
 	if tag == "" {
@@ -241,9 +213,8 @@ func numberParams(f reflect.StructField) (min, max, step *float64) {
 	return min, max, step
 }
 
-// describeField determines the form kind, string value, (for stream fields)
-// the allowed block descriptions, and (for typed snippet refs) the snippet
-// table name.
+// describeField returns a field's form kind, its value as a string, the allowed blocks of
+// a stream field and the table of a snippet reference.
 func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, []streamfield.BlockView, string) {
 	t := f.Type
 	for t.Kind() == reflect.Pointer {
@@ -287,8 +258,6 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 		return kindFloat, strconv.FormatFloat(fv.Float(), 'f', -1, 64), nil, ""
 	case reflect.Struct:
 		if t == reflect.TypeOf(time.Time{}) {
-			// The field may be *time.Time (an optional date, like an account's
-			// last sign-in), in which case a nil pointer is simply empty.
 			var tv time.Time
 			if fv.Kind() == reflect.Pointer {
 				if fv.IsNil() {
@@ -301,9 +270,6 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 			if tv.IsZero() {
 				return kindTime, "", nil, ""
 			}
-			// Serialize in the field's declared mode so the round trip is
-			// exact: a date-only field never shows its (midnight) time part,
-			// and a time-only field never shows its sentinel date.
 			switch dateMode(f) {
 			case "date":
 				return kindTime, tv.Format("2006-01-02"), nil, ""
@@ -332,8 +298,7 @@ func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, 
 	}
 }
 
-// isStreamSchema reports whether t is a streamfield.Schema[...] instance (a
-// struct with an exported Items slice field).
+// isStreamSchema reports whether t is a streamfield.Schema: a struct with an Items slice.
 func isStreamSchema(t reflect.Type) bool {
 	if t.Kind() != reflect.Struct {
 		return false
@@ -377,8 +342,7 @@ func viewKind(k fieldKind) string {
 	}
 }
 
-// humanize turns a Go field name into a readable label ("MetaTitle" ->
-// "Meta Title").
+// humanize turns a Go field name into a label: "MetaTitle" becomes "Meta Title".
 func humanize(s string) string {
 	var out strings.Builder
 	for i, r := range s {
@@ -390,8 +354,6 @@ func humanize(s string) string {
 	return out.String()
 }
 
-// fieldViewFromSpec converts a reflection-derived fieldSpec into the view
-// model consumed by the SPA.
 func fieldViewFromSpec(f fieldSpec) FieldView {
 	fv := FieldView{Name: f.Name, Label: f.Label, HelpText: f.HelpText, Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable, Group: f.Group, Required: f.Required, DateMode: f.DateMode, MinValue: f.MinValue, MaxValue: f.MaxValue, Step: f.Step}
 	if f.Kind == kindBool {
@@ -400,11 +362,7 @@ func fieldViewFromSpec(f fieldSpec) FieldView {
 	return fv
 }
 
-// setFieldValue parses a form value into the field according to its kind.
-// Values arrive as strings (the SPA submits raw form values; checkboxes send
-// "1" when checked and "" when unchecked). min/max are the bounds declared on
-// the field's gotail tag (nil when undeclared) and are enforced here, so a
-// value outside the developer's range is rejected before it is stored.
+// setFieldValue parses a form value into fv. min and max are the declared bounds, or nil.
 func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *float64) error {
 	t := fv.Type()
 	for t.Kind() == reflect.Pointer {
@@ -421,7 +379,7 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 		fv.SetBool(form == "1" || form == "true")
 	case kindNumber:
 		if form == "" {
-			fv.Set(reflect.Zero(t)) // an emptied field stores no number
+			fv.Set(reflect.Zero(t)) // an emptied field stores zero
 			return nil
 		}
 		n, err := strconv.ParseInt(form, 10, 64)
@@ -445,7 +403,7 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 		}
 	case kindFloat:
 		if form == "" {
-			fv.Set(reflect.Zero(t)) // an emptied field stores no number
+			fv.Set(reflect.Zero(t)) // an emptied field stores zero
 			return nil
 		}
 		n, err := strconv.ParseFloat(form, 64)
@@ -471,14 +429,11 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 		fv.SetUint(n)
 	case kindTime:
 		if form == "" {
-			fv.Set(reflect.Zero(t)) // an emptied field stores no time
+			fv.Set(reflect.Zero(t)) // an emptied field stores the zero time
 			return nil
 		}
-		// The SPA date controls submit one of three shapes, and the shape is
-		// what carries the editor's chosen mode: a bare date (midnight), a
-		// full timestamp, or a bare time. A bare time has no date to live in,
-		// so it is stored against a fixed sentinel date (year 1) that the
-		// serializer and list views recognise as "time only".
+		// The control sends a timestamp, a date or a time. A bare time is stored in year
+		// 1, and the lists show only its time.
 		for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04"} {
 			tv, err := time.Parse(layout, form)
 			if err == nil {
@@ -500,13 +455,11 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 		return fmt.Errorf("invalid time %q", form)
 	case kindStream:
 		if form == "" {
-			return nil // leave empty stream
+			return nil // nothing sent: the stored stream stays
 		}
 		if err := json.Unmarshal([]byte(form), fv.Addr().Interface()); err != nil {
 			return fmt.Errorf("invalid stream JSON: %w", err)
 		}
-		// Validate the whole edited stream (allowed types, per-block rules,
-		// min/max counts) before persisting.
 		if s, ok := fv.Interface().(streamfield.ValidatableSchema); ok {
 			return s.Validate()
 		}
@@ -516,11 +469,8 @@ func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *floa
 	return nil
 }
 
-// modelExtraFields returns the fields a project's own model adds to one of the
-// framework's screens (accounts, images, documents), in declaration order. The
-// model embeds the framework's struct, and objectFields skips anonymous fields,
-// so only the project's own fields come back; names the screen's base form
-// already owns are left to it, so nothing is offered twice.
+// modelExtraFields returns the fields a project's own model adds to a form of the
+// framework. The names in reserved belong to that form.
 func modelExtraFields(model any, reserved map[string]bool) []FieldView {
 	var out []FieldView
 	for _, f := range objectFields(reflect.ValueOf(model)) {
@@ -532,15 +482,12 @@ func modelExtraFields(model any, reserved map[string]bool) []FieldView {
 	return out
 }
 
-// applyModelFields writes a project's own model fields from a submitted body,
-// leaving the base fields to the handler that owns them.
+// applyModelFields writes a project's own model fields from a submitted body.
 func applyModelFields(model any, vals map[string]string, reserved map[string]bool) error {
 	return bindFormValues(reflect.ValueOf(model), vals, formBindOptions{skip: reserved})
 }
 
-// assignDefault writes one validated default value onto a field. It is only
-// called after checkDefaults has proven the value fits the field's type, so
-// the conversion cannot fail.
+// assignDefault writes a default onto a field. Its type was checked at registration.
 func assignDefault(fv reflect.Value, val any) {
 	t := fv.Type()
 	for t.Kind() == reflect.Pointer {
@@ -552,14 +499,12 @@ func assignDefault(fv reflect.Value, val any) {
 	}
 	dv := reflect.ValueOf(val)
 	if dv.Type() != t {
-		dv = dv.Convert(t) // fits by construction (validated at registration)
+		dv = dv.Convert(t)
 	}
 	fv.Set(dv)
 }
 
-// applyDefaults writes new-form defaults onto a fresh instance. Keys are form
-// field names (the json tag); values were validated at registration, so this
-// cannot fail.
+// applyDefaults writes a type's declared defaults onto a new instance.
 func applyDefaults(defaults map[string]any, inst reflect.Value) {
 	if len(defaults) == 0 {
 		return

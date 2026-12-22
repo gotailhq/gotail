@@ -10,15 +10,12 @@ func TestProjectSettingsAPI(t *testing.T) {
 	env := newEnv(t)
 	const table = "test_site_settings"
 
-	// Unauthenticated: the types endpoint sits behind the session gate.
 	w, _ := doJSON(t, env, "GET", "/admin/api/settings-types", "", nil)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth settings-types: %d", w.Code)
 	}
 
-	// Types directory lists the registered setting types, with a three-state
-	// icon: null when none was registered (UI shows the default glyph), ""
-	// when explicitly disabled, and a /static/ URL for a custom icon.
+	// icon is null for the default glyph, "" for none, or a /static/ URL.
 	w, _ = doJSON(t, env, "GET", "/admin/api/settings-types", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("settings-types: %d %s", w.Code, w.Body.String())
@@ -53,7 +50,6 @@ func TestProjectSettingsAPI(t *testing.T) {
 	if v, ok := icons["test_no_icon_settings"]; !ok || v == nil || *v != "" {
 		t.Errorf("DisableIcon registration must be \"\" (disabled), got %v", v)
 	}
-	// Direct types get their own sidebar entry instead of a row on the page.
 	if directs[table] || directs["test_icon_settings"] || directs["test_no_icon_settings"] {
 		t.Errorf("non-direct registrations must have direct=false: %+v", directs)
 	}
@@ -61,14 +57,11 @@ func TestProjectSettingsAPI(t *testing.T) {
 		t.Errorf("direct registration must be flagged with a null icon, got %v / %v", v, directs["test_direct_settings"])
 	}
 
-	// Unknown table: 404.
 	w, _ = doJSON(t, env, "GET", "/admin/api/settings/nope", env.admin, nil)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("unknown setting table: %d", w.Code)
 	}
 
-	// First GET: no row yet, so declared defaults are pre-filled and the rest
-	// carry zero values.
 	w, _ = doJSON(t, env, "GET", "/admin/api/settings/"+table, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("settings get (empty): %d %s", w.Code, w.Body.String())
@@ -107,7 +100,6 @@ func TestProjectSettingsAPI(t *testing.T) {
 		t.Fatalf("enabled default should be checked: %+v", preSave)
 	}
 
-	// First PUT creates the singleton row.
 	w, _ = doJSON(t, env, "PUT", "/admin/api/settings/"+table, env.admin, map[string]string{
 		"contact_email": "hello@example.com",
 		"footer_text":   "Footer one",
@@ -117,7 +109,6 @@ func TestProjectSettingsAPI(t *testing.T) {
 		t.Fatalf("settings save (create): %d %s", w.Code, w.Body.String())
 	}
 
-	// Second GET returns the stored values.
 	w, _ = doJSON(t, env, "GET", "/admin/api/settings/"+table, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("settings get (stored): %d %s", w.Code, w.Body.String())
@@ -141,7 +132,6 @@ func TestProjectSettingsAPI(t *testing.T) {
 		t.Fatalf("stored values = %+v", byName)
 	}
 
-	// Second PUT updates the same row (still a singleton).
 	w, _ = doJSON(t, env, "PUT", "/admin/api/settings/"+table, env.admin, map[string]string{
 		"contact_email": "changed@example.com",
 		"footer_text":   "",
@@ -161,8 +151,7 @@ func TestProjectSettingsAPI(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("settings get (updated): %d %s", w.Code, w.Body.String())
 	}
-	// Fresh struct: json.Unmarshal keeps old field values for keys absent
-	// from the response (value is omitted when empty).
+	// A fresh struct, because Unmarshal keeps the old value of a key that is missing.
 	var updated struct {
 		Fields []struct {
 			Name    string `json:"name"`

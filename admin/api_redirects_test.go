@@ -11,7 +11,6 @@ import (
 	"github.com/gotailhq/gotail/core/redirect"
 )
 
-// redirectRows pulls the "redirects" array out of a list response.
 func redirectRows(t *testing.T, out map[string]any) []map[string]any {
 	t.Helper()
 	raw, ok := out["redirects"].([]any)
@@ -29,10 +28,7 @@ func redirectRows(t *testing.T, out map[string]any) []map[string]any {
 	return rows
 }
 
-// createTestSite makes a top-level Home page, publishes it, and points a site
-// at it. A redirect needs both: a path is a path on a site, and a page
-// destination has to be inside the site's tree — a page beside the root serves
-// no URL at all.
+// createTestSite makes a site whose root is a published Home page.
 func createTestSite(t *testing.T, env *testEnv) (siteID, homeID string) {
 	t.Helper()
 	var root page.BasePage
@@ -56,14 +52,11 @@ func createTestSite(t *testing.T, env *testEnv) (siteID, homeID string) {
 	return strconv.FormatFloat(out["id"].(float64), 'f', -1, 64), homeID
 }
 
-// TestRedirectsAPI covers the screen behind the redirects section: add, list,
-// edit, delete, and the refusals that keep the table meaningful.
 func TestRedirectsAPI(t *testing.T) {
 	env := newEnv(t)
 	siteID, homeID := createTestSite(t, env)
 
-	// A page to redirect to, created through the API like any other. It is a
-	// child of the site's root, because that is what a URL needs.
+	// A page has a public URL only inside the tree of a site.
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin,
 		map[string]string{"parent": homeID, "content_type": "test.TestPage", "title": "About", "slug": "about"})
 	if w.Code != http.StatusCreated {
@@ -75,7 +68,6 @@ func TestRedirectsAPI(t *testing.T) {
 		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
 	}
 
-	// The new form offers the sites and the pages, and pre-fills a path.
 	w, out = doJSON(t, env, "GET", "/admin/api/redirects/new?path=%2Fabout-us", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("new form: %d %s", w.Code, w.Body.String())
@@ -83,10 +75,6 @@ func TestRedirectsAPI(t *testing.T) {
 	if got := fieldByName(t, out, "old_path")["value"]; fmt.Sprint(got) != "/about-us" {
 		t.Errorf("old_path prefill = %v, want /about-us", got)
 	}
-	// The page select offers nothing: the destination is a chooser, so the form
-	// describes it as one and the SPA renders the admin's own page picker —
-	// which searches and pages through the tree instead of listing every page
-	// in a dropdown.
 	pageField := fieldByName(t, out, "page")
 	if fmt.Sprint(pageField["kind"]) != "page" {
 		t.Errorf("the page field kind = %v, want page", pageField["kind"])
@@ -95,7 +83,6 @@ func TestRedirectsAPI(t *testing.T) {
 		t.Errorf("the chooser carries %d options", len(opts))
 	}
 
-	// Create: a permanent redirect from an old path to the page.
 	w, out = doJSON(t, env, "POST", "/admin/api/redirects", env.admin,
 		map[string]string{"site": siteID, "old_path": "/about-us", "page": pageID, "url": "", "temporary": "false"})
 	if w.Code != http.StatusCreated {
@@ -103,8 +90,6 @@ func TestRedirectsAPI(t *testing.T) {
 	}
 	id := fmt.Sprint(int(out["id"].(float64)))
 
-	// It lists with the destination resolved, so the screen can show the title
-	// and where it leads without a second request.
 	w, out = doJSON(t, env, "GET", "/admin/api/redirects", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list: %d %s", w.Code, w.Body.String())
@@ -124,8 +109,6 @@ func TestRedirectsAPI(t *testing.T) {
 		t.Errorf("temporary = %v, want false", row["temporary"])
 	}
 
-	// A second redirect on the same path is a conflict, and so is a path a live
-	// page already serves.
 	w, out = doJSON(t, env, "POST", "/admin/api/redirects", env.admin,
 		map[string]string{"site": siteID, "old_path": "about-us/", "url": "/x"})
 	if w.Code != http.StatusConflict {
@@ -136,7 +119,6 @@ func TestRedirectsAPI(t *testing.T) {
 	if w.Code != http.StatusConflict {
 		t.Errorf("a live page's path = %d %v, want 409", w.Code, out)
 	}
-	// A shape that cannot work is a bad request.
 	w, out = doJSON(t, env, "POST", "/admin/api/redirects", env.admin,
 		map[string]string{"site": siteID, "old_path": "/both", "page": pageID, "url": "/x"})
 	if w.Code != http.StatusBadRequest {
@@ -153,9 +135,7 @@ func TestRedirectsAPI(t *testing.T) {
 		t.Errorf("a junk URL = %d %v, want 400", w.Code, out)
 	}
 
-	// The edit form carries the redirect and its destination, with the current
-	// page as the chooser's value — that is what the picker resolves into a
-	// title, and what a save without touching it sends back.
+	// The chooser holds the page id, so saving without touching it keeps the page.
 	w, out = doJSON(t, env, "GET", "/admin/api/redirects/"+id, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("edit form: %d %s", w.Code, w.Body.String())
@@ -167,8 +147,7 @@ func TestRedirectsAPI(t *testing.T) {
 		t.Errorf("edit form redirect = %v", out["redirect"])
 	}
 
-	// Update: the destination becomes a URL, and the path it answers for does
-	// not change even though the body tries to move it.
+	// The path cannot change, even when the body names another.
 	w, _ = doJSON(t, env, "PUT", "/admin/api/redirects/"+id, env.admin,
 		map[string]string{"old_path": "/elsewhere", "page": "", "url": "https://example.com/pricing", "temporary": "true"})
 	if w.Code != http.StatusOK {
@@ -185,7 +164,6 @@ func TestRedirectsAPI(t *testing.T) {
 		t.Errorf("update left %+v", stored)
 	}
 
-	// Delete, and the list is empty again.
 	w, _ = doJSON(t, env, "DELETE", "/admin/api/redirects/"+id, env.admin, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d", w.Code)
@@ -195,8 +173,7 @@ func TestRedirectsAPI(t *testing.T) {
 		t.Errorf("after delete: %v", rows)
 	}
 
-	// Reading needs settings:view, and writing needs settings:edit. An editor
-	// holds neither.
+	// An editor holds neither settings:view nor settings:edit.
 	w, _ = doJSON(t, env, "GET", "/admin/api/redirects", env.editor, nil)
 	if w.Code != http.StatusForbidden {
 		t.Errorf("editor list = %d, want 403", w.Code)
@@ -208,9 +185,6 @@ func TestRedirectsAPI(t *testing.T) {
 	}
 }
 
-// TestRedirectsCleanedUpOnPageDelete covers the one automatic thing that
-// happens to a redirect: when its destination page goes, so does it. A redirect
-// promising a page that is not there is worse than no redirect.
 func TestRedirectsCleanedUpOnPageDelete(t *testing.T) {
 	env := newEnv(t)
 	ctx := context.Background()
@@ -223,9 +197,7 @@ func TestRedirectsCleanedUpOnPageDelete(t *testing.T) {
 	}
 	pageID := mustID(t, fmt.Sprint(int(out["id"].(float64))))
 
-	// A page that is not published cannot be a destination, so publish it
-	// first: the cleanup is about the page going away, not about it being a
-	// draft.
+	// Only a published page can be a destination.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/pages/"+fmt.Sprint(pageID)+"/publish", env.admin, nil); w.Code != http.StatusOK {
 		t.Fatalf("publish: %d", w.Code)
 	}

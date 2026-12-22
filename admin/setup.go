@@ -8,10 +8,8 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 )
 
-// apiSetup creates the first superuser from a one-time setup token. It is
-// gated twice: the token must match the one App.Run printed to stdout, and no
-// superuser may exist yet — so once an admin exists, the endpoint 404s
-// forever. The welcome form itself lives in the React SPA (/admin/setup).
+// apiSetup creates the first superuser. It needs the one-time token of SetSetupToken, and
+// answers 404 once a superuser exists.
 func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token     string `json:"token"`
@@ -36,14 +34,11 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusConflict, "could not create superuser")
 		return
 	}
-	s.setupToken = "" // setup is one-shot; the endpoint disappears from here on.
+	s.setupToken = "" // setup is one-shot
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// setupValid reports whether the token matches the current setup token and no
-// superuser exists yet. The comparison is constant time, the way the session
-// token's is: at 32 random bytes a timing oracle is not a practical attack, and
-// the convention costs nothing.
+// setupValid reports whether the token matches and no superuser exists yet.
 func (s *Server) setupValid(token string) bool {
 	if s.setupToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.setupToken)) != 1 {
 		return false

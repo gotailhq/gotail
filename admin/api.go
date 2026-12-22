@@ -13,20 +13,15 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// listPaging is the parsed ?q / ?page / ?per_page / ?id query params shared
-// by the list endpoints. Without page or per_page the caller returns the full
-// (optionally searched) list; with either, rows are sliced to one page. ID
-// restricts the result to a single item — picker trigger cards use it to
-// resolve a pre-selected value without loading the whole library.
+// listPaging is the parsed query of a list endpoint. Without page or per_page the whole
+// list is returned; ID asks for a single item.
 type listPaging struct {
 	Query   string
 	Page    int
 	PerPage int // 0 = unpaginated
 	ID      uint
-	// Exclude names pages to leave out of the listing together with their own
-	// subtrees. A move destination picker asks with the whole selection: a page
-	// cannot go under itself, under anything inside it, or under another page
-	// that is moving with it.
+	// Exclude leaves out these pages with everything below them, for the move dialog: a
+	// page cannot go under itself or under another page that is moving.
 	Exclude []uint
 }
 
@@ -63,10 +58,8 @@ func parseListPaging(r *http.Request) listPaging {
 	return p
 }
 
-// listFilter parses a comma-separated list parameter ("types=shop.ProductPage",
-// "formats=pdf,docx") into a set of canonical values. An empty value returns
-// nil, which callers read as "no filter" — an unconstrained chooser asks for
-// everything, and its request carries no such parameter at all.
+// listFilter parses a comma-separated parameter ("formats=pdf,docx") into a set of
+// canonical values. An empty one returns nil, meaning no filter.
 func listFilter(raw string) map[string]bool {
 	if strings.TrimSpace(raw) == "" {
 		return nil
@@ -80,14 +73,12 @@ func listFilter(raw string) map[string]bool {
 	return out
 }
 
-// matchesFilter reports whether a canonical value is in the set, treating an
-// empty set as "everything".
+// matchesFilter reports whether a value is in the set. An empty set matches everything.
 func matchesFilter(set map[string]bool, value string) bool {
 	return len(set) == 0 || set[streamfield.CanonicalExt(value)]
 }
 
-// likePattern builds a SQL LIKE substring pattern with % and _ escaped so a
-// literal search term is not treated as wildcards. Pair with ESCAPE '\'.
+// likePattern builds a LIKE substring pattern with wildcards escaped, for ESCAPE '\'.
 func likePattern(q string) string {
 	q = strings.ReplaceAll(q, `\`, `\\`)
 	q = strings.ReplaceAll(q, `%`, `\%`)
@@ -95,85 +86,51 @@ func likePattern(q string) string {
 	return "%" + q + "%"
 }
 
-// apiFieldError is apiError for a refusal that can name the fields it is about.
-// The SPA opens the tab a blamed field lives in, so a page whose slug or SEO
-// title is wrong is looked at instead of merely reported: once fields can be
-// behind a tab, an error that does not say where it is may as well be invisible.
+// apiFieldError is apiError naming the fields at fault, so the editor can open their tab.
 func apiFieldError(w http.ResponseWriter, status int, message string, fields ...string) {
 	writeJSON(w, status, H{"error": message, "fields": fields})
 }
 
-// requireAuthJSON is the API variant of session auth: unauthenticated
-// requests get a 401 (the SPA navigates to /login) instead of an HTTP
-// redirect. (See middleware.go.)
-
-// api registers one JSON API route: the session middleware, the audit
-// middleware, the admin-access gate, and the permission checks it is given, in
-// that order.
-//
-// admin:access is required on every route, not only on the ones that name a
-// permission of their own. Without it a group could reach the endpoints that
-// carry no permission (the page tree, the libraries, search) while being
-// refused the ones that do — "this group may not use the admin" has to be true
-// of the admin, not of a handful of screens. Routes that must answer before
-// that question can be asked are registered with apiOpen.
+// api registers a route that needs a session, admin:access and perms. admin:access is
+// always checked, or a group without it could use the routes that name no permission.
 func (s *Server) api(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
 	s.apiWith(method, pattern, h, append([]rbac.Perm{rbac.PermAdminAccess}, perms...)...)
 }
 
-// apiOpen registers a JSON API route that answers without admin:access: signing
-// in, signing out, and asking who you are. They are what an account without
-// access is still allowed to do — it can end its session, and the admin can
-// tell it why it is refused instead of failing every screen at once.
+// apiOpen registers a route that needs a session but not admin:access, so that an account
+// without access can sign out and be told why it is refused.
 func (s *Server) apiOpen(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
 	s.apiWith(method, pattern, h, perms...)
 }
 
 func (s *Server) apiWith(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
 	handler := http.Handler(h)
-	// Permissions are checked inside the audit middleware, so a refusal is
-	// recorded by it.
 	for i := len(perms) - 1; i >= 0; i-- {
 		handler = s.requirePerm(perms[i])(handler)
 	}
+	// Auditing needs the session, so requireAuthJSON has to be outermost.
 	handler = s.auditMiddleware()(handler)
 	handler = s.requireAuthJSON()(handler)
 	s.routes.Handle(method+" "+pattern, handler)
 }
 
-// registerRoutes mounts the admin JSON API under /admin/api/*. The React SPA
-// is served for every other /admin/* path by the go:embed fallback in the
-// root package (client-side routing); authentication is enforced here on the
-// API, not on the HTML shell.
+// registerRoutes registers the JSON API on mux.
 func (s *Server) registerRoutes(mux *http.ServeMux) {
-	// The route table below is registered on whichever mux is being filled: the
-	// server's own (NewServer) or the application's (Mount). Registration is a
-	// startup, single-threaded affair, so one field is enough and keeps the
-	// table readable.
 	s.routes = mux
 
-	// Auth (no session required; recorded where it happens, not by the
-	// middleware).
+	// These two need no session.
 	mux.Handle("POST /admin/api/login", http.HandlerFunc(s.apiLogin))
 	mux.Handle("POST /admin/api/setup", http.HandlerFunc(s.apiSetup)) // first-admin creation; token-gated, one-shot
 
-	// Who the account is and how to end the session: both answer without
-	// admin:access, so an account that may not use the admin is told so once and
-	// can still sign out (the SPA reads /me to decide).
 	s.apiOpen("GET", "/admin/api/me", s.apiMe)
 	s.apiOpen("POST", "/admin/api/logout", s.apiLogout)
 	s.api("GET", "/admin/api/dashboard", s.apiDashboard)
 
-	// The search box. It is not gated on a permission of its own: every account
-	// may search, and apiSearch filters the results to the sections the
-	// account's group can open.
+	// No permission of its own: apiSearch leaves out what the account may not see.
 	if s.search != nil {
 		s.api("GET", "/admin/api/search", s.apiSearch)
 	}
 
-	// Reading pages needs page:view. Without it a group configured not to see
-	// content could still list every page and open any of them, which is what
-	// the permission says it prevents.
 	s.api("GET", "/admin/api/pages", s.apiPagesList, rbac.PermPageView)
 	s.api("GET", "/admin/api/pages/new", s.apiPageNewForm, rbac.PermPageCreate)
 	s.api("POST", "/admin/api/pages", s.apiPageNew, rbac.PermPageCreate)
@@ -183,8 +140,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("POST", "/admin/api/pages/{id}/unpublish", s.apiPageUnpublish, rbac.PermPageUnpublish)
 	s.api("DELETE", "/admin/api/pages/{id}", s.apiPageDelete, rbac.PermPageDelete)
 
-	// Bulk actions. One route: the action names the permission it needs, and a
-	// route can carry only one, so the check is in the handler (see bulkPagePerms).
+	// The permission depends on the action, so the handler checks it (see bulkPagePerms).
 	s.api("POST", "/admin/api/pages/bulk", s.apiPagesBulk)
 
 	s.api("GET", "/admin/api/pages/{id}/revisions", s.apiPageRevisions, rbac.PermPageView)
@@ -192,11 +148,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("GET", "/admin/api/pages/{id}/revisions/{revId}/compare", s.apiPageRevisionCompare, rbac.PermPageView)
 	s.api("POST", "/admin/api/pages/{id}/revisions/{revId}/restore", s.apiPageRevisionRestore, rbac.PermPageEdit)
 
-	// Reading a section needs that section's view permission, snippets and the
-	// libraries included: a group configured not to see them must not be able to
-	// list or open them. The choosers use these same lists, so an account that
-	// embeds snippets or images needs the matching view permission — which every
-	// built-in group already has.
+	// The choosers read these lists too, so embedding needs the view permission.
 	s.api("GET", "/admin/api/snippet-types", s.apiSnippetTypes, rbac.PermSnippetView)
 	s.api("GET", "/admin/api/snippets/{table}", s.apiSnippetList, rbac.PermSnippetView)
 	s.api("GET", "/admin/api/snippets/{table}/new", s.apiSnippetNewForm, rbac.PermSnippetCreate)
@@ -205,7 +157,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("PUT", "/admin/api/snippets/{table}/{id}", s.apiSnippetUpdate, rbac.PermSnippetEdit)
 	s.api("DELETE", "/admin/api/snippets/{table}/{id}", s.apiSnippetDelete, rbac.PermSnippetDelete)
 
-	// A snippet's history, the same four as a page's (api_snippet_revisions.go).
 	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions", s.apiSnippetRevisions, rbac.PermSnippetView)
 	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/diff", s.apiSnippetRevisionDiff, rbac.PermSnippetView)
 	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/{revId}/compare", s.apiSnippetRevisionCompare, rbac.PermSnippetView)
@@ -226,9 +177,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("GET", "/admin/api/users", s.apiUsersList, rbac.PermUserManage)
 	s.api("GET", "/admin/api/users/new", s.apiUserNewForm, rbac.PermUserManage)
 	s.api("POST", "/admin/api/users", s.apiUserNew, rbac.PermUserManage)
-	// Reading and editing one account also covers your own profile, which every
-	// signed-in user may open (the sidebar links to it); see apiUserGet and
-	// apiUserUpdate, which check self-access themselves.
+	// Everyone may open and edit their own profile, so these two handlers check access.
 	s.api("GET", "/admin/api/users/{id}", s.apiUserGet)
 	s.api("PUT", "/admin/api/users/{id}", s.apiUserUpdate)
 	s.api("DELETE", "/admin/api/users/{id}", s.apiUserDelete, rbac.PermUserManage)
@@ -249,7 +198,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("GET", "/admin/api/settings/{table}", s.apiSettingGet, rbac.PermSettingsView)
 	s.api("PUT", "/admin/api/settings/{table}", s.apiSettingSave, rbac.PermSettingsEdit)
 
-	// Audit log (read-only; the log itself is written by the middleware).
 	s.api("GET", "/admin/api/audit", s.apiAuditList, rbac.PermAuditView)
 	s.api("GET", "/admin/api/audit/actions", s.apiAuditActions, rbac.PermAuditView)
 	s.api("GET", "/admin/api/audit/export.csv", s.apiAuditExport, rbac.PermAuditView)
@@ -261,10 +209,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("PUT", "/admin/api/sites/{id}", s.apiSiteUpdate, rbac.PermSettingsEdit)
 	s.api("DELETE", "/admin/api/sites/{id}", s.apiSiteDelete, rbac.PermSettingsEdit)
 
-	// Redirects (Settings → Redirects). Like the audit log, the whole section
-	// disappears when a project turns it off (Config.DisableRedirects): the
-	// routes are not registered at all, so they answer 404 rather than refusing
-	// for lack of a permission.
 	if s.redirects != nil {
 		s.api("GET", "/admin/api/redirects", s.apiRedirectsList, rbac.PermSettingsView)
 		s.api("GET", "/admin/api/redirects/new", s.apiRedirectNewForm, rbac.PermSettingsEdit)
@@ -275,18 +219,15 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	}
 }
 
-// crumb is one breadcrumb item in the JSON API. URLs are SPA-relative (the
-// router basename is /admin).
+// crumb is one breadcrumb item. URLs are relative to /admin.
 type crumb struct {
 	Label string `json:"label"`
 	URL   string `json:"url,omitempty"`
 	Last  bool   `json:"last,omitempty"`
 }
 
-// urlBase returns the path that public URLs are computed against: the default
-// site's root page, or the tree root when no site exists yet (a project that
-// has not been given a site still gets sensible URLs). The answer is cached and
-// tagged with the site stamp, which is what a site edit changes.
+// urlBase returns the path that public URLs are computed against: the default site's root
+// page, or the tree root without a site. It is cached until a site changes.
 func (s *Server) urlBase(ctx context.Context) page.Ltree {
 	stamp := s.pages.SiteStamp(ctx)
 	if v := s.urlBasePath.Load(); v != nil && v.stamp == stamp {
@@ -308,17 +249,14 @@ type urlBaseEntry struct {
 	path  page.Ltree
 }
 
-// pageBreadcrumbs builds the edit-page trail from the ltree path: "Pages",
-// every ancestor, and the page itself. The hidden abstract root is never
-// shown; a missing ancestor (an orphan) is skipped rather than failing the
-// request. The ancestors come from one query, not one per path segment.
+// pageBreadcrumbs returns the trail from "Pages" to the page, without the hidden root.
 func (s *Server) pageBreadcrumbs(ctx context.Context, base *page.BasePage) []crumb {
 	out := []crumb{{Label: "Pages", URL: "/pages"}}
 	if ancestors, err := s.pages.GetAncestors(ctx, base); err == nil {
 		for i := range ancestors {
 			a := &ancestors[i]
 			if page.IsRoot(a) {
-				continue // segs[0] is the hidden abstract root
+				continue
 			}
 			out = append(out, crumb{Label: a.Title, URL: "/pages/" + strconv.FormatUint(uint64(a.ID), 10)})
 		}
@@ -330,8 +268,7 @@ func (s *Server) pageBreadcrumbs(ctx context.Context, base *page.BasePage) []cru
 	return out
 }
 
-// creatablePageTypes returns the page types offered on the create form; the
-// hidden abstract root is never creatable.
+// creatablePageTypes returns every page type but that of the hidden root.
 func creatablePageTypes() []string {
 	out := make([]string, 0)
 	for _, t := range page.AllPageTypes() {
@@ -342,36 +279,15 @@ func creatablePageTypes() []string {
 	return out
 }
 
-// The tabs the page editor lays its fields out in. The order here is the order of
-// the editor's tabs, and the first one is the tab that opens: what the page says,
-// then — after the type's own fields — where it lives and how it is found.
-//
-// A tab is the framework's split, not a page type's. A type lays its own fields
-// out with panels (FieldView.Group) rendered as sections inside Content, the way
-// snippets already do it; see page.Editable.
+// The tabs of the page editor.
 const (
 	contentTab = "Content"
 	promoteTab = "Promote"
 )
 
-// pageFormFields builds the edit form: the title, then the content-type-specific
-// fields, then the page's own URL and SEO fields.
-//
-// A page type that implements page.Editable has the last word on both tabs. Each
-// of its two methods describes one tab completely — what it lists is what the tab
-// holds, so a type can add to Promote, or hide the SEO fields it does not use, by
-// naming what it wants. A method left alone means the default for that tab. A
-// field lives where a panel puts it, in exactly one place: validation at
-// registration refuses a field named twice, and a tab that keeps its default
-// skips whatever the other tab's panels took. The title is the one field a
-// declaration has to place — a page that cannot be named is not editable — so it
-// is never a field the form adds behind the type's back.
-//
-// The slug is deliberately in Promote rather than next to the title, as Wagtail
-// has it: a page's address is changed rarely and on purpose, and putting it in
-// the writing tab invites edits that break links. Note that nothing here creates
-// a redirect for the old URL — that is a deliberate gap, not an oversight (see
-// core/redirect).
+// pageFormFields builds the edit form. Panels declared for a tab (page.Editable and
+// page.Promotable) lay it out completely. A tab without panels keeps its default fields,
+// minus those the other tab's panels took.
 func pageFormFields(p page.PageInterface) []FieldView {
 	contentPanels, promotePanels := page.EditPanels(p)
 	base := p.GetBasePage()
@@ -383,10 +299,7 @@ func pageFormFields(p page.PageInterface) []FieldView {
 		byName[s.GoName] = s
 	}
 
-	// placed records the fields a panel names, so a tab keeping its default does
-	// not offer them a second time. Both tabs are read before either is laid out:
-	// what one tab holds depends on what the other tab's panels took, and on
-	// whether a panel has spoken for the title.
+	// Both tabs are read first: a default tab leaves out what the other one placed.
 	placed := map[string]bool{}
 	for _, panels := range [][]page.FieldGroup{contentPanels, promotePanels} {
 		for _, g := range panels {
@@ -396,8 +309,6 @@ func pageFormFields(p page.PageInterface) []FieldView {
 			}
 		}
 	}
-	// renderPanels turns declared panels into fields: the type's own come from the
-	// specs, the framework's (title, slug, the SEO fields) from their builders.
 	renderPanels := func(tab string, panels []page.FieldGroup) []FieldView {
 		var out []FieldView
 		for _, g := range panels {
@@ -420,11 +331,7 @@ func pageFormFields(p page.PageInterface) []FieldView {
 
 	var content []FieldView
 	if len(contentPanels) > 0 {
-		// The title is the page's identity, and a declared Content tab has to place
-		// it: page.checkPanels refuses a declaration that leaves it out, precisely so
-		// that the title is never a field the form added behind the type's back. This
-		// branch is the leftover case — a type that reached the form without passing
-		// registration — and it stays because a tab without the title is not a form.
+		// Only for a type that was never registered: checkPanels requires the title.
 		if !placed["title"] {
 			title, _ := frameworkField("title", base)
 			title.Tab = contentTab
@@ -461,9 +368,7 @@ func pageFormFields(p page.PageInterface) []FieldView {
 	return append(content, promote...)
 }
 
-// defaultPromoteFields is the Promote tab as it stands when a page type says
-// nothing about it: the page's address, then how it is described to search
-// engines and to the people it is shared with.
+// defaultPromoteFields is the Promote tab of a type that declares no panels for it.
 func defaultPromoteFields(base *page.BasePage) []FieldView {
 	var out []FieldView
 	for _, name := range []string{
@@ -477,8 +382,7 @@ func defaultPromoteFields(base *page.BasePage) []FieldView {
 	return out
 }
 
-// frameworkField builds a form field the editor owns rather than the page type,
-// by form name. It answers false for a name that is not one of them.
+// frameworkField builds a field that every page has, or returns false for another name.
 func frameworkField(name string, base *page.BasePage) (FieldView, bool) {
 	switch name {
 	case "title":
@@ -503,8 +407,6 @@ func frameworkField(name string, base *page.BasePage) (FieldView, bool) {
 	return FieldView{}, false
 }
 
-// ogImageValue renders the social image id as the form's string value, empty
-// when the page has none.
 func ogImageValue(id *uint) string {
 	if id == nil {
 		return ""
@@ -512,14 +414,9 @@ func ogImageValue(id *uint) string {
 	return strconv.FormatUint(uint64(*id), 10)
 }
 
-// applyBaseFields writes the page's own form fields — the title and the URL and
-// SEO fields pageFormFields puts around the type's own — from submitted values.
-//
-// The editor and the revision restore both call it, on purpose: a field added to
-// the form and forgotten here would be a field that silently refuses to save,
-// and a restore that quietly drops it is worse than a restore that fails. A key
-// the caller left out is left alone, so a partial form or an old snapshot cannot
-// empty a field it never mentioned.
+// applyBaseFields writes the title, URL and SEO fields from submitted values. A missing
+// key is left alone, so that a partial form or an old revision cannot empty a field. A
+// field added to frameworkField has to be added here too, or it silently does not save.
 func applyBaseFields(b *page.BasePage, vals map[string]string) {
 	if v, ok := vals["title"]; ok {
 		b.Title = strings.TrimSpace(v)
@@ -550,8 +447,7 @@ func applyBaseFields(b *page.BasePage, vals map[string]string) {
 	}
 }
 
-// optionalID reads a form value that names a row, returning nil for the empty
-// string (a chooser the editor cleared) rather than a pointer to zero.
+// optionalID parses a row id from a form value, or returns nil when there is none.
 func optionalID(value string) *uint {
 	n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
 	if err != nil || n == 0 {
@@ -561,8 +457,7 @@ func optionalID(value string) *uint {
 	return &id
 }
 
-// loadPage loads the page by path param and materializes its concrete type.
-// The hidden abstract root is not addressable from any page route.
+// loadPage loads the page in the route and its concrete type, or answers with an error.
 func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePage, page.PageInterface, bool) {
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -577,8 +472,7 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePag
 	return base, obj, true
 }
 
-// findPage resolves one page by id, for callers that are not a single-page
-// request and have their own way of reporting a miss.
+// findPage loads one page and its concrete type. The hidden root is refused.
 func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.PageInterface, error) {
 	var base page.BasePage
 	if err := s.db.WithContext(ctx).First(&base, id).Error; err != nil {
@@ -594,11 +488,9 @@ func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.Pa
 	return &base, obj, nil
 }
 
-// errRootPage: the hidden abstract root is not a page anything may act on.
 var errRootPage = errors.New("page: the root page is not addressable")
 
-// reflectValueOf returns the reflect.Value of the struct behind a
-// PageInterface (dereferenced to the struct itself).
+// reflectValueOf returns the struct behind a page.
 func reflectValueOf(p page.PageInterface) reflect.Value {
 	v := reflect.ValueOf(p)
 	for v.Kind() == reflect.Pointer {

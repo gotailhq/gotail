@@ -11,19 +11,14 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// apiLogin authenticates with JSON credentials and sets the session cookie.
-// Sign-in and failed sign-in are recorded here rather than by the audit
-// middleware: a failure has no session to attribute the attempt to, which is
-// exactly the case the log exists for, so the attempted email is kept instead.
+// apiLogin checks the credentials and sets the session cookie. A failed sign-in has no
+// session to attribute it to, so the attempted email is recorded instead.
 func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
-	skipped(r) // recorded below; the middleware must not write a second row
+	skipped(r) // recorded below
 	var in struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
-		// Remember is the "remember me" box, in the admin's checkbox convention
-		// (the SPA sends "1" when it is ticked and "" when it is not): the
-		// session gets the long lifetime and a persistent cookie, so closing the
-		// browser does not sign the visitor out.
+		// Remember asks for a long session and a cookie that outlives the browser.
 		Remember string `json:"remember"`
 	}
 	if err := decodeJSON(r, &in); err != nil {
@@ -31,9 +26,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := auth.NormalizeEmail(in.Email)
-	// A throttle is checked before the password is: the point of a delay is to
-	// not spend bcrypt on an attempt that is going to be refused anyway. It is
-	// keyed on the account, never on where the request says it came from.
+	// Checked before the password, so that a refused attempt costs no bcrypt check.
 	if limiter := s.loginLimiter(); limiter != nil {
 		if wait, blocked := limiter.blocked(email); blocked {
 			s.recordRateLimitedLogin(w, r, email, wait)
@@ -54,9 +47,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	if limiter := s.loginLimiter(); limiter != nil {
 		limiter.succeeded(email)
 	}
-	// The role is enforced from memory, so re-apply the stored one on sign-in:
-	// that covers accounts created before the role existed as well as projects
-	// that create their first users after the admin server was built.
+	// Groups are enforced from memory: this covers an account created since startup.
 	s.applyRole(user)
 	remember := in.Remember == "1" || in.Remember == "true"
 	var token string
@@ -69,10 +60,6 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "session error")
 		return
 	}
-	// The cookie's life follows the session's: persistent when the visitor asked
-	// to be remembered, a browser-session cookie when they did not. Secure follows
-	// the deployment: an HTTPS site gets a cookie a browser will not send in the
-	// clear.
 	if remember {
 		auth.SetSessionCookie(w, token, auth.RememberedSessionTTL, s.secureCookies)
 	} else {
@@ -93,9 +80,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
-// recordFailedLogin logs an attempt that did not get in: the email that was
-// tried, the address it came from, and why it failed. The password is never
-// part of it — not even hashed.
+// recordFailedLogin logs the email that was tried and why it failed, never the password.
 func (s *Server) recordFailedLogin(w http.ResponseWriter, r *http.Request, email string, cause error) {
 	reason := "wrong email or password"
 	if errors.Is(cause, auth.ErrInactiveUser) {
@@ -109,12 +94,7 @@ func (s *Server) recordFailedLogin(w http.ResponseWriter, r *http.Request, email
 	})
 }
 
-// recordRateLimitedLogin logs an attempt that was refused before its password
-// was checked. It is recorded as a failed sign-in, like any other attempt that
-// did not get in, and says in the reason that it was the throttle rather than
-// the password that stopped it — a run of these on one address is exactly the
-// pattern worth seeing in the log, and it is the only trace of an attack that
-// never reached the password check.
+// recordRateLimitedLogin logs an attempt refused before its password was checked.
 func (s *Server) recordRateLimitedLogin(w http.ResponseWriter, r *http.Request, email string, wait time.Duration) {
 	s.record(r, audit.Entry{
 		Action:     audit.ActionLoginFailed,
@@ -126,8 +106,7 @@ func (s *Server) recordRateLimitedLogin(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-// waitText says how long a throttled client has to wait, in the units a person
-// reads: "8 seconds", "2 minutes". The admin shows it in an error message.
+// waitText words a wait for the error message: "8 seconds", "2 minutes".
 func waitText(d time.Duration) string {
 	if secs := retryAfterSeconds(d); secs < 60 {
 		return strconv.Itoa(secs) + " seconds"
@@ -139,9 +118,7 @@ func waitText(d time.Duration) string {
 	return strconv.Itoa(mins) + " minutes"
 }
 
-// apiLogout ends the session and clears the cookie. The sign-out is recorded
-// before the session goes, because afterwards there is nobody to attribute it
-// to.
+// apiLogout ends the session and clears the cookie.
 func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	skipped(r)
 	if sess := currentSession(r); sess != nil {
@@ -163,10 +140,7 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// apiMe returns the current user and the site name for the SPA chrome, plus
-// the permissions the account holds (its group's matrix, or every permission
-// for a superuser) so the admin can hide the sections it is not allowed to
-// open instead of failing them one by one.
+// apiMe returns the signed-in account, the permissions it holds and the site name.
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	sess := currentSession(r)
 	if sess == nil {
@@ -188,9 +162,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// accountOf returns the stored account, for the parts of it the session does not
-// carry: the group that decides its permissions, and the name the chrome shows
-// in place of an address.
+// accountOf returns the parts of the account that the session does not carry.
 func (s *Server) accountOf(userID uint) *auth.User {
 	u := auth.NewUser() // allocated from the registered model, not a hardcoded one
 	if err := s.db.Select("role", "first_name", "last_name").First(u, userID).Error; err != nil {

@@ -16,9 +16,7 @@ type refHolder struct {
 	When     time.Time         `json:"when"`
 }
 
-// TestSetFieldValueClearsEmptiedFields: an emptied field stores nothing. The
-// admin's form submits every field, so without this a page that has no image
-// could never be saved, and a cleared number or date kept its old value.
+// The form submits empty fields too, so a page with no image has to save.
 func TestSetFieldValueClearsEmptiedFields(t *testing.T) {
 	v := reflect.ValueOf(&refHolder{
 		Image:    7,

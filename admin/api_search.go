@@ -11,50 +11,30 @@ import (
 	"github.com/gotailhq/gotail/core/snippet"
 )
 
-// The admin's search box: one query over everything content-ish.
-//
-// It searches the index rather than each section in turn, which is what lets one
-// box find a page, a snippet, an image and a setting at once — those live in
-// different tables with different columns, and a page's body is JSON besides.
-// core/search owns the index and the words in it; this file owns the parts that
-// are the admin's: what a result links to, and who may be shown it.
-
-// searchLimit caps an answer. A search box is for finding something you already
-// have in mind rather than for browsing, so the best twenty matches beat a paged
-// list — and a bound keeps one keystroke from scanning everything.
+// searchLimit caps an answer: the box is for finding something, not for browsing.
 const (
 	searchLimit    = 20
 	searchMaxLimit = 50
-	// searchOverfetch reads more candidates than results are wanted, because
-	// the permission filter below drops some: asking for exactly the limit
-	// would under-fill a list that has matches further down.
+	// searchOverfetch reads extra candidates, because the permission filter drops some.
 	searchOverfetch = 4
 )
 
 // searchResult is one row of the answer.
 type searchResult struct {
 	Type string `json:"type"`
-	// TypeLabel names the type for a reader ("Page", "Snippet: Authors"), so
-	// the SPA never has to map content types to words.
+	// TypeLabel names the type for a reader: "Page", "Snippet: Authors".
 	TypeLabel string `json:"type_label"`
 	ID        uint   `json:"id"`
 	Title     string `json:"title"`
 	// URL is the SPA-relative path of the object's edit screen.
 	URL string `json:"url"`
-	// Live is a page's publish state. Every other type reports true, so a
-	// result list can show a draft marker for `live: false` without knowing
-	// which types have the concept.
+	// Live is a page's publish state, and always true for other types.
 	Live    bool   `json:"live"`
 	Snippet string `json:"snippet,omitempty"`
 }
 
-// apiSearch answers the search box.
-//
-// Every signed-in account may search; what it may find is decided per object, by
-// the same permissions that decide which sidebar sections it sees. An account
-// without media:view gets no images back — not a result that refuses to open
-// when clicked. Since the link is not a permission check, the filtering has to
-// happen here.
+// apiSearch answers the search box. Every account may search, but results are filtered by
+// view permission here, because a link is not a permission check.
 func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	if s.search == nil {
 		apiError(w, http.StatusNotFound, "search is not available")
@@ -93,11 +73,10 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		url, ok := s.resultRoute(hit)
 		if !ok {
-			continue // a registered type with no screen to open it on
+			continue
 		}
 		live := true
 		if perm == rbac.PermPageView {
-			// Only a page has a publish state; every other result is what it is.
 			live = hit.Live
 		}
 		out = append(out, searchResult{
@@ -113,9 +92,7 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"q": q, "count": len(out), "results": out})
 }
 
-// searchPermissions returns the permissions the signed-in account holds, keyed
-// so a result's section can be looked up once per request rather than per hit.
-// A superuser holds everything, which is what lets one map serve every section.
+// searchPermissions returns which of the sections' view permissions the account holds.
 func (s *Server) searchPermissions(r *http.Request) map[rbac.Perm]bool {
 	sess := currentSession(r)
 	out := map[rbac.Perm]bool{
@@ -157,13 +134,8 @@ func (s *Server) resultPermission(hit search.SearchResult) (rbac.Perm, bool) {
 	return "", false
 }
 
-// resultRoute is the SPA path that opens a result, or false when the type has no
-// screen. The index stores the public URL; a result list needs the admin one,
-// which is why this mapping exists rather than a second URL being indexed.
-//
-// The registries are consulted rather than the string being trusted: a row left
-// behind by a snippet type the project has since unregistered must not offer a
-// link to a screen that no longer exists.
+// resultRoute is the SPA path that opens a result, or false when it has no screen. The
+// index may still hold rows of a type that is no longer registered.
 func (s *Server) resultRoute(hit search.SearchResult) (string, bool) {
 	id := strconv.FormatUint(uint64(hit.ID), 10)
 	switch {
@@ -189,14 +161,12 @@ func (s *Server) resultRoute(hit search.SearchResult) (string, bool) {
 	return "", false
 }
 
-// resultTypeLabel is the type's name for a reader: what the result row says the
-// thing is.
+// resultTypeLabel is the type's name for a reader.
 func (s *Server) resultTypeLabel(hit search.SearchResult) string {
 	if hit.TypeLabel != "" {
 		return hit.TypeLabel
 	}
-	// A row without one: written before the label existed, or by a project that
-	// indexed its own content. Say something honest rather than nothing.
+	// Content that a project indexed itself may have no label.
 	switch {
 	case isPageType(hit.ContentType):
 		return "Page"
@@ -214,10 +184,8 @@ func (s *Server) resultTypeLabel(hit search.SearchResult) string {
 	return hit.ContentType
 }
 
-// isPageType reports whether a indexed content type is a page's. A page is filed
-// under its own content type, and every one of the framework's synthetic types
-// carries a dot; snippets, media and settings are filed under a prefixed key, so
-// what is left is a page.
+// isPageType reports whether an indexed content type is a page's: it has a dot, and none
+// of the prefixes of the other kinds.
 func isPageType(contentType string) bool {
 	if contentType == "" || !strings.Contains(contentType, ".") {
 		return false

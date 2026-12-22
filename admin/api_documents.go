@@ -18,9 +18,7 @@ type documentRow struct {
 	FileURL string `json:"file_url"`
 }
 
-// documentFieldNames are the names the document form owns (see
-// core/media.Document); a project's document model is read for the fields it
-// adds.
+// documentFieldNames are the base fields, which are not offered again as a project's own.
 var documentFieldNames = map[string]bool{
 	"id": true, "ID": true,
 	"title": true, "Title": true,
@@ -32,9 +30,7 @@ var documentFieldNames = map[string]bool{
 	"updated_at": true, "UpdatedAt": true,
 }
 
-// documentFormFields describes the document edit form: the fields every document
-// has, followed by the fields the registered document model adds
-// (Config.DocumentModel).
+// documentFormFields is the document edit form, with the fields of Config.DocumentModel.
 func (s *Server) documentFormFields(m media.DocumentModel) []FieldView {
 	fields := []FieldView{
 		{Name: "title", Label: "Title", Kind: "text", Value: m.Base().Title, Required: true},
@@ -52,10 +48,8 @@ func documentRowFrom(doc *media.Document) documentRow {
 	}
 }
 
-// apiDocumentList returns the document library, newest first. Optional ?q
-// searches titles; ?page/?per_page paginate; ?id returns a single item;
-// ?formats=pdf,docx keeps only those file types, which is how a chooser that
-// accepts only certain ones narrows its picker.
+// apiDocumentList returns the document library, newest first. It takes q (searches
+// titles), page, per_page, id (a single item) and formats ("pdf,docx").
 func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
 	formats := listFilter(r.URL.Query().Get("formats"))
@@ -93,8 +87,7 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 
 // apiDocumentUpload accepts a multipart upload (fields: file, optional title).
 func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
-	// Only wrap the body when there is a cap: MaxBytesReader with a limit of 0
-	// refuses every body outright, so "no limit" has to mean leaving it alone.
+	// MaxBytesReader with a limit of 0 would refuse every body.
 	if limit := s.uploadLimit(); limit > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
@@ -121,8 +114,7 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(doc)})
 }
 
-// apiDocumentGet returns the document edit form for one document: the fields
-// every document has, plus whatever the registered document model adds.
+// apiDocumentGet returns one document and its edit form.
 func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
@@ -140,8 +132,7 @@ func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// apiDocumentUpdate edits a document. Only the fields the body carries are
-// written, so a caller that sends the title alone leaves everything else alone.
+// apiDocumentUpdate edits a document. A field missing from the body is left alone.
 func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {

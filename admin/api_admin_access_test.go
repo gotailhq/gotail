@@ -8,15 +8,11 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// TestAdminAccessGate covers what a group without admin:access may do: sign in,
-// ask who it is, and sign out — and nothing else. It is the flag a project uses
-// when it signs users in with goTail's accounts but keeps them out of the
-// admin, and it has to hold for the endpoints that name no permission of their
-// own (the page tree, the libraries, search), not only for the ones that do.
+// A group without admin:access may only sign in, ask who it is and sign out. That has to
+// hold for the routes that name no permission of their own too.
 func TestAdminAccessGate(t *testing.T) {
 	env := newEnv(t)
 
-	// A group for the project's own users: it holds nothing, so it has no admin.
 	if w, out := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
 		"name": "app-users", "display_name": "App users",
 		"description": "Signs in to the project, never to the admin.",
@@ -29,16 +25,13 @@ func TestAdminAccessGate(t *testing.T) {
 		t.Fatalf("create account: %d %v", w.Code, out)
 	}
 
-	// Signing in works: the session is a session, and the project's own screens
-	// keep working with it.
 	w, out := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "app@test.dev", "password": "pw-app-users"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("login: %d %v", w.Code, out)
 	}
 	tok := sessionCookie(t, w)
 
-	// /me answers, so the admin can explain the refusal instead of bouncing the
-	// account back to a login screen that would let it in again.
+	// /me answers, or the admin could not say why the account is refused.
 	w, out = doJSON(t, env, "GET", "/admin/api/me", tok, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("me: %d %s", w.Code, w.Body.String())
@@ -53,7 +46,6 @@ func TestAdminAccessGate(t *testing.T) {
 		}
 	}
 
-	// Every other route is refused, including the ones that carry no permission.
 	for _, path := range []string{
 		"/admin/api/dashboard",
 		"/admin/api/pages",
@@ -68,15 +60,11 @@ func TestAdminAccessGate(t *testing.T) {
 			t.Errorf("GET %s = %d, want 403", path, w.Code)
 		}
 	}
-	// A write is refused for the same reason, before its own permission is even
-	// consulted.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", tok, map[string]string{"name": "Nope"}); w.Code != http.StatusForbidden {
 		t.Errorf("POST snippets = %d, want 403", w.Code)
 	}
 
-	// Granting the permission takes effect on the next request: no restart, and
-	// no new sign-in. The dashboard carries no permission of its own, so it is
-	// what admin:access alone opens.
+	// The permission applies from the next request, without a new sign-in.
 	if w, out := doJSON(t, env, "PUT", "/admin/api/roles/app-users", env.admin, map[string]any{
 		"name": "app-users", "display_name": "App users",
 		"permissions": []string{rbac.PermAdminAccess.Key()},
@@ -86,9 +74,7 @@ func TestAdminAccessGate(t *testing.T) {
 	if w, out := doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil); w.Code != http.StatusOK {
 		t.Errorf("granted admin access not effective: %d %v", w.Code, out)
 	}
-	// It grants only what it says. admin:access opens the admin; every section
-	// keeps asking for its own permission, pages included — a group that may not
-	// see content must not be able to list it.
+	// admin:access opens no section: each one checks its own permission.
 	for _, path := range []string{"/admin/api/pages", "/admin/api/roles"} {
 		if w, _ := doJSON(t, env, "GET", path, tok, nil); w.Code != http.StatusForbidden {
 			t.Errorf("admin access alone opened %s: %d, want 403", path, w.Code)

@@ -19,9 +19,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// mediaImageFixture and mediaDocumentFixture are a project's own media models
-// for this file: the framework's fields plus the ones the project adds. Credit is
-// a plain string, so the form requires it; Licence is *string, so it is optional.
+// These are a project's own media models. Credit is required, Licence is optional.
 type mediaImageFixture struct {
 	media.Image
 	Credit  string  `json:"credit" label:"Credit" help:"Photographer or source"`
@@ -37,9 +35,8 @@ type mediaDocumentFixture struct {
 
 func (mediaDocumentFixture) TableName() string { return "test_media_documents" }
 
-// newMediaModelEnv is newEnv built on the project's media models instead of the
-// built-in ones. The registrations are process-wide, so they are undone when the
-// test ends.
+// newMediaModelEnv is newEnv on these models. The registrations are process-wide, so they
+// are undone when the test ends.
 func newMediaModelEnv(t *testing.T) *testEnv {
 	t.Helper()
 	media.RegisterImageModel(&mediaImageFixture{})
@@ -80,8 +77,7 @@ func newMediaModelEnv(t *testing.T) *testEnv {
 	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, catalog: catalog, admin: tok}
 }
 
-// uploadFile posts a multipart upload as the admin session and returns the id of
-// the row the response describes.
+// uploadFile uploads a file as the superuser and returns the id of its row.
 func uploadFile(t *testing.T, env *testEnv, path, filename string, data []byte) uint {
 	t.Helper()
 	body, contentType := makeMultipart(filename, data)
@@ -106,9 +102,6 @@ func uploadFile(t *testing.T, env *testEnv, path, filename string, data []byte) 
 	return 0
 }
 
-// TestCustomMediaModelsThroughAdmin drives the image and document screens over a
-// project's own media models: the API describes the fields they add, the edit
-// screens save them into the project's tables, and the library reads them back.
 func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 	env := newMediaModelEnv(t)
 	ctx := context.Background()
@@ -117,7 +110,6 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 		t.Fatal("images should live in test_media_images only")
 	}
 
-	// Upload: the record is written to the project's table, base fields filled in.
 	imageID := uploadFile(t, env, "/admin/api/media/upload", "shot.jpg", makeJPEG(t, 12, 12))
 	stored, err := env.media.ImageByID(ctx, imageID)
 	if err != nil {
@@ -130,7 +122,6 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 	if img.Base().Title != "shot.jpg" || img.Base().Width != 12 {
 		t.Errorf("base fields = %+v", img.Base())
 	}
-	// Renditions keep working with a custom image model, and declare nothing.
 	rd, err := env.media.Rendition(ctx, imageID, "width-6")
 	if err != nil || rd.ImageID != imageID || rd.Width != 6 {
 		t.Fatalf("rendition = %+v, %v", rd, err)
@@ -138,7 +129,6 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 
 	mediaURL := fmt.Sprintf("/admin/api/media/%d", imageID)
 
-	// The image screen's form: the base fields plus the project's own.
 	w, out := doJSON(t, env, "GET", mediaURL, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET %s: %d %v", mediaURL, w.Code, out)
@@ -154,7 +144,6 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 		t.Errorf("licence field = %v", licence)
 	}
 
-	// A required project field is enforced when the form submits it empty.
 	w, out = doJSON(t, env, "PUT", mediaURL, env.admin, map[string]string{
 		"title": "shot.jpg", "alt_text": "A red square", "credit": "",
 	})
@@ -180,8 +169,6 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 		t.Errorf("base fields after update = %+v", img.Base())
 	}
 
-	// Clearing an optional project field works, because the screen submits the
-	// whole form.
 	w, _ = doJSON(t, env, "PUT", mediaURL, env.admin, map[string]string{
 		"title": "Red square", "alt_text": "A red square", "credit": "Someone", "license": "",
 	})
@@ -193,8 +180,7 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 		t.Errorf("licence after clearing = %v", *licence)
 	}
 
-	// The library's inline alt-text save sends one field: everything else stays
-	// put, so it neither clears the project's fields nor trips its required ones.
+	// The library saves the alt text alone, which must not clear the other fields.
 	w, out = doJSON(t, env, "PUT", mediaURL, env.admin, map[string]string{"alt_text": "Updated alt"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT alt text only: %d %v", w.Code, out)
@@ -204,13 +190,10 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 	if img.Base().AltText != "Updated alt" || img.Base().Title != "Red square" || img.Credit != "Someone" {
 		t.Errorf("partial update changed more than alt text: %+v / %q", img.Base(), img.Credit)
 	}
-	// A title submitted empty is still refused: it is the image's one required
-	// base field.
 	if w, _ := doJSON(t, env, "PUT", mediaURL, env.admin, map[string]string{"title": ""}); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT with an empty title: %d", w.Code)
 	}
 
-	// The library lists the project's rows — the same endpoint image choosers use.
 	_, out = doJSON(t, env, "GET", "/admin/api/media", env.admin, nil)
 	if imgs := out["images"].([]any); len(imgs) != 1 || imgs[0].(map[string]any)["title"] != "Red square" {
 		t.Errorf("media list = %v", out)
@@ -220,7 +203,6 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 		t.Errorf("media search = %v", out)
 	}
 
-	// Documents: the same arrangement.
 	docID := uploadFile(t, env, "/admin/api/documents/upload", "handout.txt", []byte("hello"))
 	docURL := fmt.Sprintf("/admin/api/documents/%d", docID)
 	if _, ok := (func() media.DocumentModel { m, _ := env.media.DocumentByID(ctx, docID); return m })().(*mediaDocumentFixture); !ok {

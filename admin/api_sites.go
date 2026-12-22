@@ -33,7 +33,6 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "listing sites: "+err.Error())
 		return
 	}
-	// Every site's root title comes from one query rather than one per site.
 	ids := make([]uint, 0, len(sites))
 	for _, site := range sites {
 		ids = append(ids, site.RootPageID)
@@ -59,16 +58,10 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"sites": rows})
 }
 
-// siteFormFields builds the site form fields (shared by new and edit). The root
-// page is the admin's own page chooser (kind "page") rather than a select of
-// every page: a site with hundreds of pages makes a dropdown unusable, and the
-// chooser searches and pages through them. selectedRoot is the stored choice; a
-// new site starts on the first page, which is the usual answer.
+// siteFormFields builds the site form. A new site starts with the first page as its root.
 func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, name string, checked bool, selectedRoot string) ([]FieldView, error) {
 	if selectedRoot == "" {
-		// The first page that may be a site root, in one row. The abstract root
-		// sorts first by path and cannot be one, so it is skipped rather than
-		// filtered: this is a default for an empty form, not a real choice.
+		// The offset skips the abstract root, which sorts first but cannot be chosen.
 		candidates, _, err := s.pages.PageList(ctx, page.PageQuery{Limit: 1, Offset: 1})
 		if err != nil {
 			return nil, fmt.Errorf("listing pages: %w", err)
@@ -85,7 +78,6 @@ func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, 
 	}, nil
 }
 
-// apiSiteNewForm returns the site form fields for a new site.
 func (s *Server) apiSiteNewForm(w http.ResponseWriter, r *http.Request) {
 	fields, err := s.siteFormFields(r.Context(), nil, "", "", false, "")
 	if err != nil {
@@ -95,7 +87,6 @@ func (s *Server) apiSiteNewForm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"fields": fields})
 }
 
-// apiSiteGet returns the site form fields with the stored values.
 func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.idParam(w, r)
 	if !ok {
@@ -114,7 +105,6 @@ func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"id": id, "fields": fields})
 }
 
-// apiSiteNew creates a site.
 func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 	site, err := s.siteFromBody(w, r)
 	if err != nil {
@@ -128,7 +118,6 @@ func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"id": site.ID})
 }
 
-// apiSiteUpdate saves a site (the port is never edited in the form).
 func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.idParam(w, r)
 	if !ok {
@@ -153,7 +142,6 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"message": "Site saved"})
 }
 
-// apiSiteDelete removes a site.
 func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.idParam(w, r)
 	if !ok {
@@ -166,7 +154,6 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// siteFromBody reads and validates the site JSON body.
 func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site, error) {
 	var in struct {
 		Hostname      string `json:"hostname"`
@@ -200,7 +187,6 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site
 	}, nil
 }
 
-// idParam parses the :id route parameter.
 func (s *Server) idParam(w http.ResponseWriter, r *http.Request) (uint, bool) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
@@ -210,19 +196,11 @@ func (s *Server) idParam(w http.ResponseWriter, r *http.Request) (uint, bool) {
 	return uint(id), true
 }
 
-// apiSettings returns the settings overview: the locales, which Settings
-// sections the signed-in user may open, and the ordered list of sub-sections
-// (Sites, Groups, then every setting type that is not Direct) both the Settings
-// page and the sidebar render.
+// apiSettings returns the overview that the Settings page is built from.
 func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	sess := currentSession(r)
 	canView := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermSettingsView))
-	// The section is offered only when there is a log to read: a project that
-	// turned auditing off (Config.DisableAudit) would otherwise be shown an
-	// empty screen that looks like lost data.
 	canAudit := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermAuditView)) && !s.auditOff
-	// Redirects are offered only when the feature is on: a project that turned
-	// them off should not be shown a screen whose every request would 404.
 	canRedirects := canView && s.redirects != nil
 	writeJSON(w, http.StatusOK, H{
 		"locales":        strings.Join(s.catalog.Locales(), ", "),
@@ -240,18 +218,12 @@ type settingsSection struct {
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
 	URL         string `json:"url"`
-	// Icon is three-state: null for the section's default glyph, "" when the
-	// type's icon was explicitly disabled, or a /static/ URL.
+	// Icon is a glyph name or a URL, null for the default glyph, or "" for none.
 	Icon interface{} `json:"icon"`
 }
 
-// settingsSections builds the ordered Settings sub-sections: the built-in
-// screens first (Sites and Groups, for the users who may see them), then every
-// registered setting type that is not Direct.
-//
-// Redirects are deliberately not in this list. A section here is a row on the
-// Settings page, and the redirects screen has its own card beside the audit log
-// instead.
+// settingsSections lists Sites and Groups, then the setting types that are not Direct.
+// The audit log and redirects have cards of their own.
 func (s *Server) settingsSections(canView bool) []settingsSection {
 	items := make([]settingsSection, 0, len(setting.AllSettings())+1)
 	if canView {
@@ -292,12 +264,7 @@ func (s *Server) settingsSections(canView bool) []settingsSection {
 	return items
 }
 
-// apiSettingsTypes lists every registered setting type: the data the Settings
-// page and the sidebar need for the project's own setting screens. The icon is
-// three-state: null when no icon was registered (the UI shows the section's
-// default glyph), "" when the icon was explicitly disabled, and a
-// /static/<path> URL when a custom icon was registered. direct marks types that
-// get their own sidebar entry instead of the Settings directory.
+// apiSettingsTypes is not used: the route calls apiSettingTypes.
 func (s *Server) apiSettingsTypes(w http.ResponseWriter, r *http.Request) {
 	types := make([]H, 0, len(setting.AllSettings()))
 	for _, reg := range setting.AllSettings() {
@@ -319,13 +286,11 @@ func (s *Server) apiSettingsTypes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
-// apiDashboard returns the dashboard overview: counts, snippet totals, and
-// the five most recent revisions.
+// apiDashboard returns the counts and the five most recent page revisions.
 func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// The counts are subqueries of one row: the overview costs one statement per
-	// group of tables rather than one per table.
+	// Subqueries, so that the counts cost one statement.
 	var counts struct {
 		LivePages int64
 		Images    int64
@@ -345,8 +310,6 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 		Count int64  `json:"count"`
 	}
 	rows := []snippetRow{} // non-nil so the JSON is [] when no snippets exist
-	// One statement for every snippet type, each table counted in its own
-	// subquery.
 	type snippetType struct {
 		Table string `gorm:"column:table_name"`
 		Total int64  `gorm:"column:total"`
@@ -391,12 +354,10 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	var revs []versioning.Revision
 	revRows := []revisionRow{} // non-nil so the JSON is [] when no revisions exist
-	// Page revisions only: snippets share the revisions table, but this feed
-	// links to a page and resolves each row as one.
+	// Snippets share the revisions table, but this feed is about pages.
 	err := s.db.WithContext(ctx).Where("content_type NOT LIKE ?", "snippet:%").
 		Order("created_at DESC, id DESC").Limit(5).Find(&revs).Error
 	if err == nil {
-		// The pages behind the feed, in one query rather than one per row.
 		ids := make([]uint, 0, len(revs))
 		for _, r := range revs {
 			ids = append(ids, r.ObjectID)

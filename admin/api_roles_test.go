@@ -9,7 +9,6 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// roleNamesOf extracts the names from the groups list response.
 func roleNamesOf(t *testing.T, out map[string]any) map[string]map[string]any {
 	t.Helper()
 	rows, _ := out["roles"].([]any)
@@ -21,7 +20,6 @@ func roleNamesOf(t *testing.T, out map[string]any) map[string]map[string]any {
 	return byName
 }
 
-// permField returns the permission matrix of a group form.
 func permField(t *testing.T, out map[string]any) map[string]any {
 	t.Helper()
 	m, _ := out["permissions"].(map[string]any)
@@ -31,7 +29,6 @@ func permField(t *testing.T, out map[string]any) map[string]any {
 	return m
 }
 
-// checkedPerms lists the permission keys the matrix reports as granted.
 func checkedPerms(t *testing.T, out map[string]any) []string {
 	t.Helper()
 	groups, _ := permField(t, out)["groups"].([]any)
@@ -49,14 +46,9 @@ func checkedPerms(t *testing.T, out map[string]any) []string {
 	return keys
 }
 
-// TestGroupsCRUDAndEnforcement walks the whole feature: a project-defined group
-// with a hand-picked permission matrix, an account assigned to it in the admin,
-// the resulting access in the JSON API, and the guards that keep the last way
-// into the admin open.
 func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	env := newEnv(t)
 
-	// The built-in groups are seeded and listable, with their default matrices.
 	w, out := doJSON(t, env, "GET", "/admin/api/roles", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("roles list: %d %s", w.Code, w.Body.String())
@@ -78,7 +70,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Fatalf("groups list has %d entries, want %d: %v", len(byName), len(rbac.RoleNames()), byName)
 	}
 
-	// The catalog the matrix is built from is complete.
 	w, out = doJSON(t, env, "GET", "/admin/api/permissions", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("permissions: %d %s", w.Code, w.Body.String())
@@ -94,7 +85,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("catalog lists %d permissions, want %d", total, len(rbac.AllPermissions()))
 	}
 
-	// The new-group form starts empty.
 	w, out = doJSON(t, env, "GET", "/admin/api/roles/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("roles/new: %d %s", w.Code, w.Body.String())
@@ -106,7 +96,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Error("group name should be required")
 	}
 
-	// Create a group that may use the admin, write content and upload media.
 	w, out = doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
 		"name":         "writer",
 		"display_name": "Writer",
@@ -121,7 +110,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("created group permissions = %v", created)
 	}
 
-	// It shows up in the list and in the account role picker.
 	w, out = doJSON(t, env, "GET", "/admin/api/roles", env.admin, nil)
 	if row := roleNamesOf(t, out)["writer"]; row == nil || row["is_built_in"] == true {
 		t.Errorf("custom group missing or marked built-in: %v", out)
@@ -146,7 +134,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Error("custom group not offered in the role picker")
 	}
 
-	// Assign it to an account and sign in with it.
 	w, out = doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
 		"email": "writer@test.dev", "password": "pw-writer", "role": "writer", "is_active": "1",
 	})
@@ -159,7 +146,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	}
 	writer := sessionCookie(t, w)
 
-	// /me reports the group's permissions, which is what the admin navigates by.
 	w, out = doJSON(t, env, "GET", "/admin/api/me", writer, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("me: %d", w.Code)
@@ -180,7 +166,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("me role = %v", user["role"])
 	}
 
-	// The API enforces the matrix: allowed, then refused.
 	if w, _ := doJSON(t, env, "GET", "/admin/api/pages", writer, nil); w.Code != http.StatusOK {
 		t.Errorf("writer cannot list pages: %d", w.Code)
 	}
@@ -208,7 +193,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("writer published a page: %d", w.Code)
 	}
 
-	// Widening the group from the groups screen takes effect immediately.
+	// A changed group applies to a session that is already open.
 	w, _ = doJSON(t, env, "PUT", "/admin/api/roles/writer", env.admin, map[string]any{
 		"name":         "writer",
 		"display_name": "Writer",
@@ -222,7 +207,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("granted permission not effective: %d %s", w.Code, out)
 	}
 
-	// Removing it again revokes access just as quickly.
 	w, _ = doJSON(t, env, "PUT", "/admin/api/roles/writer", env.admin, map[string]any{
 		"name": "writer", "display_name": "Writer",
 		"permissions": []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key(), rbac.PermPageCreate.Key()},
@@ -234,9 +218,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("revoked permission still effective: %d", w.Code)
 	}
 
-	// Guards: a group in use cannot be deleted, unknown roles and permission
-	// keys are refused. goTail's default groups are ordinary groups, so a
-	// project that does not need one can delete it — permanently.
+	// The default groups are ordinary groups, so an unused one can be deleted.
 	if w, out := doJSON(t, env, "DELETE", "/admin/api/roles/admin", env.admin, nil); w.Code != http.StatusNoContent {
 		t.Errorf("unused seeded group not deleted: %d %v", w.Code, out)
 	}
@@ -251,9 +233,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	if w, _ := doJSON(t, env, "GET", "/admin/api/roles/editor", env.admin, nil); w.Code != http.StatusOK {
 		t.Errorf("the other seeded groups were lost: %d", w.Code)
 	}
-	// A seeded group that accounts hold is guarded like any other: the fixture's
-	// editor account is in this group, so deleting it is refused. (The block below
-	// covers the same rule for a group created during the test.)
+	// The fixture's editor account is in this group.
 	if w, out := doJSON(t, env, "DELETE", "/admin/api/roles/editor", env.admin, nil); w.Code != http.StatusBadRequest {
 		t.Errorf("seeded group in use deleted: %d %v", w.Code, out)
 	}
@@ -265,8 +245,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	if w, out := doJSON(t, env, "DELETE", "/admin/api/roles/moderator", env.admin, nil); w.Code != http.StatusBadRequest {
 		t.Errorf("seeded group in use deleted: %d %v", w.Code, out)
 	}
-	// The freed name can be reused: the new group is the project's own, so it is
-	// not labelled as a default and keeps only the permissions it was given.
+	// A new group under the freed name is the project's own, not a default.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
 		"name": "admin", "display_name": "Operators", "permissions": []string{rbac.PermPageView.Key()},
 	}); w.Code != http.StatusCreated {
@@ -308,7 +287,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("stored permissions = %v, want only page:publish", got)
 	}
 
-	// Renaming a group carries its accounts over.
 	w, out = doJSON(t, env, "PUT", "/admin/api/roles/sneaky", env.admin, map[string]any{
 		"name": "publisher", "display_name": "Publisher", "permissions": []string{rbac.PermPagePublish.Key()},
 	})
@@ -322,7 +300,6 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("old group name still resolves: %d", w.Code)
 	}
 
-	// Moving the writer account elsewhere frees its group for deletion.
 	writerIDv := writerID(t, env, "writer@test.dev")
 	if w, out := doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", writerIDv), env.admin, map[string]string{
 		"email": "writer@test.dev", "role": rbac.RoleViewer, "is_active": "1",
@@ -347,8 +324,6 @@ func writerID(t *testing.T, env *testEnv, email string) uint {
 	return u.ID
 }
 
-// TestSettingsListsGroups: the Settings screen and the sidebar read the same
-// ordered section list, with Groups next to Sites.
 func TestSettingsListsGroups(t *testing.T) {
 	env := newEnv(t)
 
@@ -369,7 +344,6 @@ func TestSettingsListsGroups(t *testing.T) {
 		t.Fatalf("settings sections = %v, want sites then groups first", keys)
 	}
 
-	// The type directory still drives the project's own setting screens.
 	w, out = doJSON(t, env, "GET", "/admin/api/settings-types", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("settings-types: %d", w.Code)
@@ -380,8 +354,6 @@ func TestSettingsListsGroups(t *testing.T) {
 	}
 }
 
-// TestNonManageRoleCannotChangeOwnAccess: an account with a custom group opens
-// its own profile (name, email, password) but cannot widen its own access.
 func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 	env := newEnv(t)
 
@@ -403,7 +375,6 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Own profile: allowed, and without the group/active controls.
 	w, out = doJSON(t, env, "GET", fmt.Sprintf("/admin/api/users/%d", id), tok, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("own profile: %d %s", w.Code, w.Body.String())
@@ -415,13 +386,12 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 			t.Errorf("profile form offers %q to an account that cannot manage accounts", name)
 		}
 	}
-	// Someone else's account: refused.
 	w, _ = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", writerID(t, env, "admin@test.dev")), tok,
 		map[string]string{"email": "admin@test.dev", "first_name": "Hacked"})
 	if w.Code != http.StatusForbidden {
 		t.Errorf("reader edited another account: %d", w.Code)
 	}
-	// Own profile save works and leaves the group alone even when one is sent.
+	// A submitted group is ignored, not refused.
 	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", id), tok, map[string]string{
 		"email": "reader@test.dev", "first_name": "Rea", "last_name": "Der", "password": "pw-new", "role": rbac.RoleAdmin,
 	})

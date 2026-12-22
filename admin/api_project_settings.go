@@ -21,12 +21,8 @@ func (s *Server) settingReg(w http.ResponseWriter, r *http.Request) (*setting.Re
 	return reg, true
 }
 
-// apiSettingTypes lists every registered setting type: the data the
-// Settings page needs to build its project-settings directory. The icon is
-// three-state: null when no icon was registered (the UI shows the section's
-// default glyph), "" when the icon was explicitly disabled, and a
-// /static/<path> URL when a custom icon was registered. direct marks types
-// that get their own sidebar entry instead of being listed on the page.
+// apiSettingTypes lists every registered setting type. icon is null for the default
+// glyph, "" for none, or a URL. direct types have a sidebar entry of their own.
 func (s *Server) apiSettingTypes(w http.ResponseWriter, r *http.Request) {
 	types := make([]H, 0, len(setting.AllSettings()))
 	for _, reg := range setting.AllSettings() {
@@ -48,9 +44,7 @@ func (s *Server) apiSettingTypes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
-// apiSettingGet returns the singleton form fields with the stored values.
-// When no row exists yet (the setting has never been saved), declared defaults
-// are pre-filled — the form still renders and the first save creates the row.
+// apiSettingGet returns the setting's form, with its declared defaults until it is saved.
 func (s *Server) apiSettingGet(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.settingReg(w, r)
 	if !ok {
@@ -76,8 +70,7 @@ func (s *Server) apiSettingGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// apiSettingSave upserts the singleton from raw form values: it creates the
-// row when none exists yet, otherwise updates it in place.
+// apiSettingSave creates or updates the setting's single row from raw form values.
 func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.settingReg(w, r)
 	if !ok {
@@ -95,7 +88,6 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	// A hook that refuses the save stops it here, before the row is written.
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
 		apiError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -110,8 +102,6 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "saving setting: "+err.Error())
 		return
 	default:
-		// Update the existing row in place, preserving its primary key and
-		// timestamps.
 		setting.CopyEditable(reflect.ValueOf(probe.Interface()).Elem(), reflect.ValueOf(inst.Interface()).Elem())
 		err = s.db.WithContext(ctx).Save(probe.Interface()).Error
 	}

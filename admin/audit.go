@@ -9,23 +9,10 @@ import (
 	"github.com/gotailhq/gotail/core/audit"
 )
 
-// This file turns admin requests into audit entries.
-//
-// Recording happens in one middleware wrapped around the authenticated JSON
-// API, not in the handlers: every state-changing request is therefore audited
-// the moment its route is registered, and a handler that forgets to log cannot
-// exist. A handler that knows something worth keeping (a page title, the account
-// it just deleted) adds one line — Audit(r, "…", details) — and the middleware
-// picks that up when it writes the row.
-//
-// The action name is derived from the route, so the vocabulary is visible in
-// one place: routeAction below.
+// One middleware records every state-changing request with a session, so no handler can
+// forget to. A handler may add a summary with Audit; the action comes from the route.
 
-// auditState is the per-request scratch space between handlers and the audit
-// middleware: a handler records what it did, or marks the request as already
-// recorded or skipped, and the middleware reads it once the handler has run.
-// It travels as a pointer on the request context, so what a handler writes is
-// what the middleware that created it sees.
+// auditState carries what a handler says about its request to the audit middleware.
 type auditState struct {
 	summary  string
 	details  string
@@ -33,20 +20,16 @@ type auditState struct {
 	skip     bool
 }
 
-// auditStateOf returns the audit scratch space for a request, or nil when the
-// request is not being audited (the sign-in routes, say).
+// auditStateOf returns the request's audit state, or nil when it is not being audited.
 func auditStateOf(r *http.Request) *auditState {
 	st, _ := r.Context().Value(auditStateKey).(*auditState)
 	return st
 }
 
-// Audit attaches a human-readable summary (and optional extra JSON) to the
-// audit row the middleware will write for the current request. Calling it is
-// optional and only ever adds detail: the action, who, when and the outcome are
-// recorded either way.
+// Audit adds a summary, and optionally extra JSON, to the request's audit entry. The
+// action, the account and the outcome are recorded either way.
 //
-//	admin.Audit(r, "Published “Home”")
-//	admin.Audit(r, "Deleted account "+u.Email, `{"email":"`+u.Email+`"}`)
+//	admin.Audit(r, "Deleted the author", `{"name":"Anna"}`)
 func Audit(r *http.Request, summary string, details ...string) {
 	if r == nil {
 		return
@@ -61,20 +44,14 @@ func Audit(r *http.Request, summary string, details ...string) {
 	}
 }
 
-// skipped marks the current request as not to be audited (used by sign-in and
-// sign-out, which are recorded where they happen because no session-based
-// middleware can see them).
+// skipped marks a request as recorded by its handler, so the middleware adds no entry.
 func skipped(r *http.Request) {
 	if st := auditStateOf(r); st != nil {
 		st.skip = true
 	}
 }
 
-// record writes one audit entry, ignoring failures: an audit write must never
-// fail the action it describes.
-//
-// Every entry in the log is written here, so the audit switch (SetAuditEnabled)
-// is checked in this one place.
+// record writes one audit entry. A failure is only logged: it must never fail the action.
 func (s *Server) record(r *http.Request, e audit.Entry) {
 	if s.audit == nil || s.auditOff {
 		return
@@ -88,11 +65,8 @@ func (s *Server) record(r *http.Request, e audit.Entry) {
 	}
 }
 
-// recordAction writes an entry where it happens, for the events no middleware
-// sees: a failed sign-in (no session yet), a sign-out (the session is gone by
-// the time the response is written) and a refused permission check. The status
-// is passed in because inside a middleware or handler the response has not been
-// written yet.
+// recordAction writes an entry on the spot, unless the request already has one. The
+// status is passed in because the response has not been written yet.
 func (s *Server) recordAction(r *http.Request, userID *uint, action, objectType string, objectID *uint, status int, summary string) {
 	if st := auditStateOf(r); st != nil && st.recorded {
 		return
@@ -125,8 +99,8 @@ func jsonDetails(summary, extra string) string {
 	}
 }
 
-// auditMiddleware records every state-changing admin request once the handler
-// has finished, so the row carries the real outcome (including a refusal).
+// auditMiddleware records state-changing requests once the handler has finished, so that
+// the entry has the real outcome.
 func (s *Server) auditMiddleware() middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +114,7 @@ func (s *Server) auditMiddleware() middleware {
 				return // reads are not audited
 			}
 			if st.skip || st.recorded {
-				return // sign-in/out or an event already recorded where it happened
+				return
 			}
 			sess := currentSession(r)
 			if sess == nil {
@@ -178,16 +152,8 @@ type routeInfo struct {
 	ObjectID   *uint
 }
 
-// routeAction is the audit vocabulary: the route a request took, the action it
-// is recorded as, and the kind of object it touched. It is deliberately a table
-// rather than logic per handler, so the whole vocabulary can be read (and
-// reviewed) in one place.
-//
-// The key is the route pattern with its parameter segments written as "{id}" /
-// "{name}", without the method — which is what the mux matched and what
-// routePattern returns. A route missing from the table still gets an entry: the
-// action falls back to <first segment>.<verb> and the object id is read from the
-// body when the path has none.
+// routeAction maps a route pattern, without its method, to its audit action and object
+// type. deriveAction names the routes that are missing here.
 var routeAction = map[string]routeInfo{
 	"/admin/api/pages":                                           {Action: "page.create", ObjectType: "page"},
 	"/admin/api/pages/{id}":                                      {Action: "page.update", ObjectType: "page"},
@@ -214,8 +180,7 @@ var routeAction = map[string]routeInfo{
 	"/admin/api/sites/{id}":                                      {Action: "site.update", ObjectType: "site"},
 }
 
-// deleteActions overrides the verb for deletions, which share a route with
-// updates (DELETE /pages/{id}).
+// deleteAction gives a deletion its own verb, since it shares a route with the update.
 func deleteAction(info routeInfo) routeInfo {
 	verb := info.Action
 	if i := strings.LastIndex(verb, "."); i >= 0 {
@@ -225,13 +190,10 @@ func deleteAction(info routeInfo) routeInfo {
 	return info
 }
 
-// objectBodyKeys are the request-body fields that name the object being acted
-// on when the path carries no id (a create).
+// objectBodyKeys are the form fields that may name the object when the path has no id.
 var objectBodyKeys = []string{"parent", "page_id", "user_id", "id"}
 
-// routePattern is the matched route without its method: net/http stores
-// "GET /admin/api/pages/{id}" in Request.Pattern, while the vocabulary above
-// (and the log) wants the path alone.
+// routePattern is the matched route without its method.
 func routePattern(r *http.Request) string {
 	if i := strings.IndexByte(r.Pattern, ' '); i >= 0 {
 		return r.Pattern[i+1:]
@@ -239,9 +201,7 @@ func routePattern(r *http.Request) string {
 	return r.Pattern
 }
 
-// routeInfoFor derives the audit action, object type and object id for a
-// request. Parameters are read from the matched route, never from the raw path,
-// so /admin/api/pages/12/revisions/3/compare cannot be mistaken for page 12.
+// routeInfoFor derives the audit action, object type and object id of a request.
 func routeInfoFor(r *http.Request) routeInfo {
 	full := routePattern(r)
 	info, known := routeAction[full]
@@ -252,8 +212,6 @@ func routeInfoFor(r *http.Request) routeInfo {
 		info = deleteAction(info)
 	}
 
-	// The object id is the id segment that belongs to the object itself: the
-	// first {id} before any sub-resource ({revId}, a literal like "revisions").
 	if info.ObjectType != "" {
 		if id, ok := firstEntityID(r); ok {
 			info.ObjectID = &id
@@ -264,8 +222,7 @@ func routeInfoFor(r *http.Request) routeInfo {
 	return info
 }
 
-// deriveAction is the fallback for a route that is not in the table: it keeps
-// coverage complete when a route is added, at the cost of a coarser name.
+// deriveAction names a route that is not in routeAction.
 func deriveAction(fullPath, method string) routeInfo {
 	verb := "create"
 	switch method {
@@ -280,7 +237,7 @@ func deriveAction(fullPath, method string) routeInfo {
 	}
 	object := segments[0]
 	action := object + "." + verb
-	// A literal sub-resource names the action: /pages/{id}/revisions → page.revisions.
+	// A literal sub-resource names the action: /pages/{id}/revisions is pages.revisions.
 	params := 0
 	for _, seg := range segments[1:] {
 		if strings.HasPrefix(seg, "{") {
@@ -295,10 +252,7 @@ func deriveAction(fullPath, method string) routeInfo {
 	return routeInfo{Action: action, ObjectType: object}
 }
 
-// firstEntityID returns the value of the "{id}" path parameter. Only the id of
-// the object itself is used: for /pages/{id}/revisions/{revId} the revision id
-// must not be mistaken for the page id, and the parameter names differ, so
-// asking for "id" resolves to the object's own.
+// firstEntityID returns the {id} path parameter. A revision's own id is {revId}.
 func firstEntityID(r *http.Request) (uint, bool) {
 	v := r.PathValue("id")
 	if v == "" {
@@ -311,8 +265,7 @@ func firstEntityID(r *http.Request) (uint, bool) {
 	return uint(n), true
 }
 
-// bodyEntityID reads the object id from a create's body (its parent document,
-// for instance), when the route has no id of its own.
+// bodyEntityID reads the object id from a form body. It does not look into a JSON body.
 func bodyEntityID(r *http.Request) uint {
 	for _, key := range objectBodyKeys {
 		v := r.PostFormValue(key)
@@ -326,7 +279,6 @@ func bodyEntityID(r *http.Request) uint {
 	return 0
 }
 
-// userIDPtr returns a pointer to id, for the optional actor/target columns.
 func userIDPtr(id uint) *uint { return &id }
 
 // sessionUserID is the signed-in account for the current request, or nil.

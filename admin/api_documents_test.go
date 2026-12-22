@@ -14,13 +14,11 @@ import (
 func TestDocumentsCRUD(t *testing.T) {
 	env := newEnv(t)
 
-	// Unauthenticated list -> 401.
 	w, _ := doJSON(t, env, "GET", "/admin/api/documents", "", nil)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth documents: %d", w.Code)
 	}
 
-	// Upload a PDF.
 	body, contentType := makeMultipart("annual-report.pdf", []byte("%PDF-1.4 fake document bytes"))
 	req := httptest.NewRequest("POST", "/admin/api/documents/upload", body)
 	req.Header.Set("Content-Type", contentType)
@@ -55,7 +53,6 @@ func TestDocumentsCRUD(t *testing.T) {
 		t.Fatalf("image upload should be 400, got %d %s", w.Code, w.Body.String())
 	}
 
-	// List shows it.
 	w, out = doJSON(t, env, "GET", "/admin/api/documents", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("documents list: %d %s", w.Code, w.Body.String())
@@ -65,7 +62,6 @@ func TestDocumentsCRUD(t *testing.T) {
 		t.Fatalf("documents list: %v", docs)
 	}
 
-	// Rename.
 	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/documents/%d", doc.ID), env.admin, map[string]string{"title": "Annual Report 2025"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("rename: %d %s", w.Code, w.Body.String())
@@ -75,7 +71,6 @@ func TestDocumentsCRUD(t *testing.T) {
 		t.Errorf("rename out = %v", docOut)
 	}
 
-	// Delete.
 	w, _ = doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/documents/%d", doc.ID), env.admin, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())

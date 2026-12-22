@@ -7,8 +7,6 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// TestExtensionRouteIsGuarded: a route an extension mounts answers behind the
-// admin's own session and permission handling.
 func TestExtensionRouteIsGuarded(t *testing.T) {
 	env := newEnv(t)
 	env.server.HandleExtension("charts", rbac.Perm("charts:view"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -17,10 +17,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// accountFixture is the project's own account model for this file: the account
-// fields every goTail app has, plus two the project adds. JobTitle is a plain
-// string (so the form requires it, like a page field); Timezone is *string (so
-// it is optional). Base() is promoted from the embedded auth.User.
+// accountFixture is a project's own account model, with a required and an optional field.
 type accountFixture struct {
 	auth.User
 	JobTitle string  `json:"job_title" label:"Job title" help:"What they do here"`
@@ -29,9 +26,8 @@ type accountFixture struct {
 
 func (accountFixture) TableName() string { return "test_accounts" }
 
-// newAccountEnv is newEnv built on the project's account model instead of the
-// built-in one. The registration is process-wide, so it is undone when the test
-// ends — the other tests in this package expect the built-in table.
+// newAccountEnv is newEnv on accountFixture. The registration is process-wide, so it is
+// undone when the test ends.
 func newAccountEnv(t *testing.T) *testEnv {
 	t.Helper()
 	auth.RegisterUserModel(&accountFixture{})
@@ -71,9 +67,6 @@ func newAccountEnv(t *testing.T) *testEnv {
 	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, catalog: catalog, admin: tok}
 }
 
-// TestCustomAccountModelThroughAdmin drives the account screens over a project's
-// own account model: the extra fields show up on the forms the API describes,
-// round-trip through create and update, and land in the project's table.
 func TestCustomAccountModelThroughAdmin(t *testing.T) {
 	env := newAccountEnv(t)
 
@@ -81,7 +74,6 @@ func TestCustomAccountModelThroughAdmin(t *testing.T) {
 		t.Fatalf("accounts should live in test_accounts only")
 	}
 
-	// The create form describes the base fields and the project's own.
 	w, out := doJSON(t, env, "GET", "/admin/api/users/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /users/new: %d %v", w.Code, out)
@@ -98,7 +90,6 @@ func TestCustomAccountModelThroughAdmin(t *testing.T) {
 		t.Errorf("timezone field = %v", timezone)
 	}
 
-	// A project field that is required is enforced on create.
 	w, out = doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
 		"email": "writer@test.dev", "password": "pw-writer", "first_name": "Wri", "last_name": "Ter",
 		"role": rbac.RoleEditor, "is_active": "1",
@@ -117,7 +108,6 @@ func TestCustomAccountModelThroughAdmin(t *testing.T) {
 	}
 	id := uint(out["id"].(float64))
 
-	// The row is the project's model, with the project's fields filled in.
 	stored, err := auth.NewUserStore(env.db).ByID(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +123,6 @@ func TestCustomAccountModelThroughAdmin(t *testing.T) {
 		t.Errorf("base fields = %+v", account.Base())
 	}
 
-	// The edit form reports the stored values, and the list sees the account.
 	_, out = doJSON(t, env, "GET", fmt.Sprintf("/admin/api/users/%d", id), env.admin, nil)
 	if job := fieldByName(t, out, "job_title"); job["value"] != "Staff writer" {
 		t.Errorf("job_title value = %v", job["value"])
@@ -155,7 +144,6 @@ func TestCustomAccountModelThroughAdmin(t *testing.T) {
 		t.Errorf("created account missing from the list: %v", out)
 	}
 
-	// An update writes the project's fields along with the base ones.
 	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", id), env.admin, map[string]string{
 		"email": "writer@test.dev", "first_name": "Wri", "last_name": "Ter", "role": rbac.RoleEditor,
 		"is_active": "1", "job_title": "Editor", "timezone": "",
@@ -186,12 +174,10 @@ func TestCustomAccountModelThroughAdmin(t *testing.T) {
 	if user["email"] != "writer@test.dev" || user["first_name"] != "Wri" {
 		t.Errorf("/me = %v", user)
 	}
-	// The group stored on the project's row still decides the permissions.
 	if perms, ok := user["permissions"].([]any); !ok || len(perms) == 0 {
 		t.Errorf("/me permissions = %v", user["permissions"])
 	}
 
-	// Deleting removes the project's row.
 	if w, _ := doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/users/%d", id), env.admin, nil); w.Code != http.StatusNoContent {
 		t.Fatalf("DELETE /users: %d", w.Code)
 	}

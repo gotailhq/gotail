@@ -28,13 +28,12 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Unauthenticated access is rejected.
 	w, _ := doJSON(t, env, "GET", "/admin/api/pages/1/revisions", "", nil)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth revisions: %d", w.Code)
 	}
 
-	// Create a stream page: the first revision is recorded automatically.
+	// Creating the page records the first revision.
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
 		"parent": fmt.Sprint(root.ID), "content_type": "test.StreamPage",
 		"title": "History Page", "slug": "history-page",
@@ -65,7 +64,6 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Fatalf("save v2: %d %s", w.Code, w.Body.String())
 	}
 
-	// Three revisions exist; the newest is listed first.
 	w, out = doJSON(t, env, "GET", "/admin/api/pages/"+pageID+"/revisions", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list: %d %s", w.Code, w.Body.String())
@@ -89,7 +87,6 @@ func TestRevisionsFlow(t *testing.T) {
 		}
 	}
 
-	// Publishing flags the newest revision as published.
 	w, _ = doJSON(t, env, "POST", "/admin/api/pages/"+pageID+"/publish", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
@@ -103,7 +100,6 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Errorf("older revisions should be draft: %v", rows)
 	}
 
-	// Diff v1 -> v2: title changed, the quote block removed.
 	revOld := fmt.Sprint(rows[1].(map[string]any)["id"]) // second newest = "Version One"
 	revNew := newestID
 	w, out = doJSON(t, env, "GET", "/admin/api/pages/"+pageID+"/revisions/diff?from="+revOld+"&to="+revNew, env.admin, nil)
@@ -128,7 +124,6 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Errorf("expected a removed block_quote entry, got %q (fields: %v)", removedBlock, diffs)
 	}
 
-	// Compare v1 against the current content: changes expected.
 	w, out = doJSON(t, env, "GET", "/admin/api/pages/"+pageID+"/revisions/"+revOld+"/compare", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("compare: %d %s", w.Code, w.Body.String())
@@ -137,7 +132,6 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Errorf("compare expected changes: %v", out)
 	}
 
-	// A revision from another page is rejected.
 	w, out = doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
 		"parent": fmt.Sprint(root.ID), "content_type": "test.StreamPage",
 		"title": "Other Page", "slug": "other-page",
@@ -157,7 +151,6 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Fatalf("cross-page diff: %d %s", w.Code, w.Body.String())
 	}
 
-	// Restore v1: content reverts and the page is published.
 	w, _ = doJSON(t, env, "POST", "/admin/api/pages/"+pageID+"/revisions/"+revOld+"/restore", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore: %d %s", w.Code, w.Body.String())
@@ -183,8 +176,6 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Errorf("restored revision status = %v, want published: %v", rows[0], rows)
 	}
 
-	// A draft saved on top of a live page makes the older published revisions
-	// read as "published + draft".
 	bodyC := streamBodyJSON(
 		map[string]any{"type": "rich_text", "value": map[string]any{"html": "<p>Third</p>"}},
 	)
@@ -203,7 +194,6 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Errorf("earlier published revision = %v, want published: %v", rows[1], rows)
 	}
 
-	// Unpublishing records its own "unpublished" revision.
 	w, _ = doJSON(t, env, "POST", "/admin/api/pages/"+pageID+"/unpublish", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("unpublish: %d %s", w.Code, w.Body.String())

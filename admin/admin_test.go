@@ -36,8 +36,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// Body is *string so pages may be saved with an empty body; plain string
-// fields are required (gorm-style nullability convention).
+// A plain string field is required, so Body is *string to allow an empty one.
 type testPage struct {
 	page.BasePage `gorm:"embedded"`
 	Body          *string `json:"body"`
@@ -47,19 +46,14 @@ func (p testPage) ContentType() string          { return "test.TestPage" }
 func (p testPage) AllowedParentTypes() []string { return nil }
 func (p testPage) AllowedChildTypes() []string  { return nil }
 
-// The admin tests only exercise /admin/api/* routes, so the template path is
-// never resolved.
 func (p testPage) TemplatePath() string { return "" }
 
-// streamBodySchema allows the two text blocks used by the revision tests.
 type streamBodySchema struct{}
 
 func (streamBodySchema) Blocks() []streamfield.Block {
 	return []streamfield.Block{blocks.RichTextBlock{}, blocks.BlockQuoteBlock{}}
 }
 
-// testStreamPage carries a StreamField body so the revision flow can be
-// exercised with block-level diffs.
 type testStreamPage struct {
 	page.BasePage `gorm:"embedded"`
 	Body          streamfield.Schema[streamBodySchema] `json:"body"`
@@ -70,8 +64,7 @@ func (p testStreamPage) AllowedParentTypes() []string { return nil }
 func (p testStreamPage) AllowedChildTypes() []string  { return nil }
 func (p testStreamPage) TemplatePath() string         { return "" }
 
-// reqPage carries a plain string field to exercise required-field
-// enforcement on page updates, and a float field to exercise kindFloat.
+// reqPage has a required field and a float field.
 type reqPage struct {
 	page.BasePage `gorm:"embedded"`
 	Headline      string  `json:"headline"`
@@ -83,10 +76,7 @@ func (p reqPage) AllowedParentTypes() []string { return nil }
 func (p reqPage) AllowedChildTypes() []string  { return nil }
 func (p reqPage) TemplatePath() string         { return "" }
 
-// The author fixture declares EditFields with a panel that omits Active, so
-// the form tests cover grouping, ordering and hiding together. Name is plain
-// string (required); Bio is *string (optional). The label/help tags exercise
-// per-field form metadata.
+// author leaves Active out of its panels, so the form hides it.
 type author struct {
 	ID     uint    `gorm:"primarykey"`
 	Name   string  `gorm:"size:100" json:"name" label:"Full name"`
@@ -103,13 +93,8 @@ func (a author) EditFields() []snippet.FieldGroup {
 }
 func (author) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
 
-// The bio default exercises new-form pre-filling; it is listed in the panel.
 func (author) Defaults() map[string]any { return map[string]any{"bio": "Default bio"} }
 
-// testSiteSettings is the singleton setting type used by the settings API
-// tests: one editable row per registered type.
-// ContactEmail is plain string (required); FooterText is *string so the
-// clearing test below can save an empty value.
 type testSiteSettings struct {
 	ID           uint    `gorm:"primarykey"`
 	ContactEmail string  `gorm:"size:255" json:"contact_email"`
@@ -120,17 +105,14 @@ type testSiteSettings struct {
 func (testSiteSettings) TableName() string   { return "test_site_settings" }
 func (testSiteSettings) DisplayName() string { return "Test site settings" }
 
-// No icon registered -> the UI shows the section's default glyph.
 func (testSiteSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Description: "Test settings for the admin suite"}
 }
 
-// Defaults exercise pre-filling of the form while no row exists yet.
 func (testSiteSettings) Defaults() map[string]any {
 	return map[string]any{"enabled": true, "footer_text": "Default footer"}
 }
 
-// Fixture setting types covering the three icon states of /settings-types.
 type testIconSettings struct {
 	ID uint `gorm:"primarykey"`
 }
@@ -138,7 +120,6 @@ type testIconSettings struct {
 func (testIconSettings) TableName() string   { return "test_icon_settings" }
 func (testIconSettings) DisplayName() string { return "Test icon settings" }
 
-// Custom icon -> served from the project's static directory.
 func (testIconSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Icon: "test/icon.png", Description: "With a custom icon"}
 }
@@ -151,15 +132,11 @@ type testNoIconSettings struct {
 func (testNoIconSettings) TableName() string   { return "test_no_icon_settings" }
 func (testNoIconSettings) DisplayName() string { return "Test no-icon settings" }
 
-// DisableIcon -> the row icon is disabled entirely.
 func (testNoIconSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{DisableIcon: true, Description: "Icon disabled"}
 }
 func (testNoIconSettings) Defaults() map[string]any { return nil }
 
-// Fixture snippet type covering Direct: it gets its own sidebar entry instead
-// of being listed under Snippets, and is excluded from the dashboard's
-// snippets section.
 type testDirectSnippet struct {
 	ID   uint   `gorm:"primarykey"`
 	Name string `gorm:"size:100" json:"name"`
@@ -171,14 +148,11 @@ func (a testDirectSnippet) ListFields() []string             { return []string{"
 func (a testDirectSnippet) SearchFields() []string           { return []string{"Name"} }
 func (a testDirectSnippet) EditFields() []snippet.FieldGroup { return nil }
 
-// Direct -> its own sidebar entry instead of a row under Snippets.
 func (testDirectSnippet) Meta() snippet.SnippetMeta {
 	return snippet.SnippetMeta{Direct: true}
 }
 func (testDirectSnippet) Defaults() map[string]any { return nil }
 
-// Fixture setting type covering Direct: it gets its own sidebar entry instead
-// of being listed on the Settings page.
 type testDirectSettings struct {
 	ID uint `gorm:"primarykey"`
 }
@@ -186,7 +160,6 @@ type testDirectSettings struct {
 func (testDirectSettings) TableName() string   { return "test_direct_settings" }
 func (testDirectSettings) DisplayName() string { return "Test direct settings" }
 
-// Direct -> its own sidebar entry instead of a row on the Settings page.
 func (testDirectSettings) Meta() setting.SettingMeta {
 	return setting.SettingMeta{Direct: true, Description: "Moved to the sidebar"}
 }
@@ -222,10 +195,7 @@ type testEnv struct {
 	editor   string // session cookie for an editor-role user
 }
 
-// setMaxUploadSize shrinks the upload ceiling for a test, on both sides that
-// enforce it: the store, which reads the bytes, and the admin server, which caps
-// the request body. Tests use a limit in kilobytes so a fixture is a real upload
-// rather than a synthetic multi-megabyte body.
+// setMaxUploadSize sets the limit on both sides that enforce it.
 func (e *testEnv) setMaxUploadSize(n int64) {
 	e.media.SetMaxUploadSize(n)
 	e.server.SetMaxUploadSize(n)
@@ -238,12 +208,9 @@ func newEnv(t *testing.T) *testEnv {
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
-	// The audit log is part of the core schema (gotail.New migrates it); the
-	// admin server records into it, so the test database needs it too.
 	if err := audit.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	// Sessions are stored, not held in memory (gotail.New migrates this too).
 	if err := auth.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +225,6 @@ func newEnv(t *testing.T) *testEnv {
 	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site",
 		search.NewIndexer(db, search.NewSimpleBackend(db)), redirect.NewStore(db))
 
-	// Abstract root page.
 	ctx := context.Background()
 	if _, err := pages.EnsureAbstractRoot(ctx); err != nil {
 		t.Fatal(err)
@@ -268,14 +234,7 @@ func newEnv(t *testing.T) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The second account is an ordinary one — not created through CreateSuperuser,
-	// which sets the superuser flag. An account that is a superuser in the database
-	// has every permission whatever group the enforcer was told about, so a fixture
-	// built that way tests a state the application cannot reach.
-	//
-	// It holds the editor group, because the tests use this session as an editor:
-	// the viewer group cannot create or edit pages, which several of them expect it
-	// to be able to do.
+	// Not CreateSuperuser: a superuser has every permission, whatever its group.
 	editorUser, err := createAccount(db, "editor@test.dev", "pw-editor", "Ed", "Itor", rbac.RoleEditor)
 	if err != nil {
 		t.Fatal(err)
@@ -294,9 +253,7 @@ func newEnv(t *testing.T) *testEnv {
 	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, catalog: catalog, admin: adminTok, editor: editorTok}
 }
 
-// createAccount makes an ordinary (non-superuser) account in the given group,
-// which is what most fixtures want: an editor is a normal account that holds the
-// editor group, not a superuser with a group stapled on.
+// createAccount makes an ordinary account, not a superuser, in the given group.
 func createAccount(db *gorm.DB, email, password, firstName, lastName, role string) (*auth.User, error) {
 	hash, err := auth.HashPassword(password)
 	if err != nil {
@@ -316,12 +273,7 @@ func createAccount(db *gorm.DB, email, password, firstName, lastName, role strin
 	return b, nil
 }
 
-// restart rebuilds the admin server on the same database — exactly what a
-// process restart does — so a test can assert what the startup path does the
-// second time (re-loading policies, re-applying every account's group, and
-// seeding the default groups only once). The session store is rebuilt with it:
-// sessions are rows, so a cookie handed out before the restart still resolves
-// after it (see TestSessionSurvivesRestart).
+// restart rebuilds the server and the session store on the same database.
 func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
 	e.sessions = auth.NewStore(e.db, 0)
@@ -330,8 +282,7 @@ func (e *testEnv) restart(t *testing.T) {
 		search.NewIndexer(e.db, search.NewSimpleBackend(e.db)), redirect.NewStore(e.db))
 }
 
-// doJSON sends a request with an optional JSON body and returns the recorder
-// plus the parsed JSON response (empty map for 204s).
+// doJSON sends a request with an optional JSON body and returns the parsed response.
 func doJSON(t *testing.T, env *testEnv, method, path string, cookie string, body any) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
 	var reader io.Reader = strings.NewReader("")
@@ -360,7 +311,6 @@ func doJSON(t *testing.T, env *testEnv, method, path string, cookie string, body
 	return w, out
 }
 
-// sessionCookie extracts the gotail_session cookie set by a login response.
 func sessionCookie(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
 	for _, c := range w.Result().Cookies() {
@@ -372,7 +322,6 @@ func sessionCookie(t *testing.T, w *httptest.ResponseRecorder) string {
 	return ""
 }
 
-// fieldByName finds a FieldView entry in the "fields" array of out.
 func fieldByName(t *testing.T, out map[string]any, name string) map[string]any {
 	t.Helper()
 	fields, ok := out["fields"].([]any)
@@ -392,26 +341,22 @@ func fieldByName(t *testing.T, out map[string]any, name string) map[string]any {
 func TestLoginAndDashboard(t *testing.T) {
 	env := newEnv(t)
 
-	// Unauthenticated API request -> 401.
 	w, _ := doJSON(t, env, "GET", "/admin/api/dashboard", "", nil)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth: %d", w.Code)
 	}
 
-	// Bad credentials -> 401 with the JSON error.
 	w, out := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "admin@test.dev", "password": "wrong"})
 	if w.Code != http.StatusUnauthorized || fmt.Sprint(out["error"]) != "Invalid credentials or inactive account." {
 		t.Fatalf("bad login: %d %v", w.Code, out)
 	}
 
-	// Good credentials -> 200 and a session cookie.
 	w, _ = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "admin@test.dev", "password": "pw-admin"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", w.Code, w.Body.String())
 	}
 	tok := sessionCookie(t, w)
 
-	// /me returns the user and the site name.
 	w, out = doJSON(t, env, "GET", "/admin/api/me", tok, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("me: %d %s", w.Code, w.Body.String())
@@ -420,13 +365,10 @@ func TestLoginAndDashboard(t *testing.T) {
 	if fmt.Sprint(user["email"]) != "admin@test.dev" || fmt.Sprint(out["site_name"]) != "Test Site" {
 		t.Fatalf("me: %v", out)
 	}
-	// The name travels with the session so the sidebar can show it above the
-	// address instead of only the address.
 	if fmt.Sprint(user["first_name"]) != "Admin" || fmt.Sprint(user["last_name"]) != "User" {
 		t.Errorf("me name = %v %v", user["first_name"], user["last_name"])
 	}
 
-	// Dashboard returns counts and the snippet table.
 	w, out = doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("dashboard: %d %s", w.Code, w.Body.String())
@@ -446,7 +388,6 @@ func TestLoginAndDashboard(t *testing.T) {
 		t.Errorf("dashboard missing snippet table: %v", out)
 	}
 
-	// The revision feed shows the page title (and id), not the content type.
 	var root page.BasePage
 	if err := env.db.Where("path = ?", "root").First(&root).Error; err != nil {
 		t.Fatal(err)
@@ -489,9 +430,7 @@ func TestPagesCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The new-page form asks for a parent with a page chooser, not a select of
-	// every page: a tree of any size has to stay usable, and the form must not
-	// carry the tree. The abstract root is still not offered as a page type.
+	// The parent is a page chooser, because a select would have to carry the whole tree.
 	w, out := doJSON(t, env, "GET", "/admin/api/pages/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("new get: %d %s", w.Code, w.Body.String())
@@ -510,14 +449,12 @@ func TestPagesCRUD(t *testing.T) {
 		}
 	}
 
-	// Creating a page of the abstract root type is rejected.
 	w, out = doJSON(t, env, "POST", "/admin/api/pages", env.admin,
 		map[string]string{"parent": strconv.FormatUint(uint64(root.ID), 10), "content_type": "root.RootPage", "title": "Bad", "slug": "bad"})
 	if w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "cannot be created") {
 		t.Fatalf("create root type: %d %v", w.Code, out)
 	}
 
-	// Create page.
 	w, out = doJSON(t, env, "POST", "/admin/api/pages", env.admin,
 		map[string]string{"parent": strconv.FormatUint(uint64(root.ID), 10), "content_type": "test.TestPage", "title": "Hello", "slug": "hello"})
 	if w.Code != http.StatusCreated {
@@ -530,19 +467,17 @@ func TestPagesCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Edit form renders with the body field and breadcrumbs.
 	w, out = doJSON(t, env, "GET", "/admin/api/pages/"+idStr, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("edit get: %d %s", w.Code, w.Body.String())
 	}
-	fieldByName(t, out, "body") // panics via t.Fatal if missing
+	fieldByName(t, out, "body") // fails the test if missing
 	pageObj, _ := out["page"].(map[string]any)
 	crumbs, _ := pageObj["breadcrumbs"].([]any)
 	if len(crumbs) == 0 {
 		t.Fatalf("edit form missing breadcrumbs: %v", out)
 	}
 
-	// Edit saves body and title.
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin,
 		map[string]string{"title": "Hello", "slug": "hello", "body": "stream-json"})
 	if w.Code != http.StatusOK {
@@ -572,7 +507,6 @@ func TestPagesCRUD(t *testing.T) {
 		t.Fatalf("root edit: %d, want 404", w.Code)
 	}
 
-	// Publish.
 	w, out = doJSON(t, env, "POST", "/admin/api/pages/"+idStr+"/publish", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("publish: %d %v", w.Code, out)
@@ -585,14 +519,12 @@ func TestPagesCRUD(t *testing.T) {
 		t.Error("page not live after publish")
 	}
 
-	// Top-level list shows the top-level pages (children of the hidden root).
 	w, out = doJSON(t, env, "GET", "/admin/api/pages", env.admin, nil)
 	rows := out["rows"].([]any)
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["title"]) != "Hello" {
 		t.Fatalf("pages list: %v", rows)
 	}
 
-	// A page with children gets numchild > 0 in its parent's view.
 	w, out = doJSON(t, env, "POST", "/admin/api/pages", env.admin,
 		map[string]string{"parent": idStr, "content_type": "test.TestPage", "title": "Child", "slug": "child"})
 	if w.Code != http.StatusCreated {
@@ -604,7 +536,6 @@ func TestPagesCRUD(t *testing.T) {
 		t.Errorf("Hello row missing numchild: %v", rows)
 	}
 
-	// Drilling into Hello shows only its children, with breadcrumbs.
 	w, out = doJSON(t, env, "GET", "/admin/api/pages?parent_id="+idStr, env.admin, nil)
 	rows = out["rows"].([]any)
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["title"]) != "Child" {
@@ -616,7 +547,6 @@ func TestPagesCRUD(t *testing.T) {
 		t.Errorf("drill-down breadcrumbs wrong: %v", crumbs)
 	}
 
-	// Delete.
 	w, _ = doJSON(t, env, "DELETE", "/admin/api/pages/"+idStr, env.admin, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
@@ -635,7 +565,6 @@ func TestSitesManagement(t *testing.T) {
 	if err := env.db.Where("path = ?", "root").First(&root).Error; err != nil {
 		t.Fatal(err)
 	}
-	// A real top-level page to point the site at.
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin,
 		map[string]string{"parent": strconv.FormatUint(uint64(root.ID), 10), "content_type": "test.TestPage", "title": "Home", "slug": "home"})
 	if w.Code != http.StatusCreated {
@@ -653,15 +582,12 @@ func TestSitesManagement(t *testing.T) {
 		t.Fatalf("editor site create: %d", w.Code)
 	}
 
-	// The hidden abstract root cannot be a site root.
 	w, out = doJSON(t, env, "POST", "/admin/api/sites", env.admin,
 		map[string]string{"hostname": "other.com", "root_page": strconv.FormatUint(uint64(root.ID), 10)})
 	if w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "cannot be a site root") {
 		t.Fatalf("abstract root as site root: %d %v", w.Code, out)
 	}
 
-	// New-site form offers the root-page chooser, which carries the stored page
-	// id and no option list to page through.
 	w, out = doJSON(t, env, "GET", "/admin/api/sites/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("site form: %d %s", w.Code, w.Body.String())
@@ -674,7 +600,6 @@ func TestSitesManagement(t *testing.T) {
 		t.Errorf("the root-page chooser carries %d options", len(opts))
 	}
 
-	// Admin creates a site pointing at the top-level page.
 	w, out = doJSON(t, env, "POST", "/admin/api/sites", env.admin,
 		map[string]string{"hostname": "example.com", "site_name": "Example", "root_page": homeID})
 	if w.Code != http.StatusCreated {
@@ -682,14 +607,12 @@ func TestSitesManagement(t *testing.T) {
 	}
 	siteID := strconv.FormatFloat(out["id"].(float64), 'f', -1, 64)
 
-	// Duplicate hostname is rejected.
 	w, out = doJSON(t, env, "POST", "/admin/api/sites", env.admin,
 		map[string]string{"hostname": "example.com", "site_name": "Example", "root_page": homeID})
 	if w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "already exists") {
 		t.Fatalf("duplicate site: %d %v", w.Code, out)
 	}
 
-	// Edit form returns the stored values.
 	w, out = doJSON(t, env, "GET", "/admin/api/sites/"+siteID, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("site edit get: %d %s", w.Code, w.Body.String())
@@ -698,7 +621,6 @@ func TestSitesManagement(t *testing.T) {
 		t.Errorf("site form hostname = %v", v)
 	}
 
-	// Edit renames the site.
 	w, out = doJSON(t, env, "PUT", "/admin/api/sites/"+siteID, env.admin,
 		map[string]string{"hostname": "example.com", "site_name": "Example Two", "root_page": homeID})
 	if w.Code != http.StatusOK {
@@ -712,7 +634,6 @@ func TestSitesManagement(t *testing.T) {
 		t.Errorf("site name = %q", s.SiteName)
 	}
 
-	// List shows the site with its root page title.
 	w, out = doJSON(t, env, "GET", "/admin/api/sites", env.admin, nil)
 	sites := out["sites"].([]any)
 	if len(sites) != 1 || fmt.Sprint(sites[0].(map[string]any)["hostname"]) != "example.com" {
@@ -722,7 +643,6 @@ func TestSitesManagement(t *testing.T) {
 		t.Errorf("site root page title = %v", sites[0])
 	}
 
-	// Delete.
 	w, _ = doJSON(t, env, "DELETE", "/admin/api/sites/"+siteID, env.admin, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("site delete: %d %s", w.Code, w.Body.String())
@@ -737,7 +657,6 @@ func TestSitesManagement(t *testing.T) {
 func TestSnippetCRUD(t *testing.T) {
 	env := newEnv(t)
 
-	// Create.
 	w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Jane", "bio": "Writer"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("snippet create: %d %v", w.Code, out)
@@ -752,8 +671,6 @@ func TestSnippetCRUD(t *testing.T) {
 		t.Errorf("snippet = %+v", a)
 	}
 
-	// New form offers the fields in EditFields order; Active is not listed,
-	// so it must be hidden from the form.
 	w, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("snippet new form: %d %s", w.Code, w.Body.String())
@@ -770,20 +687,15 @@ func TestSnippetCRUD(t *testing.T) {
 	if fmt.Sprint(bio["kind"]) != "textarea" {
 		t.Errorf("bio kind = %v", bio)
 	}
-	// Per-field metadata comes from the label/help tags.
 	if fmt.Sprint(name["label"]) != "Full name" {
 		t.Errorf("name label = %v", name)
 	}
 	if fmt.Sprint(bio["help_text"]) != "Short biography" {
 		t.Errorf("bio help_text = %v", bio)
 	}
-	// Declared defaults pre-fill the new form; the edit form still shows
-	// stored values.
 	if fmt.Sprint(bio["value"]) != "Default bio" {
 		t.Errorf("bio default = %v, want %q", bio["value"], "Default bio")
 	}
-	// Required is derived from the declared type: plain string name is
-	// required, *string bio is not.
 	if _, has := name["required"]; !has {
 		t.Errorf("name should be marked required: %v", name)
 	}
@@ -791,7 +703,6 @@ func TestSnippetCRUD(t *testing.T) {
 		t.Errorf("bio should not be marked required: %v", bio)
 	}
 
-	// List shows the row.
 	w, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("snippet list: %d %s", w.Code, w.Body.String())
@@ -801,7 +712,6 @@ func TestSnippetCRUD(t *testing.T) {
 		t.Fatalf("snippet list rows: %v", rows)
 	}
 
-	// Edit form returns the stored values.
 	w, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors/"+idStr, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("snippet edit get: %d %s", w.Code, w.Body.String())
@@ -810,7 +720,6 @@ func TestSnippetCRUD(t *testing.T) {
 		t.Errorf("snippet form name = %v", v)
 	}
 
-	// Edit.
 	w, out = doJSON(t, env, "PUT", "/admin/api/snippets/test_authors/"+idStr, env.admin, map[string]string{"name": "Jane D", "bio": "Novelist"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("snippet edit: %d %v", w.Code, out)
@@ -820,13 +729,11 @@ func TestSnippetCRUD(t *testing.T) {
 		t.Errorf("edited snippet = %+v", a)
 	}
 
-	// Saving an empty required field is rejected.
 	w, out = doJSON(t, env, "PUT", "/admin/api/snippets/test_authors/"+idStr, env.admin, map[string]string{"name": "", "bio": "Novelist"})
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("empty required name should 400: %d %v", w.Code, out)
 	}
 
-	// Delete.
 	w, _ = doJSON(t, env, "DELETE", "/admin/api/snippets/test_authors/"+idStr, env.admin, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("snippet delete: %d %s", w.Code, w.Body.String())
@@ -854,7 +761,6 @@ func TestPageRequiredField(t *testing.T) {
 	}
 	idStr := strconv.FormatFloat(out["id"].(float64), 'f', -1, 64)
 
-	// The edit form marks the plain string field required.
 	w, out = doJSON(t, env, "GET", "/admin/api/pages/"+idStr, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("page get: %d %s", w.Code, w.Body.String())
@@ -864,13 +770,11 @@ func TestPageRequiredField(t *testing.T) {
 		t.Errorf("headline should be marked required: %v", h)
 	}
 
-	// The float field renders as a number control.
 	r := fieldByName(t, out, "rating")
 	if fmt.Sprint(r["kind"]) != "number" {
 		t.Errorf("rating kind = %v", r)
 	}
 
-	// Saving without the required field is rejected.
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin, map[string]string{
 		"title": "Req Page", "slug": "req-page",
 	})
@@ -878,15 +782,13 @@ func TestPageRequiredField(t *testing.T) {
 		t.Fatalf("empty headline should 400: %d %v", w.Code, out)
 	}
 
-	// With a value it saves; the float round-trips.
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin, map[string]string{
 		"title": "Req Page", "slug": "req-page", "headline": "Hello", "rating": "3.5",
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("page update: %d %v", w.Code, out)
 	}
-	// Extra fields live in the content type's 1:1 extras table, so verify via
-	// materialization rather than a direct pages-table read.
+	// The type's own fields are in a table of their own.
 	var p page.BasePage
 	if err := env.db.Where("slug = ?", "req-page").First(&p).Error; err != nil {
 		t.Fatal(err)
@@ -907,7 +809,6 @@ func TestPageRequiredField(t *testing.T) {
 func TestMediaUploadAndDelete(t *testing.T) {
 	env := newEnv(t)
 
-	// Build a multipart upload with a real JPEG.
 	body, contentType := makeMultipart("pic.jpg", makeJPEG(t, 8, 8))
 	req := httptest.NewRequest("POST", "/admin/api/media/upload", body)
 	req.Header.Set("Content-Type", contentType)
@@ -934,7 +835,6 @@ func TestMediaUploadAndDelete(t *testing.T) {
 		t.Errorf("title = %q", img.Title)
 	}
 
-	// List shows it.
 	w, out = doJSON(t, env, "GET", "/admin/api/media", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("media list: %d %s", w.Code, w.Body.String())
@@ -944,7 +844,6 @@ func TestMediaUploadAndDelete(t *testing.T) {
 		t.Fatalf("media list images: %v", images)
 	}
 
-	// Delete.
 	w, _ = doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/media/%d", img.ID), env.admin, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("media delete: %d %s", w.Code, w.Body.String())
@@ -962,7 +861,6 @@ func TestRBACDeniesEditorFromUsers(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("editor on /admin/api/users: %d", w.Code)
 	}
-	// Editor can still list pages.
 	w, _ = doJSON(t, env, "GET", "/admin/api/pages", env.editor, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("editor pages list: %d", w.Code)
@@ -982,7 +880,6 @@ func TestUsersManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Toggle active off.
 	w, out = doJSON(t, env, "POST", fmt.Sprintf("/admin/api/users/%d/toggle-active", u.ID), env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("toggle: %d %v", w.Code, out)
@@ -992,15 +889,12 @@ func TestUsersManagement(t *testing.T) {
 		t.Error("user still active after toggle")
 	}
 
-	// Inactive user cannot authenticate.
 	w, out = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "new@test.dev", "password": "secret123"})
 	if w.Code != http.StatusUnauthorized || fmt.Sprint(out["error"]) != "Invalid credentials or inactive account." {
 		t.Fatalf("inactive login: %d %v", w.Code, out)
 	}
 }
 
-// findUserField returns one field of a form description, failing the test when
-// it is missing.
 func findUserField(t *testing.T, out map[string]any, name string) map[string]any {
 	t.Helper()
 	fields, _ := out["fields"].([]any)
@@ -1014,14 +908,9 @@ func findUserField(t *testing.T, out map[string]any, name string) map[string]any
 	return nil
 }
 
-// TestUserProfileRolesAndGuards covers the user detail screen end to end: the
-// described form, role assignment reaching the permission enforcer, password
-// changes, and the guards that keep the last admin from locking everyone out.
 func TestUserProfileRolesAndGuards(t *testing.T) {
 	env := newEnv(t)
 
-	// The create form offers every stored group plus the role-less choice, with
-	// the group's description in the label.
 	w, out := doJSON(t, env, "GET", "/admin/api/users/new", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("new user form: %d %v", w.Code, out)
@@ -1049,7 +938,6 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Error("password should be required when creating an account")
 	}
 
-	// Create a viewer account.
 	w, out = doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
 		"email": "reader@test.dev", "password": "pw-reader", "first_name": "Rea", "last_name": "Der",
 		"role": rbac.RoleViewer, "is_active": "1",
@@ -1064,7 +952,6 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 	if reader.Role != rbac.RoleViewer {
 		t.Errorf("stored role = %q, want %q", reader.Role, rbac.RoleViewer)
 	}
-	// The role reached the enforcer: read yes, write no.
 	key := fmt.Sprintf("user:%d", reader.ID)
 	if !env.enforcer.HasPerm(key, rbac.PermPageView) {
 		t.Error("viewer cannot read pages")
@@ -1073,7 +960,6 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Error("viewer can create pages")
 	}
 
-	// The detail form reflects the stored role and marks other accounts as not self.
 	w, out = doJSON(t, env, "GET", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("user detail: %d %v", w.Code, out)
@@ -1101,7 +987,7 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Error("password should be optional when editing")
 	}
 
-	// Promote to editor with a blank password: the stored password must survive.
+	// A blank password must keep the stored one.
 	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, map[string]string{
 		"email": "reader@test.dev", "first_name": "Reader", "last_name": "Two",
 		"role": rbac.RoleEditor, "is_active": "1", "password": "",
@@ -1117,7 +1003,6 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Fatalf("blank password changed the stored one: %d %v", w.Code, out)
 	}
 
-	// A submitted password replaces it.
 	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, map[string]string{
 		"email": "reader@test.dev", "first_name": "Reader", "last_name": "Two",
 		"role": rbac.RoleEditor, "is_active": "1", "password": "pw-changed",
@@ -1132,14 +1017,12 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Errorf("new password rejected: %d", w.Code)
 	}
 
-	// An unknown role is refused.
 	if w, _ := doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", reader.ID), env.admin, map[string]string{
 		"email": "reader@test.dev", "role": "wizard", "is_active": "1",
 	}); w.Code != http.StatusBadRequest {
 		t.Errorf("unknown role accepted: %d", w.Code)
 	}
 
-	// Guards on your own account.
 	var adminUser auth.User
 	if err := env.db.Where("email = ?", "admin@test.dev").First(&adminUser).Error; err != nil {
 		t.Fatal(err)
@@ -1147,13 +1030,12 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 	selfBody := map[string]string{
 		"email": adminUser.Email, "role": rbac.RoleEditor, "is_active": "1",
 	}
-	// Empty string is an unchecked checkbox: deactivating yourself.
+	// An empty string is an unchecked checkbox.
 	selfBody["is_active"] = ""
 	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), env.admin, selfBody)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("self-deactivate allowed: %d %v", w.Code, out)
 	}
-	// Turning off your own superuser access is refused too.
 	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", adminUser.ID), env.admin, map[string]string{
 		"email": adminUser.Email, "role": rbac.RoleEditor, "is_active": "1", "is_superuser": "",
 	})
@@ -1164,11 +1046,7 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Errorf("self-delete allowed: %d", w.Code)
 	}
 
-	// The last way into the admin cannot be removed either. The fixture's second
-	// superuser is parked first so only the admin remains, and the admin is both
-	// the last superuser and the caller — the only shape in which this arises,
-	// since demoting a superuser now needs a superuser (see
-	// TestSuperuserAccessIsASuperuserOnlyAct).
+	// The last superuser can be neither demoted nor deleted.
 	if err := env.db.Model(&auth.User{}).Where("email = ?", "editor@test.dev").Update("is_active", false).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -1184,7 +1062,6 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Errorf("last superuser deleted: %d %v", w.Code, out)
 	}
 
-	// Deleting another account works, drops its role and ends its sessions.
 	readerTok, err := env.sessions.Create(reader.ID, reader.Email, false)
 	if err != nil {
 		t.Fatal(err)
@@ -1206,7 +1083,6 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 	}
 }
 
-// makeJPEG returns a solid red w×h JPEG.
 func makeJPEG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -1222,9 +1098,6 @@ func makeJPEG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
-// TestPageSlugChangeRewritesPaths verifies that renaming a page's slug via
-// the API rewrites the materialized paths of the page and its descendants
-// (regression for the detached-copy SavePage bug).
 func TestPageSlugChangeRewritesPaths(t *testing.T) {
 	env := newEnv(t)
 
@@ -1233,7 +1106,6 @@ func TestPageSlugChangeRewritesPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Parent, then a child under it.
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin,
 		map[string]string{"parent": strconv.FormatUint(uint64(root.ID), 10), "content_type": "test.TestPage", "title": "Hello", "slug": "hello"})
 	if w.Code != http.StatusCreated {
@@ -1247,7 +1119,6 @@ func TestPageSlugChangeRewritesPaths(t *testing.T) {
 		t.Fatalf("create child: %d %v", w.Code, out)
 	}
 
-	// Rename the parent's slug.
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+parentID, env.admin,
 		map[string]string{"title": "Hello", "slug": "renamed", "body": ""})
 	if w.Code != http.StatusOK {
@@ -1270,7 +1141,6 @@ func TestPageSlugChangeRewritesPaths(t *testing.T) {
 	}
 }
 
-// makeMultipart builds a multipart/form-data body with one file field.
 func makeMultipart(filename string, data []byte) (io.Reader, string) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -1318,13 +1188,11 @@ func TestSetupFlow(t *testing.T) {
 		t.Fatalf("bad token: %d (want 404)", w.Code)
 	}
 
-	// Missing email/password is a 400.
 	w = post(`{"token":"tok-123"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("missing fields: %d (want 400)", w.Code)
 	}
 
-	// Valid token creates the first superuser and clears the token.
 	w = post(`{"token":"tok-123","email":"admin@test.dev","password":"pw","first_name":"Admin","last_name":"User"}`)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("setup post: %d %s", w.Code, w.Body.String())

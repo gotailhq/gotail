@@ -25,9 +25,7 @@ type userRow struct {
 	CreatedAt   string `json:"created_at,omitempty"`
 }
 
-// userDetail is the account shown on the edit screen. IsSelf marks the signed-in
-// account: the SPA hides destructive actions for it (the API refuses them
-// anyway).
+// userDetail is the account on the edit screen. IsSelf marks the signed-in account.
 type userDetail struct {
 	ID          uint   `json:"id"`
 	Email       string `json:"email"`
@@ -43,12 +41,7 @@ type userDetail struct {
 
 func displayName(u *auth.User) string { return strings.TrimSpace(u.FirstName + " " + u.LastName) }
 
-// accountFieldNames are the names the account form owns: the base fields every
-// account has (see core/auth.User), in both their JSON and their Go spelling,
-// plus the password, which exists only on the form. A project's model is read
-// for the fields it adds, and one that shadows a base field — by redeclaring
-// `Email`, say — is left to the base definition rather than rendered and written
-// twice.
+// accountFieldNames are the base fields, which are not offered again as a project's own.
 var accountFieldNames = map[string]bool{
 	"id": true, "ID": true,
 	"email": true, "Email": true,
@@ -97,8 +90,6 @@ func userDetailOf(u *auth.User, isSelf bool) userDetail {
 	}
 }
 
-// roleOptionLabel renders the entry shown in the role picker: the group's name
-// and its description, so the picker explains the choice where it is made.
 func roleOptionLabel(label, description string) string {
 	if description == "" {
 		return label
@@ -106,10 +97,7 @@ func roleOptionLabel(label, description string) string {
 	return label + " — " + description
 }
 
-// roleOptions builds the assignable group list for the role picker from the
-// stored groups (Settings → Groups), so the account form always offers exactly
-// the groups this project defines. The role-less choice is offered too: an
-// account without a group can sign in but has no access.
+// roleOptions lists the groups for the picker.
 func (s *Server) roleOptions(selected string) []Option {
 	out := []Option{{Value: "", Label: "— No group —", Selected: selected == ""}}
 	roles, err := s.roles.Roles()
@@ -145,9 +133,8 @@ func (s *Server) defaultRole() string {
 	return ""
 }
 
-// userFormFields describes the account form. `creating` makes the password
-// required instead of "leave blank to keep". The role picker is only offered to
-// someone who may manage accounts; everyone else edits their own profile.
+// userFormFields are the base account fields. The group and the active flag are only
+// offered to somebody who may manage accounts.
 func (s *Server) userFormFields(u *auth.User, creating, canManageRoles bool) []FieldView {
 	password := FieldView{
 		Name:     "password",
@@ -182,8 +169,7 @@ func (s *Server) userFormFields(u *auth.User, creating, canManageRoles bool) []F
 			HelpText: "Inactive accounts cannot sign in; their content and revisions stay in place.",
 		})
 	}
-	// Only a superuser administers accounts, so this control is always visible
-	// to them — except for their own record, where changing it is refused.
+	// Not offered for an existing account that is not a superuser.
 	if creating || (canManageRoles && u.IsSuperuser) {
 		fields = append(fields, FieldView{
 			Name:     "is_superuser",
@@ -196,21 +182,14 @@ func (s *Server) userFormFields(u *auth.User, creating, canManageRoles bool) []F
 	return fields
 }
 
-// accountFormFields is the whole account form: the fields every account has,
-// followed by the fields the registered account model adds. A project that
-// brought its own model (Config.AuthUserModel) therefore edits it on the same
-// screens, in the same form language, without writing a form — its extra fields
-// are rendered by the same reflective builder pages and snippets use, and the
-// names the base account form owns are skipped so nothing is offered twice.
+// accountFormFields is the whole account form, with the fields of Config.AuthUserModel.
 func (s *Server) accountFormFields(u auth.UserModel, creating, canManageRoles bool) []FieldView {
 	fields := s.userFormFields(u.Base(), creating, canManageRoles)
 	return append(fields, modelExtraFields(u, accountFieldNames)...)
 }
 
-// applyAccountFields writes the project's own account fields from a submitted
-// body onto the model, leaving the base fields to the handler that owns them.
-// It runs for every account save, so a required field the project declared is
-// enforced even when the body omits it entirely.
+// applyAccountFields writes a project's own account fields. A field missing from the body
+// is emptied, or refused when it is required.
 func applyAccountFields(u auth.UserModel, in map[string]string) error {
 	return applyModelFields(u, in, accountFieldNames)
 }
@@ -225,21 +204,15 @@ func (s *Server) canManageRoles(w http.ResponseWriter, r *http.Request) bool {
 	return sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermUserManage)
 }
 
-// isSuperuserCaller reports whether the request comes from a superuser.
-//
-// Holding user:manage is not the same thing. That permission administers
-// accounts — creating them, naming them, putting them in groups — and it used to
-// reach the superuser flag and other people's passwords as well, which made the
-// permission a way to take the site over rather than to run it. The flag is the
-// one thing that bypasses groups entirely, so only someone who already holds it
-// can hand it out.
+// isSuperuserCaller reports whether the request comes from a superuser. user:manage is
+// not enough to grant the superuser flag or to set another account's password: either
+// one would let its holder become a superuser.
 func (s *Server) isSuperuserCaller(r *http.Request) bool {
 	sess := currentSession(r)
 	return sess != nil && sess.Superuser
 }
 
-// roleLabels maps a stored group name to its label, so the list and detail
-// responses can show "Content editor" where the row says "content_editor".
+// roleLabels maps group names to their labels.
 func (s *Server) roleLabels() map[string]string {
 	out := map[string]string{}
 	roles, err := s.roles.Roles()
@@ -252,8 +225,7 @@ func (s *Server) roleLabels() map[string]string {
 	return out
 }
 
-// apiUsersList returns all users ordered by email. The columns are the ones
-// every account has; a project's own fields are edited on the account screen.
+// apiUsersList returns all users ordered by email.
 func (s *Server) apiUsersList(w http.ResponseWriter, r *http.Request) {
 	users, err := s.users.List(r.Context(), "email ASC")
 	if err != nil {
@@ -270,8 +242,6 @@ func (s *Server) apiUsersList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"users": rows})
 }
 
-// apiUserNewForm returns the create form: email, password, name, group, active,
-// and whatever fields the project's account model adds.
 func (s *Server) apiUserNewForm(w http.ResponseWriter, r *http.Request) {
 	u := auth.NewUser()
 	b := u.Base()
@@ -280,7 +250,6 @@ func (s *Server) apiUserNewForm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"fields": s.accountFormFields(u, true, true)})
 }
 
-// apiUserNew creates an account.
 func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 	var in map[string]string
 	if err := decodeJSON(r, &in); err != nil {
@@ -298,8 +267,7 @@ func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if role == "" {
-		// An account created straight through the API without a group still needs
-		// to be able to look around; the admin form always sends one.
+		// An account created without a group becomes a viewer.
 		role = rbac.RoleViewer
 	}
 	hash, err := auth.HashPassword(password)
@@ -315,8 +283,7 @@ func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 	b.LastName = strings.TrimSpace(in["last_name"])
 	b.Role = role
 	b.IsActive = in["is_active"] != ""
-	// Same rule as an edit: user:manage creates accounts, a superuser creates
-	// superusers. Without this, the permission could mint one instead.
+	// user:manage creates accounts, but only a superuser creates superusers.
 	b.IsSuperuser = in["is_superuser"] != "" && s.isSuperuserCaller(r)
 	if err := applyAccountFields(u, in); err != nil {
 		apiError(w, http.StatusBadRequest, err.Error())
@@ -331,9 +298,7 @@ func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"id": b.ID})
 }
 
-// apiUserGet returns the edit form for one account. Every signed-in user may
-// open their own profile (the sidebar links to it); other accounts require
-// user:manage — or the superuser flag, which the route's middleware accepts.
+// apiUserGet returns an account and its edit form. Any but your own needs user:manage.
 func (s *Server) apiUserGet(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.loadUser(w, r)
 	if !ok {
@@ -353,10 +318,8 @@ func (s *Server) apiUserGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// apiUserUpdate saves an account. A submitted password replaces the stored one;
-// blank keeps it. Someone editing their own profile without user:manage may
-// change their name, email and password — never their group, active state or
-// superuser flag.
+// apiUserUpdate saves an account; a blank password keeps the stored one. Without
+// user:manage only your own profile is editable, and never your group or other access.
 func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.loadUser(w, r)
 	if !ok {
@@ -406,25 +369,17 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 		role, active, superuser = b.Role, b.IsActive, b.IsSuperuser
 	}
 
-	// The superuser flag is not user:manage's to give. That permission runs
-	// accounts — creating them, naming them, putting them in groups. The flag is
-	// what bypasses groups entirely, so handing it out is a different act, and
-	// one that used to be reachable from here: with it, "can manage users" meant
-	// "can tick this box on a second account and sign into it".
+	// See isSuperuserCaller for this check and the next.
 	if superuser != b.IsSuperuser && !s.isSuperuserCaller(r) {
 		apiError(w, http.StatusForbidden, "Only a superuser can change superuser access.")
 		return
 	}
-	// A password is the other half of the same act: setting someone else's needs
-	// no old password and no confirmation, so it is a superuser's to do as well.
-	// Anyone may still set their own — that is what the profile screen is for.
 	if in["password"] != "" && !self && !s.isSuperuserCaller(r) {
 		apiError(w, http.StatusForbidden, "Only a superuser can set another account's password.")
 		return
 	}
 
-	// Guards: an edit must never remove the last way into the admin, and nobody
-	// may widen or narrow their own access.
+	// The last way into the admin must stay, and nobody may change their own access.
 	if self && superuser != b.IsSuperuser {
 		apiError(w, http.StatusBadRequest, "You cannot change your own superuser access.")
 		return
@@ -450,8 +405,6 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	b.Role = role
 	b.IsActive = active
 	b.IsSuperuser = superuser
-	// passwordChanged records that a new password was saved, so the sessions this
-	// invalidates can be handled after the write succeeds.
 	passwordChanged := false
 	if pw := in["password"]; pw != "" {
 		hash, err := auth.HashPassword(pw)
@@ -472,20 +425,12 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, u)
 	s.applyRole(b)
-	// A deactivated account loses its sessions straight away.
 	if !b.IsActive {
 		s.sessions.DestroyUser(b.ID)
 	}
 	if passwordChanged {
-		// Every session this account holds was created under the old password, so
-		// all of them are now invalid and will be refused, and deleted, as each is
-		// next presented. The exception is the session making the change: whoever
-		// just set the password is standing on the screen they set it on, so their
-		// own session is rebound to the new password instead of being ended.
-		//
-		// This does nothing for the common case of a manager resetting someone
-		// else's password: the caller's session belongs to the manager, so it is
-		// untouched, and the account being edited loses every session it had.
+		// Other sessions of this account end, because they are tied to the old password.
+		// The one making the change is bound to the new password, so that it goes on.
 		if sess := currentSession(r); sess != nil && sess.UserID == b.ID {
 			s.sessions.UpdateAuthKey(sess.Token, b.ID)
 		}
@@ -495,7 +440,6 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"user": row})
 }
 
-// apiUserDelete removes an account.
 func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.loadUser(w, r)
 	if !ok {
@@ -516,13 +460,12 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.enforcer.SetRole(rbac.UserKey(b.ID), "") // drop the stale role assignment
 	s.sessions.DestroyUser(b.ID)               // and any live session
-	s.roles.BumpPolicies(r.Context())          // the other instances must drop it too
+	s.roles.BumpPolicies(r.Context())
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, u)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// apiUserToggleActive flips the active flag. Kept for API compatibility — the
-// admin UI edits the field — and guarded like the edit form.
+// apiUserToggleActive flips the active flag. The admin's own screens do not use it.
 func (s *Server) apiUserToggleActive(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.loadUser(w, r)
 	if !ok {
@@ -543,8 +486,7 @@ func (s *Server) apiUserToggleActive(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"message": "User updated"})
 }
 
-// apiUserToggleSuperuser flips the superuser flag. Kept for API compatibility —
-// the admin UI edits the field — and guarded like the edit form.
+// apiUserToggleSuperuser flips the superuser flag. The admin's own screens do not use it.
 func (s *Server) apiUserToggleSuperuser(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.loadUser(w, r)
 	if !ok {
@@ -555,7 +497,7 @@ func (s *Server) apiUserToggleSuperuser(w http.ResponseWriter, r *http.Request) 
 		apiError(w, http.StatusBadRequest, "You cannot change your own superuser access.")
 		return
 	}
-	// The flag is a superuser's to hand out, not user:manage's (see apiUserUpdate).
+	// user:manage is not enough (see isSuperuserCaller).
 	if !s.isSuperuserCaller(r) {
 		apiError(w, http.StatusForbidden, "Only a superuser can change superuser access.")
 		return
@@ -570,9 +512,7 @@ func (s *Server) apiUserToggleSuperuser(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, H{"message": "User updated"})
 }
 
-// setAccountFlag flips one boolean on an account and stores it, whichever model
-// accounts live in. It reports whether the write went through, having already
-// answered the request when it did not.
+// setAccountFlag stores one flag of an account, or answers with an error.
 func (s *Server) setAccountFlag(w http.ResponseWriter, r *http.Request, u auth.UserModel, flag string, value bool) bool {
 	b := u.Base()
 	switch flag {
@@ -602,15 +542,12 @@ func (s *Server) loadUser(w http.ResponseWriter, r *http.Request) (auth.UserMode
 	return u, true
 }
 
-// isSelf reports whether the request is about the signed-in account.
 func (s *Server) isSelf(w http.ResponseWriter, r *http.Request, id uint) bool {
 	sess := currentSession(r)
 	return sess != nil && sess.UserID == id
 }
 
-// validRole validates the submitted group, answering 400 when it does not
-// exist. An empty value means "no group" and is allowed: such an account can
-// sign in but has no access.
+// validRole checks that the submitted group exists. An empty value means no group.
 func (s *Server) validRole(w http.ResponseWriter, r *http.Request, role string) (string, bool) {
 	role = rbac.NormalizeRoleName(role)
 	if role == "" {
@@ -628,8 +565,7 @@ func (s *Server) validRole(w http.ResponseWriter, r *http.Request, role string) 
 	return role, true
 }
 
-// isLastActiveSuperuser reports whether u is the only active superuser left, in
-// which case deactivating, deleting or demoting it must be refused.
+// isLastActiveSuperuser reports whether u is the only active superuser left.
 func (s *Server) isLastActiveSuperuser(ctx context.Context, u auth.UserModel) bool {
 	b := u.Base()
 	if !b.IsSuperuser || !b.IsActive {
@@ -639,10 +575,7 @@ func (s *Server) isLastActiveSuperuser(ctx context.Context, u auth.UserModel) bo
 	return err == nil && others == 0
 }
 
-// applyRole mirrors an account's stored group into the permission enforcer. It
-// runs whenever a group can change and once at startup (syncRoles), so
-// permissions survive restarts even though the enforcer keeps its rules in
-// memory.
+// applyRole copies an account's group into the enforcer, which keeps its rules in memory.
 func (s *Server) applyRole(u *auth.User) {
 	if s.enforcer == nil || u.ID == 0 {
 		return
@@ -651,7 +584,7 @@ func (s *Server) applyRole(u *auth.User) {
 	s.roles.BumpPolicies(context.Background())
 }
 
-// syncRoles loads every account's group into the enforcer at startup.
+// syncRoles copies the group of every account that has one into the enforcer.
 func (s *Server) syncRoles() {
 	if s.enforcer == nil || s.roles == nil {
 		return

@@ -16,8 +16,7 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// doRaw sends a request and returns the recorder as-is, for responses that are
-// not JSON (the audit export is CSV).
+// doRaw is doJSON for a response that is not JSON.
 func doRaw(t *testing.T, env *testEnv, method, path, cookie string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(""))
@@ -29,8 +28,7 @@ func doRaw(t *testing.T, env *testEnv, method, path, cookie string) *httptest.Re
 	return w
 }
 
-// auditRows returns the logged rows for a filter, via the API (so the test
-// exercises the same path the Audit log screen uses).
+// auditRows reads the audit list and returns its rows and total.
 func auditRows(t *testing.T, env *testEnv, cookie, query string) ([]map[string]any, int64) {
 	t.Helper()
 	path := "/admin/api/audit"
@@ -54,7 +52,6 @@ func auditRows(t *testing.T, env *testEnv, cookie, query string) ([]map[string]a
 	return rows, total
 }
 
-// findAction reports whether a row with that action is in the list.
 func findAction(rows []map[string]any, action string) (map[string]any, bool) {
 	for _, r := range rows {
 		if fmt.Sprint(r["action"]) == action {
@@ -64,8 +61,7 @@ func findAction(rows []map[string]any, action string) (map[string]any, bool) {
 	return nil, false
 }
 
-// TestAuditRecordsAdminActions is the coverage test: every state-changing route
-// is audited by the middleware, whether or not its handler knows about audit.
+// The middleware records these actions, not their handlers.
 func TestAuditRecordsAdminActions(t *testing.T) {
 	env := newEnv(t)
 
@@ -74,7 +70,6 @@ func TestAuditRecordsAdminActions(t *testing.T) {
 		t.Fatalf("root page lookup: %d %v", root.ID, err)
 	}
 
-	// Create a page (page.create), then update it (page.update), then publish it.
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
 		"parent": fmt.Sprint(root.ID), "content_type": "test.TestPage", "title": "Audited", "slug": "audited",
 	})
@@ -91,7 +86,6 @@ func TestAuditRecordsAdminActions(t *testing.T) {
 		t.Fatalf("publish page: %d", w.Code)
 	}
 
-	// A snippet, a group and an account, so several routes are covered.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Ada"}); w.Code != http.StatusCreated {
 		t.Fatalf("create snippet: %d", w.Code)
 	}
@@ -117,7 +111,6 @@ func TestAuditRecordsAdminActions(t *testing.T) {
 		}
 	}
 
-	// Each row says who, what, when and from where.
 	row, _ := findAction(rows, "page.publish")
 	if fmt.Sprint(row["user"]) != "admin@test.dev" {
 		t.Errorf("actor = %v, want admin@test.dev", row["user"])
@@ -132,7 +125,6 @@ func TestAuditRecordsAdminActions(t *testing.T) {
 		t.Errorf("a successful publish was marked failed: %v", row)
 	}
 
-	// Reads are not audited: listing pages must not add a row.
 	before, _ := auditRows(t, env, env.admin, "per_page=100")
 	if w, _ := doJSON(t, env, "GET", "/admin/api/pages", env.admin, nil); w.Code != http.StatusOK {
 		t.Fatalf("pages list: %d", w.Code)
@@ -143,12 +135,9 @@ func TestAuditRecordsAdminActions(t *testing.T) {
 	}
 }
 
-// TestAuditRecordsSignInAndRefusals covers the events that have no session or
-// no successful handler to ride along with.
 func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 	env := newEnv(t)
 
-	// A successful sign-in, a failed one, and a refused action.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
 		"email": "admin@test.dev", "password": "pw-admin",
 	}); w.Code != http.StatusOK {
@@ -160,7 +149,6 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 		t.Fatalf("bad login: %d", w.Code)
 	}
 
-	// An account whose group may see pages but not create them.
 	var editor auth.User
 	if err := env.db.Where("email = ?", "editor@test.dev").First(&editor).Error; err != nil {
 		t.Fatal(err)
@@ -182,7 +170,6 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 
 	rows, _ := auditRows(t, env, env.admin, "per_page=100")
 
-	// The sign-in is attributed to the account.
 	login, ok := findAction(rows, audit.ActionLogin)
 	if !ok {
 		t.Fatalf("sign-in was not logged: %s", actionsOf(rows))
@@ -191,8 +178,8 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 		t.Errorf("sign-in actor = %v", login["user"])
 	}
 
-	// The failed sign-in has no actor, so the attempted email is kept instead —
-	// and the password is nowhere in the record.
+	// A failed sign-in has no account, so the attempted email is kept, never the
+	// password.
 	failed, ok := findAction(rows, audit.ActionLoginFailed)
 	if !ok {
 		t.Fatalf("failed sign-in was not logged: %s", actionsOf(rows))
@@ -211,7 +198,6 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 		t.Errorf("failed sign-in row = %v", failed)
 	}
 
-	// The refusal is attributed to the account that tried.
 	denied, ok := findAction(rows, audit.ActionViewForbidden)
 	if !ok {
 		t.Fatalf("refused action was not logged: %s", actionsOf(rows))
@@ -223,12 +209,10 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 		t.Errorf("refusal status = %v", denied["status"])
 	}
 
-	// A sign-out is recorded too, before the session goes.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/logout", env.admin, nil); w.Code != http.StatusNoContent {
 		t.Fatalf("logout: %d", w.Code)
 	}
-	// Read the log with a fresh session: the sign-out just destroyed the cookie
-	// the other calls were using.
+	// The sign-out ended the session the other calls used.
 	adminTok, err := env.sessions.Create(superuserID(t, env), "admin@test.dev", true)
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +223,6 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 	}
 }
 
-// superuserID is the id of the fixture's superuser account.
 func superuserID(t *testing.T, env *testEnv) uint {
 	t.Helper()
 	var u auth.User
@@ -249,12 +232,9 @@ func superuserID(t *testing.T, env *testEnv) uint {
 	return u.ID
 }
 
-// TestAuditAPIFiltersAndPermission covers the read side: filters, paging, and
-// the permission gate.
 func TestAuditAPIFiltersAndPermission(t *testing.T) {
 	env := newEnv(t)
 
-	// Nothing to read without audit:view, even for a signed-in account.
 	var root struct{ ID uint }
 	_ = env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error
 	if w, _ := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
@@ -269,7 +249,6 @@ func TestAuditAPIFiltersAndPermission(t *testing.T) {
 		t.Errorf("audit actions without audit:view: %d", w.Code)
 	}
 
-	// Filters.
 	if _, total := auditRows(t, env, env.admin, "action=page.create"); total != 1 {
 		t.Errorf("action filter matched %d rows, want 1", total)
 	}
@@ -282,9 +261,6 @@ func TestAuditAPIFiltersAndPermission(t *testing.T) {
 	if _, total := auditRows(t, env, env.admin, "q=page.create"); total != 1 {
 		t.Errorf("search by action matched %d rows, want 1", total)
 	}
-	// The "refused attempts" filter keeps failures and drops successes. Other
-	// tests in this package leave refusals in the same database, so assert on
-	// the kind of rows rather than on a count.
 	failedRows, failedTotal := auditRows(t, env, env.admin, "failed=1&per_page=100")
 	for _, r := range failedRows {
 		if r["failed"] != true {
@@ -302,13 +278,11 @@ func TestAuditAPIFiltersAndPermission(t *testing.T) {
 		t.Error("total must not be negative")
 	}
 
-	// Paging reports the total for the whole filtered set.
 	rows, total := auditRows(t, env, env.admin, "page=1&per_page=1")
 	if total < 1 || len(rows) != 1 {
 		t.Errorf("paging: %d rows of total %d, want 1 row", len(rows), total)
 	}
 
-	// The action list feeds the filter dropdown.
 	w, out := doJSON(t, env, "GET", "/admin/api/audit/actions", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("audit actions: %d", w.Code)
@@ -325,8 +299,6 @@ func TestAuditAPIFiltersAndPermission(t *testing.T) {
 	}
 }
 
-// TestAuditExportCSV covers the Download CSV button: the file is CSV, it
-// honours the filters the screen is showing, and it needs audit:view.
 func TestAuditExportCSV(t *testing.T) {
 	env := newEnv(t)
 
@@ -338,7 +310,6 @@ func TestAuditExportCSV(t *testing.T) {
 		t.Fatalf("seed page: %d", w.Code)
 	}
 
-	// The permission gate applies to the download too.
 	if w := doRaw(t, env, "GET", "/admin/api/audit/export.csv", env.editor); w.Code != http.StatusForbidden {
 		t.Errorf("export without audit:view: %d", w.Code)
 	}
@@ -367,19 +338,17 @@ func TestAuditExportCSV(t *testing.T) {
 	if !strings.Contains(body, "page.create") || !strings.Contains(body, "admin@test.dev") {
 		t.Errorf("export does not describe the action:\n%s", body)
 	}
-	// The refusal earlier in this test is a row too, marked as failed.
+	// The refusal above is a row too.
 	if !strings.Contains(body, "failed") {
 		t.Errorf("export does not mark refused attempts:\n%s", body)
 	}
 
-	// Filters narrow the file, exactly as they narrow the screen.
 	w = doRaw(t, env, "GET", "/admin/api/audit/export.csv?action=nothing.matches", env.admin)
 	narrowed := w.Body.String()
 	if strings.Count(narrowed, "\n") != 1 {
 		t.Errorf("a filter that matches nothing still exported rows:\n%s", narrowed)
 	}
 
-	// The export is itself recorded.
 	rows, _ := auditRows(t, env, env.admin, "action=audit.export&per_page=10")
 	if len(rows) == 0 {
 		t.Errorf("the export was not recorded: %s", actionsOf(rows))
@@ -388,12 +357,8 @@ func TestAuditExportCSV(t *testing.T) {
 	}
 }
 
-// TestAuditExportEscapesCSV checks that a value containing a comma or a quote
-// survives the round trip as one field, which is the whole point of using the
-// csv writer.
 func TestAuditExportEscapesCSV(t *testing.T) {
 	env := newEnv(t)
-	// A page title with a comma and a quote, so a naive join would break.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
 		"parent": "1", "content_type": "test.TestPage", "title": `Odd, "quoted" title`, "slug": "odd",
 	}); w.Code != http.StatusCreated {
@@ -415,12 +380,10 @@ func TestAuditExportEscapesCSV(t *testing.T) {
 	}
 }
 
-// TestAuditDateFilters covers the date range on the list and the export. Dates
-// are read as whole UTC days, and "to" includes the day it names.
+// A date is a whole UTC day, and "to" includes the day it names.
 func TestAuditDateFilters(t *testing.T) {
 	env := newEnv(t)
 
-	// Entries at known moments: an old one, one earlier today, and one now.
 	now := time.Now().UTC()
 	today := now.Format("2006-01-02")
 	old := now.AddDate(0, 0, -20)
@@ -435,7 +398,6 @@ func TestAuditDateFilters(t *testing.T) {
 		}
 	}
 
-	// A range covering today only finds today's two, not the 20-day-old one.
 	rows, total := auditRows(t, env, env.admin, "from="+today+"&to="+today+"&per_page=50")
 	if total != 2 {
 		t.Errorf("today's range matched %d rows, want 2: %s", total, actionsOf(rows))
@@ -443,12 +405,10 @@ func TestAuditDateFilters(t *testing.T) {
 	if _, ok := findAction(rows, "page.publish"); ok {
 		t.Errorf("a 20-day-old entry matched a range for today: %s", actionsOf(rows))
 	}
-	// The day it names is included, not cut off at midnight.
 	if _, ok := findAction(rows, "page.create"); !ok {
 		t.Errorf("an entry recorded today was excluded by to=%s: %s", today, actionsOf(rows))
 	}
 
-	// Bounds work on their own, too.
 	if _, total := auditRows(t, env, env.admin, "to="+today+"&per_page=50"); total != 3 {
 		t.Errorf("to-only range matched %d rows, want 3", total)
 	}
@@ -456,13 +416,11 @@ func TestAuditDateFilters(t *testing.T) {
 		t.Errorf("from-only range matched %d rows, want 2", total)
 	}
 
-	// An exact timestamp works as well, for API callers.
 	stamp := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
 	if _, total := auditRows(t, env, env.admin, "from="+url.QueryEscape(stamp)+"&per_page=50"); total != 2 {
 		t.Errorf("timestamp bound matched %d rows, want 2", total)
 	}
 
-	// A range that matches nothing is empty rather than an error.
 	empty := "from=" + old.AddDate(0, 0, -5).Format("2006-01-02") + "&to=" + old.AddDate(0, 0, -1).Format("2006-01-02")
 	if _, total := auditRows(t, env, env.admin, empty); total != 0 {
 		t.Errorf("an empty range matched %d rows", total)
@@ -476,7 +434,6 @@ func TestAuditDateFilters(t *testing.T) {
 		}
 	}
 
-	// The export honours the same bounds.
 	w := doRaw(t, env, "GET", "/admin/api/audit/export.csv?from="+today+"&to="+today, env.admin)
 	if w.Code != http.StatusOK {
 		t.Fatalf("dated export: %d", w.Code)
@@ -490,12 +447,9 @@ func TestAuditDateFilters(t *testing.T) {
 	}
 }
 
-// TestAuditSearchByActor covers searching the log by who acted: "what did Anna
-// do?" must find her entries, as reliably as searching for an action does.
 func TestAuditSearchByActor(t *testing.T) {
 	env := newEnv(t)
 
-	// Two accounts acting, so a match on one must not drag in the other.
 	var admin auth.User
 	if err := env.db.Where("email = ?", "admin@test.dev").First(&admin).Error; err != nil {
 		t.Fatal(err)
@@ -517,8 +471,7 @@ func TestAuditSearchByActor(t *testing.T) {
 		}
 	}
 
-	// By full email: her two actions, plus the failed sign-in recorded against her
-	// address while she was not signed in.
+	// Her two actions, and the failed sign-in that only names her address.
 	rows, total := auditRows(t, env, env.admin, "q=anna.svensson@test.dev&per_page=50")
 	if total != 3 {
 		t.Errorf("searching the actor's email matched %d entries, want 3: %s", total, actionsOf(rows))
@@ -530,23 +483,18 @@ func TestAuditSearchByActor(t *testing.T) {
 		t.Errorf("another account's entry was pulled in: %s", actionsOf(rows))
 	}
 
-	// By part of the email, which is how a person is usually remembered.
 	if _, total := auditRows(t, env, env.admin, "q=svensson&per_page=50"); total != 3 {
 		t.Errorf("searching part of the email matched %d entries, want 3", total)
 	}
-	// A different account is not matched.
 	if _, total := auditRows(t, env, env.admin, "q=admin@test.dev&per_page=50"); total != 1 {
 		t.Errorf("searching another account matched %d entries, want 1", total)
 	}
-	// An action search still works and still names the actor.
 	rows, total = auditRows(t, env, env.admin, "q=page.publish&per_page=50")
 	if total != 1 || fmt.Sprint(rows[0]["user"]) != "anna.svensson@test.dev" {
 		t.Errorf("action search = %d rows, %v", total, actionsOf(rows))
 	}
 
-	// The search reads word by word, in any order, with every word having to
-	// match: "page publish" finds the publish and not the create, and the order
-	// of the words does not matter.
+	// Every word has to match, in any order.
 	if _, total := auditRows(t, env, env.admin, "q=page+publish&per_page=50"); total != 1 {
 		t.Errorf("word by word search matched %d entries, want 1", total)
 	}
@@ -556,8 +504,7 @@ func TestAuditSearchByActor(t *testing.T) {
 	if _, total := auditRows(t, env, env.admin, "q=page+whatever&per_page=50"); total != 0 {
 		t.Errorf("a word matching nothing still matched %d entries", total)
 	}
-	// Each word is matched on its own, so the actor and the action can be given
-	// together: what Anna published, not everything about publishing.
+	// One word may match the account and another the action.
 	rows, total = auditRows(t, env, env.admin, "q=anna+publish&per_page=50")
 	if total != 1 || fmt.Sprint(rows[0]["action"]) != "page.publish" {
 		t.Errorf("actor + action search = %d rows, %v", total, actionsOf(rows))
@@ -566,8 +513,7 @@ func TestAuditSearchByActor(t *testing.T) {
 		t.Errorf("another account's action was matched: %d entries, want 0", total)
 	}
 
-	// The search combines with the other filters rather than replacing them: the
-	// OR-group must not swallow the date bound or the action filter.
+	// The search is an OR, which must not swallow the other filters.
 	today := now.Format("2006-01-02")
 	if _, total := auditRows(t, env, env.admin, "q=svensson&from="+today+"&to="+today+"&per_page=50"); total != 3 {
 		t.Errorf("actor search with a date range matched %d entries, want 3", total)
@@ -578,12 +524,10 @@ func TestAuditSearchByActor(t *testing.T) {
 	if _, total := auditRows(t, env, env.admin, "q=svensson&action=login&per_page=50"); total != 1 {
 		t.Errorf("actor search combined with an action matched %d entries, want 1", total)
 	}
-	// Paging counts the filtered set, not the whole table.
 	rows, total = auditRows(t, env, env.admin, "q=svensson&page=1&per_page=2")
 	if total != 3 || len(rows) != 2 {
 		t.Errorf("paged actor search = %d rows of %d, want 2 of 3", len(rows), total)
 	}
-	// The CSV export honours the actor search as well.
 	w := doRaw(t, env, "GET", "/admin/api/audit/export.csv?q=svensson", env.admin)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "anna.svensson@test.dev") {
 		t.Errorf("export by actor: %d, body=%s", w.Code, w.Body.String())
@@ -601,8 +545,7 @@ func actionsOf(rows []map[string]any) string {
 	return strings.Join(out, ", ")
 }
 
-// actionsOfRows is actionsOf for the store's own rows (used where the API is
-// not reachable, such as with auditing turned off).
+// actionsOfRows is actionsOf for the store's own rows.
 func actionsOfRows(rows []audit.Entry) string {
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
@@ -611,10 +554,6 @@ func actionsOfRows(rows []audit.Entry) string {
 	return strings.Join(out, ", ")
 }
 
-// TestAuditCanBeTurnedOff covers the switch: with auditing off nothing is
-// written (not even a sign-in), the three audit endpoints answer 404 as if they
-// did not exist, and Settings stops offering the section — while the admin
-// itself keeps working, which is the point of turning it off.
 func TestAuditCanBeTurnedOff(t *testing.T) {
 	env := newEnv(t)
 	env.server.SetAuditEnabled(false)
@@ -625,7 +564,6 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	// A write that would normally be recorded, and a sign-in.
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
 		"parent": fmt.Sprint(root.ID), "content_type": "test.TestPage", "title": "Quiet", "slug": "quiet",
 	})
@@ -643,7 +581,6 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 		t.Errorf("auditing is off but %d entries were recorded: %v (err %v/%v)", n, actionsOfRows(rows), err, listErr)
 	}
 
-	// The screen has no API to read: the endpoints are gone.
 	for _, path := range []string{"/admin/api/audit", "/admin/api/audit/actions", "/admin/api/audit/export.csv"} {
 		w, _ := doJSON(t, env, "GET", path, env.admin, nil)
 		if w.Code != http.StatusNotFound {
@@ -651,8 +588,7 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 		}
 	}
 
-	// Settings stops offering it, so an empty log cannot be mistaken for lost
-	// data, and the rest of the overview is unaffected.
+	// Settings stops offering the log: an empty one could be mistaken for lost data.
 	_, settings := doJSON(t, env, "GET", "/admin/api/settings", env.admin, nil)
 	if settings["show_audit"] != false {
 		t.Errorf("settings still offer the audit log: %v", settings["show_audit"])
@@ -661,7 +597,6 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 		t.Errorf("turning auditing off hid the rest of Settings: %v", settings)
 	}
 
-	// Turning it back on records again, and the log is readable.
 	env.server.SetAuditEnabled(true)
 	if w, _ := doJSON(t, env, "PUT", "/admin/api/pages/"+pageID, env.admin, map[string]string{
 		"title": "Quiet again", "slug": "quiet",

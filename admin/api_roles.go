@@ -18,19 +18,14 @@ type roleRow struct {
 	Label       string `json:"label"`
 	Description string `json:"description"`
 	IsBuiltIn   bool   `json:"is_built_in"`
-	// UserCount is how many accounts hold the group (deleting one that is in
-	// use is refused).
-	UserCount int64 `json:"user_count"`
-	// PermissionCount and SectionCount summarize the granted permissions, so
-	// the list needs no second request to say what a group may do.
+	// UserCount is how many accounts hold the group. A group in use cannot be deleted.
+	UserCount       int64    `json:"user_count"`
 	PermissionCount int      `json:"permission_count"`
 	SectionCount    int      `json:"section_count"`
 	Sections        []string `json:"sections"`
 }
 
-// roleForm is the group edit form. The permission matrix arrives as its own
-// field so the SPA can render checkboxes grouped by admin section, and is
-// submitted separately from the raw string payload (see apiRoleCreate).
+// roleForm is the group edit form.
 type roleForm struct {
 	Name        string              `json:"name"`
 	DisplayName string              `json:"display_name"`
@@ -42,9 +37,7 @@ type roleForm struct {
 	Permissions rolePermissionsView `json:"permissions"`
 }
 
-// rolePermissionsView is the checkbox matrix: Field is the pseudo-field the SPA
-// keys the selection on, Groups are the sections of the admin, and Selected
-// lists the permission keys the group currently holds.
+// rolePermissionsView is the matrix of checkboxes. Selected are the keys the group holds.
 type rolePermissionsView struct {
 	Field    FieldView             `json:"field"`
 	Groups   []permissionGroupView `json:"groups"`
@@ -60,7 +53,6 @@ type permissionGroupView struct {
 	Permissions []permissionView `json:"permissions"`
 }
 
-// permissionView is one permission in the matrix.
 type permissionView struct {
 	Key         string `json:"key"`
 	Label       string `json:"label"`
@@ -68,7 +60,6 @@ type permissionView struct {
 	Unavailable bool   `json:"unavailable,omitempty"`
 }
 
-// roleSummary turns a stored group into a list row.
 func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 	groups := rbac.PermissionGroups()
 	sections := make([]string, 0, len(groups))
@@ -93,10 +84,7 @@ func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 	}
 }
 
-// rolePermissionMatrix builds the checkbox matrix for a group: every section of
-// the admin with its permissions, each marked with the group's current state.
-// The matrix is built from the stored permissions (not the enforcer) so the
-// form shows exactly what a save would keep.
+// rolePermissionMatrix builds the checkbox matrix with the selected permissions ticked.
 func rolePermissionMatrix(selected []rbac.Perm) rolePermissionsView {
 	held := make(map[string]bool, len(selected))
 	for _, p := range selected {
@@ -127,7 +115,6 @@ func rolePermissionMatrix(selected []rbac.Perm) rolePermissionsView {
 	}
 }
 
-// roleFormOf describes one group for the edit form.
 func (s *Server) roleFormOf(role rbac.Role) (roleForm, error) {
 	users, err := s.roles.CountUsers(role.Name)
 	if err != nil {
@@ -230,8 +217,7 @@ func (s *Server) apiRoleGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, form)
 }
 
-// roleInput is the submitted group form: the editable text fields plus the
-// permission keys the matrix had ticked.
+// roleInput is the submitted group form.
 type roleInput struct {
 	Name        string   `json:"name"`
 	DisplayName string   `json:"display_name"`
@@ -239,7 +225,6 @@ type roleInput struct {
 	Permissions []string `json:"permissions"`
 }
 
-// apiRoleCreate adds a group.
 func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 	in, ok := bindRoleInput(w, r)
 	if !ok {
@@ -260,10 +245,8 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, form)
 }
 
-// apiRoleUpdate saves a group. The permissions take effect immediately: the
-// store rebuilds the enforcer's rules, so the next request is already judged by
-// the new matrix. A rename moves the accounts that hold the group along with
-// it.
+// apiRoleUpdate saves a group. The permissions apply from the next request, and a rename
+// moves the accounts that hold the group along.
 func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if _, ok := s.loadRole(w, r); !ok {
@@ -288,8 +271,7 @@ func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, form)
 }
 
-// roleFormAfterWrite describes a group that was just written; the name is the
-// one it ended up with.
+// roleFormAfterWrite returns the form of a group that was just written.
 func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name string) (roleForm, bool) {
 	role, err := s.roles.Role(rbac.NormalizeRoleName(name))
 	if err != nil {
@@ -304,10 +286,7 @@ func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name
 	return form, true
 }
 
-// apiRoleDelete removes a group — including one goTail seeded, since a project
-// may have no use for the default groups. A group that accounts still hold is
-// refused, so no account is ever left without access by accident; a deleted
-// default group is not created again on the next start.
+// apiRoleDelete removes a group, built-in or not, unless accounts still hold it.
 func (s *Server) apiRoleDelete(w http.ResponseWriter, r *http.Request) {
 	role, ok := s.loadRole(w, r)
 	if !ok {
@@ -320,10 +299,7 @@ func (s *Server) apiRoleDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// apiPermissions returns the permission catalog: every section of the admin and
-// the permissions it offers, including the ones a project registered with
-// rbac.RegisterGroupsSection. It is the static half of the groups matrix, so the
-// SPA can label a permission without loading a group.
+// apiPermissions returns every permission by section, including a project's own.
 func (s *Server) apiPermissions(w http.ResponseWriter, r *http.Request) {
 	groups := rbac.PermissionGroups()
 	out := make([]H, 0, len(groups))
@@ -356,7 +332,6 @@ func (s *Server) loadRole(w http.ResponseWriter, r *http.Request) (*rbac.Role, b
 	return role, true
 }
 
-// bindRoleInput reads the submitted group form.
 func bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
 	var in roleInput
 	if err := decodeJSON(r, &in); err != nil {

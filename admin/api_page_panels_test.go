@@ -8,10 +8,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// panelledPage is a page type that lays both of its tabs out itself: the title
-// and the page's fields under two Content headings, a framework field (no_index)
-// pulled into Content, and a Promote tab that keeps only three of the fields it
-// would otherwise hold.
+// panelledPage lays out both of its tabs, with a framework field in Content.
 type panelledPage struct {
 	page.BasePage `gorm:"embedded"`
 	Headline      string  `json:"headline"`
@@ -35,8 +32,7 @@ func (p panelledPage) PromoteFields() []page.FieldGroup {
 	return []page.FieldGroup{{Title: "Sharing", Fields: []string{"slug", "meta_title", "og_image_id"}}}
 }
 
-// promoteOnlyPage lays out Promote alone. Its Content tab keeps the default — the
-// title then its fields — and has to know that the Promote panel took one of them.
+// promoteOnlyPage lays out Promote alone, with one of its own fields in it.
 type promoteOnlyPage struct {
 	page.BasePage `gorm:"embedded"`
 	Body          string  `json:"body"`
@@ -52,8 +48,7 @@ func (p promoteOnlyPage) PromoteFields() []page.FieldGroup {
 	return []page.FieldGroup{{Title: "Sharing", Fields: []string{"deck", "meta_title"}}}
 }
 
-// formOf creates a page of the given type and answers with its edit form, in the
-// order the editor receives it.
+// formOf creates a page and returns the fields of its edit form.
 func formOf(t *testing.T, env *testEnv, contentType, slug string) []map[string]any {
 	t.Helper()
 	var root struct{ ID uint }
@@ -77,8 +72,6 @@ func formOf(t *testing.T, env *testEnv, contentType, slug string) []map[string]a
 	return fields
 }
 
-// TestPagePanelsLayOutBothTabs: a type's panels decide what each tab holds — the
-// order, the sections, what is hidden, and which framework fields it places.
 func TestPagePanelsLayOutBothTabs(t *testing.T) {
 	env := newEnv(t)
 	fields := formOf(t, env, "panels.PanelledPage", "panels")
@@ -94,8 +87,6 @@ func TestPagePanelsLayOutBothTabs(t *testing.T) {
 		got[name] = at{tab, group}
 	}
 
-	// The declared panels, in declaration order: the title is the first field of
-	// the panel that placed it, not a field the framework added on its own.
 	want := []struct {
 		name, tab, group string
 	}{
@@ -120,8 +111,6 @@ func TestPagePanelsLayOutBothTabs(t *testing.T) {
 		}
 	}
 
-	// Promote was declared, so the SEO fields it did not list are hidden — which
-	// is how a project turns off the ones it does not use.
 	for _, hidden := range []string{"og_title", "og_description", "canonical_url"} {
 		if _, present := got[hidden]; present {
 			t.Errorf("%s is still offered although PromoteFields does not list it", hidden)
@@ -129,10 +118,7 @@ func TestPagePanelsLayOutBothTabs(t *testing.T) {
 	}
 }
 
-// TestPromoteOnlyDeclaration: declaring one tab leaves the other alone, and the
-// tab that keeps its default has to know what the declared one took — otherwise
-// the same field is offered by both, once under its heading and once in the flat
-// default form.
+// The default tab has to leave out what the other one took, or both would offer it.
 func TestPromoteOnlyDeclaration(t *testing.T) {
 	env := newEnv(t)
 	fields := formOf(t, env, "panels.PromoteOnlyPage", "promote-only")
@@ -168,7 +154,6 @@ func TestPromoteOnlyDeclaration(t *testing.T) {
 		}
 	}
 
-	// Promote was declared, so the SEO fields it did not list are hidden here too.
 	for _, hidden := range []string{"meta_description", "og_title", "og_description", "og_image_id", "canonical_url", "no_index"} {
 		if _, present := got[hidden]; present {
 			t.Errorf("%s is still offered although PromoteFields does not list it", hidden)
@@ -176,10 +161,7 @@ func TestPromoteOnlyDeclaration(t *testing.T) {
 	}
 }
 
-// TestDefaultPageFormIsUnchanged: a type that declares nothing keeps the form it
-// has always had — title, its own fields flat, then the slug and the SEO fields —
-// and every field it offers is a name the panel validation accepts, so a
-// framework field added later cannot quietly become unplaceable.
+// Every field has to be known to the panel validation, or no panel could place it.
 func TestDefaultPageFormIsUnchanged(t *testing.T) {
 	env := newEnv(t)
 	fields := formOf(t, env, "test.TestPage", "default-form")
@@ -188,8 +170,7 @@ func TestDefaultPageFormIsUnchanged(t *testing.T) {
 	for _, f := range fields {
 		name := fmt.Sprint(f["name"])
 		order = append(order, name)
-		// Every field belongs to exactly one of the two tabs: a field with no tab
-		// falls into the first one, which would put the SEO fields inside Content.
+		// A field without a tab would fall into the first one.
 		tab, _ := f["tab"].(string)
 		if tab != "Content" && tab != "Promote" {
 			t.Errorf("%s has tab %q, want Content or Promote", name, tab)

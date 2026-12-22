@@ -24,9 +24,7 @@ type mediaRow struct {
 	ThumbURL string `json:"thumb_url"`
 }
 
-// imageFieldNames are the names the image form owns: the fields every image has
-// (see core/media.Image). A project's image model is read for the fields it adds,
-// and one that shadows a base field is left to the base definition.
+// imageFieldNames are the base fields, which are not offered again as a project's own.
 var imageFieldNames = map[string]bool{
 	"id": true, "ID": true,
 	"title": true, "Title": true,
@@ -43,11 +41,8 @@ var imageFieldNames = map[string]bool{
 	"updated_at": true, "UpdatedAt": true,
 }
 
-// imageFormFields describes the image edit form: the fields every image has,
-// followed by the fields the registered image model adds (Config.ImageModel). A
-// project's own fields need no form code — they are rendered by the same
-// reflective builder pages and snippets use. Focal points stay API-only for now:
-// they steer cropping but no screen offers them yet.
+// imageFormFields is the image edit form, with the fields of Config.ImageModel. It does
+// not offer the focal point.
 func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 	img := m.Base()
 	fields := []FieldView{
@@ -77,8 +72,7 @@ func (s *Server) mediaRowFrom(ctx context.Context, img *media.Image) (mediaRow, 
 	return row, nil
 }
 
-// mediaRows builds the rows for a page of images. The thumbnails that exist come
-// from one query; an image without one takes the expensive path on its own.
+// mediaRows builds several rows with one thumbnail query, making the missing ones.
 func (s *Server) mediaRows(ctx context.Context, imgs []media.Image) []mediaRow {
 	ids := make([]uint, 0, len(imgs))
 	for i := range imgs {
@@ -127,15 +121,12 @@ func mediaRowOf(img *media.Image) mediaRow {
 	}
 }
 
-// wantsThumbnail reports whether a row gets a thumbnail: only images have one.
 func wantsThumbnail(img *media.Image) bool {
 	return strings.HasPrefix(img.MimeType, "image/")
 }
 
-// apiMediaList returns the media library, newest first. Optional ?q searches
-// title and alt text; ?page/?per_page paginate; ?id returns a single item;
-// ?formats=png,jpeg keeps only those image formats, which is how a chooser that
-// accepts only certain ones narrows its picker.
+// apiMediaList returns the media library, newest first. It takes q (searches title and
+// alt text), page, per_page, id (a single item) and formats ("png,jpeg").
 func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
 	formats := listFilter(r.URL.Query().Get("formats"))
@@ -162,8 +153,6 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "listing images: "+err.Error())
 		return
 	}
-	// Only the rows being returned have their thumbnails resolved: the rest of
-	// the library is a count and a slice, not twenty round trips per page.
 	rows := s.mediaRows(r.Context(), imgs)
 	writeJSON(w, http.StatusOK, H{
 		"images":   rows,
@@ -173,9 +162,7 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// mimesForFormats turns the extension vocabulary a chooser is written in
-// ("jpeg", "pdf") into the MIME types the library stores. An unrecognised format
-// contributes nothing — it can match nothing anyway.
+// mimesForFormats turns formats ("jpeg", "pdf") into MIME types, ignoring unknown ones.
 func mimesForFormats(formats map[string]bool) []string {
 	if len(formats) == 0 {
 		return nil
@@ -187,8 +174,7 @@ func mimesForFormats(formats map[string]bool) []string {
 	return out
 }
 
-// effectivePerPage is the per_page echoed in list responses: the requested
-// page size, or the full count when the request was unpaginated.
+// effectivePerPage is the per_page of a list response: the total when there is no paging.
 func effectivePerPage(p listPaging, total int) int {
 	if p.PerPage > 0 {
 		return p.PerPage
@@ -196,11 +182,9 @@ func effectivePerPage(p listPaging, total int) int {
 	return total
 }
 
-// apiMediaUpload accepts a multipart upload (fields: file, optional title,
-// optional alt_text).
+// apiMediaUpload accepts a multipart upload: file, and optionally title and alt_text.
 func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
-	// Only wrap the body when there is a cap: MaxBytesReader with a limit of 0
-	// refuses every body outright, so "no limit" has to mean leaving it alone.
+	// MaxBytesReader with a limit of 0 would refuse every body.
 	if limit := s.uploadLimit(); limit > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
@@ -239,10 +223,7 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"image": row})
 }
 
-// apiMediaGet returns the image edit form for one image: the fields every image
-// has, plus whatever the registered image model adds. It is what the image
-// screen renders, and the reason a custom image model needs no screen of its
-// own.
+// apiMediaGet returns one image and its edit form.
 func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
@@ -264,11 +245,8 @@ func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// apiMediaUpdate edits an image. The edit screen submits the whole form; the
-// library's inline alt-text save submits one field. An update therefore writes
-// only the fields the body carries, so either caller is safe — and a required
-// title, or a required field the project's model declares, is refused when it is
-// submitted empty.
+// apiMediaUpdate edits an image. A field missing from the body is left alone, because the
+// media list sends the alt text alone.
 func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id == 0 {
@@ -297,8 +275,6 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 	if alt, carried := in["alt_text"]; carried {
 		img.AltText = strings.TrimSpace(alt)
 	}
-	// The project's own fields, through the same reflective binder the rest of
-	// the admin uses. Only the fields this body carries are written.
 	if err := bindFormValues(reflect.ValueOf(m), in, formBindOptions{skip: imageFieldNames, present: true}); err != nil {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return

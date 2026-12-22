@@ -12,12 +12,9 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// TestListSearchAndPaging covers the shared ?q / ?page / ?per_page / ?id
-// params on the media, document, snippet and flat-page list endpoints.
 func TestListSearchAndPaging(t *testing.T) {
 	env := newEnv(t)
 
-	// --- Media library: three images, newest first in listings.
 	for _, name := range []string{"alpha.jpg", "beta.jpg", "gamma-2025.jpg"} {
 		body, contentType := makeMultipart(name, makeJPEG(t, 8, 8))
 		req := httptest.NewRequest("POST", "/admin/api/media/upload", body)
@@ -30,7 +27,7 @@ func TestListSearchAndPaging(t *testing.T) {
 		}
 	}
 
-	// Unpaginated: full list, per_page echoes the count.
+	// Without paging, per_page is the total.
 	w, out := doJSON(t, env, "GET", "/admin/api/media", env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("media list: %d %s", w.Code, w.Body.String())
@@ -40,7 +37,6 @@ func TestListSearchAndPaging(t *testing.T) {
 		t.Fatalf("media unpaginated: %v", out)
 	}
 
-	// Case-insensitive title search.
 	w, out = doJSON(t, env, "GET", "/admin/api/media?q=BETA", env.admin, nil)
 	imgs = out["images"].([]any)
 	if len(imgs) != 1 || fmt.Sprint(imgs[0].(map[string]any)["title"]) != "beta.jpg" {
@@ -65,20 +61,17 @@ func TestListSearchAndPaging(t *testing.T) {
 		t.Fatalf("media page 2: %v", out)
 	}
 
-	// A page beyond the end is empty but keeps the total.
 	w, out = doJSON(t, env, "GET", "/admin/api/media?page=9&per_page=2", env.admin, nil)
 	if len(out["images"].([]any)) != 0 || asInt(out["total"]) != 3 {
 		t.Fatalf("media past end: %v", out)
 	}
 
-	// ?id returns a single item.
 	w, out = doJSON(t, env, "GET", "/admin/api/media?id=1", env.admin, nil)
 	imgs = out["images"].([]any)
 	if len(imgs) != 1 || fmt.Sprint(imgs[0].(map[string]any)["title"]) != "alpha.jpg" || asInt(out["total"]) != 1 {
 		t.Fatalf("media by id: %v", out)
 	}
 
-	// --- Documents: two files.
 	for _, name := range []string{"annual-report.pdf", "meeting-notes.txt"} {
 		data := []byte("%PDF-1.4 fake document bytes")
 		if name == "meeting-notes.txt" {
@@ -111,7 +104,6 @@ func TestListSearchAndPaging(t *testing.T) {
 		t.Fatalf("documents by id: %v", out)
 	}
 
-	// --- Snippets: three authors (id ASC listing).
 	for _, name := range []string{"Alice Adams", "Bob Brown", "Carol Clark"} {
 		w, out = doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": name})
 		if w.Code != http.StatusCreated {
@@ -135,7 +127,6 @@ func TestListSearchAndPaging(t *testing.T) {
 		t.Fatalf("snippet by id: %v", out)
 	}
 
-	// --- Pages, flat listing (includes the hidden abstract root).
 	var root page.BasePage
 	if err := env.db.Where("path = ?", page.RootPath).First(&root).Error; err != nil {
 		t.Fatal(err)
@@ -180,8 +171,6 @@ func TestListSearchAndPaging(t *testing.T) {
 	if len(prows) != 1 || fmt.Sprint(prows[0].(map[string]any)["title"]) != "Gamma page" {
 		t.Fatalf("pages by id: %v", out)
 	}
-	// A single-page lookup carries the tree path, and so does the listing: the
-	// move dialog needs it to leave a page's own subtree out.
 	if got, _ := prows[0].(map[string]any)["path"].(string); got != string(gamma.Path) {
 		t.Fatalf("pages by id path = %q, want %q", got, gamma.Path)
 	}
@@ -190,8 +179,7 @@ func TestListSearchAndPaging(t *testing.T) {
 		t.Fatal("a flat listing should carry paths")
 	}
 
-	// exclude leaves out a page with everything below it, which is what a move
-	// dialog needs for every page it is moving.
+	// exclude leaves out a page and everything below it.
 	alpha := page.BasePage{}
 	if err := env.db.Where("slug = ?", "alpha").First(&alpha).Error; err != nil {
 		t.Fatal(err)
@@ -214,7 +202,6 @@ func TestListSearchAndPaging(t *testing.T) {
 	}
 }
 
-// mkChild creates a child page and returns its id.
 func mkChild(t *testing.T, env *testEnv, parent uint, title, slug string) uint {
 	t.Helper()
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin,

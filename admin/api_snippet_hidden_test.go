@@ -6,10 +6,7 @@ import (
 	"testing"
 )
 
-// TestSnippetSaveKeepsFieldsTheFormHides: a panel declaration is the whole form
-// description, so a field the panels leave out (the fixture's Active) is not
-// offered. A save must not clear it either — a field nobody can see is a field
-// nobody can fix, and the form posts only what it renders.
+// The form posts only what it shows, so a save must not clear the rest.
 func TestSnippetSaveKeepsFieldsTheFormHides(t *testing.T) {
 	env := newEnv(t)
 
@@ -21,7 +18,6 @@ func TestSnippetSaveKeepsFieldsTheFormHides(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Exactly what the form offers: name and bio, and no active.
 	w, out := doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/snippets/test_authors/%d", seeded.ID), env.admin, map[string]string{
 		"name": "Held", "bio": "after",
 	})

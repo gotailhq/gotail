@@ -8,10 +8,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// TestCreatePageAtTopLevel covers the picker's "Top level": the parent of a page
-// created outside every other page is the tree's root, which no listing offers as
-// a row, so the field says it accepts it (allow_root) and 0 is what the chooser
-// sends.
+// The chooser sends 0 for the root of the tree, which no listing offers.
 func TestCreatePageAtTopLevel(t *testing.T) {
 	env := newEnv(t)
 
@@ -38,9 +35,7 @@ func TestCreatePageAtTopLevel(t *testing.T) {
 	}
 }
 
-// TestPageLevelHidesMovedSubtrees covers the destination picker of a move: the
-// pages being moved are left out of the level being browsed, with everything
-// below them, so nowhere invalid can be reached or picked.
+// A page cannot be moved below itself, so the picker leaves its subtree out.
 func TestPageLevelHidesMovedSubtrees(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)
@@ -59,7 +54,6 @@ func TestPageLevelHidesMovedSubtrees(t *testing.T) {
 		return got
 	}
 
-	// Inside home: the kid and its subtree are gone, and the other page stays.
 	w, out := doJSON(t, env, "GET",
 		"/admin/api/pages?parent_id="+strconv.FormatUint(uint64(home), 10)+"&exclude="+strconv.FormatUint(uint64(kid), 10),
 		env.admin, nil)
@@ -71,7 +65,6 @@ func TestPageLevelHidesMovedSubtrees(t *testing.T) {
 		t.Errorf("level with a subtree excluded = %v, want [Other]", got)
 	}
 
-	// At the top level: home is out, so the whole subtree is out.
 	w, out = doJSON(t, env, "GET", "/admin/api/pages?exclude="+strconv.FormatUint(uint64(home), 10), env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("top level: %d %s", w.Code, w.Body.String())

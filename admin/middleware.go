@@ -13,10 +13,7 @@ func currentSession(r *http.Request) *auth.Session {
 	return auth.SessionFrom(r.Context())
 }
 
-// requireAuthJSON is the API variant of session auth: unauthenticated requests
-// get a 401 (the SPA navigates to /login) instead of a redirect to an HTML
-// login page. The session is stored on the request context, where handlers and
-// the audit middleware read it.
+// requireAuthJSON puts the session on the context, or answers 401 without a valid one.
 func (s *Server) requireAuthJSON() middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,12 +32,7 @@ func (s *Server) requireAuthJSON() middleware {
 	}
 }
 
-// requirePerm allows the request only if the session's user is a superuser or
-// holds the permission. A refusal is recorded in the audit log: "who tried and
-// was not allowed" is the other half of a security trail.
-//
-// This mirrors what rbac.Perm.Allows answers for an account, with one addition:
-// it also has to insist on a session, since it guards an HTTP route.
+// requirePerm lets superusers and holders of perm through. Refusals are audited.
 func (s *Server) requirePerm(perm rbac.Perm) middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,8 +41,7 @@ func (s *Server) requirePerm(perm rbac.Perm) middleware {
 				apiError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
-			// Policies, and the groups accounts hold, written by another instance
-			// are picked up here.
+			// Picks up permission changes made by another instance.
 			if s.roles.WatchPolicies(r.Context()) {
 				s.syncRoles()
 			}

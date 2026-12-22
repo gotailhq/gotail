@@ -201,7 +201,6 @@ func TestNumberParams(t *testing.T) {
 		t.Errorf("bare params = (%v %v %v), want all nil", min, max, step)
 	}
 
-	// The view model carries the declared constraints through to the SPA.
 	specs := objectFields(v)
 	if specs[1].MinValue == nil || *specs[1].MinValue != 2 || specs[1].MaxValue == nil || *specs[1].MaxValue != 10 {
 		t.Errorf("count spec min/max = (%v %v), want (2 10)", specs[1].MinValue, specs[1].MaxValue)

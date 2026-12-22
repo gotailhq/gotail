@@ -10,7 +10,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// pageRow is one row of the pages list: a page at the current level.
+// pageRow is one row of the pages list.
 type pageRow struct {
 	ID                    uint   `json:"id"`
 	Title                 string `json:"title"`
@@ -19,25 +19,13 @@ type pageRow struct {
 	Live                  bool   `json:"live"`
 	HasUnpublishedChanges bool   `json:"has_unpublished_changes,omitempty"`
 	NumChild              int    `json:"numchild"`
-	// Path is the materialized tree path ("root.home.kid"). The flat listing
-	// carries it so a caller can tell what sits below a page — the move dialog
-	// leaves a page's own subtree out of its destinations.
+	// Path is the tree path ("root.home.kid"), set only in the flat listing.
 	Path string `json:"path,omitempty"`
 }
 
-// apiPagesList lists one level of the page tree: without parent_id the
-// children of the (hidden) abstract root; with
-// parent_id=ID that page's direct children. Rows with their own children get
-// numchild > 0 so the SPA can offer a drill-down link.
-//
-// With flat=true it instead returns every page in the tree as simple rows
-// (id, title, url, path), which is what chooser pickers need. A constrained
-// chooser narrows that here rather than in the browser: types=shop.ProductPage,news.NewsPage
-// keeps only those content types, live_only=true keeps only published pages, and
-// exclude=<ids> leaves out those pages with everything below them — which is what
-// a move destination picker asks for, since a page may not go under itself, under
-// anything inside it, or under another page that is moving with it. The abstract
-// root is never in a flat listing.
+// apiPagesList lists one level of the page tree: the children of parent_id, or the top
+// level. With flat=true it lists every page instead, narrowed by types and live_only.
+// exclude leaves out pages with everything below them, for the move dialog.
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p := parseListPaging(r)
@@ -54,18 +42,14 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 			Limit:     p.PerPage,
 			Offset:    (p.Page - 1) * p.PerPage,
 		}
-		// The abstract root holds the sites rather than being a page anyone can
-		// open, so a flat listing does not offer it. It is left out on its own, not
-		// with its subtree: its path is the prefix of the whole tree. A caller that
-		// asks for it by id still gets it, which is how the move dialog names the
-		// top level.
+		// NotIn rather than NoSubtree, because every page is below the abstract root. The
+		// move dialog still gets it by id, to name the top level.
 		if p.ID == 0 {
 			if root, err := s.pages.EnsureAbstractRoot(ctx); err == nil {
 				q.NotIn = append(q.NotIn, root.ID)
 			}
 		}
-		// A type filter narrows in SQL when it names one type; several types are
-		// rare and cheap to check after the fact.
+		// One type is filtered in SQL, several only after paging.
 		if len(wanted) == 1 {
 			for t := range wanted {
 				q.Type = t
@@ -108,12 +92,9 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		section = &p
 	}
 
-	// Public URLs are relative to the default site's root page; fall back to
-	// the tree root when no site exists.
 	urlBase := s.urlBase(ctx)
 
-	// Pages being moved are left out of the level, with everything below them, so
-	// a picker browsing for a destination cannot walk into one.
+	// Pages being moved are left out, so that a picker cannot walk into one.
 	var excluded []string
 	if len(p.Exclude) > 0 {
 		if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
@@ -165,18 +146,13 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	// The way back up: the page tree, then each section on the way down to the one
-	// being browsed. All of them are links — the level you are on is where you
-	// came from, so its crumb is clickable rather than a second "you are here".
-	// The ancestors are the browsed page's path segments, so they come from one
-	// query rather than one per level.
 	crumbs := []crumb{{Label: "Pages", URL: "/pages"}}
 	if section != nil {
 		if ancestors, err := s.pages.GetAncestors(ctx, section); err == nil {
 			for i := range ancestors {
 				a := &ancestors[i]
 				if page.IsRoot(a) {
-					continue // segs[0] is the hidden abstract root
+					continue
 				}
 				crumbs = append(crumbs, crumb{
 					Label: a.Title,
@@ -193,9 +169,6 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"rows": rows, "crumbs": crumbs})
 }
 
-// flatRow is one page as a flat listing's row: the id, title and type, where its
-// public URL lands, whether it is live, and the tree path the picker needs to
-// tell what sits below it.
 func flatRow(p *page.BasePage, urlBase page.Ltree) pageRow {
 	return pageRow{
 		ID:    p.ID,
@@ -207,8 +180,7 @@ func flatRow(p *page.BasePage, urlBase page.Ltree) pageRow {
 	}
 }
 
-// pathExcluded reports whether a page sits inside one of the given subtrees. A
-// subtree is its own path plus every path that starts with it and a dot.
+// pathExcluded reports whether a page is in one of the given subtrees.
 func pathExcluded(path string, subtrees []string) bool {
 	for _, p := range subtrees {
 		if path == p || strings.HasPrefix(path, p+".") {
@@ -218,9 +190,6 @@ func pathExcluded(path string, subtrees []string) bool {
 	return false
 }
 
-// apiPageNewForm returns the create form: parent picker, page-type select, title
-// and slug. The parent is a page chooser rather than a select of every page —
-// a tree of any size stays usable, and the form does not carry the tree.
 func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 	types := creatablePageTypes()
 	typeOptions := make([]Option, 0, len(types))
@@ -231,8 +200,6 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 		typeOptions[0].Selected = true
 	}
 	writeJSON(w, http.StatusOK, H{"fields": []FieldView{
-		// A new page starts at the top level, which is where the + on a page row
-		// overrides it: allow_root is what makes the top level an answer at all.
 		{Name: "parent", Label: "Parent page", Kind: "page", Value: "0", Required: true, AllowRoot: true},
 		{Name: "content_type", Label: "Page type", Kind: "select", Options: typeOptions, Required: true},
 		{Name: "title", Label: "Title", Kind: "text", Required: true},
@@ -240,9 +207,7 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
-// apiPageNew creates a page under the given parent with the given type. A parent
-// of 0 is the top level, which is the page that holds the sites rather than a
-// page anyone opens.
+// apiPageNew creates a page. Parent 0 means the top level.
 func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Parent      string `json:"parent"`
@@ -300,8 +265,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }
 
-// apiPageGet returns the edit view: page metadata (breadcrumbs, live state)
-// and the full field list with current values.
+// apiPageGet returns one page and its edit form.
 func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 	base, obj, ok := s.loadPage(w, r)
 	if !ok {
@@ -320,8 +284,7 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// apiPageUpdate saves the draft: title/slug/SEO plus the content-type
-// specific fields, submitted as raw form values keyed by field name.
+// apiPageUpdate saves a page from raw form values keyed by field name.
 func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	_, obj, ok := s.loadPage(w, r)
 	if !ok {
@@ -334,11 +297,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	b := obj.GetBasePage()
 	applyBaseFields(b, vals)
-	// The form marks both required; say so rather than storing a page with no
-	// address. Creating a page enforces the same pair (see apiPageNew). Only the
-	// fields that are actually missing are blamed: the editor opens the tab of
-	// the first one, and blaming both would send an editor who emptied the slug
-	// to the title instead.
+	// Only the missing ones are named, because the editor opens the tab of the first.
 	var missing []string
 	if b.Title == "" {
 		missing = append(missing, "title")
@@ -351,8 +310,6 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Content-type-specific fields, applied to the same object that SavePage
-	// persists (the embedded BasePage above is its live copy).
 	v := reflectValueOf(obj)
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i)
@@ -387,8 +344,6 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	if sess := currentSession(r); sess != nil {
 		status := "draft"
 		if obj.GetBasePage().Live {
-			// Saving on top of a live page: the page was published when this
-			// revision was made.
 			status = "published + draft"
 		}
 		s.recordPageRevision(r.Context(), obj, sess.UserID, "Draft saved", status)
@@ -426,18 +381,12 @@ func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"message": "Page unpublished"})
 }
 
-// apiPageDelete removes the page and its subtree.
-//
-// Redirects that point at the page go with it: a redirect promises a
-// destination, and one whose destination no longer exists is worse than no
-// redirect at all — a visitor lands on a 404 they were told would not happen.
+// apiPageDelete removes the page, its subtree and the redirects that point at them.
 func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
 	base, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	// Every page in the subtree, so a redirect pointing at a child is caught
-	// too: the child's path is part of the page being deleted.
 	if s.redirects != nil {
 		ids := append([]uint{base.ID}, s.subtreeIDs(r.Context(), obj)...)
 		for _, id := range ids {
@@ -453,7 +402,7 @@ func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// subtreeIDs lists the ids of a page's descendants, for the cleanup above.
+// subtreeIDs lists the ids of a page's descendants.
 func (s *Server) subtreeIDs(ctx context.Context, obj page.PageInterface) []uint {
 	descendants, err := s.pages.GetDescendants(ctx, obj.GetBasePage())
 	if err != nil {

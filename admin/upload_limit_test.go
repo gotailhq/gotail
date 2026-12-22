@@ -12,8 +12,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 )
 
-// uploadStatus posts a file to an upload endpoint as the superuser and returns
-// the response, without asserting anything about it.
+// uploadStatus uploads a file as the superuser and returns the response unchecked.
 func uploadStatus(t *testing.T, env *testEnv, path, name string, data []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	body, contentType := makeMultipart(name, data)
@@ -25,19 +24,11 @@ func uploadStatus(t *testing.T, env *testEnv, path, name string, data []byte) *h
 	return w
 }
 
-// TestUploadOverTheCeilingIsRefusedWith413 covers the upload cap end to end: a
-// file within the limit is stored, and one over it is refused as too large
-// rather than as a bad request, because a client has to be able to tell those
-// apart to say something useful to whoever is uploading.
-//
-// The point of the cap is memory: an upload is read whole into memory before it
-// is stored, so without it one request decides how much memory the process
-// needs.
+// An upload is read into memory whole, so it needs a limit. The status is 413 so that a
+// client can tell this from a bad request.
 func TestUploadOverTheCeilingIsRefusedWith413(t *testing.T) {
 	env := newEnv(t)
 
-	// 8 KiB is far below the 32 MiB default and far above anything a small test
-	// image needs, so the boundary is the limit and not the file.
 	const limit = 8 << 10
 	env.setMaxUploadSize(limit)
 
@@ -49,8 +40,7 @@ func TestUploadOverTheCeilingIsRefusedWith413(t *testing.T) {
 		t.Fatalf("upload under the limit: %d %s", w.Code, w.Body.String())
 	}
 
-	// A JPEG that is a valid image and simply too big: the last bytes of a JPEG
-	// are not part of any segment, so padding keeps it decodable.
+	// The bytes after the end of a JPEG are ignored, so this is still a valid image.
 	large := append(append([]byte{}, small...), make([]byte, limit)...)
 	w := uploadStatus(t, env, "/admin/api/media/upload", "large.jpg", large)
 	if w.Code != http.StatusRequestEntityTooLarge {
@@ -61,9 +51,7 @@ func TestUploadOverTheCeilingIsRefusedWith413(t *testing.T) {
 	}
 }
 
-// TestDocumentUploadOverTheCeilingIsRefusedWith413 is the same for the document
-// library, which has its own handler: both routes have to cap the body, or the
-// one that does not becomes the way in.
+// Documents have a handler of their own, which needs the limit as much.
 func TestDocumentUploadOverTheCeilingIsRefusedWith413(t *testing.T) {
 	env := newEnv(t)
 
@@ -82,11 +70,7 @@ func TestDocumentUploadOverTheCeilingIsRefusedWith413(t *testing.T) {
 	}
 }
 
-// TestFileOfExactlyTheLimitIsAccepted pins the boundary: the cap reads one byte
-// past the limit to tell "exactly the limit" from "over it", so a file of
-// exactly the limit must be stored rather than truncated or refused. A plain
-// io.LimitReader would silently truncate here and store a corrupt file under a
-// hash that claims otherwise.
+// The store reads one byte past the limit, to refuse a larger file instead of cutting it.
 func TestFileOfExactlyTheLimitIsAccepted(t *testing.T) {
 	env := newEnv(t)
 
@@ -97,17 +81,12 @@ func TestFileOfExactlyTheLimitIsAccepted(t *testing.T) {
 		t.Fatalf("file of exactly the limit: %d %s, want it accepted", w.Code, w.Body.String())
 	}
 
-	// One byte more is refused, so the boundary is where it is claimed to be.
 	if w := uploadStatus(t, env, "/admin/api/media/upload", "over.jpg", append(append([]byte{}, small...), 'x')); w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("one byte over the limit: %d, want 413", w.Code)
 	}
 }
 
-// TestStoreRefusesAnOversizedUploadWithoutHTTP covers the ceiling where it
-// actually lives. The admin caps the request body as well, which is what stops
-// an oversized upload before it is read, but a project importing files through
-// the store directly never goes near a request — and the store is what reads
-// them into memory.
+// An import that uses the store directly has no request body to limit.
 func TestStoreRefusesAnOversizedUploadWithoutHTTP(t *testing.T) {
 	env := newEnv(t)
 	env.setMaxUploadSize(64)
@@ -128,16 +107,9 @@ func TestStoreRefusesAnOversizedUploadWithoutHTTP(t *testing.T) {
 	}
 }
 
-// TestASmallerLimitDoesNotHideAlreadyStoredFiles: the ceiling applies to
-// uploading, not to serving. Lowering MaxUploadSize on a site that already holds
-// larger files must not make those files unreachable — they are still rows with
-// paths, and the public media route reads them from disk whatever the limit now
-// says. Otherwise tightening the cap would silently break existing content.
 func TestASmallerLimitDoesNotHideAlreadyStoredFiles(t *testing.T) {
 	env := newEnv(t)
 
-	// Store a file with a generous ceiling, the way it would have been uploaded
-	// before the cap was lowered.
 	env.setMaxUploadSize(0) // no limit
 	body := makeJPEG(t, 64, 64)
 	rec := uploadStatus(t, env, "/admin/api/media/upload", "legacy.jpg", body)
@@ -153,10 +125,8 @@ func TestASmallerLimitDoesNotHideAlreadyStoredFiles(t *testing.T) {
 		t.Fatalf("decoding upload response: %v", err)
 	}
 
-	// Now tighten the cap below the size of the stored file.
 	env.setMaxUploadSize(int64(len(body)) - 1)
 
-	// The stored image must still resolve: the ceiling is not a visibility rule.
 	img, err := env.media.ImageByID(t.Context(), out.Image.ID)
 	if err != nil {
 		t.Fatalf("reading the stored image: %v", err)
@@ -172,9 +142,6 @@ func TestASmallerLimitDoesNotHideAlreadyStoredFiles(t *testing.T) {
 	}
 }
 
-// TestUploadLimitDefaultsToTheStore keeps the two ceilings in step: a server
-// built directly over a store inherits that store's limit, so a project that
-// only configures the store does not end up with an uncapped request body.
 func TestUploadLimitDefaultsToTheStore(t *testing.T) {
 	env := newEnv(t)
 	if got, want := env.server.MaxUploadSize(), env.media.MaxUploadSize(); got != want {
@@ -185,8 +152,6 @@ func TestUploadLimitDefaultsToTheStore(t *testing.T) {
 	}
 }
 
-// asTooLarge is errors.As for *media.TooLargeError, kept out of the test bodies
-// so each one reads as an assertion about behavior.
 func asTooLarge(err error, target **media.TooLargeError) bool {
 	return errors.As(err, target)
 }

@@ -9,7 +9,6 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 )
 
-// accountID returns the id of the account with this email.
 func accountID(t *testing.T, env *testEnv, email string) uint {
 	t.Helper()
 	u, err := auth.NewUserStore(env.db).ByEmail(t.Context(), email)
@@ -19,8 +18,6 @@ func accountID(t *testing.T, env *testEnv, email string) uint {
 	return u.Base().ID
 }
 
-// signIn signs in and returns the session cookie, failing the test if the
-// credentials are refused.
 func signIn(t *testing.T, env *testEnv, email, password string) string {
 	t.Helper()
 	w, out := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
@@ -32,21 +29,11 @@ func signIn(t *testing.T, env *testEnv, email, password string) string {
 	return sessionCookie(t, w)
 }
 
-// itoa formats an account id for a URL.
 func itoa(id uint) string { return strconv.FormatUint(uint64(id), 10) }
 
-// TestTheSessionThatChangesThePasswordSurvivesIt is the other half of the rule, and
-// the reason Django needs update_session_auth_hash(): the person who just set a new
-// password must not be thrown out of the screen they set it on. Their own session
-// was not the one being revoked.
 func TestTheSessionThatChangesThePasswordSurvivesIt(t *testing.T) {
 	env := newEnv(t)
 
-	// The account changes its own password, using its own session to do it. The
-	// payload is what the account screen submits: the profile fields, the access
-	// fields as they already are, and the new password. The editor role holds
-	// user:manage, so this takes the same path as any other account edit — which is
-	// the path that saves a password.
 	id := accountID(t, env, "editor@test.dev")
 	mine := signIn(t, env, "editor@test.dev", "pw-editor")
 	stored, err := auth.NewUserStore(env.db).ByID(t.Context(), id)
@@ -61,21 +48,17 @@ func TestTheSessionThatChangesThePasswordSurvivesIt(t *testing.T) {
 		t.Fatalf("changing my own password: %d %v", w.Code, out)
 	}
 
-	// The very next request with that same session must still work.
 	if w, out := doJSON(t, env, "GET", "/admin/api/me", mine, nil); w.Code != http.StatusOK {
 		t.Errorf("the session that changed the password was signed out: %d %v — "+
 			"the new key has to be recorded for the session that made the change", w.Code, out)
 	}
 }
 
-// TestChangingAPasswordEndsOtherSessions is the point of the binding: an attacker
-// holding a stolen cookie loses it the moment the password is changed, which is
-// what someone changing their password is trying to achieve.
+// A stolen cookie must stop working as soon as the password is changed.
 func TestChangingAPasswordEndsOtherSessions(t *testing.T) {
 	env := newEnv(t)
 	id := accountID(t, env, "editor@test.dev")
 
-	// Two sessions for the same account: the victim's, and one an attacker holds.
 	victim, attacker := signIn(t, env, "editor@test.dev", "pw-editor"), signIn(t, env, "editor@test.dev", "pw-editor")
 	for _, tok := range []string{victim, attacker} {
 		if w, _ := doJSON(t, env, "GET", "/admin/api/me", tok, nil); w.Code != http.StatusOK {
@@ -83,7 +66,6 @@ func TestChangingAPasswordEndsOtherSessions(t *testing.T) {
 		}
 	}
 
-	// The password changes, through the account screen.
 	if w, out := doJSON(t, env, "PUT", "/admin/api/users/"+itoa(id), env.admin, map[string]string{
 		"email": "editor@test.dev", "first_name": "Ed", "last_name": "Itor",
 		"role": "editor", "is_active": "1", "password": "a-brand-new-password",
@@ -91,8 +73,6 @@ func TestChangingAPasswordEndsOtherSessions(t *testing.T) {
 		t.Fatalf("changing the password: %d %v", w.Code, out)
 	}
 
-	// Both older sessions are refused, and refused immediately rather than at
-	// their expiry.
 	for name, tok := range map[string]string{"the other session": victim, "the stolen session": attacker} {
 		w, _ := doJSON(t, env, "GET", "/admin/api/me", tok, nil)
 		if w.Code != http.StatusUnauthorized {
@@ -100,11 +80,9 @@ func TestChangingAPasswordEndsOtherSessions(t *testing.T) {
 		}
 	}
 
-	// Signing in with the new password works, so the account is not locked out.
 	if tok := signIn(t, env, "editor@test.dev", "a-brand-new-password"); tok == "" {
 		t.Error("the new password does not sign in")
 	}
-	// And the old one does not.
 	w, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
 		"email": "editor@test.dev", "password": "pw-editor",
 	})
@@ -113,9 +91,6 @@ func TestChangingAPasswordEndsOtherSessions(t *testing.T) {
 	}
 }
 
-// TestChangingSomeoneElsesPasswordEndsTheirSessions: an account manager resetting
-// a colleague's password has the same effect, which is the case that matters when
-// the colleague's session is the thing being revoked.
 func TestChangingSomeoneElsesPasswordEndsTheirSessions(t *testing.T) {
 	env := newEnv(t)
 	id := accountID(t, env, "editor@test.dev")
@@ -133,10 +108,7 @@ func TestChangingSomeoneElsesPasswordEndsTheirSessions(t *testing.T) {
 	}
 }
 
-// TestSavingAnAccountWithoutChangingThePasswordKeepsSessions is the other half:
-// an edit that does not touch the password must not sign anyone out. A binding
-// keyed on something that changes on every save — the row's UpdateAt, say — would
-// break this, which is why it is keyed on the password hash itself.
+// Sessions are tied to the password hash, not to something that every save changes.
 func TestSavingAnAccountWithoutChangingThePasswordKeepsSessions(t *testing.T) {
 	env := newEnv(t)
 	id := accountID(t, env, "editor@test.dev")
@@ -154,9 +126,7 @@ func TestSavingAnAccountWithoutChangingThePasswordKeepsSessions(t *testing.T) {
 	}
 }
 
-// TestTheSessionRowDoesNotHoldThePasswordHash: what a session records is a keyed
-// hash, not the stored password hash, so a leaked sessions table is not a copy of
-// anything that can be presented elsewhere.
+// A leaked sessions table must hold nothing that can be used to sign in.
 func TestTheSessionRowDoesNotHoldThePasswordHash(t *testing.T) {
 	env := newEnv(t)
 	tok := signIn(t, env, "editor@test.dev", "pw-editor")
@@ -176,7 +146,7 @@ func TestTheSessionRowDoesNotHoldThePasswordHash(t *testing.T) {
 	if row.AuthKey == u.Base().PasswordHash {
 		t.Error("the session stores the password hash itself")
 	}
-	// The token is not stored either, only its hash (see the session store).
+	// The token is not stored either, only its hash.
 	var byToken int64
 	_ = env.db.Raw("SELECT COUNT(*) FROM sessions WHERE token_hash = ?", tok).Scan(&byToken).Error
 	if byToken != 0 {
@@ -184,9 +154,6 @@ func TestTheSessionRowDoesNotHoldThePasswordHash(t *testing.T) {
 	}
 }
 
-// TestSigningInAgainAfterAPasswordChangeIsAudited is a light check that the flow
-// does not quietly break the audit trail: the sign-in after the change is logged
-// like any other.
 func TestSigningInAgainAfterAPasswordChangeIsAudited(t *testing.T) {
 	env := newEnv(t)
 	id := accountID(t, env, "editor@test.dev")

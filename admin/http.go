@@ -13,14 +13,9 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 )
 
-// Helpers shared by the admin's handlers: writing a JSON response, reading a
-// path parameter, decoding a body, and the middleware type the routes are
-// wrapped in.
-
 // H is a JSON object, the shape the API answers with.
 type H = map[string]any
 
-// writeJSON writes v as the response body with the given status.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -28,7 +23,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 		return
 	}
 	if err := json.NewEncoder(w).Encode(v); err != nil {
-		// The status line is already out; all that is left is to say so.
+		// The status is already sent, so this can only be logged.
 		slog.Error("gotail admin: encoding JSON response: " + err.Error())
 	}
 }
@@ -38,14 +33,8 @@ func apiError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, H{"error": msg})
 }
 
-// decodeJSON reads a JSON request body into v.
-//
-// The Content-Type is required to be JSON. Decoding alone would accept a JSON
-// body sent as text/plain, and text/plain is one of the three types a cross-site
-// HTML form or fetch can send without a CORS preflight — so without this a
-// hostile page could drive a write endpoint using the visitor's session, with the
-// session cookie's SameSite=Lax as the only thing in the way. Requiring the type
-// is what makes "these endpoints speak JSON" a defence rather than a convention.
+// decodeJSON reads a JSON request body into v. The Content-Type has to be JSON, which a
+// cross-site page cannot send without a CORS preflight: this is a defence against CSRF.
 func decodeJSON(r *http.Request, v any) error {
 	if !isJSONContentType(r.Header.Get("Content-Type")) {
 		return errors.New("expected a JSON request body")
@@ -53,8 +42,6 @@ func decodeJSON(r *http.Request, v any) error {
 	return json.NewDecoder(r.Body).Decode(v)
 }
 
-// isJSONContentType reports whether a Content-Type header names JSON, allowing for
-// the charset parameter a client may add.
 func isJSONContentType(ct string) bool {
 	mediaType, _, err := mime.ParseMediaType(ct)
 	if err != nil {
@@ -63,11 +50,7 @@ func isJSONContentType(ct string) bool {
 	return mediaType == "application/json"
 }
 
-// uploadRequestError answers a multipart read that failed. An upload over the
-// ceiling is reported as 413 rather than 400: the request was well formed and
-// only too large, and a client needs to be able to tell those apart to say
-// something useful. The cap is applied with http.MaxBytesReader, whose error
-// surfaces here through FormFile.
+// uploadRequestError answers a failed multipart read: 413 when the body is too large.
 func uploadRequestError(w http.ResponseWriter, err error) {
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
@@ -77,9 +60,7 @@ func uploadRequestError(w http.ResponseWriter, err error) {
 	apiError(w, http.StatusBadRequest, "No file uploaded.")
 }
 
-// uploadStoreError answers a store that refused an upload: the size ceiling gets
-// 413 with the limit spelled out, anything else keeps the store's own message
-// under 400 (an image whose bytes are not an image, a document that is one).
+// uploadStoreError answers an upload the store refused: 413 when too large, else 400.
 func uploadStoreError(w http.ResponseWriter, err error) {
 	var tooLarge *media.TooLargeError
 	if errors.As(err, &tooLarge) {
@@ -89,15 +70,11 @@ func uploadStoreError(w http.ResponseWriter, err error) {
 	apiError(w, http.StatusBadRequest, err.Error())
 }
 
-// tooLargeMessage is what a client is told when an upload is over the ceiling.
-// The limit is the file limit, not the request cap, so the number a client reads
-// is the one the project configured.
 func tooLargeMessage(limit int64) string {
 	return fmt.Sprintf("File is too large. The limit is %s.", humanBytes(limit))
 }
 
-// humanBytes renders a byte count for a message: whole megabytes when the number
-// is one, bytes otherwise.
+// humanBytes renders a byte count, as megabytes when it is a whole number of them.
 func humanBytes(n int64) string {
 	const unit = 1 << 20
 	if n >= unit && n%unit == 0 {
@@ -106,7 +83,7 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%d bytes", n)
 }
 
-// pathID reads a numeric path parameter (written "{id}" in the route pattern).
+// pathID reads a numeric path parameter.
 func pathID(r *http.Request, name string) (uint, bool) {
 	n, err := strconv.ParseUint(r.PathValue(name), 10, 64)
 	if err != nil || n == 0 {
@@ -115,8 +92,6 @@ func pathID(r *http.Request, name string) (uint, bool) {
 	return uint(n), true
 }
 
-// middleware wraps a handler — the standard library's shape, so the admin's own
-// middleware and a project's compose with each other.
 type middleware = func(http.Handler) http.Handler
 
 // chain wraps h in the given middleware, outermost first.
@@ -127,14 +102,12 @@ func chain(h http.Handler, mw ...middleware) http.Handler {
 	return h
 }
 
-// requestCtxKey names the values the admin carries on a request context (the
-// standard library's answer to a per-request bag of state).
+// requestCtxKey keys the values the admin keeps on a request context.
 type requestCtxKey int
 
 const auditStateKey requestCtxKey = iota
 
-// statusWriter remembers the status a handler wrote, so the audit middleware can
-// record the outcome of the request it wrapped.
+// statusWriter remembers the status a handler wrote, for the audit middleware.
 type statusWriter struct {
 	http.ResponseWriter
 	status int
@@ -154,15 +127,11 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// Unwrap exposes the underlying writer, so http.ResponseController (flushing,
-// deadlines) keeps working through the wrapper.
+// Unwrap lets http.ResponseController reach the underlying writer.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// clientIP is the address a request came from, for the audit log. It is the
-// address of the connection and nothing else: X-Forwarded-For is client-writable,
-// so a header believed here would let a caller choose what the log says about
-// them. Behind a proxy every entry is then the proxy's address, which is a fact
-// about the deployment rather than a claim by the visitor.
+// clientIP is the address of the connection, for the audit log. X-Forwarded-For is not
+// used, because a client could write any address there.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

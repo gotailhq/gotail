@@ -9,9 +9,7 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// viewerCookie signs in an account in the built-in viewer group: it may read
-// (snippet:view, among others) and holds no write permission, so it is the
-// account a read-only check is written against.
+// viewerCookie signs in an account that may read snippets but not write them.
 func viewerCookie(t *testing.T, env *testEnv) string {
 	t.Helper()
 	u := &auth.User{Email: "viewer@test.dev", PasswordHash: "x", IsActive: true, Role: rbac.RoleViewer}
@@ -26,18 +24,13 @@ func viewerCookie(t *testing.T, env *testEnv) string {
 	return tok
 }
 
-// TestSnippetRevisionsFlow covers the history a snippet gets: a revision per
-// save, a diff, and a restore — the same shape pages have, minus the draft
-// state (a snippet edit is live as soon as it is saved).
 func TestSnippetRevisionsFlow(t *testing.T) {
 	env := newEnv(t)
 
-	// Unauthenticated access is rejected.
 	if w, _ := doJSON(t, env, "GET", "/admin/api/snippets/test_authors/1/revisions", "", nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth revisions: %d", w.Code)
 	}
 
-	// Creating a snippet starts its history.
 	w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Jane", "bio": "Writer"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
@@ -51,7 +44,6 @@ func TestSnippetRevisionsFlow(t *testing.T) {
 		t.Fatalf("after create: %d revisions, want 1", len(rows))
 	}
 
-	// Two saves: one changed the name, one changed nothing.
 	if w, _ := doJSON(t, env, "PUT", base, env.admin, map[string]string{"name": "Janet", "bio": "Writer"}); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
@@ -77,7 +69,6 @@ func TestSnippetRevisionsFlow(t *testing.T) {
 		t.Errorf("latest_revision_id = %v, newest = %v", out["latest_revision_id"], newestID)
 	}
 
-	// The pair diff names the field that changed.
 	w, out = doJSON(t, env, "GET", base+"/revisions/diff?from="+fmt.Sprint(oldest["id"])+"&to="+newestID, env.admin, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("diff: %d %s", w.Code, w.Body.String())
@@ -86,13 +77,11 @@ func TestSnippetRevisionsFlow(t *testing.T) {
 	if len(fields) != 1 || fmt.Sprint(fields[0].(map[string]any)["field"]) != "name" {
 		t.Fatalf("diff fields = %v", fields)
 	}
-	// Diff values are raw JSON, which is what the revisions screen renders.
+	// Diff values are raw JSON.
 	if got := fmt.Sprint(fields[0].(map[string]any)["old"]); got != `"Jane"` {
 		t.Errorf("diff old = %q, want %q", got, `"Jane"`)
 	}
 
-	// Comparing the oldest revision with the current row: restoring it would
-	// change the name back.
 	w, out = doJSON(t, env, "GET", base+"/revisions/"+fmt.Sprint(oldest["id"])+"/compare", env.admin, nil)
 	if w.Code != http.StatusOK || out["has_changes"] != true {
 		t.Fatalf("compare: %d %v", w.Code, out)
@@ -109,15 +98,12 @@ func TestSnippetRevisionsFlow(t *testing.T) {
 		}
 	}
 
-	// An unknown snippet type is a 404, not a crash.
 	if w, _ := doJSON(t, env, "GET", "/admin/api/snippets/nope/1/revisions", env.admin, nil); w.Code != http.StatusNotFound {
 		t.Errorf("unknown type = %d, want 404", w.Code)
 	}
 }
 
-// TestSnippetRevisionRestorePermissions: reading history needs snippet:view,
-// restoring needs snippet:edit. The viewer group has the first and not the
-// second, the editor group has both.
+// Reading the history needs snippet:view, restoring needs snippet:edit.
 func TestSnippetRevisionRestorePermissions(t *testing.T) {
 	env := newEnv(t)
 
@@ -135,7 +121,6 @@ func TestSnippetRevisionRestorePermissions(t *testing.T) {
 	rows, _ := out["revisions"].([]any)
 	oldestID := fmt.Sprint(rows[len(rows)-1].(map[string]any)["id"])
 
-	// The editor group holds snippet:view and snippet:edit.
 	if w, _ := doJSON(t, env, "GET", base+"/revisions", env.editor, nil); w.Code != http.StatusOK {
 		t.Errorf("editor list = %d, want 200", w.Code)
 	}
@@ -143,7 +128,6 @@ func TestSnippetRevisionRestorePermissions(t *testing.T) {
 		t.Fatalf("editor restore = %d, want 200: %s", w.Code, w.Body.String())
 	}
 
-	// The restore put the old content back.
 	var a author
 	if err := env.db.First(&a, id).Error; err != nil {
 		t.Fatal(err)
@@ -152,8 +136,6 @@ func TestSnippetRevisionRestorePermissions(t *testing.T) {
 		t.Errorf("after restore name = %q, want Jane", a.Name)
 	}
 
-	// A viewer may read the history but holds no snippet:edit, so restoring is
-	// refused.
 	viewer := viewerCookie(t, env)
 	if w, _ := doJSON(t, env, "GET", base+"/revisions", viewer, nil); w.Code != http.StatusOK {
 		t.Errorf("viewer list = %d, want 200", w.Code)
@@ -163,8 +145,6 @@ func TestSnippetRevisionRestorePermissions(t *testing.T) {
 	}
 }
 
-// TestSnippetRevisionCap: the configured per-object cap is applied as revisions
-// are recorded, so a snippet saved in a loop keeps only the newest few.
 func TestSnippetRevisionCap(t *testing.T) {
 	env := newEnv(t)
 	env.server.SetRevisionMaxPerObject(2)

@@ -12,23 +12,7 @@ import (
 	"github.com/gotailhq/gotail/core/versioning"
 )
 
-// Snippet revisions: the history pages already had, for the other half of the
-// content model. Everything underneath — the revisions table, the snapshot
-// format, the field-level diffing, the restore — is core/versioning unchanged.
-// What lives here is only what snippets need on top of it:
-//
-//   - a content type key, "snippet:<table>" (snippetContentType in api_revisions.go),
-//     which is also what dispatches the live reader/writer to the snippet side;
-//   - a reader and a writer for one snippet row;
-//   - recording a revision whenever a snippet is created or saved;
-//   - the four endpoints the revisions screen talks to.
-//
-// A snippet has no draft state: saving publishes. So every snippet revision is
-// stamped "published", which is exactly what it was.
-
-// sessionUserIDValue is the signed-in account's id, or 0 when there is no
-// session — a revision recorded with 0 shows an empty author rather than
-// failing.
+// sessionUserIDValue is the signed-in account's id, or 0 when there is no session.
 func sessionUserIDValue(w http.ResponseWriter, r *http.Request) uint {
 	if id := sessionUserID(r); id != nil {
 		return *id
@@ -45,9 +29,6 @@ func (s *Server) snippetInstance(ctx context.Context, reg *snippet.Registration,
 	return inst, nil
 }
 
-// snippetLiveReader serializes a snippet's current content for CompareWithLive.
-// The shape is the one the edit form produces, so a diff of "revision vs now"
-// compares like with like — the same contract pageLiveReader keeps.
 func (s *Server) snippetLiveReader(ctx context.Context, table string, id uint) (map[string]interface{}, error) {
 	reg, ok := snippet.LookupSnippet(table)
 	if !ok {
@@ -60,9 +41,7 @@ func (s *Server) snippetLiveReader(ctx context.Context, table string, id uint) (
 	return contentSnapshot(snippetFormFields(reg, inst)), nil
 }
 
-// snippetRestoreWriter applies a revision snapshot to a snippet: the row is
-// rewritten in place, by the same field conversion the edit form uses. There is
-// no publish step — the restored content is live as soon as it is stored.
+// snippetRestoreWriter writes a revision back to the snippet's row.
 func (s *Server) snippetRestoreWriter(ctx context.Context, table string, id uint, data map[string]interface{}) error {
 	reg, ok := snippet.LookupSnippet(table)
 	if !ok {
@@ -78,14 +57,9 @@ func (s *Server) snippetRestoreWriter(ctx context.Context, table string, id uint
 	return s.db.WithContext(ctx).Save(inst.Interface()).Error
 }
 
-// recordSnippetRevision stores a revision of a snippet's current content.
-// Best-effort, like the page version: a failure here must not fail the save that
-// triggered it.
-//
-// Two differences from pages. An identical snapshot is skipped, because a
-// snippet is saved by pressing Save and the history would otherwise fill with
-// entries that changed nothing. And the status is always "published": a snippet
-// edit takes effect immediately, so every revision was the live version.
+// recordSnippetRevision stores a snippet's current content as a revision, unless the
+// latest one is identical. Errors are ignored: they must not fail the save. The status is
+// always "published", because a snippet has no draft.
 func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registration, inst reflect.Value, userID uint, comment string) {
 	idVal := inst.Elem().FieldByName("ID")
 	if !idVal.IsValid() {
@@ -107,9 +81,7 @@ func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registr
 	s.trimRevisions(ctx, contentType, id)
 }
 
-// revisionMatchesLatest reports whether the newest revision of an object already
-// holds exactly this content. Both sides are normalized through a map first, so
-// key order in the stored JSON cannot make equal content look different.
+// revisionMatchesLatest reports whether the newest revision already holds this content.
 func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, id uint, data map[string]interface{}) bool {
 	list, err := s.revisions.ListRevisions(ctx, contentType, id)
 	if err != nil || len(list) == 0 {
@@ -134,9 +106,7 @@ func (s *Server) stampLatestRevision(ctx context.Context, contentType string, id
 		Update("status", status).Error
 }
 
-// trimRevisions applies the configured per-object cap immediately, so an object
-// saved in a loop stays bounded between the app's background passes rather than
-// only after the next one.
+// trimRevisions applies the revision limit to one object.
 func (s *Server) trimRevisions(ctx context.Context, contentType string, id uint) {
 	if s.revisionMax <= 0 {
 		return
@@ -144,12 +114,7 @@ func (s *Server) trimRevisions(ctx context.Context, contentType string, id uint)
 	_, _ = s.revisions.PruneObject(ctx, contentType, id, s.revisionMax)
 }
 
-// ---------------------------------------------------------------------------
-// Endpoints
-// ---------------------------------------------------------------------------
-
-// loadSnippetTarget resolves :table and :id for the revision routes, answering
-// 404 for an unknown type or a missing row.
+// loadSnippetTarget resolves the route's snippet type and id, or answers with an error.
 func (s *Server) loadSnippetTarget(w http.ResponseWriter, r *http.Request) (*snippet.Registration, uint, bool) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -173,9 +138,8 @@ func (s *Server) loadSnippetTarget(w http.ResponseWriter, r *http.Request) (*sni
 	return reg, uint(id), true
 }
 
-// snippetRevision loads a revision and checks it belongs to this snippet, which
-// is what stops one snippet's history being read or restored through another's
-// route.
+// snippetRevision loads a revision and checks that it belongs to this snippet. Without
+// the check any revision could be read or restored through this route.
 func (s *Server) snippetRevision(w http.ResponseWriter, r *http.Request, contentType string, id uint, revID int) (*versioning.Revision, bool) {
 	rev, err := s.revisions.GetRevision(r.Context(), uint(revID))
 	if err != nil || rev.ContentType != contentType || rev.ObjectID != id {
@@ -207,7 +171,6 @@ func (s *Server) apiSnippetRevisions(w http.ResponseWriter, r *http.Request) {
 			Status:    s.revisionDisplayStatus(r),
 		})
 	}
-	// The newest revision is what the snippet currently holds.
 	var latest uint
 	if len(revs) > 0 {
 		latest = revs[0].ID
@@ -251,8 +214,7 @@ func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": fields})
 }
 
-// apiSnippetRevisionCompare diffs one revision against the snippet's current
-// content: what restoring it would change.
+// apiSnippetRevisionCompare diffs one revision against the snippet's current content.
 func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Request) {
 	reg, id, ok := s.loadSnippetTarget(w, r)
 	if !ok {
@@ -279,8 +241,7 @@ func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
 }
 
-// apiSnippetRevisionRestore makes a revision the snippet's current content
-// again. Unlike a page there is nothing to publish: the row is the live one.
+// apiSnippetRevisionRestore makes a revision the snippet's content again.
 func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Request) {
 	reg, id, ok := s.loadSnippetTarget(w, r)
 	if !ok {

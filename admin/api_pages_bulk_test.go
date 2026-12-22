@@ -11,11 +11,9 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// testPageType is the registered page type these tests create.
 const testPageType = "test.TestPage"
 
-// homePageID makes a "home" page under the abstract root and returns its id.
-// Most screens hang from it, and it is the destination the move tests use.
+// homePageID creates a "home" page at the top level and returns its id.
 func homePageID(t *testing.T, env *testEnv) uint {
 	t.Helper()
 	var root page.BasePage
@@ -33,7 +31,6 @@ func homePageID(t *testing.T, env *testEnv) uint {
 	return uint(id)
 }
 
-// createPage adds a page under parent and returns its id.
 func createPage(t *testing.T, env *testEnv, parent uint, title, slug string) uint {
 	t.Helper()
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
@@ -46,7 +43,6 @@ func createPage(t *testing.T, env *testEnv, parent uint, title, slug string) uin
 	return uint(out["id"].(float64))
 }
 
-// bulkResult is one row of a bulk action's answer.
 type bulkResult struct {
 	ID      float64
 	Title   string
@@ -55,7 +51,6 @@ type bulkResult struct {
 	Message string
 }
 
-// bulk runs a bulk action and returns the per-page results.
 func bulk(t *testing.T, env *testEnv, cookie, action string, ids []uint, extra map[string]any) (int, []bulkResult, map[string]any) {
 	t.Helper()
 	body := map[string]any{"action": action, "ids": ids}
@@ -94,8 +89,6 @@ func pageIDs(t *testing.T, env *testEnv, parentID uint) []uint {
 	return ids
 }
 
-// TestBulkPublishReportsEachPage: a bulk action answers per page, so one page
-// that cannot be done does not hide what happened to the others.
 func TestBulkPublishReportsEachPage(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)
@@ -119,7 +112,6 @@ func TestBulkPublishReportsEachPage(t *testing.T) {
 		}
 	}
 
-	// They are live now.
 	for _, id := range ids {
 		_, out := doJSON(t, env, "GET", fmt.Sprintf("/admin/api/pages/%d", id), env.admin, nil)
 		page, _ := out["page"].(map[string]any)
@@ -129,14 +121,10 @@ func TestBulkPublishReportsEachPage(t *testing.T) {
 	}
 }
 
-// TestBulkMoveUsesPageMove: moving several pages at once is page:move, and a
-// group without it is refused before anything moves.
 func TestBulkMoveUsesPageMove(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)
 
-	// A section to move things into, and a page with a child of its own: moving
-	// the page moves its children with it.
 	section := createPage(t, env, home, "Section", "section")
 	kid := createPage(t, env, section, "Kid", "kid")
 	grandchild := createPage(t, env, kid, "Grandchild", "grandchild")
@@ -149,7 +137,6 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 		t.Fatalf("move result: %+v", results)
 	}
 
-	// It really moved: the section has no children left and home has the page.
 	if got := pageIDs(t, env, section); len(got) != 0 {
 		t.Errorf("the section still has %d children", len(got))
 	}
@@ -162,12 +149,10 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 	if !moved {
 		t.Error("the page is not under its new parent")
 	}
-	// Its child came along, under it rather than left behind.
 	under := pageIDs(t, env, kid)
 	if len(under) != 1 || under[0] != grandchild {
 		t.Errorf("the moved page's children are %v, want the grandchild", under)
 	}
-	// The paths followed: a child's URL is the parent's URL plus its slug.
 	for _, want := range []struct {
 		id   uint
 		path string
@@ -182,8 +167,6 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 		}
 	}
 
-	// A page cannot move under its own descendant: the child would be left
-	// inside the thing being moved out of.
 	code, results, _ = bulk(t, env, env.admin, "move", []uint{kid}, map[string]any{"parent": grandchild})
 	if code != http.StatusOK {
 		t.Fatalf("bulk move under a descendant: %d", code)
@@ -197,8 +180,7 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 		t.Errorf("missing destination: %d, want 400", code)
 	}
 
-	// No destination at all is the top level, so a page can be taken back out of
-	// the tree it was in — with its child.
+	// No destination means the top level.
 	code, results, body = bulk(t, env, env.admin, "move", []uint{kid}, nil)
 	if code != http.StatusOK {
 		t.Fatalf("move to the top level: %d %v", code, body)
@@ -206,7 +188,6 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 	if len(results) != 1 || !results[0].OK {
 		t.Fatalf("top-level move result: %+v", results)
 	}
-	// Several pages of one type move as one operation, each with its own answer.
 	second := createPage(t, env, home, "Second", "second")
 	third := createPage(t, env, home, "Third", "third")
 	code, results, body = bulk(t, env, env.admin, "move", []uint{second, third}, nil)
@@ -240,8 +221,7 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 	}
 }
 
-// TestBulkActionNeedsItsOwnPermission: the action names the permission, so a
-// group that may edit pages can move but not publish.
+// All actions share one route, so the handler checks the permission of each.
 func TestBulkActionNeedsItsOwnPermission(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)
@@ -260,19 +240,15 @@ func TestBulkActionNeedsItsOwnPermission(t *testing.T) {
 	}
 	mover := signIn(t, env, "mover@test.dev", "pw-mover")
 
-	// publish is not in the group.
 	if code, _, _ := bulk(t, env, mover, "publish", []uint{id}, nil); code != http.StatusForbidden {
 		t.Errorf("publish without page:publish: %d, want 403", code)
 	}
-	// delete is not either.
 	if code, _, _ := bulk(t, env, mover, "delete", []uint{id}, nil); code != http.StatusForbidden {
 		t.Errorf("delete without page:delete: %d, want 403", code)
 	}
-	// move is.
 	if code, results, body := bulk(t, env, mover, "move", []uint{id}, map[string]any{"parent": home}); code != http.StatusOK || len(results) != 1 || !results[0].OK {
 		t.Errorf("move with page:move: %d %+v %v", code, results, body)
 	}
-	// An action that does not exist is refused rather than ignored.
 	if code, _, _ := bulk(t, env, env.admin, "explode", []uint{id}, nil); code != http.StatusBadRequest {
 		t.Errorf("unknown action: %d, want 400", code)
 	}

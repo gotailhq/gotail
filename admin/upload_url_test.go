@@ -7,10 +7,7 @@ import (
 	"testing"
 )
 
-// TestUploadedMediaURLIsTheStoredPath: what the API hands back as file_url is the
-// path the file is stored at, and the site serves it there. That is the whole
-// scheme — one name, used for both — so this checks it across the two layers
-// rather than in either one alone.
+// file_url is /media/ plus the path the file is stored at.
 func TestUploadedMediaURLIsTheStoredPath(t *testing.T) {
 	env := newEnv(t)
 
@@ -31,7 +28,6 @@ func TestUploadedMediaURLIsTheStoredPath(t *testing.T) {
 		t.Errorf("file_url = %q, want the slug of the uploaded filename and the sniffed extension", url)
 	}
 
-	// The same URL, fetched from the site, is the file that was uploaded.
 	path := strings.TrimPrefix(url, "/media/")
 	rc, err := env.media.Storage().Get(t.Context(), path)
 	if err != nil {
@@ -40,8 +36,6 @@ func TestUploadedMediaURLIsTheStoredPath(t *testing.T) {
 	_ = rc.Close()
 }
 
-// TestDocumentDownloadNameFollowsTheRecord: the stored name is the one it
-// arrived under, and the name a download is saved as comes from the record.
 func TestDocumentDownloadNameFollowsTheRecord(t *testing.T) {
 	env := newEnv(t)
 

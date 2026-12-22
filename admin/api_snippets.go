@@ -22,12 +22,8 @@ func (s *Server) snippetReg(w http.ResponseWriter, r *http.Request) (*snippet.Re
 	return reg, true
 }
 
-// apiSnippetTypes lists every registered snippet type: the data the
-// snippet_chooser block needs to offer its picker. The icon is three-state:
-// null when no icon was registered (the UI shows the section's default
-// glyph), "" when the icon was explicitly disabled, and a /static/<path> URL
-// when a custom icon was registered. direct marks types that get their own
-// sidebar entry instead of being listed under Snippets.
+// apiSnippetTypes lists every registered snippet type. icon is null for the default
+// glyph, "" for none, or a URL. direct types have a sidebar entry of their own.
 func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
 	types := make([]H, 0, len(snippet.AllSnippets()))
 	for _, reg := range snippet.AllSnippets() {
@@ -53,10 +49,8 @@ func freshInstance(reg *snippet.Registration) reflect.Value {
 	return reflect.ValueOf(reg.New()) // *T
 }
 
-// snippetFormFields builds the edit form for one snippet instance. When the
-// model declares EditFields, the form follows those panels: declaration order
-// is display order and any field not listed is hidden; otherwise every field
-// is offered flat in struct declaration order.
+// snippetFormFields builds the edit form. When the model declares EditFields, the form
+// follows those panels and hides every other field.
 func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldView {
 	specs := objectFields(inst)
 	byName := map[string]fieldSpec{}
@@ -77,7 +71,7 @@ func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldVie
 		for _, name := range g.Fields {
 			s, ok := byName[name]
 			if !ok {
-				continue // validated at registration; keep forward-compatible
+				continue // validated at registration
 			}
 			fv := fieldViewFromSpec(s)
 			fv.Group = g.Title
@@ -87,10 +81,8 @@ func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldVie
 	return fields
 }
 
-// apiSnippetList returns the table headers and one row per snippet. Optional
-// ?q searches every displayed cell; ?page/?per_page paginate; ?id returns a
-// single item. Rows are built reflectively, so search and paging happen in
-// memory over the fetched set.
+// apiSnippetList returns the table headers and one row per snippet. It takes q (searches
+// the listed columns), page, per_page and id (a single item).
 func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -104,8 +96,6 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		t = t.Elem()
 	}
 	listFields := reg.Proto.ListFields()
-	// The listing is narrowed and paged in SQL: a snippet type with thousands of
-	// rows answers one page without reading all of them.
 	query := s.db.WithContext(ctx).Model(reg.Proto)
 	if p.ID != 0 {
 		query = query.Where("id = ?", p.ID)
@@ -166,8 +156,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// snippetColumn is a snippet field's column name: GORM's snake_case of the
-// exported field, which is what the listing searches and orders by.
+// snippetColumn is a field's name in snake_case, used as its column name.
 func snippetColumn(field string) string {
 	var out []rune
 	for i, r := range field {
@@ -182,8 +171,7 @@ func snippetColumn(field string) string {
 	return string(out)
 }
 
-// apiSnippetNewForm returns the edit form fields for a fresh snippet, with
-// any declared defaults pre-filled.
+// apiSnippetNewForm returns the form for a new snippet, with the declared defaults.
 func (s *Server) apiSnippetNewForm(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -194,7 +182,6 @@ func (s *Server) apiSnippetNewForm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
-// apiSnippetGet returns the edit form fields with the stored values.
 func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -213,19 +200,12 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"id": id, "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
-// applyFormValues copies JSON form values into a page or snippet instance.
-// The binding is generic over struct fields, so the settings API reuses it.
-//
-// Only the values the client sent are written (opt.present). A form posts what it
-// renders, and a snippet's panels can leave a field out on purpose (EditFields):
-// treating "not mentioned" as "cleared" would wipe a field nobody can see, and so
-// nobody can fix — the media and document screens bind the same way for the same
-// reason.
+// applyFormValues writes only the values that were sent. EditFields can hide a field from
+// the form, and clearing one that nobody can see would lose its data.
 func applyFormValues(inst reflect.Value, vals map[string]string) error {
 	return bindFormValues(inst, vals, formBindOptions{present: true})
 }
 
-// apiSnippetNew creates a snippet from raw form values.
 func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -241,7 +221,6 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// A hook that refuses the save stops it here, before anything is written.
 	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
 		apiError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -255,14 +234,12 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	if idVal.IsValid() {
 		id = uint(idVal.Uint())
 	}
-	// The new snippet starts its history (see api_snippet_revisions.go).
 	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "Created")
 	hooks.Fire(r.Context(), hooks.HookAfterSave, inst.Interface())
 	s.searchSnippet(r.Context(), reg.Proto.TableName(), id)
 	writeJSON(w, http.StatusCreated, H{"id": id})
 }
 
-// apiSnippetUpdate saves a snippet from raw form values.
 func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -295,15 +272,12 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// Every save is a revision; identical content is skipped there, so pressing
-	// Save twice does not pad the history.
 	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "")
 	s.searchSnippet(r.Context(), reg.Proto.TableName(), uint(id))
 	hooks.Fire(r.Context(), hooks.HookAfterSave, inst.Interface())
 	writeJSON(w, http.StatusOK, H{"message": "Snippet saved"})
 }
 
-// apiSnippetDelete removes a snippet.
 func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -315,9 +289,7 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inst := freshInstance(reg)
-	// Read the row before it goes: the hook hears about what it held, which is
-	// not available once the delete has run. A row that cannot be read simply
-	// reports nothing.
+	// Read first, so that the hook can be told what the deleted row held.
 	_ = s.db.WithContext(r.Context()).First(inst.Interface(), id).Error
 	if err := s.db.WithContext(r.Context()).Delete(inst.Interface(), id).Error; err != nil {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
@@ -346,8 +318,7 @@ func fieldDisplay(v reflect.Value) string {
 		return "no"
 	case reflect.Struct:
 		if t, ok := v.Interface().(time.Time); ok {
-			// A time-only value (stored against the year-1 sentinel date)
-			// shows its time part instead of the meaningless 0001-01-01.
+			// A time-only value is stored in year 1: show the time, not 0001-01-01.
 			if t.Year() == 1 && t.Month() == 1 && t.Day() == 1 && !t.IsZero() {
 				return t.Format("15:04")
 			}

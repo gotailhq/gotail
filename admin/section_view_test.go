@@ -7,14 +7,8 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// TestSectionReadsNeedTheViewPermission: a group's view permission is what makes
-// a section visible. It used to gate nothing — the libraries and snippets could
-// be listed and opened by any account with admin:access — so a group configured
-// not to see content could still browse all of it.
-//
-// The choosers read these same lists, which is why an account that embeds
-// snippets or images needs the matching view permission. The three built-in
-// groups all have them, so this is about custom groups.
+// A group that may not see a section must not be able to list it either. The choosers
+// read these lists too, so embedding needs the view permission.
 func TestSectionReadsNeedTheViewPermission(t *testing.T) {
 	env := newEnv(t)
 
@@ -45,7 +39,6 @@ func TestSectionReadsNeedTheViewPermission(t *testing.T) {
 		t.Fatal("the account cannot sign in")
 	}
 
-	// Everything the group may not see is refused.
 	for _, path := range []string{
 		"/admin/api/media",
 		"/admin/api/media/1",
@@ -60,20 +53,15 @@ func TestSectionReadsNeedTheViewPermission(t *testing.T) {
 			t.Errorf("GET %s = %d, want 403 without that section's view permission", path, w.Code)
 		}
 	}
-	// What the group may do still works: it holds page:view.
 	if w, _ := doJSON(t, env, "GET", "/admin/api/pages", tok, nil); w.Code != http.StatusOK {
 		t.Errorf("page:view did not open the page list: %d", w.Code)
 	}
-	// Creating a snippet needs snippet:create, not snippet:view, so the form is
-	// reachable — the new route asks for what it takes to use it.
+	// The new form needs snippet:create, not snippet:view.
 	if w, _ := doJSON(t, env, "GET", "/admin/api/snippets/test_authors/new", tok, nil); w.Code != http.StatusOK {
 		t.Errorf("snippet:create could not open the new form: %d", w.Code)
 	}
 }
 
-// TestBuiltInGroupsCanStillUseTheLibraries: the fix would be a trap if the
-// groups that ship could no longer reach the choosers they embed from. Editor,
-// moderator and viewer all hold the view permissions.
 func TestBuiltInGroupsCanStillUseTheLibraries(t *testing.T) {
 	env := newEnv(t)
 

@@ -14,11 +14,8 @@ import (
 	"github.com/gotailhq/gotail/core/versioning"
 )
 
-// contentSnapshot builds the revision payload from a form field list: the
-// editable fields keyed by name. Stream values are stored as their parsed
-// object ({"items":[...]}) so diffs can compare block by block; every other
-// kind keeps its scalar form. Both snapshot creation and live comparison use
-// this helper, so the two sides always share one shape.
+// contentSnapshot builds a revision from form fields. Stream values are stored parsed, so
+// that a diff can compare them block by block.
 func contentSnapshot(fields []FieldView) map[string]interface{} {
 	m := make(map[string]interface{}, len(fields))
 	for _, f := range fields {
@@ -38,21 +35,16 @@ func contentSnapshot(fields []FieldView) map[string]interface{} {
 	return m
 }
 
-// snippetContentType is the revision key of a snippet type: its table name,
-// namespaced so it can never collide with a page type's content type (those are
-// "models.ArticlePage" style). It is what tells a snippet revision from a page
-// revision everywhere the history is read.
+// snippetContentType is a snippet type's revision key, prefixed to tell it from a page's.
 func snippetContentType(table string) string { return "snippet:" + table }
 
-// snippetTableFromContentType reports the table a revision key belongs to, and
-// whether the key is a snippet at all.
+// snippetTableFromContentType is the reverse, or false when the key is not a snippet's.
 func snippetTableFromContentType(contentType string) (string, bool) {
 	table, ok := strings.CutPrefix(contentType, "snippet:")
 	return table, ok && table != ""
 }
 
-// liveReader answers CompareWithLive for any content type: snippets read their
-// own row, everything else is a page.
+// liveReader returns the current content of a page or snippet, for CompareWithLive.
 func (s *Server) liveReader(ctx context.Context, contentType string, objectID uint) (map[string]interface{}, error) {
 	if table, ok := snippetTableFromContentType(contentType); ok {
 		return s.snippetLiveReader(ctx, table, objectID)
@@ -60,7 +52,7 @@ func (s *Server) liveReader(ctx context.Context, contentType string, objectID ui
 	return s.pageLiveReader(ctx, contentType, objectID)
 }
 
-// liveWriter applies a restored snapshot for any content type.
+// liveWriter applies a restored revision to a page or snippet.
 func (s *Server) liveWriter(ctx context.Context, contentType string, objectID uint, data map[string]interface{}) error {
 	if table, ok := snippetTableFromContentType(contentType); ok {
 		return s.snippetRestoreWriter(ctx, table, objectID, data)
@@ -68,7 +60,6 @@ func (s *Server) liveWriter(ctx context.Context, contentType string, objectID ui
 	return s.pageRestoreWriter(ctx, contentType, objectID, data)
 }
 
-// pageLiveReader serializes the page's current content for CompareWithLive.
 func (s *Server) pageLiveReader(ctx context.Context, contentType string, objectID uint) (map[string]interface{}, error) {
 	var base page.BasePage
 	if err := s.db.WithContext(ctx).First(&base, objectID).Error; err != nil {
@@ -81,9 +72,7 @@ func (s *Server) pageLiveReader(ctx context.Context, contentType string, objectI
 	return contentSnapshot(pageFormFields(obj)), nil
 }
 
-// pageRestoreWriter applies a revision snapshot to the page: editable fields
-// are written back, then the page is saved and published, making this
-// revision the live version.
+// pageRestoreWriter writes a revision back to the page and publishes it.
 func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, objectID uint, data map[string]interface{}) error {
 	var base page.BasePage
 	if err := s.db.WithContext(ctx).First(&base, objectID).Error; err != nil {
@@ -95,8 +84,7 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 	}
 	b := obj.GetBasePage()
 	vals := snapshotStrings(data)
-	// Neither field may be emptied by a snapshot: a revision that predates them,
-	// or one that carries an empty value, keeps whatever the page has now.
+	// A revision without a title or slug keeps the page's current one.
 	delete(vals, "title")
 	delete(vals, "slug")
 	if t, ok := data["title"].(string); ok && t != "" {
@@ -117,11 +105,8 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 	return s.pages.Publish(ctx, obj)
 }
 
-// applySnapshotValues writes a revision snapshot back onto an object, field by
-// field, using the same conversion the edit forms use — the snapshot is the form
-// shape, so restoring is the reverse of saving. Fields the snapshot does not
-// mention keep their current value, and embedded base structs are skipped: the
-// caller handles those (pages do; snippets have none).
+// applySnapshotValues writes a revision onto the type's own fields. A field the revision
+// does not mention keeps its value.
 func applySnapshotValues(v reflect.Value, data map[string]interface{}) error {
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i)
@@ -153,10 +138,7 @@ func applySnapshotValues(v reflect.Value, data map[string]interface{}) error {
 	return nil
 }
 
-// snapshotStrings flattens a stored revision snapshot into the string form the
-// edit form's save path uses, so a restore can go through exactly the same
-// writer. Snapshots are JSON: a checkbox arrives as a bool and an id as a
-// number, both of which render as the strings a form would have posted.
+// snapshotStrings turns a revision into the strings the edit form would have sent.
 func snapshotStrings(data map[string]interface{}) map[string]string {
 	vals := make(map[string]string, len(data))
 	for name, raw := range data {
@@ -167,8 +149,7 @@ func snapshotStrings(data map[string]interface{}) map[string]string {
 	return vals
 }
 
-// snapshotValueToString renders one snapshot value in the string form that
-// setFieldValue expects for its field kind.
+// snapshotValueToString renders one value the way setFieldValue expects it.
 func snapshotValueToString(v any, kind fieldKind) (string, error) {
 	switch x := v.(type) {
 	case nil:
@@ -191,10 +172,8 @@ func snapshotValueToString(v any, kind fieldKind) (string, error) {
 	}
 }
 
-// recordPageRevision stores a revision of the page's current content, stamps
-// its status (the page state at the moment the revision was made), and points
-// BasePage.LatestRevisionID at it. Best-effort: a failure here must not fail
-// the save/publish that triggered it.
+// recordPageRevision stores the page's current content as its latest revision. Errors are
+// ignored: they must not fail the save or publish that triggered it.
 func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface, userID uint, comment, status string) {
 	base := obj.GetBasePage()
 	if base == nil {
@@ -215,9 +194,8 @@ func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface,
 		Update("latest_revision_id", &id).Error
 }
 
-// markLatestRevisionPublished flags the newest revision as the live version;
-// when no revisions exist yet (page predates the feature) one is created from
-// the current content and flagged.
+// markLatestRevisionPublished marks the newest revision as published, or records one when
+// the page has none.
 func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageInterface) {
 	base := obj.GetBasePage()
 	if base == nil {
@@ -234,10 +212,6 @@ func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageI
 		Update("status", "published").Error
 }
 
-// ---------------------------------------------------------------------------
-// Endpoints
-// ---------------------------------------------------------------------------
-
 // revisionRow is one row of the revisions list.
 type revisionRow struct {
 	ID        uint   `json:"id"`
@@ -246,9 +220,7 @@ type revisionRow struct {
 	Status    string `json:"status"` // published | draft | published + draft | unpublished
 }
 
-// revisionAuthorNames resolves the display names of several revision authors in
-// one query, keyed by user id. A missing account is absent from the map, which
-// callers read as an empty name.
+// revisionAuthorNames returns display names by account id, without deleted accounts.
 func (s *Server) revisionAuthorNames(ctx context.Context, ids []uint) map[uint]string {
 	out := make(map[uint]string, len(ids))
 	wanted := make([]uint, 0, len(ids))
@@ -289,13 +261,11 @@ func (s *Server) revisionAuthorNames(ctx context.Context, ids []uint) map[uint]s
 	return out
 }
 
-// revisionAuthorName resolves the display name of one revision's author, for
-// callers that have a single revision to show.
+// revisionAuthorName is revisionAuthorNames for one account.
 func (s *Server) revisionAuthorName(ctx context.Context, userID uint) string {
 	return s.revisionAuthorNames(ctx, []uint{userID})[userID]
 }
 
-// revisionAuthorIDs collects the author ids of several revisions.
 func revisionAuthorIDs(revs []versioning.Revision) []uint {
 	out := make([]uint, 0, len(revs))
 	for _, r := range revs {
@@ -304,9 +274,7 @@ func revisionAuthorIDs(revs []versioning.Revision) []uint {
 	return out
 }
 
-// revisionDisplayStatus returns the status stored with a revision (the page
-// state at the moment it was made). Rows created before the column existed
-// fall back to their published flag.
+// revisionDisplayStatus returns the stored status. Older rows only have IsPublished.
 func (s *Server) revisionDisplayStatus(r versioning.Revision) string {
 	if r.Status != "" {
 		return r.Status
@@ -374,8 +342,7 @@ func (s *Server) apiPageRevisionDiff(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": fields})
 }
 
-// apiPageRevisionCompare diffs one revision against the page's current
-// content (what would change if the revision were restored).
+// apiPageRevisionCompare diffs one revision against the page's current content.
 func (s *Server) apiPageRevisionCompare(w http.ResponseWriter, r *http.Request) {
 	base, _, ok := s.loadPage(w, r)
 	if !ok {
@@ -404,8 +371,7 @@ func (s *Server) apiPageRevisionCompare(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
 }
 
-// apiPageRevisionRestore restores a revision: its content becomes the page's
-// current version and is published.
+// apiPageRevisionRestore makes a revision the page's content again and publishes it.
 func (s *Server) apiPageRevisionRestore(w http.ResponseWriter, r *http.Request) {
 	base, _, ok := s.loadPage(w, r)
 	if !ok {

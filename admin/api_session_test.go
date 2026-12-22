@@ -10,7 +10,6 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 )
 
-// cookieNamed returns the named cookie from a response.
 func cookieNamed(t *testing.T, w *httptest.ResponseRecorder, name string) *http.Cookie {
 	t.Helper()
 	for _, c := range w.Result().Cookies() {
@@ -22,14 +21,11 @@ func cookieNamed(t *testing.T, w *httptest.ResponseRecorder, name string) *http.
 	return nil
 }
 
-// TestSessionCookieSecureFollowsTheDeployment: the session cookie is marked
-// Secure when the site is served over HTTPS, so a browser never sends it in the
-// clear; and it is not marked Secure on a plain-HTTP server, where a Secure cookie
-// would never come back at all.
+// Over HTTPS the cookie must be Secure, so that it is never sent in the clear. Over plain
+// HTTP it must not be, because the browser would not send it back.
 func TestSessionCookieSecureFollowsTheDeployment(t *testing.T) {
 	env := newEnv(t)
 
-	// The test server has no HTTPS base URL, so the cookie is not Secure.
 	w, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
 		"email": "admin@test.dev", "password": "pw-admin",
 	})
@@ -44,7 +40,6 @@ func TestSessionCookieSecureFollowsTheDeployment(t *testing.T) {
 		t.Error("the session cookie is not HttpOnly")
 	}
 
-	// Served over HTTPS, the same sign-in marks it Secure.
 	env.server.SetSecureCookies(true)
 	w, _ = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
 		"email": "admin@test.dev", "password": "pw-admin",
@@ -56,9 +51,7 @@ func TestSessionCookieSecureFollowsTheDeployment(t *testing.T) {
 		t.Error("an HTTPS deployment did not mark the session cookie Secure")
 	}
 
-	// The cookie that clears it carries the same attributes as the one that set
-	// it: a browser clearing a Secure cookie should be handed a Secure clearing
-	// cookie, not one it would have refused to set itself.
+	// The clearing cookie carries the same attributes as the one it clears.
 	w, _ = doJSON(t, env, "POST", "/admin/api/logout", env.admin, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("sign-out: %d", w.Code)
@@ -75,13 +68,11 @@ func TestSessionCookieSecureFollowsTheDeployment(t *testing.T) {
 	}
 }
 
-// TestLoginRememberMe: the box decides the session's lifetime and the cookie's
-// together. Remembered means the browser can be closed and reopened signed in;
-// not remembered means the session ends with the browser window.
+// The box sets the lifetime of the session and of the cookie together.
 func TestLoginRememberMe(t *testing.T) {
 	env := newEnv(t)
 
-	// Without the box: a browser-session cookie, so no Max-Age at all.
+	// Without Max-Age the cookie ends with the browser.
 	w, _ := doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
 		"email": "admin@test.dev", "password": "pw-admin",
 	})
@@ -92,7 +83,6 @@ func TestLoginRememberMe(t *testing.T) {
 		t.Errorf("a plain sign-in wrote Max-Age %d, want a browser-session cookie", c.MaxAge)
 	}
 
-	// With it: a persistent cookie, and a row that lives for weeks.
 	w, _ = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
 		"email": "admin@test.dev", "password": "pw-admin", "remember": "1",
 	})
@@ -117,7 +107,6 @@ func TestLoginRememberMe(t *testing.T) {
 		t.Errorf("the remembered session is stored with %v left, want about 30 days", d)
 	}
 
-	// The box is "1" or "": an unticked box is not a remembered sign-in.
 	w, _ = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
 		"email": "admin@test.dev", "password": "pw-admin", "remember": "",
 	})
@@ -126,9 +115,6 @@ func TestLoginRememberMe(t *testing.T) {
 	}
 }
 
-// TestSessionSurvivesRestart: the cookie a signed-in admin holds still
-// authenticates after the process is replaced, because the session is a row in
-// the database rather than something the server was holding in memory.
 func TestSessionSurvivesRestart(t *testing.T) {
 	env := newEnv(t)
 
@@ -140,7 +126,6 @@ func TestSessionSurvivesRestart(t *testing.T) {
 		t.Fatalf("signed in as %v", user["email"])
 	}
 
-	// A restart: new server, new session store, same database.
 	env.restart(t)
 
 	w, out = doJSON(t, env, "GET", "/admin/api/me", env.admin, nil)
@@ -151,8 +136,6 @@ func TestSessionSurvivesRestart(t *testing.T) {
 		t.Errorf("after the restart the session is %v", user["email"])
 	}
 
-	// Signing out after the restart still ends it: the row is the session, so
-	// deleting the row is what ends it.
 	if w, _ := doJSON(t, env, "POST", "/admin/api/logout", env.admin, nil); w.Code != http.StatusNoContent {
 		t.Fatalf("sign-out after the restart: %d", w.Code)
 	}
@@ -161,8 +144,6 @@ func TestSessionSurvivesRestart(t *testing.T) {
 	}
 }
 
-// TestDeactivatedAccountLosesSessionAcrossRestart: deactivating an account ends
-// its live sessions by deleting their rows, so a restart cannot bring them back.
 func TestDeactivatedAccountLosesSessionAcrossRestart(t *testing.T) {
 	env := newEnv(t)
 
@@ -179,15 +160,12 @@ func TestDeactivatedAccountLosesSessionAcrossRestart(t *testing.T) {
 	}
 	temp := sessionCookie(t, w)
 
-	// The row is what the cookie resolves to, so the account's id from the login
-	// response is all the second request needs.
 	user, _ := out["user"].(map[string]any)
 	id := fmt.Sprint(user["id"])
 	if id == "" || id == "<nil>" {
 		t.Fatalf("no user id in the sign-in response: %s", w.Body.String())
 	}
 
-	// Deactivate: the live session ends at once...
 	w, out = doJSON(t, env, "PUT", "/admin/api/users/"+id, env.admin, map[string]string{
 		"email": "temp@test.dev", "first_name": "", "last_name": "", "role": "",
 		"is_active": "", "password": "",
@@ -199,13 +177,12 @@ func TestDeactivatedAccountLosesSessionAcrossRestart(t *testing.T) {
 		t.Errorf("a deactivated account's session still resolves: %d", w.Code)
 	}
 
-	// ...and stays ended across a restart.
 	env.restart(t)
 	if w, _ := doJSON(t, env, "GET", "/admin/api/me", temp, nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("a deactivated account's session came back after a restart: %d", w.Code)
 	}
 
-	// The rows are gone, not merely ignored.
+	// The session is deleted, not merely ignored.
 	var rows int64
 	if err := env.db.Model(&auth.User{}).Where("email = ?", "temp@test.dev").Count(&rows).Error; err != nil || rows != 1 {
 		t.Fatalf("the account itself = %d rows, err %v", rows, err)

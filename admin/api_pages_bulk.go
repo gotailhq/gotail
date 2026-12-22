@@ -16,9 +16,7 @@ type bulkPageIn struct {
 	Parent uint   `json:"parent"`
 }
 
-// bulkPageResult is one page's outcome. The list is partial by nature: each page
-// is acted on by the same call its single-page route uses, and one refusal must
-// not hide what happened to the rest.
+// bulkPageResult is one page's outcome. A refusal does not stop the others.
 type bulkPageResult struct {
 	ID      uint   `json:"id"`
 	Title   string `json:"title"`
@@ -27,8 +25,7 @@ type bulkPageResult struct {
 	Message string `json:"message,omitempty"`
 }
 
-// bulkPageActions is what each action does. The map order does not matter; the
-// permission comes from bulkPagePerms, so the two are read together.
+// bulkPageActions is what each action does. Each one needs an entry in bulkPagePerms.
 var bulkPageActions = map[string]func(*Server, context.Context, page.PageInterface, *page.BasePage) (string, error){
 	"publish":   publishPage,
 	"unpublish": unpublishPage,
@@ -36,8 +33,7 @@ var bulkPageActions = map[string]func(*Server, context.Context, page.PageInterfa
 	"move":      movePage,
 }
 
-// bulkPagePerms is the permission each bulk action needs, named after the
-// single-page route that does the same thing.
+// bulkPagePerms is the permission each bulk action needs.
 var bulkPagePerms = map[string]rbac.Perm{
 	"publish":   rbac.PermPagePublish,
 	"unpublish": rbac.PermPageUnpublish,
@@ -57,18 +53,14 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "unknown action "+in.Action)
 		return
 	}
-	// The route cannot carry this: four actions share one handler, so the
-	// permission comes from the action rather than being fixed per route. A
-	// superuser holds everything, which the enforcer's group lookup does not
-	// know: it is asked first.
+	// Four actions share this route, so the permission is checked here. The superuser
+	// flag comes first, because the enforcer does not know about it.
 	sess := currentSession(r)
 	if sess == nil || (!sess.Superuser && !s.enforcer.HasPerm(rbac.UserKey(sess.UserID), bulkPagePerms[in.Action])) {
 		apiError(w, http.StatusForbidden, "permission denied")
 		return
 	}
-	// A move's destination is resolved once, before anything moves: a destination
-	// that does not exist is a bad request, not one failure per page. No
-	// destination at all means the top level, which the abstract root is.
+	// Resolved once, before anything moves. No parent means the top level.
 	var dest *page.BasePage
 	if in.Action == "move" {
 		if in.Parent == 0 {
@@ -90,9 +82,6 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 
 	results := make([]bulkPageResult, 0, len(in.IDs))
 	ids := dedupeIDs(in.IDs)
-	// A move is one operation over the set, rather than one request per page: the
-	// destination is resolved once, and the pages may have to move in the order
-	// they were listed (a parent carries its children).
 	if in.Action == "move" {
 		writeJSON(w, http.StatusOK, H{"results": movePages(s, r.Context(), ids, dest)})
 		return
@@ -113,10 +102,8 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"results": results})
 }
 
-// movePages moves a whole selection under one destination and reports each page.
-// Each id is looked up again as it is reached: moving a page rewrites its
-// descendants' paths, so a page listed after its own parent is not where the
-// request that named it thought it was.
+// movePages moves the pages under one destination. Each is loaded when its turn comes,
+// because moving a parent changes the paths below it.
 func movePages(s *Server, ctx context.Context, ids []uint, dest *page.BasePage) []bulkPageResult {
 	results := make([]bulkPageResult, 0, len(ids))
 	for _, id := range ids {
@@ -178,8 +165,7 @@ func movePage(s *Server, ctx context.Context, obj page.PageInterface, dest *page
 	return "moved under " + dest.Title, nil
 }
 
-// dedupeIDs keeps the first mention of each page, so selecting one twice cannot
-// make an action run twice on it.
+// dedupeIDs keeps the first mention of each page.
 func dedupeIDs(ids []uint) []uint {
 	seen := make(map[uint]bool, len(ids))
 	out := make([]uint, 0, len(ids))
