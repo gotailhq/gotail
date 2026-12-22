@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -681,34 +682,24 @@ func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) erro
 	if err != nil {
 		return err
 	}
-	if len(siblings) == 0 {
+	ids := make([]uint, 0, len(siblings))
+	for i := range siblings {
+		if siblings[i].ID != p.ID {
+			ids = append(ids, siblings[i].ID)
+		}
+	}
+	if len(ids) == len(siblings) {
 		return ErrNotFound
 	}
-	if newIndex < 0 {
-		newIndex = 0
-	}
-	if newIndex >= len(siblings) {
-		newIndex = len(siblings) - 1
-	}
-
-	ordered := make([]BasePage, 0, len(siblings))
-	for i, s := range siblings {
-		if i == newIndex {
-			ordered = append(ordered, *p)
-		}
-		if s.ID != p.ID {
-			ordered = append(ordered, s)
-		}
-	}
+	newIndex = min(max(newIndex, 0), len(ids))
+	ids = slices.Insert(ids, newIndex, p.ID)
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		cases := make([]string, 0, len(ordered))
-		ids := make([]uint, 0, len(ordered))
-		args := make([]any, 0, len(ordered)*2)
-		for i := range ordered {
+		cases := make([]string, 0, len(ids))
+		args := make([]any, 0, len(ids)*2)
+		for i, id := range ids {
 			cases = append(cases, "WHEN ? THEN ?")
-			args = append(args, ordered[i].ID, i)
-			ids = append(ids, ordered[i].ID)
+			args = append(args, id, i)
 		}
 		err := tx.Model(&BasePage{}).Where("id IN ?", ids).
 			UpdateColumn("sort_order", gorm.Expr("CASE id "+strings.Join(cases, " ")+" ELSE sort_order END", args...)).Error

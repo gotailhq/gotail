@@ -3,6 +3,7 @@ package page_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -758,5 +759,56 @@ func TestUnderscoreInSlugMatchesOnlyItself(t *testing.T) {
 	}
 	if intro := full.(*SectionPage).Intro; intro != "intro of first" {
 		t.Errorf("a-b/first lost its fields: intro = %q", intro)
+	}
+}
+
+func TestReorderPageDown(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	bases := map[string]*page.BasePage{}
+	for _, slug := range []string{"a", "b", "c"} {
+		p := &SectionPage{}
+		p.Title, p.Slug = slug, slug
+		if err := s.CreatePage(ctx, root, p); err != nil {
+			t.Fatal(err)
+		}
+		bases[slug] = p.GetBasePage()
+	}
+	child := &SectionPage{}
+	child.Title, child.Slug = "child", "child"
+	if err := s.CreatePage(ctx, bases["a"], child); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, step := range []struct {
+		slug  string
+		index int
+		want  string
+	}{
+		{"a", 1, "b a c"},
+		{"b", 2, "a c b"},
+		{"b", 99, "a c b"},
+		{"c", -1, "c a b"},
+	} {
+		if err := s.ReorderPage(ctx, bases[step.slug], step.index); err != nil {
+			t.Fatal(err)
+		}
+		siblings, err := s.GetChildren(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(siblings))
+		for _, p := range siblings {
+			got = append(got, p.Slug)
+		}
+		if order := strings.Join(got, " "); order != step.want {
+			t.Errorf("after moving %s to %d: %q, want %q", step.slug, step.index, order, step.want)
+		}
+	}
+	if err := s.DB().First(child.GetBasePage(), child.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if child.SortOrder != 0 {
+		t.Errorf("reordering its parent moved a grandchild to position %d", child.SortOrder)
 	}
 }
