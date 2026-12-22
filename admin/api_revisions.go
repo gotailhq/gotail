@@ -235,7 +235,7 @@ func (s *Server) apiPageRevisions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	revs, err := s.revisions.ListRevisions(ctx, base.ContentType, base.ID)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing revisions: "+err.Error())
+		s.fail(w, r, "listing revisions", err)
 		return
 	}
 	rows := make([]revisionRow, 0, len(revs))
@@ -273,7 +273,7 @@ func (s *Server) apiPageRevisionDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	diffs, err := s.revisions.DiffRevisions(ctx, uint(fromID), uint(toID))
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "diff: "+err.Error())
+		s.fail(w, r, "comparing revisions", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": diffs})
@@ -298,7 +298,7 @@ func (s *Server) apiPageRevisionCompare(w http.ResponseWriter, r *http.Request) 
 	}
 	res, err := s.revisions.CompareWithLive(ctx, uint(revID))
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "compare: "+err.Error())
+		s.fail(w, r, "comparing revisions", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": res.Fields})
@@ -323,7 +323,7 @@ func (s *Server) apiPageRevisionRestore(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return
 	}
 	if _, obj, err := s.findPage(ctx, base.ID); err == nil {

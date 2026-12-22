@@ -38,19 +38,19 @@ func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sites, err := s.pages.ListSites(ctx)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing sites: "+err.Error())
+		s.fail(w, r, "listing sites", err)
 		return
 	}
 	rows := make([]redirectRow, 0)
 	for _, site := range sites {
 		redirects, err := s.redirects.List(ctx, site.ID)
 		if err != nil {
-			apiError(w, http.StatusInternalServerError, "listing redirects: "+err.Error())
+			s.fail(w, r, "listing redirects", err)
 			return
 		}
 		siteRows, err := s.redirectRows(ctx, site, redirects)
 		if err != nil {
-			apiError(w, http.StatusInternalServerError, "loading the destinations: "+err.Error())
+			s.fail(w, r, "loading the destinations", err)
 			return
 		}
 		rows = append(rows, siteRows...)
@@ -109,17 +109,17 @@ func newRedirectRow(site page.Site, rd redirect.Redirect, pages map[uint]page.Ba
 }
 
 // redirectDestinationFields are the fields that stay editable. rd is nil for a new one.
-func (s *Server) redirectDestinationFields(ctx context.Context, rd *redirect.Redirect) ([]FieldView, error) {
+func redirectDestinationFields(rd *redirect.Redirect) []FieldView {
 	fields := []FieldView{
 		{Name: "page", Label: "Send visitors to a page", Kind: "page",
 			HelpText: "A page keeps the redirect working when it moves again. It has to be published: a redirect to a draft would put the draft in front of visitors."},
 		{Name: "url", Label: "…or to a URL", Kind: "text",
-			HelpText: "An absolute URL (https://example.com/…) or a site-relative path (/news). For a file, another site, or a path that was never a page here. Filled in, this wins over the page."},
+			HelpText: "An absolute URL (https://example.com/…) or a site-relative path (/news). For a file, another site, or a path that was never a page here. Leave the page empty then."},
 		{Name: "temporary", Label: "Temporary redirect", Kind: "checkbox",
 			HelpText: "Off sends 301, which clients and search engines remember: a redirect is usually permanent. Turn it on for a temporary move, which sends 302 and is not remembered."},
 	}
 	if rd == nil {
-		return fields, nil
+		return fields
 	}
 	for i := range fields {
 		switch fields[i].Name {
@@ -133,20 +133,16 @@ func (s *Server) redirectDestinationFields(ctx context.Context, rd *redirect.Red
 			fields[i].Checked = rd.Temporary
 		}
 	}
-	return fields, nil
+	return fields
 }
 
 // apiRedirectNewForm returns the form for a new redirect. ?path= fills in the old path.
 func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	fields, err := s.redirectDestinationFields(ctx, nil)
-	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+	fields := redirectDestinationFields(nil)
 	sites, err := s.pages.ListSites(ctx)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing sites: "+err.Error())
+		s.fail(w, r, "listing sites", err)
 		return
 	}
 	siteOptions := make([]Option, 0, len(sites))
@@ -175,17 +171,13 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	fields, err := s.redirectDestinationFields(ctx, rd)
-	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+	fields := redirectDestinationFields(rd)
 	// A deleted site leaves the hostname empty.
 	var site page.Site
 	_ = s.db.WithContext(ctx).First(&site, rd.SiteID).Error
 	rows, err := s.redirectRows(ctx, site, []redirect.Redirect{*rd})
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "loading the destination: "+err.Error())
+		s.fail(w, r, "loading the destination", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"redirect": rows[0], "fields": fields})
@@ -198,7 +190,7 @@ func (s *Server) loadRedirect(w http.ResponseWriter, r *http.Request) (*redirect
 	}
 	rd, err := s.redirects.Get(r.Context(), id)
 	if err != nil {
-		loadError(w, err, "redirect")
+		s.loadError(w, r, err, "redirect")
 		return nil, false
 	}
 	auditObject(r, "redirect", id, rd.OldPath)
@@ -222,7 +214,7 @@ func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	rd.SiteID = uint(siteID)
 	if err := s.redirects.Create(r.Context(), rd); err != nil {
-		apiError(w, redirectStatus(err), err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	auditObject(r, "redirect", rd.ID, rd.OldPath)
@@ -245,7 +237,7 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	rd.ID = existing.ID
 	if err := s.redirects.Update(r.Context(), rd); err != nil {
-		apiError(w, redirectStatus(err), err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"message": "Redirect saved"})
@@ -257,7 +249,7 @@ func (s *Server) apiRedirectDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.redirects.Delete(r.Context(), rd.ID); err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "deleting a redirect", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -298,12 +290,4 @@ func boolValue(v string) bool {
 		return true
 	}
 	return false
-}
-
-// redirectStatus is 409 for a path that is taken or points at itself, otherwise 400.
-func redirectStatus(err error) int {
-	if err == redirect.ErrExists || err == redirect.ErrPathInUse || err == redirect.ErrSelf {
-		return http.StatusConflict
-	}
-	return http.StatusBadRequest
 }

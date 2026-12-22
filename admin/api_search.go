@@ -57,7 +57,7 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 		Fuzzy: true,
 	})
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "search failed: "+err.Error())
+		s.fail(w, r, "search failed", err)
 		return
 	}
 

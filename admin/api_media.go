@@ -149,7 +149,7 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 		Offset: (p.Page - 1) * p.PerPage,
 	})
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing images: "+err.Error())
+		s.fail(w, r, "listing images", err)
 		return
 	}
 	rows := s.mediaRows(r.Context(), imgs)
@@ -205,7 +205,7 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 	info := media.Image{Title: title, AltText: altText, OriginalFilename: header.Filename, UploadedBy: userID}
 	img, err := s.mediaStore.UploadImage(r.Context(), info, file)
 	if err != nil {
-		uploadStoreError(w, err)
+		s.uploadStoreError(w, r, err)
 		return
 	}
 	auditObject(r, "image", img.ID, img.Title)
@@ -224,7 +224,7 @@ func (s *Server) loadImage(w http.ResponseWriter, r *http.Request) (media.ImageM
 	}
 	m, err := s.mediaStore.ImageByID(r.Context(), id)
 	if err != nil {
-		loadError(w, err, "image")
+		s.loadError(w, r, err, "image")
 		return nil, false
 	}
 	auditObject(r, "image", id, m.Base().Title)
@@ -271,11 +271,11 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		img.AltText = strings.TrimSpace(alt)
 	}
 	if err := bindForm(reflect.ValueOf(m), in, imageFieldNames, true); err != nil {
-		formError(w, err)
+		s.saveError(w, r, err)
 		return
 	}
 	if err := s.mediaStore.SaveImage(r.Context(), m); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return
 	}
 	s.searchImage(r.Context(), img.ID)
@@ -294,7 +294,7 @@ func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	id := m.Base().ID
 	if err := s.mediaStore.Delete(r.Context(), id); err != nil {
-		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	s.searchImageRemoved(r.Context(), id)

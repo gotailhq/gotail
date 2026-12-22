@@ -12,6 +12,8 @@ import (
 	"image/png"
 
 	"github.com/chai2010/webp"
+
+	"github.com/gotailhq/gotail/internal/refusal"
 )
 
 // MaxImagePixels is the largest image accepted, width times height. A small file can
@@ -24,7 +26,7 @@ var formatExts = map[string]string{"jpeg": ".jpg", "png": ".png", "gif": ".gif",
 func imageHeader(data []byte) (format string, w, h int, err error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || formatExts[format] == "" {
-		return "", 0, 0, errors.New("media: unsupported image format")
+		return "", 0, 0, refusal.New("This is not a JPEG, PNG, GIF or WebP image.")
 	}
 	return format, cfg.Width, cfg.Height, nil
 }
@@ -36,11 +38,11 @@ func decodeImage(data []byte) (img image.Image, format string, err error) {
 		return nil, "", err
 	}
 	if int64(w)*int64(h) > MaxImagePixels {
-		return nil, "", fmt.Errorf("media: the image is %dx%d, and the limit is %d million pixels",
+		return nil, "", refusal.New("The image is %dx%d, and the limit is %d million pixels.",
 			w, h, MaxImagePixels/1_000_000)
 	}
 	if img, _, err = image.Decode(bytes.NewReader(data)); err != nil {
-		return nil, "", fmt.Errorf("media: decoding %s: %w", format, err)
+		return nil, "", fmt.Errorf("%w (%s: %w)", refusal.New("The image is damaged and cannot be read."), format, err)
 	}
 	if format == "jpeg" {
 		img = turn(img, jpegOrientation(data))

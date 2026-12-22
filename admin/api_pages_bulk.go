@@ -64,7 +64,7 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		if in.Parent == 0 {
 			root, err := s.pages.EnsureAbstractRoot(r.Context())
 			if err != nil {
-				apiError(w, http.StatusInternalServerError, "resolving the top level: "+err.Error())
+				s.fail(w, r, "resolving the top level", err)
 				return
 			}
 			dest = root
@@ -87,7 +87,7 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 			result.Message, err = action(s, r.Context(), obj, dest)
 			result.OK, result.Error = err == nil, ""
 			if err != nil {
-				result.Error = err.Error()
+				_, result.Error, _ = s.explain(r, in.Action+" page", err)
 			}
 		}
 		s.recordBulk(r, "page."+in.Action, result)
@@ -124,15 +124,16 @@ func unpublishPage(s *Server, ctx context.Context, obj page.PageInterface, _ *pa
 
 func deletePage(s *Server, ctx context.Context, obj page.PageInterface, _ *page.BasePage) (string, error) {
 	base := obj.GetBasePage()
+	ids := append([]uint{base.ID}, s.subtreeIDs(ctx, obj)...)
+	if err := s.pages.DeletePage(ctx, base, true); err != nil {
+		return "", err
+	}
 	if s.redirects != nil {
-		for _, id := range append([]uint{base.ID}, s.subtreeIDs(ctx, obj)...) {
+		for _, id := range ids {
 			if _, err := s.redirects.DeleteByPage(ctx, id); err != nil {
 				s.logf("redirects: cleaning up after page %d: %v", id, err)
 			}
 		}
-	}
-	if err := s.pages.DeletePage(ctx, base, true); err != nil {
-		return "", err
 	}
 	return "deleted", nil
 }

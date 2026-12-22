@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -159,12 +158,12 @@ func (s *Server) roleFormOf(r *http.Request, role rbac.Role) (roleForm, error) {
 func (s *Server) apiRolesList(w http.ResponseWriter, r *http.Request) {
 	roles, err := s.roles.Roles()
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing groups: "+err.Error())
+		s.fail(w, r, "listing groups", err)
 		return
 	}
 	counts, err := s.roles.UserCounts()
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "counting accounts: "+err.Error())
+		s.fail(w, r, "counting accounts", err)
 		return
 	}
 	rows := make([]roleRow, 0, len(roles))
@@ -209,7 +208,7 @@ func (s *Server) apiRoleGet(w http.ResponseWriter, r *http.Request) {
 	}
 	form, err := s.roleFormOf(r, *role)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "loading a group", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, form)
@@ -233,7 +232,7 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 		DisplayName: in.DisplayName,
 		Description: in.Description,
 	}, rbac.Perms(in.Permissions)); err != nil {
-		apiError(w, http.StatusBadRequest, roleError(err))
+		s.saveError(w, r, err)
 		return
 	}
 	form, ok := s.roleFormAfterWrite(w, r, in.Name)
@@ -261,7 +260,7 @@ func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 		DisplayName: in.DisplayName,
 		Description: in.Description,
 	}, rbac.Perms(in.Permissions)); err != nil {
-		apiError(w, http.StatusBadRequest, roleError(err))
+		s.saveError(w, r, err)
 		return
 	}
 	form, ok := s.roleFormAfterWrite(w, r, in.Name)
@@ -290,12 +289,12 @@ func (s *Server) mayGrant(w http.ResponseWriter, r *http.Request, role rbac.Role
 func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name string) (roleForm, bool) {
 	role, err := s.roles.Role(rbac.NormalizeRoleName(name))
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "loading a group", err)
 		return roleForm{}, false
 	}
 	form, err := s.roleFormOf(r, *role)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "loading a group", err)
 		return roleForm{}, false
 	}
 	return form, true
@@ -308,7 +307,7 @@ func (s *Server) apiRoleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.roles.DeleteRole(role.Name); err != nil {
-		apiError(w, http.StatusBadRequest, roleError(err))
+		s.saveError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -336,7 +335,7 @@ func (s *Server) loadRole(w http.ResponseWriter, r *http.Request) (*rbac.Role, b
 	}
 	role, err := s.roles.Role(name)
 	if err != nil {
-		loadError(w, err, "group")
+		s.loadError(w, r, err, "group")
 		return nil, false
 	}
 	auditObject(r, "group", 0, role.Label())
@@ -352,14 +351,4 @@ func bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	in.Description = strings.TrimSpace(in.Description)
 	return in, true
-}
-
-// roleError turns a store error into a message fit for the admin UI.
-func roleError(err error) string {
-	switch {
-	case errors.Is(err, rbac.ErrRoleExists):
-		return "Another group already uses that name."
-	default:
-		return err.Error()
-	}
 }

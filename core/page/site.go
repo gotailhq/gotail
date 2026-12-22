@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/gotailhq/gotail/core/cache"
+	"github.com/gotailhq/gotail/internal/refusal"
 	"gorm.io/gorm"
 )
 
@@ -144,13 +145,13 @@ func (s *Store) GetSite(ctx context.Context, id uint) (*Site, error) {
 // CreateSite inserts a site. The hostname must be unique.
 func (s *Store) CreateSite(ctx context.Context, site *Site) error {
 	if strings.TrimSpace(site.Hostname) == "" {
-		return errors.New("page: site hostname must not be empty")
+		return refusal.New("A hostname is required.")
 	}
 	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
 	var dup Site
 	err := s.db.WithContext(ctx).Where("hostname = ?", site.Hostname).First(&dup).Error
 	if err == nil {
-		return errors.New("page: a site with hostname " + site.Hostname + " already exists")
+		return refusal.New("Another site already uses the hostname %s.", site.Hostname)
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
@@ -168,13 +169,13 @@ func (s *Store) CreateSite(ctx context.Context, site *Site) error {
 // UpdateSite persists the given site's fields (hostname stays unique).
 func (s *Store) UpdateSite(ctx context.Context, site Site) error {
 	if strings.TrimSpace(site.Hostname) == "" {
-		return errors.New("page: site hostname must not be empty")
+		return refusal.New("A hostname is required.")
 	}
 	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
 	var dup Site
 	err := s.db.WithContext(ctx).Where("hostname = ? AND id <> ?", site.Hostname, site.ID).First(&dup).Error
 	if err == nil {
-		return errors.New("page: a site with hostname " + site.Hostname + " already exists")
+		return refusal.New("Another site already uses the hostname %s.", site.Hostname)
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err

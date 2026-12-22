@@ -621,7 +621,7 @@ func TestSitesManagement(t *testing.T) {
 
 	w, out = doJSON(t, env, "POST", "/admin/api/sites", env.admin,
 		map[string]string{"hostname": "example.com", "site_name": "Example", "root_page": homeID})
-	if w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "already exists") {
+	if w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "already uses") {
 		t.Fatalf("duplicate site: %d %v", w.Code, out)
 	}
 

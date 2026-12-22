@@ -13,16 +13,17 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/seo"
+	"github.com/gotailhq/gotail/internal/refusal"
 )
 
 // ErrNotFound is returned when a page or site does not exist.
 var ErrNotFound = errors.New("page: not found")
 
 // ErrInvalidSlug is returned for slugs that would break the ltree path format.
-var ErrInvalidSlug = errors.New("page: invalid slug")
+var ErrInvalidSlug = refusal.New("A slug may have only lowercase letters, digits, hyphens and underscores.")
 
 // ErrSlugTaken is returned when another page under the same parent has the slug.
-var ErrSlugTaken = errors.New("page: another page here already uses this slug")
+var ErrSlugTaken = refusal.New("Another page here already uses this slug.")
 
 // Store performs page tree operations against a GORM database.
 type Store struct {
@@ -306,9 +307,16 @@ func (s *Store) MigrateToAbstractRoot(ctx context.Context) error {
 	})
 }
 
+func refusePlace(contentType string, parent *BasePage) error {
+	if IsRoot(parent) {
+		return refusal.New("A page of the type %s cannot be at the top level.", contentType)
+	}
+	return refusal.New("A page of the type %s cannot be placed under “%s”.", contentType, parent.Title)
+}
+
 func validateBase(base *BasePage) error {
 	if strings.TrimSpace(base.Title) == "" {
-		return errors.New("page: title must not be empty")
+		return refusal.New("A title is required.")
 	}
 	return ValidateSlug(base.Slug)
 }
@@ -320,10 +328,10 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		return errors.New("page: GetBasePage returned nil")
 	}
 	if !parentAllowsChildType(parent.ContentType, p.ContentType()) {
-		return fmt.Errorf("page: %s does not allow child type %q", parent.ContentType, p.ContentType())
+		return refusePlace(p.ContentType(), parent)
 	}
 	if !childAllowsParentType(p, parent.ContentType) {
-		return fmt.Errorf("page: %s does not allow parent type %q", p.ContentType(), parent.ContentType)
+		return refusePlace(p.ContentType(), parent)
 	}
 
 	base.Path = parent.Path.ChildPath(base.Slug)
@@ -593,24 +601,24 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 // position.
 func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) error {
 	if IsRoot(p) {
-		return errors.New("page: cannot move the root page")
+		return refusal.New("The root page cannot be moved.")
 	}
 	if p.ID == newParent.ID {
-		return errors.New("page: cannot move a page under itself")
+		return refusal.New("A page cannot be moved under itself.")
 	}
 	if p.Path.IsAncestorOf(newParent.Path) {
-		return fmt.Errorf("page: cannot move %q under its own descendant %q", p.Title, newParent.Title)
+		return refusal.New("“%s” cannot be moved under “%s”, which is one of its own pages.", p.Title, newParent.Title)
 	}
 	destCT := newParent.ContentType
 	if IsRoot(newParent) {
 		destCT = RootPageContentType
 	}
 	if !parentAllowsChildType(destCT, p.ContentType) {
-		return fmt.Errorf("page: %s does not allow child type %q", destCT, p.ContentType)
+		return refusePlace(p.ContentType, newParent)
 	}
 	moved, err := MaterializePage(ctx, s.db, p)
 	if err == nil && !childAllowsParentType(moved, destCT) {
-		return fmt.Errorf("page: %s does not allow parent type %q", p.ContentType, destCT)
+		return refusePlace(p.ContentType, newParent)
 	}
 
 	oldPrefix := string(p.Path)
@@ -677,14 +685,14 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		return err
 	}
 	if IsRoot(stored) {
-		return errors.New("page: cannot delete the root page")
+		return refusal.New("The root page cannot be deleted.")
 	}
 	descendants, err := s.GetDescendants(ctx, stored)
 	if err != nil {
 		return err
 	}
 	if len(descendants) > 0 && !cascade {
-		return fmt.Errorf("page: cannot delete %q while it has pages below it", stored.Title)
+		return refusal.New("“%s” has pages below it.", stored.Title)
 	}
 	// Loaded before the delete, for the after_delete hooks.
 	var deleted []PageInterface

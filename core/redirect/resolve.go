@@ -2,10 +2,10 @@ package redirect
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/refusal"
 )
 
 // Resolution is where a path leads: either a page or a literal address.
@@ -111,7 +111,7 @@ func (s *Store) livePage(ctx context.Context, pageID uint) (*page.BasePage, erro
 		return nil, err
 	}
 	if !p.Live {
-		return nil, errors.New("redirect: the destination page is not published")
+		return nil, refusal.New("The page to send visitors to is not published.")
 	}
 	return &p, nil
 }

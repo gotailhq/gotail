@@ -51,7 +51,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		token, err = s.sessions.Create(user.ID, user.Email, user.IsSuperuser)
 	}
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "session error")
+		s.fail(w, r, "creating a session", err)
 		return
 	}
 	if remember {

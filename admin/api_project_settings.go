@@ -65,7 +65,7 @@ func (s *Server) apiSettingGet(w http.ResponseWriter, r *http.Request) {
 	}
 	inst, err := s.settingInstance(r.Context(), reg)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "loading setting: "+err.Error())
+		s.fail(w, r, "loading setting", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{
@@ -89,19 +89,19 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	inst, err := s.settingInstance(ctx, reg)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "loading setting: "+err.Error())
+		s.fail(w, r, "loading setting", err)
 		return
 	}
 	if err := bindForm(inst, vals, nil, false); err != nil {
-		formError(w, err)
+		s.saveError(w, r, err)
 		return
 	}
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return
 	}
 	if err := s.saveForm(ctx, inst.Interface()); err != nil {
-		apiError(w, http.StatusInternalServerError, "saving setting: "+err.Error())
+		s.fail(w, r, "saving setting", err)
 		return
 	}
 	s.searchSetting(ctx, reg.Proto.TableName())

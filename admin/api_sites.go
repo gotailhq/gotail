@@ -31,7 +31,7 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sites, err := s.pages.ListSites(ctx)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing sites: "+err.Error())
+		s.fail(w, r, "listing sites", err)
 		return
 	}
 	ids := make([]uint, 0, len(sites))
@@ -82,7 +82,7 @@ func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, 
 func (s *Server) apiSiteNewForm(w http.ResponseWriter, r *http.Request) {
 	fields, err := s.siteFormFields(r.Context(), nil, "", "", false, "")
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "loading the site form", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"fields": fields})
@@ -95,7 +95,7 @@ func (s *Server) loadSite(w http.ResponseWriter, r *http.Request) (*page.Site, b
 	}
 	site, err := s.pages.GetSite(r.Context(), id)
 	if err != nil {
-		loadError(w, err, "site")
+		s.loadError(w, r, err, "site")
 		return nil, false
 	}
 	auditObject(r, "site", id, site.Hostname)
@@ -109,7 +109,7 @@ func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
 	}
 	fields, err := s.siteFormFields(r.Context(), site, site.Hostname, site.SiteName, site.IsDefaultSite, strconv.FormatUint(uint64(site.RootPageID), 10))
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "loading the site form", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"id": site.ID, "fields": fields})
@@ -121,7 +121,7 @@ func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.pages.CreateSite(r.Context(), &site); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	auditObject(r, "site", site.ID, site.Hostname)
@@ -141,7 +141,7 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 	site.ID = existing.ID
 	site.Port = existing.Port // port is not edited in the form
 	if err := s.pages.UpdateSite(r.Context(), site); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	s.searchPages(r.Context())
@@ -154,7 +154,7 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.pages.DeleteSite(r.Context(), site.ID); err != nil {
-		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	s.searchPages(r.Context())

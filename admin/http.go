@@ -12,8 +12,11 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/redirect"
+	"github.com/gotailhq/gotail/internal/refusal"
 )
 
 // H is a JSON object, the shape the API answers with.
@@ -34,6 +37,68 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // apiError writes a JSON error response: {"error": "..."}.
 func apiError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, H{"error": msg})
+}
+
+const serverFailure = "Something went wrong on the server. Its log has the details."
+
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, doing string, err error) {
+	s.logFailure(r, doing, err)
+	apiError(w, http.StatusInternalServerError, serverFailure)
+}
+
+// saveError answers why something was not saved.
+func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
+	status, text, field := s.explain(r, "saving", err)
+	if field != "" {
+		apiFieldError(w, status, text, field)
+		return
+	}
+	apiError(w, status, text)
+}
+
+// explain returns what to tell an editor about err, and the form field to blame, if any. An
+// error that was not written for editors is logged.
+func (s *Server) explain(r *http.Request, doing string, err error) (status int, text, field string) {
+	var ofField *fieldError
+	var ofHook *hooks.Refusal
+	var refused *refusal.Error
+	switch {
+	case errors.As(err, &ofHook):
+		return http.StatusUnprocessableEntity, ofHook.Error(), ""
+	case errors.As(err, &ofField):
+		return http.StatusBadRequest, ofField.reason, ofField.field
+	case errors.As(err, &refused):
+		status, field = blame(err)
+		return status, refused.Error(), field
+	case notFound(err):
+		return http.StatusNotFound, "This no longer exists: it may have been deleted in the meantime.", ""
+	}
+	s.logFailure(r, doing, err)
+	return http.StatusInternalServerError, serverFailure, ""
+}
+
+func blame(err error) (status int, field string) {
+	switch {
+	case errors.Is(err, page.ErrInvalidSlug):
+		return http.StatusBadRequest, "slug"
+	case errors.Is(err, page.ErrSlugTaken):
+		return http.StatusConflict, "slug"
+	case errors.Is(err, redirect.ErrExists), errors.Is(err, redirect.ErrPathInUse):
+		return http.StatusConflict, "old_path"
+	case errors.Is(err, redirect.ErrSelf):
+		return http.StatusConflict, "page"
+	}
+	return http.StatusBadRequest, ""
+}
+
+func notFound(err error) bool {
+	return errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, page.ErrNotFound)
+}
+
+func (s *Server) logFailure(r *http.Request, doing string, err error) {
+	if r.Context().Err() == nil { // else the browser has left
+		s.logf("%s %s: %s: %v", r.Method, r.URL.Path, doing, err)
+	}
 }
 
 // readJSON reads a JSON request body into v, or answers with an error. The Content-Type has
@@ -77,13 +142,13 @@ func uploadRequestError(w http.ResponseWriter, err error) {
 }
 
 // uploadStoreError answers an upload the store refused: 413 when too large, else 400.
-func uploadStoreError(w http.ResponseWriter, err error) {
+func (s *Server) uploadStoreError(w http.ResponseWriter, r *http.Request, err error) {
 	var tooLarge *media.TooLargeError
 	if errors.As(err, &tooLarge) {
 		apiError(w, http.StatusRequestEntityTooLarge, tooLargeMessage(tooLarge.Limit))
 		return
 	}
-	saveError(w, err, http.StatusBadRequest)
+	s.saveError(w, r, err)
 }
 
 func tooLargeMessage(limit int64) string {
@@ -118,12 +183,12 @@ func routeID(w http.ResponseWriter, r *http.Request, what string) (uint, bool) {
 }
 
 // loadError reports an object that could not be loaded.
-func loadError(w http.ResponseWriter, err error, what string) {
-	if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, page.ErrNotFound) {
+func (s *Server) loadError(w http.ResponseWriter, r *http.Request, err error, what string) {
+	if notFound(err) {
 		apiError(w, http.StatusNotFound, what+" not found")
 		return
 	}
-	apiError(w, http.StatusInternalServerError, "loading "+what+": "+err.Error())
+	s.fail(w, r, "loading "+what, err)
 }
 
 type middleware = func(http.Handler) http.Handler

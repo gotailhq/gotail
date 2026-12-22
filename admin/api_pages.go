@@ -2,13 +2,11 @@ package admin
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/page"
 )
 
@@ -53,7 +51,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		}
 		pages, total, err := s.pages.PageList(ctx, q)
 		if err != nil {
-			apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
+			s.fail(w, r, "listing pages", err)
 			return
 		}
 		rows := make([]pageRow, 0, len(pages))
@@ -89,7 +87,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	if len(p.Exclude) > 0 {
 		if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
 			Where("id IN ?", p.Exclude).Pluck("path", &excluded).Error; err != nil {
-			apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
+			s.fail(w, r, "listing pages", err)
 			return
 		}
 	}
@@ -105,7 +103,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing pages: "+err.Error())
+		s.fail(w, r, "listing pages", err)
 		return
 	}
 	if len(excluded) > 0 {
@@ -212,7 +210,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	if parentID == 0 {
 		root, err := s.pages.EnsureAbstractRoot(ctx)
 		if err != nil {
-			apiError(w, http.StatusInternalServerError, "reading the top level: "+err.Error())
+			s.fail(w, r, "reading the top level", err)
 			return
 		}
 		parent = *root
@@ -222,14 +220,14 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := page.NewPageInstance(in.ContentType)
 	if err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+		apiError(w, http.StatusBadRequest, "Unknown page type.")
 		return
 	}
 	base := p.GetBasePage()
 	base.Title = in.Title
 	base.Slug = in.Slug
 	if err := s.pages.CreatePage(ctx, &parent, p); err != nil {
-		saveError(w, err, http.StatusBadRequest)
+		s.saveError(w, r, err)
 		return
 	}
 	auditObject(r, "page", base.ID, base.Title)
@@ -282,11 +280,11 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := bindForm(reflectValueOf(obj), vals, nil, false); err != nil {
-		formError(w, err)
+		s.saveError(w, r, err)
 		return
 	}
 	if err := s.pages.SavePage(r.Context(), obj); err != nil {
-		saveError(w, err, http.StatusBadRequest)
+		s.saveError(w, r, err)
 		return
 	}
 	s.recordPageRevision(r.Context(), obj, "Draft saved", pageStatus(b))
@@ -300,7 +298,7 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.publish(r.Context(), obj); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"message": "Page published"})
@@ -339,25 +337,6 @@ func pageStatus(b *page.BasePage) string {
 	}
 }
 
-// saveError reports why something was not stored. A refused slug blames its field, and any
-// other error answers with status.
-func saveError(w http.ResponseWriter, err error, status int) {
-	var refused *fieldError
-	var refusal *hooks.Refusal
-	switch {
-	case errors.As(err, &refusal):
-		apiError(w, http.StatusUnprocessableEntity, refusal.Error())
-	case errors.As(err, &refused):
-		formError(w, err)
-	case errors.Is(err, page.ErrSlugTaken):
-		apiFieldError(w, http.StatusConflict, "Another page here already uses this slug.", "slug")
-	case errors.Is(err, page.ErrInvalidSlug):
-		apiFieldError(w, http.StatusBadRequest, "A slug may have only lowercase letters, digits, hyphens and underscores.", "slug")
-	default:
-		apiError(w, status, err.Error())
-	}
-}
-
 // apiPageUnpublish takes the live page back to draft state.
 func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 	_, obj, ok := s.loadPage(w, r)
@@ -365,7 +344,7 @@ func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.unpublish(r.Context(), obj); err != nil {
-		apiError(w, http.StatusInternalServerError, "unpublish: "+err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"message": "Page unpublished"})
@@ -373,20 +352,12 @@ func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 
 // apiPageDelete removes the page, its subtree and the redirects that point at them.
 func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
-	base, obj, ok := s.loadPage(w, r)
+	_, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	if s.redirects != nil {
-		ids := append([]uint{base.ID}, s.subtreeIDs(r.Context(), obj)...)
-		for _, id := range ids {
-			if _, err := s.redirects.DeleteByPage(r.Context(), id); err != nil {
-				s.logf("redirects: cleaning up after page %d: %v", id, err)
-			}
-		}
-	}
-	if err := s.pages.DeletePage(r.Context(), base, true); err != nil {
-		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
+	if _, err := deletePage(s, r.Context(), obj, nil); err != nil {
+		s.saveError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

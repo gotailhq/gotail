@@ -199,7 +199,7 @@ func (s *Server) roleLabels() map[string]string {
 func (s *Server) apiUsersList(w http.ResponseWriter, r *http.Request) {
 	users, err := s.users.List(r.Context(), "email ASC")
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing users: "+err.Error())
+		s.fail(w, r, "listing users", err)
 		return
 	}
 	labels := s.roleLabels()
@@ -322,16 +322,17 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	if password != "" {
 		hash, err := auth.HashPassword(password)
 		if err != nil {
-			return refuse(http.StatusInternalServerError, err.Error())
+			s.fail(w, r, "hashing a password", err)
+			return false
 		}
 		b.PasswordHash = hash
 	}
 	if err := bindForm(reflect.ValueOf(u), in, accountFieldNames, false); err != nil {
-		formError(w, err)
+		s.saveError(w, r, err)
 		return false
 	}
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, u); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return false
 	}
 	store := s.users.Save
@@ -344,7 +345,8 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		if taken, _ := s.users.Count(ctx, "email = ? AND id <> ?", email, b.ID); taken > 0 {
 			return refuse(http.StatusBadRequest, "Another account already uses that email.")
 		}
-		return refuse(http.StatusInternalServerError, err.Error())
+		s.saveError(w, r, err)
+		return false
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, u)
 	if !active {
@@ -376,7 +378,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.users.Delete(r.Context(), b.ID); err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "deleting an account", err)
 		return
 	}
 	s.sessions.DestroyUser(b.ID)
@@ -392,7 +394,7 @@ func (s *Server) loadUser(w http.ResponseWriter, r *http.Request) (auth.UserMode
 	}
 	u, err := s.users.ByID(r.Context(), id)
 	if err != nil {
-		loadError(w, err, "user")
+		s.loadError(w, r, err, "user")
 		return nil, false
 	}
 	auditObject(r, "account", id, u.Base().Email)
@@ -415,7 +417,7 @@ func (s *Server) mayAssign(w http.ResponseWriter, r *http.Request, name string) 
 		return false
 	}
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "loading a group", err)
 		return false
 	}
 	if len(s.beyondCaller(r, role.Permissions)) > 0 {

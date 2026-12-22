@@ -108,7 +108,7 @@ func (s *Server) apiSnippetRevisions(w http.ResponseWriter, r *http.Request) {
 	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
 	revs, err := s.revisions.ListRevisions(ctx, contentType, id)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing revisions: "+err.Error())
+		s.fail(w, r, "listing revisions", err)
 		return
 	}
 	rows := make([]revisionRow, 0, len(revs))
@@ -153,7 +153,7 @@ func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) 
 	}
 	diffs, err := s.revisions.DiffRevisions(ctx, uint(fromID), uint(toID))
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "diff: "+err.Error())
+		s.fail(w, r, "comparing revisions", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": diffs})
@@ -176,7 +176,7 @@ func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Reques
 	}
 	res, err := s.revisions.CompareWithLive(r.Context(), uint(revID))
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "compare: "+err.Error())
+		s.fail(w, r, "comparing revisions", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": res.Fields})
@@ -200,7 +200,7 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return
 	}
 	if inst, err := s.snippetInstance(ctx, reg, id); err == nil {

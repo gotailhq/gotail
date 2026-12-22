@@ -109,7 +109,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
-		apiError(w, http.StatusInternalServerError, "listing snippets: "+err.Error())
+		s.fail(w, r, "listing snippets", err)
 		return
 	}
 	slicePtr := reflect.New(reflect.SliceOf(t)) // *[]T
@@ -118,7 +118,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		page = page.Limit(p.PerPage).Offset((p.Page - 1) * p.PerPage)
 	}
 	if err := page.Find(slicePtr.Interface()).Error; err != nil {
-		apiError(w, http.StatusInternalServerError, "listing snippets: "+err.Error())
+		s.fail(w, r, "listing snippets", err)
 		return
 	}
 	slice := slicePtr.Elem()
@@ -200,11 +200,11 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	}
 	formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
 	if err := bindForm(inst, vals, nil, false); err != nil {
-		formError(w, err)
+		s.saveError(w, r, err)
 		return
 	}
 	if err := s.saveSnippet(r.Context(), reg, inst); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return
 	}
 	auditObject(r, "snippet", snippetID(inst), snippetName(reg, inst))
@@ -223,7 +223,7 @@ func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.R
 	}
 	inst, err := s.snippetInstance(r.Context(), reg, id)
 	if err != nil {
-		loadError(w, err, "snippet")
+		s.loadError(w, r, err, "snippet")
 		return nil, reflect.Value{}, false
 	}
 	auditObject(r, "snippet", id, snippetName(reg, inst))
@@ -269,11 +269,11 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bindForm(inst, vals, nil, false); err != nil {
-		formError(w, err)
+		s.saveError(w, r, err)
 		return
 	}
 	if err := s.saveSnippet(r.Context(), reg, inst); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return
 	}
 	s.recordSnippetRevision(r.Context(), reg, inst, "")
@@ -286,7 +286,7 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.db.WithContext(r.Context()).Delete(inst.Interface()).Error; err != nil {
-		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, inst.Interface())

@@ -48,7 +48,7 @@ func TestStoreDocumentUpload(t *testing.T) {
 	if err == nil {
 		t.Fatalf("image upload should be rejected, got %+v", img)
 	}
-	if !strings.Contains(err.Error(), "Images library") {
+	if !strings.Contains(err.Error(), "under Images") {
 		t.Errorf("rejection = %q", err)
 	}
 

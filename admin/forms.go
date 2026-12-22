@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
@@ -412,16 +411,6 @@ func bindForm(inst reflect.Value, vals map[string]string, reserved map[string]bo
 		}
 	}
 	return nil
-}
-
-// formError answers a refused form.
-func formError(w http.ResponseWriter, err error) {
-	var refused *fieldError
-	if errors.As(err, &refused) {
-		apiFieldError(w, http.StatusBadRequest, refused.reason, refused.field)
-		return
-	}
-	apiError(w, http.StatusBadRequest, err.Error())
 }
 
 // modelExtraFields returns the fields a project's own model adds to a form of the

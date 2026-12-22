@@ -15,6 +15,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/cache"
+	"github.com/gotailhq/gotail/internal/refusal"
 )
 
 // Built-in role names: the groups seeded on the first run. After that they are ordinary
@@ -27,7 +28,7 @@ const (
 )
 
 // ErrRoleExists is returned when a group name is already taken.
-var ErrRoleExists = errors.New("rbac: role already exists")
+var ErrRoleExists = refusal.New("Another group already uses that name.")
 
 // Role is a group: a named set of permissions that accounts can be assigned to.
 type Role struct {
@@ -466,7 +467,7 @@ func (s *Store) CountUsers(name string) (int64, error) {
 func (s *Store) CreateRole(role Role, perms []Perm) error {
 	role.Name = NormalizeRoleName(role.Name)
 	if msg := ValidateRoleName(role.Name); msg != "" {
-		return errors.New(msg)
+		return refusal.New("%s", msg)
 	}
 	exists, err := s.RoleExists(role.Name)
 	if err != nil {
@@ -498,7 +499,7 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 	}
 	newName := NormalizeRoleName(role.Name)
 	if msg := ValidateRoleName(newName); msg != "" {
-		return errors.New(msg)
+		return refusal.New("%s", msg)
 	}
 	if newName != existing.Name {
 		exists, err := s.RoleExists(newName)
@@ -548,7 +549,7 @@ func (s *Store) DeleteRole(name string) error {
 		return err
 	}
 	if n > 0 {
-		return fmt.Errorf("%d account(s) still use this group. Move them to another group first.", n)
+		return refusal.New("%d account(s) still use this group. Move them to another group first.", n)
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("role_name = ?", role.Name).Delete(&RolePermission{}).Error; err != nil {

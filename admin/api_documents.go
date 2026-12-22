@@ -69,7 +69,7 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 		Offset: (p.Page - 1) * p.PerPage,
 	})
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "listing documents: "+err.Error())
+		s.fail(w, r, "listing documents", err)
 		return
 	}
 	rows := make([]documentRow, 0, len(docs))
@@ -106,7 +106,7 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	doc, err := s.mediaStore.UploadDocument(r.Context(), title, header.Filename, file, userID)
 	if err != nil {
-		uploadStoreError(w, err)
+		s.uploadStoreError(w, r, err)
 		return
 	}
 	auditObject(r, "document", doc.ID, doc.Title)
@@ -121,7 +121,7 @@ func (s *Server) loadDocument(w http.ResponseWriter, r *http.Request) (media.Doc
 	}
 	m, err := s.mediaStore.DocumentByID(r.Context(), id)
 	if err != nil {
-		loadError(w, err, "document")
+		s.loadError(w, r, err, "document")
 		return nil, false
 	}
 	auditObject(r, "document", id, m.Base().Title)
@@ -159,11 +159,11 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 		m.Base().Title = title
 	}
 	if err := bindForm(reflect.ValueOf(m), in, documentFieldNames, true); err != nil {
-		formError(w, err)
+		s.saveError(w, r, err)
 		return
 	}
 	if err := s.mediaStore.SaveDocument(r.Context(), m); err != nil {
-		saveError(w, err, http.StatusInternalServerError)
+		s.saveError(w, r, err)
 		return
 	}
 	s.searchDocument(r.Context(), m.Base().ID)
@@ -178,7 +178,7 @@ func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	id := m.Base().ID
 	if err := s.mediaStore.DeleteDocument(r.Context(), id); err != nil {
-		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
+		s.saveError(w, r, err)
 		return
 	}
 	s.searchDocumentRemoved(r.Context(), id)

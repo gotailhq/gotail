@@ -369,3 +369,23 @@ func TestResolveMissIsQuiet(t *testing.T) {
 		t.Errorf("a path with no redirect resolved to %+v", got)
 	}
 }
+
+func TestUpdateChecksTheDestination(t *testing.T) {
+	store, pages, site, home := newEnv(t)
+	ctx := context.Background()
+	rd := &redirect.Redirect{SiteID: site.ID, OldPath: "/prices", URL: "/pricing"}
+	if err := store.Create(ctx, rd); err != nil {
+		t.Fatal(err)
+	}
+	draft := &redirPage{}
+	draft.Title, draft.Slug = "Draft", "draft"
+	if err := pages.CreatePage(ctx, home, draft); err != nil {
+		t.Fatal(err)
+	}
+	served := mkPage(t, pages, home, "prices")
+	for name, id := range map[string]uint{"a draft": draft.ID, "the page at the old path": served.ID, "a page that is gone": 9999} {
+		if err := store.Update(ctx, &redirect.Redirect{ID: rd.ID, PageID: &id}); err == nil {
+			t.Errorf("the redirect was sent to %s", name)
+		}
+	}
+}

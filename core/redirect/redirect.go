@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/refusal"
 )
 
 // Redirect sends a path of a site to a page or to a URL, never both. A page destination
@@ -38,14 +39,18 @@ func (Redirect) TableName() string { return "redirects" }
 // ErrInvalid is returned for a redirect that must not be stored.
 var ErrInvalid = errors.New("redirect: invalid")
 
+func invalid(format string, args ...any) error {
+	return fmt.Errorf("%w: %w", ErrInvalid, refusal.New(format, args...))
+}
+
 // ErrExists is returned when the path already has a redirect on this site.
-var ErrExists = errors.New("redirect: this path already has a redirect")
+var ErrExists = refusal.New("This path already has a redirect.")
 
 // ErrPathInUse is returned when a live page serves the path, since the page would win.
-var ErrPathInUse = errors.New("redirect: a live page already serves this path")
+var ErrPathInUse = refusal.New("A live page is at this path, so visitors would never see the redirect.")
 
 // ErrSelf is returned when the destination page is served at the redirect's own path.
-var ErrSelf = errors.New("redirect: a page cannot be redirected to its own URL")
+var ErrSelf = refusal.New("A page cannot be redirected to its own address.")
 
 // Store reads and writes redirects.
 type Store struct {
@@ -92,6 +97,9 @@ func (s *Store) Create(ctx context.Context, r *Redirect) error {
 	if err := s.checkPathFree(ctx, r); err != nil {
 		return err
 	}
+	if err := s.checkDestination(ctx, r); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Create(r).Error; err != nil {
 		if isUniqueViolation(err) {
 			return ErrExists
@@ -110,6 +118,9 @@ func (s *Store) Update(ctx context.Context, r *Redirect) error {
 	r.SiteID = stored.SiteID
 	r.OldPath = stored.OldPath
 	if err := validate(r); err != nil {
+		return err
+	}
+	if err := s.checkDestination(ctx, r); err != nil {
 		return err
 	}
 	updates := map[string]any{
@@ -150,8 +161,7 @@ func (s *Store) CountByPage(ctx context.Context, pageID uint) (int64, error) {
 	return n, nil
 }
 
-// checkPathFree refuses a path that a live page serves, and a destination page that is
-// not published or is served at that path.
+// checkPathFree refuses a path that a live page serves.
 func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 	// OldPath is relative to the site's root page, not to the top of the tree.
 	root, err := s.rootPath(ctx, r.SiteID)
@@ -165,14 +175,24 @@ func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 	if live {
 		return ErrPathInUse
 	}
-	if r.PageID != nil && *r.PageID != 0 {
-		target, err := s.livePage(ctx, *r.PageID)
-		if err != nil {
-			return err // a destination that is gone or unpublished
-		}
-		if page.RelativeURL(root, target.Path) == r.OldPath {
-			return ErrSelf
-		}
+	return nil
+}
+
+// checkDestination refuses a page that is not published or is served at the old path.
+func (s *Store) checkDestination(ctx context.Context, r *Redirect) error {
+	if r.PageID == nil || *r.PageID == 0 {
+		return nil
+	}
+	target, err := s.livePage(ctx, *r.PageID)
+	if err != nil {
+		return err
+	}
+	root, err := s.rootPath(ctx, r.SiteID)
+	if err != nil {
+		return err
+	}
+	if page.RelativeURL(root, target.Path) == r.OldPath {
+		return ErrSelf
 	}
 	return nil
 }
@@ -204,18 +224,18 @@ func (s *Store) rootPath(ctx context.Context, siteID uint) (page.Ltree, error) {
 // validate checks that a redirect has a usable path and exactly one destination.
 func validate(r *Redirect) error {
 	if r.SiteID == 0 {
-		return fmt.Errorf("%w: no site", ErrInvalid)
+		return invalid("A site is required.")
 	}
 	if r.OldPath == "" || r.OldPath == "/" {
-		return fmt.Errorf("%w: the path must be a path below the site root", ErrInvalid)
+		return invalid("The old path has to be below the front page, such as /about-us.")
 	}
 	hasPage := r.PageID != nil && *r.PageID != 0
 	hasURL := strings.TrimSpace(r.URL) != ""
 	switch {
 	case hasPage && hasURL:
-		return fmt.Errorf("%w: a redirect goes to a page or to a URL, not both", ErrInvalid)
+		return invalid("Choose a page or enter a URL, not both.")
 	case !hasPage && !hasURL:
-		return fmt.Errorf("%w: a redirect needs a destination", ErrInvalid)
+		return invalid("Choose the page or enter the URL to send visitors to.")
 	}
 	if hasURL {
 		r.URL = strings.TrimSpace(r.URL)
@@ -231,7 +251,7 @@ func validate(r *Redirect) error {
 func ValidateURL(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return fmt.Errorf("%w: empty URL", ErrInvalid)
+		return invalid("A URL is required.")
 	}
 	if raw == "#" {
 		return nil
@@ -244,13 +264,13 @@ func ValidateURL(raw string) error {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || !u.IsAbs() || u.Host == "" {
-		return fmt.Errorf("%w: %q is not an absolute URL or a path", ErrInvalid, raw)
+		return invalid("“%s” is not a URL such as https://example.com/news or a path such as /news.", raw)
 	}
 	switch u.Scheme {
 	case "http", "https":
 		return nil
 	default:
-		return fmt.Errorf("%w: %q is not an http or https URL", ErrInvalid, raw)
+		return invalid("“%s” does not start with http:// or https://.", raw)
 	}
 }
 

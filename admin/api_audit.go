@@ -55,7 +55,7 @@ func (s *Server) apiAuditList(w http.ResponseWriter, r *http.Request) {
 
 	entries, total, err := s.audit.List(r.Context(), filter)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "listing the audit log", err)
 		return
 	}
 	emails := s.auditEmails(r.Context(), entries)
@@ -83,7 +83,7 @@ func (s *Server) apiAuditActions(w http.ResponseWriter, r *http.Request) {
 	}
 	actions, err := s.audit.Actions(r.Context())
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "loading an audit entry", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"actions": actions})
@@ -106,7 +106,7 @@ func (s *Server) apiAuditExport(w http.ResponseWriter, r *http.Request) {
 
 	entries, total, err := s.audit.List(r.Context(), filter)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "reading the audit log", err)
 		return
 	}
 	s.recordAction(r, sessionUserID(r), "audit.export", "audit", nil, http.StatusOK,

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gotailhq/gotail/core/hooks"
+	"github.com/gotailhq/gotail/internal/refusal"
 	"gorm.io/gorm"
 )
 
@@ -571,7 +572,7 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 		return nil, err
 	}
 	if _, _, _, err := imageHeader(data); err == nil {
-		return nil, errors.New("media: image files belong to the Images library")
+		return nil, refusal.New("This file is an image. Upload it under Images.")
 	}
 	filename = baseName(strings.TrimSpace(filename))
 	ext := strings.ToLower(filepath.Ext(filename))
