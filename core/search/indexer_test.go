@@ -87,7 +87,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 
 	store := page.NewStore(db)
 	backend := search.NewSimpleBackend(db)
-	indexer := search.NewIndexer(db, backend)
+	indexer := search.NewIndexer(page.NewStore(db), backend)
 
 	root, err := store.EnsureAbstractRoot(ctx)
 	if err != nil {
@@ -226,7 +226,7 @@ func TestIndexerIsIdempotentAndRebuilds(t *testing.T) {
 	}
 	ctx := context.Background()
 	backend := search.NewSimpleBackend(db)
-	indexer := search.NewIndexer(db, backend)
+	indexer := search.NewIndexer(page.NewStore(db), backend)
 
 	entry := search.Entry{Type: search.SnippetKey("idx_authors"), ID: 1, Title: "Ada", Body: "first", TypeLabel: "Snippet: Authors"}
 	if err := indexer.Index(ctx, entry); err != nil {

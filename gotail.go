@@ -593,7 +593,7 @@ func (a *App) SearchIndexer() *search.Indexer { return a.searchIndexer() }
 
 func (a *App) searchIndexer() *search.Indexer {
 	a.indexOnce.Do(func() {
-		a.indexer = search.NewIndexer(a.db, a.searchB)
+		a.indexer = search.NewIndexer(a.pages, a.searchB)
 	})
 	return a.indexer
 }
@@ -611,6 +611,12 @@ func (a *App) watchContentForSearch() {
 	hooks.AfterPublish(index)
 	// The index also records whether a page is live.
 	hooks.AfterUnpublish(index)
+	hooks.AfterMove(func(ctx context.Context, p *page.BasePage, _, _ string) error {
+		if err := a.searchIndexer().IndexPagesBelow(ctx, p); err != nil {
+			a.logger.Error("gotail: indexing the pages below a moved page", "error", err)
+		}
+		return index(ctx, p)
+	})
 	hooks.AfterDelete(func(ctx context.Context, p *page.BasePage) error {
 		if p.ContentType == "" || p.ID == 0 {
 			return nil

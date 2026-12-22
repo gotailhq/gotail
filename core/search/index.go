@@ -22,12 +22,14 @@ type Indexer struct {
 	mediaStore *media.Store
 }
 
-// NewIndexer builds an indexer over db that feeds backend.
-func NewIndexer(db *gorm.DB, backend SearchBackend) *Indexer {
+// NewIndexer builds an indexer that reads the pages of store, and all else from the same
+// database, and feeds backend.
+func NewIndexer(store *page.Store, backend SearchBackend) *Indexer {
+	db := store.DB()
 	return &Indexer{
 		db:         db,
 		backend:    backend,
-		pageStore:  page.NewStore(db),
+		pageStore:  store,
 		mediaStore: media.NewStore(db, media.NewLocalBackend("")),
 	}
 }
@@ -102,7 +104,7 @@ func (x *Indexer) Rebuild(ctx context.Context) error {
 		name string
 		run  func(context.Context) error
 	}{
-		{"pages", x.indexPages},
+		{"pages", x.IndexPages},
 		{"snippets", x.indexSnippets},
 		{"settings", x.indexSettings},
 		{"media", x.indexMedia},
@@ -212,31 +214,20 @@ func (x *Indexer) IndexDocument(ctx context.Context, id uint) error {
 	return x.Index(ctx, DocumentEntry(m))
 }
 
-// indexPages indexes the pages of every type that has fields of its own.
-func (x *Indexer) indexPages(ctx context.Context) error {
-	for _, contentType := range page.AllPageTypes() {
-		if contentType == page.RootPageContentType {
-			continue
-		}
-		view := page.ViewName(contentType)
-		if view == "" {
-			continue
-		}
-		ids, err := x.viewIDs(ctx, view)
-		if err != nil {
+// IndexPages indexes every page. A change to the sites changes their URLs.
+func (x *Indexer) IndexPages(ctx context.Context) error {
+	return x.IndexPagesBelow(ctx, &page.BasePage{Path: page.RootPath})
+}
+
+// IndexPagesBelow indexes every page below p. Their URLs change when p moves.
+func (x *Indexer) IndexPagesBelow(ctx context.Context, p *page.BasePage) error {
+	pages, err := x.pageStore.GetDescendants(ctx, p)
+	if err != nil {
+		return fmt.Errorf("search: listing pages: %w", err)
+	}
+	for i := range pages {
+		if err := x.indexPage(ctx, &pages[i]); err != nil {
 			return err
-		}
-		for _, id := range ids {
-			base, err := x.pageStore.GetPage(ctx, id)
-			if errors.Is(err, page.ErrNotFound) {
-				continue // deleted between the listing and the read
-			}
-			if err != nil {
-				return fmt.Errorf("reading page %d: %w", id, err)
-			}
-			if err := x.indexPage(ctx, base); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
@@ -287,21 +278,4 @@ func (x *Indexer) indexMedia(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-func (x *Indexer) viewIDs(ctx context.Context, view string) ([]uint, error) {
-	var ids []uint
-	sql := fmt.Sprintf("SELECT id FROM %s", quoteIdent(x.db, view))
-	if err := x.db.WithContext(ctx).Raw(sql).Scan(&ids).Error; err != nil {
-		return nil, fmt.Errorf("listing %s: %w", view, err)
-	}
-	return ids, nil
-}
-
-// quoteIdent quotes a name without escaping it: use registry names, never request data.
-func quoteIdent(db *gorm.DB, name string) string {
-	if db != nil && db.Dialector.Name() == "postgres" {
-		return `"` + name + `"`
-	}
-	return "`" + name + "`"
 }

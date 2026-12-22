@@ -53,7 +53,7 @@ func hasTitle(rows []map[string]any, title string) bool {
 
 func TestSearchEndpoint(t *testing.T) {
 	env := newEnv(t)
-	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
+	indexer := search.NewIndexer(page.NewStore(env.db), search.NewSimpleBackend(env.db))
 	ctx := context.Background()
 
 	for _, e := range []search.Entry{
@@ -129,7 +129,7 @@ func TestSearchEndpoint(t *testing.T) {
 // A link is not a permission check, so a result the account may not open is not sent.
 func TestSearchRespectsPermissions(t *testing.T) {
 	env := newEnv(t)
-	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
+	indexer := search.NewIndexer(page.NewStore(env.db), search.NewSimpleBackend(env.db))
 	ctx := context.Background()
 
 	for _, e := range []search.Entry{
@@ -180,7 +180,7 @@ func TestSearchRespectsPermissions(t *testing.T) {
 // The index may still hold rows of a type that is no longer registered.
 func TestSearchStaleRowsAreNotOffered(t *testing.T) {
 	env := newEnv(t)
-	indexer := search.NewIndexer(env.db, search.NewSimpleBackend(env.db))
+	indexer := search.NewIndexer(page.NewStore(env.db), search.NewSimpleBackend(env.db))
 	ctx := context.Background()
 
 	for _, e := range []search.Entry{

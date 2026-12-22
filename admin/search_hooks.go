@@ -19,6 +19,10 @@ func (s *Server) searchIndex(ctx context.Context, fn func(*search.Indexer) error
 	}
 }
 
+func (s *Server) searchPages(ctx context.Context) {
+	s.searchIndex(ctx, func(x *search.Indexer) error { return x.IndexPages(ctx) })
+}
+
 func (s *Server) searchSnippet(ctx context.Context, table string, id uint) {
 	s.searchIndex(ctx, func(x *search.Indexer) error { return x.IndexSnippet(ctx, table, id) })
 }

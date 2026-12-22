@@ -125,6 +125,7 @@ func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auditObject(r, "site", site.ID, site.Hostname)
+	s.searchPages(r.Context())
 	writeJSON(w, http.StatusCreated, H{"id": site.ID})
 }
 
@@ -143,6 +144,7 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.searchPages(r.Context())
 	writeJSON(w, http.StatusOK, H{"message": "Site saved"})
 }
 
@@ -155,6 +157,7 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
+	s.searchPages(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
 

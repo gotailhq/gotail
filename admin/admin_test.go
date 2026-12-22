@@ -226,7 +226,7 @@ func newEnv(t *testing.T) *testEnv {
 	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {"admin.save": "Save"}})
 
 	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site",
-		search.NewIndexer(db, search.NewSimpleBackend(db)), redirect.NewStore(db))
+		search.NewIndexer(page.NewStore(db), search.NewSimpleBackend(db)), redirect.NewStore(db))
 
 	ctx := context.Background()
 	if _, err := pages.EnsureAbstractRoot(ctx); err != nil {
@@ -281,7 +281,7 @@ func (e *testEnv) restart(t *testing.T) {
 	e.sessions = auth.NewStore(e.db, 0)
 	e.sessions.Configure(auth.NewUserStore(e.db), testutil.SecretKey)
 	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, e.catalog, "Test Site",
-		search.NewIndexer(e.db, search.NewSimpleBackend(e.db)), redirect.NewStore(e.db))
+		search.NewIndexer(page.NewStore(e.db), search.NewSimpleBackend(e.db)), redirect.NewStore(e.db))
 }
 
 // doJSON sends a request with an optional JSON body and returns the parsed response.
