@@ -280,3 +280,21 @@ func TestSubtreeReadIsIndexed(t *testing.T) {
 		t.Errorf("descendants read is not a range on the path index: %s", plan)
 	}
 }
+
+func TestGetPagesTakesAnyNumberOfIDs(t *testing.T) {
+	registerTestTypes(t)
+	db := testutil.NewTestDB(t, &page.BasePage{})
+	last := page.BasePage{Title: "Last", Slug: "last", Path: "last", ContentType: "section.SectionPage"}
+	last.ID = 40000
+	if err := db.Create(&last).Error; err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]uint, 40000)
+	for i := range ids {
+		ids[i] = uint(i + 1)
+	}
+	pages, err := page.NewStore(db).GetPages(context.Background(), ids)
+	if err != nil || len(pages) != 1 || pages[40000].Title != "Last" {
+		t.Errorf("GetPages = %v, %v", pages, err)
+	}
+}

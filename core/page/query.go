@@ -2,6 +2,7 @@ package page
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -182,18 +183,16 @@ func (s *Store) GetPages(ctx context.Context, ids []uint) (map[uint]BasePage, er
 			wanted = append(wanted, id)
 		}
 	}
-	if len(wanted) == 0 {
-		return out, nil
-	}
-	var rows []BasePage
-	if err := s.db.WithContext(ctx).
-		Model(&BasePage{}).
-		Where("id IN ?", wanted).
-		Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	for i := range rows {
-		out[rows[i].ID] = rows[i]
+	// A statement holds a limited number of values.
+	for some := range slices.Chunk(wanted, 1000) {
+		var rows []BasePage
+		if err := s.db.WithContext(ctx).Where("id IN ?", some).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		s.stampURLs(ctx, rows)
+		for i := range rows {
+			out[rows[i].ID] = rows[i]
+		}
 	}
 	return out, nil
 }

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/redirect"
 )
@@ -182,6 +184,37 @@ func TestRedirectsAPI(t *testing.T) {
 		map[string]string{"site": siteID, "old_path": "/nope", "url": "/x"})
 	if w.Code != http.StatusForbidden {
 		t.Errorf("editor create = %d, want 403", w.Code)
+	}
+}
+
+func TestRedirectsListReadsItsPagesAtOnce(t *testing.T) {
+	env := newEnv(t)
+	site, home := createTestSite(t, env)
+	siteID, _ := strconv.Atoi(site)
+	homeID, _ := strconv.Atoi(home)
+	pageID := uint(homeID)
+	for i := range 20 {
+		rd := redirect.Redirect{SiteID: uint(siteID), OldPath: fmt.Sprintf("/old-%d", i), PageID: &pageID}
+		if err := env.db.Create(&rd).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := 0
+	count := func(tx *gorm.DB) {
+		if tx.Statement.Table == (page.BasePage{}).TableName() {
+			reads++
+		}
+	}
+	if err := env.db.Callback().Query().After("gorm:query").Register("count", count); err != nil {
+		t.Fatal(err)
+	}
+	_, out := doJSON(t, env, "GET", "/admin/api/redirects", env.admin, nil)
+	rows := redirectRows(t, out)
+	if len(rows) != 20 || rows[19]["to"] != "Home" || rows[19]["to_url"] != "/" {
+		t.Errorf("redirects = %v", rows)
+	}
+	if reads > 2 {
+		t.Errorf("the pages were read %d times: once is for the redirects and once for the sites", reads)
 	}
 }
 

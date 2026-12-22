@@ -34,7 +34,6 @@ type redirectRow struct {
 	Broken bool `json:"broken,omitempty"`
 }
 
-// apiRedirectsList returns the redirects of every site.
 func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sites, err := s.pages.ListSites(ctx)
@@ -49,14 +48,35 @@ func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
 			apiError(w, http.StatusInternalServerError, "listing redirects: "+err.Error())
 			return
 		}
-		for _, rd := range redirects {
-			rows = append(rows, s.redirectRow(ctx, site, rd))
+		siteRows, err := s.redirectRows(ctx, site, redirects)
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, "loading the destinations: "+err.Error())
+			return
 		}
+		rows = append(rows, siteRows...)
 	}
 	writeJSON(w, http.StatusOK, H{"redirects": rows})
 }
 
-func (s *Server) redirectRow(ctx context.Context, site page.Site, rd redirect.Redirect) redirectRow {
+func (s *Server) redirectRows(ctx context.Context, site page.Site, redirects []redirect.Redirect) ([]redirectRow, error) {
+	var ids []uint
+	for _, rd := range redirects {
+		if rd.PageID != nil {
+			ids = append(ids, *rd.PageID)
+		}
+	}
+	pages, err := s.pages.GetPages(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]redirectRow, len(redirects))
+	for i, rd := range redirects {
+		rows[i] = newRedirectRow(site, rd, pages)
+	}
+	return rows, nil
+}
+
+func newRedirectRow(site page.Site, rd redirect.Redirect, pages map[uint]page.BasePage) redirectRow {
 	row := redirectRow{
 		ID:        rd.ID,
 		OldPath:   rd.OldPath,
@@ -69,8 +89,8 @@ func (s *Server) redirectRow(ctx context.Context, site page.Site, rd redirect.Re
 	}
 	if rd.PageID != nil && *rd.PageID != 0 {
 		row.ToKind = "page"
-		p, err := s.pages.GetPage(ctx, *rd.PageID)
-		if err != nil {
+		p, ok := pages[*rd.PageID]
+		if !ok {
 			row.Broken = true
 			row.To = "a page that no longer exists"
 			return row
@@ -163,7 +183,12 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 	// A deleted site leaves the hostname empty.
 	var site page.Site
 	_ = s.db.WithContext(ctx).First(&site, rd.SiteID).Error
-	writeJSON(w, http.StatusOK, H{"redirect": s.redirectRow(ctx, site, *rd), "fields": fields})
+	rows, err := s.redirectRows(ctx, site, []redirect.Redirect{*rd})
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "loading the destination: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, H{"redirect": rows[0], "fields": fields})
 }
 
 func (s *Server) loadRedirect(w http.ResponseWriter, r *http.Request) (*redirect.Redirect, bool) {
