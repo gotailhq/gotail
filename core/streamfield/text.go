@@ -10,37 +10,53 @@ import (
 func (s Schema[T]) Text() string {
 	var b strings.Builder
 	for _, item := range s.Items {
-		writeBlockText(&b, item.Value)
+		var value any
+		if err := json.Unmarshal(item.Value, &value); err != nil {
+			continue
+		}
+		var view BlockView
+		if block, ok := blockOf(s.allowedBlocks(), item.Type); ok {
+			view = DescribeBlock(block)
+		}
+		writeWords(&b, view, value)
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// writeBlockText appends the text inside a stored block payload.
-func writeBlockText(b *strings.Builder, raw json.RawMessage) {
-	if len(raw) == 0 {
-		return
+// writeWords appends the words of a value. The stored value of a choice is none.
+func writeWords(b *strings.Builder, view BlockView, v any) {
+	fields, isStruct := v.(map[string]any)
+	switch {
+	case view.Kind == "choice" || view.Kind == "multi_choice":
+	case view.Kind == "struct" && isStruct:
+		for _, f := range view.Fields {
+			writeWords(b, f.Block, fields[f.Name])
+		}
+	default:
+		writeValueText(b, view, v)
 	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return
-	}
-	writeValueText(b, v)
 }
 
-func writeValueText(b *strings.Builder, v any) {
+func writeValueText(b *strings.Builder, view BlockView, v any) {
 	switch val := v.(type) {
 	case string:
 		b.WriteString(" ")
 		b.WriteString(stripMarkup(val))
 	case []any:
 		for _, item := range val {
-			writeValueText(b, item)
+			writeValueText(b, view, item)
 		}
 	case map[string]any:
 		// A nested item holds its type under "type" and its content under "value".
 		if _, isItem := val["type"]; isItem {
 			if inner, ok := val["value"]; ok {
-				writeValueText(b, inner)
+				var nested BlockView
+				for _, allowed := range view.Allowed {
+					if allowed.Type == val["type"] {
+						nested = allowed
+					}
+				}
+				writeWords(b, nested, inner)
 				return
 			}
 		}
@@ -48,7 +64,7 @@ func writeValueText(b *strings.Builder, v any) {
 			if skipKey(key) {
 				continue
 			}
-			writeValueText(b, inner)
+			writeValueText(b, view, inner)
 		}
 	}
 }

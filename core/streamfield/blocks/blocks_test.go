@@ -644,3 +644,38 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 		}
 	}
 }
+
+var wordsBlocks []streamfield.Block
+
+type wordsSchema struct{}
+
+func (wordsSchema) Blocks() []streamfield.Block { return wordsBlocks }
+
+func TestWordsOfAStream(t *testing.T) {
+	setup(t)
+	mode := blocks.RegisterChoiceBlock("words_mode", blocks.ChoiceOption{Value: "dark", Label: "Night mode"})
+	tags := blocks.RegisterMultipleChoiceBlock("words_tags", blocks.ChoiceOption{Value: "wide", Label: "Wide"})
+	hero := blocks.RegisterStructBlock("words_hero",
+		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "mode", Block: mode},
+		blocks.StructField{Name: "body", Block: blocks.RichTextBlock{}},
+	)
+	wordsBlocks = []streamfield.Block{hero, mode, tags, blocks.BlockQuoteBlock{}, blocks.RegisterStreamBlock("words_nested", hero, mode)}
+	var s streamfield.Schema[wordsSchema]
+	const value = `{"mode":"dark","body":"<p>and <b>welcome</b></p>","title":"Hello"}`
+	stored := `{"items":[
+		{"type":"words_hero","value":` + value + `},
+		{"type":"words_mode","value":"dark"},
+		{"type":"words_tags","value":["wide"]},
+		{"type":"block_quote","value":{"citation":"Ada","content":"Quoted"}},
+		{"type":"words_nested","value":{"items":[{"type":"words_mode","value":"dark"},{"type":"words_hero","value":` + value + `}]}},
+		{"type":"gone","value":"Still here"}]}`
+	if err := s.Scan(stored); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 { // Go walks a map in another order each time
+		if got, want := s.Text(), "Hello and welcome Quoted Ada Hello and welcome Still here"; got != want {
+			t.Errorf("the words are %q, want %q", got, want)
+		}
+	}
+}
