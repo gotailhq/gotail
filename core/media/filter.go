@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"math"
 	"strconv"
 	"strings"
 
@@ -162,72 +163,44 @@ func encodeImage(img image.Image, srcFormat, wantFormat string, quality int) ([]
 	return buf.Bytes(), nil
 }
 
+// applyFilters runs the resize steps. The focal point is in pixels of src, and is the centre
+// when it is nil.
 func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image.Image, error) {
 	img := src
-	b := src.Bounds()
+	w, h := float64(src.Bounds().Dx()), float64(src.Bounds().Dy())
+	fx, fy := w/2, h/2
+	if focalX != nil {
+		fx = float64(*focalX)
+	}
+	if focalY != nil {
+		fy = float64(*focalY)
+	}
+	// resize makes the part of img that starts at x, y and is cw by ch into an nw by nh image.
+	resize := func(x, y, cw, ch, nw, nh float64) {
+		nw, nh = max(1, math.Round(nw)), max(1, math.Round(nh))
+		part := image.Rect(int(x), int(y), int(x+cw), int(y+ch)).Add(img.Bounds().Min)
+		dst := image.NewRGBA(image.Rect(0, 0, int(nw), int(nh)))
+		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, part, xdraw.Src, nil)
+		img, fx, fy, w, h = dst, (fx-x)*nw/cw, (fy-y)*nh/ch, nw, nh
+	}
 	for _, f := range filters {
+		fw, fh := float64(f.Width), float64(f.Height)
 		switch f.Op {
-		case "width", "height":
-			w, h := b.Dx(), b.Dy()
-			var nw, nh int
-			if f.Op == "width" {
-				nw = f.Width
-				nh = (h*nw + w/2) / w
-			} else {
-				nh = f.Height
-				nw = (w*nh + h/2) / h
-			}
-			img = scale(img, nw, nh)
-			b = img.Bounds()
+		case "width":
+			resize(0, 0, w, h, fw, h*fw/w)
+		case "height":
+			resize(0, 0, w, h, w*fh/h, fh)
 		case "max":
-			w, h := b.Dx(), b.Dy()
-			if w <= f.Width && h <= f.Height {
-				continue // already fits; never upscale
+			if r := min(fw/w, fh/h); r < 1 { // never upscale
+				resize(0, 0, w, h, w*r, h*r)
 			}
-			rw := float64(f.Width) / float64(w)
-			rh := float64(f.Height) / float64(h)
-			r := rw
-			if rh < r {
-				r = rh
-			}
-			img = scale(img, int(float64(w)*r), int(float64(h)*r))
-			b = img.Bounds()
 		case "fill":
-			w, h := b.Dx(), b.Dy()
-			// Scale to cover the target box ("fill" semantics).
-			rw := float64(f.Width) / float64(w)
-			rh := float64(f.Height) / float64(h)
-			r := rw
-			if rh > r {
-				r = rh
-			}
-			sw, sh := int(float64(w)*r), int(float64(h)*r)
-			if sw < f.Width || sh < f.Height {
-				sw, sh = f.Width, f.Height
-			}
-			img = scale(img, sw, sh)
-			b = img.Bounds()
-			// Crop to exactly WxH.
-			cx, cy := b.Dx()/2, b.Dy()/2
-			if focalX != nil {
-				cx = *focalX
-			}
-			if focalY != nil {
-				cy = *focalY
-			}
-			x0 := cx - f.Width/2
-			y0 := cy - f.Height/2
-			if x0 < b.Min.X {
-				x0 = b.Min.X
-			}
-			if y0 < b.Min.Y {
-				y0 = b.Min.Y
-			}
-			cropped := image.NewRGBA(image.Rect(0, 0, f.Width, f.Height))
-			srcRect := image.Rect(x0, y0, x0+f.Width, y0+f.Height)
-			xdraw.Draw(cropped, cropped.Bounds(), img, srcRect.Min, xdraw.Src)
-			img = cropped
-			b = img.Bounds()
+			r := max(fw/w, fh/h)
+			cw := min(w, max(1, math.Round(fw/r)))
+			ch := min(h, max(1, math.Round(fh/r)))
+			x := min(max(math.Round(fx-cw/2), 0), w-cw)
+			y := min(max(math.Round(fy-ch/2), 0), h-ch)
+			resize(x, y, cw, ch, fw, fh)
 		case "format", "quality":
 			// Handled at encode time.
 		default:
@@ -235,11 +208,4 @@ func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image
 		}
 	}
 	return img, nil
-}
-
-// scale resizes img to exactly w×h using Catmull-Rom interpolation.
-func scale(src image.Image, w, h int) image.Image {
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Src, nil)
-	return dst
 }
