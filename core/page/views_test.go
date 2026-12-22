@@ -153,7 +153,7 @@ func TestViewSeesEdits(t *testing.T) {
 	}
 	post := obj.(*BlogPostPage)
 	post.Excerpt = "Updated excerpt"
-	if err := store.SavePage(ctx, post); err != nil {
+	if err := store.Publish(ctx, post); err != nil {
 		t.Fatal(err)
 	}
 
@@ -208,5 +208,37 @@ func TestViewNameForTypeWithoutExtras(t *testing.T) {
 	}
 	if got := page.ViewName("nope.Nope"); got != "" {
 		t.Errorf("ViewName for an unregistered type = %q, want empty", got)
+	}
+}
+
+// ReservedNamesPage has fields whose column names are SQL keywords.
+type ReservedNamesPage struct {
+	page.BasePage `gorm:"embedded"`
+	Order         int    `json:"order"`
+	From          string `json:"from"`
+}
+
+func (ReservedNamesPage) ContentType() string          { return "test.ReservedNamesPage" }
+func (ReservedNamesPage) AllowedParentTypes() []string { return nil }
+func (ReservedNamesPage) AllowedChildTypes() []string  { return nil }
+func (ReservedNamesPage) TemplatePath() string         { return "" }
+
+func TestViewWithReservedColumnNames(t *testing.T) {
+	store, root := newTestStore(t)
+	page.RegisterPageType(&ReservedNamesPage{})
+	if err := page.MigrateExtras(store.DB()); err != nil {
+		t.Fatal(err)
+	}
+	p := &ReservedNamesPage{Order: 3, From: "Kyiv"}
+	p.Title, p.Slug = "Trip", "trip"
+	if err := store.CreatePage(context.Background(), root, p); err != nil {
+		t.Fatal(err)
+	}
+	var got []ReservedNamesPage
+	if err := store.DB().Table(page.ViewName(p.ContentType())).Find(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Order != 3 || got[0].From != "Kyiv" || got[0].Title != "Trip" {
+		t.Errorf("view rows = %+v", got)
 	}
 }

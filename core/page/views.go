@@ -44,7 +44,7 @@ func CreateViews(db *gorm.DB) error {
 		return err
 	}
 	for ct := range AllViewNames() {
-		ddl, err := viewDDL(ct)
+		ddl, err := viewDDL(db, ct)
 		if err != nil {
 			return err
 		}
@@ -76,14 +76,14 @@ func dropManagedViews(ctx context.Context, db *gorm.DB) error {
 		if !strings.HasPrefix(name, viewPrefix) {
 			continue
 		}
-		if err := db.WithContext(ctx).Exec("DROP VIEW IF EXISTS " + name).Error; err != nil {
+		if err := db.WithContext(ctx).Exec("DROP VIEW IF EXISTS " + db.Statement.Quote(name)).Error; err != nil {
 			return fmt.Errorf("page: dropping view %s: %w", name, err)
 		}
 	}
 	return nil
 }
 
-func viewDDL(contentType string) (string, error) {
+func viewDDL(db *gorm.DB, contentType string) (string, error) {
 	table := ExtrasTableName(contentType)
 	view := ViewName(contentType)
 	if table == "" || view == "" {
@@ -101,13 +101,15 @@ func viewDDL(contentType string) (string, error) {
 
 	selects := make([]string, 0, len(cols)+len(extras))
 	for _, c := range cols {
-		selects = append(selects, "p."+c)
+		selects = append(selects, "p."+db.Statement.Quote(c))
 	}
-	selects = append(selects, extras...)
+	for _, c := range extras {
+		selects = append(selects, "x."+db.Statement.Quote(c))
+	}
 
 	return fmt.Sprintf(
 		"CREATE VIEW %s AS SELECT %s FROM pages p JOIN %s x ON x.base_id = p.id",
-		view, strings.Join(selects, ", "), table,
+		db.Statement.Quote(view), strings.Join(selects, ", "), db.Statement.Quote(table),
 	), nil
 }
 
