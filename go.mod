@@ -3,7 +3,7 @@ module github.com/gotailhq/gotail
 go 1.26.0
 
 require (
-	github.com/chai2010/webp v1.4.0
+	github.com/deepteams/webp v1.2.9
 	github.com/glebarez/sqlite v1.11.0
 	github.com/microcosm-cc/bluemonday v1.0.27
 	golang.org/x/crypto v0.57.0

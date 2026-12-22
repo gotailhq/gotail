@@ -11,7 +11,7 @@ import (
 	"image/jpeg"
 	"image/png"
 
-	"github.com/chai2010/webp"
+	"github.com/deepteams/webp"
 
 	"github.com/gotailhq/gotail/internal/refusal"
 )
@@ -58,7 +58,9 @@ func encodeImage(img image.Image, format string, quality int) ([]byte, error) {
 	var err error
 	switch format {
 	case "webp":
-		err = webp.Encode(&buf, img, &webp.Options{Quality: float32(quality)})
+		options := webp.DefaultOptions()
+		options.Quality = float32(quality)
+		err = webp.Encode(&buf, img, options)
 	case "jpeg":
 		err = jpeg.Encode(&buf, flatten(img), &jpeg.Options{Quality: quality})
 	case "png":

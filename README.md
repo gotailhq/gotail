@@ -43,7 +43,7 @@
 
 ## ⚙️Installation
 
-Install the CLI, which starts new projects. Go 1.26 or newer is required, and a C compiler (gcc or clang) for WebP images:
+Install the CLI, which starts new projects. Go 1.26 or newer is required:
 
 ```sh
 go install github.com/gotailhq/gotail/cmd/gotail@latest

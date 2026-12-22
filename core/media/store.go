@@ -378,7 +378,6 @@ func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) 
 	return &rds[0], nil
 }
 
-// thumbSpec is the rendition the admin's lists show.
 const thumbSpec = "max-128x128|format-webp"
 
 // Thumbnail returns the small copy of an image that lists show, making it if needed.
