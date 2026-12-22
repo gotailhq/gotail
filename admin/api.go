@@ -11,6 +11,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // listPaging is the parsed query of a list endpoint. Without page or per_page the whole
@@ -442,7 +443,7 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePag
 // findPage loads one page and its concrete type. The hidden root is refused.
 func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.PageInterface, error) {
 	var base page.BasePage
-	if err := s.db.WithContext(ctx).First(&base, id).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), &base, id); err != nil {
 		return nil, nil, err
 	}
 	if page.IsRoot(&base) {

@@ -15,6 +15,7 @@ import (
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/versioning"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 type siteRow struct {
@@ -184,7 +185,7 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site
 		return refuse("Root page is required.")
 	}
 	var root page.BasePage
-	if err := s.db.WithContext(r.Context()).First(&root, uint(rootID)).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(r.Context()), &root, uint(rootID)); err != nil {
 		return refuse("Unknown root page.")
 	}
 	if page.IsRoot(&root) {

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/gotailhq/gotail/core/cache"
+	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
 	"gorm.io/gorm"
 )
@@ -136,8 +137,12 @@ func (s *Store) ListSites(ctx context.Context) ([]Site, error) {
 // GetSite loads a site by ID.
 func (s *Store) GetSite(ctx context.Context, id uint) (*Site, error) {
 	var out Site
-	if err := s.db.WithContext(ctx).First(&out, id).Error; err != nil {
+	err := lookup.First(s.db.WithContext(ctx), &out, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
 	}
 	return &out, nil
 }
@@ -149,7 +154,7 @@ func (s *Store) CreateSite(ctx context.Context, site *Site) error {
 	}
 	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
 	var dup Site
-	err := s.db.WithContext(ctx).Where("hostname = ?", site.Hostname).First(&dup).Error
+	err := lookup.First(s.db.WithContext(ctx).Where("hostname = ?", site.Hostname), &dup)
 	if err == nil {
 		return refusal.New("Another site already uses the hostname %s.", site.Hostname)
 	}
@@ -173,7 +178,7 @@ func (s *Store) UpdateSite(ctx context.Context, site Site) error {
 	}
 	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
 	var dup Site
-	err := s.db.WithContext(ctx).Where("hostname = ? AND id <> ?", site.Hostname, site.ID).First(&dup).Error
+	err := lookup.First(s.db.WithContext(ctx).Where("hostname = ? AND id <> ?", site.Hostname, site.ID), &dup)
 	if err == nil {
 		return refusal.New("Another site already uses the hostname %s.", site.Hostname)
 	}

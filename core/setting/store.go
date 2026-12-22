@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/internal/formfield"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // Store reads and writes the single row of setting type T.
@@ -23,7 +24,7 @@ func NewStore[T any](db *gorm.DB) *Store[T] {
 // Get loads the row. It returns gorm.ErrRecordNotFound before the first save.
 func (s *Store[T]) Get(ctx context.Context) (*T, error) {
 	var item T
-	if err := s.db.WithContext(ctx).First(&item).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), &item); err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -35,7 +36,7 @@ func (s *Store[T]) Save(ctx context.Context, item *T) error {
 		return errors.New("setting: cannot save nil item")
 	}
 	var existing T
-	err := s.db.WithContext(ctx).First(&existing).Error
+	err := lookup.First(s.db.WithContext(ctx), &existing)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return s.db.WithContext(ctx).Create(item).Error
 	}

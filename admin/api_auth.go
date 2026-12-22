@@ -9,6 +9,7 @@ import (
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // apiLogin checks the credentials and sets the session cookie. A failed sign-in has no
@@ -157,7 +158,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 // accountOf returns the parts of the account that the session does not carry.
 func (s *Server) accountOf(userID uint) *auth.User {
 	u := auth.NewUser() // allocated from the registered model, not a hardcoded one
-	if err := s.db.Select("role", "first_name", "last_name").First(u, userID).Error; err != nil {
+	if err := lookup.First(s.db.Select("role", "first_name", "last_name"), u, userID); err != nil {
 		return &auth.User{}
 	}
 	return u.Base()

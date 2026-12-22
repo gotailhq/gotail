@@ -15,6 +15,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/cache"
+	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
 )
 
@@ -415,7 +416,7 @@ func (s *Store) Roles() ([]Role, error) {
 // Role returns one group with its permissions, or gorm.ErrRecordNotFound.
 func (s *Store) Role(name string) (*Role, error) {
 	var role Role
-	if err := s.db.Where("name = ?", name).First(&role).Error; err != nil {
+	if err := lookup.First(s.db.Where("name = ?", name), &role); err != nil {
 		return nil, err
 	}
 	perms, err := s.permissionsByRole()

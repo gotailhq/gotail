@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/seo"
+	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
 )
 
@@ -216,7 +217,7 @@ func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
 
 func readPage(tx *gorm.DB, id uint) (*BasePage, error) {
 	var p BasePage
-	err := tx.First(&p, id).Error
+	err := lookup.First(tx, &p, id)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -228,15 +229,14 @@ func readPage(tx *gorm.DB, id uint) (*BasePage, error) {
 
 // GetPageByPath loads a BasePage by its materialized path.
 func (s *Store) GetPageByPath(ctx context.Context, path Ltree) (*BasePage, error) {
-	// Find, not First, which would log "record not found" for every 404.
-	var found []BasePage
-	if err := s.db.WithContext(ctx).Where("path = ?", string(path)).Limit(1).Find(&found).Error; err != nil {
-		return nil, err
-	}
-	if len(found) == 0 {
+	var p BasePage
+	err := lookup.First(s.db.WithContext(ctx).Where("path = ?", string(path)), &p)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
-	p := found[0]
+	if err != nil {
+		return nil, err
+	}
 	s.stampURLBases(ctx, &p)
 	return &p, nil
 }
@@ -253,7 +253,7 @@ func (s *Store) GetMaterialized(ctx context.Context, id uint) (PageInterface, er
 // EnsureAbstractRoot returns the abstract root page, creating it if needed.
 func (s *Store) EnsureAbstractRoot(ctx context.Context) (*BasePage, error) {
 	var p BasePage
-	err := s.db.WithContext(ctx).Where("path = ?", RootPath).First(&p).Error
+	err := lookup.First(s.db.WithContext(ctx).Where("path = ?", RootPath), &p)
 	if err == nil {
 		return &p, nil
 	}
@@ -274,39 +274,6 @@ func (s *Store) EnsureAbstractRoot(ctx context.Context) (*BasePage, error) {
 		return nil, err
 	}
 	return &p, nil
-}
-
-// MigrateToAbstractRoot adds the abstract root above a legacy tree whose root is a real
-// page. It returns ErrNotFound when there is no root.
-func (s *Store) MigrateToAbstractRoot(ctx context.Context) error {
-	var p BasePage
-	err := s.db.WithContext(ctx).Where("path = ?", RootPath).First(&p).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	if p.ContentType == RootPageContentType {
-		return nil
-	}
-	return s.change(ctx, func(tx *gorm.DB) error {
-		res := tx.Exec("UPDATE pages SET path = 'root.' || path, url_path = 'root.' || url_path, depth = depth + 1")
-		if res.Error != nil {
-			return res.Error
-		}
-		abstract := BasePage{
-			Path:        RootPath,
-			Depth:       0,
-			Title:       "Root",
-			Slug:        "root",
-			ContentType: RootPageContentType,
-			URLPath:     RootPath,
-			SortOrder:   0,
-			Live:        true,
-		}
-		return tx.Create(&abstract).Error
-	})
 }
 
 func refusePlace(contentType string, parent *BasePage) error {
@@ -651,7 +618,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		oldParentPath := parentPathOf(p.Path)
 		if oldParentPath != "" {
 			var oldParent BasePage
-			if err := tx.Where("path = ?", string(oldParentPath)).First(&oldParent).Error; err == nil {
+			if err := lookup.First(tx.Where("path = ?", string(oldParentPath)), &oldParent); err == nil {
 				if err := tx.Model(&BasePage{}).Where("id = ?", oldParent.ID).
 					UpdateColumn("numchild", decrementNumChild).Error; err != nil {
 					return err
@@ -720,7 +687,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		oldParentPath := parentPathOf(stored.Path)
 		if oldParentPath != "" {
 			var oldParent BasePage
-			if err := tx.Where("path = ?", string(oldParentPath)).First(&oldParent).Error; err == nil {
+			if err := lookup.First(tx.Where("path = ?", string(oldParentPath)), &oldParent); err == nil {
 				return tx.Model(&BasePage{}).Where("id = ?", oldParent.ID).
 					UpdateColumn("numchild", decrementNumChild).Error
 			}

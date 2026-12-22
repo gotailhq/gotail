@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
 )
 
@@ -81,7 +82,7 @@ func (s *Store) List(ctx context.Context, siteID uint) ([]Redirect, error) {
 // Get loads one redirect.
 func (s *Store) Get(ctx context.Context, id uint) (*Redirect, error) {
 	var out Redirect
-	if err := s.db.WithContext(ctx).First(&out, id).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), &out, id); err != nil {
 		return nil, fmt.Errorf("redirect: %w", err)
 	}
 	return &out, nil
@@ -211,11 +212,11 @@ func (s *Store) livePageAtURL(ctx context.Context, rootPath page.Ltree, url stri
 // rootPath is the path of the page that serves "/" on a site.
 func (s *Store) rootPath(ctx context.Context, siteID uint) (page.Ltree, error) {
 	var site page.Site
-	if err := s.db.WithContext(ctx).First(&site, siteID).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), &site, siteID); err != nil {
 		return "", fmt.Errorf("redirect: reading site %d: %w", siteID, err)
 	}
 	var root page.BasePage
-	if err := s.db.WithContext(ctx).Select("path").First(&root, site.RootPageID).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx).Select("path"), &root, site.RootPageID); err != nil {
 		return "", fmt.Errorf("redirect: reading the site root: %w", err)
 	}
 	return root.Path, nil

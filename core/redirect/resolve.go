@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
 )
 
@@ -107,7 +108,7 @@ func (s *Store) byPath(ctx context.Context, siteID uint, path string) (*Redirect
 // livePage loads a published page, or fails for one that is gone or is a draft.
 func (s *Store) livePage(ctx context.Context, pageID uint) (*page.BasePage, error) {
 	var p page.BasePage
-	if err := s.db.WithContext(ctx).Select("id", "path", "live").First(&p, pageID).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx).Select("id", "path", "live"), &p, pageID); err != nil {
 		return nil, err
 	}
 	if !p.Live {

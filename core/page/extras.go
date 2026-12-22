@@ -9,6 +9,8 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // extrasModel is the table of one page type's own fields. proto is BaseID (the page ID)
@@ -131,7 +133,7 @@ func loadExtras(ctx context.Context, db *gorm.DB, base *BasePage, p PageInterfac
 		return nil
 	}
 	row := reflect.New(m.proto).Interface()
-	err := db.WithContext(ctx).Table(m.table).Where("base_id = ?", base.ID).First(row).Error
+	err := lookup.First(db.WithContext(ctx).Table(m.table).Where("base_id = ?", base.ID), row)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}

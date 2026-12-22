@@ -8,6 +8,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/redirect"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // Redirects are only added by hand: changing a slug does not create one.
@@ -174,7 +175,7 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 	fields := redirectDestinationFields(rd)
 	// A deleted site leaves the hostname empty.
 	var site page.Site
-	_ = s.db.WithContext(ctx).First(&site, rd.SiteID).Error
+	_ = lookup.First(s.db.WithContext(ctx), &site, rd.SiteID)
 	rows, err := s.redirectRows(ctx, site, []redirect.Redirect{*rd})
 	if err != nil {
 		s.fail(w, r, "loading the destination", err)

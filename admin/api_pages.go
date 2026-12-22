@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // pageRow is one row of the pages list.
@@ -75,7 +76,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var p page.BasePage
-		if err := s.db.WithContext(ctx).First(&p, id).Error; err != nil {
+		if err := lookup.First(s.db.WithContext(ctx), &p, id); err != nil {
 			apiError(w, http.StatusNotFound, "page not found")
 			return
 		}
@@ -98,7 +99,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		children, err = s.pages.GetChildren(ctx, section)
 	} else {
 		var root page.BasePage
-		if err = s.db.WithContext(ctx).Where("path = ?", page.RootPath).First(&root).Error; err == nil {
+		if err = lookup.First(s.db.WithContext(ctx).Where("path = ?", page.RootPath), &root); err == nil {
 			children, err = s.pages.GetChildren(ctx, &root)
 		}
 	}
@@ -214,7 +215,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		parent = *root
-	} else if err := s.db.WithContext(ctx).First(&parent, uint(parentID)).Error; err != nil {
+	} else if err := lookup.First(s.db.WithContext(ctx), &parent, uint(parentID)); err != nil {
 		apiError(w, http.StatusBadRequest, "Unknown parent page.")
 		return
 	}

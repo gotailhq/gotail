@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gotailhq/gotail/core/hooks"
+	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
 	"gorm.io/gorm"
 )
@@ -266,7 +267,7 @@ func escapeLike(s string) string {
 // ImageByID loads an image of the registered model, with a project's own fields.
 func (s *Store) ImageByID(ctx context.Context, id uint) (ImageModel, error) {
 	m := NewImage()
-	if err := s.db.WithContext(ctx).First(m, id).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), m, id); err != nil {
 		return nil, err
 	}
 	return m, nil
@@ -675,7 +676,7 @@ func (s *Store) DocumentsPage(ctx context.Context, f DocumentFilter) ([]Document
 // DocumentByID loads a document of the registered model, with a project's own fields.
 func (s *Store) DocumentByID(ctx context.Context, id uint) (DocumentModel, error) {
 	m := NewDocument()
-	if err := s.db.WithContext(ctx).First(m, id).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), m, id); err != nil {
 		return nil, err
 	}
 	return m, nil
@@ -718,11 +719,11 @@ func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 // empty when no record matches (for example a rendition file).
 func (s *Store) TitleForFile(ctx context.Context, path string) string {
 	doc := NewDocument()
-	if err := s.db.WithContext(ctx).Where("file = ?", path).First(doc).Error; err == nil {
+	if err := lookup.First(s.db.WithContext(ctx).Where("file = ?", path), doc); err == nil {
 		return doc.Base().Title
 	}
 	img := NewImage()
-	if err := s.db.WithContext(ctx).Where("file = ?", path).First(img).Error; err == nil {
+	if err := lookup.First(s.db.WithContext(ctx).Where("file = ?", path), img); err == nil {
 		return img.Base().Title
 	}
 	return ""
@@ -732,7 +733,7 @@ func (s *Store) TitleForFile(ctx context.Context, path string) string {
 // under: a document's DownloadFilename, or else the record's title.
 func (s *Store) DownloadNameForFile(ctx context.Context, path string) string {
 	doc := NewDocument()
-	if err := s.db.WithContext(ctx).Where("file = ?", path).First(doc).Error; err == nil {
+	if err := lookup.First(s.db.WithContext(ctx).Where("file = ?", path), doc); err == nil {
 		base := doc.Base()
 		if strings.TrimSpace(base.DownloadFilename) != "" {
 			return base.DownloadFilename

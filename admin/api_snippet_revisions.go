@@ -11,6 +11,7 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/versioning"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // accountID is the signed-in account's id, or 0 when there is no session.
@@ -24,7 +25,7 @@ func accountID(ctx context.Context) uint {
 // snippetInstance loads one snippet row of a registered type.
 func (s *Server) snippetInstance(ctx context.Context, reg *snippet.Registration, id uint) (reflect.Value, error) {
 	inst := freshInstance(reg)
-	if err := s.db.WithContext(ctx).First(inst.Interface(), id).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), inst.Interface(), id); err != nil {
 		return reflect.Value{}, err
 	}
 	return inst, nil

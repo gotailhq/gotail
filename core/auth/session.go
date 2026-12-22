@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // SessionCookieName is the HttpOnly cookie carrying the session token.
@@ -193,7 +195,7 @@ func (s *Store) Get(token string) (*Session, bool) {
 		return nil, false
 	}
 	var row sessionRow
-	if err := s.db.Where("token_hash = ?", tokenHash(token)).First(&row).Error; err != nil {
+	if err := lookup.First(s.db.Where("token_hash = ?", tokenHash(token)), &row); err != nil {
 		return nil, false
 	}
 	now := time.Now()

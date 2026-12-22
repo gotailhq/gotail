@@ -10,6 +10,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // ListOptions controls pagination, sorting, and filtering for Repository.List.
@@ -75,7 +77,7 @@ func (r *Repository[T]) Create(ctx context.Context, item *T) error {
 // GetByID loads one snippet by primary key.
 func (r *Repository[T]) GetByID(ctx context.Context, id uint) (*T, error) {
 	var item T
-	if err := r.db.WithContext(ctx).First(&item, id).Error; err != nil {
+	if err := lookup.First(r.db.WithContext(ctx), &item, id); err != nil {
 		return nil, err
 	}
 	return &item, nil

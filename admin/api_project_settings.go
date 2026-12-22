@@ -11,6 +11,7 @@ import (
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/internal/formfield"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // settingReg looks up the setting registration for :table, answering 404.
@@ -49,7 +50,7 @@ func (s *Server) apiSettingTypes(w http.ResponseWriter, r *http.Request) {
 // settingInstance loads the setting's row, or its declared defaults until it is saved.
 func (s *Server) settingInstance(ctx context.Context, reg *setting.Registration) (reflect.Value, error) {
 	inst := reflect.ValueOf(reg.New()) // *T
-	err := s.db.WithContext(ctx).First(inst.Interface()).Error
+	err := lookup.First(s.db.WithContext(ctx), inst.Interface())
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
 		return inst, nil

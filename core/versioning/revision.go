@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // Snapshot is a full serialized object, stored as JSON.
@@ -117,11 +119,10 @@ func (s *Store) ListRevisions(ctx context.Context, contentType string, objectID 
 // LatestRevision returns the newest revision, or gorm.ErrRecordNotFound.
 func (s *Store) LatestRevision(ctx context.Context, contentType string, objectID uint) (*Revision, error) {
 	var rev Revision
-	err := s.db.WithContext(ctx).
+	q := s.db.WithContext(ctx).
 		Where("content_type = ? AND object_id = ?", contentType, objectID).
-		Order("created_at DESC, id DESC").
-		Take(&rev).Error
-	if err != nil {
+		Order("created_at DESC, id DESC")
+	if err := lookup.First(q, &rev); err != nil {
 		return nil, err
 	}
 	return &rev, nil
@@ -130,7 +131,7 @@ func (s *Store) LatestRevision(ctx context.Context, contentType string, objectID
 // GetRevision loads a revision by ID.
 func (s *Store) GetRevision(ctx context.Context, revisionID uint) (*Revision, error) {
 	var rev Revision
-	if err := s.db.WithContext(ctx).First(&rev, revisionID).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), &rev, revisionID); err != nil {
 		return nil, err
 	}
 	return &rev, nil

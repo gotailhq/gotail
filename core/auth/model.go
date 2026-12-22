@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // UserModel is the account model. A project may bring its own: embed User, name the table
@@ -106,7 +108,7 @@ func (s *UserStore) query(ctx context.Context) *gorm.DB {
 // ByID loads one account.
 func (s *UserStore) ByID(ctx context.Context, id uint) (UserModel, error) {
 	u := NewUser()
-	if err := s.db.WithContext(ctx).First(u, id).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx), u, id); err != nil {
 		return nil, err
 	}
 	return u, nil
@@ -115,7 +117,7 @@ func (s *UserStore) ByID(ctx context.Context, id uint) (UserModel, error) {
 // ByEmail loads one account by normalized email address.
 func (s *UserStore) ByEmail(ctx context.Context, email string) (UserModel, error) {
 	u := NewUser()
-	if err := s.db.WithContext(ctx).Where("email = ?", NormalizeEmail(email)).First(u).Error; err != nil {
+	if err := lookup.First(s.db.WithContext(ctx).Where("email = ?", NormalizeEmail(email)), u); err != nil {
 		return nil, err
 	}
 	return u, nil

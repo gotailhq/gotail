@@ -12,6 +12,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // Indexer keeps the content index in step with the content.
@@ -144,7 +145,7 @@ func (x *Indexer) IndexSnippet(ctx context.Context, table string, id uint) error
 		return nil
 	}
 	inst := reg.New()
-	if err := x.db.WithContext(ctx).First(inst, id).Error; err != nil {
+	if err := lookup.First(x.db.WithContext(ctx), inst, id); err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return x.Remove(ctx, snippetKey(table), id)
 		}
@@ -165,7 +166,7 @@ func (x *Indexer) IndexSetting(ctx context.Context, table string) error {
 		return nil
 	}
 	inst := reg.New()
-	if err := x.db.WithContext(ctx).First(inst).Error; err != nil {
+	if err := lookup.First(x.db.WithContext(ctx), inst); err != nil {
 		if err == gorm.ErrRecordNotFound {
 			// The row may have been indexed before it was deleted.
 			return x.Remove(ctx, settingKey(table), 1)

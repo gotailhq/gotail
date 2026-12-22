@@ -42,6 +42,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/core/versioning"
+	"github.com/gotailhq/gotail/internal/lookup"
 	_ "github.com/gotailhq/gotail/internal/sqlitelower"
 	"github.com/gotailhq/gotail/site"
 )
@@ -687,7 +688,7 @@ func (a *App) renderSnippet(ctx context.Context, typ string, id uint) (template.
 		return "", fmt.Errorf("unknown snippet type %q", typ)
 	}
 	inst := reg.New()
-	if err := a.db.WithContext(ctx).First(inst, id).Error; err != nil {
+	if err := lookup.First(a.db.WithContext(ctx), inst, id); err != nil {
 		return "", fmt.Errorf("loading snippet: %w", err)
 	}
 	return snippet.RenderHTML(inst), nil
@@ -754,9 +755,6 @@ func (a *App) ensureRootAndSite() error {
 	defer cancel()
 
 	registerRootPageType()
-	if err := a.pages.MigrateToAbstractRoot(ctx); err != nil && !errors.Is(err, page.ErrNotFound) {
-		return err
-	}
 	root, err := a.pages.EnsureAbstractRoot(ctx)
 	if err != nil {
 		return err
@@ -789,7 +787,7 @@ func (a *App) ensureRootAndSite() error {
 		homeID = base.ID
 	} else {
 		var home page.BasePage
-		if err := a.db.WithContext(ctx).Where("depth = 1").First(&home).Error; err != nil {
+		if err := lookup.First(a.db.WithContext(ctx).Where("depth = 1"), &home); err != nil {
 			return err
 		}
 		homeID = home.ID
