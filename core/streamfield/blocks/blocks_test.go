@@ -475,12 +475,12 @@ func TestNumberBlockBounds(t *testing.T) {
 		want  string // "" = valid; "unmarshal:" prefix = unmarshal must fail
 	}{
 		{rating, `{"value":4}`, ""},
-		{rating, `{"value":7}`, "value above maximum 5"},
-		{rating, `{"value":-1}`, "value below minimum 0"},
-		{rating, `{"value":5.5}`, "unmarshal:invalid integer"}, // non-integer fails at decode, like IntegerBlock
+		{rating, `{"value":7}`, "the maximum is 5"},
+		{rating, `{"value":-1}`, "the minimum is 0"},
+		{rating, `{"value":5.5}`, "unmarshal:is not a whole number"}, // non-integer fails at decode, like IntegerBlock
 		{rating, `{"value":null}`, ""},
 		{price, `{"value":12.99}`, ""},
-		{price, `{"value":-0.5}`, "value below minimum 0"},
+		{price, `{"value":-0.5}`, "the minimum is 0"},
 	}
 	for _, c := range cases {
 		b, ok := streamfield.LookupBlock(c.block.Type())
@@ -515,13 +515,13 @@ func TestNumberBlockBounds(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"value":"0.5"}`), b); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "value below minimum 1") {
+	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "the minimum is 1") {
 		t.Errorf("decimal below min: got %v", err)
 	}
 	if err := json.Unmarshal([]byte(`{"value":"abc"}`), b); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "invalid decimal number") {
+	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "is not a number") {
 		t.Errorf("decimal bad shape: got %v", err)
 	}
 }
@@ -578,10 +578,10 @@ func TestNestedBlocksKeepTheirSettings(t *testing.T) {
 		"struct.short": {blocks.RegisterStructBlock("struct.short", blocks.StructField{Name: "code", Block: short}), `{"code":"abc"}`, `{"code":"abcd"}`},
 		"stream.short": {blocks.RegisterStreamBlock("stream.short", short), `{"items":[{"type":"char","value":"abc"}]}`, `{"items":[{"type":"char","value":"abcd"}]}`},
 	} {
-		if err := streamfield.ValidateValue(typeID, json.RawMessage(c.fits)); err != nil {
+		if err := streamfield.ValidatePayload(c.block, json.RawMessage(c.fits)); err != nil {
 			t.Errorf("%s: %v", typeID, err)
 		}
-		if err := streamfield.ValidateValue(typeID, json.RawMessage(c.tooLarge)); err == nil {
+		if err := streamfield.ValidatePayload(c.block, json.RawMessage(c.tooLarge)); err == nil {
 			t.Errorf("%s: a text that is too long was accepted", typeID)
 		}
 	}
@@ -600,8 +600,8 @@ func TestRegexBlocks(t *testing.T) {
 		{"named", streamfield.TypedBlock{Type: "text.postcode", Value: json.RawMessage(`"01001"`)}, ""},
 		{"named, wrong", streamfield.TypedBlock{Type: "text.postcode", Value: json.RawMessage(`"0100"`)}, "five digits"},
 		{"plain", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`"ABC"`)}, ""},
-		{"plain, wrong", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`"abc"`)}, `"abc"`},
-		{"its own pattern", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`{"pattern":".*","value":"abc"}`)}, `"abc"`},
+		{"plain, wrong", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`"abc"`)}, `“abc”`},
+		{"its own pattern", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`{"pattern":".*","value":"abc"}`)}, `“abc”`},
 	} {
 		b, err := streamfield.DecodeItem(allowed, tc.item)
 		if err != nil {
@@ -625,4 +625,34 @@ func TestRegexBlocks(t *testing.T) {
 		}
 	}()
 	blocks.RegisterRegexBlock("text.broken", "(", "")
+}
+
+func TestErrorsAreWrittenForEditors(t *testing.T) {
+	setup(t)
+	allowed := []streamfield.Block{
+		blocks.CharBlock{MaxLength: 3}, blocks.EmailBlock{}, blocks.IntegerBlock{}, blocks.BooleanBlock{}, blocks.EmbedBlock{},
+		blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Max: blocks.F64(5)}),
+		blocks.RegisterStructBlock("struct.event", blocks.StructField{Name: "starts_on", Block: blocks.DateBlock{}}),
+		blocks.RegisterStreamBlock("stream.links", blocks.URLBlock{}),
+	}
+	for _, tc := range []struct{ blockType, value, want string }{
+		{"char", `"abcd"`, "block 2 (Char): the text has 4 characters, and the maximum is 3"},
+		{"email", `"ada"`, "block 2 (Email): “ada” is not an email address"},
+		{"integer", `1.5`, "block 2 (Integer): the value is not a whole number"},
+		{"boolean", `"maybe"`, "block 2 (Boolean): the value is of the wrong kind"},
+		{"embed", `""`, "block 2 (Embed): the URL is empty"},
+		{"number.rating", `6`, "block 2 (Rating): the maximum is 5"},
+		{"number.rating", `2.5`, "block 2 (Rating): 2.5 is not a whole number"},
+		{"struct.event", `{"starts_on":"soon"}`, "block 2 (Event): Starts on: “soon” is not a date such as 2026-01-31"},
+		{"stream.links", `{"items":[{"type":"url","value":"news"}]}`, "block 2 (Links): block 1 (URL): “news” is not a URL such as https://example.com or a path such as /news"},
+		{"stream.links", `{"items":[{"type":"char","value":"a"}]}`, "block 2 (Links): block 1: the type “char” cannot be used here"},
+	} {
+		items := []streamfield.TypedBlock{
+			{Type: "char", Value: json.RawMessage(`"abc"`)},
+			{Type: tc.blockType, Value: json.RawMessage(tc.value)},
+		}
+		if err := streamfield.ValidateItems(allowed, items); err == nil || err.Error() != tc.want {
+			t.Errorf("%s %s: %v, want %s", tc.blockType, tc.value, err, tc.want)
+		}
+	}
 }

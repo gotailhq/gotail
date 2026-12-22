@@ -71,17 +71,17 @@ func (n *numberInstance) UnmarshalJSON(data []byte) error {
 	case NumberInt:
 		var num json.Number
 		if err := json.Unmarshal(wire.Value, &num); err != nil {
-			return fmt.Errorf("invalid integer %q", string(wire.Value))
+			return fmt.Errorf("%s is not a whole number", wire.Value)
 		}
 		i, err := num.Int64()
 		if err != nil {
-			return fmt.Errorf("invalid integer %q", string(wire.Value))
+			return fmt.Errorf("%s is not a whole number", wire.Value)
 		}
 		n.Value = i
 	case NumberFloat:
 		var f float64
 		if err := json.Unmarshal(wire.Value, &f); err != nil {
-			return fmt.Errorf("invalid number %q", string(wire.Value))
+			return fmt.Errorf("%s is not a number", wire.Value)
 		}
 		n.Value = f
 	case NumberDecimal:
@@ -127,18 +127,18 @@ func (n *numberInstance) Validate() error {
 	if n.kind == NumberDecimal {
 		s, _ := n.Value.(string)
 		if s != "" && !decimalRe.MatchString(s) {
-			return fmt.Errorf("invalid decimal number %q", s)
+			return fmt.Errorf("“%s” is not a number", s)
 		}
 	}
 	f, ok := n.numericValue()
 	if !ok {
-		return fmt.Errorf("invalid number %v", n.Value)
+		return fmt.Errorf("%v is not a number", n.Value)
 	}
 	if n.Params.Min != nil && f < *n.Params.Min {
-		return fmt.Errorf("value below minimum %g", *n.Params.Min)
+		return fmt.Errorf("the minimum is %g", *n.Params.Min)
 	}
 	if n.Params.Max != nil && f > *n.Params.Max {
-		return fmt.Errorf("value above maximum %g", *n.Params.Max)
+		return fmt.Errorf("the maximum is %g", *n.Params.Max)
 	}
 	return nil
 }

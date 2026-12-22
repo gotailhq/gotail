@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -90,7 +89,7 @@ func (b CharBlock) Validate() error {
 		limit = defaultCharMaxLength
 	}
 	if n := utf8.RuneCountInString(b.Value); n > limit {
-		return fmt.Errorf("value is %d characters, max is %d", n, limit)
+		return fmt.Errorf("the text has %d characters, and the maximum is %d", n, limit)
 	}
 	return nil
 }
@@ -130,7 +129,7 @@ func (b EmailBlock) Validate() error {
 		return nil
 	}
 	if !emailRe.MatchString(b.Value) {
-		return fmt.Errorf("invalid email address %q", b.Value)
+		return fmt.Errorf("“%s” is not an email address", b.Value)
 	}
 	return nil
 }
@@ -182,7 +181,7 @@ func decimalFromJSON(raw json.RawMessage) (string, error) {
 	}
 	var n json.Number
 	if err := json.Unmarshal(raw, &n); err != nil {
-		return "", fmt.Errorf("invalid decimal number %s", string(raw))
+		return "", fmt.Errorf("%s is not a number", raw)
 	}
 	return n.String(), nil
 }
@@ -218,7 +217,7 @@ func (b DecimalBlock) Validate() error {
 		return nil
 	}
 	if !decimalRe.MatchString(b.Value) {
-		return fmt.Errorf("invalid decimal number %q", b.Value)
+		return fmt.Errorf("“%s” is not a number", b.Value)
 	}
 	return nil
 }
@@ -258,9 +257,9 @@ func (b RegexBlock) Validate() error {
 		return nil
 	}
 	if b.Hint != "" {
-		return fmt.Errorf("%q does not have the expected format: %s", b.Value, b.Hint)
+		return fmt.Errorf("“%s” does not have the expected format: %s", b.Value, b.Hint)
 	}
-	return fmt.Errorf("%q does not have the expected format", b.Value)
+	return fmt.Errorf("“%s” does not have the expected format", b.Value)
 }
 
 func (b RegexBlock) compiled() (*regexp.Regexp, error) {
@@ -306,7 +305,7 @@ func (b URLBlock) Validate() error {
 		return nil
 	}
 	if !validURL(b.Value) {
-		return fmt.Errorf("invalid URL %q", b.Value)
+		return notURL(b.Value)
 	}
 	return nil
 }
@@ -347,7 +346,7 @@ func (b DateBlock) Validate() error {
 		return nil
 	}
 	if _, err := time.Parse("2006-01-02", b.Value); err != nil {
-		return fmt.Errorf("invalid date %q (want YYYY-MM-DD)", b.Value)
+		return fmt.Errorf("“%s” is not a date such as 2026-01-31", b.Value)
 	}
 	return nil
 }
@@ -374,7 +373,7 @@ func (b TimeBlock) Validate() error {
 			return nil
 		}
 	}
-	return fmt.Errorf("invalid time %q (want HH:MM or HH:MM:SS)", b.Value)
+	return fmt.Errorf("“%s” is not a time such as 14:30", b.Value)
 }
 func (b TimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
@@ -399,7 +398,7 @@ func (b DateTimeBlock) Validate() error {
 			return nil
 		}
 	}
-	return fmt.Errorf("invalid datetime %q", b.Value)
+	return fmt.Errorf("“%s” is not a date and time such as 2026-01-31T14:30", b.Value)
 }
 func (b DateTimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
@@ -466,7 +465,7 @@ func (b BlockQuoteBlock) Meta() streamfield.BlockMeta {
 }
 func (b BlockQuoteBlock) Validate() error {
 	if b.Content == "" {
-		return errors.New("quote content is required")
+		return errors.New("the quote is empty")
 	}
 	return nil
 }
@@ -508,7 +507,7 @@ func (c *choiceInstance) Validate() error {
 			return nil
 		}
 	}
-	return fmt.Errorf("value %q is not one of the choices", c.Value)
+	return fmt.Errorf("“%s” is not one of the choices", c.Value)
 }
 func (c *choiceInstance) RenderPublic(_ context.Context) (template.HTML, error) {
 	for _, o := range c.Options {
@@ -546,7 +545,7 @@ func (c *multiChoiceInstance) Validate() error {
 	}
 	for _, v := range c.Values {
 		if !allowed[v] {
-			return fmt.Errorf("value %q is not one of the choices", v)
+			return fmt.Errorf("“%s” is not one of the choices", v)
 		}
 	}
 	return nil
@@ -728,12 +727,8 @@ func (s *structInstance) Validate() error {
 		if !ok || len(raw) == 0 || string(raw) == "null" {
 			continue
 		}
-		b, err := streamfield.Decode(f.Block, raw)
-		if err != nil {
-			return fmt.Errorf("struct field %q: %w", f.Name, err)
-		}
-		if err := b.Validate(); err != nil {
-			return fmt.Errorf("struct field %q: %w", f.Name, err)
+		if err := streamfield.ValidatePayload(f.Block, raw); err != nil {
+			return fmt.Errorf("%s: %w", humanize(f.Name), err)
 		}
 	}
 	return nil
@@ -836,19 +831,7 @@ func (s *streamInstance) Meta() streamfield.BlockMeta {
 }
 
 func (s *streamInstance) Validate() error {
-	for i, item := range s.items {
-		if !slices.ContainsFunc(s.allowed, func(b streamfield.Block) bool { return b.Type() == item.Type }) {
-			return fmt.Errorf("stream item %d: block type %q not allowed", i, item.Type)
-		}
-		b, err := s.decode(item)
-		if err != nil {
-			return err
-		}
-		if err := b.Validate(); err != nil {
-			return fmt.Errorf("stream item %d (%s): %w", i, item.Type, err)
-		}
-	}
-	return nil
+	return streamfield.ValidateItems(s.allowed, s.items)
 }
 
 func (s *streamInstance) decode(item streamfield.TypedBlock) (streamfield.Block, error) {
@@ -969,10 +952,10 @@ func (c *snippetRefInstance) Meta() streamfield.BlockMeta {
 }
 func (c *snippetRefInstance) Validate() error {
 	if c.SnippetType != c.Table {
-		return fmt.Errorf("snippet type must be %q", c.Table)
+		return fmt.Errorf("the snippet has to be one of “%s”", c.Table)
 	}
 	if c.SnippetID == 0 {
-		return errors.New("a snippet reference is required")
+		return errors.New("no snippet is chosen")
 	}
 	return nil
 }
@@ -1007,10 +990,10 @@ func (b EmbedBlock) Meta() streamfield.BlockMeta {
 }
 func (b EmbedBlock) Validate() error {
 	if b.URL == "" {
-		return errors.New("embed URL is required")
+		return errors.New("the URL is empty")
 	}
 	if !validURL(b.URL) {
-		return fmt.Errorf("invalid embed URL %q", b.URL)
+		return notURL(b.URL)
 	}
 	return nil
 }
@@ -1056,6 +1039,10 @@ func (b EmbedBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 			html.EscapeString(src))), nil
 	}
 	return template.HTML(fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(b.URL), html.EscapeString(b.URL))), nil
+}
+
+func notURL(value string) error {
+	return fmt.Errorf("“%s” is not a URL such as https://example.com or a path such as /news", value)
 }
 
 func validURL(u string) bool {
