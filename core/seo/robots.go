@@ -7,7 +7,7 @@ import (
 
 // RobotsConfig controls robots.txt generation.
 type RobotsConfig struct {
-	SitemapURL string // absolute URL of sitemap.xml; empty omits the Sitemap: line
+	SitemapURL string   // absolute URL of sitemap.xml; empty omits the Sitemap: line
 	UserAgents []string // agents to allow; empty means "User-agent: *"
 	Disallows  []string // path prefixes to disallow
 }

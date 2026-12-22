@@ -18,9 +18,9 @@ type Author struct {
 	IsActive bool   `gorm:"default:true"`
 }
 
-func (Author) TableName() string    { return "authors" }
-func (Author) DisplayName() string  { return "Authors" }
-func (Author) ListFields() []string  { return []string{"name", "is_active"} }
+func (Author) TableName() string      { return "authors" }
+func (Author) DisplayName() string    { return "Authors" }
+func (Author) ListFields() []string   { return []string{"name", "is_active"} }
 func (Author) SearchFields() []string { return []string{"name", "bio"} }
 func (Author) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{
@@ -67,17 +67,19 @@ func TestRegistry(t *testing.T) {
 }
 
 // brokenAuthor lists a field the model does not have.
-type brokenAuthor struct{ ID uint `gorm:"primarykey"` }
+type brokenAuthor struct {
+	ID uint `gorm:"primarykey"`
+}
 
-func (brokenAuthor) TableName() string    { return "broken_authors" }
-func (brokenAuthor) DisplayName() string  { return "Broken" }
-func (brokenAuthor) ListFields() []string { return nil }
+func (brokenAuthor) TableName() string      { return "broken_authors" }
+func (brokenAuthor) DisplayName() string    { return "Broken" }
+func (brokenAuthor) ListFields() []string   { return nil }
 func (brokenAuthor) SearchFields() []string { return nil }
 func (brokenAuthor) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
 }
 func (brokenAuthor) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
-func (brokenAuthor) Defaults() map[string]any   { return nil }
+func (brokenAuthor) Defaults() map[string]any  { return nil }
 
 // TestRegisterRejectsUnknownEditField ensures a typo in EditFields fails fast
 // at registration instead of silently hiding the field from the form.
@@ -93,7 +95,10 @@ func TestRegisterRejectsUnknownEditField(t *testing.T) {
 }
 
 // Fixtures exercising the Defaults() validation failures.
-type badDefaultUnknown struct{ ID uint `gorm:"primarykey"`; Name string }
+type badDefaultUnknown struct {
+	ID   uint `gorm:"primarykey"`
+	Name string
+}
 
 func (badDefaultUnknown) TableName() string      { return "bad_default_unknown" }
 func (badDefaultUnknown) DisplayName() string    { return "Bad Default Unknown" }
@@ -103,15 +108,21 @@ func (badDefaultUnknown) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
 }
 func (badDefaultUnknown) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+
 // A default for a field the model does not have.
 func (badDefaultUnknown) Defaults() map[string]any { return map[string]any{"nope": "x"} }
 
-type badDefaultHidden struct{ ID uint `gorm:"primarykey"`; Name string; Bio *string }
+type badDefaultHidden struct {
+	ID   uint `gorm:"primarykey"`
+	Name string
+	Bio  *string
+}
 
 func (badDefaultHidden) TableName() string      { return "bad_default_hidden" }
 func (badDefaultHidden) DisplayName() string    { return "Bad Default Hidden" }
 func (badDefaultHidden) ListFields() []string   { return nil }
 func (badDefaultHidden) SearchFields() []string { return nil }
+
 // Bio is optional, so hiding it passes the required-field check; the default
 // for a hidden field is what must fail.
 func (badDefaultHidden) EditFields() []snippet.FieldGroup {
@@ -120,7 +131,10 @@ func (badDefaultHidden) EditFields() []snippet.FieldGroup {
 func (badDefaultHidden) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
 func (badDefaultHidden) Defaults() map[string]any  { return map[string]any{"Bio": "hidden"} }
 
-type badDefaultType struct{ ID uint `gorm:"primarykey"`; Name string }
+type badDefaultType struct {
+	ID   uint `gorm:"primarykey"`
+	Name string
+}
 
 func (badDefaultType) TableName() string      { return "bad_default_type" }
 func (badDefaultType) DisplayName() string    { return "Bad Default Type" }
@@ -130,10 +144,14 @@ func (badDefaultType) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
 }
 func (badDefaultType) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+
 // A bool default for a string field.
 func (badDefaultType) Defaults() map[string]any { return map[string]any{"Name": true} }
 
-type badDefaultOverflow struct{ ID uint `gorm:"primarykey"`; Count int8 }
+type badDefaultOverflow struct {
+	ID    uint `gorm:"primarykey"`
+	Count int8
+}
 
 func (badDefaultOverflow) TableName() string      { return "bad_default_overflow" }
 func (badDefaultOverflow) DisplayName() string    { return "Bad Default Overflow" }
@@ -143,6 +161,7 @@ func (badDefaultOverflow) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Count"}}}
 }
 func (badDefaultOverflow) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+
 // An integer default that does not fit the field's width.
 func (badDefaultOverflow) Defaults() map[string]any { return map[string]any{"Count": int(300)} }
 

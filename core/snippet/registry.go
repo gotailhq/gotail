@@ -215,11 +215,11 @@ type SnippetMeta struct {
 // generic Repository.
 type SnippetInterface interface {
 	TableName() string
-	DisplayName() string    // Plural name for the admin menu, e.g. "Authors"
-	ListFields() []string    // Fields shown in the list view
-	SearchFields() []string  // Fields searched by the admin search box
+	DisplayName() string      // Plural name for the admin menu, e.g. "Authors"
+	ListFields() []string     // Fields shown in the list view
+	SearchFields() []string   // Fields searched by the admin search box
 	EditFields() []FieldGroup // Grouped fields for the edit form
-	Meta() SnippetMeta       // Admin presentation metadata (zero value is fine)
+	Meta() SnippetMeta        // Admin presentation metadata (zero value is fine)
 	// Defaults pre-fills the new form with natural Go values, keyed by form
 	// field name (the json tag). nil means no defaults; only new forms are
 	// affected — the edit form always shows stored values.
@@ -237,8 +237,8 @@ type Registration struct {
 }
 
 var (
-	regMu     sync.RWMutex
-	snippets  = map[string]*Registration{}
+	regMu    sync.RWMutex
+	snippets = map[string]*Registration{}
 )
 
 // RegisterSnippet registers a snippet model under its table name. All admin

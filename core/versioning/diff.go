@@ -11,9 +11,9 @@ import (
 
 // Diff statuses used in the diff display.
 const (
-	DiffAdded    = "added"
-	DiffRemoved  = "removed"
-	DiffChanged  = "changed"
+	DiffAdded     = "added"
+	DiffRemoved   = "removed"
+	DiffChanged   = "changed"
 	DiffReordered = "blocks_reordered"
 )
 
@@ -28,7 +28,7 @@ type FieldDiff struct {
 
 // DiffResult aggregates the differences for display.
 type DiffResult struct {
-	Fields      []FieldDiff
+	Fields     []FieldDiff
 	HasChanges bool
 }
 

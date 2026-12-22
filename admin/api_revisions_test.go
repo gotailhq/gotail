@@ -218,4 +218,3 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Errorf("latest_revision_id after unpublish = %v, want %v", out["latest_revision_id"], unpubID)
 	}
 }
-

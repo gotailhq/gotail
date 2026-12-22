@@ -32,7 +32,7 @@ func (p SectionPage) AllowedParentTypes() []string {
 func (p SectionPage) AllowedChildTypes() []string {
 	return []string{"section.SectionPage", "blog.BlogPostPage"}
 }
-func (p SectionPage) TemplatePath() string         { return "" }
+func (p SectionPage) TemplatePath() string { return "" }
 
 // BlogPostPage is a leaf page with content-type-specific fields, used to test
 // single-table-inheritance extras encoding.
@@ -47,8 +47,8 @@ func (BlogPostPage) ContentType() string { return "blog.BlogPostPage" }
 func (p BlogPostPage) AllowedParentTypes() []string {
 	return []string{"section.SectionPage"}
 }
-func (p BlogPostPage) AllowedChildTypes() []string  { return nil }
-func (p BlogPostPage) TemplatePath() string         { return "" }
+func (p BlogPostPage) AllowedChildTypes() []string { return nil }
+func (p BlogPostPage) TemplatePath() string        { return "" }
 
 // registerTestTypes resets the registry and registers the test page types.
 func registerTestTypes(t *testing.T) {

@@ -15,13 +15,13 @@ import (
 
 // User is the admin account model.
 type User struct {
-	ID           uint      `gorm:"primarykey"`
-	Email        string    `gorm:"size:255;uniqueIndex;not null"`
-	PasswordHash string    `gorm:"size:255;not null"`
-	FirstName    string    `gorm:"size:100"`
-	LastName     string    `gorm:"size:100"`
-	IsActive     bool      `gorm:"default:true"`
-	IsSuperuser  bool      `gorm:"default:false"`
+	ID           uint   `gorm:"primarykey"`
+	Email        string `gorm:"size:255;uniqueIndex;not null"`
+	PasswordHash string `gorm:"size:255;not null"`
+	FirstName    string `gorm:"size:100"`
+	LastName     string `gorm:"size:100"`
+	IsActive     bool   `gorm:"default:true"`
+	IsSuperuser  bool   `gorm:"default:false"`
 	// Role is the account's role name (see core/rbac for the built-in roles and
 	// their permissions). It is a plain string so this package stays free of
 	// policy semantics; the admin mirrors it into the permission enforcer when

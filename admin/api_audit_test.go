@@ -31,7 +31,8 @@ func doRaw(t *testing.T, env *testEnv, method, path, cookie string) *httptest.Re
 
 // auditRows returns the logged rows for a filter, via the API (so the test
 // exercises the same path the Audit log screen uses).
-func auditRows(t *testing.T, env *testEnv, cookie, query string) ([]map[string]any, int64) {	t.Helper()
+func auditRows(t *testing.T, env *testEnv, cookie, query string) ([]map[string]any, int64) {
+	t.Helper()
 	path := "/admin/api/audit"
 	if query != "" {
 		path += "?" + query

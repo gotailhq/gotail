@@ -30,10 +30,10 @@ func (idxBodySchema) Blocks() []streamfield.Block {
 
 type idxPage struct {
 	page.BasePage `gorm:"embedded"`
-	Subtitle      string                                `json:"subtitle"`
-	Summary       richtext.RichText                     `json:"summary"`
-	Hero          media.ImageRef                        `json:"hero"`
-	Body          streamfield.Schema[idxBodySchema]     `json:"body"`
+	Subtitle      string                            `json:"subtitle"`
+	Summary       richtext.RichText                 `json:"summary"`
+	Hero          media.ImageRef                    `json:"hero"`
+	Body          streamfield.Schema[idxBodySchema] `json:"body"`
 }
 
 func (p idxPage) ContentType() string          { return "idx.IndexedPage" }
@@ -47,10 +47,10 @@ type idxAuthor struct {
 	Bio  *string `json:"bio"`
 }
 
-func (idxAuthor) TableName() string       { return "idx_authors" }
-func (idxAuthor) DisplayName() string     { return "Authors" }
-func (idxAuthor) ListFields() []string    { return []string{"Name"} }
-func (idxAuthor) SearchFields() []string  { return []string{"Name", "Bio"} }
+func (idxAuthor) TableName() string      { return "idx_authors" }
+func (idxAuthor) DisplayName() string    { return "Authors" }
+func (idxAuthor) ListFields() []string   { return []string{"Name"} }
+func (idxAuthor) SearchFields() []string { return []string{"Name", "Bio"} }
 func (idxAuthor) EditFields() []snippet.FieldGroup {
 	return nil
 }

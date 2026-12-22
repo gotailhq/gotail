@@ -101,7 +101,7 @@ func (r *Repository[T]) List(ctx context.Context, opts ListOptions) ([]T, int64,
 		if !columnNames[T]()[name] {
 			return nil, 0, fmt.Errorf("snippet: unknown filter field %q", name)
 		}
-		q = q.Where(name + " = ?", value)
+		q = q.Where(name+" = ?", value)
 	}
 
 	if opts.SortBy != "" {
@@ -158,9 +158,9 @@ func (r *Repository[T]) Search(ctx context.Context, query string, fields []strin
 			return nil, fmt.Errorf("snippet: unknown search field %q", name)
 		}
 		if i == 0 {
-			q = q.Where(name + " LIKE ?", "%"+query+"%")
+			q = q.Where(name+" LIKE ?", "%"+query+"%")
 		} else {
-			q = q.Or(name + " LIKE ?", "%"+query+"%")
+			q = q.Or(name+" LIKE ?", "%"+query+"%")
 		}
 	}
 

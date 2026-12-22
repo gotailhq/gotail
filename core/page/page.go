@@ -51,8 +51,8 @@ type BasePage struct {
 	LockedAt *time.Time `json:"locked_at"`
 
 	// Timestamps
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `json:"-"`
 
 	// urlBase is where GetURL measures from. Store fills it in as it reads

@@ -12,8 +12,8 @@ import (
 // changing the core page model: a variant references its base object and
 // carries its own locale and URL segment.
 type Variant struct {
-	BaseID uint   // ID of the base (locale-neutral) object
-	Locale string // BCP-47 tag, e.g. "fr", "en-US"
+	BaseID  uint   // ID of the base (locale-neutral) object
+	Locale  string // BCP-47 tag, e.g. "fr", "en-US"
 	Segment string // Locale-specific slug/path segment
 }
 

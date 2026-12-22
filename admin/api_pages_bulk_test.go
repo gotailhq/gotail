@@ -23,7 +23,7 @@ func homePageID(t *testing.T, env *testEnv) uint {
 		t.Fatalf("no abstract root: %v", err)
 	}
 	_, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
-		"parent": strconv.FormatUint(uint64(root.ID), 10),
+		"parent":       strconv.FormatUint(uint64(root.ID), 10),
 		"content_type": testPageType, "title": "Home", "slug": "home",
 	})
 	id, ok := out["id"].(float64)
@@ -37,7 +37,7 @@ func homePageID(t *testing.T, env *testEnv) uint {
 func createPage(t *testing.T, env *testEnv, parent uint, title, slug string) uint {
 	t.Helper()
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
-		"parent": strconv.FormatUint(uint64(parent), 10),
+		"parent":       strconv.FormatUint(uint64(parent), 10),
 		"content_type": testPageType, "title": title, "slug": slug,
 	})
 	if w.Code != http.StatusCreated {

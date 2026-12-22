@@ -141,9 +141,9 @@ type Filter struct {
 	// From and To bound CreatedAt. Both are optional; From is inclusive and To
 	// is exclusive, so a whole day is expressed as [day, next day) and does not
 	// depend on the clock of whoever is reading the log.
-	From time.Time
-	To   time.Time
-	Page int
+	From    time.Time
+	To      time.Time
+	Page    int
 	PerPage int // 0 = no limit
 }
 

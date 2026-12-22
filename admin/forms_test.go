@@ -48,21 +48,21 @@ func TestSetFieldValueRichText(t *testing.T) {
 }
 
 type refFixture struct {
-	Name        string                `json:"name"`
-	HeroImage   media.ImageRef        `json:"hero_image"`
-	Attachment  media.DocumentRef     `json:"attachment"`
-	AuthorCard  snippet.Ref[testRef]  `json:"author_card"`
+	Name       string               `json:"name"`
+	HeroImage  media.ImageRef       `json:"hero_image"`
+	Attachment media.DocumentRef    `json:"attachment"`
+	AuthorCard snippet.Ref[testRef] `json:"author_card"`
 }
 
 type testRef struct{}
 
-func (testRef) TableName() string          { return "test_refs" }
-func (testRef) DisplayName() string        { return "Test Refs" }
-func (testRef) ListFields() []string       { return nil }
-func (testRef) SearchFields() []string     { return nil }
+func (testRef) TableName() string                { return "test_refs" }
+func (testRef) DisplayName() string              { return "Test Refs" }
+func (testRef) ListFields() []string             { return nil }
+func (testRef) SearchFields() []string           { return nil }
 func (testRef) EditFields() []snippet.FieldGroup { return nil }
-func (testRef) Meta() snippet.SnippetMeta  { return snippet.SnippetMeta{} }
-func (testRef) Defaults() map[string]any    { return nil }
+func (testRef) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+func (testRef) Defaults() map[string]any         { return nil }
 
 func TestDescribeFieldRefs(t *testing.T) {
 	var p refFixture
