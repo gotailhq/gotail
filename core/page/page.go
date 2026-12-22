@@ -26,9 +26,9 @@ type BasePage struct {
 	Path        Path   `gorm:"not null;uniqueIndex:idx_pages_live_path,where:deleted_at IS NULL" json:"path"`
 	Depth       int    `gorm:"not null;default:0" json:"depth"`
 	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
-	Title       string `gorm:"size:255;not null" json:"title"`
-	Slug        string `gorm:"size:255;not null" json:"slug"`
-	ContentType string `gorm:"size:100;not null;index" json:"content_type"`
+	Title       string `gorm:"not null" json:"title"`
+	Slug        string `gorm:"not null" json:"slug"`
+	ContentType string `gorm:"not null;index" json:"content_type"`
 
 	Live                  bool       `gorm:"not null;default:false;index" json:"live"`
 	HasUnpublishedChanges bool       `gorm:"not null;default:false" json:"has_unpublished_changes"`

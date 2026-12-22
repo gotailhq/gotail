@@ -10,15 +10,15 @@ import (
 // Image is an image in the media library. AltText becomes the alt attribute.
 type Image struct {
 	ID       uint   `gorm:"primarykey"`
-	Title    string `gorm:"size:255;not null"`
-	AltText  string `gorm:"size:500"`
-	File     string `gorm:"size:500;not null"` // Storage path
+	Title    string `gorm:"not null"`
+	AltText  string
+	File     string `gorm:"not null"` // Storage path
 	Width    int    `gorm:"not null"`
 	Height   int    `gorm:"not null"`
 	FileSize int64  `gorm:"not null"`
-	MimeType string `gorm:"size:100;not null"`
+	MimeType string `gorm:"not null"`
 
-	OriginalFilename string `gorm:"size:255"`
+	OriginalFilename string
 	FocalPointX      *int
 	FocalPointY      *int
 	UploadedBy       uint
@@ -98,8 +98,8 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, erro
 type Rendition struct {
 	ID         uint   `gorm:"primarykey"`
 	ImageID    uint   `gorm:"uniqueIndex:idx_renditions_image_spec;not null"`
-	FilterSpec string `gorm:"uniqueIndex:idx_renditions_image_spec;size:255;not null"`
-	File       string `gorm:"size:500;not null"`
+	FilterSpec string `gorm:"uniqueIndex:idx_renditions_image_spec;not null"`
+	File       string `gorm:"not null"`
 	Width      int
 	Height     int
 }

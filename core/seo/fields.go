@@ -4,12 +4,12 @@ package seo
 
 // SEOFields is embedded in page.BasePage.
 type SEOFields struct {
-	MetaTitle       string `gorm:"size:255" json:"meta_title"`
+	MetaTitle       string `json:"meta_title"`
 	MetaDescription string `gorm:"type:text" json:"meta_description"`
-	OGTitle         string `gorm:"size:255" json:"og_title"`
+	OGTitle         string `json:"og_title"`
 	OGDescription   string `gorm:"type:text" json:"og_description"`
 	OGImageID       *uint  `json:"og_image_id"`
-	CanonicalURL    string `gorm:"size:500" json:"canonical_url"`
+	CanonicalURL    string `json:"canonical_url"`
 	NoIndex         bool   `gorm:"default:false" json:"no_index"`
 }
 

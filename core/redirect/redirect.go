@@ -23,18 +23,17 @@ type Redirect struct {
 	ID     uint `gorm:"primaryKey" json:"id"`
 	SiteID uint `gorm:"uniqueIndex:idx_redirect_target;not null" json:"site_id"`
 	// OldPath is the site-relative path that no longer resolves ("/about-us").
-	OldPath string `gorm:"uniqueIndex:idx_redirect_target;size:500;not null" json:"old_path"`
+	OldPath string `gorm:"uniqueIndex:idx_redirect_target;not null" json:"old_path"`
 	// PageID is the page to send visitors to, when the destination is a page.
 	PageID *uint `gorm:"index" json:"page_id"`
 	// URL is the address to send visitors to, when it is not a page.
-	URL string `gorm:"size:1000" json:"url"`
+	URL string `json:"url"`
 	// Temporary marks a 302 instead of the usual 301.
 	Temporary bool      `gorm:"not null;default:false" json:"temporary"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// TableName pins the table name.
 func (Redirect) TableName() string { return "redirects" }
 
 // ErrInvalid is returned for a redirect that must not be stored.
@@ -229,6 +228,9 @@ func validate(r *Redirect) error {
 	}
 	if r.OldPath == "" || r.OldPath == "/" {
 		return invalid("The old path has to be below the front page, such as /about-us.")
+	}
+	if len(r.OldPath) > 2000 { // PostgreSQL cannot index much more
+		return invalid("The old path is too long.")
 	}
 	hasPage := r.PageID != nil && *r.PageID != 0
 	hasURL := strings.TrimSpace(r.URL) != ""

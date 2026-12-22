@@ -22,13 +22,13 @@ import (
 type Entry struct {
 	ID         uint   `gorm:"primarykey" json:"id"`
 	UserID     *uint  `gorm:"index" json:"user_id,omitempty"`
-	Action     string `gorm:"size:100;not null;index" json:"action"`
-	ObjectType string `gorm:"size:100;index" json:"object_type,omitempty"`
+	Action     string `gorm:"not null;index" json:"action"`
+	ObjectType string `gorm:"index" json:"object_type,omitempty"`
 	ObjectID   *uint  `json:"object_id,omitempty"`
 	// Details is a small JSON object, as Details builds it. It must not hold secrets.
 	Details string `gorm:"type:text" json:"details,omitempty"`
 	// IPAddress is text, so that the column works on SQLite and PostgreSQL alike.
-	IPAddress string `gorm:"size:64" json:"ip_address,omitempty"`
+	IPAddress string `json:"ip_address,omitempty"`
 	// Status is the HTTP status of the request. 400 and above means that it failed.
 	Status    int       `json:"status,omitempty"`
 	CreatedAt time.Time `gorm:"index" json:"created_at"`

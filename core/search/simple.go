@@ -17,13 +17,13 @@ import (
 // ContentIndex is the table of searchable text, with one row per object.
 type ContentIndex struct {
 	ID          uint   `gorm:"primarykey"`
-	ContentType string `gorm:"size:100;uniqueIndex:idx_content_index_object;not null"`
+	ContentType string `gorm:"uniqueIndex:idx_content_index_object;not null"`
 	ObjectID    uint   `gorm:"uniqueIndex:idx_content_index_object;not null"`
-	Title       string `gorm:"size:500"`
+	Title       string
 	BodyText    string `gorm:"type:text"`
-	URL         string `gorm:"size:500"`
+	URL         string
 	// TypeLabel names the type for a reader ("Page", "Snippet: Authors").
-	TypeLabel string `gorm:"size:120"`
+	TypeLabel string
 	// Page marks a page, the only type whose result says whether it is live.
 	Page bool
 	// Live is a page's publish state.

@@ -43,16 +43,16 @@ type Session struct {
 // sessionRow is a stored session. Only the token's SHA-256 is kept, so a copy of the
 // database holds no usable session.
 type sessionRow struct {
-	TokenHash string    `gorm:"primaryKey;size:64"`
-	UserID    uint      `gorm:"index"`
-	Email     string    `gorm:"size:255"`
+	TokenHash string `gorm:"primaryKey"`
+	UserID    uint   `gorm:"index"`
+	Email     string
 	Superuser bool      `gorm:"column:is_superuser"`
 	ExpiresAt time.Time `gorm:"index"`
 	// Remembered picks the lifetime the session is extended by.
 	Remembered bool
 	// AuthKey ties the session to the account's password, so that changing the password
 	// ends it. It is an HMAC, so the password hash is not copied here.
-	AuthKey string `gorm:"size:64"`
+	AuthKey string
 }
 
 func (sessionRow) TableName() string { return "sessions" }

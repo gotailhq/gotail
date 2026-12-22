@@ -112,10 +112,15 @@ func (s *Store) stampURLs(ctx context.Context, pages []BasePage) {
 // DB exposes the underlying GORM handle.
 func (s *Store) DB() *gorm.DB { return s.db }
 
+const maxSlugLength = 255
+
 // ValidateSlug checks that a slug has only a-z, 0-9, hyphens and underscores.
 func ValidateSlug(slug string) error {
 	if slug == "" {
 		return fmt.Errorf("%w: slug must not be empty", ErrInvalidSlug)
+	}
+	if len(slug) > maxSlugLength {
+		return fmt.Errorf("%w (%w)", refusal.New("The slug must be at most %d characters.", maxSlugLength), ErrInvalidSlug)
 	}
 	for _, r := range slug {
 		switch {

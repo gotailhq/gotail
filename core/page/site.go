@@ -22,9 +22,9 @@ var ErrNoSite = errors.New("page: no site for host")
 // becomes part of its URLs.
 type Site struct {
 	ID            uint   `gorm:"primaryKey" json:"id"`
-	Hostname      string `gorm:"size:255;uniqueIndex" json:"hostname"`
+	Hostname      string `gorm:"uniqueIndex" json:"hostname"`
 	Port          int    `gorm:"not null;default:80" json:"port"`
-	SiteName      string `gorm:"size:255" json:"site_name"`
+	SiteName      string `json:"site_name"`
 	RootPageID    uint   `gorm:"index" json:"root_page_id"`
 	IsDefaultSite bool   `gorm:"not null;default:false" json:"is_default_site"`
 }

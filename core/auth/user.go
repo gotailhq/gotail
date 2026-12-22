@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -16,20 +17,19 @@ import (
 // User is the admin account model.
 type User struct {
 	ID           uint   `gorm:"primarykey"`
-	Email        string `gorm:"size:255;uniqueIndex;not null"`
-	PasswordHash string `gorm:"size:255;not null"`
-	FirstName    string `gorm:"size:100"`
-	LastName     string `gorm:"size:100"`
+	Email        string `gorm:"uniqueIndex;not null"`
+	PasswordHash string `gorm:"not null"`
+	FirstName    string
+	LastName     string
 	IsActive     bool
 	IsSuperuser  bool
 	// Role is the name of the account's group, or empty for none.
-	Role        string `gorm:"size:50"`
+	Role        string
 	LastLoginAt *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
 
-// TableName pins the table name.
 func (User) TableName() string { return "users" }
 
 // Base returns the account record itself. A model that embeds User inherits it.
@@ -61,6 +61,11 @@ func NormalizeEmail(email string) string {
 	return strings.TrimSpace(strings.ToLower(email))
 }
 
+func ValidEmail(email string) bool {
+	address, err := mail.ParseAddress(email)
+	return err == nil && address.Address == email && len(email) <= 254
+}
+
 // Authenticate verifies email/password and returns the active account's record.
 func Authenticate(db *gorm.DB, email, password string) (*User, error) {
 	u, err := NewUserStore(db).Authenticate(context.Background(), email, password)
@@ -73,8 +78,8 @@ func Authenticate(db *gorm.DB, email, password string) (*User, error) {
 // CreateSuperuser creates a superuser account of the registered account model.
 func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (*User, error) {
 	email = NormalizeEmail(email)
-	if email == "" || password == "" {
-		return nil, errors.New("auth: email and password are required")
+	if !ValidEmail(email) || password == "" {
+		return nil, errors.New("auth: an email address and a password are required")
 	}
 	hash, err := HashPassword(password)
 	if err != nil {

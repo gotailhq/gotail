@@ -33,11 +33,11 @@ var ErrRoleExists = refusal.New("Another group already uses that name.")
 
 // Role is a group: a named set of permissions that accounts can be assigned to.
 type Role struct {
-	Name string `gorm:"primarykey;size:50" json:"name"`
+	Name string `gorm:"primarykey" json:"name"`
 	// DisplayName is the group's label in the admin; it falls back to Name.
-	DisplayName string `gorm:"size:100" json:"display_name"`
+	DisplayName string `json:"display_name"`
 	// Description is shown in the groups list and in the group picker of an account.
-	Description string `gorm:"size:255" json:"description"`
+	Description string `json:"description"`
 	// IsBuiltIn marks a group that GoTail seeded. It restricts nothing.
 	IsBuiltIn   bool      `gorm:"not null;default:false" json:"is_built_in"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -58,8 +58,8 @@ func (r Role) Label() string {
 
 // RolePermission grants one permission to one group.
 type RolePermission struct {
-	RoleName   string    `gorm:"primaryKey;size:50" json:"role_name"`
-	Permission string    `gorm:"primaryKey;size:100" json:"permission"`
+	RoleName   string    `gorm:"primaryKey" json:"role_name"`
+	Permission string    `gorm:"primaryKey" json:"permission"`
 	CreatedAt  time.Time `json:"created_at"`
 }
 
@@ -69,7 +69,7 @@ func (RolePermission) TableName() string { return "role_permissions" }
 // roleSeed marks a one-time step as done, so that a restart does not undo what a project
 // has changed since.
 type roleSeed struct {
-	Name      string    `gorm:"primarykey;size:50"`
+	Name      string    `gorm:"primarykey"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -94,7 +94,6 @@ func (s *Store) markSeeded() error {
 
 var roleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
-// MaxRoleNameLength matches the size of the roles.name column.
 const MaxRoleNameLength = 50
 
 // NormalizeRoleName lowercases and trims a group name.

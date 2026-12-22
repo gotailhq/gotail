@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/richtext"
@@ -282,6 +285,9 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 		}
 		v.Set(stream.Elem())
 	case v.Kind() == reflect.String:
+		if limit := maxLength(f); limit > 0 && utf8.RuneCountInString(text) > limit {
+			return fmt.Errorf("must be at most %d characters", limit)
+		}
 		v.SetString(text)
 	case v.Kind() == reflect.Bool:
 		v.SetBool(text == "1" || text == "true")
@@ -289,6 +295,22 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 		return parseNumber(f, v, strings.TrimSpace(text))
 	}
 	return nil
+}
+
+var charColumn = regexp.MustCompile(`(?i)char[a-z ]*\((\d+)\)`)
+
+// maxLength is how long the gorm tag of a field lets its text be, or 0. SQLite would not mind.
+func maxLength(f reflect.StructField) int {
+	tag := schema.ParseTagSetting(f.Tag.Get("gorm"), ";")
+	size := tag["SIZE"]
+	if column, ok := tag["TYPE"]; ok {
+		size = ""
+		if found := charColumn.FindStringSubmatch(column); found != nil {
+			size = found[1]
+		}
+	}
+	n, _ := strconv.Atoi(size)
+	return n
 }
 
 var errNotWhole = errors.New("must be a whole number")

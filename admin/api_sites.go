@@ -3,7 +3,9 @@ package admin
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -162,6 +164,8 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+var hostname = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9_.-]{0,251}[a-z0-9])?$`)
+
 func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site, bool) {
 	refuse := func(reason string) (page.Site, bool) {
 		apiError(w, http.StatusBadRequest, reason)
@@ -177,8 +181,8 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site
 		return page.Site{}, false
 	}
 	host := strings.TrimSpace(in.Hostname)
-	if host == "" {
-		return refuse("Hostname is required.")
+	if !hostname.MatchString(host) && net.ParseIP(host) == nil {
+		return refuse("Hostname must be a name such as example.com, without https:// or a path.")
 	}
 	rootID, err := strconv.ParseUint(in.RootPage, 10, 64)
 	if err != nil || rootID == 0 {

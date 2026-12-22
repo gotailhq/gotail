@@ -9,6 +9,8 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 )
 
+const noEmail = "Enter an email address such as ada@example.com."
+
 // apiSetup creates the first superuser. It needs the one-time token of SetSetupToken, and
 // answers 404 once a superuser exists.
 func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
@@ -28,8 +30,8 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "This setup link no longer works. Sign in if the first account exists, or use the newest link that the server printed.")
 		return
 	}
-	if auth.NormalizeEmail(in.Email) == "" {
-		apiError(w, http.StatusBadRequest, "Email is required.")
+	if !auth.ValidEmail(auth.NormalizeEmail(in.Email)) {
+		apiError(w, http.StatusBadRequest, noEmail)
 		return
 	}
 	if problem := passwordProblem(in.Password); problem != "" {
@@ -37,7 +39,7 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := auth.CreateSuperuser(s.db, in.Email, in.Password, in.FirstName, in.LastName); err != nil {
-		apiError(w, http.StatusConflict, "could not create superuser")
+		s.fail(w, r, "creating the first account", err)
 		return
 	}
 	s.setupToken = ""

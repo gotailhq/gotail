@@ -292,8 +292,8 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		superuser = flag("is_superuser", superuser)
 	}
 	switch {
-	case email == "":
-		return refuse(http.StatusBadRequest, "Email is required.")
+	case !auth.ValidEmail(email):
+		return refuse(http.StatusBadRequest, noEmail)
 	case creating && password == "":
 		return refuse(http.StatusBadRequest, "Password is required.")
 	case password != "" && passwordProblem(password) != "":
