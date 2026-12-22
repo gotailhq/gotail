@@ -95,3 +95,34 @@ func TestTablesAreLeftAloneTheSecondTime(t *testing.T) {
 		t.Errorf("read back %+v, %v", got, err)
 	}
 }
+
+type copied struct {
+	Number int64 `gorm:"primaryKey"`
+	Name   string
+}
+
+func (copied) TableName() string { return "CopiedRows" }
+
+func TestIDsAfterCopiedRows(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	add := func(row copied) int64 {
+		t.Helper()
+		if err := migrate.Tables(db, &copied{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		return row.Number
+	}
+	add(copied{Number: 7, Name: "from another database"})
+	if id := add(copied{Name: "new"}); id != 8 {
+		t.Errorf("the next row has the id %d, want 8", id)
+	}
+	if err := db.Delete(&copied{}, 8).Error; err != nil {
+		t.Fatal(err)
+	}
+	if id := add(copied{Name: "newer"}); db.Dialector.Name() == "postgres" && id != 9 {
+		t.Errorf("the id of a deleted row was used again: %d", id)
+	}
+}

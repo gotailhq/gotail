@@ -28,8 +28,10 @@ func OneAtATime(db *gorm.DB, fn func() error) error {
 	})
 }
 
-// Tables is GORM's AutoMigrate, but with the types of columnType.
+// Tables is GORM's AutoMigrate, but with the types of columnType, and new rows get new ids.
 func Tables(db *gorm.DB, models ...any) error {
+	postgres := db.Dialector.Name() == "postgres"
+	var schemas []*schema.Schema
 	if db.Statement.Table != "" { // GORM would look for the related models under that name
 		db = db.Session(&gorm.Session{})
 		db.IgnoreRelationshipsWhenMigrating = true
@@ -40,10 +42,31 @@ func Tables(db *gorm.DB, models ...any) error {
 			return err
 		}
 		for _, f := range stmt.Schema.Fields {
-			f.DataType = columnType(f, db.Dialector.Name() == "postgres")
+			f.DataType = columnType(f, postgres)
+		}
+		schemas = append(schemas, stmt.Schema)
+	}
+	if err := db.AutoMigrate(models...); err != nil || !postgres || db.Statement.Table != "" {
+		return err
+	}
+	for _, s := range schemas {
+		if err := raiseSequence(db, s); err != nil {
+			return err
 		}
 	}
-	return db.AutoMigrate(models...)
+	return nil
+}
+
+// raiseSequence is for rows that were copied with their ids, which PostgreSQL does not count.
+func raiseSequence(db *gorm.DB, s *schema.Schema) error {
+	id := s.PrioritizedPrimaryField
+	if id == nil || !id.AutoIncrement {
+		return nil
+	}
+	table, column := db.Statement.Quote(s.Table), db.Statement.Quote(id.DBName)
+	return db.Exec("SELECT setval(seq, top) FROM (SELECT pg_get_serial_sequence(?, ?)::regclass AS seq, "+
+		"(SELECT max("+column+") FROM "+table+") AS top) ids WHERE top > coalesce(pg_sequence_last_value(seq), 0)",
+		table, id.DBName).Error
 }
 
 // sizedType matches types whose size GORM misreads: it would change them at every start.

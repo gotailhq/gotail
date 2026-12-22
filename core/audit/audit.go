@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/migrate"
 )
 
 // Entry is one recorded action. UserID is nil when nobody was signed in, as in a failed
@@ -85,7 +86,7 @@ func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 
 // Migrate creates or updates the audit table.
 func Migrate(db *gorm.DB) error {
-	if err := db.AutoMigrate(&Entry{}); err != nil {
+	if err := migrate.Tables(db, &Entry{}); err != nil {
 		return fmt.Errorf("audit: migrating audit_log: %w", err)
 	}
 	return nil
