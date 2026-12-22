@@ -20,8 +20,8 @@ type User struct {
 	PasswordHash string `gorm:"size:255;not null"`
 	FirstName    string `gorm:"size:100"`
 	LastName     string `gorm:"size:100"`
-	IsActive     bool   `gorm:"default:true"`
-	IsSuperuser  bool   `gorm:"default:false"`
+	IsActive     bool
+	IsSuperuser  bool
 	// Role is the name of the account's group, or empty for none.
 	Role        string `gorm:"size:50"`
 	LastLoginAt *time.Time
@@ -86,7 +86,6 @@ func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (
 	b.PasswordHash = hash
 	b.FirstName = firstName
 	b.LastName = lastName
-	b.IsActive = true
 	b.IsSuperuser = true
 	if err := NewUserStore(db).Create(context.Background(), u); err != nil {
 		return nil, fmt.Errorf("auth: creating superuser: %w", err)

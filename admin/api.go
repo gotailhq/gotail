@@ -181,8 +181,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("GET", "/admin/api/users/{id}", s.apiUserGet)
 	s.api("PUT", "/admin/api/users/{id}", s.apiUserUpdate)
 	s.api("DELETE", "/admin/api/users/{id}", s.apiUserDelete, rbac.PermUserManage)
-	s.api("POST", "/admin/api/users/{id}/toggle-active", s.apiUserToggleActive, rbac.PermUserManage)
-	s.api("POST", "/admin/api/users/{id}/toggle-superuser", s.apiUserToggleSuperuser, rbac.PermUserManage)
 
 	// Groups (the role matrix), managed from Settings → Groups.
 	s.api("GET", "/admin/api/roles", s.apiRolesList, rbac.PermSettingsView)

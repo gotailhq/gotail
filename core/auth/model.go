@@ -77,9 +77,11 @@ func UserPrototype() UserModel {
 // UserTable is the table accounts live in.
 func UserTable() string { return UserPrototype().TableName() }
 
-// NewUser allocates an empty account of the registered model.
+// NewUser allocates an empty, active account of the registered model.
 func NewUser() UserModel {
-	return reflect.New(userModelType()).Interface().(UserModel)
+	u := reflect.New(userModelType()).Interface().(UserModel)
+	u.Base().IsActive = true
+	return u
 }
 
 // ResetUserModel puts the built-in account model back.

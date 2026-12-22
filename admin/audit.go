@@ -171,8 +171,6 @@ var routeAction = map[string]routeInfo{
 	"/admin/api/documents/{id}":                                  {Action: "document.update", ObjectType: "document"},
 	"/admin/api/users":                                           {Action: "user.create", ObjectType: "user"},
 	"/admin/api/users/{id}":                                      {Action: "user.update", ObjectType: "user"},
-	"/admin/api/users/{id}/toggle-active":                        {Action: "user.toggle_active", ObjectType: "user"},
-	"/admin/api/users/{id}/toggle-superuser":                     {Action: "user.toggle_superuser", ObjectType: "user"},
 	"/admin/api/roles":                                           {Action: "group.create", ObjectType: "group"},
 	"/admin/api/roles/{name}":                                    {Action: "group.update", ObjectType: "group"},
 	"/admin/api/settings/{table}":                                {Action: "setting.update", ObjectType: "setting"},

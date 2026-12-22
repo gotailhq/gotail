@@ -46,9 +46,6 @@ func TestSuperuserAccessIsASuperuserOnlyAct(t *testing.T) {
 	}); w.Code != http.StatusForbidden && w.Code != http.StatusBadRequest {
 		t.Errorf("user:manage promoted itself: %d %v, want a refusal", w.Code, out)
 	}
-	if w, out := doJSON(t, env, "POST", fmt.Sprintf("/admin/api/users/%d/toggle-superuser", editorID), boss, nil); w.Code != http.StatusForbidden {
-		t.Errorf("user:manage toggled another account's flag: %d %v, want 403", w.Code, out)
-	}
 	var after auth.User
 	if err := env.db.Where("email = ?", "boss@test.dev").First(&after).Error; err != nil {
 		t.Fatal(err)
@@ -57,19 +54,11 @@ func TestSuperuserAccessIsASuperuserOnlyAct(t *testing.T) {
 		t.Error("boss ended up a superuser anyway")
 	}
 
-	// Creating one is not refused: the flag is dropped.
 	if w, out := doJSON(t, env, "POST", "/admin/api/users", boss, map[string]string{
-		"email": "minted@test.dev", "password": "pw", "role": rbac.RoleAdmin,
+		"email": "minted@test.dev", "password": "pw-minted", "role": rbac.RoleAdmin,
 		"is_active": "1", "is_superuser": "1",
-	}); w.Code != http.StatusCreated {
-		t.Fatalf("create via user:manage: %d %v", w.Code, out)
-	}
-	var minted auth.User
-	if err := env.db.Where("email = ?", "minted@test.dev").First(&minted).Error; err != nil {
-		t.Fatal(err)
-	}
-	if minted.IsSuperuser {
-		t.Error("user:manage created a superuser")
+	}); w.Code != http.StatusForbidden {
+		t.Errorf("user:manage created a superuser: %d %v, want 403", w.Code, out)
 	}
 
 	if w, out := doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", editorID), boss, map[string]string{

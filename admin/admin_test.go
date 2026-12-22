@@ -881,13 +881,13 @@ func TestUsersManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w, out = doJSON(t, env, "POST", fmt.Sprintf("/admin/api/users/%d/toggle-active", u.ID), env.admin, nil)
+	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", u.ID), env.admin, map[string]string{"is_active": ""})
 	if w.Code != http.StatusOK {
-		t.Fatalf("toggle: %d %v", w.Code, out)
+		t.Fatalf("deactivate: %d %v", w.Code, out)
 	}
 	_ = env.db.First(&u, u.ID).Error
 	if u.IsActive {
-		t.Error("user still active after toggle")
+		t.Error("user still active after the update")
 	}
 
 	w, out = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "new@test.dev", "password": "secret123"})

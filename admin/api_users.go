@@ -28,16 +28,8 @@ type userRow struct {
 
 // userDetail is the account on the edit screen. IsSelf marks the signed-in account.
 type userDetail struct {
-	ID          uint   `json:"id"`
-	Email       string `json:"email"`
-	Name        string `json:"name"`
-	Role        string `json:"role,omitempty"`
-	RoleLabel   string `json:"role_label,omitempty"`
-	IsActive    bool   `json:"is_active"`
-	IsSuperuser bool   `json:"is_superuser"`
-	LastLoginAt string `json:"last_login_at,omitempty"`
-	CreatedAt   string `json:"created_at,omitempty"`
-	IsSelf      bool   `json:"is_self"`
+	userRow
+	IsSelf bool `json:"is_self"`
 }
 
 func displayName(u *auth.User) string { return strings.TrimSpace(u.FirstName + " " + u.LastName) }
@@ -64,30 +56,17 @@ func fmtTime(t *time.Time) string {
 	return t.UTC().Format("2006-01-02T15:04:05Z")
 }
 
-func userRowOf(u *auth.User) userRow {
+func userRowOf(u *auth.User, groupLabels map[string]string) userRow {
 	return userRow{
 		ID:          u.ID,
 		Email:       u.Email,
 		Name:        displayName(u),
 		Role:        u.Role,
+		RoleLabel:   groupLabels[u.Role],
 		IsActive:    u.IsActive,
 		IsSuperuser: u.IsSuperuser,
 		LastLoginAt: fmtTime(u.LastLoginAt),
-		CreatedAt:   u.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-	}
-}
-
-func userDetailOf(u *auth.User, isSelf bool) userDetail {
-	return userDetail{
-		ID:          u.ID,
-		Email:       u.Email,
-		Name:        displayName(u),
-		Role:        u.Role,
-		IsActive:    u.IsActive,
-		IsSuperuser: u.IsSuperuser,
-		LastLoginAt: fmtTime(u.LastLoginAt),
-		CreatedAt:   u.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		IsSelf:      isSelf,
+		CreatedAt:   fmtTime(&u.CreatedAt),
 	}
 }
 
@@ -134,9 +113,11 @@ func (s *Server) defaultRole() string {
 	return ""
 }
 
-// userFormFields are the base account fields. The group and the active flag are only
-// offered to somebody who may manage accounts.
-func (s *Server) userFormFields(u *auth.User, creating, canManageRoles bool) []FieldView {
+// accountFormFields is the whole account form, with the fields of Config.AuthUserModel.
+// The group and the flags are only offered to somebody who may change them.
+func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldView {
+	u := m.Base()
+	creating := u.ID == 0
 	password := FieldView{
 		Name:     "password",
 		Label:    "Password",
@@ -154,15 +135,14 @@ func (s *Server) userFormFields(u *auth.User, creating, canManageRoles bool) []F
 		{Name: "last_name", Label: "Last name", Kind: "text", Value: u.LastName},
 		password,
 	}
-	if canManageRoles {
+	if s.can(r, rbac.PermUserManage) {
 		fields = append(fields, FieldView{
 			Name:     "role",
 			Label:    "Group",
 			Kind:     "select",
 			Options:  s.roleOptions(u.Role),
 			HelpText: "What this account may do, as defined under Settings → Groups. A superuser bypasses the group entirely.",
-		})
-		fields = append(fields, FieldView{
+		}, FieldView{
 			Name:     "is_active",
 			Label:    "Account is active",
 			Kind:     "checkbox",
@@ -170,8 +150,7 @@ func (s *Server) userFormFields(u *auth.User, creating, canManageRoles bool) []F
 			HelpText: "Inactive accounts cannot sign in; their content and revisions stay in place.",
 		})
 	}
-	// Not offered for an existing account that is not a superuser.
-	if creating || (canManageRoles && u.IsSuperuser) {
+	if s.isSuperuserCaller(r) && !s.isSelf(r, u.ID) {
 		fields = append(fields, FieldView{
 			Name:     "is_superuser",
 			Label:    "Superuser (full access)",
@@ -180,13 +159,7 @@ func (s *Server) userFormFields(u *auth.User, creating, canManageRoles bool) []F
 			HelpText: "Manages users, sites and settings regardless of the group.",
 		})
 	}
-	return fields
-}
-
-// accountFormFields is the whole account form, with the fields of Config.AuthUserModel.
-func (s *Server) accountFormFields(u auth.UserModel, creating, canManageRoles bool) []FieldView {
-	fields := s.userFormFields(u.Base(), creating, canManageRoles)
-	return append(fields, modelExtraFields(u, accountFieldNames)...)
+	return append(fields, modelExtraFields(m, accountFieldNames)...)
 }
 
 // isSuperuserCaller reports whether the request comes from a superuser. user:manage is
@@ -220,66 +193,22 @@ func (s *Server) apiUsersList(w http.ResponseWriter, r *http.Request) {
 	labels := s.roleLabels()
 	rows := make([]userRow, 0, len(users))
 	for _, u := range users {
-		row := userRowOf(u.Base())
-		row.RoleLabel = labels[row.Role]
-		rows = append(rows, row)
+		rows = append(rows, userRowOf(u.Base(), labels))
 	}
 	writeJSON(w, http.StatusOK, H{"users": rows})
 }
 
 func (s *Server) apiUserNewForm(w http.ResponseWriter, r *http.Request) {
 	u := auth.NewUser()
-	b := u.Base()
-	b.IsActive = true
-	b.Role = s.defaultRole()
-	writeJSON(w, http.StatusOK, H{"fields": s.accountFormFields(u, true, true)})
+	u.Base().Role = s.defaultRole()
+	writeJSON(w, http.StatusOK, H{"fields": s.accountFormFields(r, u)})
 }
 
 func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
-	var in map[string]string
-	if err := decodeJSON(r, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
-		return
-	}
-	email := strings.ToLower(strings.TrimSpace(in["email"]))
-	password := in["password"]
-	if email == "" || password == "" {
-		apiError(w, http.StatusBadRequest, "Email and password are required.")
-		return
-	}
-	role, ok := s.validRole(w, r, in["role"])
-	if !ok {
-		return
-	}
-	if role == "" {
-		// An account created without a group becomes a viewer.
-		role = rbac.RoleViewer
-	}
-	hash, err := auth.HashPassword(password)
-	if err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 	u := auth.NewUser()
-	b := u.Base()
-	b.Email = email
-	b.PasswordHash = hash
-	b.FirstName = strings.TrimSpace(in["first_name"])
-	b.LastName = strings.TrimSpace(in["last_name"])
-	b.Role = role
-	b.IsActive = in["is_active"] != ""
-	// user:manage creates accounts, but only a superuser creates superusers.
-	b.IsSuperuser = in["is_superuser"] != "" && s.isSuperuserCaller(r)
-	if err := bindForm(reflect.ValueOf(u), in, accountFieldNames, false); err != nil {
-		formError(w, err)
-		return
+	if s.saveAccount(w, r, u) {
+		writeJSON(w, http.StatusCreated, H{"id": u.Base().ID})
 	}
-	if err := s.users.Create(r.Context(), u); err != nil {
-		apiError(w, http.StatusBadRequest, "User creation failed (email already in use?).")
-		return
-	}
-	hooks.Fire(r.Context(), hooks.HookAfterSave, u)
-	writeJSON(w, http.StatusCreated, H{"id": b.ID})
 }
 
 // apiUserGet returns an account and its edit form. Any but your own needs user:manage.
@@ -288,139 +217,121 @@ func (s *Server) apiUserGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	self := s.isSelf(w, r, u.Base().ID)
-	manage := s.can(r, rbac.PermUserManage)
-	if !manage && !self {
+	self := s.isSelf(r, u.Base().ID)
+	if !self && !s.can(r, rbac.PermUserManage) {
 		apiError(w, http.StatusForbidden, "permission denied")
 		return
 	}
-	detail := userDetailOf(u.Base(), self)
-	detail.RoleLabel = s.roleLabels()[detail.Role]
 	writeJSON(w, http.StatusOK, H{
-		"user":   detail,
-		"fields": s.accountFormFields(u, false, manage),
+		"user":   userDetail{userRow: userRowOf(u.Base(), s.roleLabels()), IsSelf: self},
+		"fields": s.accountFormFields(r, u),
 	})
 }
 
-// apiUserUpdate saves an account; a blank password keeps the stored one. Without
-// user:manage only your own profile is editable, and never your group or other access.
+// apiUserUpdate saves an account. Without user:manage only your own profile is editable.
 func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.loadUser(w, r)
 	if !ok {
 		return
 	}
-	ctx := r.Context()
-	b := u.Base()
-	self := s.isSelf(w, r, b.ID)
-	manage := s.can(r, rbac.PermUserManage)
-	if !manage && !self {
+	if !s.isSelf(r, u.Base().ID) && !s.can(r, rbac.PermUserManage) {
 		apiError(w, http.StatusForbidden, "permission denied")
 		return
 	}
+	if s.saveAccount(w, r, u) {
+		writeJSON(w, http.StatusOK, H{"user": userRowOf(u.Base(), s.roleLabels())})
+	}
+}
+
+// saveAccount puts the submitted form into u and stores it, or answers with the reason why
+// not. A value that was not sent stays as it is, and so does a blank password.
+func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.UserModel) bool {
+	refuse := func(status int, reason string) bool {
+		apiError(w, status, reason)
+		return false
+	}
 	var in map[string]string
 	if err := decodeJSON(r, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
-		return
+		return refuse(http.StatusBadRequest, "invalid JSON body")
+	}
+	text := func(key, current string) string {
+		if v, sent := in[key]; sent {
+			return strings.TrimSpace(v)
+		}
+		return current
+	}
+	flag := func(key string, current bool) bool {
+		if v, sent := in[key]; sent {
+			return boolValue(v)
+		}
+		return current
 	}
 
-	email := strings.ToLower(strings.TrimSpace(in["email"]))
-	if email == "" {
-		apiError(w, http.StatusBadRequest, "Email is required.")
-		return
+	ctx, b := r.Context(), u.Base()
+	creating, self := b.ID == 0, s.isSelf(r, b.ID)
+	email, password := auth.NormalizeEmail(text("email", b.Email)), in["password"]
+	role, active, superuser := b.Role, b.IsActive, b.IsSuperuser
+	if s.can(r, rbac.PermUserManage) {
+		role = rbac.NormalizeRoleName(text("role", role))
+		active = flag("is_active", active)
+		superuser = flag("is_superuser", superuser)
 	}
-	if email != b.Email {
-		clash, err := s.users.Count(ctx, "email = ? AND id <> ?", email, b.ID)
-		if err != nil {
-			apiError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if clash > 0 {
-			apiError(w, http.StatusBadRequest, "Another account already uses that email.")
-			return
-		}
+	switch {
+	case email == "":
+		return refuse(http.StatusBadRequest, "Email is required.")
+	case creating && password == "":
+		return refuse(http.StatusBadRequest, "Password is required.")
+	case superuser != b.IsSuperuser && !s.isSuperuserCaller(r):
+		return refuse(http.StatusForbidden, "Only a superuser can change superuser access.")
+	case password != "" && !creating && !self && !s.isSuperuserCaller(r):
+		return refuse(http.StatusForbidden, "Only a superuser can set another account's password.")
+	case self && superuser != b.IsSuperuser:
+		return refuse(http.StatusBadRequest, "You cannot change your own superuser access.")
+	case self && !active:
+		return refuse(http.StatusBadRequest, "You cannot deactivate your own account.")
+	case self && role != b.Role:
+		return refuse(http.StatusBadRequest, "You cannot change your own group — ask another account manager to do it.")
+	case !(superuser && active) && s.isLastActiveSuperuser(ctx, u):
+		return refuse(http.StatusBadRequest, "At least one active superuser must remain.")
 	}
-	role, ok := s.validRole(w, r, in["role"])
-	if !ok {
-		return
-	}
-	active := in["is_active"] != ""
-	superuser := b.IsSuperuser
-	if _, present := in["is_superuser"]; present {
-		superuser = in["is_superuser"] != ""
-	}
-	if !manage {
-		// A profile edit submits only the profile fields; access is untouched.
-		role, active, superuser = b.Role, b.IsActive, b.IsSuperuser
-	}
-
-	// See isSuperuserCaller for this check and the next.
-	if superuser != b.IsSuperuser && !s.isSuperuserCaller(r) {
-		apiError(w, http.StatusForbidden, "Only a superuser can change superuser access.")
-		return
-	}
-	if in["password"] != "" && !self && !s.isSuperuserCaller(r) {
-		apiError(w, http.StatusForbidden, "Only a superuser can set another account's password.")
-		return
-	}
-
-	// The last way into the admin must stay, and nobody may change their own access.
-	if self && superuser != b.IsSuperuser {
-		apiError(w, http.StatusBadRequest, "You cannot change your own superuser access.")
-		return
-	}
-	if self && !active {
-		apiError(w, http.StatusBadRequest, "You cannot deactivate your own account.")
-		return
-	}
-	if self && role != b.Role {
-		apiError(w, http.StatusBadRequest, "You cannot change your own group — ask another account manager to do it.")
-		return
-	}
-	if (b.IsSuperuser && !superuser) || (b.IsActive && !active) {
-		if s.isLastActiveSuperuser(ctx, u) {
-			apiError(w, http.StatusBadRequest, "At least one active superuser must remain.")
-			return
-		}
+	if role != b.Role && !s.validRole(w, role) {
+		return false
 	}
 
 	b.Email = email
-	b.FirstName = strings.TrimSpace(in["first_name"])
-	b.LastName = strings.TrimSpace(in["last_name"])
-	b.Role = role
-	b.IsActive = active
-	b.IsSuperuser = superuser
-	passwordChanged := false
-	if pw := in["password"]; pw != "" {
-		hash, err := auth.HashPassword(pw)
+	b.FirstName = text("first_name", b.FirstName)
+	b.LastName = text("last_name", b.LastName)
+	b.Role, b.IsActive, b.IsSuperuser = role, active, superuser
+	if password != "" {
+		hash, err := auth.HashPassword(password)
 		if err != nil {
-			apiError(w, http.StatusInternalServerError, err.Error())
-			return
+			return refuse(http.StatusInternalServerError, err.Error())
 		}
 		b.PasswordHash = hash
-		passwordChanged = true
 	}
 	if err := bindForm(reflect.ValueOf(u), in, accountFieldNames, false); err != nil {
 		formError(w, err)
-		return
+		return false
 	}
-	if err := s.users.Save(ctx, u); err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
-		return
+	store := s.users.Save
+	if creating {
+		store = s.users.Create
+	}
+	if err := store(ctx, u); err != nil {
+		if taken, _ := s.users.Count(ctx, "email = ? AND id <> ?", email, b.ID); taken > 0 {
+			return refuse(http.StatusBadRequest, "Another account already uses that email.")
+		}
+		return refuse(http.StatusInternalServerError, err.Error())
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, u)
-	if !b.IsActive {
+	if !active {
 		s.sessions.DestroyUser(b.ID)
 	}
-	if passwordChanged {
-		// Other sessions of this account end, because they are tied to the old password.
-		// The one making the change is bound to the new password, so that it goes on.
-		if sess := currentSession(r); sess != nil && sess.UserID == b.ID {
-			s.sessions.UpdateAuthKey(sess.Token, b.ID)
-		}
+	if password != "" && self {
+		// A new password ends every session of the account but this one.
+		s.sessions.UpdateAuthKey(currentSession(r).Token, b.ID)
 	}
-	row := userRowOf(b)
-	row.RoleLabel = s.roleLabels()[b.Role]
-	writeJSON(w, http.StatusOK, H{"user": row})
+	return true
 }
 
 func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
@@ -429,7 +340,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b := u.Base()
-	if s.isSelf(w, r, b.ID) {
+	if s.isSelf(r, b.ID) {
 		apiError(w, http.StatusBadRequest, "You cannot delete your own account.")
 		return
 	}
@@ -446,69 +357,6 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// apiUserToggleActive flips the active flag. The admin's own screens do not use it.
-func (s *Server) apiUserToggleActive(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.loadUser(w, r)
-	if !ok {
-		return
-	}
-	b := u.Base()
-	if s.isSelf(w, r, b.ID) {
-		apiError(w, http.StatusBadRequest, "You cannot deactivate your own account.")
-		return
-	}
-	if b.IsActive && s.isLastActiveSuperuser(r.Context(), u) {
-		apiError(w, http.StatusBadRequest, "At least one active superuser must remain.")
-		return
-	}
-	if !s.setAccountFlag(w, r, u, "is_active", !b.IsActive) {
-		return
-	}
-	writeJSON(w, http.StatusOK, H{"message": "User updated"})
-}
-
-// apiUserToggleSuperuser flips the superuser flag. The admin's own screens do not use it.
-func (s *Server) apiUserToggleSuperuser(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.loadUser(w, r)
-	if !ok {
-		return
-	}
-	b := u.Base()
-	if s.isSelf(w, r, b.ID) {
-		apiError(w, http.StatusBadRequest, "You cannot change your own superuser access.")
-		return
-	}
-	// user:manage is not enough (see isSuperuserCaller).
-	if !s.isSuperuserCaller(r) {
-		apiError(w, http.StatusForbidden, "Only a superuser can change superuser access.")
-		return
-	}
-	if b.IsSuperuser && s.isLastActiveSuperuser(r.Context(), u) {
-		apiError(w, http.StatusBadRequest, "At least one active superuser must remain.")
-		return
-	}
-	if !s.setAccountFlag(w, r, u, "is_superuser", !b.IsSuperuser) {
-		return
-	}
-	writeJSON(w, http.StatusOK, H{"message": "User updated"})
-}
-
-// setAccountFlag stores one flag of an account, or answers with an error.
-func (s *Server) setAccountFlag(w http.ResponseWriter, r *http.Request, u auth.UserModel, flag string, value bool) bool {
-	b := u.Base()
-	switch flag {
-	case "is_active":
-		b.IsActive = value
-	case "is_superuser":
-		b.IsSuperuser = value
-	}
-	if err := s.users.Save(r.Context(), u); err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
-		return false
-	}
-	return true
-}
-
 // loadUser resolves :id, answering 404 when the account does not exist.
 func (s *Server) loadUser(w http.ResponseWriter, r *http.Request) (auth.UserModel, bool) {
 	id, ok := userParamID(w, r)
@@ -523,27 +371,25 @@ func (s *Server) loadUser(w http.ResponseWriter, r *http.Request) (auth.UserMode
 	return u, true
 }
 
-func (s *Server) isSelf(w http.ResponseWriter, r *http.Request, id uint) bool {
+func (s *Server) isSelf(r *http.Request, id uint) bool {
 	sess := currentSession(r)
 	return sess != nil && sess.UserID == id
 }
 
 // validRole checks that the submitted group exists. An empty value means no group.
-func (s *Server) validRole(w http.ResponseWriter, r *http.Request, role string) (string, bool) {
-	role = rbac.NormalizeRoleName(role)
+func (s *Server) validRole(w http.ResponseWriter, role string) bool {
 	if role == "" {
-		return "", true
+		return true
 	}
 	exists, err := s.roles.RoleExists(role)
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
-		return "", false
+		return false
 	}
 	if !exists {
 		apiError(w, http.StatusBadRequest, "Unknown group: "+role)
-		return "", false
 	}
-	return role, true
+	return exists
 }
 
 // isLastActiveSuperuser reports whether u is the only active superuser left.
@@ -553,7 +399,7 @@ func (s *Server) isLastActiveSuperuser(ctx context.Context, u auth.UserModel) bo
 		return false
 	}
 	others, err := s.users.Count(ctx, "is_superuser = ? AND is_active = ? AND id <> ?", true, true, b.ID)
-	return err == nil && others == 0
+	return err != nil || others == 0
 }
 
 func userParamID(w http.ResponseWriter, r *http.Request) (uint, bool) {
