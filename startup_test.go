@@ -2,6 +2,8 @@ package gotail
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"regexp"
@@ -15,7 +17,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
@@ -132,6 +136,39 @@ func TestSecondStartChangesNoTable(t *testing.T) {
 	start(t, db.Session(&gorm.Session{Logger: seen}), &newCar{})
 	if len(seen.ddl) > 0 {
 		t.Errorf("a second start ran:\n%s", strings.Join(seen.ddl, "\n"))
+	}
+}
+
+func TestFullTextSearchInTheAdmin(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if db.Dialector.Name() != "postgres" {
+		t.Skip("full-text search needs PostgreSQL")
+	}
+	page.ResetPageTypes()
+	backend, err := search.NewPostgresFTSBackend(db, "english")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(Config{DB: db, SecretKey: testutil.SecretKey, Search: backend})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.RegisterPageType(&e2ePage{})
+	app.Setup()
+	u, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := app.sessions.Create(u.ID, u.Email, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/admin/api/search?q=hom", nil)
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"title":"Home"`) || !strings.Contains(w.Body.String(), `"live":true`) {
+		t.Errorf("the search answers %d %s", w.Code, w.Body)
 	}
 }
 

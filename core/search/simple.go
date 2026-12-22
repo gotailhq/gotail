@@ -34,6 +34,20 @@ type ContentIndex struct {
 // TableName pins the table name.
 func (ContentIndex) TableName() string { return "content_index" }
 
+func (c ContentIndex) result(query string, score float64) SearchResult {
+	return SearchResult{
+		ContentType: c.ContentType,
+		ID:          c.ObjectID,
+		Title:       c.Title,
+		Snippet:     excerpt(c.BodyText, query, 160),
+		Score:       score,
+		URL:         c.URL,
+		TypeLabel:   c.TypeLabel,
+		Page:        c.Page,
+		Live:        c.Live,
+	}
+}
+
 // SimpleBackend is a LIKE-based search backend for SQLite and PostgreSQL.
 type SimpleBackend struct {
 	db *gorm.DB
@@ -152,17 +166,7 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 
 	out := make([]SearchResult, 0, len(hits))
 	for _, h := range hits {
-		out = append(out, SearchResult{
-			ContentType: h.row.ContentType,
-			ID:          h.row.ObjectID,
-			Title:       h.row.Title,
-			Snippet:     excerpt(h.row.BodyText, query, 160),
-			Score:       h.score,
-			URL:         h.row.URL,
-			TypeLabel:   h.row.TypeLabel,
-			Page:        h.row.Page,
-			Live:        h.row.Live,
-		})
+		out = append(out, h.row.result(query, h.score))
 	}
 	return out, nil
 }

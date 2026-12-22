@@ -111,7 +111,6 @@ func (x *Indexer) Rebuild(ctx context.Context) error {
 			return fmt.Errorf("search: rebuilding %s: %w", pass.name, err)
 		}
 	}
-	// Goes last: PostgresFTSBackend copies from content_index.
 	return x.backend.RebuildIndex(ctx)
 }
 

@@ -1,0 +1,99 @@
+package search_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/core/search"
+	"github.com/gotailhq/gotail/internal/testutil"
+)
+
+func newFullText(t *testing.T, language string) (*search.PostgresFTSBackend, *gorm.DB) {
+	t.Helper()
+	db := testutil.NewTestDB(t)
+	if db.Dialector.Name() != "postgres" {
+		t.Skip("full-text search needs PostgreSQL")
+	}
+	b, err := search.NewPostgresFTSBackend(db, language)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, d := range []map[string]any{
+		{"title": "Go Tips", "body_text": "Running a server. <b>Nothing</b> & more.", "url": "/tips", "type_label": "Page", "page": true, "live": true},
+		{"title": "Server", "body_text": "It has tips too."},
+		{"title": "Новости Києва", "body_text": "Über uns, O'Neil and C++."},
+	} {
+		if err := b.Index(context.Background(), "blog.Post", uint(i+1), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return b, db
+}
+
+func fullText(t *testing.T, b search.SearchBackend, query string, opts search.SearchOptions) []search.SearchResult {
+	t.Helper()
+	found, err := b.Search(context.Background(), query, opts)
+	if err != nil {
+		t.Errorf("%q: %v", query, err)
+	}
+	return found
+}
+
+func TestFullText(t *testing.T) {
+	b, _ := newFullText(t, "english")
+	for query, want := range map[string]int{
+		"run": 1, "tips": 2, "tips server": 2, "tips київ": 0, "НОВОСТИ": 1, "über": 1, "o'neil": 1, "c++": 1,
+		"": 0, "  ": 0, "the": 0, "&": 0, "!tips | (server) <-> :*": 2, `\'`: 0, "'": 0, "a:b": 0,
+	} {
+		if got := fullText(t, b, query, search.SearchOptions{}); len(got) != want {
+			t.Errorf("%q finds %d, want %d: %+v", query, len(got), want, got)
+		}
+	}
+	fuzzy := search.SearchOptions{Fuzzy: true}
+	for query, want := range map[string]int{"новос": 1, "serv ti": 2, "o'ne": 1, "erver": 0} {
+		if got := fullText(t, b, query, fuzzy); len(got) != want {
+			t.Errorf("the start %q finds %d, want %d: %+v", query, len(got), want, got)
+		}
+	}
+
+	hits := fullText(t, b, "tips", search.SearchOptions{})
+	if len(hits) != 2 || hits[0].ID != 1 || hits[0].URL != "/tips" || hits[0].TypeLabel != "Page" || !hits[0].Page || !hits[0].Live {
+		t.Fatalf("results: %+v", hits)
+	}
+	if s := fullText(t, b, "server", search.SearchOptions{ContentTypes: []string{"blog.Post"}, Limit: 1, Offset: 1}); len(s) != 1 || !strings.Contains(s[0].Snippet, "Running a server. <b>Nothing</b> & more.") {
+		t.Errorf("the second result: %+v", s)
+	}
+	if got := fullText(t, b, "tips", search.SearchOptions{ContentTypes: []string{"other"}}); len(got) != 0 {
+		t.Errorf("another type: %+v", got)
+	}
+	if err := b.Remove(context.Background(), "blog.Post", 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := fullText(t, b, "tips", search.SearchOptions{}); len(got) != 1 {
+		t.Errorf("after a removal: %+v", got)
+	}
+}
+
+func TestFullTextInAnotherLanguage(t *testing.T) {
+	_, db := newFullText(t, "english")
+	for range 2 {
+		b, err := search.NewPostgresFTSBackend(db, "simple")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fullText(t, b, "run", search.SearchOptions{}); len(got) != 0 {
+			t.Errorf("words are still read as English: %+v", got)
+		}
+		if got := fullText(t, b, "running", search.SearchOptions{}); len(got) != 1 {
+			t.Errorf("the word itself finds %+v", got)
+		}
+	}
+	for _, language := range []string{"klingon", "x'); DROP TABLE pages; --", ""} {
+		if _, err := search.NewPostgresFTSBackend(db, language); err == nil {
+			t.Errorf("the language %q is accepted", language)
+		}
+	}
+}

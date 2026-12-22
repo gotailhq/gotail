@@ -3,173 +3,93 @@ package search
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/internal/migrate"
 )
 
-// PostgresFTSBackend is a full-text backend using tsvector. It only works on PostgreSQL.
+// PostgresFTSBackend is SimpleBackend with PostgreSQL's full-text search, which stays fast
+// on a large site. It finds whole words, and in fuzzy mode the start of a word.
 type PostgresFTSBackend struct {
-	db *gorm.DB
+	SimpleBackend
+	language, column string
 }
 
-// NewPostgresFTSBackend builds the backend over db and creates its table and index.
-func NewPostgresFTSBackend(db *gorm.DB) (*PostgresFTSBackend, error) {
-	b := &PostgresFTSBackend{db: db}
-	if err := b.ensureSchema(context.Background()); err != nil {
-		return nil, err
+// NewPostgresFTSBackend prepares full-text search for a language that PostgreSQL knows:
+// "english" also finds "running" for "run". "simple" suits every language, but only finds
+// words as they are written.
+func NewPostgresFTSBackend(db *gorm.DB, language string) (*PostgresFTSBackend, error) {
+	if !regexp.MustCompile(`^[a-z_]+$`).MatchString(language) {
+		return nil, fmt.Errorf("search: %q is not a text search configuration", language)
+	}
+	b := &PostgresFTSBackend{SimpleBackend{db: db}, language, "words_" + language}
+	if err := migrate.OneAtATime(db, func() error { return db.Transaction(b.prepare) }); err != nil {
+		return nil, fmt.Errorf("search: preparing full-text search: %w", err)
 	}
 	return b, nil
 }
 
-func (b *PostgresFTSBackend) ensureSchema(ctx context.Context) error {
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS search_fts (
-			content_type text NOT NULL,
-			object_id    bigint NOT NULL,
-			title        text NOT NULL DEFAULT '',
-			body_text    text NOT NULL DEFAULT '',
-			url          text NOT NULL DEFAULT '',
-			tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', coalesce(title, '') || ' ' || coalesce(body_text, ''))) STORED,
-			PRIMARY KEY (content_type, object_id)
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_search_fts_tsv ON search_fts USING gin (tsv)`,
+func (b *PostgresFTSBackend) prepare(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&ContentIndex{}); err != nil {
+		return err
 	}
-	for _, s := range stmts {
-		if err := b.db.WithContext(ctx).Exec(s).Error; err != nil {
-			return fmt.Errorf("search: FTS schema: %w", err)
+	var columns []string
+	if err := tx.Raw(`SELECT column_name FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'content_index' AND column_name LIKE 'words\_%'`).Scan(&columns).Error; err != nil {
+		return err
+	}
+	for _, column := range columns {
+		if column == b.column {
+			return nil
+		}
+		if err := tx.Exec("ALTER TABLE content_index DROP COLUMN " + column).Error; err != nil {
+			return err
 		}
 	}
-	return nil
-}
-
-// Index upserts a row into the FTS table.
-func (b *PostgresFTSBackend) Index(ctx context.Context, contentType string, id uint, data map[string]interface{}) error {
-	res := b.db.WithContext(ctx).Exec(
-		`INSERT INTO search_fts (content_type, object_id, title, body_text, url)
-		 VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT (content_type, object_id) DO UPDATE SET
-			title = excluded.title, body_text = excluded.body_text, url = excluded.url`,
-		contentType, id, strOf(data["title"]), strOf(data["body_text"]), strOf(data["url"]))
-	if res.Error != nil {
-		return fmt.Errorf("search: FTS indexing %s/%d: %w", contentType, id, res.Error)
+	if err := tx.Exec(fmt.Sprintf(`ALTER TABLE content_index ADD COLUMN %s tsvector GENERATED ALWAYS AS (
+		setweight(to_tsvector('%[2]s', coalesce(title, '')), 'A') || setweight(to_tsvector('%[2]s', coalesce(body_text, '')), 'B')) STORED`,
+		b.column, b.language)).Error; err != nil {
+		return err
 	}
-	return nil
+	return tx.Exec("CREATE INDEX ON content_index USING gin (" + b.column + ")").Error
 }
 
-// Remove deletes the row for (contentType, id).
-func (b *PostgresFTSBackend) Remove(ctx context.Context, contentType string, id uint) error {
-	res := b.db.WithContext(ctx).Exec(
-		`DELETE FROM search_fts WHERE content_type = ? AND object_id = ?`, contentType, id)
-	if res.Error != nil {
-		return fmt.Errorf("search: FTS removing %s/%d: %w", contentType, id, res.Error)
-	}
-	return nil
-}
-
-// Search ranks matches with ts_rank. Fuzzy mode matches the start of a word.
+// Search finds the objects with every word of query, best first. A word in a title counts
+// for more.
 func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
+	var words []string
+	for _, term := range terms(query) {
+		word := "'" + strings.NewReplacer(`'`, `''`, `\`, `\\`).Replace(term) + "'" // no syntax in quotes
+		if opts.Fuzzy {
+			word += ":*"
+		}
+		words = append(words, word)
+	}
+	if len(words) == 0 {
 		return nil, nil
 	}
-	tsquery := tsqueryFrom(query, opts.Fuzzy)
-	if tsquery == "" {
-		return nil, nil
-	}
-
-	sql := `SELECT f.content_type, f.object_id, f.title, f.body_text, f.url,
-	               coalesce(i.type_label, '') AS type_label,
-	               coalesce(i.page, false)    AS page,
-	               coalesce(i.live, false)    AS live,
-	               ts_rank(f.tsv, to_tsquery(?)) AS score,
-	               ts_headline('english', f.body_text, to_tsquery(?)) AS snippet
-	         FROM search_fts f
-	         LEFT JOIN content_index i
-	                ON i.content_type = f.content_type AND i.object_id = f.object_id
-	         WHERE f.tsv @@ to_tsquery(?)`
-	args := []any{tsquery, tsquery, tsquery}
+	tsquery := gorm.Expr("to_tsquery(?, ?)", b.language, strings.Join(words, " & "))
+	q := b.db.WithContext(ctx).Model(&ContentIndex{}).Select("*, ts_rank("+b.column+", ?) AS score", tsquery).
+		Where(b.column+" @@ ?", tsquery)
 	if len(opts.ContentTypes) > 0 {
-		sql += " AND f.content_type IN ?"
-		args = append(args, opts.ContentTypes)
+		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}
-	sql += " ORDER BY score DESC"
 	if opts.Limit > 0 {
-		sql += " LIMIT ?"
-		args = append(args, opts.Limit)
+		q = q.Limit(opts.Limit)
 	}
-	if opts.Offset > 0 {
-		sql += " OFFSET ?"
-		args = append(args, opts.Offset)
+	var rows []struct {
+		ContentIndex
+		Score float64
 	}
-
-	var rows []ftsRow
-	if err := b.db.WithContext(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
-		return nil, fmt.Errorf("search: FTS query: %w", err)
+	if err := q.Order("score DESC, id").Offset(opts.Offset).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("search: full-text query: %w", err)
 	}
-
-	out := make([]SearchResult, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, SearchResult{
-			ContentType: r.ContentType,
-			ID:          r.ObjectID,
-			Title:       r.Title,
-			Snippet:     r.Snippet,
-			Score:       r.Score,
-			URL:         r.URL,
-			TypeLabel:   r.TypeLabel,
-			Page:        r.Page,
-			Live:        r.Live,
-		})
+	out := make([]SearchResult, len(rows))
+	for i, row := range rows {
+		out[i] = row.result(query, row.Score)
 	}
 	return out, nil
-}
-
-// tsqueryFrom ANDs the query's terms. It keeps only ASCII letters and digits, so that no
-// input can be read as query syntax.
-func tsqueryFrom(query string, fuzzy bool) string {
-	parts := make([]string, 0, 4)
-	for _, term := range terms(query) {
-		term = strings.Map(func(r rune) rune {
-			switch {
-			case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-				return r
-			}
-			return -1
-		}, term)
-		if term == "" {
-			continue
-		}
-		if fuzzy {
-			term += ":*"
-		}
-		parts = append(parts, term)
-	}
-	return strings.Join(parts, " & ")
-}
-
-// RebuildIndex copies the content index into the FTS table.
-func (b *PostgresFTSBackend) RebuildIndex(ctx context.Context) error {
-	res := b.db.WithContext(ctx).Exec(
-		`INSERT INTO search_fts (content_type, object_id, title, body_text, url)
-		 SELECT content_type, object_id, title, body_text, url FROM content_index
-		 ON CONFLICT (content_type, object_id) DO UPDATE SET
-			title = excluded.title, body_text = excluded.body_text, url = excluded.url`)
-	if res.Error != nil {
-		return fmt.Errorf("search: FTS rebuild: %w", res.Error)
-	}
-	return nil
-}
-
-type ftsRow struct {
-	ContentType string  `gorm:"column:content_type"`
-	ObjectID    uint    `gorm:"column:object_id"`
-	Title       string  `gorm:"column:title"`
-	BodyText    string  `gorm:"column:body_text"`
-	URL         string  `gorm:"column:url"`
-	TypeLabel   string  `gorm:"column:type_label"`
-	Page        bool    `gorm:"column:page"`
-	Live        bool    `gorm:"column:live"`
-	Score       float64 `gorm:"column:score"`
-	Snippet     string  `gorm:"column:snippet"`
 }
