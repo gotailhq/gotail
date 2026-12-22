@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gotailhq/gotail/core/hooks"
+	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/search"
 )
 
@@ -95,5 +96,35 @@ func TestBulkUnpublishIsInTheHistory(t *testing.T) {
 	}
 	if got := revisionsOf(t, env, path)[0]["status"]; got != "unpublished" {
 		t.Errorf("the newest revision is %v, want unpublished", got)
+	}
+}
+
+func TestPublishingWhatCodeHasChanged(t *testing.T) {
+	env := newEnv(t)
+	id := newTestPage(t, env, "code")
+	path := "/admin/api/pages/" + id
+	doJSON(t, env, "PUT", path, env.admin, map[string]string{"title": "By the editor", "slug": "code"})
+	versions := len(revisionsOf(t, env, path))
+	pages := page.NewStore(env.db)
+	obj, err := pages.GetDraft(t.Context(), mustID(t, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj.GetBasePage().Title = "By an import"
+	if err := pages.SavePage(t.Context(), obj); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if w := doRaw(t, env, "POST", path+"/publish", env.admin); w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	rows := revisionsOf(t, env, path)
+	if len(rows) != versions+1 {
+		t.Fatalf("%d versions, want one more than %d", len(rows), versions)
+	}
+	_, out := doJSON(t, env, "GET", fmt.Sprintf("%s/revisions/%v/compare", path, rows[0]["id"]), env.admin, nil)
+	if out["has_changes"] != false {
+		t.Errorf("the newest version differs from the live page: %v", out)
 	}
 }

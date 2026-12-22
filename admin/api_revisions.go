@@ -138,14 +138,15 @@ func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface,
 }
 
 // markLatestRevisionPublished marks the newest revision as published, or records one when
-// there is none or it tells of going offline.
+// there is none, it tells of going offline, or code has changed the page since.
 func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageInterface) {
 	base := obj.GetBasePage()
 	if base == nil {
 		return
 	}
 	latest, err := s.revisions.LatestRevision(ctx, base.ContentType, base.ID)
-	if err != nil || latest.Status == "unpublished" {
+	if err != nil || latest.Status == "unpublished" ||
+		!s.revisionMatchesLatest(ctx, base.ContentType, base.ID, contentSnapshot(pageFormFields(obj))) {
 		s.recordPageRevision(ctx, obj, "Published", "published")
 		return
 	}
