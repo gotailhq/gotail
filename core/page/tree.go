@@ -298,34 +298,50 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	if err := validateBase(base); err != nil {
 		return err
 	}
-	base.Path = parent.Path.ChildPath(base.Slug)
-
 	err := s.change(ctx, func(tx *gorm.DB) error {
+		above, err := readPage(tx, parent.ID)
+		if err != nil {
+			return err
+		}
+		base.Path, base.Depth = above.Path.ChildPath(base.Slug), above.Depth+1
 		if err := checkPathFree(tx, base.Path); err != nil {
 			return err
 		}
-		// Read before the insert, so the new row is not counted.
-		var maxSort int
-		if err := childrenWhere(tx.Model(&BasePage{}), parent.Path).
-			Select("COALESCE(MAX(sort_order), -1)").Scan(&maxSort).Error; err != nil {
+		if base.SortOrder, err = nextSortOrder(tx, above.Path); err != nil {
 			return err
 		}
-		base.SortOrder = maxSort + 1
 		if err := tx.Create(base).Error; err != nil {
 			return err
 		}
 		if err := saveExtras(ctx, tx, p); err != nil {
 			return err
 		}
-		return tx.Model(&BasePage{}).Where("id = ?", parent.ID).
-			UpdateColumn("numchild", gorm.Expr("numchild + 1")).Error
+		return countChild(tx, above.Path, 1)
 	})
 	if err != nil {
 		return err
 	}
 
+	s.stampURLBases(ctx, base)
 	RunAfterSave(ctx, p)
 	return nil
+}
+
+func nextSortOrder(tx *gorm.DB, parent Path) (int, error) {
+	var last int
+	err := childrenWhere(tx.Model(&BasePage{}), parent).Select("COALESCE(MAX(sort_order), -1)").Scan(&last).Error
+	return last + 1, err
+}
+
+func countChild(tx *gorm.DB, parent Path, change int) error {
+	return tx.Model(&BasePage{}).Where("path = ?", string(parent)).
+		UpdateColumn("numchild", gorm.Expr("numchild + ?", change)).Error
+}
+
+// takePlace gives p the place in the tree that is stored now. It may have moved since p
+// was read.
+func (p *BasePage) takePlace(stored *BasePage) {
+	p.Path, p.Depth, p.NumChild, p.SortOrder, p.Live = stored.Path, stored.Depth, stored.NumChild, stored.SortOrder, stored.Live
 }
 
 // SavePage stores p. The changes to a live page are kept as a draft, which GetDraft reads
@@ -349,7 +365,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 		if err != nil {
 			return err
 		}
-		base.Live = existing.Live
+		base.takePlace(existing)
 		if existing.Live && !IsRoot(existing) {
 			return saveDraft(ctx, tx, existing, p)
 		}
@@ -364,6 +380,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 	if renamed {
 		s.siteChanged(ctx)
 	}
+	s.stampURLBases(ctx, base)
 	RunAfterSave(ctx, p)
 	if renamed {
 		s.reportMove(ctx, p, oldURL)
@@ -412,9 +429,7 @@ func (s *Store) urlOf(ctx context.Context, id uint) string {
 
 // reportMove runs the after_move hooks when p's URL is no longer oldURL.
 func (s *Store) reportMove(ctx context.Context, p PageInterface, oldURL string) {
-	base := p.GetBasePage()
-	s.stampURLBases(ctx, base)
-	if newURL := base.GetURL(); newURL != oldURL {
+	if newURL := p.GetBasePage().GetURL(); newURL != oldURL {
 		RunAfterMove(ctx, p, oldURL, newURL)
 	}
 }
@@ -473,6 +488,7 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 		if err != nil {
 			return err
 		}
+		base.takePlace(existing)
 		updates := map[string]any{
 			"live":                    true,
 			"has_unpublished_changes": false,
@@ -494,6 +510,7 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 	if renamed {
 		s.siteChanged(ctx)
 	}
+	s.stampURLBases(ctx, base)
 	RunAfterPublish(ctx, p)
 	if renamed {
 		s.reportMove(ctx, p, oldURL)
@@ -507,12 +524,20 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
 	}
-	if err := s.db.WithContext(ctx).Model(&BasePage{}).Where("id = ?", base.ID).
-		UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error; err != nil {
+	err := s.change(ctx, func(tx *gorm.DB) error {
+		existing, err := readPage(tx, base.ID)
+		if err != nil {
+			return err
+		}
+		base.takePlace(existing)
+		return tx.Model(existing).UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error
+	})
+	if err != nil {
 		return err
 	}
 	base.Live = false
 	base.HasUnpublishedChanges = false
+	s.stampURLBases(ctx, base)
 	RunAfterUnpublish(ctx, p)
 	return nil
 }
@@ -524,9 +549,6 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	}
 	if p.ID == newParent.ID {
 		return refusal.New("A page cannot be moved under itself.")
-	}
-	if p.Path.IsAncestorOf(newParent.Path) {
-		return refusal.New("“%s” cannot be moved under “%s”, which is one of its own pages.", p.Title, newParent.Title)
 	}
 	destCT := newParent.ContentType
 	if IsRoot(newParent) {
@@ -540,44 +562,41 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		return refusePlace(p.ContentType, newParent)
 	}
 
-	oldPrefix := string(p.Path)
-	newPrefix := string(newParent.Path.ChildPath(p.Path.Slug())) // p.Slug may be a draft's
-	newDepthBase := newParent.Depth + 1
 	oldURL := s.urlOf(ctx, p.ID)
 
 	err = s.change(ctx, func(tx *gorm.DB) error {
-		if newPrefix != oldPrefix {
-			if err := checkPathFree(tx, Path(newPrefix)); err != nil {
+		stored, err := readPage(tx, p.ID)
+		if err != nil {
+			return err
+		}
+		dest, err := readPage(tx, newParent.ID)
+		if err != nil {
+			return err
+		}
+		if stored.Path.IsAncestorOf(dest.Path) {
+			return refusal.New("“%s” cannot be moved under “%s”, which is one of its own pages.", stored.Title, dest.Title)
+		}
+		path := dest.Path.ChildPath(stored.Path.Slug()) // p.Slug may be a draft's
+		if path != stored.Path {
+			if err := checkPathFree(tx, path); err != nil {
 				return err
 			}
 		}
+		last, err := nextSortOrder(tx, dest.Path)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(stored).UpdateColumn("sort_order", last).Error; err != nil {
+			return err
+		}
+		if err := countChild(tx, parentPathOf(stored.Path), -1); err != nil {
+			return err
+		}
+		if err := countChild(tx, dest.Path, 1); err != nil {
+			return err
+		}
 		// Descendants keep their parents, so their types need no check.
-		if err := s.rewriteSubtreePaths(tx, oldPrefix, newPrefix, newDepthBase-p.Depth); err != nil {
-			return err
-		}
-
-		var maxSort int
-		if err := childrenWhere(tx.Model(&BasePage{}), newParent.Path).
-			Select("COALESCE(MAX(sort_order), -1)").Scan(&maxSort).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&BasePage{}).Where("id = ?", p.ID).
-			UpdateColumn("sort_order", maxSort+1).Error; err != nil {
-			return err
-		}
-
-		oldParentPath := parentPathOf(p.Path)
-		if oldParentPath != "" {
-			var oldParent BasePage
-			if err := lookup.First(tx.Where("path = ?", string(oldParentPath)), &oldParent); err == nil {
-				if err := tx.Model(&BasePage{}).Where("id = ?", oldParent.ID).
-					UpdateColumn("numchild", decrementNumChild).Error; err != nil {
-					return err
-				}
-			}
-		}
-		return tx.Model(&BasePage{}).Where("id = ?", newParent.ID).
-			UpdateColumn("numchild", gorm.Expr("numchild + 1")).Error
+		return s.rewriteSubtreePaths(tx, string(stored.Path), string(path), dest.Depth+1-stored.Depth)
 	})
 	if err != nil {
 		return err
@@ -599,32 +618,33 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 // DeletePage soft-deletes the page and everything below it. Without cascade it refuses a
 // page that has children. The page types' own fields are deleted permanently.
 func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error {
-	stored, err := s.GetPage(ctx, p.ID)
-	if err != nil {
-		return err
-	}
-	if IsRoot(stored) {
-		return refusal.New("The root page cannot be deleted.")
-	}
-	descendants, err := s.GetDescendants(ctx, stored)
-	if err != nil {
-		return err
-	}
-	if len(descendants) > 0 && !cascade {
-		return refusal.New("“%s” has pages below it.", stored.Title)
-	}
-	// Loaded before the delete, for the after_delete hooks.
-	var deleted []PageInterface
-	for _, base := range append([]BasePage{*stored}, descendants...) {
-		if full, err := MaterializePage(ctx, s.db, &base); err == nil {
-			deleted = append(deleted, full)
-		}
-	}
-
-	err = s.change(ctx, func(tx *gorm.DB) error {
-		var ids []uint
-		if err := subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Pluck("id", &ids).Error; err != nil {
+	var deleted []PageInterface // for the after_delete hooks
+	err := s.change(ctx, func(tx *gorm.DB) error {
+		stored, err := readPage(tx, p.ID)
+		if err != nil {
 			return err
+		}
+		if IsRoot(stored) {
+			return refusal.New("The root page cannot be deleted.")
+		}
+		var pages []BasePage
+		if err := subtreeWhere(tx, stored.Path, true).Order("path").Find(&pages).Error; err != nil {
+			return err
+		}
+		if len(pages) > 1 && !cascade {
+			return refusal.New("“%s” has pages below it.", stored.Title)
+		}
+		ids := make([]uint, len(pages))
+		for i := range pages {
+			ids[i] = pages[i].ID
+			if _, known := LookupPageType(pages[i].ContentType); !known {
+				continue
+			}
+			full, err := MaterializePage(ctx, tx, &pages[i])
+			if err != nil {
+				return err
+			}
+			deleted = append(deleted, full)
 		}
 		if err := deleteExtras(ctx, tx, ids); err != nil {
 			return err
@@ -632,24 +652,17 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if err := deleteDrafts(tx, ids...); err != nil {
 			return err
 		}
-		if err := subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Delete(nil).Error; err != nil {
+		if err := tx.Delete(&BasePage{}, ids).Error; err != nil {
 			return err
 		}
-		oldParentPath := parentPathOf(stored.Path)
-		if oldParentPath != "" {
-			var oldParent BasePage
-			if err := lookup.First(tx.Where("path = ?", string(oldParentPath)), &oldParent); err == nil {
-				return tx.Model(&BasePage{}).Where("id = ?", oldParent.ID).
-					UpdateColumn("numchild", decrementNumChild).Error
-			}
-		}
-		return nil
+		return countChild(tx, parentPathOf(stored.Path), -1)
 	})
 	if err != nil {
 		return err
 	}
 
 	for _, full := range deleted {
+		s.stampURLBases(ctx, full.GetBasePage())
 		RunAfterDelete(ctx, full)
 	}
 	return nil
@@ -657,34 +670,25 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 
 // ReorderPage sets the position of p among its siblings.
 func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) error {
-	var siblings []BasePage
-	parentPath := parentPathOf(p.Path)
-	err := childrenWhere(s.db.WithContext(ctx).Model(&BasePage{}), parentPath).
-		Order("sort_order ASC, id ASC").
-		Find(&siblings).Error
-	if err != nil {
-		return err
-	}
-	ids := make([]uint, 0, len(siblings))
-	for i := range siblings {
-		if siblings[i].ID != p.ID {
-			ids = append(ids, siblings[i].ID)
-		}
-	}
-	if len(ids) == len(siblings) {
-		return ErrNotFound
-	}
-	newIndex = min(max(newIndex, 0), len(ids))
-	ids = slices.Insert(ids, newIndex, p.ID)
-
 	return s.change(ctx, func(tx *gorm.DB) error {
+		stored, err := readPage(tx, p.ID)
+		if err != nil {
+			return err
+		}
+		var ids []uint
+		if err := childrenWhere(tx.Model(&BasePage{}), parentPathOf(stored.Path)).Where("id <> ?", p.ID).
+			Order("sort_order, id").Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		newIndex = min(max(newIndex, 0), len(ids))
+		ids = slices.Insert(ids, newIndex, p.ID)
 		cases := make([]string, 0, len(ids))
 		args := make([]any, 0, len(ids)*2)
 		for i, id := range ids {
 			cases = append(cases, "WHEN ? THEN ?")
 			args = append(args, id, i)
 		}
-		err := tx.Model(&BasePage{}).Where("id IN ?", ids).
+		err = tx.Model(&BasePage{}).Where("id IN ?", ids).
 			UpdateColumn("sort_order", gorm.Expr("CASE id "+strings.Join(cases, " ")+" ELSE sort_order END", args...)).Error
 		if err != nil {
 			return err
@@ -693,9 +697,6 @@ func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) erro
 		return nil
 	})
 }
-
-// decrementNumChild is numchild - 1, never below zero.
-var decrementNumChild = gorm.Expr("CASE WHEN numchild > 0 THEN numchild - 1 ELSE 0 END")
 
 func parentPathOf(path Path) Path {
 	segs := path.Segments()
