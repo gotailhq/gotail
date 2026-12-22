@@ -176,15 +176,12 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 		return nil, err
 	}
 	ext := extForMime(mime)
-	name := filename
-	if strings.TrimSpace(title) != "" {
-		name = title
+	filename = baseName(strings.TrimSpace(filename))
+	name := title
+	if imageExts[strings.ToLower(filepath.Ext(title))] {
+		name = withoutExt(title)
 	}
-	stem := slugStem(name, ext)
-	if stem == "" {
-		stem = "file"
-	}
-	path, release, err := s.saveNew(ctx, originalDir, stem+ext, data)
+	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+ext, data)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +196,7 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	img.FileSize = int64(len(data))
 	img.MimeType = mime
 	img.UploadedBy = uploadedBy
-	img.OriginalFilename = filepath.Base(strings.ReplaceAll(filename, `\`, "/"))
+	img.OriginalFilename = filename
 	if err := s.CreateImage(ctx, record); err != nil {
 		s.deleteFile(ctx, originalDir, path)
 		return nil, err
@@ -369,32 +366,26 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		return nil, err
 	}
 
-	wantFormat := ""
+	var format string
 	var quality int
 	for _, f := range filters {
 		if f.Format != "" {
-			wantFormat = f.Format
+			format = f.Format
 		}
 		if f.Quality > 0 {
 			quality = f.Quality
 		}
 	}
-	encoded, err := encodeImage(out, img.MimeType, wantFormat, quality)
+	if format == "" {
+		format = renditionFormat(img.MimeType)
+	}
+	encoded, err := encodeImage(out, format, quality)
 	if err != nil {
 		return nil, err
 	}
 
 	b := out.Bounds()
-	ext := extForMime(img.MimeType)
-	switch wantFormat {
-	case "webp":
-		ext = ".webp"
-	case "jpeg":
-		ext = ".jpg"
-	case "png":
-		ext = ".png"
-	}
-	path, releasePath, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, spec, ext, wantFormat), encoded)
+	path, releasePath, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, spec, format), encoded)
 	if err != nil {
 		return nil, err
 	}
@@ -467,57 +458,11 @@ func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Rend
 
 // renditionFilename joins the image's filename, the spec and the extension:
 // "roman-popov.fill-300x150.format-jpeg.quality-60.jpg".
-func renditionFilename(img *Image, spec, ext, wantFormat string) string {
-	name := img.OriginalFilename
-	if name == "" {
-		name = nameFromPath(img.File)
-	}
-	// The filename comes from the client, so it is slugged before it goes into a path.
-	stem := slugStem(strings.TrimSuffix(name, filepath.Ext(name)), "")
-	if stem == "" {
-		stem = "file"
-	}
-	if wantFormat == "" {
-		if ext = filepath.Ext(name); ext == "" {
-			ext = filepath.Ext(img.File)
-		}
-	}
-	filters := strings.ReplaceAll(spec, "|", ".")
-	if room := maxStoredName - len(filters) - len(ext) - 1; len(stem) > room {
-		stem = strings.Trim(stem[:max(room, 1)], "-.")
-		if stem == "" {
-			stem = "file"
-		}
-	}
-	return stem + "." + filters + ext
-}
-
-// nameFromPath returns the filename in a stored path, without the content hash that older
-// names end in: "images/original/team-photo-1a2b3c4d.jpg" -> "team-photo.jpg".
-func nameFromPath(path string) string {
-	base := filepath.Base(path)
-	ext := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, ext)
-	if i := strings.LastIndex(stem, "-"); i > 0 && isHex(stem[i+1:]) {
-		if trimmed := strings.Trim(stem[:i], "-."); trimmed != "" {
-			stem = trimmed
-		}
-	}
-	return stem + ext
-}
-
-func isHex(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		switch {
-		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F':
-		default:
-			return false
-		}
-	}
-	return true
+func renditionFilename(img *Image, spec, format string) string {
+	stem := firstSlug(withoutExt(img.OriginalFilename), withoutExt(baseName(img.File)))
+	end := "." + strings.ReplaceAll(spec, "|", ".") + formatExts[format]
+	stem = stem[:max(1, min(len(stem), maxStoredName-len(end)))]
+	return strings.Trim(stem, "-") + end
 }
 
 // Delete removes an image, its renditions, and their files.
@@ -659,19 +604,16 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	if _, _, _, err := sniffImage(data); err == nil {
 		return nil, errors.New("media: image files belong to the Images library")
 	}
+	filename = baseName(strings.TrimSpace(filename))
 	ext := strings.ToLower(filepath.Ext(filename))
+	if !safeExt(ext) {
+		ext = ".bin"
+	}
 	mime, known := documentMimes[ext]
 	if !known {
 		mime = "application/octet-stream"
-		if ext == "" {
-			ext = ".bin"
-		}
 	}
-	stem := slugStem(filename, ext)
-	if stem == "" {
-		stem = "file"
-	}
-	path, release, err := s.saveNew(ctx, documentsDir, stem+ext, data)
+	path, release, err := s.saveNew(ctx, documentsDir, firstSlug(withoutExt(filename), title)+ext, data)
 	if err != nil {
 		return nil, err
 	}
@@ -684,7 +626,7 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	base.FileSize = int64(len(data))
 	base.MimeType = mime
 	base.UploadedBy = uploadedBy
-	base.DownloadFilename = filepath.Base(strings.TrimSpace(filename))
+	base.DownloadFilename = filename
 	if err := s.CreateDocument(ctx, doc); err != nil {
 		s.deleteFile(ctx, documentsDir, path)
 		return nil, err
@@ -838,17 +780,9 @@ func (s *Store) FileURL(path string) string { return s.storage.URL(path) }
 // Storage exposes the underlying backend (for serving files).
 func (s *Store) Storage() StorageBackend { return s.storage }
 
-func extForMime(mime string) string {
-	switch mime {
-	case "image/jpeg":
-		return ".jpg"
-	case "image/png":
-		return ".png"
-	case "image/gif":
-		return ".gif"
-	case "image/webp":
-		return ".webp"
-	default:
-		return strings.TrimPrefix(filepath.Ext(mime), ".")
-	}
-}
+// extForMime takes a type that sniffImage returns.
+func extForMime(mime string) string { return formatExts[strings.TrimPrefix(mime, "image/")] }
+
+var formatExts = map[string]string{"jpeg": ".jpg", "png": ".png", "gif": ".gif", "webp": ".webp"}
+
+var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}

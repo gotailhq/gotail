@@ -120,28 +120,17 @@ func decodeImage(mimeType string, data []byte) (image.Image, error) {
 	}
 }
 
-func mimeToFormat(mime string) string {
-	switch mime {
-	case "image/jpeg":
-		return "jpeg"
-	case "image/png":
+// renditionFormat is used when a spec names no format. One still GIF frame is best as a PNG.
+func renditionFormat(mime string) string {
+	if mime == "image/gif" {
 		return "png"
-	case "image/gif":
-		return "gif"
-	case "image/webp":
-		return "webp"
-	default:
-		return ""
 	}
+	return strings.TrimPrefix(mime, "image/")
 }
 
-func encodeImage(img image.Image, srcFormat, wantFormat string, quality int) ([]byte, error) {
+func encodeImage(img image.Image, format string, quality int) ([]byte, error) {
 	if quality == 0 {
 		quality = DefaultQuality
-	}
-	format := wantFormat
-	if format == "" {
-		format = mimeToFormat(srcFormat)
 	}
 	var buf bytes.Buffer
 	switch format {

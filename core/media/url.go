@@ -49,56 +49,41 @@ func storageForURLs() StorageBackend {
 // defaultStorage is process-wide because a record builds its URL without a store.
 var defaultStorage atomic.Value // storageHolder
 
-// slugStem drops a name's extension and reduces the rest to lower-case ASCII letters,
-// digits, dots and dashes. It returns "" when nothing is left.
-func slugStem(name string, ext string) string {
-	base := filepath.Base(strings.ReplaceAll(name, `\`, "/"))
-	base = strings.TrimSuffix(base, filepath.Ext(base))
-	base = strings.TrimSuffix(base, strings.TrimSpace(ext))
-
+// slug reduces a name to lower-case ASCII letters and digits, with dashes between them.
+func slug(name string) string {
 	var b strings.Builder
-	dash := false
-	for _, r := range strings.ToLower(base) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+	for _, r := range strings.ToLower(name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
 			b.WriteRune(r)
-			dash = false
-		case r == '.':
-			// Never at either end, where it could read as a path element.
-			if b.Len() > 0 {
-				b.WriteRune(r)
-				dash = false
-			}
-		default:
-			if b.Len() > 0 && !dash {
-				b.WriteByte('-')
-				dash = true
-			}
+		} else if s := b.String(); s != "" && !strings.HasSuffix(s, "-") {
+			b.WriteByte('-')
 		}
 	}
-	// "." and ".." are path elements, not names.
-	out := strings.Trim(b.String(), "-.")
-	if out == "." || out == ".." {
-		return ""
+	out := b.String()
+	return strings.Trim(out[:min(len(out), 60)], "-")
+}
+
+// firstSlug is the slug of the first name that has one, or "file".
+func firstSlug(names ...string) string {
+	for _, name := range names {
+		if s := slug(name); s != "" {
+			return s
+		}
 	}
-	if len(out) > 60 {
-		out = strings.Trim(out[:60], "-.")
-	}
-	if strings.Trim(out, ".-") == "" {
-		return ""
-	}
-	return out
+	return "file"
+}
+
+// baseName is the last element of a client's path, which may use backslashes. It is empty
+// for an empty path.
+func baseName(path string) string {
+	return path[strings.LastIndexAny(path, `/\`)+1:]
+}
+
+func withoutExt(filename string) string {
+	return strings.TrimSuffix(filename, filepath.Ext(filename))
 }
 
 // safeExt reports whether an extension is short and holds only ASCII letters and digits.
 func safeExt(ext string) bool {
-	if len(ext) < 2 || len(ext) > 10 {
-		return false
-	}
-	for _, r := range ext[1:] {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
+	return len(ext) >= 2 && len(ext) <= 10 && slug(ext[1:]) == strings.ToLower(ext[1:])
 }

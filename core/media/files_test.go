@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/gif"
+	"image/png"
 	"io"
 	"strings"
 	"sync"
@@ -105,7 +108,6 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 		}
 	}
 
-	// An image uploaded without a filename still gets a name.
 	plain, err := store.Upload(ctx, "no name", bytes.NewReader(makeJPEG(t, 100, 100)), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +116,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasPrefix(rd.File, "images/renditions/file.width-50.") {
+	if rd.File != "images/renditions/no-name.width-50.jpg" {
 		t.Errorf("nameless image stored at %q", rd.File)
 	}
 
@@ -149,6 +151,40 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	}
 	if exists, _ := store.Storage().Exists(ctx, rb.File); !exists {
 		t.Errorf("the suffixed name does not name a stored file: %q", rb.File)
+	}
+}
+
+func TestARenditionHasTheExtensionOfItsFormat(t *testing.T) {
+	store, storage := newProbeStore(t)
+	ctx := context.Background()
+
+	img, err := store.UploadNamed(ctx, "", "photo.html", bytes.NewReader(makeJPEG(t, 80, 80)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd, err := store.Rendition(ctx, img.ID, "width-50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rd.File != "images/renditions/photo.width-50.jpg" {
+		t.Errorf("a JPEG named photo.html has the rendition %q", rd.File)
+	}
+
+	var buf bytes.Buffer
+	if err := gif.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 80, 80)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if img, err = store.UploadNamed(ctx, "", "anim.gif", &buf, 0); err != nil {
+		t.Fatal(err)
+	}
+	if rd, err = store.Rendition(ctx, img.ID, "width-50"); err != nil {
+		t.Fatal(err)
+	}
+	if rd.File != "images/renditions/anim.width-50.png" {
+		t.Errorf("a GIF has the rendition %q", rd.File)
+	}
+	if _, err := png.Decode(strings.NewReader(readStored(t, storage, rd.File))); err != nil {
+		t.Errorf("%s is not a PNG: %v", rd.File, err)
 	}
 }
 

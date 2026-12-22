@@ -70,6 +70,51 @@ func TestUploadWithoutAFilenameGetsAGenericName(t *testing.T) {
 	}
 }
 
+func TestStoredNames(t *testing.T) {
+	store, _ := newURLStore(t)
+	ctx := context.Background()
+
+	for _, tc := range []struct{ title, filename, want string }{
+		{"Dr. Smith portrait", "IMG_1.jpg", "dr-smith-portrait.jpg"},
+		{"Before/After", "IMG_2.jpg", "before-after.jpg"},
+		{"holiday.JPG", "holiday.JPG", "holiday.jpg"},
+		{"Київ", "kyiv-at-night.jpg", "kyiv-at-night.jpg"},
+		{"Київ", "Київ.jpg", "file.jpg"},
+	} {
+		img, err := store.UploadNamed(ctx, tc.title, tc.filename, bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "images/original/" + tc.want; img.File != want {
+			t.Errorf("%q (%s) is stored as %q, want %q", tc.title, tc.filename, img.File, want)
+		}
+	}
+
+	doc, err := store.UploadDocument(ctx, "odd", "data.x y;z", strings.NewReader("x"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.File != "documents/data.bin" {
+		t.Errorf("a document with an unusable extension is stored as %q", doc.File)
+	}
+}
+
+func TestARecordWithoutAFilenameHasNone(t *testing.T) {
+	store, _ := newURLStore(t)
+	ctx := context.Background()
+	img, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := store.UploadDocument(ctx, "one", "", strings.NewReader("x"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.OriginalFilename != "" || doc.DownloadFilename != "" {
+		t.Errorf("filenames = %q and %q, want none", img.OriginalFilename, doc.DownloadFilename)
+	}
+}
+
 func TestPathUnsafeFilenamesAreReducedToASlug(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
@@ -83,7 +128,7 @@ func TestPathUnsafeFilenamesAreReducedToASlug(t *testing.T) {
 		"name with \x00 a nul",
 		"UPPER Case Spaces!.JPG",
 	} {
-		img, err := store.UploadNamed(ctx, "t", name, bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+		img, err := store.UploadNamed(ctx, "", name, bytes.NewReader(makeJPEG(t, 8, 8)), 0)
 		if err != nil {
 			t.Fatalf("upload %q: %v", name, err)
 		}
