@@ -253,3 +253,26 @@ func TestBulkActionNeedsItsOwnPermission(t *testing.T) {
 		t.Errorf("unknown action: %d, want 400", code)
 	}
 }
+
+func TestPublishNeedsTheRequiredFields(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	_, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
+		"parent": fmt.Sprint(home), "content_type": "test.ReqPage", "title": "New", "slug": "new",
+	})
+	id := uint(out["id"].(float64))
+	path := fmt.Sprintf("/admin/api/pages/%d", id)
+
+	w, out := doJSON(t, env, "POST", path+"/publish", env.admin, nil)
+	if w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out), "headline") {
+		t.Errorf("publish: %d %v", w.Code, out)
+	}
+	if _, results, _ := bulk(t, env, env.admin, "publish", []uint{id}, nil); results[0].OK || !strings.Contains(results[0].Error, "is required") {
+		t.Errorf("bulk publish: %+v", results)
+	}
+
+	doJSON(t, env, "PUT", path, env.admin, map[string]string{"title": "New", "slug": "new", "headline": "Hello"})
+	if w, out = doJSON(t, env, "POST", path+"/publish", env.admin, nil); w.Code != http.StatusOK {
+		t.Errorf("publish with a headline: %d %v", w.Code, out)
+	}
+}

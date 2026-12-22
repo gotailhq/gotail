@@ -120,10 +120,9 @@ func movePages(s *Server, ctx context.Context, ids []uint, dest *page.BasePage) 
 }
 
 func publishPage(s *Server, ctx context.Context, obj page.PageInterface, _ *page.BasePage) (string, error) {
-	if err := s.pages.Publish(ctx, obj); err != nil {
+	if err := s.publish(ctx, obj); err != nil {
 		return "", err
 	}
-	s.markLatestRevisionPublished(ctx, obj)
 	return "published", nil
 }
 

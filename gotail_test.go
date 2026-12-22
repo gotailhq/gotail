@@ -715,7 +715,7 @@ func (e *searchEnv) has(t *testing.T, q, title string) bool {
 func TestPageSavesReachTheSearchIndex(t *testing.T) {
 	env := newSearchEnv(t)
 
-	w, out := env.do(t, "POST", "/admin/api/pages", `{"parent":"1","content_type":"e2e.E2EPage","title":"Invoice notes","slug":"invoice-notes","body":"march paperwork"}`)
+	w, out := env.do(t, "POST", "/admin/api/pages", `{"parent":"1","content_type":"e2e.E2EPage","title":"Invoice notes","slug":"invoice-notes"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create page: %d %s", w.Code, w.Body.String())
 	}
@@ -734,6 +734,9 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 		t.Fatalf("an unpublished page hit = %+v, want a page that is not live", hits)
 	}
 
+	if w, _ := env.do(t, "PUT", "/admin/api/pages/"+id, `{"title":"Invoice notes","slug":"invoice-notes","body":"march paperwork"}`); w.Code != http.StatusOK {
+		t.Fatalf("fill the page: %d %s", w.Code, w.Body.String())
+	}
 	if w, _ := env.do(t, "POST", "/admin/api/pages/"+id+"/publish", ""); w.Code != http.StatusOK {
 		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
 	}

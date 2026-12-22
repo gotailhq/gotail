@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -309,12 +310,24 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.pages.Publish(r.Context(), obj); err != nil {
+	if err := s.publish(r.Context(), obj); err != nil {
 		pageSaveError(w, err, http.StatusInternalServerError)
 		return
 	}
-	s.markLatestRevisionPublished(r.Context(), obj)
 	writeJSON(w, http.StatusOK, H{"message": "Page published"})
+}
+
+// publish refuses a page that its own form would refuse, such as one just created.
+func (s *Server) publish(ctx context.Context, obj page.PageInterface) error {
+	vals := snapshotStrings(contentSnapshot(pageFormFields(obj)))
+	if err := bindForm(reflect.New(reflectValueOf(obj).Type()), vals, nil, true); err != nil {
+		return err
+	}
+	if err := s.pages.Publish(ctx, obj); err != nil {
+		return err
+	}
+	s.markLatestRevisionPublished(ctx, obj)
+	return nil
 }
 
 // pageStatus names a page's state for its revision history.
@@ -332,7 +345,10 @@ func pageStatus(b *page.BasePage) string {
 // pageSaveError reports why a page was not stored. A refused slug blames its field, and any
 // other error answers with status.
 func pageSaveError(w http.ResponseWriter, err error, status int) {
+	var refused *fieldError
 	switch {
+	case errors.As(err, &refused):
+		formError(w, err)
 	case errors.Is(err, page.ErrSlugTaken):
 		apiFieldError(w, http.StatusConflict, "Another page here already uses this slug.", "slug")
 	case errors.Is(err, page.ErrInvalidSlug):
