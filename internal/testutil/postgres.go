@@ -9,6 +9,8 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/gotailhq/gotail/internal/migrate"
 )
 
 // postgresServer is the variable that makes the tests run on PostgreSQL instead of SQLite.
@@ -36,7 +38,7 @@ func newPostgres(t *testing.T, server string, models []any) *gorm.DB {
 	u.Path = "/" + name
 	db := openPostgres(t, u.String())
 	t.Cleanup(func() { _ = closeDB(db) })
-	if err := db.AutoMigrate(models...); err != nil {
+	if err := migrate.Tables(db, models...); err != nil {
 		t.Fatalf("building the test schema: %v", err)
 	}
 	return db

@@ -303,7 +303,7 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 		if x.IsZero() || dateMode(f) != "datetime" {
 			return valueText(f, v)
 		}
-		return x.UTC().Format("2006-01-02 15:04")
+		return x.Local().Format("2006-01-02 15:04")
 	}
 	return fmt.Sprint(v.Interface())
 }

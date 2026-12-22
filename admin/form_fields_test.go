@@ -41,6 +41,7 @@ type fieldSettings struct {
 	Opens   time.Time  `json:"opens" gotail:"time"`
 	Closes  *time.Time `json:"closes" gotail:"time"`
 	Starts  time.Time  `json:"starts"`
+	Day     time.Time  `json:"day" gotail:"date"`
 	Ends    *time.Time `json:"ends"`
 	Labels  []string   `json:"labels" gorm:"serializer:json"`
 	Scratch string     `json:"scratch" gorm:"-"`
@@ -178,17 +179,20 @@ func TestFormOffersOnlyFieldsItCanEdit(t *testing.T) {
 func TestPointerFieldsCanBeSetAndCleared(t *testing.T) {
 	env := newEnv(t)
 	row := saveFields(t, env, map[string]string{
-		"tagged": "a", "count": "0", "score": "4.25", "active": "1", "ends": "2026-03-14T09:30:00", "closes": "18:15",
+		"tagged": "a", "count": "0", "score": "4.25", "active": "1", "ends": "2026-03-14T09:30:00", "closes": "18:15", "day": "2026-03-14",
 	})
 	if *row.Tagged != "a" || row.Count == nil || *row.Count != 0 || *row.Score != 4.25 || !*row.Active {
 		t.Errorf("stored %+v", row)
 	}
-	if got := row.Ends.UTC().Format(time.RFC3339); got != "2026-03-14T09:30:00Z" {
-		t.Errorf("ends = %s", got)
+	if !row.Ends.Equal(time.Date(2026, 3, 14, 9, 30, 0, 0, time.Local)) || row.Ends.Format("15:04") != "09:30" {
+		t.Errorf("ends = %v, want 09:30 on the server's clock", row.Ends)
+	}
+	if day, closes := row.Day.Format("2006-01-02"), row.Closes.Format("15:04"); day != "2026-03-14" || closes != "18:15" {
+		t.Errorf("day = %s and closes = %s", day, closes)
 	}
 	_, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
-	if vals := formValues(out); vals["closes"] != "18:15" || vals["count"] != "0" {
-		t.Errorf("the form shows closes = %q and count = %q", vals["closes"], vals["count"])
+	if vals := formValues(out); vals["closes"] != "18:15" || vals["count"] != "0" || vals["day"] != "2026-03-14" || vals["ends"] != "2026-03-14T09:30:00" {
+		t.Errorf("the form shows %v", vals)
 	}
 	row = saveFields(t, env, map[string]string{"tagged": "", "count": "", "score": "", "active": "", "ends": "", "closes": ""})
 	if row.Tagged != nil || row.Count != nil || row.Score != nil || row.Ends != nil || row.Closes != nil {
@@ -227,7 +231,7 @@ func TestFormRefusesValuesThatDoNotFit(t *testing.T) {
 func TestTimesKeepTheirValueInAnyZone(t *testing.T) {
 	env := newEnv(t)
 	east := time.FixedZone("east", 5*3600)
-	ends := time.Date(2026, 3, 14, 2, 0, 0, 0, east)
+	ends := time.Date(2026, 3, 14, 2, 0, 0, 123456000, east)
 	env.db.Create(&fieldSettings{Name: "x", Size: 1, Starts: ends, Ends: &ends})
 	row := saveFields(t, env, nil)
 	if !row.Starts.Equal(ends) || !row.Ends.Equal(ends) {

@@ -37,7 +37,7 @@ func (p SectionPage) TemplatePath() string { return "" }
 // BlogPostPage has fields of its own and is allowed only under a section.
 type BlogPostPage struct {
 	page.BasePage `gorm:"embedded"`
-	Date          time.Time `json:"date"`
+	Date          time.Time `json:"date" gotail:"date"`
 	Excerpt       string    `gorm:"type:text" json:"excerpt"`
 	AuthorID      uint      `json:"author_id"`
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/testutil"
 )
 
 func blogView() string { return page.ViewName("blog.BlogPostPage") }
@@ -42,7 +43,7 @@ func seedBlogPost(t *testing.T) (*page.Store, uint) {
 	}
 
 	post := &BlogPostPage{
-		Date:     time.Date(2026, 3, 14, 9, 0, 0, 0, time.UTC),
+		Date:     time.Date(2026, 3, 14, 0, 0, 0, 0, time.UTC),
 		Excerpt:  "An excerpt",
 		AuthorID: 7,
 	}
@@ -57,6 +58,7 @@ func seedBlogPost(t *testing.T) (*page.Store, uint) {
 }
 
 func TestViewReadsAsOneTable(t *testing.T) {
+	testutil.SetTimeZone(t, "west", -5)
 	store, id := seedBlogPost(t)
 	view := blogView()
 
@@ -73,7 +75,7 @@ func TestViewReadsAsOneTable(t *testing.T) {
 	if got.Excerpt != "An excerpt" || got.AuthorID != 7 {
 		t.Errorf("extras columns missing: %+v", got)
 	}
-	if !got.Date.Equal(time.Date(2026, 3, 14, 9, 0, 0, 0, time.UTC)) {
+	if got.Date.Format(time.DateOnly) != "2026-03-14" {
 		t.Errorf("date = %v", got.Date)
 	}
 	if got.ID != id || got.Title != "Hello" || got.Slug != "hello" || !got.Live {

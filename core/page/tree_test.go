@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/testutil"
 )
 
 func TestCreatePageComputesPathDepthAndSortOrder(t *testing.T) {
@@ -478,7 +479,7 @@ func TestSaveDraftSetsUnpublishedChanges(t *testing.T) {
 	p := &BlogPostPage{}
 	p.BasePage.Title = "Post"
 	p.BasePage.Slug = "post"
-	p.Date = time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)
+	p.Date = time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)
 	if err := s.CreatePage(ctx, sec.GetBasePage(), p); err != nil {
 		t.Fatal(err)
 	}
@@ -624,6 +625,7 @@ func TestSavePageRootSlugChange(t *testing.T) {
 }
 
 func TestExtrasRoundTrip(t *testing.T) {
+	testutil.SetTimeZone(t, "west", -5)
 	s, root := newTestStore(t)
 	ctx := context.Background()
 
@@ -638,7 +640,7 @@ func TestExtrasRoundTrip(t *testing.T) {
 	p := &BlogPostPage{}
 	p.BasePage.Title = "Post"
 	p.BasePage.Slug = "post"
-	p.Date = time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)
+	p.Date = time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)
 	p.Excerpt = "Hello world"
 	p.AuthorID = 7
 
@@ -654,7 +656,7 @@ func TestExtrasRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatalf("materialized type = %T", obj)
 	}
-	if bp.Date != p.Date || bp.Excerpt != p.Excerpt || bp.AuthorID != p.AuthorID {
+	if bp.Date.Format(time.DateOnly) != "2024-05-01" || bp.Excerpt != p.Excerpt || bp.AuthorID != p.AuthorID {
 		t.Errorf("round trip mismatch: %+v", bp)
 	}
 

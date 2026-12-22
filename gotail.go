@@ -43,6 +43,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/core/versioning"
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/migrate"
 	"github.com/gotailhq/gotail/site"
 )
 
@@ -220,7 +221,7 @@ func New(cfg Config) (*App, error) {
 		&search.ContentIndex{},
 	}
 	for _, m := range coreModels {
-		if err := db.AutoMigrate(m); err != nil {
+		if err := migrate.Tables(db, m); err != nil {
 			return nil, fmt.Errorf("gotail: migrating %T: %w", m, err)
 		}
 	}
@@ -506,12 +507,12 @@ func (a *App) Setup() {
 	}
 
 	for _, reg := range snippet.AllSnippets() {
-		if err := a.db.AutoMigrate(reg.Proto); err != nil {
+		if err := migrate.Tables(a.db, reg.Proto); err != nil {
 			panic(fmt.Sprintf("gotail: migrating %T: %v", reg.Proto, err))
 		}
 	}
 	for _, reg := range setting.AllSettings() {
-		if err := a.db.AutoMigrate(reg.Proto); err != nil {
+		if err := migrate.Tables(a.db, reg.Proto); err != nil {
 			panic(fmt.Sprintf("gotail: migrating %T: %v", reg.Proto, err))
 		}
 	}

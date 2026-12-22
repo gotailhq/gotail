@@ -172,7 +172,7 @@ func controlOf(f reflect.StructField) string {
 	return kindNumber
 }
 
-// dateMode reads the gotail tag of a time field: "date", "time", or else "datetime".
+// dateMode is "date", "time" or else "datetime", which is in the time zone of the server.
 func dateMode(f reflect.StructField) string {
 	if tag := f.Tag.Get("gotail"); tag == "date" || tag == "time" {
 		return tag
@@ -208,7 +208,7 @@ func numberParams(f reflect.StructField) (min, max, step *float64) {
 	return min, max, step
 }
 
-// valueText is a field's value the way its control sends it back. Times are in UTC.
+// valueText is a field's value the way its control sends it back.
 func valueText(f reflect.StructField, v reflect.Value) string {
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() && controlOf(f) != kindStream {
@@ -226,7 +226,11 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 		if x.IsZero() {
 			return ""
 		}
-		return x.UTC().Format(timeLayouts[dateMode(f)][0])
+		mode := dateMode(f)
+		if mode == "datetime" {
+			x = x.Local()
+		}
+		return x.Format(timeLayouts[mode][0])
 	}
 	switch {
 	case v.Kind() == reflect.String:
@@ -244,8 +248,8 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 // starts with the field's label.
 func setValue(f reflect.StructField, v reflect.Value, text string) error {
 	kind := controlOf(f)
-	if kind == kindStream && text == "" {
-		return nil // nothing sent: the stored stream stays
+	if kind == kindStream && text == "" || kind == kindTime && text == valueText(f, v) {
+		return nil // nothing sent, or a time as it was, of which the form hides the fractions
 	}
 	if v.Kind() == reflect.Pointer {
 		if text == "" && kind != kindCheckbox {
@@ -355,8 +359,12 @@ func parseTime(mode string, v reflect.Value, text string) error {
 		v.SetZero()
 		return nil
 	}
+	zone := time.UTC
+	if mode == "datetime" {
+		zone = time.Local
+	}
 	for _, layout := range timeLayouts[mode] {
-		t, err := time.Parse(layout, text)
+		t, err := time.ParseInLocation(layout, text, zone)
 		if err != nil {
 			continue
 		}

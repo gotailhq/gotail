@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/migrate"
 )
 
 // extrasModel is the table of one page type's own fields. proto is BaseID (the page ID)
@@ -109,7 +110,6 @@ func populateExtrasRow(m *extrasModel, p PageInterface, baseID uint) (any, error
 	return row, nil
 }
 
-// saveExtras inserts or updates p's extras row.
 func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	base := p.GetBasePage()
 	m, ok := lookupExtras(p.ContentType())
@@ -144,7 +144,6 @@ func loadExtras(ctx context.Context, db *gorm.DB, base *BasePage, p PageInterfac
 	return nil
 }
 
-// copyExtras copies the fields of an extras row into p.
 func copyExtras(row any, p PageInterface) {
 	rv := reflect.ValueOf(row).Elem()
 	v := reflect.ValueOf(p)
@@ -189,7 +188,7 @@ func MigrateExtras(db *gorm.DB) error {
 		return fmt.Errorf("page: migrating drafts: %w", err)
 	}
 	for ct, model := range AllExtrasModels() {
-		if err := db.Table(ExtrasTableName(ct)).AutoMigrate(model); err != nil {
+		if err := migrate.Tables(db.Table(ExtrasTableName(ct)), model); err != nil {
 			return fmt.Errorf("page: migrating extras for %s: %w", ct, err)
 		}
 	}

@@ -462,7 +462,7 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 
 	oldURL := s.urlOf(ctx, base.ID)
 	renamed := false
-	now := time.Now().UTC()
+	now := time.Now()
 	err := s.change(ctx, func(tx *gorm.DB) error {
 		existing, err := readPage(tx, base.ID)
 		if err != nil {

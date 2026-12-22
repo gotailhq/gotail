@@ -10,10 +10,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/gotailhq/gotail/internal/migrate"
 )
 
 // SecretKey is a gotail.Config.SecretKey for tests.
@@ -47,7 +50,6 @@ func NewMemoryDB(t *testing.T) *gorm.DB {
 	return open(t, ":memory:")
 }
 
-// open connects to a SQLite database and closes it with the test.
 func open(t *testing.T, dsn string) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
@@ -101,7 +103,7 @@ func templateDB(models []any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := db.AutoMigrate(models...); err != nil {
+	if err := migrate.Tables(db, models...); err != nil {
 		_ = closeDB(db)
 		return "", err
 	}
@@ -121,7 +123,6 @@ func closeDB(db *gorm.DB) error {
 	return sqlDB.Close()
 }
 
-// modelsKey names a set of models by their Go types and tables.
 func modelsKey(models []any) string {
 	var key strings.Builder
 	for _, m := range models {
@@ -149,4 +150,12 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// SetTimeZone gives the server another time zone during a test, which must not run in parallel.
+func SetTimeZone(t *testing.T, name string, hours int) {
+	t.Helper()
+	old := time.Local
+	time.Local = time.FixedZone(name, hours*3600)
+	t.Cleanup(func() { time.Local = old })
 }
