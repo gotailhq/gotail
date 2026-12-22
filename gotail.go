@@ -46,7 +46,7 @@ import (
 
 // Config configures a GoTail application.
 type Config struct {
-	// DB is the database the app runs on. Unset opens SQLite at gotail.db.
+	// DB is the database the app runs on. Unset is OpenSQLite("gotail.db").
 	DB *gorm.DB
 	// SiteName is the human-readable site name shown in the admin chrome.
 	SiteName string
@@ -293,14 +293,20 @@ func (c Config) MediaStorage() media.StorageBackend {
 	return media.NewLocalBackend(dir)
 }
 
-// defaultDatabasePath is the SQLite file opened when Config.DB is unset.
 const defaultDatabasePath = "gotail.db"
 
 func (c Config) database() (*gorm.DB, error) {
 	if c.DB != nil {
 		return c.DB, nil
 	}
-	return gorm.Open(sqlite.Open(defaultDatabasePath), &gorm.Config{
+	return OpenSQLite(defaultDatabasePath)
+}
+
+// OpenSQLite opens a SQLite file for a site: visitors read while an editor saves, and
+// saves at the same moment wait for each other instead of failing.
+func OpenSQLite(path string) (*gorm.DB, error) {
+	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	return gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 }

@@ -3,15 +3,12 @@ package main
 import (
 	"log"
 
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
-
 	"[[Module]]"
 	"[[Project]]/models"
 )
 
 func main() {
-	db, err := gorm.Open(sqlite.Open("gotail.db"), &gorm.Config{})
+	db, err := gotail.OpenSQLite("gotail.db")
 	if err != nil {
 		log.Fatal(err)
 	}
