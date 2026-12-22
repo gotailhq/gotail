@@ -11,23 +11,15 @@ import { useDocumentTitle } from "../hooks";
 
 type Dash = { snippets: { name: string; count: number }[] };
 
-// Directory of every registered snippet type. Snippet types are registered in
-// Go code, so this screen is built from the API: one row per type, each opening
-// its own list at /snippets/<table>.
+// Lists the snippet types without a sidebar entry of their own.
 export function SnippetsIndexPage() {
-  // The registered types are one cached answer (see query.tsx): the sidebar, the
-  // dashboard and every snippet picker read the same path. The screen keeps the
-  // request's state, because it tells "not loaded" apart from "none registered".
+  // Not useSnippetTypes, which would hide a failed request.
   const { data: typesData, error: typesError, refetch } = useApiQuery<{ types: SnippetType[] }>(SNIPPET_TYPES_PATH);
-  // The entry counts are a nice-to-have (they come from the dashboard summary,
-  // keyed by display name), so a failure to load them shows nothing.
+  // The counts are optional, so a failure to load them is not shown.
   const { data: dash } = useApiQuery<Dash>("/dashboard");
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   useDocumentTitle("Snippets");
 
-  // Direct types live in the sidebar, so only the rest are listed here; when
-  // none remain, the table is hidden entirely.
   const types = typesData?.types;
   const listed = (types ?? []).filter((t) => !t.direct);
   const failed = typesError ? (typesError instanceof ApiError ? typesError.message : "Failed to load snippet types") : "";

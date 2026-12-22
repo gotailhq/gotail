@@ -21,41 +21,28 @@ import { formatDateTime, parseServerTime } from "../format";
 
 type ListData = { rows: AuditRow[]; total: number; page: number; per_page: number; search_help?: string };
 
-// The row's own sentence, when a handler supplied one; otherwise the action key
-// itself, which already says what happened.
-//
-// The key is shown the way it is stored — "group.delete", not "Group delete":
-// it is what the API records, what the action filter lists, what a search will
-// find, and what an export contains, so the screen and the log agree letter for
-// letter. The raw details stay available on hover.
+// Falls back to the action key as stored, the form that the filter and the search use.
 function detailText(row: AuditRow): string {
   return row.summary || row.action;
 }
 
 const PER_PAGE = 25;
 
-// The audit log: everything that changed in the admin, newest first. Read-only,
-// and only reachable with audit:view (the API refuses it otherwise).
 export function AuditLogPage() {
   const [query, setQuery] = useState("");
   const [action, setAction] = useState("");
   const [failedOnly, setFailedOnly] = useState(false);
-  // The date range is empty by default: with entries purged after a while, the
-  // list is short enough to read whole, and a hidden default range would make it
-  // look like older actions were missing. Quick-range buttons fill it in.
+  // Empty by default: a preset range would make older entries look missing.
   const [range, setRange] = useState<DayRange>({});
   const [customOpen, setCustomOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
-  // The download is a write of sorts — it leaves through api, not the cache —
-  // so its own failure is reported beside the list's.
   const [exportError, setExportError] = useState("");
   const [dismissed, setDismissed] = useState("");
   const toast = useToast();
   useDocumentTitle("Audit log");
 
-  // The filters the list is showing, as a query string. The export uses the same
-  // one, so downloading always matches what is on screen.
+  // Shared with the CSV export, so that a download matches what is on screen.
   const filterParams = useMemo(() => {
     const params = new URLSearchParams();
     if (query.trim()) params.set("q", query.trim());
@@ -66,29 +53,20 @@ export function AuditLogPage() {
     return params;
   }, [query, action, failedOnly, range]);
 
-  // One page of the log: the filters and the page number are in the path, so
-  // each distinct URL is its own cached answer (see query.tsx) and going back to
-  // a page already read paints it from the cache. The previous page stays on
-  // screen while the next one arrives, so paging does not flash an empty table.
   const listParams = new URLSearchParams(filterParams);
   listParams.set("page", String(page));
   listParams.set("per_page", String(PER_PAGE));
   const { data, error: loadError, refetch } = useApiQuery<ListData>(`/audit?${listParams.toString()}`, {
     placeholderData: keepPreviousData,
   });
-  // A load error the editor dismissed stays dismissed until it changes. A
-  // download failure is the more recent event and is shown ahead of it.
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the audit log") : "";
   const message = exportError || (failed === dismissed ? "" : failed);
 
-  // The action filter's own list of choices. It is the whole set of recorded
-  // actions and does not depend on the page below, so it is fetched once.
   const { data: actionData } = useApiQuery<{ actions: string[] }>("/audit/actions");
   const actions = actionData?.actions ?? [];
 
-  // Debounced so typing in the search box does not fire a request per keystroke:
-  // the tick the timer leaves behind is what re-asks for the current path, and
-  // the effect's own dependencies are the filters that path is built from.
+  // Not a debounce: useApiQuery above already sends a request for every keystroke, and
+  // this repeats the last one after a pause.
   useEffect(() => {
     const t = window.setTimeout(() => void refetch(), query ? 250 : 0);
     return () => window.clearTimeout(t);

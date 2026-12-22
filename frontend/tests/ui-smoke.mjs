@@ -1,21 +1,15 @@
-// Headless UI smoke test for the goTail admin, driven over the Chrome DevTools
-// Protocol. It renders the real SPA against a running server and asserts on the
-// resulting DOM, which is the only way to catch React render-time mistakes
-// (such as a checkbox whose control never renders) that type-checking and the
-// JSON API tests cannot see.
+// Headless UI smoke test for the GoTail admin, driven over the Chrome DevTools Protocol.
+// It renders the real SPA against a running server and checks the resulting DOM.
 //
 // Usage: node tests/ui-smoke.mjs [base-url]   (default http://localhost:8081)
 //
-// Chrome must already be listening on :9333 with a window at least 1280x900 wide
-// (the sidebar checks measure layout):
+// Chrome must already listen on :9333, with a window of at least 1280x900:
 //
 //   chrome --headless=new --remote-debugging-port=9333 --window-size=1280,900 \
 //          --user-data-dir=<somewhere> about:blank
 //
-// Two environment variables shorten the loop: GOTAIL_SMOKE_ONLY=extensions runs just
-// the extension checks, GOTAIL_SMOKE_EMAIL / GOTAIL_SMOKE_PASSWORD sign in as someone
-// else. The run ends with its own timing: what it waited for, and which checks were
-// slowest to reach.
+// GOTAIL_SMOKE_ONLY=extensions runs only the extension checks. GOTAIL_SMOKE_EMAIL and
+// GOTAIL_SMOKE_PASSWORD choose the account.
 
 import { readFileSync } from "node:fs";
 
@@ -23,36 +17,30 @@ const BASE = process.argv[2] ?? "http://localhost:8081";
 const CDP = "http://127.0.0.1:9333";
 const EMAIL = process.env.GOTAIL_SMOKE_EMAIL ?? "admin@example.com";
 const PASSWORD = process.env.GOTAIL_SMOKE_PASSWORD ?? "secret123";
-// GOTAIL_SMOKE_ONLY=extensions runs one section of the suite, for the loop you are in.
 const ONLY = process.env.GOTAIL_SMOKE_ONLY ?? "";
 const startedAt = Date.now();
 let quietMs = 0;
 let waitMs = 0;
-// gaps records how long each check took to be reached, which is how the harness says
-// where its own time goes.
+// How long each check took to reach, for the report at the end.
 let lastCheckAt = Date.now();
 const gaps = [];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// A run that stops should say where it stopped, rather than ending on a stack trace:
-// the last check it reached is what the next look needs. A top-level await that
-// rejects arrives as an uncaught exception, so both are covered.
+// A run that stops names the last check it reached. A rejected top-level await arrives as
+// an uncaught exception, so both events are handled.
 const stopped = (err) => {
   console.log("");
   console.log(`the run stopped: ${err?.message ?? err}`);
   if (gaps.length) console.log(`the last check it reached was: ${gaps[gaps.length - 1][1]}`);
-  // A socket that is still open means the page is wedged; a closed one means its tab
-  // went away. Only synchronous work belongs in here.
+  // An open socket means that the page hangs, a closed one that its tab is gone.
   console.log(`the debugger socket is ${["connecting", "open", "closing", "closed"][ws.readyState] ?? ws.readyState}`);
   process.exit(1);
 };
 process.on("unhandledRejection", stopped);
 process.on("uncaughtException", stopped);
 
-// waitFor polls an expression in the page until it is true, and returns whether it
-// ever was. Waiting for the thing a check is about — a toast, a dialog, a menu item —
-// costs what the app takes instead of what a sleep guessed.
+// waitFor polls an expression in the page until it is true, and returns whether it was.
 async function waitFor(session, expression, timeout = 10000) {
   const started = Date.now();
   for (;;) {
@@ -71,9 +59,8 @@ async function waitFor(session, expression, timeout = 10000) {
   }
 }
 
-// quiet waits for the app to stop changing the DOM, which is what "the screen has
-// rendered" means here. The counter comes from a MutationObserver injected into every
-// document with the extension fixture.
+// quiet waits until the DOM stops changing. The observer that counts the changes is
+// injected further down.
 async function quiet(session, stable = 250, timeout = 15000) {
   const started = Date.now();
   let last = -1;
@@ -127,9 +114,7 @@ class Session {
         msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
         return;
       }
-      // A screen with unsaved edits asks the browser to confirm leaving it. Over the
-      // protocol that dialog blocks the page until it is answered, so the next
-      // evaluate would simply never return: it is accepted here and remembered.
+      // An unanswered dialog blocks the page, so accept the one about unsaved edits.
       if (msg.method === "Page.javascriptDialogOpening") {
         this.dialogs.push(msg.params.message);
         void this.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined);
@@ -155,9 +140,7 @@ class Session {
     });
   }
 
-  // evaluate retries a reply that never came. A document being replaced mid-expression
-  // can swallow one — the reply belongs to a context that no longer exists — and that
-  // is not the page failing the check, so it is asked again rather than reported.
+  // evaluate asks again when no reply comes: a page that is being replaced can lose it.
   async evaluate(expression, attempts = 3) {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -172,15 +155,13 @@ class Session {
   }
 
   async goto(url, settle) {
-    // A navigation whose reply never arrives is not fatal: the page may already be
-    // committing the next one. What the checks need is a rendered screen, and quiet()
-    // is what establishes that.
+    // The reply can get lost while another navigation commits, so rely on quiet().
     await this.send("Page.navigate", { url }).catch(() => undefined);
     return quiet(this, settle);
   }
 }
 
-// Renders a route and returns its DOM plus the browser's own error output.
+// Renders a route and returns its DOM.
 async function render(session, path, text = "") {
   await session.goto(`${BASE}${path}`);
   if (text) {
@@ -190,14 +171,11 @@ async function render(session, path, text = "") {
   return session.evaluate("document.body.innerHTML");
 }
 
-// finish closes the tab and reports, so the whole suite and a single-section run end
-// the same way.
+// finish closes the tab and reports the result.
 async function finish() {
   await session.send("Page.close").catch(() => undefined);
   ws.close();
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-  // Where the run spent its time: the checks that took longest to reach, so a slow
-  // suite points at itself instead of being guessed about.
   const slowest = [...gaps].sort((a, b) => b[0] - a[0]).slice(0, 5);
   console.log("");
   for (const [ms, name] of slowest) {
@@ -221,28 +199,20 @@ const session = new Session(ws);
 await session.send("Runtime.enable");
 await session.send("Page.enable");
 
-// The extension the checks are about, injected into every document before the
-// shell's own scripts: the fixture waits for the bootstrap and registers against
-// it, which is the path a project's script takes (see extension-fixture.js).
 const extensionFixture = readFileSync(new URL("./extension-fixture.js", import.meta.url), "utf8");
 await session.send("Page.addScriptToEvaluateOnNewDocument", { source: extensionFixture });
 
-// Counts DOM changes, so that "the screen has rendered" can be waited for rather than
-// guessed at with a fixed sleep (see quiet()).
+// Counts DOM changes for quiet(), and defines __until for the checks.
 await session.send("Page.addScriptToEvaluateOnNewDocument", {
   source: `window.__domMutations = 0; new MutationObserver(() => { window.__domMutations++; }).observe(document, { subtree: true, childList: true, attributes: true }); window.__until = (cond, cap = 3000) => new Promise((resolve) => { const t0 = Date.now(); const tick = () => { if (cond() || Date.now() - t0 > cap) resolve(); else setTimeout(tick, 40); }; tick(); });`,
 });
 
-// 1. The login screen renders (proves the bundle boots without a render error).
-// The profile is left signed in by the run before this one, so sign out first:
-// the login screen is what these first checks are about.
+// 1. The login screen. The run before this one leaves the profile signed in, so sign out.
 await render(session, "/admin/");
 await session.evaluate(`fetch("/admin/api/logout", { method: "POST", credentials: "same-origin" }).then((r) => r.status)`);
 let dom = await render(session, "/admin/login");
 check("login screen renders the form", dom.includes("password") || dom.includes("Password"));
-// The password field asks the browser for a saved login. It is checked here,
-// where the login screen really renders: later in the run a session is live, so
-// /admin/login is not a screen at all.
+// Checked before signing in, because a signed-in account is sent away from this screen.
 check("the login form allows the browser's saved login", dom.includes('autocomplete="current-password"'));
 check("login screen has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
 
@@ -254,14 +224,12 @@ await session.evaluate(`fetch("/admin/api/login", {
   body: JSON.stringify({ email: ${JSON.stringify(EMAIL)}, password: ${JSON.stringify(PASSWORD)} }),
 }).then((r) => r.status)`);
 
-// A section at a time, for the loop you are in: `GOTAIL_SMOKE_ONLY=extensions` signs
-// in and then runs only the extension checks, which is a fraction of the whole suite.
 if (ONLY === "extensions") {
   await checkExtensionPoints();
   await finish();
 }
 
-// 3. The Settings screen shows Sites and Groups on one line.
+// 3. The Settings screen.
 dom = await render(session, "/admin/settings");
 check("settings renders Sites", dom.includes("Sites"));
 check("settings renders Groups", dom.includes("Groups"));
@@ -269,8 +237,7 @@ check("settings offers Manage groups", dom.includes("Manage groups"));
 check("settings shows the registered setting type", dom.includes("Site settings") || dom.includes("site_settings"));
 check("settings has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
 
-// 4. The groups directory lists the stored groups, and every group — including
-// the ones goTail seeds — offers Edit and Delete.
+// 4. Every group in the list offers Edit and Delete, the ones GoTail creates included.
 dom = await render(session, "/admin/settings/groups");
 check("groups list renders the admin group", dom.includes("admin") && dom.includes("Admin"));
 check("groups list labels the default groups", dom.includes("default"));
@@ -303,9 +270,7 @@ check("group form does NOT render a bare permissions switch", !dom.includes('nam
 check("group form states the selected count", /\d+ of \d+ permissions selected/.test(dom));
 check("group form has no uncaught exception", session.errors.length === 0, session.errors.join(" | "));
 
-// 6. A group round-trips through the form itself: the checkbox matrix is
-// clicked, the Save button is pressed, and the stored matrix is checked
-// afterwards. The demo's own groups are never modified.
+// 6. A throwaway group is edited through the form, then read back.
 const SMOKE_GROUP = "ui_smoke_group";
 await session.evaluate(`fetch("/admin/api/roles/${SMOKE_GROUP}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
 const created = await session.evaluate(`fetch("/admin/api/roles", {
@@ -320,8 +285,7 @@ dom = await render(session, `/admin/settings/groups/${SMOKE_GROUP}`);
 check("the new group's form renders", dom.includes("UI smoke group"));
 check("a fresh group starts with one ticked permission", /\b1 of \d+ permissions selected/.test(dom), dom.match(/\d+ of \d+ permissions selected/)?.[0] ?? "no count");
 
-// The click goes to the control's own input: that is what react-aria listens to
-// (clicking the label wrapper only works for a real pointer).
+// Clicks the input, which React Aria listens to. The label only reacts to a real pointer.
 const clickPermission = (key, on) => `(() => {
   const box = [...document.querySelectorAll('[data-slot="checkbox"]')].find((b) => b.textContent.includes("${key}"));
   if (!box) return "not-found";
@@ -340,7 +304,6 @@ check("ticking a permission marks the form dirty", await session.evaluate("docum
 const counted = await session.evaluate(`[...document.querySelectorAll("[data-slot=description], p")].map((e) => e.textContent).find((t) => t && t.includes("permissions selected")) ?? ""`);
 check("the selected count follows the tick", Number(counted.match(/(\d+) of/)?.[1]) === after, counted);
 
-// Press the form's own Save button and wait for the redirect back to the list.
 await session.evaluate(`document.querySelector('button[type="submit"][form="group-form"]').click()`);
 await waitFor(session, `location.pathname.endsWith("/settings/groups")`);
 const backToList = await session.evaluate("location.pathname");
@@ -350,13 +313,10 @@ check("the saved group appears in the list", (await session.evaluate("document.b
 const stored = await session.evaluate(`fetch("/admin/api/roles/${SMOKE_GROUP}", { credentials: "same-origin" }).then((r) => r.json()).then((d) => d.permissions.selected.join(","))`);
 check("the matrix saved by the form is stored", stored.split(",").sort().join(",") === "page:approve,page:view", stored);
 
-// Clean up: the group is left ticked with no accounts, so it can be deleted.
 const removed = await session.evaluate(`fetch("/admin/api/roles/${SMOKE_GROUP}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
 check("the throwaway group is deleted again", removed === 204, `status=${removed}`);
 
-// 7. A group goTail seeded can be deleted and its name reused; the replacement
-// is the project's own group, not a default. (The demo's own groups are left
-// exactly as they were: this runs on a throwaway group created for the check.)
+// 7. A group can be deleted and its name used again.
 const SEEDED_GROUP = "ui_seeded_probe";
 const seededProbe = await session.evaluate(`(async () => {
   const json = (r) => r.json();
@@ -387,15 +347,13 @@ check("the reused name is not a default group", seededResult.recreatedIsDefault 
 check("the reused name starts from the permissions given", seededResult.recreatedPermissions === 2, seededProbe);
 await session.evaluate(`fetch("/admin/api/roles/${SEEDED_GROUP}", { method: "DELETE", credentials: "same-origin" }).then((r) => r.status)`);
 
-// 8. The users screen offers the stored groups.
+// 8. The users screen.
 dom = await render(session, "/admin/users");
 check("users list renders the admin account", dom.includes(EMAIL));
 check("users list mentions the groups screen", dom.includes("Groups"));
 
-// 9. The account screens ask the browser not to fill its own saved admin login
-// into them. Chrome reads an email field next to a password field as a sign-in
-// form, so on the account being edited it would drop in the signed-in admin's
-// password — which a save would then store on that account.
+// 9. The browser must not fill the admin's saved password into another account's form,
+// where a save would store it.
 const adminID = await session.evaluate(`fetch("/admin/api/users", { credentials: "same-origin" })
   .then((r) => r.json())
   .then((d) => (d.users ?? []).find((u) => u.email === ${JSON.stringify(EMAIL)})?.id ?? 0)`);
@@ -409,8 +367,6 @@ dom = await render(session, `/admin/users/${adminID}`);
 check("the account edit form marks its password as a new password", dom.includes('autocomplete="new-password"'));
 check("the account edit form turns autofill off for the address", dom.includes('autocomplete="off"'));
 
-// Signed in, the login screen is not reachable: the app sends the account to the
-// dashboard rather than showing a form it would only refuse.
 dom = await render(session, "/admin/login");
 check(
   "a live session is sent away from the login screen",
@@ -418,13 +374,9 @@ check(
   await session.evaluate("location.pathname")
 );
 
-// 9b. Extension points: what the injected fixture registered has to reach the
-// screens. It is a function of its own only to keep this file readable.
+// 9b. The extension points, through what extension-fixture.js registers.
 async function checkExtensionPoints() {
   check("the injected extension registered with the shell", (await session.evaluate("window.__gotailExtReady === true")) === true);
-  // 9b. Extension points. The demo serves demo/extension.js to its own admin, so
-  // what a project registers has to travel through the shell's bootstrap, its
-  // queue and the registry before it reaches a screen.
   await render(session, "/admin/");
   const extDash = JSON.parse(
     await session.evaluate(`JSON.stringify({
@@ -439,8 +391,6 @@ async function checkExtensionPoints() {
   check("a registered slot renders on the dashboard", extDash.slot, JSON.stringify(extDash));
   check("the signIn event reached the script", extDash.events.some((e) => e.startsWith("signIn:")), JSON.stringify(extDash.events));
 
-  // The pages list: selecting rows shows the registered toolbar actions, and one
-  // the selected type does not support stays disabled, saying why.
   await render(session, "/admin/pages");
   const extToolbar = JSON.parse(
     await session.evaluate(`(() => {
@@ -475,8 +425,6 @@ async function checkExtensionPoints() {
     JSON.stringify(extToolbar)
   );
   check("a registered row action renders its icon", extToolbar.rowAction > 0, JSON.stringify(extToolbar));
-  // One registration in two places: it refuses the list and accepts the editor, and
-  // why is told which place it is answering for.
   const placeRow = JSON.parse(
     await session.evaluate(`(() => {
       const found = [...document.querySelectorAll("[aria-label], [title]")].find((el) =>
@@ -494,9 +442,8 @@ async function checkExtensionPoints() {
   check("with the reason it returned for that place", placeRow.label.includes("Not from the list"), JSON.stringify(placeRow));
   check("the screen event reached the script", extToolbar.events.some((e) => e.startsWith("screen:")), JSON.stringify(extToolbar.events));
 
-  // A page the smoke test makes for itself, then deletes: the demo's own rows may
-  // predate required fields, and this section is about the extension points rather
-  // than about repairing content.
+  // A page made for the test and deleted at the end: the project's own pages may miss
+  // required fields.
   const probeSlug = `ext-probe-${Date.now()}`;
   const probe = JSON.parse(
     await session.evaluate(`(async () => {
@@ -564,12 +511,10 @@ async function checkExtensionPoints() {
   );
   check("running a registered action reports through the admin's toast", extRun.toast, JSON.stringify(extRun));
 
-  // The save event, through the helper an action is given: the title is edited the
-  // way a person edits it, then the action asks the framework to save.
+  // The save event, through the save helper that an action is given.
   await session.evaluate(`window.gotailAdmin.registerPageAction({ key: "harness.save", label: "Harness save", place: ["form"], run: (ctx) => ctx.save() })`);
   await waitFor(session, `[...document.querySelectorAll("button")].some((b) => (b.textContent || "").trim() === "More")`);
-  // That is the third action in the form place, so the framework stops drawing them
-  // as buttons and offers one menu instead.
+  // A third form action, so the form place collapses into a menu.
   const formCollapsed = JSON.parse(
     await session.evaluate(`(() => {
       const labels = [...document.querySelectorAll("button")].map((x) => (x.textContent || "").trim());
@@ -617,8 +562,7 @@ async function checkExtensionPoints() {
   const storedTitle = await session.evaluate(`fetch("/admin/api/pages/${probe.id}", { credentials: "same-origin" }).then((r) => r.json()).then((d) => (d.fields || []).find((f) => f.name === "title").value)`);
   check("the save the action asked for reached the database", storedTitle === "Extension probe edited", `title=[${storedTitle}]`);
 
-  // A field editor registered at runtime takes its field kind over, and a reload
-  // takes it back: registration belongs to the page, not to the project.
+  // A field editor registered at runtime lasts until the next page load.
   const extField = JSON.parse(
     await session.evaluate(`(() => {
       window.gotailAdmin.registerFieldEditor("text", {
@@ -637,9 +581,7 @@ async function checkExtensionPoints() {
   const extFieldGone = await session.evaluate(`document.querySelectorAll('[data-ext-field="text"]').length`);
   check("a runtime registration does not outlive the page it was made on", extFieldGone === 0, `count=${extFieldGone}`);
 
-  // The media list registers three row actions, which is one more than fit as
-  // buttons: they collapse into a menu, and an unavailable one carries its reason as
-  // the item's description, where there is room for it.
+  // The fixture offers five row actions here, so they collapse into a menu.
   await render(session, "/admin/media");
   const mediaCollapsed = JSON.parse(
     await session.evaluate(`(() => {
@@ -677,8 +619,7 @@ async function checkExtensionPoints() {
     mediaMenu.describedText.includes("Look for missing alt text"),
     JSON.stringify(mediaMenu)
   );
-  // The fourth row action says when: false, so it is not there at all — no button, no
-  // item, nothing to read.
+  // fixture.mediaHidden answers false from when, so it is not offered.
   check(
     "an action whose when says no is not offered at all",
     mediaMenu.labels.length === 5 && !mediaMenu.labels.some((text) => text.includes("Never offered")),
@@ -709,10 +650,7 @@ async function checkExtensionPoints() {
   );
   check("running one from the menu reports through the admin's toast", mediaRan.toast, JSON.stringify(mediaRan));
 
-  // Whatever the project under test registered for the documents list — the demo
-  // registers three there — is offered on it as well, and running one works. The
-  // checks are skipped when a project offers none, so this stays a check of the
-  // mechanism rather than of one project's script.
+  // The project's own actions on the documents list, if there are enough for a menu.
   await render(session, "/admin/documents");
   const projectMenu = JSON.parse(
     await session.evaluate(`(() => {
@@ -748,8 +686,6 @@ async function checkExtensionPoints() {
 
 
   await render(session, "/admin/settings/sites/new");
-  // This one asks first: the dialog carries the text confirm returned, and only the
-  // dialog's own button runs the action.
   const siteAsk = JSON.parse(
     await session.evaluate(`(() => {
       const trigger = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Audit site");
@@ -776,8 +712,7 @@ async function checkExtensionPoints() {
     })()`)
   );
   check("confirming it runs the action", siteRan.toast, JSON.stringify(siteRan));
-  // A form action whose reason comes from a field: disabled while that field is
-  // empty, enabled as soon as the editor types in it.
+  // The reason of this action depends on a field of the form.
   const emptyHost = JSON.parse(
     await session.evaluate(`(() => {
       const button = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Ping host");
@@ -794,7 +729,6 @@ async function checkExtensionPoints() {
 
   await session.evaluate(`document.querySelector('input[name="hostname"]').focus()`);
   await session.send("Input.insertText", { text: "example.com" });
-  // The action enables once the field's value reaches it.
   await waitFor(session, `[...document.querySelectorAll("button")].some((b) => (b.textContent || "").trim() === "Ping host" && !b.disabled)`);
   const filledHost = JSON.parse(
     await session.evaluate(`(() => {
@@ -809,8 +743,6 @@ async function checkExtensionPoints() {
   );
   check("filling the field enables the action", filledHost.enabled, JSON.stringify(filledHost));
   check("and running it reads the value the editor typed", filledHost.toast, JSON.stringify(filledHost));
-  // An action that can run describes itself where a tooltip can be read: the same
-  // sentence the row's icon or the menu item would carry.
   const described = await session.evaluate(
     `typeof [...document.querySelectorAll("[title]")].find((el) => (el.getAttribute("title") || "").includes("Ask the site's own host whether it answers")) !== "undefined"`
   );
@@ -823,11 +755,8 @@ async function checkExtensionPoints() {
 
 await checkExtensionPoints();
 
-// 10. The sidebar footer is one account row — avatar and name opening the profile,
-// a single log-out button beside them — that lines up, stays inside the sidebar,
-// and shortens a long address instead of widening it. The window size comes from
-// Chrome's own --window-size, not from an emulation override: changing the device
-// metrics mid-run is what used to wedge the page here.
+// 10. The account row in the sidebar footer. The window size comes from --window-size,
+// because changing the device metrics during a run makes the page hang.
 await render(session, "/admin/pages");
 const me = JSON.parse(await session.evaluate(`fetch("/admin/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => JSON.stringify(d.user))`));
 const footer = JSON.parse(
@@ -871,8 +800,6 @@ const footer = JSON.parse(
   })()`)
 );
 check("the sidebar footer renders an account row", !footer.missing, JSON.stringify(footer));
-// The SPA runs with basename "/admin", so the link's href carries it while
-// location.pathname does not.
 if (footer.missing) {
   console.log("SKIP  the rest of the footer checks: the row did not render");
 } else {
@@ -910,8 +837,6 @@ if (footer.missing) {
     `overflow=${footer.longOverflows} scroll=${footer.sidebarScrollWidth} client=${footer.sidebarClientWidth}`
   );
 
-  // The row really opens the profile, and the button really signs out. The SPA
-  // runs with basename "/admin", so both the href and the path carry it.
   await session.evaluate(`document.querySelector('#admin-sidebar a[href*="/users/"]').click()`);
   await waitFor(session, `location.pathname.startsWith("/admin/users/")`);
   check(

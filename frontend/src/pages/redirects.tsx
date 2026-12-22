@@ -8,15 +8,12 @@ import { LinkIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle } from "../hooks";
 
-// One redirect as the API sends it (Go: admin/api_redirects.go). A row is a path
-// on one site, and where a visitor to it is sent instead.
+// One row of the list (Go: redirectRow in admin/api_redirects.go).
 export type RedirectRow = {
   id: number;
   old_path: string;
-  // to_kind says which of the two destinations this is, so a row can label
-  // itself without comparing page_id and url.
   to_kind: "page" | "url";
-  // to is what the row shows: the destination page's title, or the URL.
+  // The destination page's title, or the URL.
   to: string;
   to_url?: string;
   page_id: number | null;
@@ -25,8 +22,7 @@ export type RedirectRow = {
   site_id: number;
   hostname?: string;
   created_at: string;
-  // broken marks a destination page that was deleted or unpublished: the row is
-  // stored, it can be fixed, and it serves nobody until then.
+  // The destination page was deleted or unpublished, so the redirect serves nobody.
   broken?: boolean;
 };
 
@@ -36,10 +32,7 @@ export function RedirectsPage() {
   const toast = useToast();
   useDocumentTitle("Redirects");
 
-  // One cached answer for the redirects screen (see query.tsx): the list and the
-  // redirect form's page chooser read /redirects, and a delete revalidates it.
   const { data, error, refetch } = useApiQuery<ListData>("/redirects");
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const failed = error ? (error instanceof ApiError ? error.message : "Failed to load redirects") : "";
   const message = failed === dismissed ? "" : failed;
@@ -47,14 +40,11 @@ export function RedirectsPage() {
   const del = (id: number) =>
     api.del(`/redirects/${id}`).then(async () => {
       toast("ok", "Redirect deleted");
-      // Every screen reading the redirects resource is now out of date.
       await invalidateApi("/redirects");
     });
 
   const redirects = data?.redirects ?? [];
-  // Rows from every site arrive together, so the hostname is worth a column
-  // only when there is more than one to tell apart — the same path on two hosts
-  // is two different redirects.
+  // The same path on two hosts is two redirects, so name the site when there are several.
   const showSite = new Set(redirects.map((r) => r.hostname ?? "")).size > 1;
 
   return (

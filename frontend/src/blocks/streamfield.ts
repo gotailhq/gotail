@@ -1,14 +1,11 @@
-// Shared StreamField data model: the JSON wire shape of a stream value
-// ({items: [{type, value}]}) plus helpers to move between the form's raw
-// string and structured items. A block that stores one value keeps it bare
-// ({"type":"char","value":"text"}); a block with several fields keeps an object
-// ({"type":"block_quote","value":{"content":"…","citation":"…"}}).
+// The JSON of a stream field: {"items": [{"type": …, "value": …}]}. The value of a block
+// with one field is bare ("text"); with several it is an object ({"content": "…"}).
 
 import type { BlockField } from "../types";
 
 export type StreamItem = { type: string; value: any };
 
-// Default payloads for a freshly added block, per editor kind.
+// defaultBlockValue is the empty value of an editor kind.
 export function defaultBlockValue(kind: string): any {
   switch (kind) {
     case "text":
@@ -46,10 +43,8 @@ export function defaultBlockValue(kind: string): any {
   }
 }
 
-// Initial payload for a freshly added block, and fallback when a stored value
-// is absent: declared field defaults are pre-filled (Go: StructField.Default),
-// everything else keeps the kind's zero shape. Stored values always win once
-// saved — this only shapes what a new or empty block starts with.
+// initialBlockValue is what a new block starts with, including the defaults declared in Go
+// (StructField.Default).
 export function initialBlockValue(view: { kind: string; fields?: BlockField[]; snippet_types?: string[] }): any {
   if (view.kind === "struct") {
     const v: Record<string, any> = {};
@@ -60,15 +55,13 @@ export function initialBlockValue(view: { kind: string; fields?: BlockField[]; s
     return v;
   }
   const v = defaultBlockValue(view.kind);
-  // A snippet ref registered against exactly one table starts with that type
-  // already set, so only the reference itself has to be picked.
   if (view.kind === "snippet_chooser" && view.snippet_types?.length === 1) {
     return { ...v, snippet_type: view.snippet_types[0] };
   }
   return v;
 }
 
-// Parses the raw form value of a stream field into structured items.
+// parseStreamValue reads a stream field's form value. An invalid one gives no items.
 export function parseStreamValue(raw: string | undefined): StreamItem[] {
   if (!raw) return [];
   try {
@@ -81,7 +74,6 @@ export function parseStreamValue(raw: string | undefined): StreamItem[] {
   }
 }
 
-// Serializes structured items back to the raw form value.
 export function serializeStreamItems(items: StreamItem[]): string {
   return JSON.stringify({ items });
 }

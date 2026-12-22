@@ -1,41 +1,24 @@
-/* Tailwind v4 entry for the admin SPA. Compiled by Vite into dist/assets. */
 @import "tailwindcss";
-/* HeroUI v3 styles — must come after tailwindcss (import order matters). */
+/* Must come after tailwindcss. */
 @import "@heroui/styles";
 
-/* HeroUI's default fields carry no border: they rely on a white fill against
-   the gray page canvas. Inside the admin's white cards that makes every text
-   input look like empty space (while Select keeps a visible border), so give
-   all fields the same hairline outline as the rest of the UI. Both variables
-   are read by --border-width-field / --color-field-border, so inputs,
-   textareas, selects and checkboxes stay consistent. */
+/* HeroUI's fields have no border by default, so they would not show on a white card. */
 :root {
   --field-border-width: 1px;
   --field-border: var(--border);
 }
 
-/* Screens whose content ends up taller than the viewport (the page editor) only
-   grow a scrollbar once their data arrives, which used to shift the whole layout
-   sideways mid-navigation while the skeleton was on screen. Reserving the gutter
-   keeps the content width stable. */
+/* Keeps the layout from shifting sideways when a scrollbar appears. */
 html {
   scrollbar-gutter: stable;
 }
 
-/* Page canvas: HeroUI separates `--background` (the page) from `--surface`
-   (cards, tables, popovers). Painting the page slightly darker than the
-   surfaces makes panels read as panels instead of a white-on-white wash. */
 body {
   background-color: var(--background);
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Data-table container. HeroUI's default ("primary") table root paints its own
-   gray surface, which reads as a second, mismatched panel when a table sits on
-   a white page. The "secondary" table variant is made for embedding, so pair it
-   with this white hairline container: the header band and row separators keep
-   the structure, everything else stays white. */
 .table-card {
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) * 3);
@@ -43,21 +26,17 @@ body {
   overflow: hidden;
 }
 
-/* Nested table (e.g. a snippet list inside a form) shouldn't double up borders. */
 .card .table-card {
   border-color: var(--separator);
 }
 
-/* HeroUI rounds the first and last header cells on every corner, which turns the
-   label band into a pill with rounded bottom ends. Flatten it: the container
-   already clips the top corners to its own radius. */
+/* HeroUI rounds both ends of the header row. */
 .table-card .table__column:first-child,
 .table-card .table__column:last-child {
   border-radius: 0;
 }
 
-/* The rich-text editor and raw-HTML editor are contentEditable surfaces, not
-   HeroUI fields, so they need the field look by hand. */
+/* The rich text editor is not a HeroUI field, so it gets the look of one here. */
 .editor-surface {
   background-color: var(--field-background);
   color: var(--field-foreground);
@@ -84,45 +63,18 @@ body {
   color: var(--field-placeholder);
 }
 
-/* Force-mounted tab panels (the page editor's Content and Promote) stay in the
-   DOM while unselected, so the StreamField and rich-text editors inside them keep
-   their state — a caret, a drag, focus — instead of being thrown away on every
-   tab click. React Aria marks those panels inert, which takes them out of
-   interaction and the accessibility tree but leaves them painted, so the whole
-   other tab renders underneath the first one. Hide them here: the selected panel
-   is the one carrying role="tabpanel". */
+/* The page editor keeps unselected tabs mounted. React Aria makes them inert but leaves
+   them visible. */
 .tabs__panel[inert] {
   display: none;
 }
 
-/* One section of a form (ui.tsx FormSection) opens and closes here; the gap to the
-   next section is a plain margin on the section itself (see the classes in
-   ui.tsx), the same whether the section is open or shut.
-
-   The space between a heading and its fields is this body's own margin rather than
-   a gap the section keeps between its children. Collapsed, the section is a heading
-   and nothing else, and a gap left behind under that heading is space between two
-   headings nobody asked for — it used to sit on top of the gap below and make a
-   stack of collapsed sections look twice as far apart as they were.
-
-   The fields are never unmounted, so the track they sit in is what animates: 1fr
-   to 0fr takes the content's own height without anyone measuring it, which is the
-   part HeroUI's accordion gets from a height it reads in JavaScript. The shape of
-   the motion is HeroUI's too — height and opacity on the same easing curve.
-
-   The duration is not: FormSection sets --form-section-duration from how tall the
-   section is, because a section holding a long StreamField is thousands of pixels
-   and shutting that in the time a short one takes throws the rest of the page up
-   the screen in one lurch. Visibility is what takes the collapsed fields out of
-   the tab order; its delay is what keeps them on screen for the animation. */
+/* FormSection in ui.tsx. The animated grid row needs no measured height, and the delayed
+   visibility takes collapsed fields out of the tab order. */
 .form-section__body {
   display: grid;
   grid-template-rows: 1fr;
-  /* One column, and never wider than the section. Without this the track is sized by
-     its content: a single wide row inside a section — a toolbar, a table, a field whose
-     line will not break — widens the column past the screen and scrolls the whole page
-     sideways. minmax(0, 1fr) pins the track to the section's own width and lets what is
-     inside it wrap instead. */
+  /* Without it one wide row in a section would scroll the whole page sideways. */
   grid-template-columns: minmax(0, 1fr);
   margin-top: 20px;
   visibility: visible;
@@ -145,50 +97,26 @@ body {
     visibility 0s linear var(--form-section-duration, 200ms);
 }
 
-/* The fields are the thing that gets clipped — and clipping them is also what
-   lets the track close at all. A grid item's automatic minimum size is its
-   content, so without this the row refuses to shrink past the section's own
-   height: 0fr resolves to the full 4255px of a long StreamField and the section
-   hides its fields without giving the space back. The clip stops 6px outside the
-   fields rather than at their edge, so the ring of the first and last field in a
-   section is not cut in half; a collapsed section paints nothing either way,
-   because its body is hidden from the accessibility tree and the screen both. */
+/* min-height and min-width let the track shrink below its content. The clip leaves 6px
+   for the focus rings. */
 .form-section__body > * {
   min-height: 0;
-  /* The same for the width. A grid item's automatic minimum size is its content on both
-     axes, and overflow: clip alone does not always clear the column one, so a field that
-     cannot shrink would pin the track at its width. */
   min-width: 0;
   overflow: clip;
   overflow-clip-margin: 6px;
 }
 
-/* A collapsing container hides its content by clipping it, and clipping is what
-   keeps a folded section from painting its fields under its heading. But an
-   input's focus ring is painted *outside* the input, so the same clip crops it:
-   the ring is cut off down one side of a section's first and last field, and along
-   both edges of every field inside a StreamField block.
-
-   This is clipping that stops a little way short of its box, so the ring has room
-   and nothing else does — 6px is the most any field needs (a 2px ring, or a 2px
-   outline 2px out). A collapsed container keeps strict clipping instead, because
-   the margin would let the top few pixels of its first field show under a heading
-   (see how a StreamField block's body is clipped in blocks/editor.tsx). */
+/* Clips with 6px of room, so that focus rings are not cut off. */
 .ring-room {
   overflow: clip;
   overflow-clip-margin: 6px;
 }
 
-/* Sticky action bars (page edit) need to sit above table content while
-   scrolling but stay legible over the page canvas. */
 .action-bar {
   background-color: color-mix(in oklab, var(--background) 94%, transparent);
   backdrop-filter: blur(6px);
 }
 
-/* StreamField block cards (frontend/src/blocks/editor.tsx). State changes —
-   the drop-highlight ring, the picked-up look while dragging — ease in
-   instead of snapping. */
 .stream-card {
   transition:
     border-color 150ms var(--ease-out-quad),
@@ -196,10 +124,7 @@ body {
     opacity 150ms var(--ease-out-quad);
 }
 
-/* Enter and exit motion for block cards, built on HeroUI's generic
-   enter/exit keyframes — the same mechanism its modals and popovers use.
-   The keyframes read the --tw-enter-* / --tw-exit-* variables set here, so
-   no new animation definitions are needed. */
+/* The enter and exit keyframes come with HeroUI and read the --tw-* variables. */
 .block-enter {
   animation: enter 200ms var(--ease-out-quart) both;
   --tw-enter-opacity: 0;
@@ -214,7 +139,6 @@ body {
   --tw-exit-scale: 97%;
 }
 
-/* Users who ask for less motion get the same interactions without any of it. */
 @media (prefers-reduced-motion: reduce) {
   .stream-card {
     transition: none;
@@ -228,15 +152,8 @@ body {
     transition: none;
   }
 }
-/* An action menu. Opening one points focus at the trigger and then at the first item,
-   and on a screen loaded directly the browser counts that as keyboard-visible focus, so
-   HeroUI draws the ring it draws for the keyboard — in --focus (the accent). A button
-   that was merely clicked therefore came up with a halo around it, the same way the
-   login screen's email field rings when it is focused on load.
-
-   The ring goes for both routes HeroUI uses — the attribute React Aria sets and the
-   pseudo-class the browser sets — and what says where the keyboard is becomes the item's
-   own surface, the one hovering paints. */
+/* No focus ring in action menus: the browser can show it after a mouse click too. A
+   focused item gets a background instead. */
 [data-slot="menu-item"][data-focus-visible="true"],
 [data-slot="menu-item"]:focus-visible,
 .gotail-menu-trigger[data-focus-visible="true"],
@@ -249,9 +166,7 @@ body {
   background-color: var(--surface-secondary);
 }
 
-/* The arrow on an action menu's trigger. It points up while the menu is shut — the menu
-   opens above the bar — and turns down as the menu opens. aria-expanded is the one thing
-   React Aria reliably sets on the trigger, so that is all this reads. */
+/* Points up while the menu is shut: from the action bar it opens upwards. */
 .gotail-menu-chevron {
   transform: rotate(180deg);
   transition: transform 150ms var(--ease-out-quad);
@@ -261,9 +176,7 @@ body {
   transform: rotate(0deg);
 }
 
-/* An action group's promoted button carries its tooltip in a wrapper, which puts it one
-   level below where HeroUI's own group rules look — they round the group's first and
-   last child. These are the same two corners, one level down. */
+/* In its tooltip wrapper the button is an only child, so HeroUI rounds every corner. */
 .button-group > span:first-child > .button {
   border-start-start-radius: calc(var(--radius) * 3);
   border-end-start-radius: calc(var(--radius) * 3);
@@ -271,8 +184,7 @@ body {
   border-end-end-radius: 0;
 }
 
-/* On a narrow screen a collapsed group is only the arrow: the promoted label goes, and
-   the arrow takes the whole shape rather than sitting beside a gap where it was. */
+/* On a narrow screen only the arrow stays, so it takes the whole shape. */
 @media (max-width: 639px) {
   .gotail-action-promoted {
     display: none;
@@ -282,21 +194,13 @@ body {
     border-radius: calc(var(--radius) * 3);
   }
 
-  /* With the promoted button gone the divider inside the arrow has nothing to divide,
-     so it goes too: the arrow stands alone. */
   .button-group:has(.gotail-action-promoted) .gotail-group-separator {
     display: none;
   }
 }
 
-/* A phone gets a toolbar that fits its field. The buttons are 32px, sized for a mouse,
-   and eight of them at 44px need more width than a phone's form column has — which is
-   what pushed the row past the field and cut the last buttons off. 36px is the size that
-   fits, and it is still bigger than the mouse-sized button it replaces. */
+/* Larger toolbar buttons for fingers. */
 @media (max-width: 639px) {
-  /* The class is doubled so these win against the utilities on the element itself: at
-     equal specificity whichever comes later in the sheet would decide, and Tailwind's
-     gap-1.5 with px-2 is what made the row a few pixels too wide to hold its buttons. */
   .editor-toolbar.editor-toolbar {
     gap: 0.25rem;
     padding-inline: 0.375rem;
@@ -308,11 +212,7 @@ body {
     height: 2.25rem;
   }
 }
-/* The block cards carry the trap the form section had, one level deeper: a grid item's
-   automatic minimum size is its content, so a single line inside a block that will not
-   break — a long title, a url, a chooser's subtitle — widens the card to that line's
-   width. The section then clips it, and the block looks cut off with no way to reach the
-   rest. min-width: 0 lets the card be the width of its column and the line ellipsize. */
+/* Lets a block card be narrower than its longest line. */
 .ring-room {
   min-width: 0;
 }

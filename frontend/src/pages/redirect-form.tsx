@@ -14,20 +14,15 @@ import type { RedirectRow } from "./redirects";
 
 type Form = {
   fields: FieldView[];
-  // Only the edit screen gets the redirect itself: its path and its site are
-  // facts about the row, not fields — a redirect that answers for a different
-  // path is a different redirect.
+  // Set only when editing. The path and the site cannot change, so they are not fields.
   redirect?: RedirectRow;
 };
 
 export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
   const { id } = useParams();
   const [params] = useSearchParams();
-  // A caller that knows which URL just stopped working can link here with it in
-  // the query string; the API turns it into the form's pre-filled old path.
+  // ?path= fills in the old path of a new redirect.
   const pathParam = params.get("path") ?? "";
-  // The record — and the path the caller pre-filled — are part of the URL the
-  // API is asked for, so each pair is its own cached answer (see query.tsx).
   const query = mode === "new" && pathParam ? `?path=${encodeURIComponent(pathParam)}` : "";
   const path = mode === "new" ? `/redirects/new${query}` : `/redirects/${id}`;
   const { data } = useApiQuery<Form>(path);
@@ -47,9 +42,6 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
     setBusy(true);
     setError("");
     try {
-      // In edit mode these are the destination fields alone (page, url,
-      // permanent): the path and the site were fixed when the redirect was
-      // created and the API does not accept changes to them.
       const payload = formPayload(data.fields, form);
       if (mode === "new") {
         await api.post("/redirects", payload);
@@ -59,12 +51,9 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
       toast("ok", mode === "new" ? "Redirect added" : "Redirect saved");
       form.reset();
       guard.allow();
-      // The redirects list reads the resource that was just written.
       await invalidateApi("/redirects");
       nav("/settings/redirects");
     } catch (err) {
-      // A path that is already taken — by another redirect or by a live page —
-      // comes back as a 409 whose message says so.
       setError(err instanceof ApiError ? err.message : "Failed to save the redirect");
       setBusy(false);
     }
@@ -102,8 +91,6 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
             The path and the site cannot be changed here — delete this redirect and add another to move it.
           </MutedText>
           {redirect.broken && (
-            // Why someone opens this screen: the stored destination no longer
-            // serves anybody, and choosing a new one is the fix.
             <p className="mt-1 text-xs text-danger">
               The destination page is unpublished or no longer exists, so this redirect serves nobody — choose a new
               destination to fix it.

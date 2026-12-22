@@ -15,9 +15,6 @@ type Form = { fields: FieldView[] };
 
 export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
   const { id } = useParams();
-  // The record is part of the path, so each one is its own cached answer (see
-  // query.tsx): going back to a site paints it from the cache while it
-  // revalidates. The form description is the new form's when the mode is "new".
   const path = mode === "new" ? "/sites/new" : `/sites/${id}`;
   const { data } = useApiQuery<Form>(path);
   const [error, setError] = useState("");
@@ -45,7 +42,6 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
       toast("ok", "Site saved");
       form.reset();
       guard.allow();
-      // The sites list reads the resource that was just written.
       await invalidateApi("/sites");
       nav("/settings/sites");
     } catch (err) {

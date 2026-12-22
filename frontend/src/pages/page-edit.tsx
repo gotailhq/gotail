@@ -19,19 +19,12 @@ type EditData = {
   fields: FieldView[];
 };
 
-// The fields arrive in the order the editor should read them, each marked with
-// the tab it belongs to (FieldView.tab). Tabs are the framework's split — what
-// the page says, and how it is found — and the first one opens; a page type's own
-// panels are sections inside Content, not tabs.
-//
-// The open tab is component state rather than a query parameter on purpose: the
-// editor blocks navigation while there are unsaved edits (useUnsavedChanges), and
-// a tab that moved the URL would trip that guard on every click.
+// tabsOf groups the fields by tab, in order. The open tab is not in the URL, because
+// unsaved edits block every navigation (useUnsavedChanges).
 function tabsOf(fields: FieldView[]): FieldTab[] {
   const tabs: FieldTab[] = [];
   for (const field of fields) {
-    // A field with no tab joins the first one rather than inventing a tab of its
-    // own, which is what keeps a form that declares nothing on one panel.
+    // A field without a tab joins the first one.
     const name = field.tab || tabs[0]?.name || "";
     const existing = tabs.find((t) => t.name === name);
     if (existing) existing.fields.push(field);
@@ -42,19 +35,11 @@ function tabsOf(fields: FieldView[]): FieldTab[] {
 
 type FieldTab = { name: string; fields: FieldView[] };
 
-// How much of the tab strip to leave above a tab that was just opened: enough for
-// the strip to read as being at the top of the view, not so much that it looks
-// like the editor scrolled itself somewhere at random (see the layout effect in
-// PageEditPage).
+// The gap in pixels above the tab strip when a tab switch scrolls back to it.
 const TAB_STRIP_GAP = 12;
 
-// The editor's view state — which tab is open, which sections are folded, an error
-// that was dismissed — belongs to the page being edited, and the router hands the
-// same element to every page. Mounted once and reused, it carried that state
-// across: opening the parent page from a breadcrumb (or from the tree, or a
-// chooser) opened on whichever tab the page you left was on. The key is what makes
-// each page a fresh editor; a page you come back to still has its cached form, so
-// nothing is refetched.
+// The key gives each page a fresh editor. The router reuses the element, so the open tab
+// and a dismissed error would otherwise carry over to the next page.
 export function PageEditRoute() {
   const { id } = useParams();
   return <PageEditPage key={id} />;
@@ -64,29 +49,16 @@ export function PageEditPage() {
   const { id } = useParams();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const [openTab, setOpenTab] = useState("");
-  // The tab strip, and where the page was before a tab was clicked (see the layout
-  // effect below).
+  // The tab strip, and the scroll position before a tab switch.
   const strip = useRef<HTMLDivElement>(null);
   const wasAt = useRef<number | null>(null);
-  // The tab a failed save pointed at, marked until the next attempt: the editor
-  // has already switched to it, and the mark says why.
+  // The tab with a field that the last failed save blamed.
   const [blamedTab, setBlamedTab] = useState("");
 
-  // Switching tabs changes how tall the page is, and Promote is a fraction of
-  // Content: if the editor is scrolled past the new tab's height the browser clamps
-  // the scroll position, which drops them at the bottom of a form whose tab strip is
-  // now off the top of the screen — with no sign of which tab they landed on. When
-  // that happens, the strip is brought back into view and the new tab starts under
-  // it.
-  //
-  // Only then. Where the page was before the click is remembered so that this can
-  // tell a clamp apart from a switch that moved nobody: the browser clamps at the
-  // layout the panel swap causes, so a scroll position that has not changed means
-  // the reader is still where they were reading, and scrolled to the strip for them
-  // would be a jump — which is exactly what this is supposed to prevent.
+  // A shorter tab can clamp the scroll position and leave the tab strip above the screen.
+  // Scroll back to it only then: an unchanged position means no clamp.
   useLayoutEffect(() => {
     const before = wasAt.current;
     wasAt.current = null;
@@ -97,53 +69,38 @@ export function PageEditPage() {
     if (top !== undefined && top < 0) window.scrollBy(0, top - TAB_STRIP_GAP);
   }, [openTab]);
 
-  // showTab is how the open tab changes: it notes where the page is, which is what
-  // the effect above needs to tell a clamp from a switch that moved nobody.
+  // Always switch tabs with showTab: the effect above needs the position it records.
   function showTab(name: string) {
     wasAt.current = window.scrollY;
     setOpenTab(name);
   }
 
-  // The id is the cache key: opening another page is another query, and the one
-  // for this page is still there when the editor comes back to it.
   const { data, error: loadError } = useApiQuery<EditData>(`/pages/${id}`);
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the page") : error;
   const message = failed === dismissed ? "" : failed;
 
-  // The page being edited is kept out of every page chooser inside its own
-  // blocks: pointing a page at itself is a loop, and it is the one page an
-  // editor is sure to find in the picker.
+  // This page cannot be chosen in its own blocks, where it would link to itself.
   const form = useFormState(data?.fields ?? [], { excludePageId: Number(id) || 0 });
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
 
-  // Ctrl/Cmd+S saves the draft without leaving the keyboard.
   useSaveShortcut(save);
 
   const title = data?.page.breadcrumbs.length ? data.page.breadcrumbs[data.page.breadcrumbs.length - 1].label : "Edit page";
   useDocumentTitle(title);
 
-  // What a page-header listener is given. It holds nothing that changes per
-  // keystroke, so filling the header does not rebuild it while someone types.
+  // Memoized, because a new object would refill the header slot on every keystroke.
   const headerCtx = useMemo(() => ({ pageId: Number(id), type: data?.page.type }), [id, data?.page.type]);
 
-  // The page's own URL, asked for by id rather than read out of a whole-tree
-  // index: one row is what the preview needs.
   const { data: own } = useApiQuery<{ rows: { id: number; url?: string }[] }>(pageItemPath(Number(id) || 0), { enabled: !!id });
   const publicPath = own?.rows[0]?.url;
-  // The wording follows the page's own state, not the form's: a page that is
-  // already live is being published over, so the action reads "Republish"
-  // whether or not there are pending changes. Pending changes decide only
-  // whether the button is enabled.
   const isLive = !!data?.page.live;
 
   async function save() {
     if (!data || busy) return;
     if (!form.dirty) {
-      // The button stays enabled so the primary action never looks broken
-      // (HeroUI fades a disabled solid button to near-illegible); say so
-      // instead of silently doing nothing.
+      // Save stays enabled, because HeroUI's disabled style is hard to read.
       toast("ok", "No changes to save");
       return;
     }
@@ -151,13 +108,9 @@ export function PageEditPage() {
     try {
       await api.put(`/pages/${id}`, formPayload(data.fields, form));
       toast("ok", "Draft saved");
-      // The stored values are what a listener cares about, so this is published
-      // before the form is reset.
       publishEvent("save", { id, type: data.page.type, data: { ...form.values } });
       form.reset();
       setBlamedTab("");
-      // Refreshes live/has_unpublished_changes so the action bar stays accurate,
-      // and the listings the page now appears in.
       await invalidateApi("/pages");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the draft");
@@ -171,8 +124,7 @@ export function PageEditPage() {
     if (!data) return;
     setBusy(true);
     try {
-      // Publish acts on the stored draft, so unsaved edits are saved first —
-      // otherwise "Publish" would silently ship the older revision.
+      // Publish acts on the stored draft, so save unsaved edits first.
       if (form.dirty) {
         await api.put(`/pages/${id}`, formPayload(data.fields, form));
       }
@@ -195,8 +147,7 @@ export function PageEditPage() {
     try {
       await api.post(`/pages/${id}/unpublish`, undefined);
       toast("ok", "Page unpublished");
-      // Deliberately no form.reset(): unsaved edits must survive taking the
-      // page offline, since unpublishing does not touch the stored draft.
+      // No form.reset(): unsaved edits survive taking the page offline.
       await invalidateApi("/pages");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to unpublish");
@@ -210,7 +161,6 @@ export function PageEditPage() {
     await api.del(`/pages/${id}`);
     toast("ok", "Page deleted");
     guard.allow();
-    // The tree and its listings no longer hold this page.
     await invalidateApi("/pages");
     nav("/pages");
   }
@@ -230,13 +180,9 @@ export function PageEditPage() {
   const { page, fields } = data;
 
   const tabs = tabsOf(fields);
-  // A tab named in openTab that no longer exists (another page type, a reload)
-  // falls back to the first one rather than rendering nothing.
   const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
 
-  // openBlamedTab looks at the fields the API blamed and opens the tab they are
-  // in — the whole point of a structured refusal, since that field may be behind
-  // a tab the editor is not looking at.
+  // openBlamedTab opens the tab with a field that the API refused.
   function openBlamedTab(names: string[]) {
     const tab = tabs.find((t) => t.fields.some((f) => names.includes(f.name)));
     setBlamedTab(tab?.name ?? "");
@@ -264,24 +210,16 @@ export function PageEditPage() {
         {page.live ? <Chip color="success" variant="soft">Live</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
         {page.has_unpublished_changes && <Chip color="warning" variant="soft">Unpublished changes</Chip>}
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
-        {/* A place a script can add to (see extensions.tsx). */}
         <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
 
       {message && <ErrorBanner onDismiss={() => setDismissed(message)}>{message}</ErrorBanner>}
 
-      {/* The tabs sit between the header and the card, the way Wagtail's do: a
-          small strip naming the two halves of the page, with the card below
-          holding whichever one is open. The panels are mounted even while
-          unselected, so the StreamField and rich-text editors inside them keep
-          their state — a caret, a drag, focus — across a tab click; CSS hides the
-          unselected ones (see .tabs__panel[inert] in index.css). */}
+      {/* The panels stay mounted while hidden, so that their editors keep their state.
+          index.css hides them (.tabs__panel[inert]). */}
       <Tabs className="max-w-3xl" variant="secondary" selectedKey={activeTab} onSelectionChange={(key) => showTab(String(key))}>
-        {/* Nothing may sit between the tabs root and its list container: the
-            variant is styled with a direct-child selector
-            (.tabs--secondary > .tabs__list-container), so a wrapper of our own
-            would quietly take the variant away. The ref is for the switching
-            correction above. */}
+        {/* Tabs.ListContainer must be a direct child of Tabs: HeroUI styles the variant
+            with a child selector. */}
         <Tabs.ListContainer ref={strip} className="mb-3 w-fit">
           <Tabs.List aria-label="Page fields">
             {tabs.map((tab) => (
@@ -359,11 +297,7 @@ export function PageEditPage() {
           />
         }
       >
-        {/* One button for saving and publishing, with the occasional actions behind the
-            arrow: saving the draft is what an editor does all day. A live page can both
-            publish new draft changes and go offline; an unpublished page only has
-            Publish. Publishing with nothing pending is a no-op, so it is disabled in
-            that case — unsaved edits enable it, because publish saves them first. */}
+        {/* Unsaved edits enable Publish too, because it saves them first. */}
         <ButtonGroup size="sm">
           <Button type="button" isPending={busy} onPress={save}>
             Save draft

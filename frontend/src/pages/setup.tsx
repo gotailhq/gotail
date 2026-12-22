@@ -5,10 +5,7 @@ import { api, ApiError } from "../api";
 import { AuthLayout, MutedText, PasswordField } from "../ui";
 import { useDocumentTitle } from "../hooks";
 
-// First-admin setup screen. The server prints a one-time link of the form
-// /admin/setup?token=... on first start; this page reads the token from the
-// URL and posts it to /admin/api/setup, which disappears once any superuser
-// exists.
+// The server prints the link here, with a one-time token, while no superuser exists.
 export function SetupPage() {
   const [params] = useSearchParams();
   const token = params.get("token") ?? "";
@@ -37,8 +34,6 @@ export function SetupPage() {
   if (!token) {
     return (
       <AuthLayout title="Setup link required">
-        {/* Centered, unlike a form's fields: this card is one message under a
-            centered heading, with nothing below it to line up with. */}
         <MutedText className="text-center">
           No setup link found. On first start the server prints a one-time setup URL to its terminal output — open that link to create
           the first admin account.
@@ -58,9 +53,6 @@ export function SetupPage() {
             </Alert.Content>
           </Alert>
         )}
-        {/* Name first, then the credentials: this screen introduces an account,
-            and the account has a name before it has a way in. The cursor lands
-            in the first field, not in the second one. */}
         <div className="flex flex-wrap gap-3">
           <TextField className="min-w-32 flex-1" name="firstName" value={firstName} onChange={setFirstName} autoFocus>
             <Label>First name</Label>

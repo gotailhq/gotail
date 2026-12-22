@@ -1,7 +1,4 @@
-// Admin chrome: dark sidebar (Wagtail style), off-canvas on narrow screens,
-// plus the scrollable content column. The item list mirrors the sections the
-// JSON API exposes — pages, media, every registered snippet type, users,
-// settings — minus whatever the signed-in account's group cannot open.
+// The admin's frame: the sidebar, the content column and the slot for the action bar.
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -27,17 +24,13 @@ import {
 } from "./icons";
 import { SearchButton } from "./search";
 
-// A nav entry carries the permission that reveals it; entries without one (the
-// dashboard) are always shown.
+// An item without perm is always shown.
 type NavItem = { to: string; label: string; icon: ReactNode; perm?: string };
 
-// A setting type, as listed by /settings-types. direct marks types that get
-// their own entry in the Site group instead of being listed on the Settings
-// page.
+// direct gives a setting type its own entry in the Site group.
 type SettingType = { table: string; display_name: string; icon: string | null; direct: boolean };
 
-// Three-state icon for a registered type: null → the section's default glyph,
-// "" → no icon at all, URL → a custom static image.
+// null is the section's default icon, "" is none, and a URL is an image.
 function typeIcon(icon: string | null, fallback: ReactNode): ReactNode {
   if (icon === null) return fallback;
   if (icon) return <img src={icon} alt="" className="size-4 shrink-0" />;
@@ -74,14 +67,6 @@ function NavGroup({ title, children }: { title?: string; children: ReactNode }) 
   );
 }
 
-// The account row at the bottom of the sidebar: the avatar and the name open the
-// account's own profile, the icon on the right signs out. It is one row rather
-// than two so it reads as part of the sidebar instead of a form under it.
-//
-// The first line is who it is — the name, or the address when the account has
-// none — and the second is what is left over: the address when a name took the
-// first line, otherwise the group, which is the thing that decides what this
-// sidebar shows. It mirrors the header above, a name over a smaller line.
 function AccountRow({ user, onLogout }: { user: User; onLogout: () => void }) {
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ");
   const group = user.role || (user.is_superuser ? "Superuser" : "No group");
@@ -118,9 +103,7 @@ function AccountRow({ user, onLogout }: { user: User; onLogout: () => void }) {
   );
 }
 
-// contentWidth is published as --admin-content-width, the measure the content
-// column and the action bar's inner row both align to (the bar's strip itself is
-// full width). One value, so the two can never drift apart.
+// contentWidth becomes a CSS variable, because the action bar has to line up with it.
 export function Shell({ children, contentWidth = "72rem" }: { children: ReactNode; contentWidth?: string }) {
   const { user, siteName } = useAuth();
   // Scripts are told which screen is open (see extensions.tsx).
@@ -130,14 +113,11 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   const [navOpen, setNavOpen] = useState(false);
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
 
-  // Snippet types are registered by the project, so the section is built from
-  // the API rather than hardcoded. Both lists are cached queries (see query.tsx),
-  // and a failure just leaves the group out.
+  // When a request fails, its entries are just left out.
   const snippetTypes = useSnippetTypes();
   const { data: settingTypesData } = useApiQuery<{ types: SettingType[] }>("/settings-types", { staleTime: 5 * 60_000 });
   const settingTypes = settingTypesData?.types ?? [];
 
-  // The off-canvas sidebar closes itself on route change and on Escape.
   useEffect(() => setNavOpen(false), [loc.pathname]);
   useEffect(() => {
     if (!navOpen) return;
@@ -148,12 +128,8 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
-  // Ctrl/Cmd+S never reaches the browser inside the admin, so "Save page as" does
-  // not open over a screen that saves things itself. A form screen owns the
-  // shortcut (its own listener, registered by useSaveShortcut, still runs and
-  // saves); everywhere else — the list screens, whose fields save when they lose
-  // focus — the shortcut leaves the field being edited, which is what saving
-  // means there.
+  // Ctrl/Cmd+S must not open the browser's save dialog. A form screen saves with its own
+  // listener; on the list screens a field saves on blur, so the focused one is blurred.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
@@ -166,9 +142,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // A section the account's group cannot open is left out of the sidebar: the
-  // API answers 403 for it anyway, so offering the entry would only lead to a
-  // dead screen. The permissions come from /me (a superuser holds all of them).
+  // Hiding an entry is a convenience: the API checks the permission itself.
   const can = (perm?: string) => !perm || hasPermission(user, perm);
 
   const contentItems: NavItem[] = [
@@ -176,10 +150,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
     { to: "/media", label: "Images", icon: <ImageIcon className="size-4" />, perm: PERM.mediaView },
     { to: "/documents", label: "Documents", icon: <FileIcon className="size-4" />, perm: PERM.mediaView },
   ];
-  // Snippet types are registered by the project. A type marked direct gets its
-  // own entry in this group; the rest live behind one directory entry
-  // (/snippets), which lists them, so a project with many types never crowds
-  // the sidebar. The directory entry disappears when no type is left there.
+  // Direct types get their own entry, the others share the Snippets one.
   for (const t of snippetTypes) {
     if (t.direct) {
       contentItems.push({
@@ -195,8 +166,6 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
     contentItems.push({ to: "/snippets", label: "Snippets", icon: <SnippetIcon className="size-4" />, perm: PERM.snippetView });
   }
 
-  // The Site group is Settings plus any setting types that claim their own
-  // entry there.
   const siteItems: NavItem[] = [{ to: "/settings", label: "Settings", icon: <SettingsIcon className="size-4" />, perm: PERM.settingsView }];
   for (const t of settingTypes) {
     if (t.direct) {
@@ -210,8 +179,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   }
   const isDirectSettingsPage = settingTypes.some((t) => loc.pathname === `/settings/${t.table}`);
 
-  // Entries a script registered (see extensions.tsx). They carry the permission
-  // that reveals them, so the sidebar hides what the API would refuse.
+  // Entries that scripts registered (see extensions.tsx).
   const registered = useRegistry();
   for (const n of registered.nav) {
     const item: NavItem = { to: n.to, label: n.label, icon: <ExtensionIcon className="size-4" />, perm: n.perm };
@@ -221,24 +189,17 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
 
   const visibleContent = contentItems.filter((i) => can(i.perm));
   const visibleSite = siteItems.filter((i) => can(i.perm));
-  // Accounts: an account manager opens the whole list; everyone else reaches
-  // only their own profile, which lives behind the same path — so the section
-  // disappears rather than offering a link to a list they cannot read.
   const showTeam = can(PERM.userManage);
 
   const sidebar = (
     <aside
       id="admin-sidebar"
       className={`flex w-64 shrink-0 flex-col bg-zinc-900 p-4 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:overflow-y-auto max-lg:shadow-2xl lg:sticky lg:top-0 lg:h-screen ${
-        // Off-canvas on narrow screens: while closed it is also `invisible`, so
-        // its links and buttons stay out of the tab order and away from
-        // assistive technology (visibility, unlike a transform, removes them).
+        // invisible also takes the closed sidebar out of the tab order.
         navOpen ? "max-lg:translate-x-0 max-lg:visible" : "max-lg:-translate-x-full max-lg:invisible"
       }`}
     >
       <div className="flex items-center gap-2.5 px-2">
-        {/* The mark is the way home: the dashboard needs no entry of its own in
-            the list below, which is about sections rather than one screen. */}
         <Link
           to="/"
           onClick={() => setNavOpen(false)}
@@ -269,9 +230,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
 
       <nav className="mt-3 flex-1 space-y-1" aria-label="Admin sections">
         <NavGroup>
-          {/* Shown to every signed-in account — search is not a section the group
-              permissions gate. Opening it also drops the off-canvas sidebar, so
-              a narrow screen does not get the drawer back when the modal closes. */}
+          {/* Not behind a permission: every account may search. */}
           <SearchButton onOpen={() => setNavOpen(false)} />
         </NavGroup>
         {visibleContent.length > 0 && (
@@ -280,8 +239,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
               <NavLink
                 key={item.to}
                 item={item}
-                // On a direct type's own page, only that entry highlights — the
-                // directory entry would match by prefix otherwise.
+                // A direct type's own page would match /snippets by prefix too.
                 active={isActive(loc.pathname, item.to) && (item.to !== "/snippets" || !isDirectSnippetPage)}
                 onNavigate={() => setNavOpen(false)}
               />
@@ -303,8 +261,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
               <NavLink
                 key={item.to}
                 item={item}
-                // On a direct type's own page, only that entry highlights — the
-                // Settings entry would match by prefix otherwise.
+                // A direct type's own page would match /settings by prefix too.
                 active={isActive(loc.pathname, item.to) && (item.to !== "/settings" || !isDirectSettingsPage)}
                 onNavigate={() => setNavOpen(false)}
               />
@@ -353,10 +310,8 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
           {siteName && <span className="truncate text-sm text-muted">{siteName}</span>}
         </header>
 
-        {/* A flex column: the content column takes the free space, so the action
-            bar's slot below it sits on the bottom edge of a short screen and
-            sticks there while a long one scrolls. No padding here — the bar is
-            full width; the column inside carries the gutter. */}
+        {/* The content column takes the free space, so the bar's slot below it sits on the
+            bottom edge. No padding here: the bar is full width. */}
         <main
           id="admin-main"
           className="flex flex-1 flex-col"
@@ -366,8 +321,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
             <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">
               {children}
             </div>
-            {/* Rendered by the shell, filled by the page (FormActionBar). Empty
-                and hidden on screens that have no bar. */}
+            {/* FormActionBar fills this; it is hidden while empty. */}
             <div ref={setBarSlot} className="sticky bottom-0 z-20 empty:hidden" />
           </ActionBarSlotContext.Provider>
         </main>

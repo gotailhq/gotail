@@ -1,9 +1,5 @@
-// Shared HeroUI v3 number and date controls, used by both the model-field
-// renderer (fields.tsx) and the block editors (blocks/primitives.tsx).
-//
-// Values round-trip as naive local-time strings: "YYYY-MM-DDTHH:mm:ss"
-// (datetime), "YYYY-MM-DD" (date) or "HH:mm" (time). HeroUI date controls
-// work on @internationalized/date values, so these helpers bridge the two.
+// The number and date controls. DateControl's values have no time zone:
+// "YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD" or "HH:mm".
 
 import { useState, type ReactNode } from "react";
 import { Button, Calendar, DateField, DatePicker, Label, NumberField, Popover, RangeCalendar, TimeField } from "@heroui/react";
@@ -36,11 +32,7 @@ function parseLocalTime(s: string): Time | null {
   return new Time(Number(m[1]), Number(m[2]));
 }
 
-// ---------------------------------------------------------------------------
-// Number: HeroUI NumberField with steppers and declared min/max/step.
-// `value` is whatever the parent holds (number, string or null); `onChange`
-// receives a finite number or null when the input is cleared.
-// ---------------------------------------------------------------------------
+// onChange gets null when the input is cleared.
 export function NumberControl({
   value,
   onChange,
@@ -59,8 +51,7 @@ export function NumberControl({
   help?: ReactNode;
 }) {
   const num = value == null || !Number.isFinite(Number(value)) ? undefined : Number(value);
-  // A declared step wins; otherwise default step 1 would revert decimal
-  // typing, so values that already carry a fraction snap to hundredths.
+  // With step 1 the control would round a fraction away.
   const effectiveStep = step ?? (String(value ?? "").includes(".") ? 0.01 : 1);
   return (
     <NumberField.Root
@@ -82,12 +73,6 @@ export function NumberControl({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Date/time/datetime: HeroUI DatePicker/TimeField. RAC's Calendar renders no
-// grid of its own, so the calendar is composed explicitly (Header + Grid +
-// year picker), per HeroUI docs. Datetime serializes with seconds so the
-// stored value is always valid RFC 3339.
-// ---------------------------------------------------------------------------
 export function DateControl({
   mode,
   value,
@@ -194,8 +179,6 @@ export function DateControl({
   );
 }
 
-// DayRange and the date maths live in ./dayrange, so they can be tested in a
-// non-UTC timezone without a browser.
 import {
   DAY_RANGE_DAYS,
   dayRange,
@@ -208,12 +191,9 @@ import {
   type DayRange,
 } from "./dayrange";
 
-// Re-exported so a screen imports the type from the control it uses.
 export type { DayRange };
 
-// parseDay turns a plain day into a CalendarDate. Reading the numbers straight
-// out of the string (rather than going through a Date) keeps the day exactly as
-// written, whatever the timezone of the browser.
+// Not through a Date, which would read the day as UTC.
 function parseDay(day?: string): CalendarDate | null {
   if (!day) return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
@@ -221,13 +201,7 @@ function parseDay(day?: string): CalendarDate | null {
   return new CalendarDate(Number(m[1]), Number(m[2]), Number(m[3]));
 }
 
-// DateRangeControl is the date filter: a single button that opens the widget.
-// Inside are the presets (Today, Last 7 days, Last 30 days) and the calendar for
-// anything else, so the filter line stays one control wide and the common cases
-// are one click away.
-//
-// HeroUI's Popover is react-aria's DialogTrigger, which needs a trigger of its
-// own — passing isOpen alone does nothing.
+// DateRangeControl is the date filter: a button that opens presets and a calendar.
 export function DateRangeControl({
   value,
   onChange,
@@ -235,18 +209,12 @@ export function DateRangeControl({
 }: {
   value: DayRange;
   onChange: (range: DayRange) => void;
-  // Clears the date filter (the button in the widget says "Any dates").
   onClear: () => void;
 }) {
   const selection = matchesPreset(value) ?? (value.start || value.end ? "custom" : null);
-  // The calendar speaks in inclusive days, while the range stores an exclusive
-  // upper bound: hand it the last day the reader should see, or it highlights one
-  // day too many.
+  // The calendar's last day is inclusive, the range's end is not.
   const start = parseDay(startDay(value));
   const end = parseDay(endDay(value));
-  // Picking dates is the end of the interaction, so the widget closes itself;
-  // clicking through presets one by one is still possible because only the
-  // chosen one applies a change.
   const [open, setOpen] = useState(false);
   const apply = (range: DayRange) => {
     onChange(range);
@@ -288,8 +256,6 @@ export function DateRangeControl({
             value={start && end ? { start, end } : null}
             onChange={(range) => {
               if (!range) return;
-              // The same local bounds the presets use: the days the calendar
-              // shows are the reader's days.
               const first = new Date(range.start.year, range.start.month - 1, range.start.day);
               const last = new Date(range.end.year, range.end.month - 1, range.end.day);
               apply(localBounds(first, last));

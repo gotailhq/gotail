@@ -10,8 +10,7 @@ import { install, useSignInWatch } from "./extensions";
 import { QueryProvider } from "./query";
 import { router } from "./router";
 
-// Catches render errors so a broken page shows a message instead of a blank
-// screen. (HeroUI v3 needs no theme provider; the toast region is mounted here.)
+// Catches render errors outside the router. The router shows its own error screen.
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
 
@@ -40,9 +39,6 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
-// Extensions drains what the shell's scripts registered and installs the helpers
-// they were promised. It re-runs when the account changes, because hasPerm
-// depends on who is signed in.
 function Extensions() {
   const { user } = useAuth();
   useSignInWatch();

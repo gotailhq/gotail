@@ -1,21 +1,12 @@
-// The admin extension the UI smoke test registers: this is a project's script in
-// everything but where it comes from.
-//
-// ui-smoke.mjs injects it into every document before the shell's own scripts run
-// (CDP's Page.addScriptToEvaluateOnNewDocument), so it waits for the bootstrap that
-// defines window.gotailAdmin and registers against it — the same path a project's
-// script takes, including the queue the bootstrap fills before the SPA bundle has
-// mounted. It lives in the repository so the extension checks run against any
-// running goTail rather than against a project that happens to have an extension.
+// The admin extension that ui-smoke.mjs injects into every page before the admin's own
+// scripts, so that the checks do not depend on the project's extension.
 (function () {
   var attempts = 0;
 
   function register() {
     var g = window.gotailAdmin;
     if (!g) {
-      // The bootstrap is a module script and has not run yet. A page that never
-      // loads the shell (nothing does, in this admin) gives up rather than polling
-      // for the life of the document.
+      // The bootstrap has not run yet. Give up in the end, for a page without the admin.
       if (++attempts < 2000) setTimeout(register, 5);
       return;
     }
@@ -31,8 +22,7 @@
       },
     });
 
-    // A second one only article pages support, so a selection of another type shows
-    // the disabled state and its reason.
+    // Only for article pages: another type shows it disabled, with a reason.
     g.registerPageAction({
       key: "fixture.articleOnly",
       label: "Article only",
@@ -43,8 +33,7 @@
       },
     });
 
-    // One registration, two places, different answers: why is told where it is
-    // being offered.
+    // Refuses the list and accepts the form, because why is told the place.
     g.registerPageAction({
       key: "fixture.place",
       label: "Where am I",
@@ -80,8 +69,7 @@
       },
     });
 
-    // A third row action, so the media list is the place with more actions than fit
-    // as buttons: those collapse into a menu.
+    // Five row actions are offered in all, too many for buttons, so they become a menu.
     g.registerMediaAction({
       key: "fixture.mediaMeta",
       label: "Show metadata",
@@ -96,8 +84,6 @@
       label: "Word count",
       description: "Count the words in this document.",
       place: ["row"],
-      // Says yes here, so the checks that expect this action to be offered also cover
-      // the case where when answers true.
       when: function (ctx) {
         return !!ctx.documents[0].label;
       },
@@ -126,8 +112,6 @@
       },
     });
 
-    // Registered and never offered: what a project uses when an action would only
-    // confuse the editor on this screen — the wrong content, a feature it has off.
     g.registerMediaAction({
       key: "fixture.mediaHidden",
       label: "Never offered",
@@ -140,8 +124,7 @@
       },
     });
 
-    // A Settings screen's form: one that asks first, and one whose reason comes
-    // from a field's value — read from the values being edited.
+    // Two form actions: one asks first, the other reads a value being edited.
     g.registerSiteAction({
       key: "fixture.siteAudit",
       label: "Audit site",
@@ -169,7 +152,6 @@
       },
     });
 
-    // Places a script can add to.
     g.registerSlot("page.header", function (el, ctx) {
       el.setAttribute("data-ext-slot", "page.header");
       el.textContent = "extension header for page " + ctx.pageId;

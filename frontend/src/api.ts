@@ -1,5 +1,4 @@
 // Thin fetch wrapper for the GoTail admin JSON API (/admin/api/*).
-// Same-origin requests carry the session cookie automatically.
 
 import type { MediaDocument, MediaImage } from "./types";
 
@@ -7,9 +6,7 @@ const BASE = "/admin/api";
 
 export class ApiError extends Error {
   status: number;
-  // Field names the server blamed, when it said which ones (apiFieldError in the
-  // Go admin). Empty when the refusal is about the request as a whole. The page
-  // editor uses them to open the tab a field lives in.
+  // The names of the refused fields, when the server gives them (Go: apiFieldError).
   fields: string[];
   constructor(status: number, message: string, fields: string[] = []) {
     super(message);
@@ -18,7 +15,6 @@ export class ApiError extends Error {
   }
 }
 
-// errorParts reads the message and the blamed fields out of an error body.
 function errorParts(data: unknown, fallback: string): [string, string[]] {
   if (!data || typeof data !== "object") return [fallback, []];
   const body = data as Record<string, unknown>;
@@ -34,8 +30,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  // Session expired mid-use: bounce to the login screen (the SPA is served
-  // under /admin/). Skipped for /me and /login — RequireAuth handles those.
+  // The session has expired. A 401 from /me or /login is for the caller to handle.
   if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {
     window.location.assign("/admin/login");
     throw new ApiError(401, "Session expired — sign in again.");
@@ -47,7 +42,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     try {
       data = JSON.parse(text);
     } catch {
-      // non-JSON body (should not happen from this API)
+      // non-JSON body
     }
   }
   if (!res.ok) {
@@ -64,9 +59,6 @@ export const api = {
   del: <T>(path: string) => request<T>("DELETE", path),
 };
 
-// Multipart upload for the media library (fields: file, optional title,
-// optional alt_text). Resolves with the stored record so callers can select
-// the new item immediately.
 export async function uploadMedia(file: File, title: string, altText = ""): Promise<{ image: MediaImage }> {
   const fd = new FormData();
   fd.append("file", file);
@@ -75,7 +67,6 @@ export async function uploadMedia(file: File, title: string, altText = ""): Prom
   return (await uploadMultipart("/media/upload", fd)) as { image: MediaImage };
 }
 
-// Multipart upload for the document library (fields: file, optional title).
 export async function uploadDocument(file: File, title: string): Promise<{ document: MediaDocument }> {
   const fd = new FormData();
   fd.append("file", file);
@@ -95,7 +86,7 @@ async function uploadMultipart(path: string, fd: FormData): Promise<unknown> {
     try {
       data = JSON.parse(text);
     } catch {
-      // ignore
+      // non-JSON body
     }
   }
   if (!res.ok) {
@@ -105,11 +96,8 @@ async function uploadMultipart(path: string, fd: FormData): Promise<unknown> {
   return data;
 }
 
-// download fetches a file from the API and hands it to the browser as a
-// download. It goes through fetch (not a plain link) so the session cookie is
-// sent and a refusal arrives as a readable error instead of an empty file; the
-// filename is taken from the response's Content-Disposition, so the server owns
-// the naming.
+// download saves a file from the API. It uses fetch and not a plain link, so that a
+// refusal becomes a readable error.
 export async function download(path: string): Promise<void> {
   const res = await fetch(BASE + path, { credentials: "same-origin" });
   if (!res.ok) {

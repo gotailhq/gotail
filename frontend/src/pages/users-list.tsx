@@ -12,24 +12,18 @@ import { formatDateTime, parseServerTime, timeAgo } from "../format";
 
 type ListData = { users: UserRow[] };
 
-// Group wording: a superuser outranks any group, so it labels the account
-// instead. The label comes from the group itself (Settings → Groups).
+// A superuser bypasses groups, so the group is not shown for one.
 function roleLabel(u: UserRow): string {
   if (u.is_superuser) return "Superuser";
   if (!u.role) return "No group";
   return u.role_label || u.role;
 }
 
-// Accounts are opened, not toggled: each row leads to the detail screen that
-// holds the name, role, password and active state.
 export function UsersListPage() {
   const { user: me } = useAuth();
   useDocumentTitle("Users");
 
-  // One cached answer for the account list (see query.tsx): every screen that
-  // lists accounts reads /users, and an account write revalidates it.
   const { data, error, refetch } = useApiQuery<ListData>("/users");
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const failed = error ? (error instanceof ApiError ? error.message : "Failed to load users") : "";
   const message = failed === dismissed ? "" : failed;

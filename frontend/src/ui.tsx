@@ -1,6 +1,4 @@
-// Shared UI primitives built on HeroUI v3 components (heroui.com/docs/react/components).
-// These replace the old hand-rolled Tailwind class strings so every page uses
-// the same accessible, theme-aware controls.
+// Shared UI components, built on HeroUI v3.
 
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -10,10 +8,8 @@ import type { Crumb } from "./types";
 import { logo } from "./brand";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon } from "./icons";
 
-// Muted secondary text (HeroUI theme token).
 export const muted = "text-muted";
 
-// Inline error banner — replaces the repeated red-box markup across pages.
 export function ErrorBanner({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
   return (
     <Alert status="danger" className="mb-4">
@@ -30,7 +26,6 @@ export function ErrorBanner({ children, onDismiss }: { children: ReactNode; onDi
   );
 }
 
-// Success notice (e.g. "revision restored").
 export function SuccessBanner({ children }: { children: ReactNode }) {
   return (
     <Alert status="success" className="mb-4">
@@ -73,7 +68,6 @@ export function PageHeader({
   );
 }
 
-// Section heading inside a card (HeroUI Typography h4).
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
@@ -83,49 +77,22 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
   );
 }
 
-// FormSection is one panel of a form: a heading that collapses the fields under
-// it. Both forms that declare panels — a page type's EditFields and a snippet's —
-// lay their fields out with it, so a section looks and behaves the same wherever
-// it appears.
-//
-// The fields stay mounted while collapsed, hidden with CSS rather than dropped:
-// the StreamField and rich-text editors hold a caret, a drag and a focus that
-// unmounting would throw away, and reopening a section to an empty editor would
-// be worse than not collapsing at all.
-//
-// One gap between sections, 16px, whatever state they are in: a section of a form
-// is a run of fields under a heading, and the space above the next heading is what
-// says so. It was 32px while every section was open, and an earlier version of
-// this closed the gap under a section that was shut — which moved the section
-// *below* it for a reason nobody had touched, so the gap is the same size always
-// now. The heading sits 20px above its own fields (see .form-section__body in
-// index.css), so fields stay closer to the heading they belong to than to the
-// section after them.
-//
-// Collapsing is animated: the panel's grid track is what moves, so a section of
-// any height opens and closes smoothly without measuring anything first. What is
-// measured is how far it has to travel, because a section holding a long
-// StreamField is thousands of pixels tall and shutting that as fast as a short one
-// throws the rest of the page up the screen. The chevron turns with it, and turns
-// a shade darker on hover, so the heading reads as a control rather than as a
-// caption.
+// FormSection is one collapsible panel of a form. Collapsed fields stay mounted, hidden by
+// CSS, because unmounting would lose the state of the rich text and StreamField editors.
 export function FormSection({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(true);
   const bodyId = useId();
   const section = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
-  // A fifth of a second for a section of a screen or less, a third of one for the
-  // ones that take several screens to scroll past: the same motion, at a speed the
-  // eye can follow whatever it is moving.
+  // Tall sections take longer, so that they do not jerk the page.
   function toggle() {
     const height = body.current?.getBoundingClientRect().height ?? 0;
     section.current?.style.setProperty("--form-section-duration", `${Math.round(Math.min(360, Math.max(200, height / 10)))}ms`);
     setOpen((current) => !current);
   }
 
-  // An empty heading is a section too — the one fields before any panel sit in —
-  // so it takes the same gap, and the last thing in a form takes none.
+  // Fields before the first panel have no heading.
   if (title === "") {
     return <div className="form-section mb-4 space-y-5 last:mb-0">{children}</div>;
   }
@@ -152,7 +119,6 @@ export function FormSection({ title, children }: { title: string; children: Reac
   );
 }
 
-// Muted helper line under a heading or inside a card.
 export function MutedText({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
     <TypographyRoot color="muted" type="body-sm" className={className}>
@@ -161,10 +127,7 @@ export function MutedText({ children, className = "" }: { children: ReactNode; c
   );
 }
 
-// A HeroUI Link (a real <a>) that navigates through the SPA router instead of
-// triggering a full page reload. The href comes from useHref, not from the path
-// alone: these links are real anchors, and an anchor written with a router path
-// ("/pages/3") sends the browser to /pages/3 rather than /admin/pages/3.
+// A HeroUI Link that goes through the router. useHref adds the /admin prefix.
 export function LinkButton({
   to,
   children,
@@ -192,7 +155,6 @@ export function LinkButton({
   );
 }
 
-// External link (public site, uploaded files): a real anchor opening a new tab.
 export function ExternalLink({
   href,
   children,
@@ -211,11 +173,7 @@ export function ExternalLink({
   );
 }
 
-// BarLabel is what a button in an action bar shows: on a narrow screen the icon stays
-// and the label goes, so a bar of them still fits, and the icon loses a little size to
-// keep the row breathable. A button with no icon keeps its label — there would be
-// nothing left of it — and a label that is not plain text is left alone too, since it
-// may carry more than words.
+// BarLabel hides the text of a button with an icon on narrow screens.
 function BarLabel({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   if (!icon || typeof children !== "string") {
     return (
@@ -233,11 +191,8 @@ function BarLabel({ icon, children }: { icon?: ReactNode; children: ReactNode })
   );
 }
 
-// A HeroUI Button that navigates through the SPA router (for primary actions
-// in page headers and action bars). Defaults to the accent-filled variant so
-// the main action on a page is the one colored thing on it; use "outline" for
-// secondary actions and "ghost" for quiet ones (HeroUI's "secondary" and
-// "tertiary" variants are both flat gray fills).
+// ActionButton is a button that navigates. Use "outline" for secondary actions and "ghost"
+// for quiet ones.
 export function ActionButton({
   to,
   children,
@@ -264,12 +219,8 @@ export function ActionButton({
   );
 }
 
-// Icon-only button for compact row actions (always carries an aria-label; the
-// native tooltip comes from the wrapping span, since HeroUI's Button has no
-// title prop). Forced square + fully round: HeroUI's small size is a rounded
-// rectangle, which looks off around a single glyph. `active` marks a toggle in
-// its on state (e.g. the rich text source view); `isDisabled` greys it out
-// without changing shape.
+// IconAction is a round icon button. HeroUI's Button drops a title, so the tooltip is on
+// the wrapping span.
 export function IconAction({
   label,
   hint,
@@ -282,9 +233,7 @@ export function IconAction({
   onMouseDown,
 }: {
   label: string;
-  // hint is the sentence the tooltip adds to the label — what the action does, or why
-  // it cannot. It lives here because this span sets the title itself: a title on a
-  // wrapper around it would be shadowed.
+  // Added to the tooltip after the label: what the action does, or why it cannot.
   hint?: string;
   icon: ReactNode;
   variant?: "primary" | "secondary" | "tertiary" | "ghost" | "outline" | "danger" | "danger-soft";
@@ -292,8 +241,7 @@ export function IconAction({
   href?: string;
   isDisabled?: boolean;
   active?: boolean;
-  // Pass-through for handlers that must run before the click (the rich text
-  // toolbar uses it to keep the editor's selection when a button is pressed).
+  // Runs before the click: the rich text toolbar uses it to keep the selection.
   onMouseDown?: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
@@ -317,7 +265,6 @@ export function IconAction({
   );
 }
 
-// Button that opens a URL outside the SPA (the public site, an uploaded file).
 export function ExternalButton({
   href,
   children,
@@ -343,7 +290,6 @@ export function ExternalButton({
   );
 }
 
-// Icon-only button that navigates through the SPA router.
 export function IconLink({
   to,
   label,
@@ -365,14 +311,11 @@ export function IconLink({
   );
 }
 
-// White hairline container for a HeroUI table rendered with variant="secondary"
-// (see .table-card in index.css). The default "primary" table root carries its
-// own gray surface, which looks like a mismatched second panel on a white page.
+// The frame for a HeroUI table with variant="secondary", which paints no panel of its own.
 export function TableSurface({ children }: { children: ReactNode }) {
   return <div className="table-card">{children}</div>;
 }
 
-// Status of one revision: published | draft | published + draft | unpublished.
 export function RevisionStatus({ status }: { status: string }) {
   switch (status) {
     case "published":
@@ -391,16 +334,6 @@ export function RevisionStatus({ status }: { status: string }) {
   }
 }
 
-// Breadcrumb trail: an ordered list of crumbs, each a link except the last,
-// which is the page you are on. The crumb before it is the one you came from.
-//
-// It is plain markup with HeroUI's breadcrumb classes rather than the HeroUI
-// Breadcrumbs parts: those render their item's link as a <span role="link"> with
-// no href (an item's own href never reached an anchor here), and the separator
-// was missing wherever the trail was not rendered through PageHeader. The click
-// is taken over so the router navigates without a page load, and the anchor
-// stays a real link, so the address is visible, copyable and openable in a new
-// tab.
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
     <nav aria-label="Breadcrumbs" className="breadcrumbs mb-3">
@@ -413,10 +346,6 @@ export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   );
 }
 
-// CrumbItem is one crumb: a link, or plain text when it is the page you are on.
-// useHref is what puts the router's basename in front of the path — a crumb
-// carries a router path ("/pages"), and an anchor written by hand would send the
-// browser to /pages rather than /admin/pages.
 function CrumbItem({ crumb, isLast }: { crumb: Crumb; isLast: boolean }) {
   const nav = useNavigate();
   const href = useHref(crumb.url ?? "/");
@@ -443,10 +372,8 @@ function CrumbItem({ crumb, isLast }: { crumb: Crumb; isLast: boolean }) {
   );
 }
 
-// Confirmation dialog for destructive actions. It requires an explicit choice:
-// HeroUI alert dialogs are not dismissable by backdrop click or Escape, so a
-// destructive action can never be triggered accidentally. Failures are shown
-// inside the dialog so the editor sees them next to the action.
+// ConfirmDialog asks before an action and shows its failure inside the dialog. HeroUI does
+// not close it on Escape or a click outside.
 export function ConfirmDialog({
   title,
   body,
@@ -463,9 +390,7 @@ export function ConfirmDialog({
   confirmLabel: string;
   cancelLabel?: string;
   danger?: boolean;
-  // Render prop: call the given callback from the trigger's own press handler.
-  // Omit it to open the dialog from outside — a menu item does — and drive it with
-  // isOpen instead.
+  // Renders the opening button. Leave it out to control the dialog with isOpen.
   trigger?: (open: () => void) => ReactNode;
   isOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -572,8 +497,7 @@ export function ConfirmAction({
     />  );
 }
 
-// Icon-only trigger for a destructive row action: the same round button look as
-// the pages list's Actions column, opening the same confirmation dialog.
+// ConfirmAction with a round icon button.
 export function IconConfirmAction({
   title,
   body,
@@ -609,8 +533,7 @@ export function IconConfirmAction({
   );
 }
 
-// Prompt shown when in-progress edits are about to be lost (a blocked router
-// navigation). "Keep editing" cancels the navigation; "Discard" lets it run.
+// Asks before a blocked navigation throws edits away (see useUnsavedChanges).
 export function UnsavedChangesDialog({
   guard,
   title = "Unsaved changes",
@@ -646,14 +569,6 @@ export function UnsavedChangesDialog({
   );
 }
 
-// Password field with a show/hide toggle. Both screens that ask for one use it —
-// the sign-in form and the first-run setup form — because a password nobody can
-// read back is the one field on those screens people get wrong.
-//
-// The toggle is a real button inside the field's suffix, so type="button" keeps
-// it from submitting the form it sits in, and the suffix keeps its own symmetric
-// padding: the divider is its left border, so trimming one side only jams the
-// icon against the edge (HeroUI's own example does exactly that with pe-0).
 export function PasswordField({
   name,
   label,
@@ -694,13 +609,10 @@ export function PasswordField({
   );
 }
 
-// Chrome-free layout for the sign-in and first-run screens. The logo is part of
-// the card rather than floating above it.
+// The layout of the sign-in and first-run screens.
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background-secondary px-4 py-10">
-      {/* A soft accent wash behind the card, so the page is not a flat grey
-          rectangle with a box on it. Purely decorative. */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-64 left-1/2 size-[46rem] -translate-x-1/2 rounded-full bg-accent/10 blur-3xl"
@@ -717,36 +629,19 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
   );
 }
 
-// ActionBarSlotContext carries the node the shell renders below its content
-// column, so FormActionBar can mount the bottom bar there: full width of the
-// content area, and on the bottom edge of the screen whatever the page length.
+// The node below the content column, where FormActionBar puts the bar.
 export const ActionBarSlotContext = createContext<HTMLElement | null>(null);
 
 export function useActionBarSlot() {
   return useContext(ActionBarSlotContext);
 }
 
-// The bar at the bottom of every editing screen (see .action-bar in index.css).
-// One component for pages, snippets, settings, sites, groups and accounts, so
-// the order of actions is the same everywhere:
+// FormActionBar is the bar at the bottom of every editing screen:
 //
 //	[primary …] [hint]          [secondary …] [destructive]
 //
-// The bar mounts into the shell's action-bar slot, which the shell renders below
-// the content column. That is what makes it span the whole content area (the
-// column's own max width would box it in) and what keeps it on the bottom edge
-// of a short screen, or pinned there while a long one scrolls. Only the buttons
-// come from the screen, so every editing form reads the same. The inner row
-// re-applies the gutter and the same --admin-content-width, lining the actions
-// up with the form above.
-//
-// One row, always: the two button groups never shrink, and the hint between them
-// absorbs whatever space is left, truncating instead of pushing a button onto a
-// line of its own (its full text stays in the tooltip). It is dropped entirely
-// below xl, where the row belongs to the buttons. Narrower than that and the
-// groups wrap as whole units, which still reads as a bar and not as an orphan.
-//
-// Outside a shell (a test render) it falls back to rendering where it stands.
+// It renders into the shell's slot, which spans the content area and sticks to the bottom
+// edge. Without a shell it renders in place.
 export function FormActionBar({
   children,
   hint,
@@ -773,9 +668,7 @@ export function FormActionBar({
         <span className="flex-1" />
       )}
       {(secondary || destructive) && (
-        // ms-auto so the group sits at the right edge on narrow screens too, where the
-        // hint above is dropped and there is no flexible spacer left to push it there.
-        // Above xl the hint does that job, so the auto margin stands aside.
+        // Below xl there is no hint to push this group to the right edge.
         <span className="ms-auto flex shrink-0 flex-wrap items-center gap-2 xl:ms-0">
           {secondary}
           {destructive}
@@ -801,7 +694,6 @@ export function FormActionBar({
   );
 }
 
-// Friendly empty state for lists and tables: icon, message, optional action.
 export function EmptyState({
   icon,
   title,
@@ -829,8 +721,6 @@ export function EmptyState({
   );
 }
 
-// Numbered pagination over HeroUI's Pagination primitives: prev/next plus a
-// windowed set of page numbers with ellipses. Hidden when there is one page.
 export function Pager({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (p: number) => void }) {
   if (!Number.isFinite(totalPages) || totalPages <= 1) return null;
   const pages = pagerWindow(page, totalPages);
@@ -889,7 +779,6 @@ function pagerWindow(page: number, total: number): (number | null)[] {
   return out;
 }
 
-// HeroUI SearchField: magnifier, input and a clear button.
 export function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
     <SearchField.Root value={value} onChange={onChange} fullWidth>
@@ -902,7 +791,6 @@ export function SearchInput({ value, onChange, placeholder }: { value: string; o
   );
 }
 
-// A dashboard metric that links to the section it counts.
 export function StatCard({ label, value, to, icon }: { label: string; value: number | string; to?: string; icon?: ReactNode }) {
   const body = (
     <Card className={to ? "h-full transition-colors hover:bg-surface-hover" : "h-full"}>

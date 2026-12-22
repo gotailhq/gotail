@@ -1,13 +1,5 @@
-// Headless check that the admin hides what an account's group cannot open, and
-// that a deep link to a hidden screen explains itself instead of failing.
-//
-// It signs in as a throwaway account whose group holds only media:view and
-// asserts:
-//   - the sidebar offers Media and Documents, and not Pages, Snippets or Settings
-//   - the Users section is gone, while the account's own profile still opens
-//   - /admin/pages, /admin/settings and /admin/users render the "No access" screen
-//   - the API refuses those routes anyway (the SPA is not the authority)
-//   - /admin/settings/groups is refused and therefore has no sidebar entry
+// Checks that the admin hides what an account's group cannot open. It signs in as a
+// throwaway account whose group holds only media:view.
 //
 // Usage: node tests/ui-permissions.mjs [base-url]   (Chrome must listen on :9333)
 
@@ -137,14 +129,11 @@ check("/users (list) shows the no-access screen", dom.includes("You do not have 
 dom = await render("/admin/snippets");
 check("/snippets shows the no-access screen", dom.includes("You do not have access to this section"));
 
-// The one screen that stays open: its own profile, reached from the sidebar
-// footer. It must render (the API allows self-access) and must not offer the
-// group picker.
+// Its own profile stays open, without the group picker.
 dom = await render(`/admin/users/${probeID}`);
 check("its own profile still renders", dom.includes(USER));
 check("its own profile has no group picker", !dom.includes("Settings → Groups") && !dom.includes("Manage groups"));
 
-// Media, the one section it holds, really works.
 dom = await render("/admin/media");
 check("/media renders for this account", !dom.includes("You do not have access to this section"));
 const mediaAPI = await api("/admin/api/media");

@@ -17,11 +17,8 @@ export function SnippetsListPage() {
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  // One search and one page is one URL, so each is its own cached answer (see
-  // query.tsx) and going back to a page paints from the cache.
   const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
   const { data, error: loadError, refetch } = useApiQuery<ListData>(`/snippets/${snippetTable}?${params.toString()}`);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load snippets") : "";
   const message = failed === dismissed ? "" : failed;
@@ -43,7 +40,6 @@ export function SnippetsListPage() {
   const del = (id: number) =>
     api.del(`/snippets/${snippetTable}/${id}`).then(async () => {
       toast("ok", "Snippet deleted");
-      // Every entry count and listing of this type is now out of date.
       await invalidateApi("/snippets");
     });
 

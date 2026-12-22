@@ -4,9 +4,6 @@ import { EmptyState, PageHeader } from "../ui";
 import { WarningIcon } from "../icons";
 import { useDocumentTitle } from "../hooks";
 
-// Catch-all for unknown client routes and router errors (React Router's default
-// error boundary is a bare stack trace, which is not something to show an
-// editor).
 export function NotFoundPage() {
   useDocumentTitle("Not found");
   return (

@@ -20,9 +20,6 @@ import { GroupsIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
-// One section of the permission matrix: a card with a checkbox per permission.
-// Ticking nothing in a section means the group never reaches that part of the
-// admin.
 function PermissionSection({
   group,
   selected,
@@ -88,31 +85,22 @@ function PermissionSection({
   );
 }
 
-// samePermissions compares two permission selections without caring about the
-// order the boxes were ticked in.
+// samePermissions compares two selections, ignoring their order.
 function samePermissions(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const have = new Set(a);
   return b.every((k) => have.has(k));
 }
 
-// One group: its name, its label and description, and the matrix of admin
-// sections it may reach. The matrix is submitted with the form, so saving is a
-// single request.
 export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
   const { name } = useParams();
-  // The group is part of the path — and the permission catalog travels with its
-  // answer, so one query serves both (see query.tsx).
   const path = mode === "new" ? "/roles/new" : `/roles/${name}`;
   const { data } = useApiQuery<RoleForm>(path);
   const [selected, setSelected] = useState<string[]>([]);
-  // The matrix as it was loaded, so a tick counts as an unsaved edit just like
-  // a typed field does.
+  // The saved permissions, so that a tick counts as an unsaved edit.
   const [loaded, setLoaded] = useState<string[]>([]);
-  // The path of the current query and whether its answer has seeded the boxes.
-  // The record at the head of this query seeds the matrix once, and a later
-  // revalidation of the same record must not undo ticks that have not been
-  // saved yet.
+  // seeded is true once the boxes hold the group at this path. Later answers are
+  // ignored, so that a refetch does not undo unsaved ticks.
   const flag = useRef(path);
   const seeded = useRef(false);
   const [error, setError] = useState("");
@@ -127,7 +115,6 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
   useSaveShortcut(save);
 
   if (path !== flag.current) {
-    // A different group is a different query: start its own matrix.
     flag.current = path;
     seeded.current = false;
   }
@@ -163,11 +150,8 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
           : await api.put<RoleForm>(`/roles/${name}`, payload);
       toast("ok", mode === "new" ? `Group “${saved.label || saved.name}” created` : "Group saved");
       form.reset();
-      // The ticked matrix is the new baseline: nothing is unsaved any more.
       setLoaded(selected);
       guard.allow();
-      // The groups list and every account form that offers the group as a
-      // choice are now out of date.
       await invalidateApi("/roles", "/users");
       nav("/settings/groups");
     } catch (err) {
@@ -177,10 +161,6 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
   }
 
   const title = mode === "new" ? "Add group" : data?.display_name || data?.name || "Edit group";
-  // The permission matrix travels with the form description but is rendered
-  // below (checkboxes grouped by admin section), never as a generic field. The
-  // filtered list is memoized on the description itself: the form hook compares
-  // that slice by reference and must not see a new one on every render.
   const fields = data?.fields ?? [];
   const textFields = useMemo(() => fields.filter((f) => f.name !== "permissions"), [fields]);
   const totalPermissions = (data?.permissions.groups ?? []).reduce((n, g) => n + g.permissions.length, 0);

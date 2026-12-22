@@ -13,14 +13,9 @@ import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
 type SettingForm = { type_name: string; description: string; fields: FieldView[] };
 
-// Edit-only form for one registered setting type. The backend upserts the
-// singleton row, so there is no "new" mode and no list to return to: saving
-// stays on this screen.
+// The form of one setting type, which has a single row: there is no list and no new form.
 export function SettingFormPage() {
   const { table } = useParams();
-  // The setting type is part of the path, so its own answer is cached under it
-  // (see query.tsx): moving between two types is two queries, and neither shows
-  // the other's form.
   const { data } = useApiQuery<SettingForm>(`/settings/${table}`);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,7 +35,6 @@ export function SettingFormPage() {
       toast("ok", `${name} saved`);
       form.reset();
       guard.allow();
-      // The settings overview reads the same resource.
       await invalidateApi("/settings");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save");

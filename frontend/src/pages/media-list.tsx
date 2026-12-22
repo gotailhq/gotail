@@ -25,15 +25,11 @@ export function MediaListPage() {
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const toast = useToast();
   const nav = useNavigate();
   useDocumentTitle("Images");
 
-  // One cached answer per URL — ?q=…&page=… — so the search box and the pager
-  // each address their own entry, and a page already visited paints from the
-  // cache while it revalidates. A write invalidates the resource (see below).
   const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
   const { data, error: loadError } = useApiQuery<ListData>(`/media?${params.toString()}`);
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load images") : error;
@@ -53,15 +49,13 @@ export function MediaListPage() {
 
   const pickFile = (f: File | null) => {
     setFile(f);
-    // Prefill the title from the file name, unless the editor typed one.
     if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
   };
 
   async function upload(e: React.FormEvent) {
     e.preventDefault();
     if (!file) {
-      // Kept enabled rather than disabled (a faded solid button reads as broken);
-      // the missing piece is named instead.
+      // The button stays enabled, because HeroUI's disabled style is hard to read.
       toast("err", "Choose a file to upload first");
       return;
     }
@@ -73,7 +67,6 @@ export function MediaListPage() {
       setFile(null);
       setTitle("");
       setAltText("");
-      // Every listing of the library — this page included — is now out of date.
       await invalidateApi("/media");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Upload failed");
@@ -86,8 +79,6 @@ export function MediaListPage() {
     try {
       await api.put(`/media/${id}`, { alt_text: alt });
       toast("ok", "Alt text saved");
-      // The cached listing the editor is looking at would otherwise keep the
-      // old alt text.
       await invalidateApi("/media");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save alt text");

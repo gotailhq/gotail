@@ -1,10 +1,5 @@
-// The client half of the admin's extension points (Go: admin_assets.go).
-//
-// The shell loads a bootstrap script that defines window.gotailAdmin and a queue;
-// scripts the app or a library registered push into that queue. This module
-// drains it, keeps what was registered, and installs the helpers the SPA is able
-// to provide. Registration therefore works whether a script runs before or after
-// the bundle, and a script that registers after mount is picked up too.
+// The client half of the admin's extension points (Go: admin_assets.go). The bootstrap
+// script there defines window.gotailAdmin and queues registrations; install applies them.
 import * as React from "react";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,29 +10,25 @@ import { api } from "./api";
 import { hasPermission, useAuth, type User } from "./auth";
 import { NotFoundPage } from "./pages/not-found";
 
-// ActionTarget is as much of one row — or of the object a form is editing — as an
-// extension's action gets: an id to act on, a label to name it with, and whatever
-// else that screen happens to know about it.
+// ActionTarget is one row, or the object a form is editing, as an action sees it.
 export type ActionTarget = {
   id: number | string;
   label: string;
-  // type is the resource's own subtype: a page's content type, an image's mime
-  // type, a snippet's table. Empty where the resource has none.
+  // type is the resource's subtype, such as a page's content type. It may be missing.
   type?: string;
   [key: string]: unknown;
 };
 
-// Extras is what a script gets when it runs: the same client, permissions and
-// navigation the admin's own screens use. Nothing here authorizes anything — the
-// API decides — these only keep an extension consistent with the UI around it.
+// Extras is what a script gets: the client, permissions and navigation of the admin's own
+// screens. hasPerm only decides what to show; the API authorizes every request.
 export type Extras = {
   api: typeof api;
   hasPerm: (perm?: string) => boolean;
   navigate: (to: string) => void;
   toast: (kind: "ok" | "err", text: string) => void;
   ui: {
-    // mount renders a React element into an element, using the framework's own
-    // React: a script that brings its own copy breaks hooks and context.
+    // mount renders a React element, created with ui.react, into el and returns a function
+    // that unmounts it. A second copy of React breaks hooks and context.
     mount: (el: HTMLElement, node: React.ReactNode) => () => void;
     react: typeof React;
   };
@@ -48,8 +39,8 @@ export type NavSpec = {
   to: string;
   perm?: string;
   group?: "content" | "site";
-  // render fills the page the entry opens. Without it the entry links to a
-  // screen the framework already has.
+  // render fills the page the entry opens. Without it the entry links to an existing
+  // screen.
   render?: (el: HTMLElement, extras: Extras) => void;
 };
 
@@ -62,18 +53,15 @@ export type BlockEditorSpec = {
   render: (el: HTMLElement, ctx: { value: unknown; onChange: (value: unknown) => void; extras: Extras }) => void;
 };
 
-// FieldEditorSpec is the same for one field kind of a page or snippet form. The
-// framework renders kinds it knows and a plain input for the rest; a project's
-// own field type gets its editor here.
+// FieldEditorSpec replaces the editor of one field kind in every form.
 export type FieldEditorSpec = {
   render: (el: HTMLElement, ctx: { value: unknown; onChange: (value: unknown) => void; view: unknown; extras: Extras }) => void;
 };
 
 export type SlotSpec = (el: HTMLElement, ctx: Record<string, unknown> & Extras) => void | (() => void);
 
-// LifecycleEvent names what a script can be told about. They describe the object
-// the admin is showing — the screen it is on, a form it saved, the account that
-// signed in — rather than which widget happened to open.
+// LifecycleEvent names what gotailAdmin.on can listen for: a screen was opened, a page
+// draft was saved, or the signed-in account became known.
 export type LifecycleEvent = "screen" | "save" | "signIn";
 
 // ActionResource names the screens an action can be registered for.
@@ -88,107 +76,75 @@ export type ActionResource =
   | "users"
   | "settings";
 
-// ActionPlace is where an action is offered: the selection toolbar, the row's own
-// icons, or the action bar of the form a screen shows.
+// ActionPlace is where an action is offered: the toolbar above selected pages, a row's
+// icons, or a form's action bar.
 export type ActionPlace = "toolbar" | "row" | "form";
 
-// ActionSpec is one action on one screen. Which screen is the registration
-// function a script calls — registerPageAction, registerMediaAction and so on — so
-// the spec says only what to show and what to do. targets is always an array: the
-// selection, the one row, or the object being edited.
+// ActionSpec is one action on one screen. The registration function names the screen:
+// registerPageAction, registerMediaAction and so on.
 export type ActionSpec = {
   key: string;
   label: string;
-  // description is what the action does, in one sentence: the button's tooltip, and
-  // the second line of its menu item. Where why has something to say, that wins —
-  // why it cannot run matters more than what it would have done.
+  // description is the button's tooltip and the menu item's second line. A reason from
+  // why replaces it.
   description?: string;
   place: ActionPlace | ActionPlace[];
   perm?: string;
-  // types and applies decide which rows it is offered for. types compares the
-  // resource's own subtype — a page's content type, an image's mime type, a
-  // snippet's table — and applies adds anything else the row knows.
+  // types limits the action to rows of these types. applies adds a check of your own.
   types?: string[];
   applies?: (target: ActionTarget) => boolean;
-  // why is the reason the action cannot be used here: any text disables it and is
-  // shown as the reason, an empty string leaves it enabled. Leaving it out is the
-  // same as returning "". It is given the same context run is — the rows, the place
-  // the action is being offered in, and in a form the values being edited — so one
-  // registration can answer differently in a toolbar, a row and a form.
+  // why returns the reason the action cannot run now, which disables it, or "".
   why?: (ctx: ActionContext) => string;
-  // confirm, when it returns text, asks before running: the dialog shows that text
-  // and the action runs only if it is confirmed. Offered in a toolbar and a form; a
-  // row's icon button has no room for a question.
+  // confirm returns a question to ask before running, or "". A row's action never asks.
   confirm?: (ctx: ActionContext) => string;
-  // confirmLabel is what the dialog's button says, when the action's own label is
-  // not an instruction — "Run the audit" rather than "Audit site".
+  // confirmLabel is the text of the dialog's button. The default is label.
   confirmLabel?: string;
-  // when decides whether the action is offered here at all: false and there is no
-  // button, no menu item and nothing to read. It is given the same context why is —
-  // the rows, the place, and in a form the values being edited — so a registration can
-  // be offered in a form and not in a row. Leaving it out offers the action everywhere
-  // it fits. For "offered, but not usable yet" use why instead: a disabled button
-  // teaches the editor what would make it available, a hidden one teaches nothing.
+  // when returns false to hide the action. Use why for one that is only not usable yet.
   when?: (ctx: ActionContext) => boolean;
-  // tone marks a destructive action, the way the framework draws its own.
+  // tone "danger" marks a destructive action.
   tone?: "default" | "danger";
   run: (ctx: ActionContext) => void | { results?: unknown[] } | Promise<void | { results?: unknown[] }>;
 };
 
-// ActionSpecBase is an action without the place it is offered in. A block action is
-// offered on a block, beside that block's own move and remove buttons, so it has no
-// place to name — and everything that reads an action only needs these fields.
 export type ActionSpecBase = Omit<ActionSpec, "place">;
 
-// BlockActionSpec is one action on one block. types picks which kinds of block it is
-// offered on, the same field a screen's action uses for a page's content type; an action
-// with no types is offered on every block. There is no confirm: the block header only
-// has room for an icon button, which cannot ask a question.
+// BlockActionSpec is an action in a block's header. types limits it to these block types.
 export type BlockActionSpec = Omit<ActionSpecBase, "confirm" | "confirmLabel">;
 
-// RichTextActionSpec is one action in a rich text field's toolbar. Like a block action it
-// is a button with a tooltip, so it has neither a place nor a confirm.
+// RichTextActionSpec is an action in every rich text field's toolbar.
 export type RichTextActionSpec = Omit<ActionSpecBase, "confirm" | "confirmLabel">;
 
-// RichText is what a rich text action is handed: the field it sits in, and what it can do
-// to it. Writing is deliberate — an action that could only read would have nothing to
-// do — and whether a write is safe is the script author's call, not the field's.
+// RichText is the field a rich text action works on. The editor does not check what an
+// action writes.
 export type RichText = {
-  // name is the field's name, the key its value is stored under.
+  // name is the form field's name, or "html" inside a block.
   name: string;
   // html is the field's value as it stands, unsaved edits included.
   html: string;
-  // selection is the text the editor has selected, or "".
+  // selection is the selected text, or "".
   selection: string;
-  // setHTML replaces the whole value; insert drops markup in at the caret, replacing the
-  // selection — which is what wrapping the selected text in something wants.
+  // setHTML replaces the whole value. insert replaces the selection, or adds at the caret.
   setHTML: (html: string) => void;
   insert: (html: string) => void;
 };
 
-// ActionContext is what run is called with. The rows travel under the resource's
-// own name — pages for a page action, media for a media action — so a script reads
-// ctx.pages, the same word as in registerPageAction.
+// ActionContext is what an action's functions are given. The rows are an array under the
+// resource's name: ctx.pages for a page action, ctx.media for a media action.
 export type ActionContext = Extras &
   Partial<Record<ActionResource, ActionTarget[]>> & {
     resource: ActionResource;
     place: ActionPlace;
-    // refresh reloads the list the action ran from. Empty in a form, which owns
-    // its own state.
+    // refresh reloads the list the action ran from. In a form it does nothing.
     refresh: () => void;
-    // data and save exist in a form: the current values (unsaved edits included)
-    // and the save the framework's own buttons use.
+    // data and save are set for a form's action: the current values, unsaved edits
+    // included, and the form's own save.
     data?: Record<string, unknown>;
     save?: () => Promise<void>;
-    // blocks is the block a block action is offered on: one entry, the block being
-    // edited, whose id is the editor's own handle for it.
+    // blocks holds the one block of a block action. Its id is not saved with the page.
     blocks?: ActionTarget[];
-    // richText is the field a rich text action sits in.
     richText?: RichText;
   };
 
-// actionContext builds that context: one place knows how a resource's name maps
-// onto the rows it acts on.
 export function actionContext(
   helpers: Extras,
   resource: ActionResource,
@@ -207,12 +163,8 @@ export function actionContext(
   };
 }
 
-// An action as the registry keeps it: the spec plus the screen its registration
-// function was for.
 type RegisteredAction = ActionSpec & { resource: ActionResource };
 
-// The registration functions, one per screen: a script says which screen it means by
-// the name it calls.
 const ACTION_NAMES: [ActionResource, string][] = [
   ["pages", "Page"],
   ["media", "Media"],
@@ -268,7 +220,6 @@ function snapshot() {
   return registry;
 }
 
-// publish tells every script listening for an event what the admin is showing.
 export function publish(event: LifecycleEvent, ctx: Record<string, unknown>) {
   const handlers = registry.listeners.get(event);
   if (!handlers) return;
@@ -276,15 +227,13 @@ export function publish(event: LifecycleEvent, ctx: Record<string, unknown>) {
     try {
       h(ctx);
     } catch (err) {
-      // One broken listener must not stop the admin: it is a script's bug, and
-      // the console is where a script's bugs belong.
+      // A script's error must not stop the admin.
       console.error(`gotailAdmin.on("${event}") failed`, err);
     }
   }
 }
 
-// apply adds one registration. The screen an action is for travels in the queue
-// kind ("action:pages"), so one path serves every registration function.
+// apply adds one registration. An action's kind names its screen, as in "action:pages".
 function apply(kind: string, spec: unknown) {
   if (kind.startsWith("action:")) {
     const resource = kind.slice("action:".length) as ActionResource;
@@ -364,12 +313,11 @@ function isListener(spec: unknown): spec is { event: LifecycleEvent; fn: (ctx: R
   return !!s && typeof s.event === "string" && typeof s.fn === "function";
 }
 
-// install drains the queue and takes the registration functions over, so a script
-// that registers after the admin has mounted is applied at once. It is called
-// again when the signed-in account changes, because hasPerm depends on it.
+// install applies the queued registrations and sets the helpers. It runs again when the
+// account changes, because hasPerm depends on it.
 export function install(helpers: { user: User | null; navigate: (to: string) => void }) {
   const g = (window as unknown as { gotailAdmin?: Record<string, unknown> }).gotailAdmin;
-  if (!g) return; // no shell bootstrap: the SPA is being served standalone (dev)
+  if (!g) return; // no bootstrap: served without the Go shell
 
   extras = {
     api,
@@ -391,20 +339,16 @@ export function install(helpers: { user: User | null; navigate: (to: string) => 
   g.registerBlockEditor = (type: string, editor: BlockEditorSpec) => apply("blockEditor", { type, editor });
   g.registerFieldEditor = (kind: string, editor: FieldEditorSpec) => apply("fieldEditor", { kind, editor });
   for (const [resource, name] of ACTION_NAMES) {
-    // Each function is the same mechanism with the screen already filled in, so a
-    // script never passes a resource.
     g[`register${name}Action`] = (spec: ActionSpec) => apply(`action:${resource}`, spec);
   }
   g.registerSlot = (name: string, slot: SlotSpec) => apply("slot", { name, slot });
   g.on = (event: LifecycleEvent, fn: (ctx: Record<string, unknown>) => void) => apply("on", { event, fn });
   g.ready = (fn: (e: Extras) => void) => apply("ready", fn);
 
-  // The helpers a script was told to expect only exist from here on.
+  // Replace the bootstrap's stubs, which throw.
   Object.assign(g, extras);
 }
 
-// mountReact renders node into el with the framework's React and returns a
-// function that unmounts it.
 function mountReact(el: HTMLElement, node: React.ReactNode): () => void {
   const root = createRoot(el);
   root.render(node);
@@ -416,33 +360,22 @@ export function useRegistry(): Registry {
   return useSyncExternalStore(subscribe, snapshot);
 }
 
-// useExtras is the helper set, once the admin has installed it.
+// useExtras returns the helpers, or null before install has run.
 export function useExtras(): Extras | null {
   return extras;
 }
 
-// useHasPerm hides what the account's group cannot open, the same way the
-// admin's own entries are hidden.
+// useHasPerm allows an entry that names no permission.
 export function useHasPerm(): (perm?: string) => boolean {
   const { user } = useAuth();
   return (perm?: string) => !perm || hasPermission(user, perm);
 }
 
-// useSlots is what was registered for one named place.
 export function useSlots(name: string): SlotSpec[] {
   const reg = useRegistry();
   return reg.slots.get(name) ?? [];
 }
 
-// actionsFor is one place's actions for one resource, with the reason each is
-// unavailable. A toolbar keeps an action that does not fit the selection —
-// disabled, saying why, the way Move already behaves — while a row or a form hides
-// it, since there a disabled button on every row or screen is noise.
-//
-// It is a plain function as well as a hook's body because a table asks it once per
-// row, and a hook cannot be called in a loop.
-// ActionQuery is what a screen asks with: which screen and place, which rows, what
-// the account may do, and — in a form — the values being edited.
 export type ActionQuery = {
   resource: ActionResource;
   place: ActionPlace;
@@ -456,6 +389,8 @@ export type ActionQuery = {
 
 export type ActionView = { spec: ActionSpecBase; why: string; disabled: boolean };
 
+// actionsFor lists the actions of one place. One that does not fit the targets is disabled
+// in a toolbar and left out elsewhere. It is not a hook, so a table can call it per row.
 export function actionsFor(reg: Registry, q: ActionQuery): ActionView[] {
   const out: ActionView[] = [];
   for (const spec of reg.actions) {
@@ -471,8 +406,6 @@ export function actionsFor(reg: Registry, q: ActionQuery): ActionView[] {
   return out;
 }
 
-// useActions is the same for one screen, with the helpers and the account's
-// permissions filled in.
 export function useActions(q: Omit<ActionQuery, "held" | "helpers">): ActionView[] {
   const reg = useRegistry();
   const held = useHasPerm();
@@ -481,8 +414,6 @@ export function useActions(q: Omit<ActionQuery, "held" | "helpers">): ActionView
   return actionsFor(reg, { ...q, held, helpers });
 }
 
-// BlockActionQuery is what one block asks: which block it is, which page it is on, and
-// the form it sits in.
 export type BlockActionQuery = {
   type: string;
   block: ActionTarget;
@@ -493,8 +424,6 @@ export type BlockActionQuery = {
   save?: () => Promise<void>;
 };
 
-// blockContext is the context a block action runs with — the same one its why and when
-// were asked with, so an action cannot be told one thing and handed another.
 export function blockContext(
   helpers: Extras,
   q: { block: ActionTarget; page?: ActionTarget; data?: Record<string, unknown>; save?: () => Promise<void> },
@@ -511,9 +440,6 @@ export function blockContext(
   };
 }
 
-// blockActionsFor answers with the same view a screen's actions produce, so a block's
-// buttons carry the same reasons and the same disabled state. The block action has no
-// screen of its own, so its context says what it is: a block on the page being edited.
 export function blockActionsFor(reg: Registry, q: BlockActionQuery): ActionView[] {
   const out: ActionView[] = [];
   for (const spec of reg.blockActions) {
@@ -527,8 +453,6 @@ export function blockActionsFor(reg: Registry, q: BlockActionQuery): ActionView[
   return out;
 }
 
-// useBlockActions is blockActionsFor for one block, with the helpers and the account's
-// permissions filled in.
 export function useBlockActions(q: Omit<BlockActionQuery, "held" | "helpers">): ActionView[] {
   const reg = useRegistry();
   const held = useHasPerm();
@@ -537,13 +461,10 @@ export function useBlockActions(q: Omit<BlockActionQuery, "held" | "helpers">): 
   return blockActionsFor(reg, { ...q, held, helpers });
 }
 
-// richTextContext is the context a rich text action runs with.
 export function richTextContext(helpers: Extras, field: RichText): ActionContext {
   return { ...helpers, resource: "pages", place: "form", refresh: () => {}, richText: field };
 }
 
-// richTextActionsFor answers with the same view a screen's actions produce, so the
-// field's buttons carry the same reasons and the same disabled state.
 export function richTextActionsFor(
   reg: Registry,
   q: { field: RichText; held: (perm?: string) => boolean; helpers: Extras; data?: Record<string, unknown> },
@@ -559,8 +480,6 @@ export function richTextActionsFor(
   return out;
 }
 
-// useRichTextActions is richTextActionsFor for one field, with the helpers and the
-// account's permissions filled in.
 export function useRichTextActions(q: { field: RichText }): ActionView[] {
   const reg = useRegistry();
   const held = useHasPerm();
@@ -569,11 +488,8 @@ export function useRichTextActions(q: { field: RichText }): ActionView[] {
   return richTextActionsFor(reg, { ...q, held, helpers });
 }
 
-// askWhy asks an action why it cannot run. A script''s own bug must not take the
-// screen down with it: a throw is treated as "no reason" and left in the console.
-// askWhen asks whether an action is offered here at all. A script that throws while
-// answering is taken to mean yes, so its own bug cannot take an action away from the
-// editor without saying so.
+// A when, why or confirm that throws must not break the screen, so the action is offered
+// as if the function were missing.
 export function askWhen(spec: ActionSpecBase, ctx: ActionContext): boolean {
   try {
     return spec.when?.(ctx) ?? true;
@@ -592,7 +508,6 @@ export function askWhy(spec: ActionSpecBase, ctx: ActionContext): string {
   }
 }
 
-// askConfirm is the same for the text a confirmation dialog shows.
 export function askConfirm(spec: ActionSpecBase, ctx: ActionContext): string {
   try {
     return spec.confirm?.(ctx) ?? "";
@@ -601,9 +516,7 @@ export function askConfirm(spec: ActionSpecBase, ctx: ActionContext): string {
     return "";
   }
 }
-// invokeAction runs one action and reports what it returned. A script's failure is
-// told to the user rather than left in the console: the button did nothing, and
-// silence would read as a bug in the admin.
+// invokeAction runs an action and returns its results. A failure is shown as a toast.
 export async function invokeAction(spec: ActionSpecBase, ctx: ActionContext): Promise<unknown[] | undefined> {
   try {
     const out = await spec.run(ctx);
@@ -618,13 +531,11 @@ function placesOf(spec: ActionSpec): ActionPlace[] {
   return Array.isArray(spec.place) ? spec.place : [spec.place];
 }
 
-// fitsTargets reports whether an action is offered for these rows.
 function fitsTargets(spec: ActionSpec, targets: ActionTarget[]): boolean {
   if (targets.length === 0) return false;
   return targets.every((t) => (!spec.types || spec.types.includes(t.type ?? "")) && (!spec.applies || spec.applies(t)));
 }
 
-// reasonFor is what a disabled button says: which types it wanted.
 function reasonFor(spec: ActionSpec, targets: ActionTarget[]): string {
   if (spec.types?.length) {
     const names = spec.types.map(humanizeType).join(", ");
@@ -634,16 +545,14 @@ function reasonFor(spec: ActionSpec, targets: ActionTarget[]): string {
   return `${spec.label} is unavailable here.`;
 }
 
-// humanizeType turns a content type name into something to read: "models.
-// ArticlePage" is "ArticlePage", and a bare name is spaced out.
+// humanizeType turns "models.ArticlePage" into "Article Page".
 function humanizeType(name: string): string {
   const bare = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name;
   return bare.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
 }
 
-// Slot is a named place a script can add to. render is called with the element
-// to fill and whatever the screen knows; a caller that passes changing context
-// memoizes it, so the effect runs when the data does.
+// Slot is a named place a script can add to. Memoize ctx: a new object clears the slot and
+// renders it again.
 export function Slot({ name, ctx }: { name: string; ctx?: Record<string, unknown> }) {
   const slots = useSlots(name);
   const helpers = useExtras();
@@ -668,8 +577,7 @@ export function Slot({ name, ctx }: { name: string; ctx?: Record<string, unknown
   return <div ref={ref} />;
 }
 
-// ExtensionRoute renders the page a registered nav entry opens, and the admin's
-// not-found screen for a path nothing registered.
+// ExtensionRoute renders a registered nav entry's page, or the not-found screen.
 export function ExtensionRoute() {
   const { pathname } = useLocation();
   const reg = useRegistry();
@@ -689,7 +597,6 @@ function ExtensionPage({ item }: { item: NavSpec }) {
   );
 }
 
-// ExtensionCards renders what a script registered for the dashboard.
 export function ExtensionCards() {
   const reg = useRegistry();
   if (reg.cards.length === 0) return null;
@@ -712,8 +619,6 @@ function ExtensionCard({ card }: { card: CardSpec }) {
   );
 }
 
-// useExtrasHost gives a script the element to fill, and calls it once the
-// helpers exist.
 function useExtrasHost(render?: (el: HTMLElement, extras: Extras) => void) {
   const ref = useRef<HTMLDivElement>(null);
   const helpers = useExtras();
@@ -724,16 +629,11 @@ function useExtrasHost(render?: (el: HTMLElement, extras: Extras) => void) {
   return ref;
 }
 
-// useBlockEditor is a script's editor for one block type, when it registered one.
 export function useBlockEditor(type: string): BlockEditorSpec | undefined {
   const reg = useRegistry();
   return reg.editors.get(type);
 }
 
-// ExtensionBlockEditor hands one block's editing surface to a script: that is how
-// a library gives its own block type a real editor instead of the raw-JSON
-// fallback. The script reads the stored value once and writes changes back
-// through onChange, and the framework keeps the block's own chrome around it.
 export function ExtensionBlockEditor({
   spec,
   value,
@@ -747,13 +647,11 @@ export function ExtensionBlockEditor({
   return <div ref={mount} className="mt-1" />;
 }
 
-// useFieldEditor is a script's editor for one field kind, when it registered one.
 export function useFieldEditor(kind: string): FieldEditorSpec | undefined {
   const reg = useRegistry();
   return reg.fieldEditors.get(kind);
 }
 
-// ExtensionFieldEditor is the same handover for a form field.
 export function ExtensionFieldEditor({
   spec,
   view,
@@ -784,9 +682,8 @@ export function ExtensionFieldEditor({
   return <div ref={ref} />;
 }
 
-// useScriptHost mounts an editing surface once and keeps the latest onChange: the
-// editing belongs to the script from there, so neither a re-render nor a new
-// callback may tear it down and start over.
+// useScriptHost calls render once and then only swaps onChange, so that a re-render does
+// not throw away the script's editor and what is typed in it.
 function useScriptHost(
   render: (el: HTMLElement, ctx: { value: unknown; onChange: (v: unknown) => void; extras: Extras }) => void,
   value: unknown,
@@ -804,7 +701,6 @@ function useScriptHost(
   return ref;
 }
 
-// useScreenWatch tells scripts which screen the admin is on.
 export function useScreenWatch() {
   const { pathname } = useLocation();
   useEffect(() => {
@@ -812,7 +708,6 @@ export function useScreenWatch() {
   }, [pathname]);
 }
 
-// useSignInWatch tells scripts who signed in, once the account is known.
 export function useSignInWatch() {
   const { user } = useAuth();
   useEffect(() => {
@@ -820,7 +715,6 @@ export function useSignInWatch() {
   }, [user]);
 }
 
-// ExtensionNavItem is a registered sidebar entry.
 export function ExtensionNavItem({ item, active, onNavigate }: { item: NavSpec; active: boolean; onNavigate: () => void }) {
   return (
     <Link
@@ -836,7 +730,7 @@ export function ExtensionNavItem({ item, active, onNavigate }: { item: NavSpec; 
   );
 }
 
-// ExtensionIcon marks an entry as coming from the app rather than the framework.
+// ExtensionIcon marks what a script added.
 export function ExtensionIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className ?? "size-4"} aria-hidden="true">

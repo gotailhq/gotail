@@ -14,14 +14,10 @@ import { useDocumentTitle, useSaveShortcut } from "../hooks";
 
 type Form = { fields: FieldView[] };
 
-// Create a page: the parent page, the page type, the title and the slug all
-// come from the API form description (`GET /pages/new`), so the screen keeps
-// working when a project registers new page types. `?parent=<id>` (used by the
-// "Add child page" actions) preselects the parent.
+// ?parent=<id> preselects the parent page.
 export function PageNewPage() {
   const [params] = useSearchParams();
   const parentParam = params.get("parent") ?? "";
-  // The form description is a cached answer keyed by its path (see query.tsx).
   const { data, error: loadError } = useApiQuery<Form>("/pages/new");
   const [error, setError] = useState("");
   const [dismissed, setDismissed] = useState("");
@@ -35,16 +31,12 @@ export function PageNewPage() {
   useDocumentTitle("New page");
 
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
-  // A load error the editor dismissed stays dismissed until it changes; a write
-  // error is cleared by the next attempt.
   const message = failed === dismissed ? "" : failed;
 
-  // Preselect the parent requested in the URL (e.g. from a section listing). The
-  // chooser is told the id and resolves the page itself.
   useEffect(() => {
     if (!data || !parentParam) return;
     form.setValue("parent", parentParam);
-    // form.setValue is stable across renders; only the loaded form matters here.
+    // form is a new object on every render, so it is not a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, parentParam]);
 
@@ -56,8 +48,6 @@ export function PageNewPage() {
     [form]
   );
 
-  // The public URL preview needs the parent's URL: one page, not the whole
-  // index, and only once a parent is in the form.
   const parentId = Number(form.values["parent"] ?? "0");
   const { data: parentPage } = useApiQuery<{ rows: PageRow[] }>(pageItemPath(parentId), { enabled: parentId > 0 });
   const parentUrl = parentPage?.rows[0]?.url;
@@ -77,7 +67,6 @@ export function PageNewPage() {
     try {
       const created = await api.post<{ id: number }>("/pages", formPayload(data.fields, form));
       toast("ok", "Page created — add content and publish when ready");
-      // The new page belongs in the tree and in every listing of it.
       await invalidateApi("/pages");
       nav("/pages/" + created.id, { replace: true });
     } catch (err) {

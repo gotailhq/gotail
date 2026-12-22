@@ -1,5 +1,3 @@
-// Display formatting helpers shared by the admin screens.
-
 // Relative time for feeds and lists ("2 minutes ago", "yesterday", …).
 export function timeAgo(iso: string): string {
   const then = new Date(iso).getTime();
@@ -28,7 +26,7 @@ export function formatDateTime(iso: string): string {
   });
 }
 
-// Server timestamps are UTC without a zone marker; make them unambiguous.
+// Adds the Z that marks a time as UTC, when the zone is missing.
 export function parseServerTime(iso: string): string {
   if (!iso) return "";
   return /[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : iso + "Z";
@@ -64,16 +62,13 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-// Joins a parent URL and a child slug into a public path.
 export function joinPath(parentUrl: string | undefined, slug: string): string {
   const base = (parentUrl ?? "/").replace(/\/+$/, "");
   if (!slug) return base === "" ? "/" : base;
   return `${base}/${slug}`;
 }
 
-// Singularizes the last word of a plural snippet type name for action
-// labels ("Add Author", not "Add Authors"). Handles common English plurals;
-// anything unrecognized is left untouched.
+// "Authors" -> "Author", for labels like "Add Author". Only a rough guess.
 export function singularName(name: string): string {
   const words = name.split(/\s+/);
   const last = words[words.length - 1];
@@ -86,7 +81,6 @@ export function singularName(name: string): string {
   return words.join(" ");
 }
 
-// Human file size from a byte count.
 export function fileSize(bytes: number): string {
   if (!bytes) return "—";
   const units = ["B", "KB", "MB", "GB"];

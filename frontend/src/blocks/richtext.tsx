@@ -1,7 +1,4 @@
-// Rich text editor: contenteditable region with a small formatting toolbar
-// and a source-view toggle. Toolbar buttons are the same round icon-only
-// buttons as the pages list's Actions column (ui.IconAction), so the whole
-// admin speaks one visual language.
+// Rich text editor: a contenteditable element, a toolbar and a source view.
 
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
@@ -10,16 +7,11 @@ import { IconAction } from "../ui";
 import { RichTextActions } from "../extension-actions";
 import type { RichText } from "../extensions";
 
-// Keep the selection in the editor: stop focus moving to the button, so
-// execCommand still acts on the text that was selected.
+// keepSelection stops a toolbar button from taking the focus, and the selection with it.
 const keepSelection = (e: MouseEvent<HTMLButtonElement>) => e.preventDefault();
 
-// clearFormatting rebuilds a field's content without formatting. execCommand cannot do
-// it: removeFormat reaches only the inline tags, and formatBlock flattens a mixed
-// selection into invalid markup — a heading, a list and a quote all inside one
-// paragraph. So the blocks become paragraphs, the inline tags are unwrapped, and
-// anything that is content rather than formatting is kept: an image, a video, a rule, a
-// line break. Running it twice changes nothing, since the output is already clear.
+// Elements that "Clear formatting" keeps, and those it turns into paragraphs. All others,
+// links included, are unwrapped.
 const KEPT = new Set(["IMG", "VIDEO", "IFRAME", "AUDIO", "HR", "BR"]);
 const BLOCKS = new Set([
   "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "DD", "DIV", "DL", "DT", "FIELDSET",
@@ -59,9 +51,8 @@ function clearAll(root: HTMLElement): string {
   return out.join("");
 }
 
-// caretOffset counts the characters from the start of the field to a point in it. The
-// rebuild changes the markup but keeps the text, so an offset is what survives it and a
-// node reference is not.
+// caretOffset is a caret position as a number of characters, which survives a rebuild of
+// the markup.
 function caretOffset(root: HTMLElement, node: Node, offset: number): number {
   const range = document.createRange();
   range.selectNodeContents(root);
@@ -69,8 +60,7 @@ function caretOffset(root: HTMLElement, node: Node, offset: number): number {
   return range.toString().length;
 }
 
-// caretAt puts the caret back at a character offset, walking the text the rebuild left
-// behind. Past the end, or with nothing to stand in, it goes to the end of the field.
+// caretAt puts the caret at a character offset, or at the end when the text is shorter.
 function caretAt(root: HTMLElement, offset: number) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
@@ -99,11 +89,8 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
   const [sourceMode, setSourceMode] = useState(false);
   const [source, setSource] = useState(html);
 
-  // Keep the contenteditable in sync with the incoming value. Field values can
-  // arrive after mount (the form state initializes from the API description a
-  // render late), and without this the editor would show an empty box for
-  // content that exists. Typing is never clobbered: input events push the same
-  // HTML back up, so the effect sees no difference.
+  // The value can arrive after mount. While the editor has the focus it is left alone, so
+  // that typing is not overwritten.
   useEffect(() => {
     const el = ref.current;
     if (!el || document.activeElement === el) return;
@@ -127,9 +114,7 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
     }
   };
 
-  // What a registered action is handed. Rebuilt every time it is asked for, so an action
-  // that reads the selection reads it as it stands rather than as it stood when the
-  // toolbar last rendered.
+  // What a registered action is given, read again for each call.
   const build = (): RichText => ({
     name,
     html: ref.current?.innerHTML ?? html,
@@ -163,9 +148,6 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
           onPress={() => {
             const el = ref.current;
             if (!el) return;
-            // Where the caret is now, counted in characters, so it can be put back: the
-            // markup is rebuilt, the text is not. Cleared whitespace can shift it by a
-            // character or two, which is the price of collapsing the runs it drops.
             const selection = window.getSelection();
             const anchor =
               selection?.anchorNode && el.contains(selection.anchorNode)
@@ -179,11 +161,7 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
           }}
           onMouseDown={keepSelection}
         />
-        {/* On a narrow screen the toolbar is one row that scrolls, so the spacer that
-            pushes the actions to the right would only add empty scroll width. */}
         <span className="flex-1 max-sm:hidden" />
-        {/* What a script registered for rich text: its own buttons, past the formatting
-            the framework provides and before the source toggle. */}
         <RichTextActions build={build} />
         <IconAction
           label={sourceMode ? "Back to text view" : "View source"}
@@ -193,8 +171,6 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
           onMouseDown={keepSelection}
         />
       </div>
-      {/* The editor stays mounted in both modes so its content survives the
-          toggle; only the visible representation changes. */}
       <div
         ref={ref}
         contentEditable

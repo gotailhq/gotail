@@ -1,6 +1,3 @@
-// Inline SVG icon set (stroke-based, inherits currentColor). Kept in the app
-// instead of an icon package so the committed bundle stays dependency-free.
-
 import type { ReactNode, SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement> & { className?: string };
@@ -72,8 +69,7 @@ export const SnippetIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Cog (lucide's "settings" gear path): the settings glyph in the sidebar and
-// on the Settings page.
+// Lucide "settings".
 export const SettingsIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
@@ -117,7 +113,6 @@ export const ChevronUpIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Three dots, stacked: the trigger for the actions that did not fit as buttons.
 export const EllipsisIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="5" r="1" />
@@ -194,7 +189,6 @@ export const GlobeIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Group of people — the Settings → Groups section (permission groups).
 export const GroupsIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="9" cy="8" r="3.2" />
@@ -204,7 +198,6 @@ export const GroupsIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Calendar — the date filter's trigger button.
 export const CalendarIcon = (p: IconProps) => (
   <Svg {...p}>
     <rect x="3.5" y="5.5" width="17" height="15" rx="2" />
@@ -213,7 +206,6 @@ export const CalendarIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Padlock — the "no access" screen.
 export const LockIcon = (p: IconProps) => (
   <Svg {...p}>
     <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
@@ -241,8 +233,7 @@ export const InfoIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Lucide "move": four arrows out of a centre — moving a page to another place
-// in the tree.
+// Lucide "move".
 export const MoveIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 2v20M2 12h20" />
@@ -253,7 +244,7 @@ export const MoveIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Lucide "grip-vertical": two columns of three dots — the StreamField drag handle.
+// Lucide "grip-vertical".
 export const GripIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="9" cy="5" r="1" />
@@ -320,9 +311,7 @@ export const LinkIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Show/hide a password (the sign-in form's toggle). Paths from Lucide's eye and
-// eye-off, drawn at this set's own stroke weight so the pair matches the icons
-// around it.
+// Lucide's eye and eye-off.
 export const EyeIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
@@ -330,8 +319,6 @@ export const EyeIcon = (p: IconProps) => (
   </Svg>
 );
 
-// The struck-through eye: what the button shows while the password is visible,
-// so the icon states which way the click goes.
 export const EyeSlashIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
@@ -341,7 +328,6 @@ export const EyeSlashIcon = (p: IconProps) => (
   </Svg>
 );
 
-// Brand mark: the goTail "loop" (a tail that curls back on itself).
 export const LogoMark = ({ className = "size-5" }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true" className={className}>
     <path d="M10 18a5 5 0 1 1 5-5c0 2.4-1.6 3.4-3 3.4-1.1 0-1.9-.7-1.9-1.6 0-.8.6-1.4 1.4-1.4" />

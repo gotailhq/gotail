@@ -1,7 +1,5 @@
-// Chooser block editors: page, media (image/document) and snippet pickers.
-// Wagtail-style: the field shows the current choice as a card (thumbnail or
-// glyph, title, context line) with a "Choose/Change" button that opens a
-// searchable, paginated modal; picking an item confirms it.
+// The page, image, document and snippet choosers: a card with the current choice, and a
+// button that opens the modal.
 
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -35,7 +33,6 @@ import { CloseIcon, FileIcon, PagesIcon, SnippetIcon, UploadIcon } from "../icon
 import { fileSize, singularName } from "../format";
 import { IconAction, MutedText } from "../ui";
 
-// The trigger card: what the field shows when no modal is open.
 function ChooserCard({
   icon,
   thumbnail,
@@ -77,9 +74,8 @@ function extOf(url: string) {
   return i > 0 ? url.slice(i + 1).toUpperCase() : "";
 }
 
-// The extension of a file name, the way the server spells constraints: lower
-// case, no dot, and the second common spelling of a format folded onto the
-// first (Go: streamfield.CanonicalExt).
+// canonicalExt spells a file name's extension the way the server does (Go:
+// streamfield.CanonicalExt).
 function canonicalExt(name: string): string {
   const i = name.lastIndexOf(".");
   const ext = (i > 0 ? name.slice(i + 1) : name).toLowerCase();
@@ -88,17 +84,13 @@ function canonicalExt(name: string): string {
   return ext;
 }
 
-// acceptsFile reports whether a file the editor picked is one the block
-// accepts. The dialog's accept attribute only filters what it lists, so a
-// dragged file (or "All files") still arrives here, and uploading one would
-// leave the modal holding a reference the block refuses to render.
+// acceptsFile is needed because a dragged file bypasses the input's accept attribute.
 function acceptsFile(name: string, formats: string[]): boolean {
   return formats.length === 0 || formats.includes(canonicalExt(name));
 }
 
-// fileAccept turns the block's allowed extensions into what the file dialog
-// lists. The dialog matches on the file name, so the other spelling of a format
-// has to be listed too, or a "jpeg" rule would hide every .jpg.
+// fileAccept builds the input's accept attribute, which needs both spellings of a format:
+// "jpeg" alone would hide every .jpg.
 function fileAccept(formats: string[]): string | undefined {
   if (formats.length === 0) return undefined;
   const out: string[] = [];
@@ -110,20 +102,13 @@ function fileAccept(formats: string[]): string | undefined {
   return out.join(",");
 }
 
-// Resolves the currently chosen item so the card can show its title and
-// context without loading the whole library. It is a cached query like every
-// other read (see query.tsx): two cards showing the same record, or the same
-// card reopened, cost one request. An empty path (nothing chosen) asks nothing.
+// useSelected loads the chosen record for the card. An empty path loads nothing.
 function useSelected<T>(path: string, pick: (data: T) => unknown): unknown {
   const { data } = useApiQuery<T>(path, { enabled: path !== "", staleTime: 5 * 60_000 });
   return data ? pick(data) : null;
 }
 
-// Inline upload area for the image/document chooser modals: a compact drag-&-
-// drop zone that is always visible; once a file is chosen, the title (and alt
-// text for images) fields appear below it. On upload the modal selects the
-// new record and the panel resets for the next file. formats are the types the
-// block accepts (empty = any), which the dialog and the drop zone both honour.
+// MediaUploadPanel uploads a file from inside a chooser. Empty formats accept any file.
 function MediaUploadPanel({
   kind,
   formats = [],
@@ -141,9 +126,6 @@ function MediaUploadPanel({
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
 
-  // Prefill the title from the file name, unless the editor typed one. A file
-  // the block does not accept is refused here rather than uploaded: the new
-  // record would be filtered out of the very list the modal is browsing.
   const pickFile = (f: File | null) => {
     if (f && !acceptsFile(f.name, formats)) {
       setFile(null);
@@ -218,15 +200,11 @@ function MediaUploadPanel({
         <input
           id={`chooser-file-${kind}`}
           type="file"
-          // A constrained block lists exactly what it accepts; otherwise the
-          // image library is offered images and the document library anything.
           accept={isDoc ? fileAccept(formats) : (fileAccept(formats) ?? "image/*")}
           className="sr-only"
           onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
         />
       </div>
-      {/* A refusal from pickFile, which also covers the drop zone: the file
-          dialog's accept attribute is a filter, not a rule. */}
       {!file && error && <p className="text-xs text-danger">{error}</p>}
       {file && (
         <>
@@ -252,22 +230,15 @@ function MediaUploadPanel({
   );
 }
 
-// Inline "new snippet" panel for the snippet chooser modal: renders the
-// type's own form (same Field components as the Snippets section). The
-// modal's footer submits this form via its id, so the panel has no button
-// row of its own. It reports the new record's id on save.
+// SnippetCreatePanel is the form for a new snippet. The modal's footer submits it by id.
 function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (id: number) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // The type's new-record form is a cached read like every other: opening the
-  // panel for the same type twice costs one request.
   const { data, error: loadError } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
     `/snippets/${table}/new`,
     { staleTime: 5 * 60_000 }
   );
   const form = useFormState(data?.fields ?? []);
-  // A failed load and a failed save both speak through the one line above the
-  // fields.
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
 
   async function submit(e: React.FormEvent) {
@@ -287,8 +258,6 @@ function SnippetCreatePanel({ table, onCreated }: { table: string; onCreated: (i
   return (
     <form id="snippet-create-form" onSubmit={submit} className="space-y-3">
       {failed && <p className="text-xs text-danger">{failed}</p>}
-      {/* Snippet forms have no fixed length: the fields scroll in place and
-          ScrollShadow fades the edges while more content is off-screen. */}
       <ScrollShadow.Root className="max-h-90 space-y-3 pr-1">
         {data ? (
           data.fields.map((f) => <Field key={f.name} field={f} form={form} />)
@@ -310,18 +279,12 @@ export function PageChooser({
 }: {
   value: number;
   onChange: (id: number) => void;
-  // A page that must not be offered — the one being edited, on screens where
-  // pointing at itself is only a way to make a mistake. The list is filtered
-  // rather than the pick hidden, so the count the modal pages through stays
-  // right.
+  // The page being edited, which must not point at itself.
   excludeId?: number;
-  // What a registered page chooser accepts (Go: page_types/live_only in the
-  // block description). Empty means any page, which is the plain chooser.
+  // Content types that can be chosen. Empty means any.
   types?: string[];
   liveOnly?: boolean;
-  // Whether the top of the tree is an answer here (Go: allow_root on the
-  // parent field). It is a page — the one holding the sites — but not one
-  // anyone opens, so it is offered by name instead of as a row.
+  // allowRoot also offers the top of the tree, as 0.
   allowRoot?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -335,8 +298,6 @@ export function PageChooser({
     <div>
       <ChooserCard
         icon={<PagesIcon className="size-5" />}
-        // With nothing chosen the card says so: "Page #0" is an id nobody has,
-        // and it is what an empty field used to read as.
         title={atTopLevel ? topLevel.label : sel ? sel.title : value ? `Page #${value}` : "No page chosen"}
         subtitle={atTopLevel ? topLevel.hint : sel?.url}
         actionLabel={atTopLevel || value ? "Change page" : "Choose page"}
@@ -347,17 +308,10 @@ export function PageChooser({
         open={open}
         onOpenChange={setOpen}
         noun="page"
-        // The restriction is asked of the server, so the counts the modal pages
-        // through describe the filtered set; the one exclusion the server does
-        // not know about (the page being edited) is applied to the rows.
         list={{
           path: (q, page) => pagesPath(q, page, { types, liveOnly }),
           items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, excludeId),
-          // Pages are shown the way the Pages screen shows them, minus its actions.
           table: true,
-          // The tree behind the list: browsing walks it a level at a time, which
-          // is what a site with hundreds of pages needs — a page of everything,
-          // ordered by path, says nothing about where a page is.
           browse: {
             path: (parent) => pagesBrowsePath(parent),
             items: (d: { rows: PageRow[] }) => pageBrowseChoices(d, { types, liveOnly, excludeId }),
@@ -391,8 +345,7 @@ export function MediaChooser({
   value: number;
   onChange: (id: number) => void;
   kind?: "image" | "document";
-  // What a registered chooser accepts (Go: image_types/document_types in the
-  // block description: "pdf", "jpeg"). Empty means any file.
+  // The formats that can be chosen, such as "pdf" or "jpeg". Empty means any.
   formats?: string[];
 }) {
   const isDoc = kind === "document";
@@ -403,9 +356,6 @@ export function MediaChooser({
     (d) => d.documents?.[0] ?? d.images?.[0] ?? null
   ) as MediaChoice | null;
 
-  // kind decides the library and the wording: a document field must not offer
-  // to "choose image", and vice versa. formats narrows the listing server-side,
-  // through the same MIME mapping the block's render check uses.
   const toItem = (i: MediaImage | MediaDocument) => ({
     id: i.id,
     title: i.title || `${noun} #${i.id}`,
@@ -440,7 +390,6 @@ export function MediaChooser({
         noun={noun}
         list={{
           path: (q, page) => (isDoc ? documentsPath(q, page, formats) : mediaPath(q, page, formats)),
-          // The two endpoints answer under their own key ("images" / "documents").
           items: (d: { images?: MediaImage[]; documents?: MediaDocument[]; total: number }) => ({
             items: (d.documents ?? d.images ?? []).map(toItem),
             total: d.total,
@@ -473,14 +422,10 @@ export function SnippetChooser({
   onChange: (type: string, id: number) => void;
   types?: string[];
 }) {
-  // Registered snippet ref blocks pin exactly one table (Go:
-  // RegisterSnippetChooser): the modal offers no type picker at all and the
-  // type is fixed before anything is fetched. Without `types` the chooser
-  // falls back to offering every registered snippet type.
+  // A block for one snippet type (Go: RegisterSnippetChooser) has no type picker.
   const pinned = types && types.length > 0 ? types : undefined;
   const [open, setOpen] = useState(false);
-  // The modal keeps its own type state while open so switching types does not
-  // fight the parent re-render; it resyncs from value each time it opens.
+  // The type picked in the modal, read from value again each time it opens.
   const [type, setType] = useState(pinned?.length === 1 ? pinned[0] : value.type);
   useEffect(() => {
     if (open) setType(pinned?.length === 1 ? pinned[0] : value.type);
@@ -505,8 +450,6 @@ export function SnippetChooser({
     onChange(t, 0);
   };
 
-  // The type picker only exists when more than one type is offered; a single
-  // pinned table means the modal lists that type's snippets directly.
   const showTypePicker = !pinned || pinned.length > 1;
   const clearType = pinned?.length === 1 ? pinned[0] : value.type;
 
@@ -524,8 +467,6 @@ export function SnippetChooser({
         open={open}
         onOpenChange={setOpen}
         noun="snippet"
-        // No type chosen yet means nothing to ask for: the modal holds the
-        // request until the path is real.
         list={{
           path: (q, page) => (type ? snippetRowsPath(type, q, page) : ""),
           items: snippetChoices,
@@ -570,7 +511,7 @@ export function SnippetChooser({
   );
 }
 
-// Fixed-type picker for typed snippet ref fields in page/snippet forms.
+// SnippetPicker is the chooser for a form field that refers to one snippet type.
 export function SnippetPicker({ table, value, onChange }: { table: string; value: number; onChange: (id: number) => void }) {
   const [open, setOpen] = useState(false);
   const sel = useSelected<{ rows: { id: number; cells: string[] }[] }>(

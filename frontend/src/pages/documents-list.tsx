@@ -28,15 +28,11 @@ export function DocumentsListPage() {
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const toast = useToast();
   const nav = useNavigate();
   useDocumentTitle("Documents");
 
-  // One cached answer per URL — ?q=…&page=… — so the search box and the pager
-  // each address their own entry, and a page already visited paints from the
-  // cache while it revalidates. A write invalidates the resource (see below).
   const params = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE) });
   const { data, error: loadError } = useApiQuery<ListData>(`/documents?${params.toString()}`);
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load documents") : error;
@@ -56,15 +52,13 @@ export function DocumentsListPage() {
 
   const pickFile = (f: File | null) => {
     setFile(f);
-    // Prefill the title from the file name, unless the editor typed one.
     if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
   };
 
   async function upload(e: React.FormEvent) {
     e.preventDefault();
     if (!file) {
-      // Kept enabled rather than disabled (a faded solid button reads as broken);
-      // the missing piece is named instead.
+      // The button stays enabled, because HeroUI's disabled style is hard to read.
       toast("err", "Choose a file to upload first");
       return;
     }
@@ -75,7 +69,6 @@ export function DocumentsListPage() {
       toast("ok", `“${title || file.name}” uploaded`);
       setFile(null);
       setTitle("");
-      // Every listing of the library — this page included — is now out of date.
       await invalidateApi("/documents");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Upload failed");
@@ -88,8 +81,6 @@ export function DocumentsListPage() {
     try {
       await api.put(`/documents/${id}`, { title: newTitle });
       toast("ok", "Title saved");
-      // The cached listing the editor is looking at would otherwise keep the
-      // old title.
       await invalidateApi("/documents");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save title");

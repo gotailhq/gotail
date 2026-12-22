@@ -15,10 +15,7 @@ export function SitesListPage() {
   const toast = useToast();
   useDocumentTitle("Sites");
 
-  // One cached answer for the sites screen (see query.tsx): the site form's
-  // choosers and this list read /sites, and one request answers them all.
   const { data, error, refetch } = useApiQuery<ListData>("/sites");
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const failed = error ? (error instanceof ApiError ? error.message : "Failed to load sites") : "";
   const message = failed === dismissed ? "" : failed;
@@ -26,7 +23,6 @@ export function SitesListPage() {
   const del = (id: number) =>
     api.del(`/sites/${id}`).then(async () => {
       toast("ok", "Site deleted");
-      // Every screen reading the sites resource is now out of date.
       await invalidateApi("/sites");
     });
 

@@ -20,8 +20,7 @@ import { useDocumentTitle } from "../hooks";
 
 type ListData = { roles: RoleRow[] };
 
-// What a group may do, in one line: the areas it can reach, or how many
-// permissions it holds when it spans many of them.
+// The sections a group reaches, or a count when there are many.
 function scopeLabel(role: RoleRow): string {
   if (role.permission_count === 0) return "No access";
   const sections = role.sections ?? [];
@@ -30,18 +29,11 @@ function scopeLabel(role: RoleRow): string {
   return `${role.permission_count} permissions across ${sections.length} sections`;
 }
 
-// Groups is the editable replacement for the fixed set of roles: every group
-// listed here can be picked for an account, and its permission matrix decides
-// which parts of the admin it reaches.
 export function GroupsListPage() {
   const toast = useToast();
   useDocumentTitle("Groups");
 
-  // One cached answer for the groups screen (see query.tsx): this screen, the
-  // account form's group picker and the settings overview all read /roles, and
-  // one request answers them. A save or a delete revalidates it.
   const { data, error, refetch } = useApiQuery<ListData>("/roles");
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const failed = error ? (error instanceof ApiError ? error.message : "Failed to load groups") : "";
   const message = failed === dismissed ? "" : failed;
@@ -49,8 +41,6 @@ export function GroupsListPage() {
   const del = (name: string) =>
     api.del(`/roles/${name}`).then(async () => {
       toast("ok", "Group deleted");
-      // The groups screen and every account form that offers the group as a
-      // choice are now out of date.
       await invalidateApi("/roles", "/users");
     });
 
@@ -113,10 +103,6 @@ export function GroupsListPage() {
                           <span className="flex flex-wrap items-baseline gap-2">
                             <span className="font-medium">{r.label}</span>
                             {r.is_built_in && (
-                              // A plain word, not a padlock: these groups are
-                              // ordinary groups that simply shipped as goTail's
-                              // starting point, and they can be edited, renamed
-                              // and deleted like any other.
                               <span
                                 className="rounded-full bg-surface-secondary px-2 py-0.5 text-[11px] text-muted"
                                 title="One of the groups goTail creates for a new project"

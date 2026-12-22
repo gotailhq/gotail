@@ -22,12 +22,8 @@ export function DashboardPage() {
   const { user, siteName } = useAuth();
   useDocumentTitle("Dashboard");
 
-  // The dashboard summary is server state like any other screen's (see
-  // query.tsx): the path is the cache key, and the snippets screen reads the
-  // same one.
   const { data, error: loadError } = useApiQuery<Dash>("/dashboard");
-  // Snippet counts arrive as display names; the registered types add the table
-  // an editor can click through to.
+  // The dashboard sends display names only; the types add the table to link to.
   const snippetTypes = useSnippetTypes();
   const error = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the dashboard") : "";
 
@@ -35,8 +31,7 @@ export function DashboardPage() {
   if (!data) return null;
 
   const tableFor = (displayName: string) => snippetTypes.find((t) => t.display_name === displayName);
-  // A revision whose page no longer exists comes back titled with its content
-  // type ("models.ArticlePage"), which is not something to show an editor.
+  // The API titles a deleted page with its content type, e.g. "models.ArticlePage".
   const revisionTitle = (r: { title: string; page_id: number }) =>
     !r.title ? `Page #${r.page_id}` : /^[a-z0-9_]+\.[A-Z]/.test(r.title) ? humanizeContentType(r.title) : r.title;
 
@@ -59,14 +54,10 @@ export function DashboardPage() {
         ))}
       </div>
 
-      {/* A place a script can add to, without registering a card of its own. */}
       <Slot name="dashboard.afterStats" />
 
-      {/* Cards a script registered (see extensions.tsx). */}
       <ExtensionCards />
 
-      {/* Snippet types are optional: a project without any registered type gets
-          no empty section, just the revisions feed. */}
       {data.snippets.length > 0 && (
         <div className="mb-8">
           <SectionTitle

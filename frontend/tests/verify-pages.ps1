@@ -1,7 +1,5 @@
-# Live smoke test for the GoTail admin SPA + JSON API against a running demo
-# server (default http://127.0.0.1:8080; override with $env:GOTAIL_VERIFY_BASE).
-# Credentials default to the demo's seeded superuser; override with
-# $env:GOTAIL_VERIFY_EMAIL / $env:GOTAIL_VERIFY_PASSWORD.
+# Smoke test of the GoTail admin and its JSON API against a running demo server.
+# GOTAIL_VERIFY_BASE, GOTAIL_VERIFY_EMAIL and GOTAIL_VERIFY_PASSWORD change the defaults.
 $ErrorActionPreference = "Stop"
 $base = if ($env:GOTAIL_VERIFY_BASE) { $env:GOTAIL_VERIFY_BASE } else { "http://127.0.0.1:8080" }
 $email = if ($env:GOTAIL_VERIFY_EMAIL) { $env:GOTAIL_VERIFY_EMAIL } else { "admin@example.com" }
@@ -14,8 +12,7 @@ function Check($name, $cond) {
     if ($cond) { Write-Host "PASS  $name" } else { Write-Host "FAIL  $name"; $script:fail++ }
 }
 
-# GET a URL; returns [Code, Body]. The trailing %{http_code} line is separated
-# from the body.
+# GET a URL; returns [Code, Body].
 function Get-Page($url, $useJar) {
     $args = @("-s", "-w", "`n%{http_code}")
     if ($useJar) { $args += @("-b", $jar) }
@@ -40,12 +37,7 @@ Check "SPA has #root div" ($p.Body -match '<div id="root">')
 $p = Get-Page "$base/admin/pages" $false
 Check "SPA client route /admin/pages falls back to index.html" ($p.Code -eq "200" -and $p.Body -match '<div id="root">')
 
-# --- assets are served under the build id and cached immutably ---
-# File names on disk are stable (no content hash: the committed bundle is
-# embedded, and a hash per build would churn the repository — see vite.config.ts),
-# so the *URL* carries a digest of the bundle instead: index.html is no-cache and
-# points at …/assets/<id>/…, which the browser may keep forever. A URL without the
-# id is answered too — an open tab from before a deploy — but only revalidated.
+# --- assets: immutable under the build id, revalidated without it ---
 $p = Get-Page "$base/admin" $false
 if (-not ($p.Body -match 'src="(/admin/assets/([0-9a-f]+)/index\.js)"')) { throw "no versioned JS asset reference in index.html" }
 $jsAsset = $Matches[1]
@@ -65,9 +57,7 @@ $headers = (& curl.exe -s -D - -o NUL "$base/admin/assets/index.js") -join "`n"
 Check "unversioned JS asset is revalidated" ($headers -match "(?im)^cache-control:\s*no-cache")
 Check "unversioned JS asset carries an ETag" ($headers -match "(?im)^etag:")
 
-# A deferred asset is embedded too: the date/number controls are fetched the
-# first time a screen renders one (see lazy-controls.tsx). It is resolved
-# relative to the entry, so it inherits the same build id.
+# The date and number controls are loaded on demand (see lazy-controls.tsx).
 $controls = Join-Path $PSScriptRoot "dist/assets/shared-controls.js"
 if (Test-Path $controls) {
     $raw = (& curl.exe -s -o NUL -w "%{http_code} %{content_type}" "$base/admin/assets/$buildID/shared-controls.js") -join " "
@@ -102,7 +92,7 @@ Check "pages has Home row" ($null -ne $homeRow)
 if ($null -eq $homeRow) { throw "Home row not found in pages list" }
 $homeID = [string]$homeRow.id
 
-# --- page new form: parent select offers the hidden root, no root type option ---
+# --- page new form ---
 $p = Get-Json "$base/admin/api/pages/new" $true
 Check "new form 200" ($p.Code -eq "200")
 $parentField = $p.Json.fields | Where-Object { $_.name -eq "parent" }
@@ -152,9 +142,7 @@ Check "article body is stream field" ($null -ne $bodyField -and $bodyField.kind 
 $allowedTypes = @($bodyField.allowed_blocks | ForEach-Object { $_.type })
 Check "stream field advertises allowed blocks" (($allowedTypes -contains "rich_text") -and ($allowedTypes -contains "block_quote"))
 
-# Save an edited stream (reordered + one block), exactly as the SPA submits it.
-# The demo article model carries every field kind, so the payload submits the
-# full form (numbers/checkboxes as strings).
+# Save an edited stream, with the other fields as strings like the SPA sends them.
 $slug = $article.url.TrimStart("/")
 $stream = '{"items":[{"type":"block_quote","value":{"content":"Smoke quote","citation":"Verify"}},{"type":"rich_text","value":{"html":"<p>Smoke <b>bold</b> text</p>"}}]}'
 $extra = @{ subtitle = "Structured content with StreamField"; author = "The gotail demo"; summary = "Demo summary text"; hero_image = "2"; attachment = "0"; featured_author = "1"; rating = "5"; featured = "1"; scheduled_at = "2026-03-14T09:00:00" }
@@ -176,8 +164,7 @@ $iQuote = $p.Body.IndexOf("Smoke quote"); $iText = $p.Body.IndexOf("bold")
 Check "public shows edited stream in saved order" ($iQuote -ge 0 -and $iText -ge 0 -and $iQuote -lt $iText)
 Check "public keeps bold markup" ($p.Body -match 'Smoke <b>bold</b> text')
 
-# Validation: an unknown block type must be rejected (the demo schema allows
-# every built-in type, so use one that does not exist).
+# An unknown block type must be rejected.
 $badStream = '{"items":[{"type":"no_such_block","value":{"value":"x"}}]}'
 Set-Content -Path $putFile -Value (@{ title = $article.title; slug = $slug; body = $badStream } | ConvertTo-Json -Compress) -Encoding ascii
 $out = (& curl.exe -s -b $jar -w "`n%{http_code}" "$base/admin/api/pages/$articleID" -X PUT -H "Content-Type: application/json" --data "@$putFile") -join "`n"

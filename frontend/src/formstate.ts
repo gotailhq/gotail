@@ -1,7 +1,4 @@
-// Shared form state for API-driven forms. The Go API describes each form as a
-// list of FieldView; this hook initializes values from that description, tracks
-// whether they differ from the loaded record, and builds the raw-string payload
-// the API expects (checkboxes submit "1"/"").
+// The state of a form that the API describes as a list of FieldView.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FieldView } from "./types";
@@ -12,14 +9,11 @@ type Snapshot = { values: Record<string, string>; checked: Record<string, boolea
 export function useFormState(fields: FieldView[], opts: { excludePageId?: number } = {}): FormState {
   const [values, setValues] = useState<Record<string, string>>({});
   const [checked, setChecked] = useState<Record<string, boolean>>({});
-  // Tracks the field description we last initialized from, so re-renders that
-  // pass the same description (or a fresh empty one while loading) do not
-  // clobber in-progress edits.
+  // The description the form was last filled from, so that a re-render keeps the edits.
   const lastFields = useRef<FieldView[] | null>(null);
   // The loaded values, used to tell "edited" from "untouched".
   const snapshot = useRef<Snapshot>({ values: {}, checked: {} });
 
-  // (Re)initialize whenever a new field description arrives/changes.
   useEffect(() => {
     if (fields.length === 0 || fields === lastFields.current) return;
     lastFields.current = fields;
@@ -38,7 +32,6 @@ export function useFormState(fields: FieldView[], opts: { excludePageId?: number
     setChecked(c);
   }, [fields]);
 
-  // Discards edits, returning the form to the loaded record.
   const reset = useCallback(() => {
     setValues({ ...snapshot.current.values });
     setChecked({ ...snapshot.current.checked });
@@ -56,8 +49,6 @@ export function useFormState(fields: FieldView[], opts: { excludePageId?: number
     setValue: (name, value) => setValues((s) => ({ ...s, [name]: value })),
     setCheckedValue: (name, b) => setChecked((s) => ({ ...s, [name]: b })),
     reset,
-    // Carried rather than consumed here: the field renderer needs it to keep a
-    // page out of its own block choosers (see FieldView's page_chooser kind).
     excludePageId: opts.excludePageId,
   };
 }

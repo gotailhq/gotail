@@ -13,16 +13,11 @@ import { useDocumentTitle, useSaveShortcut } from "../hooks";
 
 type Form = { fields: FieldView[] };
 
-// Create an account. The form is described by the API (GET /users/new), so the
-// role picker and its wording come from the same place the detail screen uses.
 export function UserFormPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
 
-  // The form description is a GET like any other, so it is cached by its path
-  // (see query.tsx) and shares the answer with any other reader of it.
   const { data, error: loadError } = useApiQuery<Form>("/users/new");
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
   const message = failed === dismissed ? "" : failed;
@@ -43,8 +38,7 @@ export function UserFormPage() {
     try {
       const created = await api.post<{ id: number }>("/users", formPayload(data.fields, form));
       toast("ok", `${form.values["email"]} can now sign in`);
-      // The account list, and the groups screen counting the accounts holding
-      // each group.
+      // The groups screen counts accounts, so it changes too.
       await invalidateApi("/users", "/roles");
       nav(`/users/${created.id}`, { replace: true });
     } catch (err) {

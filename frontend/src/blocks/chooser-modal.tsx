@@ -1,14 +1,4 @@
-// Wagtail-style chooser modal: search box, a scrollable list of items with
-// context (thumbnail / dimensions / URL), click-to-select rows and a
-// Cancel/Select footer. Built on HeroUI v3 Modal, SearchField, Button and
-// Spinner primitives; data comes from the server-paginated list endpoints
-// (?q + ?page/?per_page).
-//
-// The list is a cached query keyed by the path it asks for (see query.tsx), so
-// the same page of the same search is one request shared with any screen asking
-// the same thing, and paging back to a page already visited paints from the
-// cache while it revalidates. Nothing here has to sequence requests by hand: the
-// key does that.
+// The dialog of every chooser: a search box, a paged list and a Select button.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Modal, Spinner, Table } from "@heroui/react";
@@ -21,40 +11,30 @@ import { MutedText, Pager, RevisionStatus, SearchInput, TableSurface } from "../
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
-// How one chooser reads its endpoint: the path to ask for one page of results,
-// and how to turn that answer into rows. The path is the cache key, so the same
-// function may be built inline on every render.
-//
-// A chooser whose targets live in a tree also describes how to walk it: the modal
-// browses it while the search box is empty, and falls back to searching the whole
-// set the moment something is typed.
+// ChooserList says how a chooser reads its endpoint. With browse, the modal walks a tree
+// while the search box is empty.
 export type ChooserList<T> = {
   path: (q: string, page: number) => string;
   items: (data: T) => FetchResult;
-  // table shows the rows the way the record's own list screen shows them — title,
-  // type, URL and state — rather than as compact picker rows. The actions those
-  // screens carry are left out: here a row is a pick.
+  // table shows title, type and status columns instead of compact rows.
   table?: boolean;
   browse?: {
     path: (parent: number) => string;
     items: (data: any) => ChooserItem[];
-    // What the top of the tree is called in the trail ("All pages").
+    // The name of the top of the tree ("All pages").
     rootLabel?: string;
   };
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-// The resource a list path belongs to ("/pages?flat=true&q=…" -> "/pages"):
-// what creating something inside the modal invalidates, so the new record
-// appears here and on every other screen reading the same list.
+// resourcePath turns "/pages?flat=true&q=…" into "/pages".
 function resourcePath(path: string): string {
   return path.split("?")[0];
 }
 
-// ChooserRow is one row of the list: a pick, and — while browsing a tree — a way
-// into what is below it. The two are separate affordances so a row the picker
-// refuses to choose can still be opened; its title says why it is greyed.
+// ChooserRow has separate buttons to pick a row and to open what is below it: a row that
+// cannot be picked can still be opened.
 function ChooserRow({
   noun,
   item,
@@ -110,10 +90,6 @@ function ChooserRow({
   );
 }
 
-// ChooserTable shows the rows the way the record's own list screen does: the same
-// columns in the same order, with the actions left out because a row here is a
-// pick. A row the picker refuses is greyed where the list screen would show it
-// normally, and keeps its way in when there is something below it.
 function ChooserTable({
   noun,
   items,
@@ -127,8 +103,7 @@ function ChooserTable({
   selected: number | null;
   onSelect: (id: number) => void;
   onOpen?: (item: ChooserItem) => void;
-  // The top of the tree as a pick of its own: no listing returns it, and it is
-  // what "not inside any other page" resolves to.
+  // The top of the tree as a pick, which no listing returns.
   topLevel?: { value: number; label: string; hint?: string };
 }) {
   return (
@@ -179,9 +154,8 @@ function ChooserTable({
                     }`}
                   >
                     <Table.Cell>
-                      {/* The whole row picks: the button stretches over it, and
-                          what sits above the stretch (the way into a section)
-                          opts out. */}
+                      {/* This button stretches over the whole row. The Open button is
+                          raised above it. */}
                       <button
                         type="button"
                         onClick={unchoosable ? undefined : () => onSelect(item.id)}
@@ -207,8 +181,8 @@ function ChooserTable({
                     <Table.Cell style={{ textAlign: "right" }}>
                       {onOpen && item.hasChildren && (
                         <span className="relative z-10 inline-flex" title={`Open this section (${item.subpages} pages)`}>
-                          {/* Its own hover, not the row's: a ghost button over a
-                              row that lights up under the cursor is invisible. */}
+                          {/* A ghost button's default hover is invisible on a hovered
+                              row. */}
                           <Button
                             size="sm"
                             variant="ghost"
@@ -232,8 +206,7 @@ function ChooserTable({
   );
 }
 
-// Trail is where the browse mode is: every page opened to get to the level on
-// screen, each one a way back up to it.
+// Trail shows the pages opened to get to this level. Each leads back up.
 function Trail({
   root,
   trail,
@@ -292,35 +265,24 @@ export function ChooseModal<T>({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  // Singular noun for the heading and search placeholder ("page", "image", …).
+  // Singular, for the heading and the search placeholder ("page", "image", …).
   noun: string;
-  // The endpoint behind the list: path(q, page) is both what is fetched and the
-  // query key, and items() maps its answer to rows.
   list: ChooserList<T>;
-  // The field's current value; highlighted if it appears in the loaded list.
+  // The field's current value.
   initialId?: number;
-  // Optional row above the search box (e.g. the snippet type selector).
+  // A row above the search box, such as the snippet type selector.
   toolbar?: ReactNode;
-  // Inline "create new" affordance: a button that swaps the search/list area
-  // for a create panel (snippet form). While the panel is open the footer
-  // takes over as the action row: Cancel closes the panel, and the primary
-  // button submits the panel's form (identified by formId) — so there is only
-  // ever one button row. The panel reports the new item's id via onCreated,
-  // which selects it and refreshes the list; onCancel just closes the panel.
+  // A button that replaces the list with a form for a new record. The dialog's footer
+  // submits that form by formId, so the panel must not have a submit button of its own.
   create?: { label: string; formId?: string; render: (onCreated: (id: number) => void, onCancel: () => void) => ReactNode };
-  // Always-visible inline creation area above the search box (e.g. a compact
-  // upload drop zone that reveals its fields once a file is chosen). Unlike
-  // `create`, it never hides the list.
+  // A creation area that is always visible above the search box, such as the upload panel.
   inlineCreate?: { render: (onCreated: (id: number) => void) => ReactNode };
-  // Shown when there are no results at all (library empty / no match).
+  // Shown when the list is empty.
   emptyHint?: ReactNode;
-  // heading and actionLabel replace the default "Choose x" / "Select x" wording,
-  // for the dialogs that are not a field picker (moving pages).
   heading?: string;
   actionLabel?: string;
   actionPending?: boolean;
-  // The top of the tree as a pick of its own, offered above every listing: it is
-  // how a page is created outside every other page, and how one is moved there.
+  // The top of the tree as a pick above the list.
   topLevel?: { value: number; label: string; hint?: string };
   onPick: (id: number) => void;
 }) {
@@ -329,14 +291,12 @@ export function ChooseModal<T>({
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
-  // Where the browse mode is: the pages opened to get here, the last one being
-  // the level on screen. Empty is the top of the tree.
+  // The pages opened to get to the level on screen. Empty is the top of the tree.
   const [trail, setTrail] = useState<ChooserItem[]>([]);
   const browse = list.browse;
   const browsing = !!browse && q === "";
   const current = trail.length > 0 ? trail[trail.length - 1].id : 0;
 
-  // Reset every time the modal opens.
   useEffect(() => {
     if (open) {
       setQuery("");
@@ -348,7 +308,6 @@ export function ChooseModal<T>({
     }
   }, [open]);
 
-  // Debounced search: typing settles into q, which restarts at page 1.
   useEffect(() => {
     const t = setTimeout(() => {
       setQ(query.trim());
@@ -357,32 +316,25 @@ export function ChooseModal<T>({
     return () => clearTimeout(t);
   }, [query]);
 
-  // One level of the tree, while browsing. Nothing is fetched until the modal is
-  // open, and only the level on screen is fetched at all.
   const { data: level, isPending: levelPending } = useApiQuery<any>(browse && browsing ? browse.path(current) : "", {
     enabled: open && browsing,
   });
 
-  // One page of search results, otherwise. The previous page stays on screen
-  // while the next one arrives, so paging does not flash an empty list.
+  // The previous page stays on screen while the next one loads.
   const { data, isPending } = useApiQuery<T>(list.path(q, page), {
     enabled: open && !browsing,
     placeholderData: keepPreviousData,
   });
   const loaded: FetchResult = data && !browsing ? list.items(data) : { items: [], total: 0 };
   const browseItems: ChooserItem[] = level && browsing && browse ? browse.items(level) : [];
-  // A missing total (older server shape) must not poison the pager: fall back
-  // to the loaded page's own size.
   const items: ChooserItem[] = browsing ? browseItems : loaded.items;
   const total = browsing ? browseItems.length : Number.isFinite(loaded.total) ? loaded.total : loaded.items.length;
   const loading = open && (browsing ? levelPending : isPending);
   const greyed = browsing && browseItems.some((i) => i.selectable === false);
-  // The top level is offered while browsing, and in a search only when the search
-  // is for it — it is a row like any other, not one that ignores what was typed.
+  // A search has to match the top level's label to show it.
   const topLevelShown = topLevel && (browsing || topLevel.label.toLowerCase().includes(q.toLowerCase()));
 
-  // A created item becomes the selection: clear the search so it is visible
-  // on page one, then drop the cached list so it shows up.
+  // Select the new record, and clear the search that may hide it.
   const handleCreated = useCallback(
     (id: number) => {
       setCreating(false);
@@ -395,7 +347,7 @@ export function ChooseModal<T>({
     [list]
   );
 
-  // Highlight the current selection when it is on the loaded page.
+  // Select the field's current value once it is in the list.
   useEffect(() => {
     if (initialId && selected === null && items.some((i) => i.id === initialId)) {
       setSelected(initialId);
@@ -412,8 +364,7 @@ export function ChooseModal<T>({
     <Modal isOpen={open} onOpenChange={onOpenChange}>
       <Modal.Backdrop>
         <Modal.Container placement="center" size="lg">
-          {/* A picker showing its rows as a table needs the room a table takes:
-              the dialog's own lg width leaves the columns scrolling sideways. */}
+          {/* A table does not fit the dialog's lg width. */}
           <Modal.Dialog className={list.table ? "max-w-3xl" : undefined}>
             <Modal.Header>
               <Modal.Heading>{heading ?? `Choose ${noun}`}</Modal.Heading>

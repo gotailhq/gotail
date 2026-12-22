@@ -2,9 +2,7 @@
 
 export type Option = { value: string; label: string; selected?: boolean };
 
-// Block description types (Go: core/streamfield/describe.go). The API sends
-// allowed_blocks on every stream field so the SPA can render a proper block
-// editor instead of raw JSON.
+// Block descriptions (Go: core/streamfield/describe.go).
 
 export type BlockOption = { value: string; label: string };
 
@@ -22,14 +20,12 @@ export type BlockView = {
   icon?: string;
   description?: string;
   category?: string;
-  kind: string; // text, email, url, regex, textarea, number, checkbox, date, time, datetime, rich_text, raw_html, embed, choice, multi_choice, page_chooser, document_chooser, image_chooser, image, snippet_chooser, struct, stream, raw_json
+  kind: string; // which editor to show; the Go BlockView lists them
   options?: BlockOption[];
   fields?: BlockField[]; // kind == "struct"
   allowed?: BlockView[]; // kind == "stream"
   snippet_types?: string[]; // kind == "snippet_chooser": the registered snippet table(s)
-  // The restriction a registered chooser was declared with
-  // (Go: blocks.RegisterPageChooser and friends). Absent/empty means it
-  // accepts anything, which is what the plain choosers do.
+  // What a chooser accepts (Go: blocks.RegisterPageChooser). Absent means anything.
   page_types?: string[]; // kind == "page_chooser": allowed content types
   document_types?: string[]; // kind == "document_chooser": allowed file types
   image_types?: string[]; // kind == "image_chooser": allowed image formats
@@ -42,7 +38,7 @@ export type BlockView = {
 export type FieldView = {
   name: string;
   label: string;
-  kind: string; // text, email, password, number, checkbox, datetime, textarea, stream, select, file, rich_text, image, document, snippet, page
+  kind: string; // which control to show
   value?: string;
   checked?: boolean;
   options?: Option[];
@@ -53,7 +49,7 @@ export type FieldView = {
   allow_root?: boolean; // kind == "page": the top of the tree is a value it accepts
   tab?: string; // editor tab; only a page's form sets it (Content or Promote)
   group?: string; // panel heading; consecutive fields share one
-  date_mode?: "date" | "time" | "datetime"; // kind == "datetime": date | datetime (default) | time
+  date_mode?: "date" | "time" | "datetime"; // kind == "datetime"; the default is datetime
   min?: number; // kind == "number": declared bounds/step from the gotail tag
   max?: number;
   step?: number;
@@ -69,8 +65,7 @@ export type PageRow = {
   live: boolean;
   has_unpublished_changes?: boolean;
   numchild: number;
-  // The materialized tree path ("root.home.kid"), sent only by a single-page
-  // lookup (?id=): the move dialog leaves a page's own subtree out with it.
+  // The tree path ("root.home.kid"), sent only by the flat listing.
   path?: string;
 };
 
@@ -90,7 +85,6 @@ export function thumbURL(img: { file_url: string; thumb_url?: string }): string 
   return img.thumb_url || img.file_url;
 }
 
-// One document in the library (Go: admin/api_documents.go).
 export type MediaDocument = {
   id: number;
   title: string;
@@ -99,15 +93,11 @@ export type MediaDocument = {
   file_url: string;
 };
 
-// One document on the document detail screen (Go: admin/api_documents.go).
 export type DocumentDetailData = {
   document: MediaDocument;
   fields: FieldView[];
 };
 
-// One image on the image detail screen (Go: admin/api_media.go). The fields are
-// described by the API, so a project's own image model adds its fields here
-// without a line of frontend code.
 export type MediaDetailData = {
   image: MediaImage;
   fields: FieldView[];
@@ -117,9 +107,8 @@ export type UserRow = {
   id: number;
   email: string;
   name: string;
-  // Group name (the stored role); empty means no group assigned.
+  // Group name; empty means no group.
   role?: string;
-  // The group's label, as defined under Settings → Groups.
   role_label?: string;
   is_active: boolean;
   is_superuser: boolean;
@@ -127,13 +116,11 @@ export type UserRow = {
   created_at?: string;
 };
 
-// One account on the user detail screen (Go: admin/api_users.go).
 export type UserDetail = UserRow & {
-  // True for the signed-in account, whose destructive actions are hidden.
+  // True for the signed-in account.
   is_self: boolean;
 };
 
-// One group in the groups directory (Go: admin/api_roles.go).
 export type RoleRow = {
   name: string;
   display_name: string;
@@ -147,7 +134,6 @@ export type RoleRow = {
   sections: string[];
 };
 
-// One permission in the group form's matrix.
 export type PermissionView = {
   key: string;
   label: string;
@@ -155,9 +141,7 @@ export type PermissionView = {
   unavailable?: boolean;
 };
 
-// One section of the permission matrix, as returned inline by /roles/:name and
-// by /permissions. A project registers its own sections with
-// rbac.RegisterGroupsSection in Go, so this list is not fixed.
+// One section of the permission matrix (Go: rbac.RegisterGroupsSection).
 export type PermissionGroupView = {
   // slug is the section's stable identifier ("pages"); name is its label.
   slug?: string;
@@ -166,14 +150,12 @@ export type PermissionGroupView = {
   permissions: PermissionView[];
 };
 
-// The permission matrix of a group, as returned by /roles/:name.
 export type RolePermissions = {
   field: FieldView;
   groups: PermissionGroupView[];
   selected: string[];
 };
 
-// The group create/edit form (Go: admin/api_roles.go).
 export type RoleForm = {
   name: string;
   display_name: string;
@@ -186,18 +168,16 @@ export type RoleForm = {
   permissions: RolePermissions;
 };
 
-// One sub-section of the Settings screen (Go: admin/api_sites.go).
 export type SettingsSection = {
   key: string;
   label: string;
   description?: string;
   url: string;
-  // Three-state: null → default glyph, "" → no icon, URL → custom static icon.
+  // A glyph name or a URL; null means the default glyph and "" none.
   icon: string | null;
 };
 
-// One row of the audit log (Go: admin/api_audit.go). "user" is empty for an
-// action nobody was signed in for, such as a failed sign-in.
+// One row of the audit log. user is empty when nobody was signed in.
 export type AuditRow = {
   id: number;
   action: string; // "page.publish", "login.failed", …
@@ -222,7 +202,6 @@ export type SiteRow = {
   root_page_title?: string;
 };
 
-// Revision history (Go: admin/api_revisions.go).
 export type RevisionRow = {
   id: number;
   created_by: string;
@@ -237,8 +216,7 @@ export type FieldDiff = {
   new: unknown;
 };
 
-// Revisions belong to a page or a snippet, so the id field that comes back
-// depends on which history was asked for.
+// Either page_id or the two snippet fields are set.
 export type RevisionListData = {
   page_id?: number;
   snippet_id?: number;

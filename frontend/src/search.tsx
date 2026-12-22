@@ -1,7 +1,4 @@
-// Global admin search: the sidebar's magnifier button — and Ctrl/Cmd+K from
-// anywhere in the admin — opens a modal that searches every content type at
-// once through /search. Each row carries the label and the path the server
-// already knows for that record, so picking one lands on its edit screen.
+// Global search: a modal over /search, opened from the sidebar or with Ctrl/Cmd+K.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Button, Chip, Modal, Spinner } from "@heroui/react";
@@ -12,23 +9,20 @@ import { useApiQuery } from "./query";
 import { SearchIcon } from "./icons";
 import { SearchInput } from "./ui";
 
-// One row of /search's answer. url is already the SPA-relative admin path (the
-// router basename strips /admin), so it goes straight to navigate().
+// url is a router path, without the /admin prefix.
 type SearchResult = {
   type: string;
   type_label: string;
   id: number;
   title: string;
   url: string;
-  // Pages only: false marks a draft. Absent for every other type.
+  // false marks a draft page; other types are always true.
   live?: boolean;
   snippet: string;
 };
 
 type SearchResponse = { q: string; count: number; results: SearchResult[] };
 
-// Typing settles into one request after this long. Close to the chooser modal's
-// 300ms, so the two search boxes feel the same.
 const SEARCH_DEBOUNCE_MS = 250;
 const RESULT_LIMIT = 20;
 
@@ -39,8 +33,6 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
   const [active, setActive] = useState(-1);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
-  // Reset every time the modal opens: the last search must not greet the next
-  // visit, and neither must its results.
   useEffect(() => {
     if (!open) return;
     setQuery("");
@@ -48,39 +40,27 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
     setActive(-1);
   }, [open]);
 
-  // Typing starts in the search box, not on the dialog's first tabbable element
-  // (the close button), which is what the modal's own focus scope picks. A frame
-  // is deferred so this cannot lose a race with that focus, or with the portal
-  // the dialog is mounted into.
+  // A frame later, because the modal focuses its close button first.
   useEffect(() => {
     if (!open) return;
     const raf = requestAnimationFrame(() => bodyRef.current?.querySelector("input")?.focus());
     return () => cancelAnimationFrame(raf);
   }, [open]);
 
-  // Debounced search: typing settles into q.
   useEffect(() => {
     const t = setTimeout(() => setQ(query.trim()), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [query]);
 
-  // The term is part of the path, so each one is its own cached answer (see
-  // query.tsx). A blank query is never sent — the modal shows a hint in its
-  // place — and the previous term's rows stay on screen while the next ones
-  // arrive. A reply to a superseded term cannot land in the list: the query it
-  // belongs to is a different cache entry.
+  // Each term is its own cache entry, so a late answer cannot replace a newer one.
   const path = `/search?q=${encodeURIComponent(q)}&limit=${RESULT_LIMIT}`;
   const { data, error, isPending, isFetching } = useApiQuery<SearchResponse>(path, {
     enabled: !!q,
     placeholderData: keepPreviousData,
   });
   const results = useMemo(() => (Array.isArray(data?.results) ? data.results : []), [data]);
-  // Pending or in flight: the old term's rows are still on screen under the
-  // spinner, which is why the list is not emptied while a new term loads.
   const loading = !!q && (isPending || isFetching);
 
-  // The first row of a new answer is the highlighted one; an answer with no rows
-  // — and a failed one — leaves nothing to open with Enter.
   useEffect(() => {
     setActive(results.length > 0 ? 0 : -1);
   }, [results]);
@@ -98,9 +78,7 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
     [nav, onOpenChange]
   );
 
-  // The arrows and Enter live on this wrapper rather than on the field, so they
-  // keep working once focus sits on a row's button. Escape is left alone:
-  // HeroUI's modal already closes on it.
+  // On the wrapper, so that the arrows also work while a row has focus.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (results.length === 0) return;
@@ -149,8 +127,7 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
                       key={`${r.type}:${r.id}`}
                       type="button"
                       onClick={() => openResult(r)}
-                      // Pointer and keyboard share one highlight, so Enter opens
-                      // the row the pointer is resting on.
+                      // The pointer and the arrows move the same highlight.
                       onMouseEnter={() => setActive(i)}
                       aria-selected={i === active}
                       className={`flex w-full flex-col gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors ${
@@ -180,18 +157,11 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
   );
 }
 
-// The sidebar affordance: an outlined button with the magnifier, the label and
-// the shortcut it answers to. It is not a nav entry — search spans every section
-// and every signed-in account may use it — so it shows the key combination
-// instead of pretending to be a section.
-//
-// onOpen fires as the modal comes up, which the shell uses to drop the off-canvas
-// sidebar on narrow screens before the modal covers it.
+// The sidebar's search button. onOpen runs just before the modal opens.
 export function SearchButton({ onOpen }: { onOpen?: () => void }) {
   const [open, setOpen] = useState(false);
 
-  // The listener below is registered once, so it reads the latest callback
-  // through a ref rather than being torn down and rebuilt on every shell render.
+  // The listener is registered once, so it reads the latest callback through a ref.
   const onOpenRef = useRef(onOpen);
   useEffect(() => {
     onOpenRef.current = onOpen;
@@ -202,8 +172,6 @@ export function SearchButton({ onOpen }: { onOpen?: () => void }) {
     setOpen(true);
   }, []);
 
-  // Ctrl/Cmd+K opens the search from anywhere in the admin. preventDefault keeps
-  // the browser's own shortcut (its address-bar search, among others) from firing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k") return;
@@ -214,8 +182,6 @@ export function SearchButton({ onOpen }: { onOpen?: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [show]);
 
-  // The badge names the key this platform's keyboard has: the handler accepts
-  // both, but telling a Mac user to press Ctrl is telling them the wrong thing.
   const mod = useMemo(() => (/mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl"), []);
 
   return (
@@ -223,13 +189,7 @@ export function SearchButton({ onOpen }: { onOpen?: () => void }) {
       <Button
         aria-label="Search all content"
         variant="outline"
-        // The sidebar is dark and the outline variant is not: it draws the
-        // light theme's near-black text and border, which disappear here — so
-        // both are restated in the terms the nav entries are drawn in.
-        //
-        // rounded-xl is the field radius (calc(var(--radius) * 1.5)), which is
-        // what the sign-in form's button picks up from the field tokens; the
-        // bare .button rule is twice that and reads as a pill in a sidebar row.
+        // The outline variant's colors are for a light surface, and the sidebar is dark.
         className="mb-1 w-full justify-start rounded-xl border-white/15 font-light text-zinc-300 hover:border-white/25 hover:bg-white/10 hover:text-white"
         onPress={show}
       >

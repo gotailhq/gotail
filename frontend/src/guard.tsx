@@ -1,12 +1,5 @@
-// Screen-level permission gate and the screen it shows when the gate is closed.
-//
-// Hiding a section from the sidebar is only half the job: a bookmark, an old
-// link or a typed address still reaches the route. RequirePermission answers
-// those with a plain explanation instead of a half-rendered screen whose
-// requests all fail with 403.
-//
-// This is a courtesy, not the authority: the API's requirePerm middleware
-// refuses the request whatever the SPA renders.
+// Permission checks for whole screens. They only explain a refusal; the API is what
+// refuses the request (Go: requirePerm).
 
 import { type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -16,8 +9,6 @@ import { LockIcon } from "./icons";
 import { hasPermission, logout, PERM, useAuth } from "./auth";
 import { useDocumentTitle } from "./hooks";
 
-// What the missing permission means, said in the editor's language rather than
-// in permission keys.
 const reasons: Record<string, string> = {
   "page:view": "viewing the page tree",
   "snippet:view": "viewing snippets",
@@ -27,11 +18,8 @@ const reasons: Record<string, string> = {
   "audit:view": "reading the audit log",
 };
 
-// NoAdminAccessPage is what a signed-in account whose group does not allow the
-// admin sees in place of every screen. Nothing is wrong with the session: the
-// API refuses it under /admin and answers everywhere else, which is what a
-// project using goTail's accounts for its own screens wants. So the refusal is
-// explained once, with the way out.
+// NoAdminAccessPage replaces every screen for a group without admin:access. Such accounts
+// are normal: a project may use GoTail's accounts for its own pages.
 export function NoAdminAccessPage() {
   const { user } = useAuth();
   const nav = useNavigate();
@@ -60,8 +48,6 @@ export function NoAdminAccessPage() {
   );
 }
 
-// RequireAdminAccess renders the admin only for an account that may use it at
-// all (Go: rbac.PermAdminAccess, which every /admin route requires).
 export function RequireAdminAccess({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return null;
@@ -108,11 +94,8 @@ export function ForbiddenPage({ perm }: { perm?: string }) {
   );
 }
 
-// RequirePermission renders children only when the account holds perm.
 export function RequirePermission({ perm, children }: { perm: string; children: ReactNode }) {
   const { user, loading } = useAuth();
-  // The session (and with it the permission list) resolves before the shell
-  // renders, so this only matters on the first paint after a reload.
   if (loading) return null;
   if (!hasPermission(user, perm)) return <ForbiddenPage perm={perm} />;
   return children;

@@ -23,17 +23,12 @@ import { formatDateTime, parseServerTime } from "../format";
 
 type UserData = { user: UserDetail; fields: FieldView[] };
 
-// One account: name, email, role, password and active state — the same
-// open-a-record pattern the page and snippet editors use.
 export function UserDetailPage() {
   const { id } = useParams();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
 
-  // The id is the cache key: opening another account is another query, and the
-  // one for this account is still there when the editor comes back to it.
   const { data, error: loadError } = useApiQuery<UserData>(`/users/${id}`);
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the account") : error;
   const message = failed === dismissed ? "" : failed;
@@ -58,8 +53,7 @@ export function UserDetailPage() {
       await api.put(`/users/${id}`, formPayload(data.fields, form));
       toast("ok", "Account saved");
       form.reset();
-      // This account, every listing of it, and the groups screen — which counts
-      // the accounts holding each group.
+      // The groups screen counts accounts, so it changes too.
       await invalidateApi("/users", "/roles");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the account");
@@ -92,8 +86,7 @@ export function UserDetailPage() {
   if (!data) return null;
 
   const { user, fields } = data;
-  // The API only describes the group picker for someone who may assign groups,
-  // so its presence is also the signal for offering the Groups screen.
+  // The API sends the role field only to accounts that may assign groups.
   const canManage = fields.some((f) => f.name === "role");
 
   return (
@@ -149,8 +142,7 @@ export function UserDetailPage() {
       <FormActionBar
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         destructive={
-          // Nobody deletes their own account: the API refuses it, and the card
-          // above says so.
+          // The API refuses to delete your own account.
           !user.is_self ? (
             <ConfirmAction
               title="Delete this account?"

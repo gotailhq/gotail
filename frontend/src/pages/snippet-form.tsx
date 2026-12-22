@@ -17,9 +17,6 @@ type Form = { type_name: string; fields: FieldView[] };
 
 export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   const { table: snippetTable, id } = useParams();
-  // The form description is one cached answer per path (see query.tsx): the
-  // "new" form and one record are different queries, so moving from one snippet
-  // to another never shows the previous one's form.
   const { data, error: loadError } = useApiQuery<Form>(
     mode === "new" ? `/snippets/${snippetTable}/new` : `/snippets/${snippetTable}/${id}`
   );
@@ -38,8 +35,6 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
   useDocumentTitle(`${mode === "new" ? "New" : "Edit"} ${name}`);
 
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
-  // A load error the editor dismissed stays dismissed until it changes; a write
-  // error is cleared by the next attempt.
   const message = failed === dismissed ? "" : failed;
 
   async function save() {
@@ -55,7 +50,6 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
       toast("ok", `${name} saved`);
       form.reset();
       guard.allow();
-      // Every listing and count of this type is now out of date.
       await invalidateApi("/snippets");
       nav(listPath);
     } catch (err) {
@@ -66,8 +60,6 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
 
   useSaveShortcut(save);
 
-  // Delete only makes sense for a stored snippet: there is nothing to remove
-  // while the "new" form is open.
   async function del() {
     if (mode !== "edit" || !id) return;
     await api.del(`/snippets/${snippetTable}/${id}`);
@@ -121,8 +113,6 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
           secondary={
             <>
               <FormActions resource="snippets" targets={[{ id: id || "new", label: snippetTable || "Snippet" }]} data={form.values} save={save} />
-              {/* History exists once the snippet does; the same action sits in the
-                  same place on a page. */}
               {mode === "edit" ? (
               <ActionButton
                 to={`/snippets/${snippetTable}/${id}/revisions`}

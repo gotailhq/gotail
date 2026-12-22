@@ -1,10 +1,7 @@
-// Small shared hooks: document titles, the unsaved-changes guard, and caches.
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker, type Blocker } from "react-router-dom";
 
-// Settles a value after a pause: a search box that asks the server waits for the
-// typing to stop instead of asking once per keystroke.
+// The value, once it has not changed for ms.
 export function useDebouncedValue<T>(value: T, ms = 300): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
@@ -31,13 +28,12 @@ export type UnsavedGuard = {
   blocked: boolean;
   proceed: () => void;
   reset: () => void;
-  // Lets the next navigation through without prompting (after an explicit
-  // action such as deleting the record being edited).
+  // Lets navigation through for a second, after a save or a delete.
   allow: () => void;
 };
 
-// Guards in-progress edits: native prompt on reload/close, an in-app dialog on
-// router navigation (render one when `blocked` is true).
+// Guards unsaved edits: the browser's own prompt on reload or close, and blocked for a
+// dialog on router navigation.
 export function useUnsavedChanges(dirty: boolean): UnsavedGuard {
   const allowRef = useRef(false);
   const shouldBlock = useCallback(() => dirty && !allowRef.current, [dirty]);
@@ -73,9 +69,7 @@ export function useUnsavedChanges(dirty: boolean): UnsavedGuard {
   };
 }
 
-// Ctrl/Cmd+S runs the screen's save action, like every other editor. The
-// listener is registered once and reads the latest callback through a ref, so
-// screens do not have to memoize their save function.
+// Runs save on Ctrl/Cmd+S. save does not need to be memoized.
 export function useSaveShortcut(save: () => void | Promise<void>) {
   const ref = useRef(save);
   useEffect(() => {

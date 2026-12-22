@@ -1,6 +1,4 @@
-// Primitive (scalar) block editors: text, number, boolean, date/time.
-// Built on HeroUI v3 controls — the same NumberField/DatePicker/TimeField
-// composition as model fields (see shared-controls.tsx).
+// Editors for blocks and struct fields that hold one value.
 
 import { Input, Switch, TextArea } from "@heroui/react";
 import type { BlockView } from "../types";
@@ -12,8 +10,6 @@ export function PrimitiveEditor({ kind, value, onChange, view }: { kind: string;
     case "textarea":
       return <TextArea className="min-h-24 w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
     case "number":
-      // Declared min/max/step come from the block's registration
-      // (RegisterNumberBlock); clearing maps back to null.
       return <NumberControl value={value} onChange={onChange} min={view?.min} max={view?.max} step={view?.step} />;
     case "checkbox":
       return (

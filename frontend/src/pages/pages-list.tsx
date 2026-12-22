@@ -42,16 +42,12 @@ import { useDocumentTitle } from "../hooks";
 
 type ListData = { rows: PageRow[]; crumbs?: { label: string; url?: string; last?: boolean }[] };
 
-// One level of the page tree (Wagtail explorer style): the top level shows the
-// top-level pages, `?section=<id>` drills into a page's children.
+// One level of the page tree: the top-level pages, or the children of ?section=<id>.
 export function PagesListPage() {
   const [params] = useSearchParams();
   const section = params.get("section");
 
-  // One level of the tree is one URL, so each level is its own cached answer
-  // (see query.tsx): drilling in and coming back paints from the cache.
   const { data, error: loadError, refetch } = useApiQuery<ListData>(`/pages${section ? `?parent_id=${section}` : ""}`);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load pages") : "";
   const message = failed === dismissed ? "" : failed;
@@ -101,21 +97,17 @@ export function PagesListPage() {
       )}
 
       {data && data.rows.length > 0 && (
-        // The section is the key: drilling into another level is another set of
-        // pages, so the selection starts empty rather than pointing at rows that
-        // are no longer listed.
+        // The key clears the selection when another section opens.
         <PagesTable key={section ?? "root"} rows={data.rows} section={section} addChildPath={addChildPath} />
       )}
     </div>
   );
 }
 
-// BulkResult is one bulk action's answer for one page (Go: api_pages_bulk.go).
-// `ok` is what the page got; `error` says why not when it did not.
+// One page's result of a bulk action (Go: admin/api_pages_bulk.go).
 type BulkResult = { id: number; title: string; ok: boolean; error?: string; message?: string };
 
-// How the toolbar's answer names each action: `past` finishes "3 pages …",
-// `done` finishes "could not be …".
+// past completes "3 pages …", done completes "could not be …".
 const VERB: Record<string, { past: string; done: string }> = {
   publish: { past: "published", done: "published" },
   unpublish: { past: "unpublished", done: "unpublished" },
@@ -123,30 +115,19 @@ const VERB: Record<string, { past: string; done: string }> = {
   move: { past: "moved", done: "moved" },
 };
 
-// PagesAction is one entry of the bulk toolbar: what it does, the permission it
-// needs, and — for the one action that does not apply to every selection — why it
-// does not apply here, which the button explains while it is disabled.
 type PagesAction = {
   key: string;
   label: string;
   perm: string;
-  // Set when the action cannot be used for the current selection. The button
-  // stays, disabled, and this is what hovering it says.
+  // Why the action cannot be used on this selection, shown on hover. Empty when it can.
   why: string;
   icon: React.ReactNode;
   run: (ids: number[]) => Promise<void>;
 };
 
-// checkboxProps is how every selection box on this screen is built: its own
-// state, with slot={null} so React Aria's table context stays out of it. The
-// table's own selection API marks the header indeterminate and never marks a
-// row, and a checkbox inside its table must opt out of the slot to be told
-// anything else.
+// slot: null keeps React Aria's table from overriding a checkbox's own state.
 const checkboxProps = { slot: null } as const;
 
-// The list of pages with its selection column and the toolbar that acts on the
-// selection. A row action stays what it was; selecting rows is how the same
-// things are done to several pages at once.
 function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section: string | null; addChildPath: string }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -157,9 +138,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
 
   const can = (perm: string) => hasPermission(user, perm);
 
-  // Sends one action for the whole selection and reports what happened to each
-  // page: the API answers per page, so one page that cannot be done does not
-  // hide the rest.
+  // send runs one action on the pages and returns the ones that were refused.
   async function send(action: string, ids: number[], extra?: Record<string, unknown>): Promise<BulkResult[]> {
     setBusy(action);
     try {
@@ -167,24 +146,19 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
       const results = answer.results ?? [];
       const failed = results.filter((r) => !r.ok);
       const done = results.length - failed.length;
-      // The tree changed shape: this level, every other level and the pickers
-      // that read the flat index are all out of date.
       await invalidateApi("/pages");
       if (done > 0) toast("ok", `${done} page${done === 1 ? "" : "s"} ${VERB[action].past}`);
       if (failed.length > 0) {
         toast("err", `${failed.length} page${failed.length === 1 ? "" : "s"} could not be ${VERB[action].done}`);
         setFailures(failed);
       }
-      // What is left selected is what did not get done and is still on this
-      // level, so a second attempt is one click rather than re-picking the
-      // pages that failed.
+      // Keep the failed pages selected, for a second attempt.
       const here = new Set(rows.map((r) => r.id));
       setSelected(new Set(failed.map((r) => r.id).filter((id) => here.has(id))));
       return failed;
     } catch (e) {
       toast("err", e instanceof ApiError ? e.message : "The action failed");
-      // The request never got an answer, so nothing was done and everything
-      // stays selected: the selection is the list of pages that still need it.
+      // The selection stays, so that the action can be tried again.
       return [];
     } finally {
       setBusy("");
@@ -192,18 +166,12 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   }
 
   const ids = [...selected];
-  // Moving is the one action whose destination has to accept every page, so it
-  // is offered only for a selection of one type. Publishing, deleting and the
-  // rest do not care.
+  // One destination has to accept every page, so they must share a type.
   const types = new Set(rows.filter((r) => selected.has(r.id)).map((r) => r.type));
   const movable = types.size === 1;
   const allSelected = rows.length > 0 && ids.length >= rows.length;
   const someSelected = ids.length > 0 && !allSelected;
 
-  // Move is not a button that acts on its own: it opens the dialog that asks
-  // where the pages go, and the dialog is what sends it. One destination has to
-  // accept every page, so it is available only for a selection of one type; with
-  // mixed types it stays in the toolbar, disabled, and says why.
   const actions: PagesAction[] = [
     { key: "publish", label: "Publish", perm: PERM.pagePublish, why: "", icon: <UploadIcon className="size-4" />, run: (ids) => send("publish", ids).then(() => undefined) },
     { key: "unpublish", label: "Unpublish", perm: PERM.pageUnpublish, why: "", icon: <ExternalLinkIcon className="size-4" />, run: (ids) => send("unpublish", ids).then(() => undefined) },
@@ -219,9 +187,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   ];
   const usable = actions.filter((a) => can(a.perm));
 
-  // Actions a script registered (see extensions.tsx). They run inside the
-  // toolbar's own busy state and report into the same per-page failure panel,
-  // so one action runs at a time whichever side registered it.
+  // Actions from scripts share the busy state, so that only one action runs at a time.
   const reg = useRegistry();
   const helpers = useExtras();
   const selectedPages: ActionTarget[] = rows
@@ -251,9 +217,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
             {ids.length} selected
           </span>
           {usable.map((a) => (
-            // The reason travels in a title on the wrapper: HeroUI's Button has
-            // no title of its own, and a disabled button still shows the native
-            // tooltip.
+            // HeroUI's Button takes no title, so the wrapper carries the reason.
             <span key={a.key} className="inline-flex" title={a.why || undefined}>
               <Button
                 size="sm"
@@ -444,8 +408,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
           onClose={() => setMoving(false)}
           onMove={async (parent) => {
             const failed = await send("move", ids, { parent });
-            // A page the API refused leaves the dialog open, on the failures it
-            // is already showing, so another destination is one click away.
+            // A refused page keeps the dialog open, to choose another destination.
             if (failed.length > 0) return;
             setMoving(false);
           }}
@@ -483,10 +446,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   );
 }
 
-// MoveDialog asks where a selection of pages goes: the same picker the page
-// screens use, browsing the tree or searching it, with the pages being moved left
-// out of every level along with everything below them. "Top level" is the top of
-// the tree, which no listing returns as a row.
+// MoveDialog asks where the pages go. It leaves out the pages and everything below them.
 function MoveDialog({
   ids,
   busy,

@@ -42,9 +42,7 @@ function short(s: string, n = 160): string {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
-// The history screen, for pages and snippets alike: the API is the same four
-// calls under a different base path, and the only wording that changes is the
-// noun, plus what restoring means: a page gets a draft, a snippet is live at once.
+// Restoring gives a page a new draft, but changes a snippet at once.
 export function PageRevisionsPage() {
   return <RevisionsPage kind="page" />;
 }
@@ -66,23 +64,14 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
   const [diffMode, setDiffMode] = useState("");
   const [fromSel, setFromSel] = useState("0");
   const [toSel, setToSel] = useState("0");
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   useDocumentTitle("Revisions");
 
-  // One object's history is one cached answer keyed by its path (see query.tsx):
-  // another page's or snippet's history is another query, and this one is still
-  // there when the editor comes back to it.
   const { data, error: loadError, refetch } = useApiQuery<RevisionListData>(base);
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load revisions") : error;
-  // A failed load, a failed compare and a failed restore all speak through the
-  // one banner.
   const message = failed === dismissed ? "" : failed;
 
-  // Another record's history is another query, but the diff panel and the
-  // chosen revision pair are local state: they belong to the history they were
-  // made for, so switching records (history back/forward between two pages)
-  // clears them rather than leaving one page's comparison under another's list.
+  // A comparison belongs to one history, so another record starts without it.
   useEffect(() => {
     setDiff(null);
     setDiffMode("");
@@ -123,8 +112,6 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
       .post<{ message: string }>(`${base}/${revId}/restore`)
       .then(async () => {
         setNotice(isSnippet ? `Revision #${revId} restored.` : `Revision #${revId} is now the page's draft. Publish the page to put it on the site.`);
-        // The restored content is what the object and every listing of it now
-        // holds.
         await invalidateApi(isSnippet ? "/snippets" : "/pages");
       })
       .catch((e) => {

@@ -12,18 +12,13 @@ import { ExternalLinkIcon, FileIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
-// One document, the same arrangement as the image screen: the file facts, then
-// the editable fields the API describes — the ones every document has, followed
-// by whatever the project's own document model adds (Config.DocumentModel).
+// The editable fields include those that the project's Config.DocumentModel adds.
 export function DocumentDetailPage() {
   const { id } = useParams();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
 
-  // The id is the cache key: opening another document is another query, and the
-  // one for this document is still there when the editor comes back to it.
   const { data, error: loadError } = useApiQuery<DocumentDetailData>(`/documents/${id}`);
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the document") : error;
   const message = failed === dismissed ? "" : failed;
@@ -48,7 +43,6 @@ export function DocumentDetailPage() {
       await api.put(`/documents/${id}`, formPayload(data.fields, form));
       toast("ok", "Document saved");
       form.reset();
-      // This document and every listing of the library it appears in.
       await invalidateApi("/documents");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the document");
@@ -98,8 +92,6 @@ export function DocumentDetailPage() {
         <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-secondary text-muted">
           <FileIcon className="size-4" />
         </span>
-        {/* The path is long and has no meaning on its own, so it is muted,
-            truncated and carries the full value as a tooltip. */}
         <div className="min-w-0 flex-1" title={doc.file_url}>
           <p className="text-sm font-medium">Stored file</p>
           <MutedText className="truncate">{doc.file_url}</MutedText>

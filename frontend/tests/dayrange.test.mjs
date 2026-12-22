@@ -1,16 +1,5 @@
-// Regression test for the date filter's timezone handling, with time pinned.
-//
-// The bug this covers: "Today" was computed from a UTC date string, so a reader
-// at UTC+3 clicking it just after local midnight saw yesterday's entries, and the
-// first hours of their own day belonged to no day at all. Ranges are now
-// local-day boundaries sent as timestamps.
-//
-// A fake clock is installed before the module is imported, so the presets (which
-// read the current time internally) are computed for a fixed moment: 19 Sep 2026,
-// 12:07 local. That moment is chosen because it is just after local midnight in a
-// positive-offset zone, which is exactly where the old code went wrong.
-//
-// Run it in several zones to exercise the maths:
+// Tests the date filter in a time zone ahead of UTC, where a range cut at UTC midnight is
+// a day off. The clock is set to 00:07 local time before the module is imported.
 //
 //   $env:TZ = "Europe/Kiev"; node tests/dayrange.test.mjs
 
@@ -80,7 +69,6 @@ check(
   `${month.start} .. ${month.end}`
 );
 
-// Across a month boundary, so the day arithmetic cannot be a simple offset.
 const acrossMonths = localBounds(new Date(2026, 7, 30), new Date(2026, 8, 1));
 check(
   "a range crossing a month boundary keeps its local days",
@@ -91,7 +79,6 @@ check(
   `${acrossMonths.start} .. ${acrossMonths.end}`
 );
 
-// What a hand-picked calendar range produces.
 const custom = localBounds(new Date(2026, 8, 1), new Date(2026, 8, 3));
 check(
   "a calendar range uses local boundaries",
@@ -102,9 +89,7 @@ check(
   `${custom.start} .. ${custom.end}`
 );
 
-// The days inside a range. This is the second bug: the calendar and the button
-// were handed the exclusive upper bound and so showed one day too many ("Today"
-// reading as the 19th–20th).
+// The end of a range is exclusive, but the days shown include the last one.
 check(
   "Today contains exactly one day",
   startDay(today) === "2026-09-19" && endDay(today) === "2026-09-19",
@@ -128,7 +113,6 @@ check(
 );
 check("a single-day range is not labelled as a span", dayRangeLabel({ start: today.start, end: today.end }) === "Today", dayRangeLabel({ start: today.start, end: today.end }));
 
-// The labels the button shows.
 check("the button says Today for today", dayRangeLabel(today) === "Today", dayRangeLabel(today));
 check("the button says Last 7 days for a week", dayRangeLabel(week) === "Last 7 days", dayRangeLabel(week));
 check("the button says Last 30 days for a month", dayRangeLabel(month) === "Last 30 days", dayRangeLabel(month));
@@ -140,8 +124,7 @@ check(
   dayRangeLabel({ start: "2026-09-01", end: "2026-09-03" })
 );
 
-// In a zone ahead of UTC the old implementation, which sliced the UTC date,
-// resolved "Today" to the previous local day — the bug the user hit.
+// In a zone ahead of UTC, local midnight is still the day before in UTC.
 const utcDayOfLocalMidnight = new RealDate(today.start).toISOString().slice(0, 10);
 const localDayOfMidnight = `${new Date(today.start).getFullYear()}-${String(new Date(today.start).getMonth() + 1).padStart(2, "0")}-${String(new Date(today.start).getDate()).padStart(2, "0")}`;
 if (offsetMin > 0) {

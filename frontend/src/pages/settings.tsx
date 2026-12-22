@@ -1,15 +1,5 @@
-// Settings is the project configuration screen. It has three parts, in order:
-//
-//  1. the sections the admin itself contributes — Sites and Groups — side by
-//     side on one line, each a card with a one-line explanation and its actions;
-//  2. the project's own setting types, one editable row each (Wagtail-style
-//     singletons: no list, create or delete screen);
-//  3. the read-only-ish sections — the audit log and redirects — below that,
-//     as two cards of the same shape, because neither is about a hostname or a
-//     permission the way the row above is.
-//
-// Nothing else: registered types that claim their own sidebar entry are listed
-// in the sidebar instead of here.
+// The Settings screen: cards for the admin's own sections, and a table of the project's
+// setting types without a sidebar entry of their own.
 
 import { useState, type ReactNode } from "react";
 import { Card, Table } from "@heroui/react";
@@ -25,16 +15,10 @@ type SettingsData = {
   show_sites: boolean;
   show_groups: boolean;
   show_audit: boolean;
-  // Absent when the project turned redirects off, which the API reports by
-  // leaving the flag out: no card, because every screen behind it would 404.
   show_redirects?: boolean;
   items: SettingsSection[];
 };
 
-// One card of the section row: a title, the sentence that explains it, and the
-// actions that open it. The icon is rendered twice on purpose — muted in the
-// heading, and again inside the filled button, where it must inherit the
-// button's own (light) foreground instead of the heading's muted color.
 function SectionCard({
   title,
   icon,
@@ -80,16 +64,11 @@ function SectionCard({
 export function SettingsPage() {
   useDocumentTitle("Settings");
 
-  // One cached answer for the settings screen (see query.tsx): the overview and
-  // every setting form read /settings, and a save revalidates the whole prefix.
   const { data, error, refetch } = useApiQuery<SettingsData>("/settings");
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
   const failed = error ? (error instanceof ApiError ? error.message : "Failed to load settings") : "";
   const message = failed === dismissed ? "" : failed;
 
-  // The admin's own sections sit on one line — as many of them as the project
-  // has turned on, and as the signed-in user may open Settings at all.
   const sections = [
     data?.show_sites && (
       <SectionCard
@@ -117,9 +96,7 @@ export function SettingsPage() {
     ),
   ].filter(Boolean);
 
-  // Everything the project registered with app.RegisterSetting. The built-in
-  // screens are cards, not rows: the API lists them in the same array, so they
-  // are filtered back out here.
+  // The API lists Sites and Groups in the same array, but here they are cards.
   const builtIn = new Set(["sites", "groups", "redirects"]);
   const types = (data?.items ?? []).filter((s) => !builtIn.has(s.key));
 
@@ -192,9 +169,6 @@ export function SettingsPage() {
           </>
         )}
 
-        {/* The audit log and redirects share a row: both are sections you open
-            and read rather than hostnames or permissions to manage, and both
-            disappear when the project turns them off. */}
         {(data?.show_audit || data?.show_redirects) && (
           <div className="grid items-start gap-4 sm:grid-cols-2">
             {data?.show_audit && (

@@ -1,6 +1,4 @@
-// Browser checks for the audit log's date filter: one button that opens the
-// widget, the presets living *inside* it next to the calendar, and the range
-// actually filtering the log. Also checks the Settings entries that lead here.
+// Browser checks for the audit log: its date filter, its search and its card in Settings.
 const BASE = process.argv[2] ?? "http://localhost:8081";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,8 +43,7 @@ const goto = async (path, settle = 2800) => {
 const buttonByText = (text) =>
   `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
 
-// Buttons inside the open widget. The trigger shares a preset's label once that
-// preset is applied, so a plain text lookup could hit the wrong one.
+// Finds a button inside the open widget. The trigger can have the same label as a preset.
 const inWidget = (text) =>
   `(() => {
      const cal = document.querySelector(".range-calendar");
@@ -58,17 +55,13 @@ const trigger = buttonByText("Any dates");
 
 await send("Runtime.enable");
 await send("Page.enable");
-// Force a positive-offset timezone: that is where the date filter used to be off
-// by a day ("Today" resolving to yesterday just after local midnight).
+// A time zone ahead of UTC, where a day cut at UTC midnight would show.
 await send("Emulation.setTimezoneOverride", { timezoneId: process.env.UI_TZ ?? "Europe/Kiev" });
 await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 await goto("/admin/login", 2500);
 await evaluate(`fetch("/admin/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ email: "admin@example.com", password: "secret123" }) })`);
 
-// A project can turn the log off (goTail: Config.DisableAudit). Run against such
-// a server with UI_AUDIT_DISABLED=1: Settings must not offer the section, the
-// API must be gone, and a bookmark to /admin/audit must explain itself instead
-// of rendering an empty log.
+// UI_AUDIT_DISABLED=1 is for a server with Config.DisableAudit.
 if (process.env.UI_AUDIT_DISABLED === "1") {
   await goto("/admin/settings");
   const off = JSON.parse(
@@ -117,7 +110,6 @@ if (process.env.UI_AUDIT_DISABLED === "1") {
   process.exit(failures === 0 ? 0 : 1);
 }
 
-// Settings still points at the log.
 await goto("/admin/settings");
 const settings = await evaluate(`JSON.stringify({
   sentenceGone: !document.body.textContent.includes("there is no list, create or delete screen"),
@@ -129,7 +121,6 @@ check("Settings no longer shows the removed sentence", s.sentenceGone === true, 
 check("Settings still lists the setting types", s.hasTable === true, settings);
 check("Settings still offers the audit log", s.auditCard === true, settings);
 
-// The date filter is one button, and the presets live inside it.
 await goto("/admin/audit", 3200);
 const closed = JSON.parse(
   await evaluate(`JSON.stringify({
@@ -143,7 +134,6 @@ check("the filter row shows a single date button", closed.hasDateTrigger === tru
 check("the presets are not in the row before opening", !closed.filterButtons.includes("Last 7 days"), JSON.stringify(closed.filterButtons));
 check("no calendar is shown until the widget is opened", closed.calendarVisible === false);
 
-// Opening it reveals the presets and the calendar together.
 await evaluate(`${buttonByText("Any dates")}?.click()`);
 await sleep(1200);
 const opened = JSON.parse(
@@ -172,8 +162,7 @@ check(
 );
 check("the widget offers clearing the dates", opened.anyDates === true, JSON.stringify(opened));
 
-// The dates the app asks the API for must be *this browser's* local day — that
-// is the timezone guarantee, checked through the requests it actually makes.
+// The requests must ask for this browser's local day.
 const sentQuery = await evaluate(`(() => {
   const from = new Date();
   from.setHours(0, 0, 0, 0);
@@ -206,11 +195,9 @@ check(
 );
 check("the request is not a bare UTC day", !/^\d{4}-\d{2}-\d{2}$/.test(fromParam), `from=${fromParam}`);
 
-// Reset by reloading the screen: filter state lives in the page, so a fresh load
-// is the honest baseline for the next phase.
+// A reload resets the filters.
 await goto("/admin/audit", 3000);
 
-// Picking a preset filters the log and renames the button.
 await evaluate(`${buttonByText("Any dates")}?.click()`);
 await sleep(900);
 await evaluate(`${inWidget("Last 7 days")}?.click()`);
@@ -229,7 +216,6 @@ check("choosing a preset renames the button", filtered.buttonRenamed === true, J
 check("choosing a preset closes the widget", filtered.calendarClosed === true, JSON.stringify(filtered));
 check("choosing a preset keeps the log rendered", filtered.rows > 0, `rows=${filtered.rows}`);
 
-// "Any dates" clears it again.
 await evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Last 7 days")?.click()`);
 await sleep(900);
 await evaluate(`${inWidget("Any dates")}?.click()`);
@@ -244,7 +230,6 @@ const cleared = JSON.parse(
 check("clearing the dates returns the button to Any dates", cleared.backToAny === true, JSON.stringify(cleared));
 check("clearing the dates closes the widget", cleared.widgetClosed === true, JSON.stringify(cleared));
 
-// The search reads word by word, and actions are shown as they are stored.
 await goto("/admin/audit", 3000);
 const searched = JSON.parse(
   await evaluate(`(async () => {

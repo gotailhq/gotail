@@ -12,21 +12,13 @@ import { ExternalLinkIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges } from "../hooks";
 
-// One image: the preview and file facts, then the editable fields. The fields
-// come from the API (Go: admin/api_media.go), which describes the ones every
-// image has — title and alt text — followed by whatever the project's own image
-// model adds (Config.ImageModel), rendered by the same generic Field component
-// that renders a page or snippet form. Nothing here knows what a custom image
-// model looks like.
+// The editable fields include those that the project's Config.ImageModel adds.
 export function MediaDetailPage() {
   const { id } = useParams();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // A load error the editor dismissed stays dismissed until it changes.
   const [dismissed, setDismissed] = useState("");
 
-  // The id is the cache key: opening another image is another query, and the
-  // one for this image is still there when the editor comes back to it.
   const { data, error: loadError } = useApiQuery<MediaDetailData>(`/media/${id}`);
   const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the image") : error;
   const message = failed === dismissed ? "" : failed;
@@ -51,7 +43,6 @@ export function MediaDetailPage() {
       await api.put(`/media/${id}`, formPayload(data.fields, form));
       toast("ok", "Image saved");
       form.reset();
-      // This image and every listing of the library it appears in.
       await invalidateApi("/media");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save the image");
@@ -108,8 +99,6 @@ export function MediaDetailPage() {
               alt={image.alt_text ?? ""}
               className="w-full rounded-lg border border-border bg-surface-secondary object-contain"
             />
-            {/* A nested row: Card.Content lays its children out in a column, so
-                the path and its action get their own flex row here. */}
             <div className="flex items-center justify-between gap-2" title={image.file_url}>
               <div className="min-w-0">
                 <p className="text-sm font-medium">Stored file</p>
