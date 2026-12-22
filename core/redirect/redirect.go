@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/migrate"
 	"github.com/gotailhq/gotail/internal/refusal"
 )
 
@@ -64,7 +66,7 @@ func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 
 // Migrate creates the redirects table.
 func Migrate(db *gorm.DB) error {
-	if err := db.AutoMigrate(&Redirect{}); err != nil {
+	if err := migrate.Tables(db, &Redirect{}); err != nil {
 		return fmt.Errorf("redirect: migrating: %w", err)
 	}
 	return nil
@@ -146,12 +148,15 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 }
 
 // DeleteByPage deletes every redirect that points at one of the pages.
-func (s *Store) DeleteByPage(ctx context.Context, pageIDs ...uint) (int64, error) {
-	res := s.db.WithContext(ctx).Where("page_id IN ?", pageIDs).Delete(&Redirect{})
-	if res.Error != nil {
-		return 0, fmt.Errorf("redirect: deleting redirects to pages: %w", res.Error)
+func (s *Store) DeleteByPage(ctx context.Context, pageIDs ...uint) (deleted int64, err error) {
+	for some := range slices.Chunk(pageIDs, 1000) {
+		res := s.db.WithContext(ctx).Where("page_id IN ?", some).Delete(&Redirect{})
+		if res.Error != nil {
+			return deleted, fmt.Errorf("redirect: deleting redirects to pages: %w", res.Error)
+		}
+		deleted += res.RowsAffected
 	}
-	return res.RowsAffected, nil
+	return deleted, nil
 }
 
 // checkPathFree refuses a path that a live page serves.

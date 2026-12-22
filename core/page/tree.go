@@ -652,24 +652,21 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if deleted, err = MaterializePages(ctx, tx, pages); err != nil {
 			return err
 		}
-		ids := make([]uint, len(pages))
-		for i := range pages {
-			ids[i] = pages[i].ID
-		}
+		section := subtreeWhere(tx.Model(&BasePage{}).Select("id"), stored.Path, true)
 		var sites []Site
-		if err := tx.Where("root_page_id IN ?", ids).Limit(1).Find(&sites).Error; err != nil {
+		if err := tx.Where("root_page_id IN (?)", section).Limit(1).Find(&sites).Error; err != nil {
 			return err
 		}
 		if len(sites) > 0 {
 			return refusal.New("The site %s starts at this page or at one below it. Give the site another root page first.", sites[0].Hostname)
 		}
-		if err := deleteExtras(ctx, tx, ids); err != nil {
+		if err := deleteExtras(ctx, tx, section); err != nil {
 			return err
 		}
-		if err := deleteDrafts(tx, ids...); err != nil {
+		if err := deleteDrafts(tx, section); err != nil {
 			return err
 		}
-		if err := tx.Delete(&BasePage{}, ids).Error; err != nil {
+		if err := subtreeWhere(tx, stored.Path, true).Delete(&BasePage{}).Error; err != nil {
 			return err
 		}
 		return countChild(tx, parentPathOf(stored.Path), -1)

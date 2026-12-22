@@ -243,6 +243,6 @@ func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInter
 		UpdateColumn("has_unpublished_changes", base.HasUnpublishedChanges).Error
 }
 
-func deleteDrafts(tx *gorm.DB, ids ...uint) error {
-	return tx.Where("page_id IN ?", ids).Delete(&pageDraft{}).Error
+func deleteDrafts(tx *gorm.DB, ids any) error {
+	return tx.Where("page_id IN (?)", ids).Delete(&pageDraft{}).Error
 }

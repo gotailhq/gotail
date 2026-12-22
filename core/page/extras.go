@@ -209,8 +209,7 @@ func loadExtras(ctx context.Context, db *gorm.DB, contentType string, pages []Pa
 	return nil
 }
 
-// deleteExtras removes the extras rows of the given pages from every table.
-func deleteExtras(ctx context.Context, tx *gorm.DB, ids []uint) error {
+func deleteExtras(ctx context.Context, tx, pages *gorm.DB) error {
 	typeMu.RLock()
 	tables := make([]string, 0, len(pageTypes))
 	for _, e := range pageTypes {
@@ -220,7 +219,7 @@ func deleteExtras(ctx context.Context, tx *gorm.DB, ids []uint) error {
 	}
 	typeMu.RUnlock()
 	for _, table := range tables {
-		if err := tx.WithContext(ctx).Table(table).Where("base_id IN ?", ids).Delete(nil).Error; err != nil {
+		if err := tx.WithContext(ctx).Table(table).Where("base_id IN (?)", pages).Delete(nil).Error; err != nil {
 			return fmt.Errorf("page: deleting extras from %s: %w", table, err)
 		}
 	}
