@@ -30,11 +30,11 @@ func TestSectionReadsNeedTheViewPermission(t *testing.T) {
 		t.Fatalf("update group: %d %v", w.Code, out)
 	}
 	if w, out := doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
-		"email": "app@test.dev", "password": "pw-app", "role": "app-users", "is_active": "1",
+		"email": "app@test.dev", "password": "pw-app-users", "role": "app-users", "is_active": "1",
 	}); w.Code != http.StatusCreated {
 		t.Fatalf("create account: %d %v", w.Code, out)
 	}
-	tok := signIn(t, env, "app@test.dev", "pw-app")
+	tok := signIn(t, env, "app@test.dev", "pw-app-users")
 	if tok == "" {
 		t.Fatal("the account cannot sign in")
 	}

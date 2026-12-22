@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/gotailhq/gotail/core/auth"
 )
@@ -22,19 +23,25 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
 	if !s.setupValid(in.Token) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	if in.Email == "" || in.Password == "" {
-		apiError(w, http.StatusBadRequest, "email and password are required")
+	if auth.NormalizeEmail(in.Email) == "" {
+		apiError(w, http.StatusBadRequest, "Email is required.")
+		return
+	}
+	if problem := passwordProblem(in.Password); problem != "" {
+		apiError(w, http.StatusBadRequest, problem)
 		return
 	}
 	if _, err := auth.CreateSuperuser(s.db, in.Email, in.Password, in.FirstName, in.LastName); err != nil {
 		apiError(w, http.StatusConflict, "could not create superuser")
 		return
 	}
-	s.setupToken = "" // setup is one-shot
+	s.setupToken = ""
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -45,4 +52,15 @@ func (s *Server) setupValid(token string) bool {
 	}
 	n, err := auth.CountSuperusers(context.Background(), s.db)
 	return err == nil && n == 0
+}
+
+// passwordProblem says why a password is refused, or "". bcrypt cannot take over 72 bytes.
+func passwordProblem(password string) string {
+	switch {
+	case utf8.RuneCountInString(password) < 8:
+		return "The password must have at least 8 characters."
+	case len(password) > 72:
+		return "The password is too long. Use at most 72 characters, or fewer with accents or emoji."
+	}
+	return ""
 }

@@ -73,7 +73,7 @@ export function SetupPage() {
           value={password}
           onChange={setPassword}
           autoComplete="new-password"
-          placeholder="Choose a strong password"
+          placeholder="At least 8 characters"
         />
         <Button type="submit" size="lg" fullWidth isPending={busy}>
           {busy ? "Creating account…" : "Create account"}

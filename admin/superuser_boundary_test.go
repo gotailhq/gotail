@@ -16,13 +16,13 @@ func TestSuperuserAccessIsASuperuserOnlyAct(t *testing.T) {
 	editorID := accountID(t, env, "editor@test.dev")
 
 	w, out := doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
-		"email": "boss@test.dev", "password": "pw-boss",
+		"email": "boss@test.dev", "password": "pw-boss-1",
 		"role": rbac.RoleAdmin, "is_active": "1",
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create boss: %d %v", w.Code, out)
 	}
-	boss := signIn(t, env, "boss@test.dev", "pw-boss")
+	boss := signIn(t, env, "boss@test.dev", "pw-boss-1")
 	if boss == "" {
 		t.Fatal("boss cannot sign in")
 	}

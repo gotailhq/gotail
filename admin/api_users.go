@@ -296,6 +296,8 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		return refuse(http.StatusBadRequest, "Email is required.")
 	case creating && password == "":
 		return refuse(http.StatusBadRequest, "Password is required.")
+	case password != "" && passwordProblem(password) != "":
+		return refuse(http.StatusBadRequest, passwordProblem(password))
 	case superuser != b.IsSuperuser && !s.isSuperuserCaller(r):
 		return refuse(http.StatusForbidden, "Only a superuser can change superuser access.")
 	case password != "" && !creating && !self && !s.isSuperuserCaller(r):

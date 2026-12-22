@@ -393,7 +393,7 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 	}
 	// A submitted group is ignored, not refused.
 	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", id), tok, map[string]string{
-		"email": "reader@test.dev", "first_name": "Rea", "last_name": "Der", "password": "pw-new", "role": rbac.RoleAdmin,
+		"email": "reader@test.dev", "first_name": "Rea", "last_name": "Der", "password": "pw-reader-2", "role": rbac.RoleAdmin,
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("profile save: %d %s", w.Code, w.Body.String())
@@ -408,7 +408,7 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 	if u.FirstName != "Rea" {
 		t.Errorf("profile edit did not save the name: %q", u.FirstName)
 	}
-	if !auth.CheckPassword(u.PasswordHash, "pw-new") {
+	if !auth.CheckPassword(u.PasswordHash, "pw-reader-2") {
 		t.Error("profile edit did not save the password")
 	}
 }

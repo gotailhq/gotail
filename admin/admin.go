@@ -44,7 +44,8 @@ type Server struct {
 	auditOff   bool
 	logger     *slog.Logger
 	siteName   string
-	setupToken string // one-time first-admin setup token; empty disables /admin/setup
+	setupMu    sync.Mutex // held while a superuser is created, so that the token works once
+	setupToken string     // one-time first-admin setup token; empty disables /admin/setup
 	// secureCookies marks the session cookie Secure, for a site served over HTTPS.
 	secureCookies bool
 	// revisionMax is the most revisions kept per object; zero or negative keeps them all.
@@ -169,9 +170,12 @@ func (s *Server) uploadLimit() int64 {
 // Mount registers the admin JSON API routes on an external mux.
 func (s *Server) Mount(mux *http.ServeMux) { s.registerRoutes(mux) }
 
-// SetSetupToken enables first-admin setup at /admin/setup with a one-time token. An empty
-// token disables it.
-func (s *Server) SetSetupToken(token string) { s.setupToken = token }
+// SetSetupToken enables /admin/setup with a one-time token; an empty one disables it.
+func (s *Server) SetSetupToken(token string) {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	s.setupToken = token
+}
 
 // SetSecureCookies marks the session cookie Secure. Leave it off on plain HTTP, where the
 // browser would not send the cookie back and signing in would silently fail.
