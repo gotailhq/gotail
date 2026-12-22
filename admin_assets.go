@@ -13,43 +13,22 @@ import (
 )
 
 // adminBootstrap is the first script on an admin page. It defines window.gotailAdmin and
-// the queue that scripts register into until the SPA takes over. The SPA's helpers are
-// stubs here, so calling one too early gives a clear error.
+// queues the calls that scripts make until the SPA (frontend/src/extensions.tsx) repeats them.
 const adminBootstrap = `(function () {
   var g = (window.gotailAdmin = window.gotailAdmin || {});
   g.version = 5;
-  g.queue = g.queue || [];
-  function push(kind) {
-    return function (spec) { g.queue.push({ kind: kind, spec: spec }); return spec; };
-  }
-  g.registerNavItem = push("nav");
-  g.registerDashboardCard = push("card");
-  g.registerBlockEditor = push("blockEditor");
-  g.registerFieldEditor = push("fieldEditor");
-  g.registerBlockAction = push("blockAction");
-  g.registerRichTextAction = push("richTextAction");
+  g.queue = [];
   [
-    ["pages", "Page"],
-    ["media", "Media"],
-    ["documents", "Document"],
-    ["snippets", "Snippet"],
-    ["redirects", "Redirect"],
-    ["sites", "Site"],
-    ["groups", "Group"],
-    ["users", "User"],
-    ["settings", "Setting"],
-  ].forEach(function (screen) {
-    g["register" + screen[1] + "Action"] = push("action:" + screen[0]);
+    "registerNavItem", "registerDashboardCard", "registerSlot",
+    "registerBlockEditor", "registerFieldEditor",
+    "registerPageAction", "registerMediaAction", "registerDocumentAction",
+    "registerSnippetAction", "registerRedirectAction", "registerSiteAction",
+    "registerGroupAction", "registerUserAction", "registerSettingAction",
+    "registerBlockAction", "registerRichTextAction",
+    "on", "ready",
+  ].forEach(function (name) {
+    g[name] = function () { g.queue.push([name, Array.from(arguments)]); };
   });
-  g.registerSlot = function (name, slot) {
-    g.queue.push({ kind: "slot", spec: { name: name, slot: slot } });
-    return slot;
-  };
-  g.on = function (event, fn) {
-    g.queue.push({ kind: "on", spec: { event: event, fn: fn } });
-    return fn;
-  };
-  g.ready = function (fn) { g.queue.push({ kind: "ready", spec: fn }); };
   ["api", "hasPerm", "navigate", "toast", "ui"].forEach(function (name) {
     g[name] = function () {
       throw new Error("gotailAdmin." + name + " is available inside gotailAdmin.ready()");

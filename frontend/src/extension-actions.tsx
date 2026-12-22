@@ -11,7 +11,6 @@ import {
   richTextContext,
   useActions,
   useBlockActions,
-  useExtras,
   useRichTextActions,
   type ActionResource,
   type ActionSpec,
@@ -290,9 +289,8 @@ function actionItems(
 
 export function RowActions({ resource, target }: { resource: ActionResource; target: ActionTarget }) {
   const actions = useActions({ resource, place: "row", targets: [target] });
-  const helpers = useExtras();
   const [running, setRunning] = useState("");
-  if (!helpers || actions.length === 0) return null;
+  if (actions.length === 0) return null;
   return (
     <ActionControls
       layout="row"
@@ -305,7 +303,7 @@ export function RowActions({ resource, target }: { resource: ActionResource; tar
           setRunning(spec.key);
           void invokeAction(
             spec,
-            actionContext(helpers, resource, "row", [target], { refresh: () => void invalidateApi(resourcePath(resource)) })
+            actionContext(resource, "row", [target], { refresh: () => void invalidateApi(resourcePath(resource)) })
           ).finally(() => setRunning(""));
         }
       )}
@@ -326,11 +324,10 @@ export function FormActions({
   save?: () => Promise<void>;
 }) {
   const actions = useActions({ resource, place: "form", targets, data, save });
-  const helpers = useExtras();
   const [running, setRunning] = useState("");
-  if (!helpers || actions.length === 0) return null;
+  if (actions.length === 0) return null;
   const context = (spec: ActionSpecBase, disabled: boolean) => {
-    const ctx = actionContext(helpers, resource, "form", targets, { data, save });
+    const ctx = actionContext(resource, "form", targets, { data, save });
     return disabled ? "" : askConfirm(spec, ctx);
   };
   return (
@@ -339,7 +336,7 @@ export function FormActions({
       limit={2}
       actions={actionItems(actions, running, context, (spec) => {
         setRunning(spec.key);
-        void invokeAction(spec, actionContext(helpers, resource, "form", targets, { data, save })).finally(() => setRunning(""));
+        void invokeAction(spec, actionContext(resource, "form", targets, { data, save })).finally(() => setRunning(""));
       })}
     />
   );
@@ -356,16 +353,15 @@ export function BlockActions({
   page?: ActionTarget;
   data?: Record<string, unknown>;
 }) {
-  const helpers = useExtras();
   const [running, setRunning] = useState("");
   const views = useBlockActions({ type, block, page, data });
-  if (!helpers || views.length === 0) return null;
+  if (views.length === 0) return null;
   return (
     <ActionControls
       layout="row"
       actions={actionItems(views, running, () => "", (spec) => {
         setRunning(spec.key);
-        void invokeAction(spec, blockContext(helpers, { block, page, data })).finally(() => setRunning(""));
+        void invokeAction(spec, blockContext({ block, page, data })).finally(() => setRunning(""));
       })}
     />
   );
@@ -374,7 +370,6 @@ export function BlockActions({
 // RichTextActions calls build again when an action runs, so that the action gets the
 // selection of that moment.
 export function RichTextActions({ build }: { build: () => RichText }) {
-  const helpers = useExtras();
   const [running, setRunning] = useState("");
   // The selection is not React state, so render again when it changes: a when or why may
   // depend on it.
@@ -385,7 +380,7 @@ export function RichTextActions({ build }: { build: () => RichText }) {
     return () => document.removeEventListener("selectionchange", bump);
   }, []);
   const views = useRichTextActions({ field: build() });
-  if (!helpers || views.length === 0) return null;
+  if (views.length === 0) return null;
   return (
     <>
       <span className="mx-1 h-5 w-px self-center bg-separator" />
@@ -394,7 +389,7 @@ export function RichTextActions({ build }: { build: () => RichText }) {
         keepFocus
         actions={actionItems(views, running, () => "", (spec) => {
           setRunning(spec.key);
-          void invokeAction(spec, richTextContext(helpers, build())).finally(() => setRunning(""));
+          void invokeAction(spec, richTextContext(build())).finally(() => setRunning(""));
         })}
       />
     </>

@@ -6,7 +6,7 @@ import { Alert, Toast } from "@heroui/react";
 
 import "./index.css";
 import { AuthProvider, useAuth } from "./auth";
-import { install, useSignInWatch } from "./extensions";
+import { accountChanged, install } from "./extensions";
 import { QueryProvider } from "./query";
 import { router } from "./router";
 
@@ -41,12 +41,11 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 
 function Extensions() {
   const { user } = useAuth();
-  useSignInWatch();
-  useEffect(() => {
-    install({ user, navigate: (to) => router.navigate(to) });
-  }, [user]);
+  useEffect(() => accountChanged(user), [user]);
   return null;
 }
+
+install((to) => router.navigate(to));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

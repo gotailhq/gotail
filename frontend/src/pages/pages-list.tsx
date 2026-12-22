@@ -10,7 +10,6 @@ import {
   askConfirm,
   invokeAction,
   useActions,
-  useExtras,
   useRegistry,
   type ActionPlace,
   type ActionSpec,
@@ -189,19 +188,17 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
 
   // Actions from scripts share the busy state, so that only one action runs at a time.
   const reg = useRegistry();
-  const helpers = useExtras();
   const selectedPages: ActionTarget[] = rows
     .filter((r) => selected.has(r.id))
     .map((r) => ({ id: r.id, label: r.title || "page", type: r.type, live: r.live }));
   const registered = useActions({ resource: "pages", place: "toolbar", targets: selectedPages });
 
   const runRegistered = (spec: ActionSpecBase, targets: ActionTarget[], place: ActionPlace) => async () => {
-    if (!helpers) return;
     setBusy(spec.key);
     try {
       const results = await invokeAction(
         spec,
-        actionContext(helpers, "pages", place, targets, { refresh: () => void invalidateApi("/pages") })
+        actionContext("pages", place, targets, { refresh: () => void invalidateApi("/pages") })
       );
       if (results) setFailures(results as BulkResult[]);
     } finally {
@@ -236,9 +233,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
             variant="secondary"
             groupDisabled={busy !== ""}
             actions={registered.map(({ spec, why, disabled }) => {
-              const ctx = helpers
-                ? actionContext(helpers, "pages", "toolbar", selectedPages, { refresh: () => void invalidateApi("/pages") })
-                : null;
+              const ctx = actionContext("pages", "toolbar", selectedPages, { refresh: () => void invalidateApi("/pages") });
               return {
                 key: spec.key,
                 label: spec.label,
@@ -246,7 +241,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                 reason: why,
                 disabled,
                 tone: spec.tone,
-                question: ctx && !disabled ? askConfirm(spec, ctx) : "",
+                question: disabled ? "" : askConfirm(spec, ctx),
                 confirmLabel: spec.confirmLabel,
                 running: busy === spec.key,
                 run: () => void runRegistered(spec, selectedPages, "toolbar")(),
@@ -351,33 +346,23 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                           layout="row"
                           leading
                           groupDisabled={busy !== ""}
-                          actions={
-                            helpers
-                              ? actionsFor(reg, {
-                                  resource: "pages",
-                                  place: "row",
-                                  targets: [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }],
-                                  held: (perm?: string) => !perm || can(perm),
-                                  helpers,
-                                }).map(({ spec, why, disabled }) => ({
-                                  key: spec.key,
-                                  label: spec.label,
-                                  description: spec.description ?? "",
-                                  reason: why,
-                                  disabled,
-                                  tone: spec.tone,
-                                  question: "",
-                                  confirmLabel: spec.confirmLabel,
-                                  running: busy === spec.key,
-                                  run: () =>
-                                    void runRegistered(
-                                      spec,
-                                      [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }],
-                                      "row"
-                                    )(),
-                                }))
-                              : []
-                          }
+                          actions={actionsFor(reg, {
+                              resource: "pages",
+                              place: "row",
+                              targets: [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }],
+                              held: (perm?: string) => !perm || can(perm),
+                            }).map(({ spec, why, disabled }) => ({
+                              key: spec.key,
+                              label: spec.label,
+                              description: spec.description ?? "",
+                              reason: why,
+                              disabled,
+                              tone: spec.tone,
+                              question: "",
+                              confirmLabel: spec.confirmLabel,
+                              running: busy === spec.key,
+                              run: () => void runRegistered(spec, [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }], "row")(),
+                            }))}
                         />
                         {r.live && (
                           <IconAction
