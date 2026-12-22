@@ -22,13 +22,14 @@ func TestSimpleSearch(t *testing.T) {
 	b := setup(t)
 	ctx := context.Background()
 
-	docs := []map[string]interface{}{
-		{"title": "CMS History", "body_text": "GoTail is a CMS built on Go, with plenty of practical tips.", "url": "/blog/cms-history"},
-		{"title": "Go Tailwind", "body_text": "Styling Go web apps with Tailwind CSS.", "url": "/blog/go-tailwind"},
-		{"title": "Go Tips", "body_text": "Ten tips for writing Go views.", "url": "/blog/go-tips"},
+	docs := []search.Entry{
+		{Title: "CMS History", Body: "GoTail is a CMS built on Go, with plenty of practical tips.", URL: "/blog/cms-history"},
+		{Title: "Go Tailwind", Body: "Styling Go web apps with Tailwind CSS.", URL: "/blog/go-tailwind"},
+		{Title: "Go Tips", Body: "Ten tips for writing Go views.", URL: "/blog/go-tips"},
 	}
 	for i, d := range docs {
-		if err := b.Index(ctx, "blog.BlogPage", uint(i+1), d); err != nil {
+		d.Type, d.ID = "blog.BlogPage", uint(i+1)
+		if err := b.Index(ctx, d); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,8 +78,11 @@ func TestSimpleSearch(t *testing.T) {
 		t.Errorf("after remove = %+v", res)
 	}
 
-	if err := b.RebuildIndex(ctx); err != nil {
+	if err := b.Clear(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if res, err = b.Search(ctx, "tips", search.SearchOptions{}); err != nil || len(res) != 0 {
+		t.Errorf("after Clear = %+v, %v", res, err)
 	}
 }
 
@@ -86,13 +90,14 @@ func TestSimpleSearchWildcardsAndLetters(t *testing.T) {
 	b := setup(t)
 	ctx := context.Background()
 
-	docs := []map[string]interface{}{
-		{"title": "Discounts", "body_text": "Save 50% on everything, every day."},
-		{"title": "Über uns", "body_text": "Wer wir sind."},
-		{"title": "Underscores", "body_text": "file_name and other_slug."},
+	docs := []search.Entry{
+		{Title: "Discounts", Body: "Save 50% on everything, every day."},
+		{Title: "Über uns", Body: "Wer wir sind."},
+		{Title: "Underscores", Body: "file_name and other_slug."},
 	}
 	for i, d := range docs {
-		if err := b.Index(ctx, "blog.BlogPage", uint(i+1), d); err != nil {
+		d.Type, d.ID = "blog.BlogPage", uint(i+1)
+		if err := b.Index(ctx, d); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -122,7 +127,7 @@ func TestSearchReadsOnlyTheRowsThatMatch(t *testing.T) {
 	b := search.NewSimpleBackend(db)
 	ctx := context.Background()
 	for i, title := range []string{"Über uns", "ПРИВІТ", "ΑΘΗΝΑ", "Contact"} {
-		if err := b.Index(ctx, "blog.BlogPage", uint(i+1), map[string]any{"title": title}); err != nil {
+		if err := b.Index(ctx, search.Entry{Type: "blog.BlogPage", ID: uint(i + 1), Title: title}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -146,7 +151,7 @@ func TestSnippetOfLettersThatChangeSize(t *testing.T) {
 		strings.Repeat("\u212a", 300) + " needle " + strings.Repeat("ж", 300),
 		strings.Repeat("ж", 100) + "Needle" + strings.Repeat("ж", 300),
 	} {
-		if err := b.Index(ctx, "blog.BlogPage", uint(i+1), map[string]interface{}{"title": "Letters", "body_text": body}); err != nil {
+		if err := b.Index(ctx, search.Entry{Type: "blog.BlogPage", ID: uint(i + 1), Title: "Letters", Body: body}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -4,6 +4,7 @@ package page
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
@@ -215,13 +216,16 @@ func PageTypesInRegistrationOrder() []string {
 	return out
 }
 
+// ErrUnknownType is returned for a page whose type the project has not registered.
+var ErrUnknownType = errors.New("page: unknown content type")
+
 // NewPageInstance allocates a fresh concrete page of the given content type.
 func NewPageInstance(contentType string) (PageInterface, error) {
 	typeMu.RLock()
 	e, ok := pageTypes[contentType]
 	typeMu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("page: unknown content type %q", contentType)
+		return nil, fmt.Errorf("%w: %s", ErrUnknownType, contentType)
 	}
 	t := reflect.ValueOf(e.proto).Elem().Type()
 	v := reflect.New(t)
@@ -239,20 +243,36 @@ func ResetPageTypes() {
 
 // MaterializePage loads base as its registered page type, with the type's own fields.
 func MaterializePage(ctx context.Context, db *gorm.DB, base *BasePage) (PageInterface, error) {
-	p, err := NewPageInstance(base.ContentType)
+	if _, ok := LookupPageType(base.ContentType); !ok {
+		return nil, fmt.Errorf("%w: %s", ErrUnknownType, base.ContentType)
+	}
+	full, err := MaterializePages(ctx, db, []BasePage{*base})
 	if err != nil {
 		return nil, err
 	}
-	v := reflect.ValueOf(p).Elem()
-	baseField := v.FieldByName("BasePage")
-	if !baseField.IsValid() {
-		return nil, fmt.Errorf("page: %s does not embed page.BasePage", base.ContentType)
+	return full[0], nil
+}
+
+// MaterializePages is MaterializePage for many pages, with one query per type. It leaves
+// out pages of an unknown type.
+func MaterializePages(ctx context.Context, db *gorm.DB, bases []BasePage) ([]PageInterface, error) {
+	out := make([]PageInterface, 0, len(bases))
+	byType := map[string][]PageInterface{}
+	for i := range bases {
+		p, err := NewPageInstance(bases[i].ContentType)
+		if err != nil {
+			continue
+		}
+		*p.GetBasePage() = bases[i]
+		out = append(out, p)
+		byType[bases[i].ContentType] = append(byType[bases[i].ContentType], p)
 	}
-	baseField.Set(reflect.ValueOf(*base))
-	if err := loadExtras(ctx, db, base, p); err != nil {
-		return nil, err
+	for contentType, pages := range byType {
+		if err := loadExtras(ctx, db, contentType, pages); err != nil {
+			return nil, err
+		}
 	}
-	return p, nil
+	return out, nil
 }
 
 // IsRoot reports whether p is the root node.

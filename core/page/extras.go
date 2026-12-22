@@ -2,8 +2,8 @@ package page
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -14,7 +14,6 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
-	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/migrate"
 )
 
@@ -173,21 +172,28 @@ func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	return nil
 }
 
-// loadExtras fills p's own fields. Without a stored row they keep their zero values.
-func loadExtras(ctx context.Context, db *gorm.DB, base *BasePage, p PageInterface) error {
-	m, ok := lookupExtras(base.ContentType)
+// loadExtras fills the own fields of pages of one type. Without a stored row they keep
+// their zero values.
+func loadExtras(ctx context.Context, db *gorm.DB, contentType string, pages []PageInterface) error {
+	m, ok := lookupExtras(contentType)
 	if !ok {
 		return nil
 	}
-	row := reflect.New(m.proto).Interface()
-	err := lookup.First(db.WithContext(ctx).Table(m.table).Where("base_id = ?", base.ID), row)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
+	for some := range slices.Chunk(pages, 500) {
+		byID := make(map[uint]PageInterface, len(some))
+		for _, p := range some {
+			byID[p.GetBasePage().ID] = p
+		}
+		rows := reflect.New(reflect.SliceOf(m.proto))
+		err := db.WithContext(ctx).Table(m.table).Where("base_id IN ?", slices.Collect(maps.Keys(byID))).Find(rows.Interface()).Error
+		if err != nil {
+			return fmt.Errorf("page: loading extras for %s: %w", contentType, err)
+		}
+		for i := range rows.Elem().Len() {
+			row := rows.Elem().Index(i)
+			m.copyTo(byID[uint(row.Field(0).Uint())], row.Addr().Interface())
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("page: loading extras for %s: %w", base.ContentType, err)
-	}
-	m.copyTo(p, row)
 	return nil
 }
 

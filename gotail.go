@@ -576,12 +576,9 @@ func (a *App) redirects() *redirect.Store {
 // Redirects returns the redirect store, or nil when Config.DisableRedirects is set.
 func (a *App) Redirects() *redirect.Store { return a.redirects() }
 
-// Search returns the search backend that the admin uses.
-func (a *App) Search() search.SearchBackend { return a.searchB }
-
-// SearchIndexer returns the writer of the search index. Pages are indexed when they are
-// saved; index any other content that your own code saves.
-func (a *App) SearchIndexer() *search.Indexer { return a.searchIndexer() }
+// Search finds content, for a search page of your own. Everything saved in the admin and
+// every page is indexed already; index what else your own code saves with its Index.
+func (a *App) Search() *search.Indexer { return a.searchIndexer() }
 
 func (a *App) searchIndexer() *search.Indexer {
 	a.indexOnce.Do(func() {
@@ -604,7 +601,7 @@ func (a *App) watchContentForSearch() {
 	// The index also records whether a page is live.
 	hooks.AfterUnpublish(index)
 	hooks.AfterMove(func(ctx context.Context, p *page.BasePage, _, _ string) error {
-		if err := a.searchIndexer().IndexPagesBelow(ctx, p); err != nil {
+		if err := a.searchIndexer().AddressesChanged(ctx, p); err != nil {
 			a.logger.Error("gotail: indexing the pages below a moved page", "error", err)
 		}
 		return index(ctx, p)
@@ -620,19 +617,15 @@ func (a *App) watchContentForSearch() {
 	})
 }
 
-// rebuildSearchIndex indexes all content when the built-in index table is empty.
+// rebuildSearchIndex indexes all content, unless that was finished once with this backend.
 func (a *App) rebuildSearchIndex() {
-	var n int64
-	if err := a.db.Model(&search.ContentIndex{}).Count(&n).Error; err != nil {
-		a.logger.Error("gotail: reading the search index", "error", err)
-		return
-	}
-	if n > 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	if err := a.searchIndexer().Rebuild(ctx); err != nil {
+	built, err := a.searchIndexer().Built(ctx)
+	if err == nil && !built {
+		err = a.searchIndexer().Rebuild(ctx)
+	}
+	if err != nil {
 		a.logger.Error("gotail: building the search index", "error", err)
 	}
 }

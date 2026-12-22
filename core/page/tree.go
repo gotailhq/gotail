@@ -15,6 +15,7 @@ import (
 	"github.com/gotailhq/gotail/core/seo"
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
+	"github.com/gotailhq/gotail/internal/txctx"
 )
 
 // ErrNotFound is returned when a page or site does not exist.
@@ -108,6 +109,14 @@ func (s *Store) stampURLs(ctx context.Context, pages []BasePage) {
 }
 
 func (s *Store) DB() *gorm.DB { return s.db }
+
+// hookContext lets the hooks see what a transaction of the project has written so far.
+func (s *Store) hookContext(ctx context.Context) context.Context {
+	if _, ok := s.db.Statement.ConnPool.(gorm.TxCommitter); ok {
+		return txctx.With(ctx, s.db)
+	}
+	return ctx
+}
 
 const maxSlugLength = 255
 
@@ -320,7 +329,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	}
 
 	s.stampURLBases(ctx, base)
-	RunAfterSave(ctx, p)
+	RunAfterSave(s.hookContext(ctx), p)
 	return nil
 }
 
@@ -378,7 +387,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 		s.siteChanged(ctx)
 	}
 	s.stampURLBases(ctx, base)
-	RunAfterSave(ctx, p)
+	RunAfterSave(s.hookContext(ctx), p)
 	if renamed {
 		s.reportMove(ctx, p, oldURL)
 	}
@@ -426,7 +435,7 @@ func (s *Store) urlOf(ctx context.Context, id uint) string {
 // reportMove runs the after_move hooks when p's URL is no longer oldURL.
 func (s *Store) reportMove(ctx context.Context, p PageInterface, oldURL string) {
 	if newURL := p.GetBasePage().GetURL(); newURL != oldURL {
-		RunAfterMove(ctx, p, oldURL, newURL)
+		RunAfterMove(s.hookContext(ctx), p, oldURL, newURL)
 	}
 }
 
@@ -507,7 +516,7 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 		s.siteChanged(ctx)
 	}
 	s.stampURLBases(ctx, base)
-	RunAfterPublish(ctx, p)
+	RunAfterPublish(s.hookContext(ctx), p)
 	if renamed {
 		s.reportMove(ctx, p, oldURL)
 	}
@@ -534,7 +543,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	base.Live = false
 	base.HasUnpublishedChanges = false
 	s.stampURLBases(ctx, base)
-	RunAfterUnpublish(ctx, p)
+	RunAfterUnpublish(s.hookContext(ctx), p)
 	return nil
 }
 
@@ -630,17 +639,12 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if len(pages) > 1 && !cascade {
 			return refusal.New("“%s” has pages below it.", stored.Title)
 		}
+		if deleted, err = MaterializePages(ctx, tx, pages); err != nil {
+			return err
+		}
 		ids := make([]uint, len(pages))
 		for i := range pages {
 			ids[i] = pages[i].ID
-			if _, known := LookupPageType(pages[i].ContentType); !known {
-				continue
-			}
-			full, err := MaterializePage(ctx, tx, &pages[i])
-			if err != nil {
-				return err
-			}
-			deleted = append(deleted, full)
 		}
 		if err := deleteExtras(ctx, tx, ids); err != nil {
 			return err
@@ -659,7 +663,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 
 	for _, full := range deleted {
 		s.stampURLBases(ctx, full.GetBasePage())
-		RunAfterDelete(ctx, full)
+		RunAfterDelete(s.hookContext(ctx), full)
 	}
 	return nil
 }

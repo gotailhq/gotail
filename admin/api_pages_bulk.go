@@ -129,10 +129,8 @@ func deletePage(s *Server, ctx context.Context, obj page.PageInterface, _ *page.
 		return "", err
 	}
 	if s.redirects != nil {
-		for _, id := range ids {
-			if _, err := s.redirects.DeleteByPage(ctx, id); err != nil {
-				s.logf("redirects: cleaning up after page %d: %v", id, err)
-			}
+		if _, err := s.redirects.DeleteByPage(ctx, ids...); err != nil {
+			s.logf("redirects: cleaning up after page %d: %v", base.ID, err)
 		}
 	}
 	return "deleted", nil

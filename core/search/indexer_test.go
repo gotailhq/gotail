@@ -267,10 +267,16 @@ func TestIndexerIsIdempotentAndRebuilds(t *testing.T) {
 	if err := db.Create(&search.ContentIndex{ContentType: "ghost.Type", ObjectID: 9, Title: "Orphan"}).Error; err != nil {
 		t.Fatal(err)
 	}
+	if built, err := indexer.Built(ctx); err != nil || built {
+		t.Errorf("before a rebuild the index counts as built: %v, %v", built, err)
+	}
 	if err := indexer.Rebuild(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Model(&search.ContentIndex{}).Count(&n).Error; err != nil {
+	if built, err := indexer.Built(ctx); err != nil || !built {
+		t.Errorf("after a rebuild the index counts as unfinished: %v, %v", built, err)
+	}
+	if err := db.Model(&search.ContentIndex{}).Where("title <> ''").Count(&n).Error; err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {

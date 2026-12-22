@@ -142,11 +142,11 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-// DeleteByPage deletes every redirect that points at a page.
-func (s *Store) DeleteByPage(ctx context.Context, pageID uint) (int64, error) {
-	res := s.db.WithContext(ctx).Where("page_id = ?", pageID).Delete(&Redirect{})
+// DeleteByPage deletes every redirect that points at one of the pages.
+func (s *Store) DeleteByPage(ctx context.Context, pageIDs ...uint) (int64, error) {
+	res := s.db.WithContext(ctx).Where("page_id IN ?", pageIDs).Delete(&Redirect{})
 	if res.Error != nil {
-		return 0, fmt.Errorf("redirect: deleting redirects to page %d: %w", pageID, res.Error)
+		return 0, fmt.Errorf("redirect: deleting redirects to pages: %w", res.Error)
 	}
 	return res.RowsAffected, nil
 }

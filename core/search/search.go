@@ -4,12 +4,33 @@ package search
 
 import "context"
 
-// SearchBackend indexes and queries searchable content.
+// SearchBackend stores the searchable text of content, and finds it.
 type SearchBackend interface {
-	Index(ctx context.Context, contentType string, id uint, data map[string]interface{}) error
-	Remove(ctx context.Context, contentType string, id uint) error
+	// Index adds entries. One with the type and ID of another replaces it.
+	Index(ctx context.Context, entries ...Entry) error
+	Remove(ctx context.Context, contentType string, ids ...uint) error
 	Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error)
-	RebuildIndex(ctx context.Context) error
+	// Clear removes every entry, before all content is indexed again.
+	Clear(ctx context.Context) error
+}
+
+// Entry is one searchable object: its text, and what the admin shows next to it.
+type Entry struct {
+	// Type keys the object: a page content type ("models.HomePage"), "snippet:authors",
+	// "media:image", "media:document" or "setting:site_settings".
+	Type  string
+	ID    uint
+	Title string
+	// Body is the object's searchable text without its title.
+	Body string
+	// URL is the object's public URL, for the types that have one.
+	URL string
+	// TypeLabel names the type for a reader, e.g. "Page".
+	TypeLabel string
+	// Page marks a page, the only type that can be live or a draft.
+	Page bool
+	// Live is a page's publish state.
+	Live bool
 }
 
 // SearchOptions controls a search request.

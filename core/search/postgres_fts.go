@@ -72,7 +72,7 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 		return nil, nil
 	}
 	tsquery := gorm.Expr("to_tsquery(?, ?)", b.language, strings.Join(words, " & "))
-	q := b.db.WithContext(ctx).Model(&ContentIndex{}).Select("*, ts_rank("+b.column+", ?) AS score", tsquery).
+	q := b.conn(ctx).Model(&ContentIndex{}).Select("*, ts_rank("+b.column+", ?) AS score", tsquery).
 		Where(b.column+" @@ ?", tsquery)
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)

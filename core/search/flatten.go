@@ -27,11 +27,10 @@ func PageEntry(base *page.BasePage, obj page.PageInterface) Entry {
 		ID:        base.ID,
 		Title:     base.Title,
 		Body:      pageBodyText(base, obj),
-		Path:      base.GetURL(),
+		URL:       base.GetURL(),
 		TypeLabel: "Page",
 		Page:      true,
 		Live:      base.Live,
-		HasLive:   true,
 	}
 }
 
@@ -64,7 +63,7 @@ func SnippetEntry(reg *snippet.Registration, inst any) (Entry, bool) {
 		title = reg.DisplayName
 	}
 	return Entry{
-		Type:      snippetKey(table),
+		Type:      SnippetKey(table),
 		ID:        rowID(inst),
 		Title:     title,
 		Body:      body,
@@ -82,8 +81,8 @@ func SettingEntry(reg *setting.Registration, inst any) (Entry, bool) {
 		return Entry{}, false
 	}
 	return Entry{
-		Type:      settingKey(reg.Proto.TableName()),
-		ID:        rowID(inst),
+		Type:      SettingKey(reg.Proto.TableName()),
+		ID:        settingID,
 		Title:     reg.Proto.DisplayName(),
 		Body:      body,
 		TypeLabel: "Setting",
@@ -115,11 +114,11 @@ func DocumentEntry(m media.DocumentModel) Entry {
 }
 
 // SnippetKey is the index key for a snippet table.
-func SnippetKey(table string) string { return snippetKey(table) }
+func SnippetKey(table string) string { return snippetPrefix + table }
 
-func snippetKey(table string) string { return snippetPrefix + table }
+func SettingKey(table string) string { return settingPrefix + table }
 
-func settingKey(table string) string { return settingPrefix + table }
+const settingID = 1 // a setting has one row
 
 func rowID(v any) uint {
 	rv := reflect.ValueOf(v)

@@ -68,6 +68,9 @@ func walkText(v reflect.Value, parts *[]string, depth int) {
 
 // ownText returns the value's own Text(), which may be defined on its address.
 func ownText(v reflect.Value) string {
+	if v.Kind() == reflect.Pointer && v.IsNil() {
+		return ""
+	}
 	if t, ok := v.Interface().(textValue); ok {
 		return cleanText(t.Text())
 	}

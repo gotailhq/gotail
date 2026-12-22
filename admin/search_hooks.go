@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 
+	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/search"
 )
 
@@ -20,7 +21,9 @@ func (s *Server) searchIndex(ctx context.Context, fn func(*search.Indexer) error
 }
 
 func (s *Server) searchPages(ctx context.Context) {
-	s.searchIndex(ctx, func(x *search.Indexer) error { return x.IndexPages(ctx) })
+	s.searchIndex(ctx, func(x *search.Indexer) error {
+		return x.AddressesChanged(ctx, &page.BasePage{Path: page.RootPath})
+	})
 }
 
 func (s *Server) searchSnippet(ctx context.Context, table string, id uint) {

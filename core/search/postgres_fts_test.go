@@ -21,12 +21,13 @@ func newFullText(t *testing.T, language string) (*search.PostgresFTSBackend, *go
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, d := range []map[string]any{
-		{"title": "Go Tips", "body_text": "Running a server. <b>Nothing</b> & more.", "url": "/tips", "type_label": "Page", "page": true, "live": true},
-		{"title": "Server", "body_text": "It has tips too."},
-		{"title": "Новости Києва", "body_text": "Über uns, O'Neil and C++."},
+	for i, d := range []search.Entry{
+		{Title: "Go Tips", Body: "Running a server. <b>Nothing</b> & more.", URL: "/tips", TypeLabel: "Page", Page: true, Live: true},
+		{Title: "Server", Body: "It has tips too."},
+		{Title: "Новости Києва", Body: "Über uns, O'Neil and C++."},
 	} {
-		if err := b.Index(context.Background(), "blog.Post", uint(i+1), d); err != nil {
+		d.Type, d.ID = "blog.Post", uint(i+1)
+		if err := b.Index(context.Background(), d); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -1118,17 +1118,21 @@ func newFakeSearch(hits ...search.SearchResult) *fakeSearch {
 	return &fakeSearch{indexed: map[string]string{}, answered: hits}
 }
 
-func (f *fakeSearch) Index(_ context.Context, contentType string, id uint, data map[string]interface{}) error {
+func (f *fakeSearch) Index(_ context.Context, entries ...search.Entry) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.indexed[contentType+"/"+itoa(id)] = str(data["body_text"])
+	for _, e := range entries {
+		f.indexed[e.Type+"/"+itoa(e.ID)] = e.Body
+	}
 	return nil
 }
 
-func (f *fakeSearch) Remove(_ context.Context, contentType string, id uint) error {
+func (f *fakeSearch) Remove(_ context.Context, contentType string, ids ...uint) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.indexed, contentType+"/"+itoa(id))
+	for _, id := range ids {
+		delete(f.indexed, contentType+"/"+itoa(id))
+	}
 	return nil
 }
 
@@ -1139,7 +1143,7 @@ func (f *fakeSearch) Search(_ context.Context, query string, _ search.SearchOpti
 	return f.answered, nil
 }
 
-func (f *fakeSearch) RebuildIndex(context.Context) error {
+func (f *fakeSearch) Clear(context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rebuilt = true
@@ -1216,7 +1220,7 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 	defer app.Close()
 	app.Setup()
 
-	if app.Search() != search.SearchBackend(fake) {
+	if app.Search().Backend() != search.SearchBackend(fake) {
 		t.Fatal("the app does not answer with the configured search backend")
 	}
 	if !fake.rebuilt {
@@ -1227,7 +1231,7 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 		t.Error("Setup indexed nothing through the configured backend")
 	}
 
-	if err := app.SearchIndexer().Index(context.Background(), search.Entry{
+	if err := app.Search().Index(context.Background(), search.Entry{
 		Type: "e2e.E2EPage", ID: 9, Title: "From a page", Body: "the body text",
 	}); err != nil {
 		t.Fatal(err)
@@ -1382,11 +1386,6 @@ func itoa(id uint) string {
 		id /= 10
 	}
 	return string(digits)
-}
-
-func str(v any) string {
-	s, _ := v.(string)
-	return s
 }
 
 func TestDefaultDatabaseIsGotailDb(t *testing.T) {

@@ -73,6 +73,23 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 	return out, int(total), nil
 }
 
+// URLs returns the public URLs of the pages with these IDs, by ID.
+func (s *Store) URLs(ctx context.Context, ids ...uint) (map[uint]string, error) {
+	urls := make(map[uint]string, len(ids))
+	if len(ids) == 0 {
+		return urls, nil
+	}
+	var pages []BasePage
+	if err := s.db.WithContext(ctx).Select("id", "path").Where("id IN ?", ids).Find(&pages).Error; err != nil {
+		return nil, err
+	}
+	s.stampURLs(ctx, pages)
+	for _, p := range pages {
+		urls[p.ID] = p.GetURL()
+	}
+	return urls, nil
+}
+
 // GetDescendants returns the pages below page, ordered by path.
 func (s *Store) GetDescendants(ctx context.Context, page *BasePage) ([]BasePage, error) {
 	var out []BasePage

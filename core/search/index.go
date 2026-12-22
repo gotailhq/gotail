@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -13,105 +15,105 @@ import (
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/txctx"
 )
 
-// Indexer keeps the content index in step with the content.
+// Indexer keeps a backend in step with the content, and searches it.
 type Indexer struct {
-	db         *gorm.DB
-	backend    SearchBackend
-	pageStore  *page.Store
-	mediaStore *media.Store
+	db        *gorm.DB
+	backend   SearchBackend
+	pageStore *page.Store
 }
 
 // NewIndexer builds an indexer that reads the pages of store, and all else from the same
 // database, and feeds backend.
 func NewIndexer(store *page.Store, backend SearchBackend) *Indexer {
-	db := store.DB()
-	return &Indexer{
-		db:         db,
-		backend:    backend,
-		pageStore:  store,
-		mediaStore: media.NewStore(db, media.NewLocalBackend("")),
-	}
+	return &Indexer{db: store.DB(), backend: backend, pageStore: store}
 }
 
 // Backend returns the backend the indexer writes to.
 func (x *Indexer) Backend() SearchBackend { return x.backend }
 
-// Entry is one searchable object: its text, and what the admin shows next to it.
-type Entry struct {
-	// Type keys the object: a page content type ("models.HomePage"), "snippet:authors",
-	// "media:image", "media:document" or "setting:site_settings".
-	Type  string
-	ID    uint
-	Title string
-	// Body is the object's searchable text without its title.
-	Body string
-	// Path is the object's public URL, for the types that have one.
-	Path string
-	// TypeLabel names the type for a reader, e.g. "Page".
-	TypeLabel string
-	// Page marks a page, the only type that can be live or a draft.
-	Page bool
-	// Live is a page's publish state.
-	Live bool
-	// HasLive says that Live is meaningful for this object.
-	HasLive bool
-}
-
-// Index writes one object into the index. An entry with no text is skipped.
-func (x *Indexer) Index(ctx context.Context, e Entry) error {
-	if x.backend == nil {
-		return nil
-	}
-	if strings.TrimSpace(e.Title) == "" && strings.TrimSpace(e.Body) == "" {
-		return nil
-	}
-	err := x.backend.Index(ctx, e.Type, e.ID, map[string]interface{}{
-		"title":      e.Title,
-		"body_text":  e.Body,
-		"url":        e.Path,
-		"type_label": e.TypeLabel,
-		"page":       e.Page,
-		"live":       e.HasLive && e.Live,
-	})
+// Search asks the backend, and adds the address that each page has now.
+func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
+	found, err := x.backend.Search(ctx, query, opts)
 	if err != nil {
-		return fmt.Errorf("search: indexing %s/%d: %w", e.Type, e.ID, err)
+		return nil, err
 	}
-	return nil
-}
-
-// Remove drops an object from the index.
-func (x *Indexer) Remove(ctx context.Context, contentType string, id uint) error {
-	if x.backend == nil {
-		return nil
-	}
-	return x.backend.Remove(ctx, contentType, id)
-}
-
-// Rebuild empties the content index and indexes the content again.
-func (x *Indexer) Rebuild(ctx context.Context) error {
-	if x.backend == nil {
-		return nil
-	}
-	if err := x.db.WithContext(ctx).Where("1 = 1").Delete(&ContentIndex{}).Error; err != nil {
-		return fmt.Errorf("search: clearing the index: %w", err)
-	}
-
-	for _, pass := range []struct {
-		name string
-		run  func(context.Context) error
-	}{
-		{"pages", x.IndexPages},
-		{"snippets", x.indexSnippets},
-		{"settings", x.indexSettings},
-		{"media", x.indexMedia},
-	} {
-		if err := pass.run(ctx); err != nil {
-			return fmt.Errorf("search: rebuilding %s: %w", pass.name, err)
+	var ids []uint
+	for _, r := range found {
+		if r.Page {
+			ids = append(ids, r.ID)
 		}
 	}
-	return x.backend.RebuildIndex(ctx)
+	urls, err := x.pageStore.URLs(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	for i := range found {
+		if found[i].Page {
+			found[i].URL = urls[found[i].ID]
+		}
+	}
+	return found, nil
+}
+
+// Index writes objects into the index. It removes those without any text.
+func (x *Indexer) Index(ctx context.Context, entries ...Entry) error {
+	var failed []error
+	empty := func(e Entry) bool { return strings.TrimSpace(e.Title) == "" && strings.TrimSpace(e.Body) == "" }
+	for _, e := range entries {
+		if empty(e) {
+			failed = append(failed, x.backend.Remove(ctx, e.Type, e.ID))
+		}
+	}
+	entries = slices.DeleteFunc(slices.Clone(entries), empty)
+	err := x.backend.Index(ctx, entries...)
+	if err != nil && len(entries) > 1 && ctx.Err() == nil {
+		err = nil
+		for _, e := range entries { // one of them is to blame
+			failed = append(failed, x.backend.Index(ctx, e))
+		}
+	}
+	return errors.Join(append(failed, err)...)
+}
+
+func (x *Indexer) Remove(ctx context.Context, contentType string, ids ...uint) error {
+	return x.backend.Remove(ctx, contentType, ids...)
+}
+
+// builtKey marks a finished index in the table of the built-in backends, whichever is used.
+const builtKey = "gotail:built"
+
+func (x *Indexer) mark() ContentIndex {
+	return ContentIndex{ContentType: builtKey, ObjectID: 1, TypeLabel: fmt.Sprintf("%T", x.backend)}
+}
+
+// Built reports whether Rebuild has finished once with this backend.
+func (x *Indexer) Built(ctx context.Context) (bool, error) {
+	var n int64
+	mark := x.mark()
+	err := x.db.WithContext(ctx).Model(&mark).Where("content_type = ? AND type_label = ?", mark.ContentType, mark.TypeLabel).Count(&n).Error
+	return n > 0, err
+}
+
+// Rebuild empties the index and indexes all content again. An object that cannot be indexed
+// is part of the error, but does not stop the rest.
+func (x *Indexer) Rebuild(ctx context.Context) error {
+	if err := x.db.WithContext(ctx).Where("content_type = ?", builtKey).Delete(&ContentIndex{}).Error; err != nil {
+		return err
+	}
+	if err := x.backend.Clear(ctx); err != nil {
+		return err
+	}
+	err := errors.Join(x.IndexPages(ctx), x.indexSnippets(ctx), x.indexSettings(ctx),
+		x.indexRows(ctx, media.NewImage(), func(row any) (Entry, bool) { return ImageEntry(row.(media.ImageModel)), true }),
+		x.indexRows(ctx, media.NewDocument(), func(row any) (Entry, bool) { return DocumentEntry(row.(media.DocumentModel)), true }))
+	if ctx.Err() != nil {
+		return err
+	}
+	mark := x.mark()
+	return errors.Join(err, x.db.WithContext(ctx).Create(&mark).Error)
 }
 
 // IndexPage indexes the stored page p, whose unpublished changes stay out of the index.
@@ -119,22 +121,105 @@ func (x *Indexer) IndexPage(ctx context.Context, p *page.BasePage) error {
 	if p == nil || p.ID == 0 {
 		return nil
 	}
-	base, err := x.pageStore.GetPage(ctx, p.ID)
+	pages, db := x.pageStore, txctx.From(ctx, x.db)
+	if txctx.Has(ctx) {
+		pages = page.NewStore(db)
+	}
+	base, err := pages.GetPage(ctx, p.ID)
 	if errors.Is(err, page.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("search: reading page %d: %w", p.ID, err)
 	}
-	return x.indexPage(ctx, base)
+	return x.indexPages(ctx, db, []page.BasePage{*base})
 }
 
-func (x *Indexer) indexPage(ctx context.Context, base *page.BasePage) error {
-	obj, err := page.MaterializePage(ctx, x.db, base)
+func (x *Indexer) indexPages(ctx context.Context, db *gorm.DB, bases []page.BasePage) error {
+	full, err := page.MaterializePages(ctx, db, bases)
 	if err != nil {
-		return fmt.Errorf("search: reading page %d: %w", base.ID, err)
+		return fmt.Errorf("search: %w", err)
 	}
-	return x.Index(ctx, PageEntry(base, obj))
+	entries := make([]Entry, len(full))
+	for i, p := range full {
+		entries[i] = PageEntry(p.GetBasePage(), p)
+	}
+	return x.Index(ctx, entries...)
+}
+
+func (x *Indexer) IndexPages(ctx context.Context) error {
+	return x.IndexPagesBelow(ctx, &page.BasePage{Path: page.RootPath})
+}
+
+func (x *Indexer) IndexPagesBelow(ctx context.Context, p *page.BasePage) error {
+	pages, err := x.pageStore.GetDescendants(ctx, p)
+	if err != nil {
+		return fmt.Errorf("search: listing pages: %w", err)
+	}
+	var failed []error
+	for some := range slices.Chunk(pages, 200) {
+		failed = append(failed, x.indexPages(ctx, x.db, some))
+	}
+	return errors.Join(failed...)
+}
+
+// AddressesChanged is for after a move or a change of the sites. The built-in backends need
+// nothing then, because Search asks for the addresses; another one may show its own.
+func (x *Indexer) AddressesChanged(ctx context.Context, below *page.BasePage) error {
+	switch x.backend.(type) {
+	case *SimpleBackend, *PostgresFTSBackend:
+		return nil
+	}
+	return x.IndexPagesBelow(ctx, below)
+}
+
+func (x *Indexer) indexRows(ctx context.Context, model any, entry func(row any) (Entry, bool)) error {
+	rows := reflect.New(reflect.SliceOf(reflect.TypeOf(model).Elem()))
+	var failed []error
+	err := x.db.WithContext(ctx).Model(model).FindInBatches(rows.Interface(), 200, func(*gorm.DB, int) error {
+		var entries []Entry
+		for i := range rows.Elem().Len() {
+			if e, ok := entry(rows.Elem().Index(i).Addr().Interface()); ok {
+				entries = append(entries, e)
+			}
+		}
+		failed = append(failed, x.Index(ctx, entries...))
+		return nil
+	}).Error
+	if err != nil {
+		err = fmt.Errorf("search: reading %T: %w", model, err)
+	}
+	return errors.Join(append(failed, err)...)
+}
+
+func (x *Indexer) indexSnippets(ctx context.Context) error {
+	var failed []error
+	for _, reg := range snippet.AllSnippets() {
+		failed = append(failed, x.indexRows(ctx, reg.New(), func(row any) (Entry, bool) { return SnippetEntry(reg, row) }))
+	}
+	return errors.Join(failed...)
+}
+
+func (x *Indexer) indexSettings(ctx context.Context) error {
+	var failed []error
+	for _, reg := range setting.AllSettings() {
+		failed = append(failed, x.IndexSetting(ctx, reg.Proto.TableName()))
+	}
+	return errors.Join(failed...)
+}
+
+// indexOne indexes the row of model with this id, or removes it when it is gone or empty.
+func (x *Indexer) indexOne(ctx context.Context, model any, key string, id uint, entry func() (Entry, bool)) error {
+	err := lookup.First(x.db.WithContext(ctx), model, id)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return fmt.Errorf("search: reading %s/%d: %w", key, id, err)
+	}
+	if err == nil {
+		if e, ok := entry(); ok {
+			return x.Index(ctx, e)
+		}
+	}
+	return x.Remove(ctx, key, id)
 }
 
 // IndexSnippet indexes one snippet row of a registered type.
@@ -143,128 +228,32 @@ func (x *Indexer) IndexSnippet(ctx context.Context, table string, id uint) error
 	if !ok || id == 0 {
 		return nil
 	}
-	inst := reg.New()
-	if err := lookup.First(x.db.WithContext(ctx), inst, id); err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return x.Remove(ctx, snippetKey(table), id)
-		}
-		return fmt.Errorf("search: reading snippet %s/%d: %w", table, id, err)
-	}
-	entry, ok := SnippetEntry(reg, inst)
-	if !ok {
-		// The row may have been indexed before it was emptied.
-		return x.Remove(ctx, snippetKey(table), id)
-	}
-	return x.Index(ctx, entry)
+	row := reg.New()
+	return x.indexOne(ctx, row, SnippetKey(table), id, func() (Entry, bool) { return SnippetEntry(reg, row) })
 }
 
-// IndexSetting indexes the singleton row of a registered setting type.
+// IndexSetting indexes the one row of a registered setting type.
 func (x *Indexer) IndexSetting(ctx context.Context, table string) error {
 	reg, ok := setting.LookupSetting(table)
 	if !ok {
 		return nil
 	}
-	inst := reg.New()
-	if err := lookup.First(x.db.WithContext(ctx), inst); err != nil {
-		if err == gorm.ErrRecordNotFound {
-			// The row may have been indexed before it was deleted.
-			return x.Remove(ctx, settingKey(table), 1)
-		}
+	row := reg.New()
+	if err := lookup.First(x.db.WithContext(ctx), row); err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return fmt.Errorf("search: reading setting %s: %w", table, err)
 	}
-	e, ok := SettingEntry(reg, inst)
-	if !ok {
-		return nil
+	if e, ok := SettingEntry(reg, row); ok {
+		return x.Index(ctx, e)
 	}
-	return x.Index(ctx, e)
+	return x.Remove(ctx, SettingKey(table), settingID)
 }
 
-// IndexImage indexes one image record.
 func (x *Indexer) IndexImage(ctx context.Context, id uint) error {
-	m, err := x.mediaStore.ImageByID(ctx, id)
-	if err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return x.Remove(ctx, MediaImageKey, id)
-		}
-		return fmt.Errorf("search: reading image %d: %w", id, err)
-	}
-	return x.Index(ctx, ImageEntry(m))
+	row := media.NewImage()
+	return x.indexOne(ctx, row, MediaImageKey, id, func() (Entry, bool) { return ImageEntry(row), true })
 }
 
-// IndexDocument indexes one document record.
 func (x *Indexer) IndexDocument(ctx context.Context, id uint) error {
-	m, err := x.mediaStore.DocumentByID(ctx, id)
-	if err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return x.Remove(ctx, MediaDocumentKey, id)
-		}
-		return fmt.Errorf("search: reading document %d: %w", id, err)
-	}
-	return x.Index(ctx, DocumentEntry(m))
-}
-
-// IndexPages indexes every page. A change to the sites changes their URLs.
-func (x *Indexer) IndexPages(ctx context.Context) error {
-	return x.IndexPagesBelow(ctx, &page.BasePage{Path: page.RootPath})
-}
-
-// IndexPagesBelow indexes every page below p. Their URLs change when p moves.
-func (x *Indexer) IndexPagesBelow(ctx context.Context, p *page.BasePage) error {
-	pages, err := x.pageStore.GetDescendants(ctx, p)
-	if err != nil {
-		return fmt.Errorf("search: listing pages: %w", err)
-	}
-	for i := range pages {
-		if err := x.indexPage(ctx, &pages[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (x *Indexer) indexSnippets(ctx context.Context) error {
-	for _, reg := range snippet.AllSnippets() {
-		var ids []uint
-		err := x.db.WithContext(ctx).Model(reg.New()).Pluck("id", &ids).Error
-		if err != nil {
-			return fmt.Errorf("search: listing %s: %w", reg.Proto.TableName(), err)
-		}
-		for _, id := range ids {
-			if err := x.IndexSnippet(ctx, reg.Proto.TableName(), id); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (x *Indexer) indexSettings(ctx context.Context) error {
-	for _, reg := range setting.AllSettings() {
-		if err := x.IndexSetting(ctx, reg.Proto.TableName()); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (x *Indexer) indexMedia(ctx context.Context) error {
-	images, _, err := x.mediaStore.ImagesPage(ctx, media.ImageFilter{})
-	if err != nil {
-		return fmt.Errorf("reading images: %w", err)
-	}
-	for _, img := range images {
-		if err := x.IndexImage(ctx, img.ID); err != nil {
-			return err
-		}
-	}
-	docs, _, err := x.mediaStore.DocumentsPage(ctx, media.DocumentFilter{})
-	if err != nil {
-		return fmt.Errorf("reading documents: %w", err)
-	}
-	for _, doc := range docs {
-		if err := x.IndexDocument(ctx, doc.ID); err != nil {
-			return err
-		}
-	}
-	return nil
+	row := media.NewDocument()
+	return x.indexOne(ctx, row, MediaDocumentKey, id, func() (Entry, bool) { return DocumentEntry(row), true })
 }

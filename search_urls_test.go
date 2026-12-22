@@ -69,7 +69,7 @@ func TestSearchResultsKnowWhereAPageIsNow(t *testing.T) {
 	send("PUT", fmt.Sprintf("sites/%d", site), fmt.Sprintf(`{"hostname":"2026.test","root_page":"%d"}`, year))
 	want("after a new host name", "Harvest", "https://2026.test/harvest")
 
-	if err := env.app.SearchIndexer().Rebuild(context.Background()); err != nil {
+	if err := env.app.Search().Rebuild(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	want("after a rebuild", "Harvest", "https://2026.test/harvest")

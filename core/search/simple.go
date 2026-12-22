@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/txctx"
 )
 
 // ContentIndex is the table of searchable text, with one row per object.
@@ -58,40 +59,45 @@ func NewSimpleBackend(db *gorm.DB) *SimpleBackend {
 	return &SimpleBackend{db: db}
 }
 
-// Index upserts the searchable representation of an object. data may contain
-// "title", "body_text" (plain text), "url", "type_label", "page" and "live".
-func (b *SimpleBackend) Index(ctx context.Context, contentType string, id uint, data map[string]interface{}) error {
-	row := ContentIndex{
-		ContentType: contentType,
-		ObjectID:    id,
-		Title:       strOf(data["title"]),
-		BodyText:    strOf(data["body_text"]),
-		URL:         strOf(data["url"]),
-		TypeLabel:   strOf(data["type_label"]),
-		Page:        boolOf(data["page"]),
-		Live:        boolOf(data["live"]),
-		UpdatedAt:   time.Now().UTC(),
+func (b *SimpleBackend) conn(ctx context.Context) *gorm.DB {
+	return txctx.From(ctx, b.db).Session(&gorm.Session{SkipDefaultTransaction: true})
+}
+
+func (b *SimpleBackend) Index(ctx context.Context, entries ...Entry) error {
+	if len(entries) == 0 {
+		return nil
 	}
-	err := b.db.WithContext(ctx).
+	rows := make([]ContentIndex, len(entries))
+	for i, e := range entries {
+		rows[i] = ContentIndex{
+			ContentType: e.Type, ObjectID: e.ID, Title: e.Title, BodyText: e.Body, URL: e.URL,
+			TypeLabel: e.TypeLabel, Page: e.Page, Live: e.Live, UpdatedAt: time.Now().UTC(),
+		}
+	}
+	err := b.conn(ctx).
 		Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "content_type"}, {Name: "object_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
 				"title", "body_text", "url", "type_label", "page", "live", "updated_at",
 			}),
 		}).
-		Create(&row).Error
+		CreateInBatches(&rows, 200).Error
 	if err != nil {
-		return fmt.Errorf("search: indexing %s/%d: %w", contentType, id, err)
+		return fmt.Errorf("search: indexing %s/%d: %w", entries[0].Type, entries[0].ID, err)
 	}
 	return nil
 }
 
-// Remove drops the index row for (contentType, id).
-func (b *SimpleBackend) Remove(ctx context.Context, contentType string, id uint) error {
-	if err := b.db.WithContext(ctx).
-		Where("content_type = ? AND object_id = ?", contentType, id).
-		Delete(&ContentIndex{}).Error; err != nil {
-		return fmt.Errorf("search: removing %s/%d: %w", contentType, id, err)
+func (b *SimpleBackend) Remove(ctx context.Context, contentType string, ids ...uint) error {
+	if err := b.conn(ctx).Where("content_type = ? AND object_id IN ?", contentType, ids).Delete(&ContentIndex{}).Error; err != nil {
+		return fmt.Errorf("search: removing %s: %w", contentType, err)
+	}
+	return nil
+}
+
+func (b *SimpleBackend) Clear(ctx context.Context) error {
+	if err := b.conn(ctx).Where("1 = 1").Delete(&ContentIndex{}).Error; err != nil {
+		return fmt.Errorf("search: clearing the index: %w", err)
 	}
 	return nil
 }
@@ -105,7 +111,7 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	}
 	queryTerms := terms(query)
 
-	q := b.db.WithContext(ctx).Model(&ContentIndex{})
+	q := b.conn(ctx).Model(&ContentIndex{})
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}
@@ -171,16 +177,10 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	return out, nil
 }
 
-// RebuildIndex only migrates the table: this backend searches it directly.
-func (b *SimpleBackend) RebuildIndex(ctx context.Context) error {
-	if err := b.db.WithContext(ctx).AutoMigrate(&ContentIndex{}); err != nil {
-		return fmt.Errorf("search: rebuilding index: %w", err)
-	}
-	return nil
-}
-
+// terms are the words of a query. Nobody types more than 20, and every one costs a search.
 func terms(query string) []string {
-	return strings.Fields(strings.ToLower(query))
+	words := strings.Fields(strings.ToLower(query))
+	return words[:min(len(words), 20)]
 }
 
 // matchText reports whether text contains term; in fuzzy mode, at the start of a word.
@@ -218,14 +218,4 @@ func excerpt(body, query string, size int) string {
 		s += "…"
 	}
 	return s
-}
-
-func strOf(v interface{}) string {
-	s, _ := v.(string)
-	return s
-}
-
-func boolOf(v interface{}) bool {
-	b, _ := v.(bool)
-	return b
 }

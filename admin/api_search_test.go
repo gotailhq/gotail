@@ -56,7 +56,7 @@ func TestSearchEndpoint(t *testing.T) {
 	ctx := context.Background()
 
 	for _, e := range []search.Entry{
-		{Type: "test.TestPage", ID: 11, Title: "Invoice notes", Body: "march paperwork", Page: true, Live: true, HasLive: true, TypeLabel: "Page", Path: "/invoice-notes"},
+		{Type: "test.TestPage", ID: 11, Title: "Invoice notes", Body: "march paperwork", Page: true, Live: true, TypeLabel: "Page", URL: "/invoice-notes"},
 		{Type: search.SnippetKey("test_authors"), ID: 3, Title: "Ada Lovelace", Body: "wrote invoices", TypeLabel: "Snippet: Authors"},
 		{Type: search.MediaImageKey, ID: 4, Title: "Invoice scan", Body: "a scanned invoice", TypeLabel: "Image"},
 		{Type: search.MediaDocumentKey, ID: 5, Title: "Invoice template", Body: "paperwork", TypeLabel: "Document"},
@@ -66,7 +66,7 @@ func TestSearchEndpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := indexer.Index(ctx, search.Entry{Type: "test.TestPage", ID: 12, Title: "Invoice draft", Body: "unfinished", Page: true, Live: false, HasLive: true, TypeLabel: "Page"}); err != nil {
+	if err := indexer.Index(ctx, search.Entry{Type: "test.TestPage", ID: 12, Title: "Invoice draft", Body: "unfinished", Page: true, Live: false, TypeLabel: "Page"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -132,7 +132,7 @@ func TestSearchRespectsPermissions(t *testing.T) {
 	ctx := context.Background()
 
 	for _, e := range []search.Entry{
-		{Type: "test.TestPage", ID: 21, Title: "Invoice notes", Body: "paper", Page: true, Live: true, HasLive: true, TypeLabel: "Page"},
+		{Type: "test.TestPage", ID: 21, Title: "Invoice notes", Body: "paper", Page: true, Live: true, TypeLabel: "Page"},
 		{Type: search.SnippetKey("test_authors"), ID: 3, Title: "Invoice author", Body: "paper", TypeLabel: "Snippet: Authors"},
 		{Type: search.MediaImageKey, ID: 4, Title: "Invoice scan", Body: "paper", TypeLabel: "Image"},
 		{Type: "setting:test_site_settings", ID: 1, Title: "Invoice settings", Body: "paper", TypeLabel: "Setting"},
@@ -223,5 +223,21 @@ func TestSearchWithoutIndexer(t *testing.T) {
 	srv.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("search without an indexer = %d, want 404", w.Code)
+	}
+}
+
+func TestSearchFindsWhatTheAccountMaySee(t *testing.T) {
+	env := newEnv(t)
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermMediaView)
+	entries := []search.Entry{{Type: search.MediaImageKey, ID: 1, Title: "Harvest photo"}}
+	for i := range uint(100) {
+		entries = append(entries, search.Entry{Type: "test.TestPage", ID: i + 1, Title: fmt.Sprintf("Harvest %d", i), Page: true, Live: true})
+	}
+	if err := search.NewIndexer(page.NewStore(env.db), search.NewSimpleBackend(env.db)).Index(context.Background(), entries...); err != nil {
+		t.Fatal(err)
+	}
+	_, out := doJSON(t, env, "GET", "/admin/api/search?q=harvest", env.editor, nil)
+	if rows := searchRows(t, out); len(rows) != 1 || !hasTitle(rows, "Harvest photo") {
+		t.Errorf("somebody who may only see images finds %v", rows)
 	}
 }
