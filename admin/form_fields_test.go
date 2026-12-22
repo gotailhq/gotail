@@ -59,10 +59,17 @@ func formValues(out map[string]any) map[string]string {
 	for _, raw := range out["fields"].([]any) {
 		f := raw.(map[string]any)
 		v, _ := f["value"].(string)
-		if f["kind"] == "checkbox" {
+		switch f["kind"] {
+		case "checkbox":
 			v = ""
 			if f["checked"] == true {
 				v = "1"
+			}
+		case "select":
+			for _, o := range f["options"].([]any) {
+				if option := o.(map[string]any); option["selected"] == true {
+					v = option["value"].(string)
+				}
 			}
 		}
 		vals[f["name"].(string)] = v

@@ -18,7 +18,7 @@ export type RedirectRow = {
   to_url?: string;
   page_id: number | null;
   url: string;
-  permanent: boolean;
+  temporary: boolean;
   site_id: number;
   hostname?: string;
   created_at: string;
@@ -124,15 +124,9 @@ export function RedirectsPage() {
                           )}
                         </Table.Cell>
                         <Table.Cell>
-                          {r.permanent ? (
-                            <Chip color="accent" variant="soft">
-                              Permanent
-                            </Chip>
-                          ) : (
-                            <Chip color="default" variant="soft">
-                              Temporary
-                            </Chip>
-                          )}
+                          <Chip color={r.temporary ? "default" : "accent"} variant="soft">
+                            {r.temporary ? "Temporary" : "Permanent"}
+                          </Chip>
                         </Table.Cell>
                         <Table.Cell style={{ textAlign: "right" }}>
                           <div className="flex items-center justify-end gap-1">

@@ -231,3 +231,28 @@ func mustID(t *testing.T, s string) uint {
 	}
 	return out
 }
+
+// The body is built from the form, the way the admin does it.
+func TestTemporaryRedirectCheckbox(t *testing.T) {
+	env := newEnv(t)
+	createTestSite(t, env)
+	_, out := doJSON(t, env, "GET", "/admin/api/redirects/new?path=/sale", env.admin, nil)
+	vals := formValues(out)
+	vals["url"] = "https://example.com/"
+	for name := range vals {
+		if f := fieldByName(t, out, name); f["label"] == "Temporary redirect" {
+			vals[name] = "1"
+		}
+	}
+	w, out := doJSON(t, env, "POST", "/admin/api/redirects", env.admin, vals)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	var stored redirect.Redirect
+	if err := env.db.First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !stored.Temporary {
+		t.Error("the ticked checkbox stored a permanent redirect")
+	}
+}

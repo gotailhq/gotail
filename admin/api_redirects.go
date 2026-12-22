@@ -95,7 +95,7 @@ func (s *Server) redirectDestinationFields(ctx context.Context, rd *redirect.Red
 			HelpText: "A page keeps the redirect working when it moves again. It has to be published: a redirect to a draft would put the draft in front of visitors."},
 		{Name: "url", Label: "…or to a URL", Kind: "text",
 			HelpText: "An absolute URL (https://example.com/…) or a site-relative path (/news). For a file, another site, or a path that was never a page here. Filled in, this wins over the page."},
-		{Name: "permanent", Label: "Temporary redirect", Kind: "checkbox",
+		{Name: "temporary", Label: "Temporary redirect", Kind: "checkbox",
 			HelpText: "Off sends 301, which clients and search engines remember: a redirect is usually permanent. Turn it on for a temporary move, which sends 302 and is not remembered."},
 	}
 	if rd == nil {
@@ -109,7 +109,7 @@ func (s *Server) redirectDestinationFields(ctx context.Context, rd *redirect.Red
 			}
 		case "url":
 			fields[i].Value = rd.URL
-		case "permanent":
+		case "temporary":
 			fields[i].Checked = rd.Temporary
 		}
 	}
