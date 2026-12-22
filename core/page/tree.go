@@ -674,37 +674,43 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	return nil
 }
 
-// DeletePage soft-deletes the page, and its descendants when cascade is true. The page
-// types' own fields are deleted permanently.
+// DeletePage soft-deletes the page and everything below it. Without cascade it refuses a
+// page that has children. The page types' own fields are deleted permanently.
 func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error {
-	// Loaded before the delete, for the after_delete hooks.
-	full, err := s.GetMaterialized(ctx, p.ID)
+	stored, err := s.GetPage(ctx, p.ID)
 	if err != nil {
-		full = nil
+		return err
+	}
+	if IsRoot(stored) {
+		return errors.New("page: cannot delete the root page")
+	}
+	descendants, err := s.GetDescendants(ctx, stored)
+	if err != nil {
+		return err
+	}
+	if len(descendants) > 0 && !cascade {
+		return fmt.Errorf("page: cannot delete %q while it has pages below it", stored.Title)
+	}
+	// Loaded before the delete, for the after_delete hooks.
+	var deleted []PageInterface
+	for _, base := range append([]BasePage{*stored}, descendants...) {
+		if full, err := MaterializePage(ctx, s.db, &base); err == nil {
+			deleted = append(deleted, full)
+		}
 	}
 
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var ids []uint
-		q := tx.Model(&BasePage{}).Where("id = ?", p.ID)
-		if cascade {
-			q = s.subtreeWhere(tx.Model(&BasePage{}), p.Path, true)
-		}
-		if err := q.Pluck("id", &ids).Error; err != nil {
+		if err := s.subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Pluck("id", &ids).Error; err != nil {
 			return err
 		}
 		if err := deleteExtras(ctx, tx, ids); err != nil {
 			return err
 		}
-
-		if err := tx.Delete(&BasePage{}, p.ID).Error; err != nil {
+		if err := s.subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Delete(nil).Error; err != nil {
 			return err
 		}
-		if cascade {
-			if err := s.subtreeWhere(tx.Model(&BasePage{}), p.Path, false).Delete(nil).Error; err != nil {
-				return err
-			}
-		}
-		oldParentPath := parentPathOf(p.Path)
+		oldParentPath := parentPathOf(stored.Path)
 		if oldParentPath != "" {
 			var oldParent BasePage
 			if err := tx.Where("path = ?", string(oldParentPath)).First(&oldParent).Error; err == nil {
@@ -718,7 +724,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		return err
 	}
 
-	if full != nil {
+	for _, full := range deleted {
 		RunAfterDelete(ctx, full)
 	}
 	return nil
