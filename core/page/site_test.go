@@ -201,3 +201,26 @@ func TestLookupsThatFindNothingAreQuiet(t *testing.T) {
 		t.Errorf("missing page = %v, want ErrNotFound", err)
 	}
 }
+
+func TestEnsureDefaultSiteChangesURLs(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	home := mustCreate(t, s, root, "home")
+	url := func() string {
+		t.Helper()
+		p, err := s.GetPage(ctx, home.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.GetURL()
+	}
+	if got := url(); got != "/home" {
+		t.Fatalf("URL without a site = %q", got)
+	}
+	if err := s.EnsureDefaultSite(ctx, "localhost", home.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := url(); got != "/" {
+		t.Errorf("URL of the site's root page = %q, want /", got)
+	}
+}

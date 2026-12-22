@@ -132,7 +132,11 @@ func (s *Store) EnsureDefaultSite(ctx context.Context, hostname string, rootPage
 		return nil
 	}
 	site := Site{Hostname: hostname, Port: 80, RootPageID: rootPageID, IsDefaultSite: true}
-	return s.db.WithContext(ctx).Create(&site).Error
+	if err := s.db.WithContext(ctx).Create(&site).Error; err != nil {
+		return err
+	}
+	s.siteChanged(ctx)
+	return nil
 }
 
 // ListSites returns all sites ordered by id.
