@@ -60,7 +60,7 @@ func TestServerFailuresGoToTheLog(t *testing.T) {
 		if w.Code != http.StatusInternalServerError || !strings.HasPrefix(fmt.Sprint(out["error"]), "Something went wrong") {
 			t.Errorf("%s: %d %v", tc.method, w.Code, out)
 		}
-		if !strings.Contains(log.String(), tc.path) || !strings.Contains(log.String(), "no such table") {
+		if !strings.Contains(log.String(), tc.path) || !strings.Contains(log.String(), "test_authors") {
 			t.Errorf("%s: the log says %q", tc.method, log.String())
 		}
 	}

@@ -59,7 +59,7 @@ func TestSnippetRestoreIsASave(t *testing.T) {
 		t.Errorf("the search does not know the restored name: %+v, %v", hits, err)
 	}
 
-	if err := env.db.Exec(`UPDATE revisions SET data = REPLACE(data, 'Restore Me', 'Restore Refused') WHERE id = ?`, first).Error; err != nil {
+	if err := env.db.Exec(`UPDATE revisions SET data = ? WHERE id = ?`, `{"name":"Restore Refused"}`, first).Error; err != nil {
 		t.Fatal(err)
 	}
 	w, out := doJSON(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, first), env.admin, nil)

@@ -163,13 +163,23 @@ func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 
 func explain(t *testing.T, db *gorm.DB, sql string) string {
 	t.Helper()
-	var rows []struct{ Detail string }
-	if err := db.Raw("EXPLAIN QUERY PLAN " + sql).Scan(&rows).Error; err != nil {
+	var rows []struct {
+		Detail string // SQLite
+		Plan   string `gorm:"column:QUERY PLAN"` // PostgreSQL
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if tx.Dialector.Name() == "postgres" {
+			tx.Exec("SET LOCAL enable_seqscan = off") // or it reads so small a table whole
+			return tx.Raw("EXPLAIN " + sql).Scan(&rows).Error
+		}
+		return tx.Raw("EXPLAIN QUERY PLAN " + sql).Scan(&rows).Error
+	})
+	if err != nil {
 		t.Fatalf("explaining %s: %v", sql, err)
 	}
 	details := make([]string, 0, len(rows))
 	for _, r := range rows {
-		details = append(details, r.Detail)
+		details = append(details, r.Detail+r.Plan)
 	}
 	return strings.Join(details, "; ")
 }
@@ -229,8 +239,7 @@ func slugsOf(pages []page.BasePage) []string {
 	return out
 }
 
-// TestSubtreeReadIsIndexed: subtree reads must use the path index. An index on deleted_at
-// would make SQLite pick that one instead.
+// An index on deleted_at would make SQLite ignore the one on the path.
 func TestSubtreeReadIsIndexed(t *testing.T) {
 	registerTestTypes(t)
 	ctx := context.Background()

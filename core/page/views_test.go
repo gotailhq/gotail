@@ -178,8 +178,12 @@ func TestCreateViewsIsIdempotentAndKeepsForeignViews(t *testing.T) {
 	}
 
 	count := func(name string) int64 {
+		catalog := "sqlite_master WHERE type = 'view' AND name = ?"
+		if db.Dialector.Name() == "postgres" {
+			catalog = "pg_views WHERE viewname = ?"
+		}
 		var n int64
-		if err := db.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'view' AND name = ?", name).Scan(&n).Error; err != nil {
+		if err := db.Raw("SELECT COUNT(*) FROM "+catalog, name).Scan(&n).Error; err != nil {
 			t.Fatal(err)
 		}
 		return n

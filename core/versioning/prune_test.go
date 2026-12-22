@@ -2,6 +2,7 @@ package versioning_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -42,7 +43,7 @@ func TestPruneToMaxPerObject(t *testing.T) {
 	if len(page) != 2 {
 		t.Fatalf("page kept %d revisions, want 2", len(page))
 	}
-	if got := string(page[0].Data); got != `{"n":3}` {
+	if got := strings.ReplaceAll(string(page[0].Data), " ", ""); got != `{"n":3}` {
 		t.Errorf("newest page revision = %s, want the last written", got)
 	}
 	snip, _ := store.ListRevisions(ctx, "snippet:authors", 2)

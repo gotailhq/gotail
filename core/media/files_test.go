@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
@@ -36,8 +38,6 @@ func newProbeStore(t *testing.T) (*media.Store, *recordingStorage) {
 	return media.NewStore(db, rec), rec
 }
 
-// TestStoredPathsCarryNoDate checks each kind's directory, and that no
-// path carries a date.
 func TestStoredPathsCarryNoDate(t *testing.T) {
 	store, _ := newProbeStore(t)
 	ctx := context.Background()
@@ -350,11 +350,9 @@ func TestAFailedUploadLeavesNoFileAndHurtsNoOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"images", "documents"} {
-		if err := db.Exec(`CREATE TRIGGER refuse_` + table + ` BEFORE INSERT ON ` + table +
-			` BEGIN SELECT RAISE(ABORT, 'refused'); END`).Error; err != nil {
-			t.Fatal(err)
-		}
+	refused := errors.New("refused")
+	if err := db.Callback().Create().Before("gorm:create").Register("test:refuse", func(tx *gorm.DB) { _ = tx.AddError(refused) }); err != nil {
+		t.Fatal(err)
 	}
 	before := len(storage.paths)
 	if _, err := store.Upload(ctx, "one", bytes.NewReader(body), 0); err == nil {

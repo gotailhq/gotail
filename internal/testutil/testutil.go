@@ -23,6 +23,9 @@ const SecretKey = "gotail-test-secret-key-that-is-long-enough"
 // built once per set of models and copied per test.
 func NewTestDB(t *testing.T, models ...any) *gorm.DB {
 	t.Helper()
+	if server := os.Getenv(postgresServer); server != "" {
+		return newPostgres(t, server, models)
+	}
 	src, err := templateDB(models)
 	if err != nil {
 		t.Fatalf("building the test schema: %v", err)
@@ -38,6 +41,9 @@ func NewTestDB(t *testing.T, models ...any) *gorm.DB {
 // NewMemoryDB opens an empty in-memory SQLite database, closed with the test.
 func NewMemoryDB(t *testing.T) *gorm.DB {
 	t.Helper()
+	if server := os.Getenv(postgresServer); server != "" {
+		return newPostgres(t, server, nil)
+	}
 	return open(t, ":memory:")
 }
 
