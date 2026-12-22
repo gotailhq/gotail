@@ -22,7 +22,7 @@ func (s Snapshot) Value() (driver.Value, error) {
 	if len(s) == 0 {
 		return nil, nil
 	}
-	return []byte(s), nil
+	return string(s), nil
 }
 
 // Scan implements sql.Scanner.

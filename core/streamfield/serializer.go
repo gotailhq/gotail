@@ -4,13 +4,15 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+
+	"github.com/gotailhq/gotail/internal/samejson"
 )
 
 // GormDataType declares the column type. SQLite accepts jsonb as well as Postgres.
 func (s Schema[T]) GormDataType() string { return "jsonb" }
 
 // Value serializes the stream as {"items":[...]}, with every payload in its canonical
-// shape.
+// shape. It is text, because without prepared statements pgx sends bytes as a bytea.
 func (s Schema[T]) Value() (driver.Value, error) {
 	wire := struct {
 		Items []TypedBlock `json:"items"`
@@ -22,10 +24,10 @@ func (s Schema[T]) Value() (driver.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return b, nil
+	b, err = samejson.Canonical(b)
+	return string(b), err
 }
 
-// canonicalItems returns a copy of the items with their payloads in canonical shape.
 func (s Schema[T]) canonicalItems() []TypedBlock {
 	if s.Items == nil {
 		return nil
@@ -76,14 +78,9 @@ func (s Schema[T]) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, ok := v.([]byte)
-	if !ok {
-		return nil, fmt.Errorf("streamfield: unexpected Value type %T", v)
-	}
-	return b, nil
+	return []byte(v.(string)), nil
 }
 
-// UnmarshalJSON decodes the schema from its stored form.
 func (s *Schema[T]) UnmarshalJSON(data []byte) error {
 	if len(data) == 0 || string(data) == "null" {
 		s.Items = nil

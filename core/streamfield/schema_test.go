@@ -69,7 +69,7 @@ func TestSchemaValueScanRoundTrip(t *testing.T) {
 	var wire struct {
 		Items []streamfield.TypedBlock `json:"items"`
 	}
-	if err := json.Unmarshal(raw.([]byte), &wire); err != nil {
+	if err := json.Unmarshal([]byte(raw.(string)), &wire); err != nil {
 		t.Fatalf("Value() output not JSON: %v", err)
 	}
 	if len(wire.Items) != 3 || wire.Items[0].Type != "char" {
@@ -107,7 +107,7 @@ func TestRemovedBlockTypeStillLoads(t *testing.T) {
 	if err := s.Scan(raw); err != nil {
 		t.Fatal(err)
 	}
-	if stored, _ := s.Value(); string(stored.([]byte)) != raw {
+	if stored, _ := s.Value(); stored != raw {
 		t.Errorf("the content changed: %s", stored)
 	}
 	if out := s.Content(); !strings.Contains(string(out), "Hi") {
@@ -206,10 +206,10 @@ func TestPayloadShapes(t *testing.T) {
 	for _, want := range []string{
 		`{"type":"char","value":"Hello"}`,
 		`{"type":"rich_text","value":"\u003cp\u003eWorld\u003c/p\u003e"}`, // json.Marshal escapes HTML in a raw payload
-		`{"type":"block_quote","value":{"content":"Quoted","citation":"me"}}`,
+		`{"type":"block_quote","value":{"citation":"me","content":"Quoted"}}`,
 		`{"type":"limited","value":{"text":"kept"}}`,
 	} {
-		if !strings.Contains(string(raw.([]byte)), want) {
+		if !strings.Contains(raw.(string), want) {
 			t.Errorf("stored shape %s missing %s", raw, want)
 		}
 	}
