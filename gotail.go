@@ -648,6 +648,16 @@ func (a *App) rebuildSearchIndex() {
 // mountPublicSite always mounts media and static files. It mounts pages, the sitemap and
 // robots.txt only when a registered page type has a template.
 func (a *App) mountPublicSite() {
+	// Process-wide: {{.Body.Content}} in a template cannot carry a request context.
+	streamfield.SetDefaultResolvers(streamfield.DefaultResolvers{
+		Media:        a.resolveMedia,
+		Document:     a.resolveDocument,
+		Snippet:      a.renderSnippet,
+		Page:         a.resolvePageURL,
+		PageInfo:     a.resolvePageInfo,
+		DocumentType: a.resolveDocumentType,
+		ImageType:    a.resolveImageType,
+	})
 	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL).UseCache(a.appCache).
 		UseFavicon(adminFavicon()).
 		WithRedirects(a.redirects()).
@@ -655,17 +665,6 @@ func (a *App) mountPublicSite() {
 	if page.AnyPublicTemplate() {
 		h.Register(a.mux)
 		a.publicSite.Store(true)
-
-		// Process-wide: {{.Body.Content}} in a template cannot carry a request context.
-		streamfield.SetDefaultResolvers(streamfield.DefaultResolvers{
-			Media:        a.resolveMedia,
-			Document:     a.resolveDocument,
-			Snippet:      a.renderSnippet,
-			Page:         a.resolvePageURL,
-			PageInfo:     a.resolvePageInfo,
-			DocumentType: a.resolveDocumentType,
-			ImageType:    a.resolveImageType,
-		})
 	} else {
 		h.RegisterAssets(a.mux)
 	}

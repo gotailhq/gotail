@@ -15,7 +15,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
@@ -234,6 +237,7 @@ func TestAPIOnlyMode(t *testing.T) {
 	page.ResetPageTypes()
 	// The default root path is cached process-wide: drop the one of an earlier test.
 	page.ResetDefaults()
+	streamfield.ResetDefaultResolvers()
 	page.RegisterPageType(&apiOnlyPage{})
 
 	staticDir := t.TempDir()
@@ -255,6 +259,14 @@ func TestAPIOnlyMode(t *testing.T) {
 
 	if !app.APIOnly() || app.HasPublicSite() {
 		t.Fatalf("APIOnly() = %v, HasPublicSite() = %v with no template anywhere", app.APIOnly(), app.HasPublicSite())
+	}
+
+	doc := media.Document{Title: "Price list", File: "prices.pdf"}
+	if err := app.DB().Create(&doc).Error; err != nil {
+		t.Fatal(err)
+	}
+	if html, err := (blocks.DocumentChooserBlock{DocumentID: doc.ID}).RenderPublic(context.Background()); err != nil || !strings.Contains(string(html), "Price list") {
+		t.Errorf("a chosen document renders as %q, %v", html, err)
 	}
 
 	mux := app.Mux()
