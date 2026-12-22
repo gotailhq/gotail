@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -252,15 +253,11 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	base.Title = in.Title
 	base.Slug = in.Slug
 	if err := s.pages.CreatePage(ctx, &parent, p); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+		pageSaveError(w, err, http.StatusBadRequest)
 		return
 	}
 	if sess := currentSession(r); sess != nil {
-		status := "draft"
-		if p.GetBasePage().Live {
-			status = "published"
-		}
-		s.recordPageRevision(ctx, p, sess.UserID, "Created", status)
+		s.recordPageRevision(ctx, p, sess.UserID, "Created", pageStatus(base))
 	}
 	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }
@@ -278,7 +275,7 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 			"type":                    base.ContentType,
 			"live":                    base.Live,
 			"has_unpublished_changes": base.HasUnpublishedChanges,
-			"breadcrumbs":             s.pageBreadcrumbs(r.Context(), base),
+			"breadcrumbs":             s.pageBreadcrumbs(r.Context(), obj.GetBasePage()),
 		},
 		"fields": pageFormFields(obj),
 	})
@@ -338,15 +335,11 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.pages.SavePage(r.Context(), obj); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+		pageSaveError(w, err, http.StatusBadRequest)
 		return
 	}
 	if sess := currentSession(r); sess != nil {
-		status := "draft"
-		if obj.GetBasePage().Live {
-			status = "published + draft"
-		}
-		s.recordPageRevision(r.Context(), obj, sess.UserID, "Draft saved", status)
+		s.recordPageRevision(r.Context(), obj, sess.UserID, "Draft saved", pageStatus(b))
 	}
 	writeJSON(w, http.StatusOK, H{"message": "Draft saved"})
 }
@@ -358,11 +351,36 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.pages.Publish(r.Context(), obj); err != nil {
-		apiError(w, http.StatusInternalServerError, "publish: "+err.Error())
+		pageSaveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.markLatestRevisionPublished(r.Context(), obj)
 	writeJSON(w, http.StatusOK, H{"message": "Page published"})
+}
+
+// pageStatus names a page's state for its revision history.
+func pageStatus(b *page.BasePage) string {
+	switch {
+	case b.Live && b.HasUnpublishedChanges:
+		return "published + draft"
+	case b.Live:
+		return "published"
+	default:
+		return "draft"
+	}
+}
+
+// pageSaveError reports why a page was not stored. A refused slug blames its field, and any
+// other error answers with status.
+func pageSaveError(w http.ResponseWriter, err error, status int) {
+	switch {
+	case errors.Is(err, page.ErrSlugTaken):
+		apiFieldError(w, http.StatusConflict, "Another page here already uses this slug.", "slug")
+	case errors.Is(err, page.ErrInvalidSlug):
+		apiFieldError(w, http.StatusBadRequest, "A slug may have only lowercase letters, digits, hyphens and underscores.", "slug")
+	default:
+		apiError(w, status, err.Error())
+	}
 }
 
 // apiPageUnpublish takes the live page back to draft state.

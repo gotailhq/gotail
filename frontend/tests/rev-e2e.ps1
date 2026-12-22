@@ -68,7 +68,7 @@ $cmp = $out | ConvertFrom-Json
 Write-Output ("compare has_changes: " + $cmp.has_changes)
 if ($cmp.has_changes -ne $true) { Write-Output "FAIL compare expected changes"; exit 1 }
 
-# 8. restore older revision -> content reverts and page is published
+# 8. restore older revision -> its content becomes the draft
 $out = DoCurl "$base/admin/api/pages/5/revisions/$older/restore" "POST" $cookie $null
 Write-Output ("restore: " + $out.Trim())
 $out = DoCurl "$base/admin/api/pages/5" $null $cookie $null
@@ -79,12 +79,12 @@ Write-Output ("after restore: live=" + $live + " bodyHasA=" + ($bodyVal -match "
 if ($live -ne $true) { Write-Output "FAIL page not live after restore"; exit 1 }
 if ($bodyVal -notmatch "Rev A text") { Write-Output "FAIL restored body missing Rev A text"; exit 1 }
 
-# 9. revisions list now points latest at the restored revision
+# 9. the restore is the newest entry of the history
 $out = DoCurl "$base/admin/api/pages/5/revisions" $null $cookie $null
 $revs2 = $out | ConvertFrom-Json
 Write-Output ("latest after restore: " + $revs2.latest_revision_id)
-if ($revs2.latest_revision_id -ne $older) { Write-Output "FAIL latest_revision_id not restored"; exit 1 }
-if ($revs2.revisions[0].status -ne "published") { Write-Output ("FAIL restored revision status: " + $revs2.revisions[0].status); exit 1 }
+if ($revs2.latest_revision_id -ne $revs2.revisions[0].id) { Write-Output "FAIL latest_revision_id is not the restore"; exit 1 }
+if ($revs2.revisions[0].status -ne "published + draft") { Write-Output ("FAIL restored revision status: " + $revs2.revisions[0].status); exit 1 }
 
 # 10. saving on a live page stamps the new revision "published + draft"
 $payloadC = @{ title = "A StreamField Article"; slug = "streamfield-article"; meta_title = ""; meta_description = ""; body = $itemsA } + $extra | ConvertTo-Json -Compress

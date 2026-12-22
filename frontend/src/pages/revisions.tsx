@@ -44,8 +44,7 @@ function short(s: string, n = 160): string {
 
 // The history screen, for pages and snippets alike: the API is the same four
 // calls under a different base path, and the only wording that changes is the
-// noun — plus what restoring means, since a page is published and a snippet is
-// simply live.
+// noun, plus what restoring means: a page gets a draft, a snippet is live at once.
 export function PageRevisionsPage() {
   return <RevisionsPage kind="page" />;
 }
@@ -123,7 +122,7 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
     return api
       .post<{ message: string }>(`${base}/${revId}/restore`)
       .then(async () => {
-        setNotice(isSnippet ? `Revision #${revId} restored.` : `Revision #${revId} restored and published.`);
+        setNotice(isSnippet ? `Revision #${revId} restored.` : `Revision #${revId} is now the page's draft. Publish the page to put it on the site.`);
         // The restored content is what the object and every listing of it now
         // holds.
         await invalidateApi(isSnippet ? "/snippets" : "/pages");
@@ -272,11 +271,11 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
                                     title="Restore this revision?"
                                     body={
                                       <>
-                                        {isSnippet ? (<>The snippet will be replaced with revision <strong>#{r.id}</strong>. Every page using it shows the new content immediately.</>) : (<>The page content will be replaced with revision <strong>#{r.id}</strong> and published.</>)}
+                                        {isSnippet ? (<>The snippet will be replaced with revision <strong>#{r.id}</strong>. Every page using it shows the new content immediately.</>) : (<>Revision <strong>#{r.id}</strong> becomes the page's draft. Visitors see it once the page is published.</>)}
                                       </>
                                     }
                                     label="Restore"
-                                    confirmLabel={isSnippet ? "Restore" : "Restore & publish"}
+                                    confirmLabel="Restore"
                                     action={() => restore(r.id)}
                                   />
                                 )}

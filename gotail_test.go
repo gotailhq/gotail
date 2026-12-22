@@ -749,6 +749,12 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body.String())
 	}
+	if env.has(t, "subject", "Invoice notes") {
+		t.Error("the draft of a live page was indexed")
+	}
+	if w, _ := env.do(t, "POST", "/admin/api/pages/"+id+"/publish", ""); w.Code != http.StatusOK {
+		t.Fatalf("publish the edit: %d %s", w.Code, w.Body.String())
+	}
 	if env.has(t, "paperwork", "Invoice notes") {
 		t.Error("the text a page no longer has still matches it")
 	}

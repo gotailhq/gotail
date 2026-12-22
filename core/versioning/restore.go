@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// RestoreRevision overwrites the live object with the revision and marks it published.
+// RestoreRevision writes the revision's content back with the LiveWriter.
 func (s *Store) RestoreRevision(ctx context.Context, revisionID uint) error {
 	if s.liveWriter == nil {
 		return fmt.Errorf("versioning: no live writer configured")
@@ -21,5 +21,5 @@ func (s *Store) RestoreRevision(ctx context.Context, revisionID uint) error {
 	if err := s.liveWriter(ctx, rev.ContentType, rev.ObjectID, data); err != nil {
 		return fmt.Errorf("versioning: restoring revision %d: %w", revisionID, err)
 	}
-	return s.MarkPublished(ctx, revisionID)
+	return nil
 }

@@ -204,11 +204,23 @@ func (s *Store) subtreeQuery(ctx context.Context, tx *gorm.DB, path Ltree) *gorm
 
 // GetPage loads a BasePage by ID.
 func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
+	p, err := readPage(s.db.WithContext(ctx), id)
+	if err != nil {
+		return nil, err
+	}
+	s.stampURLBases(ctx, p)
+	return p, nil
+}
+
+func readPage(tx *gorm.DB, id uint) (*BasePage, error) {
 	var p BasePage
-	if err := s.db.WithContext(ctx).First(&p, id).Error; err != nil {
+	err := tx.First(&p, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
-	s.stampURLBases(ctx, &p)
+	if err != nil {
+		return nil, fmt.Errorf("page: reading page %d: %w", id, err)
+	}
 	return &p, nil
 }
 
@@ -358,8 +370,8 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	return nil
 }
 
-// SavePage stores the page's fields. A changed slug rewrites the paths of the whole
-// subtree, except on the root, whose path is fixed.
+// SavePage stores p. The changes to a live page are kept as a draft, which GetDraft reads
+// and Publish puts on the site.
 func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
 	if base == nil {
@@ -373,63 +385,63 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 	}
 
 	oldURL := s.urlOf(ctx, base.ID)
-	pathChanged := false
+	renamed := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing BasePage
-		if err := tx.First(&existing, base.ID).Error; err != nil {
-			return ErrNotFound
-		}
-
-		slugChanged := !IsRoot(base) && existing.Slug != base.Slug
-		if slugChanged {
-			if err := checkPathFree(tx, parentPathOf(existing.Path).ChildPath(base.Slug)); err != nil {
-				return err
-			}
-			if err := s.renameSubtreePaths(tx, &existing, base.Slug); err != nil {
-				return err
-			}
-			base.Path = existing.Path
-			base.URLPath = existing.URLPath
-			pathChanged = true
-		}
-
-		extrasChg, err := extrasChanged(ctx, tx, &existing, p)
+		existing, err := readPage(tx, base.ID)
 		if err != nil {
 			return err
 		}
-		changed := extrasChg ||
-			existing.Title != base.Title ||
-			slugChanged ||
-			existing.SortOrder != base.SortOrder ||
-			seoChanged(existing.SEOFields, base.SEOFields)
-		hasUnpublishedChanges := false
-		if existing.Live && changed {
-			hasUnpublishedChanges = true
+		base.Live = existing.Live
+		if existing.Live && !IsRoot(existing) {
+			return saveDraft(ctx, tx, existing, p)
 		}
-
-		// A map, because Updates skips the zero values of a struct.
-		updates := map[string]any{
-			"title":                   base.Title,
-			"slug":                    base.Slug,
-			"has_unpublished_changes": hasUnpublishedChanges,
-		}
-		for column, value := range seoColumns(base.SEOFields) {
-			updates[column] = value
-		}
-		if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
-			return err
-		}
-		return saveExtras(ctx, tx, p)
+		base.HasUnpublishedChanges = false
+		renamed, err = s.writePage(ctx, tx, existing, p, map[string]any{"has_unpublished_changes": false})
+		return err
 	})
 	if err != nil {
 		return err
 	}
 
+	if renamed {
+		s.siteChanged(ctx)
+	}
 	RunAfterSave(ctx, p)
-	if pathChanged {
-		s.afterPathChange(ctx, p, oldURL)
+	if renamed {
+		s.reportMove(ctx, p, oldURL)
 	}
 	return nil
+}
+
+// writePage writes p's content over the stored page existing, with the columns in updates,
+// and drops its draft. A changed slug rewrites the paths of the whole subtree, except on
+// the root, whose path is fixed.
+func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInterface, updates map[string]any) (renamed bool, err error) {
+	base := p.GetBasePage()
+	if !IsRoot(existing) && existing.Slug != base.Slug {
+		if err := checkPathFree(tx, parentPathOf(existing.Path).ChildPath(base.Slug)); err != nil {
+			return false, err
+		}
+		if err := s.renameSubtreePaths(tx, existing, base.Slug); err != nil {
+			return false, err
+		}
+		base.Path = existing.Path
+		base.URLPath = existing.URLPath
+		renamed = true
+	}
+	// A map, because Updates skips the zero values of a struct.
+	updates["title"] = base.Title
+	updates["slug"] = base.Slug
+	for column, value := range seoColumns(base.SEOFields) {
+		updates[column] = value
+	}
+	if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
+		return false, err
+	}
+	if err := deleteDrafts(tx, base.ID); err != nil {
+		return false, err
+	}
+	return renamed, saveExtras(ctx, tx, p)
 }
 
 // urlOf returns the stored page's URL, or "" when it has none.
@@ -441,10 +453,8 @@ func (s *Store) urlOf(ctx context.Context, id uint) string {
 	return p.GetURL()
 }
 
-// afterPathChange expires the cached site roots, one of which may have moved, and then
-// reports the page's new URL.
-func (s *Store) afterPathChange(ctx context.Context, p PageInterface, oldURL string) {
-	s.siteChanged(ctx)
+// reportMove runs the after_move hooks when p's URL is no longer oldURL.
+func (s *Store) reportMove(ctx context.Context, p PageInterface, oldURL string) {
 	base := p.GetBasePage()
 	s.stampURLBases(ctx, base)
 	if newURL := base.GetURL(); newURL != oldURL {
@@ -452,7 +462,7 @@ func (s *Store) afterPathChange(ctx context.Context, p PageInterface, oldURL str
 	}
 }
 
-// seoColumns must list every SEO field: SavePage and Publish write only these.
+// seoColumns must list every SEO field: writePage writes only these.
 func seoColumns(s seo.SEOFields) map[string]any {
 	return map[string]any{
 		"meta_title":       s.MetaTitle,
@@ -462,24 +472,6 @@ func seoColumns(s seo.SEOFields) map[string]any {
 		"og_image_id":      s.OGImageID,
 		"canonical_url":    s.CanonicalURL,
 		"no_index":         s.NoIndex,
-	}
-}
-
-// seoChanged compares image IDs by value, because every read allocates a new pointer.
-func seoChanged(stored, edited seo.SEOFields) bool {
-	if stored.MetaTitle != edited.MetaTitle ||
-		stored.MetaDescription != edited.MetaDescription ||
-		stored.OGTitle != edited.OGTitle ||
-		stored.OGDescription != edited.OGDescription ||
-		stored.CanonicalURL != edited.CanonicalURL ||
-		stored.NoIndex != edited.NoIndex {
-		return true
-	}
-	switch {
-	case stored.OGImageID == nil || edited.OGImageID == nil:
-		return stored.OGImageID != edited.OGImageID
-	default:
-		return *stored.OGImageID != *edited.OGImageID
 	}
 }
 
@@ -536,37 +528,34 @@ func (s *Store) rewriteSubtreePathsPerRow(tx *gorm.DB, oldPrefix, newPrefix stri
 	return nil
 }
 
-// Publish stores the page's fields and makes the page live.
+// Publish makes p's content the live version of the page. It replaces any draft.
 func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
 	}
+	if err := validateBase(base); err != nil {
+		return err
+	}
 
+	oldURL := s.urlOf(ctx, base.ID)
+	renamed := false
 	now := time.Now().UTC()
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing BasePage
-		if err := tx.First(&existing, base.ID).Error; err != nil {
-			return ErrNotFound
+		existing, err := readPage(tx, base.ID)
+		if err != nil {
+			return err
 		}
 		updates := map[string]any{
 			"live":                    true,
 			"has_unpublished_changes": false,
-			"title":                   base.Title,
-			"slug":                    base.Slug,
-			"url_path":                string(base.URLPath),
 			"last_published_at":       now,
-		}
-		for column, value := range seoColumns(base.SEOFields) {
-			updates[column] = value
 		}
 		if existing.FirstPublishedAt == nil {
 			updates["first_published_at"] = now
 		}
-		if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
-			return err
-		}
-		return saveExtras(ctx, tx, p)
+		renamed, err = s.writePage(ctx, tx, existing, p, updates)
+		return err
 	})
 	if err != nil {
 		return err
@@ -575,26 +564,34 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 	base.Live = true
 	base.HasUnpublishedChanges = false
 	base.LastPublishedAt = &now
+	if renamed {
+		s.siteChanged(ctx)
+	}
 	RunAfterPublish(ctx, p)
+	if renamed {
+		s.reportMove(ctx, p, oldURL)
+	}
 	return nil
 }
 
-// Unpublish takes the page offline.
+// Unpublish takes the page offline. A draft is kept for GetDraft.
 func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
 	}
 	if err := s.db.WithContext(ctx).Model(&BasePage{}).Where("id = ?", base.ID).
-		UpdateColumn("live", false).Error; err != nil {
+		UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error; err != nil {
 		return err
 	}
 	base.Live = false
+	base.HasUnpublishedChanges = false
 	RunAfterUnpublish(ctx, p)
 	return nil
 }
 
-// MovePage moves p and its descendants under newParent, as its last child. It updates p.
+// MovePage moves p and its descendants under newParent, as its last child. It updates p's
+// position.
 func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) error {
 	if IsRoot(p) {
 		return errors.New("page: cannot move the root page")
@@ -618,7 +615,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	}
 
 	oldPrefix := string(p.Path)
-	newPrefix := string(newParent.Path.ChildPath(p.Slug))
+	newPrefix := string(newParent.Path.ChildPath(p.Path.Slug())) // p.Slug may be a draft's
 	newDepthBase := newParent.Depth + 1
 	oldURL := s.urlOf(ctx, p.ID)
 
@@ -660,17 +657,16 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		return err
 	}
 
+	s.siteChanged(ctx)
 	stored, err := s.GetPage(ctx, p.ID)
 	if err != nil {
 		return err
 	}
-	*p = *stored
-	if moved == nil {
-		s.siteChanged(ctx)
-		return nil
+	p.Path, p.URLPath, p.Depth, p.SortOrder = stored.Path, stored.URLPath, stored.Depth, stored.SortOrder
+	if moved != nil {
+		*moved.GetBasePage() = *stored
+		s.reportMove(ctx, moved, oldURL)
 	}
-	*moved.GetBasePage() = *stored
-	s.afterPathChange(ctx, moved, oldURL)
 	return nil
 }
 
@@ -705,6 +701,9 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 			return err
 		}
 		if err := deleteExtras(ctx, tx, ids); err != nil {
+			return err
+		}
+		if err := deleteDrafts(tx, ids...); err != nil {
 			return err
 		}
 		if err := s.subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Delete(nil).Error; err != nil {

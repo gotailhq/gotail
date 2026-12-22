@@ -296,6 +296,8 @@ func audit(ctx context.Context, m any) error {
 Publishing a page that has unsaved edits saves them first, so that publish runs
 `BeforeSave`, `AfterSave` and `AfterPublish`.
 
+Saving a page that is already live keeps the changes as a draft. Visitors see them once the page is published.
+
 ### Your own permissions
 
 A project can add its own permissions that you can use in your APIs, in cases if you have a custom screen or feature that is not covered by the built-in permissions. Declare the section with rbac.RegisterGroupsSection, then add its permissions to it:

@@ -1,0 +1,234 @@
+package page
+
+import (
+	"context"
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"maps"
+	"reflect"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
+
+	"github.com/gotailhq/gotail/core/seo"
+)
+
+// pageDraft holds the unpublished changes of a page, apart from the row visitors see.
+type pageDraft struct {
+	PageID    uint   `gorm:"primaryKey;autoIncrement:false"`
+	Data      string `gorm:"type:text;not null"`
+	UpdatedAt time.Time
+}
+
+func (pageDraft) TableName() string { return "pages_drafts" }
+
+// pageContent is everything an editor can change on a page.
+type pageContent struct {
+	Title  string
+	Slug   string
+	SEO    seo.SEOFields
+	Fields map[string]columnValue
+}
+
+// columnValue is what the database would store for a field. Plain JSON would lose the
+// fields and types that a page type leaves out of its own JSON.
+type columnValue struct {
+	Int   *int64     `json:",omitempty"`
+	Float *float64   `json:",omitempty"`
+	Bool  *bool      `json:",omitempty"`
+	Text  *string    `json:",omitempty"`
+	Bytes *[]byte    `json:",omitempty"`
+	Time  *time.Time `json:",omitempty"`
+}
+
+func newColumnValue(v any) (columnValue, error) {
+	stored, err := driver.DefaultParameterConverter.ConvertValue(v)
+	if err != nil {
+		return columnValue{}, err
+	}
+	switch x := stored.(type) {
+	case nil:
+		return columnValue{}, nil
+	case int64:
+		return columnValue{Int: &x}, nil
+	case float64:
+		return columnValue{Float: &x}, nil
+	case bool:
+		return columnValue{Bool: &x}, nil
+	case string:
+		return columnValue{Text: &x}, nil
+	case []byte:
+		return columnValue{Bytes: &x}, nil
+	case time.Time:
+		return columnValue{Time: &x}, nil
+	default:
+		return columnValue{}, fmt.Errorf("unsupported type %T", stored)
+	}
+}
+
+func (c columnValue) value() any {
+	switch {
+	case c.Int != nil:
+		return *c.Int
+	case c.Float != nil:
+		return *c.Float
+	case c.Bool != nil:
+		return *c.Bool
+	case c.Text != nil:
+		return *c.Text
+	case c.Bytes != nil:
+		return *c.Bytes
+	case c.Time != nil:
+		return *c.Time
+	default:
+		return nil
+	}
+}
+
+func (c columnValue) equal(o columnValue) bool {
+	if c.Time != nil && o.Time != nil {
+		return c.Time.Equal(*o.Time)
+	}
+	return reflect.DeepEqual(c, o)
+}
+
+func (c pageContent) equal(o pageContent) bool {
+	return c.Title == o.Title && c.Slug == o.Slug && reflect.DeepEqual(c.SEO, o.SEO) &&
+		maps.EqualFunc(c.Fields, o.Fields, columnValue.equal)
+}
+
+// contentOf reads p's content.
+func contentOf(ctx context.Context, db *gorm.DB, p PageInterface) (pageContent, error) {
+	base := p.GetBasePage()
+	c := pageContent{Title: base.Title, Slug: base.Slug, SEO: base.SEOFields}
+	row, fields, err := extrasFields(db, p)
+	if err != nil || row == nil {
+		return c, err
+	}
+	c.Fields = make(map[string]columnValue, len(fields))
+	for _, f := range fields {
+		v, _ := f.ValueOf(ctx, reflect.ValueOf(row).Elem())
+		if c.Fields[f.Name], err = newColumnValue(v); err != nil {
+			return c, fmt.Errorf("page: %s field %q: %w", p.ContentType(), f.Name, err)
+		}
+	}
+	return c, nil
+}
+
+// apply writes c over p's content. A field that c does not have keeps its value.
+func (c pageContent) apply(ctx context.Context, db *gorm.DB, p PageInterface) error {
+	base := p.GetBasePage()
+	base.Title, base.Slug, base.SEOFields = c.Title, c.Slug, c.SEO
+	row, fields, err := extrasFields(db, p)
+	if err != nil || row == nil {
+		return err
+	}
+	rv := reflect.ValueOf(row).Elem()
+	for _, f := range fields {
+		stored, ok := c.Fields[f.Name]
+		if !ok {
+			continue
+		}
+		if f.Serializer != nil {
+			err = f.Serializer.Scan(ctx, f, rv, stored.value())
+		} else {
+			err = f.Set(ctx, rv, stored.value())
+		}
+		if err != nil {
+			// The field has another type now. The draft must still open.
+			slog.Warn("gotail page: a draft value no longer fits its field",
+				"page", base.ID, "field", f.Name, "error", err)
+		}
+	}
+	copyExtras(row, p)
+	return nil
+}
+
+// extrasFields returns an extras row holding p's own fields, and its columns. The row is
+// nil for a type without fields of its own.
+func extrasFields(db *gorm.DB, p PageInterface) (any, []*schema.Field, error) {
+	m, ok := lookupExtras(p.ContentType())
+	if !ok {
+		return nil, nil, nil
+	}
+	row, err := populateExtrasRow(m, p, p.GetBasePage().ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(row); err != nil {
+		return nil, nil, fmt.Errorf("page: reading the fields of %s: %w", p.ContentType(), err)
+	}
+	fields := make([]*schema.Field, 0, len(stmt.Schema.Fields))
+	for _, f := range stmt.Schema.Fields {
+		if f.DBName != "" && f.Name != "BaseID" {
+			fields = append(fields, f)
+		}
+	}
+	return row, fields, nil
+}
+
+// GetDraft loads a page as its editors see it: with its unpublished changes, if any.
+func (s *Store) GetDraft(ctx context.Context, id uint) (PageInterface, error) {
+	p, err := s.GetMaterialized(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var found []pageDraft
+	if err := s.db.WithContext(ctx).Where("page_id = ?", id).Limit(1).Find(&found).Error; err != nil {
+		return nil, fmt.Errorf("page: reading the draft of page %d: %w", id, err)
+	}
+	if len(found) == 0 {
+		return p, nil
+	}
+	var c pageContent
+	if err := json.Unmarshal([]byte(found[0].Data), &c); err != nil {
+		return nil, fmt.Errorf("page: reading the draft of page %d: %w", id, err)
+	}
+	return p, c.apply(ctx, s.db, p)
+}
+
+// saveDraft stores p's content beside the live page existing, or drops the draft when the
+// two are the same.
+func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInterface) error {
+	base := p.GetBasePage()
+	if base.Slug != existing.Slug {
+		if err := checkPathFree(tx, parentPathOf(existing.Path).ChildPath(base.Slug)); err != nil {
+			return err
+		}
+	}
+	live, err := MaterializePage(ctx, tx, existing)
+	if err != nil {
+		return err
+	}
+	published, err := contentOf(ctx, tx, live)
+	if err != nil {
+		return err
+	}
+	edited, err := contentOf(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	base.HasUnpublishedChanges = !edited.equal(published)
+	if base.HasUnpublishedChanges {
+		data, err := json.Marshal(edited)
+		if err != nil {
+			return fmt.Errorf("page: storing the draft of page %d: %w", base.ID, err)
+		}
+		if err := tx.Save(&pageDraft{PageID: base.ID, Data: string(data)}).Error; err != nil {
+			return err
+		}
+	} else if err := deleteDrafts(tx, base.ID); err != nil {
+		return err
+	}
+	// UpdateColumn, because a draft does not change when the live page was last updated.
+	return tx.Model(&BasePage{}).Where("id = ?", base.ID).
+		UpdateColumn("has_unpublished_changes", base.HasUnpublishedChanges).Error
+}
+
+func deleteDrafts(tx *gorm.DB, ids ...uint) error {
+	return tx.Where("page_id IN ?", ids).Delete(&pageDraft{}).Error
+}

@@ -481,7 +481,7 @@ func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.Pa
 	if page.IsRoot(&base) {
 		return nil, nil, errRootPage
 	}
-	obj, err := page.MaterializePage(ctx, s.db, &base)
+	obj, err := s.pages.GetDraft(ctx, id)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -262,7 +262,9 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 		apiError(w, http.StatusInternalServerError, "restore: "+err.Error())
 		return
 	}
-	s.stampLatestRevision(ctx, contentType, id, "published")
+	if inst, err := s.snippetInstance(ctx, reg, id); err == nil {
+		s.recordSnippetRevision(ctx, reg, inst, sessionUserIDValue(w, r), fmt.Sprintf("Restored revision #%d", rev.ID))
+	}
 	Audit(r, fmt.Sprintf("Restored revision #%d of %s #%d", rev.ID, reg.Proto.TableName(), id))
 	writeJSON(w, http.StatusOK, H{"message": "Revision restored"})
 }

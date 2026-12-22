@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -114,11 +115,22 @@ func (x *Indexer) Rebuild(ctx context.Context) error {
 	return x.backend.RebuildIndex(ctx)
 }
 
-// IndexPage indexes one page, loading its type's own fields.
-func (x *Indexer) IndexPage(ctx context.Context, base *page.BasePage) error {
-	if base == nil || base.ID == 0 {
+// IndexPage indexes the stored page p, whose unpublished changes stay out of the index.
+func (x *Indexer) IndexPage(ctx context.Context, p *page.BasePage) error {
+	if p == nil || p.ID == 0 {
 		return nil
 	}
+	base, err := x.pageStore.GetPage(ctx, p.ID)
+	if errors.Is(err, page.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("search: reading page %d: %w", p.ID, err)
+	}
+	return x.indexPage(ctx, base)
+}
+
+func (x *Indexer) indexPage(ctx context.Context, base *page.BasePage) error {
 	obj, err := page.MaterializePage(ctx, x.db, base)
 	if err != nil {
 		return fmt.Errorf("search: reading page %d: %w", base.ID, err)
@@ -216,10 +228,13 @@ func (x *Indexer) indexPages(ctx context.Context) error {
 		}
 		for _, id := range ids {
 			base, err := x.pageStore.GetPage(ctx, id)
-			if err != nil {
+			if errors.Is(err, page.ErrNotFound) {
 				continue // deleted between the listing and the read
 			}
-			if err := x.IndexPage(ctx, base); err != nil {
+			if err != nil {
+				return fmt.Errorf("reading page %d: %w", id, err)
+			}
+			if err := x.indexPage(ctx, base); err != nil {
 				return err
 			}
 		}

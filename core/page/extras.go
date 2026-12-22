@@ -148,6 +148,12 @@ func loadExtras(ctx context.Context, db *gorm.DB, base *BasePage, p PageInterfac
 	if err != nil {
 		return fmt.Errorf("page: loading extras for %s: %w", base.ContentType, err)
 	}
+	copyExtras(row, p)
+	return nil
+}
+
+// copyExtras copies the fields of an extras row into p.
+func copyExtras(row any, p PageInterface) {
 	rv := reflect.ValueOf(row).Elem()
 	v := reflect.ValueOf(p)
 	for v.Kind() == reflect.Pointer {
@@ -164,7 +170,6 @@ func loadExtras(ctx context.Context, db *gorm.DB, base *BasePage, p PageInterfac
 		}
 		v.FieldByIndex(j.Index).Set(rv.Field(i))
 	}
-	return nil
 }
 
 // deleteExtras removes the extras rows of the given pages from every table.
@@ -185,35 +190,12 @@ func deleteExtras(ctx context.Context, tx *gorm.DB, ids []uint) error {
 	return nil
 }
 
-// extrasChanged reports whether p's extras row differs from the stored one.
-func extrasChanged(ctx context.Context, tx *gorm.DB, base *BasePage, p PageInterface) (bool, error) {
-	m, ok := lookupExtras(base.ContentType)
-	if !ok {
-		return false, nil
-	}
-	row, err := populateExtrasRow(m, p, base.ID)
-	if err != nil {
-		return false, err
-	}
-
-	existing := reflect.New(m.proto).Interface()
-	err = tx.WithContext(ctx).Table(m.table).Where("base_id = ?", base.ID).First(existing).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// No stored row: changed iff the new row has non-zero fields.
-		zero := reflect.New(m.proto).Interface()
-		zv := reflect.ValueOf(zero).Elem()
-		bf, _ := m.proto.FieldByName("BaseID")
-		zv.FieldByIndex(bf.Index).SetUint(uint64(base.ID))
-		return !reflect.DeepEqual(row, zero), nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("page: loading extras for %s: %w", base.ContentType, err)
-	}
-	return !reflect.DeepEqual(row, existing), nil
-}
-
-// MigrateExtras migrates the tables of the registered page types and rebuilds the views.
+// MigrateExtras migrates the tables of the registered page types and of their drafts, and
+// rebuilds the views.
 func MigrateExtras(db *gorm.DB) error {
+	if err := db.AutoMigrate(&pageDraft{}); err != nil {
+		return fmt.Errorf("page: migrating drafts: %w", err)
+	}
 	for ct, model := range AllExtrasModels() {
 		if err := db.Table(ExtrasTableName(ct)).AutoMigrate(model); err != nil {
 			return fmt.Errorf("page: migrating extras for %s: %w", ct, err)

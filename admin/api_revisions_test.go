@@ -160,20 +160,21 @@ func TestRevisionsFlow(t *testing.T) {
 		t.Fatalf("get after restore: %d %s", w.Code, w.Body.String())
 	}
 	pg, _ := out["page"].(map[string]any)
-	if pg["live"] != true {
-		t.Errorf("restored page should be live: %v", pg)
+	if pg["live"] != true || pg["has_unpublished_changes"] != true {
+		t.Errorf("restoring should leave a draft on the live page: %v", pg)
 	}
 	bodyField := fieldByName(t, out, "body")
 	if !strings.Contains(fmt.Sprint(bodyField["value"]), "A quote") {
 		t.Errorf("restored body missing old content: %v", bodyField["value"])
 	}
 	w, out = doJSON(t, env, "GET", "/admin/api/pages/"+pageID+"/revisions", env.admin, nil)
-	if fmt.Sprint(out["latest_revision_id"]) != revOld {
-		t.Errorf("latest_revision_id after restore = %v, want %v", out["latest_revision_id"], revOld)
-	}
 	rows, _ = out["revisions"].([]any)
-	if rows[0].(map[string]any)["status"] != "published" {
-		t.Errorf("restored revision status = %v, want published: %v", rows[0], rows)
+	if newest := rows[0].(map[string]any); newest["status"] != "published + draft" || newest["id"] != out["latest_revision_id"] {
+		t.Errorf("newest revision after restore = %v, latest_revision_id %v", newest, out["latest_revision_id"])
+	}
+	w, _ = doJSON(t, env, "POST", "/admin/api/pages/"+pageID+"/publish", env.admin, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("publish the restored draft: %d %s", w.Code, w.Body.String())
 	}
 
 	bodyC := streamBodyJSON(

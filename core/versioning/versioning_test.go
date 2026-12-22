@@ -236,10 +236,8 @@ func TestRestoreAndCompareWithLive(t *testing.T) {
 	if restored == nil || restored["title"] != "Old title" {
 		t.Errorf("restored = %v", restored)
 	}
-
-	rev, _ := s.GetRevision(ctx, revID)
-	if !rev.IsPublished {
-		t.Error("restore should mark revision published")
+	if rev, err := s.GetRevision(ctx, revID); err != nil || rev.IsPublished {
+		t.Errorf("restoring marked the revision published (error %v)", err)
 	}
 }
 

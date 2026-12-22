@@ -61,24 +61,16 @@ func (s *Server) liveWriter(ctx context.Context, contentType string, objectID ui
 }
 
 func (s *Server) pageLiveReader(ctx context.Context, contentType string, objectID uint) (map[string]interface{}, error) {
-	var base page.BasePage
-	if err := s.db.WithContext(ctx).First(&base, objectID).Error; err != nil {
-		return nil, err
-	}
-	obj, err := page.MaterializePage(ctx, s.db, &base)
+	obj, err := s.pages.GetDraft(ctx, objectID)
 	if err != nil {
 		return nil, err
 	}
 	return contentSnapshot(pageFormFields(obj)), nil
 }
 
-// pageRestoreWriter writes a revision back to the page and publishes it.
+// pageRestoreWriter makes a revision snapshot the page's draft.
 func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, objectID uint, data map[string]interface{}) error {
-	var base page.BasePage
-	if err := s.db.WithContext(ctx).First(&base, objectID).Error; err != nil {
-		return err
-	}
-	obj, err := page.MaterializePage(ctx, s.db, &base)
+	obj, err := s.pages.GetDraft(ctx, objectID)
 	if err != nil {
 		return err
 	}
@@ -99,10 +91,7 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 		return err
 	}
 
-	if err := s.pages.SavePage(ctx, obj); err != nil {
-		return err
-	}
-	return s.pages.Publish(ctx, obj)
+	return s.pages.SavePage(ctx, obj)
 }
 
 // applySnapshotValues writes a revision onto the type's own fields. A field the revision
@@ -371,7 +360,8 @@ func (s *Server) apiPageRevisionCompare(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": fields})
 }
 
-// apiPageRevisionRestore makes a revision the page's content again and publishes it.
+// apiPageRevisionRestore makes a revision the page's draft. It does not publish: the route
+// asks only for the permission to edit.
 func (s *Server) apiPageRevisionRestore(w http.ResponseWriter, r *http.Request) {
 	base, _, ok := s.loadPage(w, r)
 	if !ok {
@@ -392,10 +382,8 @@ func (s *Server) apiPageRevisionRestore(w http.ResponseWriter, r *http.Request) 
 		apiError(w, http.StatusInternalServerError, "restore: "+err.Error())
 		return
 	}
-	id := rev.ID
-	_ = s.db.WithContext(ctx).Model(&versioning.Revision{}).Where("id = ?", id).
-		Update("status", "published").Error
-	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
-		Update("latest_revision_id", &id).Error
-	writeJSON(w, http.StatusOK, H{"message": "Revision restored and published"})
+	if _, obj, err := s.findPage(ctx, base.ID); err == nil {
+		s.recordPageRevision(ctx, obj, sessionUserIDValue(w, r), fmt.Sprintf("Restored revision #%d", rev.ID), pageStatus(obj.GetBasePage()))
+	}
+	writeJSON(w, http.StatusOK, H{"message": "Revision restored as a draft"})
 }
