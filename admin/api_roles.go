@@ -65,7 +65,7 @@ func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 	sections := make([]string, 0, len(groups))
 	for _, g := range groups {
 		for _, p := range g.Permissions {
-			if s.enforcer != nil && s.enforcer.HasRolePerm(role.Name, rbac.Perm(p.Key)) {
+			if s.enforcer.HasPerm(role.Name, rbac.Perm(p.Key)) {
 				sections = append(sections, g.Label)
 				break
 			}

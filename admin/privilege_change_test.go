@@ -1,8 +1,10 @@
 package admin_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -38,7 +40,6 @@ func setActive(t *testing.T, env *testEnv, email string, value bool) {
 func TestDemotingASuperuserEndsTheirAccessAtOnce(t *testing.T) {
 	env := newEnv(t)
 	setSuperuser(t, env, "editor@test.dev", true)
-	key := userKey(t, env, "editor@test.dev")
 
 	session := signIn(t, env, "editor@test.dev", "pw-editor")
 
@@ -52,7 +53,7 @@ func TestDemotingASuperuserEndsTheirAccessAtOnce(t *testing.T) {
 	}
 
 	setSuperuser(t, env, "editor@test.dev", false)
-	env.enforcer.SetRole(key, rbac.RoleViewer)
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess)
 
 	_, me = doJSON(t, env, "GET", "/admin/api/me", session, nil)
 	user, _ = me["user"].(map[string]any)
@@ -98,18 +99,43 @@ func TestChangingAGroupTakesEffectAtOnce(t *testing.T) {
 	if err := auth.NewUserStore(env.db).Save(t.Context(), u); err != nil {
 		t.Fatal(err)
 	}
-	env.enforcer.SetRole(userKey(t, env, "editor@test.dev"), "viewer")
 
 	if w, _ := doJSON(t, env, "GET", "/admin/api/users", session, nil); w.Code == http.StatusOK {
 		t.Errorf("a viewer still lists accounts: %d", w.Code)
 	}
 }
 
-func userKey(t *testing.T, env *testEnv, email string) string {
+// setGroup moves an account to a new group that holds perms.
+func setGroup(t *testing.T, env *testEnv, email string, perms ...rbac.Perm) {
 	t.Helper()
-	u, err := auth.NewUserStore(env.db).ByEmail(t.Context(), email)
-	if err != nil {
+	name := fmt.Sprintf("group-%d", time.Now().UnixNano())
+	if err := rbac.NewStore(env.db, env.enforcer).CreateRole(rbac.Role{Name: name}, perms); err != nil {
 		t.Fatal(err)
 	}
-	return rbac.UserKey(u.Base().ID)
+	if err := env.db.Model(&auth.User{}).Where("email = ?", email).Update("role", name).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLeavingAGroupReachesEveryInstance(t *testing.T) {
+	first := newEnv(t)
+	second := *first
+	second.enforcer = rbac.NewEnforcer()
+	second.restart(t)
+	pages := func() int {
+		w, _ := doJSON(t, &second, "GET", "/admin/api/pages", first.editor, nil)
+		return w.Code
+	}
+	if code := pages(); code != http.StatusOK {
+		t.Fatalf("an editor cannot list pages: %d", code)
+	}
+	id := accountID(t, first, "editor@test.dev")
+	if w, _ := doJSON(t, first, "PUT", fmt.Sprintf("/admin/api/users/%d", id), first.admin, map[string]string{
+		"email": "editor@test.dev", "role": "", "is_active": "1",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("remove the group: %d %s", w.Code, w.Body)
+	}
+	if code := pages(); code != http.StatusForbidden {
+		t.Errorf("the other instance answers %d to an account without a group, want 403", code)
+	}
 }

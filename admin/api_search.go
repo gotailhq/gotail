@@ -94,25 +94,9 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 
 // searchPermissions returns which of the sections' view permissions the account holds.
 func (s *Server) searchPermissions(r *http.Request) map[rbac.Perm]bool {
-	sess := currentSession(r)
-	out := map[rbac.Perm]bool{
-		rbac.PermPageView:     false,
-		rbac.PermSnippetView:  false,
-		rbac.PermMediaView:    false,
-		rbac.PermSettingsView: false,
-	}
-	if sess == nil {
-		return out
-	}
-	if sess.Superuser {
-		for k := range out {
-			out[k] = true
-		}
-		return out
-	}
-	key := rbac.UserKey(sess.UserID)
-	for k := range out {
-		out[k] = s.enforcer.HasPerm(key, k)
+	out := map[rbac.Perm]bool{}
+	for _, p := range []rbac.Perm{rbac.PermPageView, rbac.PermSnippetView, rbac.PermMediaView, rbac.PermSettingsView} {
+		out[p] = s.can(r, p)
 	}
 	return out
 }

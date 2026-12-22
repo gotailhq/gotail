@@ -32,6 +32,12 @@ func (s *Server) requireAuthJSON() middleware {
 	}
 }
 
+// can reports whether the request's account holds perm. A superuser holds them all.
+func (s *Server) can(r *http.Request, perm rbac.Perm) bool {
+	sess := currentSession(r)
+	return sess != nil && (sess.Superuser || s.enforcer.HasPerm(sess.Role, perm))
+}
+
 // requirePerm lets superusers and holders of perm through. Refusals are audited.
 func (s *Server) requirePerm(perm rbac.Perm) middleware {
 	return func(next http.Handler) http.Handler {
@@ -42,10 +48,8 @@ func (s *Server) requirePerm(perm rbac.Perm) middleware {
 				return
 			}
 			// Picks up permission changes made by another instance.
-			if s.roles.WatchPolicies(r.Context()) {
-				s.syncRoles()
-			}
-			if sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), perm) {
+			s.roles.WatchPolicies(r.Context())
+			if s.can(r, perm) {
 				next.ServeHTTP(w, r)
 				return
 			}

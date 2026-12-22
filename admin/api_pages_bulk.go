@@ -53,10 +53,8 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "unknown action "+in.Action)
 		return
 	}
-	// Four actions share this route, so the permission is checked here. The superuser
-	// flag comes first, because the enforcer does not know about it.
-	sess := currentSession(r)
-	if sess == nil || (!sess.Superuser && !s.enforcer.HasPerm(rbac.UserKey(sess.UserID), bulkPagePerms[in.Action])) {
+	// Four actions share this route, so the permission is checked here.
+	if !s.can(r, bulkPagePerms[in.Action]) {
 		apiError(w, http.StatusForbidden, "permission denied")
 		return
 	}

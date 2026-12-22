@@ -22,8 +22,7 @@ type User struct {
 	LastName     string `gorm:"size:100"`
 	IsActive     bool   `gorm:"default:true"`
 	IsSuperuser  bool   `gorm:"default:false"`
-	// Role is the name of the account's group. The admin copies it into the permission
-	// enforcer when the account is saved there, at sign-in and at startup.
+	// Role is the name of the account's group, or empty for none.
 	Role        string `gorm:"size:50"`
 	LastLoginAt *time.Time
 	CreatedAt   time.Time

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 )
@@ -13,15 +12,7 @@ import (
 // Restoring needs only the permission to edit, so it must not publish.
 func TestRestoreDoesNotPublish(t *testing.T) {
 	env := newEnv(t)
-	for _, perm := range []rbac.Perm{rbac.PermAdminAccess, rbac.PermPageView, rbac.PermPageEdit} {
-		obj, act := rbac.SplitPerm(perm.Key())
-		env.enforcer.AddPolicy("contributor", obj, act)
-	}
-	var editor auth.User
-	if err := env.db.Where("email = ?", "editor@test.dev").First(&editor).Error; err != nil {
-		t.Fatal(err)
-	}
-	env.enforcer.SetRole(rbac.UserKey(editor.ID), "contributor")
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermPageView, rbac.PermPageEdit)
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
 		"parent": "0", "content_type": "test.StreamPage", "title": "First", "slug": "history",
 	})

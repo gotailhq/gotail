@@ -411,7 +411,4 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 	if !auth.CheckPassword(u.PasswordHash, "pw-new") {
 		t.Error("profile edit did not save the password")
 	}
-	if env.enforcer.HasPerm(fmt.Sprintf("user:%d", id), rbac.PermUserManage) {
-		t.Error("profile edit widened access")
-	}
 }

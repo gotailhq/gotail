@@ -189,16 +189,6 @@ func (s *Server) accountFormFields(u auth.UserModel, creating, canManageRoles bo
 	return append(fields, modelExtraFields(u, accountFieldNames)...)
 }
 
-// canManageRoles reports whether the request may assign groups: superusers and
-// holders of user:manage.
-func (s *Server) canManageRoles(w http.ResponseWriter, r *http.Request) bool {
-	sess := currentSession(r)
-	if sess == nil {
-		return false
-	}
-	return sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermUserManage)
-}
-
 // isSuperuserCaller reports whether the request comes from a superuser. user:manage is
 // not enough to grant the superuser flag or to set another account's password: either
 // one would let its holder become a superuser.
@@ -288,7 +278,6 @@ func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "User creation failed (email already in use?).")
 		return
 	}
-	s.applyRole(b)
 	hooks.Fire(r.Context(), hooks.HookAfterSave, u)
 	writeJSON(w, http.StatusCreated, H{"id": b.ID})
 }
@@ -300,7 +289,7 @@ func (s *Server) apiUserGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	self := s.isSelf(w, r, u.Base().ID)
-	manage := s.canManageRoles(w, r)
+	manage := s.can(r, rbac.PermUserManage)
 	if !manage && !self {
 		apiError(w, http.StatusForbidden, "permission denied")
 		return
@@ -323,7 +312,7 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	b := u.Base()
 	self := s.isSelf(w, r, b.ID)
-	manage := s.canManageRoles(w, r)
+	manage := s.can(r, rbac.PermUserManage)
 	if !manage && !self {
 		apiError(w, http.StatusForbidden, "permission denied")
 		return
@@ -419,7 +408,6 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, u)
-	s.applyRole(b)
 	if !b.IsActive {
 		s.sessions.DestroyUser(b.ID)
 	}
@@ -453,9 +441,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.enforcer.SetRole(rbac.UserKey(b.ID), "") // drop the stale role assignment
-	s.sessions.DestroyUser(b.ID)               // and any live session
-	s.roles.BumpPolicies(r.Context())
+	s.sessions.DestroyUser(b.ID)
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, u)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -568,29 +554,6 @@ func (s *Server) isLastActiveSuperuser(ctx context.Context, u auth.UserModel) bo
 	}
 	others, err := s.users.Count(ctx, "is_superuser = ? AND is_active = ? AND id <> ?", true, true, b.ID)
 	return err == nil && others == 0
-}
-
-// applyRole copies an account's group into the enforcer, which keeps its rules in memory.
-func (s *Server) applyRole(u *auth.User) {
-	if s.enforcer == nil || u.ID == 0 {
-		return
-	}
-	s.enforcer.SetRole(rbac.UserKey(u.ID), u.Role)
-	s.roles.BumpPolicies(context.Background())
-}
-
-// syncRoles copies the group of every account that has one into the enforcer.
-func (s *Server) syncRoles() {
-	if s.enforcer == nil || s.roles == nil {
-		return
-	}
-	assignments, err := s.roles.Assignments()
-	if err != nil {
-		return // e.g. the users table does not exist yet
-	}
-	for id, role := range assignments {
-		s.enforcer.SetRole(rbac.UserKey(id), role)
-	}
 }
 
 func userParamID(w http.ResponseWriter, r *http.Request) (uint, bool) {

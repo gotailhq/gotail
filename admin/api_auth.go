@@ -47,8 +47,6 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	if limiter := s.loginLimiter(); limiter != nil {
 		limiter.succeeded(email)
 	}
-	// Groups are enforced from memory: this covers an account created since startup.
-	s.applyRole(user)
 	remember := in.Remember == "1" || in.Remember == "true"
 	var token string
 	if remember {
@@ -177,10 +175,9 @@ func (s *Server) currentPermissions(sess *auth.Session) []string {
 	if sess.Superuser {
 		return rbac.Keys(known)
 	}
-	key := rbac.UserKey(sess.UserID)
 	out := make([]string, 0, len(known))
 	for _, p := range known {
-		if s.enforcer.HasPerm(key, p) {
+		if s.enforcer.HasPerm(sess.Role, p) {
 			out = append(out, p.Key())
 		}
 	}

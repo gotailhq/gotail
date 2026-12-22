@@ -23,9 +23,6 @@ func TestPermAllows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The admin does this when an account is saved.
-	env.en.SetRole(rbac.UserKey(member.ID), member.Role)
-	env.en.SetRole(rbac.UserKey(outsider.ID), outsider.Role)
 
 	for _, tc := range []struct {
 		name string
@@ -66,10 +63,7 @@ func TestPermAllowsFailsClosed(t *testing.T) {
 	}
 }
 
-func TestUserKeyAndPermConversions(t *testing.T) {
-	if got := rbac.UserKey(42); got != "user:42" {
-		t.Errorf("UserKey(42) = %q", got)
-	}
+func TestPermConversions(t *testing.T) {
 	perms := rbac.Perms([]string{" page:view ", "media:upload", "wizard:cast"})
 	if len(perms) != 3 || perms[0] != rbac.PermPageView {
 		t.Errorf("Perms = %v", perms)

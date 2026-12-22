@@ -16,7 +16,6 @@ func viewerCookie(t *testing.T, env *testEnv) string {
 	if err := env.db.Create(u).Error; err != nil {
 		t.Fatal(err)
 	}
-	env.enforcer.SetRole(rbac.UserKey(u.ID), rbac.RoleViewer)
 	tok, err := env.sessions.Create(u.ID, u.Email, false)
 	if err != nil {
 		t.Fatal(err)

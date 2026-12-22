@@ -13,7 +13,6 @@ func TestPermissionChangeReachesAnotherInstance(t *testing.T) {
 	db := testutil.NewTestDB(t, &auth.User{})
 	shared := cache.NewMemory()
 	ctx := context.Background()
-	user := UserKey(1)
 
 	enA, enB := NewEnforcer(), NewEnforcer()
 	a := NewStore(db, enA).UseCache(shared)
@@ -23,17 +22,15 @@ func TestPermissionChangeReachesAnotherInstance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	enA.AssignRole(user, "instance")
-	enB.AssignRole(user, "instance")
 
 	if err := a.CreateRole(Role{Name: "instance", DisplayName: "Instance"}, []Perm{PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
-	if !enA.HasPerm(user, PermPageCreate) {
+	if !enA.HasPerm("instance", PermPageCreate) {
 		t.Fatal("the writing instance does not apply its own permission")
 	}
 	b.WatchPolicies(ctx)
-	if !enB.HasPerm(user, PermPageCreate) {
+	if !enB.HasPerm("instance", PermPageCreate) {
 		t.Error("the other instance did not pick the permission up")
 	}
 
@@ -41,7 +38,7 @@ func TestPermissionChangeReachesAnotherInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.WatchPolicies(ctx)
-	if enB.HasPerm(user, PermPageCreate) {
+	if enB.HasPerm("instance", PermPageCreate) {
 		t.Error("the other instance kept a permission that was removed")
 	}
 }

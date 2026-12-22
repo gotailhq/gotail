@@ -198,9 +198,8 @@ func (s *Server) idParam(w http.ResponseWriter, r *http.Request) (uint, bool) {
 
 // apiSettings returns the overview that the Settings page is built from.
 func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
-	sess := currentSession(r)
-	canView := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermSettingsView))
-	canAudit := sess != nil && (sess.Superuser || s.enforcer.HasPerm(rbac.UserKey(sess.UserID), rbac.PermAuditView)) && !s.auditOff
+	canView := s.can(r, rbac.PermSettingsView)
+	canAudit := s.can(r, rbac.PermAuditView) && !s.auditOff
 	canRedirects := canView && s.redirects != nil
 	writeJSON(w, http.StatusOK, H{
 		"locales":        strings.Join(s.catalog.Locales(), ", "),

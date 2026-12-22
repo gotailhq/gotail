@@ -85,7 +85,6 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 	}
 	s.revisions.SetLiveReader(s.liveReader)
 	s.revisions.SetLiveWriter(s.liveWriter)
-	s.syncRoles()
 	// Lets a project's own code call rbac.Perm.Allows with these rules.
 	rbac.SetDefault(s.enforcer)
 	s.registerRoutes(s.mux)

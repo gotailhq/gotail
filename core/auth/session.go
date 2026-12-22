@@ -31,6 +31,8 @@ type Session struct {
 	UserID    uint
 	Email     string
 	Superuser bool
+	// Role is the name of the account's group.
+	Role      string
 	ExpiresAt time.Time
 	// Token is the cookie value this session was read from.
 	Token string
@@ -184,8 +186,8 @@ func (s *Store) lifetime(remember bool) time.Duration {
 }
 
 // Get returns the live session for token, and extends it when due. The account is read
-// every time, so that a password change, a deactivation or a lost superuser flag takes
-// effect at once. A database error counts as no session: this check must fail closed.
+// every time, so that a new password, a deactivation or another group takes effect at
+// once. A database error counts as no session: this check must fail closed.
 func (s *Store) Get(token string) (*Session, bool) {
 	if token == "" {
 		return nil, false
@@ -211,6 +213,7 @@ func (s *Store) Get(token string) (*Session, bool) {
 		UserID:    base.ID,
 		Email:     base.Email,
 		Superuser: base.IsSuperuser,
+		Role:      base.Role,
 		ExpiresAt: row.ExpiresAt,
 		Token:     token,
 	}

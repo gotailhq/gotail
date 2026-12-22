@@ -190,6 +190,9 @@ func NewStore(db *gorm.DB, en *Enforcer) *Store {
 	if g := defaultGens.Load(); g != nil {
 		s.gens = g
 	}
+	if en != nil {
+		en.refresh = func() { s.WatchPolicies(context.Background()) }
+	}
 	return s
 }
 
@@ -199,31 +202,20 @@ func (s *Store) UseCache(c cache.Cache) *Store {
 	return s
 }
 
-// WatchPolicies reloads the policies when another instance has changed them, and reports
-// whether it did.
-func (s *Store) WatchPolicies(ctx context.Context) bool {
+// WatchPolicies reloads the policies when another instance has changed them.
+func (s *Store) WatchPolicies(ctx context.Context) {
+	// Read before the reload, so that a change made during it is seen the next time.
 	stamp := s.gens.Stamp(ctx, cache.ScopePolicy)
 	s.genMu.Lock()
-	seen := s.policyGen
-	s.genMu.Unlock()
-	if stamp == seen {
-		return false
+	defer s.genMu.Unlock()
+	if stamp == s.policyGen {
+		return
 	}
 	if err := s.Reload(); err != nil {
 		slog.Error("gotail rbac: reloading policies", "error", err)
-		return false
+		return
 	}
-	s.markPolicyGen(ctx)
-	return true
-}
-
-// BumpPolicies tells other instances about a change the store did not make itself, such
-// as an account moving to another group.
-func (s *Store) BumpPolicies(ctx context.Context) {
-	if err := s.gens.Bump(ctx, cache.ScopePolicy); err != nil {
-		slog.Error("gotail rbac: bumping the policy counter", "error", err)
-	}
-	s.markPolicyGen(ctx)
+	s.policyGen = stamp
 }
 
 // policiesChanged reloads the policies after a write and tells other instances.
@@ -231,20 +223,10 @@ func (s *Store) policiesChanged() error {
 	if err := s.Reload(); err != nil {
 		return err
 	}
-	ctx := context.Background()
-	if err := s.gens.Bump(ctx, cache.ScopePolicy); err != nil {
+	if err := s.gens.Bump(context.Background(), cache.ScopePolicy); err != nil {
 		slog.Error("gotail rbac: bumping the policy counter", "error", err)
 	}
-	s.markPolicyGen(ctx)
 	return nil
-}
-
-// markPolicyGen records the current counter as the one the policies were read at.
-func (s *Store) markPolicyGen(ctx context.Context) {
-	stamp := s.gens.Stamp(ctx, cache.ScopePolicy)
-	s.genMu.Lock()
-	s.policyGen = stamp
-	s.genMu.Unlock()
 }
 
 // DB exposes the underlying database.
@@ -281,11 +263,7 @@ func (s *Store) EnsureStorage() error {
 	if err := s.seedAdminAccess(); err != nil {
 		return err
 	}
-	if err := s.Reload(); err != nil {
-		return err
-	}
-	s.markPolicyGen(context.Background())
-	return nil
+	return s.Reload()
 }
 
 // seedAdminAccess grants admin:access to every group, once: groups from before the
@@ -413,7 +391,7 @@ func (s *Store) Reload() error {
 		}
 		policies[row.RoleName] = append(policies[row.RoleName], Perm(row.Permission))
 	}
-	s.en.ReloadPolicies(policies)
+	s.en.load(policies)
 	return nil
 }
 
@@ -454,23 +432,6 @@ func (s *Store) RoleExists(name string) (bool, error) {
 		return false, err
 	}
 	return n > 0, nil
-}
-
-// Assignments returns the stored role of every account that has one, keyed by user id.
-func (s *Store) Assignments() (map[uint]string, error) {
-	type row struct {
-		ID   uint
-		Role string
-	}
-	var rows []row
-	if err := s.db.Table(auth.UserTable()).Select("id, role").Where("role IS NOT NULL AND role <> ''").Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	out := make(map[uint]string, len(rows))
-	for _, r := range rows {
-		out[r.ID] = r.Role
-	}
-	return out, nil
 }
 
 // UserCounts returns how many accounts hold each group, keyed by group name.
@@ -573,34 +534,7 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.policiesChanged(); err != nil {
-		return err
-	}
-	if newName != existing.Name {
-		// The enforcer still links the accounts to the old name.
-		if err := s.moveAccounts(existing.Name, newName); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// moveAccounts links the accounts of a renamed role to its new name in the enforcer.
-func (s *Store) moveAccounts(from, to string) error {
-	if s.en == nil || from == to {
-		return nil
-	}
-	type row struct {
-		ID uint
-	}
-	var users []row
-	if err := s.db.Table(auth.UserTable()).Select("id").Where("role = ?", to).Scan(&users).Error; err != nil {
-		return fmt.Errorf("rbac: loading accounts of role %q: %w", to, err)
-	}
-	for _, u := range users {
-		s.en.SetRole(UserKey(u.ID), to)
-	}
-	return nil
+	return s.policiesChanged()
 }
 
 // DeleteRole removes a group. A group that accounts still hold cannot be deleted.
