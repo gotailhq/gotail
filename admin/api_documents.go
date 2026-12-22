@@ -17,22 +17,12 @@ type documentRow struct {
 	FileURL string `json:"file_url"`
 }
 
-// documentFieldNames are the base fields, which are not offered again as a project's own.
-var documentFieldNames = map[string]bool{
-	"id": true, "ID": true,
-	"title": true, "Title": true,
-	"file": true, "File": true,
-	"file_size": true, "FileSize": true,
-	"mime_type": true, "MimeType": true,
-	"uploaded_by": true, "UploadedBy": true,
-	"created_at": true, "CreatedAt": true,
-	"updated_at": true, "UpdatedAt": true,
-}
-
 // documentFormFields is the document edit form, with the fields of Config.DocumentModel.
 func (s *Server) documentFormFields(m media.DocumentModel) []FieldView {
 	fields := []FieldView{
 		{Name: "title", Label: "Title", Kind: "text", Value: m.Base().Title, Required: true},
+		{Name: "download_filename", Label: "File name", Kind: "text", Value: m.Base().DownloadFilename,
+			HelpText: "What the file is called when somebody downloads it. Empty means the title."},
 	}
 	return append(fields, modelExtraFields(m, documentFieldNames)...)
 }
@@ -157,6 +147,9 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		m.Base().Title = title
+	}
+	if name, carried := in["download_filename"]; carried {
+		m.Base().DownloadFilename = strings.TrimSpace(name)
 	}
 	if err := bindForm(reflect.ValueOf(m), in, documentFieldNames, true); err != nil {
 		s.saveError(w, r, err)

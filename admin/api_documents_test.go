@@ -81,3 +81,30 @@ func TestDocumentsCRUD(t *testing.T) {
 		t.Error("document still present after delete")
 	}
 }
+
+func TestFilesImportedWithoutAName(t *testing.T) {
+	env := newEnv(t)
+	img, doc := media.Image{Title: "Photo", File: "a.png"}, media.Document{Title: "Report", File: "a.pdf"}
+	env.db.Create(&img)
+	env.db.Create(&doc)
+	for _, path := range []string{fmt.Sprintf("/admin/api/media/%d", img.ID), fmt.Sprintf("/admin/api/documents/%d", doc.ID)} {
+		_, out := doJSON(t, env, "GET", path, env.admin, nil)
+		values := map[string]string{}
+		for _, f := range out["fields"].([]any) {
+			f := f.(map[string]any)
+			value, _ := f["value"].(string)
+			values[f["name"].(string)] = value
+		}
+		if _, offered := values["original_filename"]; offered {
+			t.Errorf("%s offers the name of the uploaded file: %v", path, values)
+		}
+		values["title"] = "New title"
+		if w, out := doJSON(t, env, "PUT", path, env.admin, values); w.Code != http.StatusOK {
+			t.Errorf("saving the form of %s: %d %v", path, w.Code, out)
+		}
+	}
+	doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/documents/%d", doc.ID), env.admin, map[string]string{"download_filename": " Prices.pdf "})
+	if name := env.media.DownloadNameForFile(t.Context(), "a.pdf"); name != "Prices.pdf" {
+		t.Errorf("the download is called %q", name)
+	}
+}

@@ -20,17 +20,20 @@ func Bookkeeping(name string) bool {
 	return false
 }
 
-// ownForm holds the structs of gotail that a project embeds.
+// ownForm holds the structs of gotail that a project embeds. Their forms are made by hand.
 var ownForm = map[string]bool{"page.BasePage": true, "auth.User": true, "media.Image": true, "media.Document": true}
 
 // Of lists the fields of struct type t, and of the structs it embeds, that a form can edit.
 // It leaves out bookkeeping fields and those without a column or a control.
 func Of(t reflect.Type) []reflect.StructField {
+	if ownForm[t.String()] {
+		return nil
+	}
 	var out []reflect.StructField
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		if f.Anonymous && f.Type.Kind() == reflect.Struct {
-			if ownForm[f.Type.String()] || !f.IsExported() {
+			if !f.IsExported() {
 				continue
 			}
 			for _, inner := range Of(f.Type) {
@@ -89,6 +92,18 @@ func Name(f reflect.StructField) string {
 		return name
 	}
 	return f.Name
+}
+
+// Names returns the names, in Go and in forms, of the fields of struct type t, and more.
+func Names(t reflect.Type, more ...string) map[string]bool {
+	names := map[string]bool{}
+	for _, name := range more {
+		names[name] = true
+	}
+	for i := range t.NumField() {
+		names[t.Field(i).Name], names[Name(t.Field(i))] = true, true
+	}
+	return names
 }
 
 // Label is what people call the field: its label tag, or else its Go name in words.

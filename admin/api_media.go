@@ -7,8 +7,10 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/internal/formfield"
 )
 
 type mediaRow struct {
@@ -23,22 +25,12 @@ type mediaRow struct {
 	ThumbURL string `json:"thumb_url"`
 }
 
-// imageFieldNames are the base fields, which are not offered again as a project's own.
-var imageFieldNames = map[string]bool{
-	"id": true, "ID": true,
-	"title": true, "Title": true,
-	"alt_text": true, "AltText": true,
-	"file": true, "File": true,
-	"width": true, "Width": true,
-	"height": true, "Height": true,
-	"file_size": true, "FileSize": true,
-	"mime_type": true, "MimeType": true,
-	"focal_point_x": true, "FocalPointX": true,
-	"focal_point_y": true, "FocalPointY": true,
-	"uploaded_by": true, "UploadedBy": true,
-	"created_at": true, "CreatedAt": true,
-	"updated_at": true, "UpdatedAt": true,
-}
+// A project's own fields cannot take the names of the base fields.
+var (
+	imageFieldNames    = formfield.Names(reflect.TypeFor[media.Image]())
+	documentFieldNames = formfield.Names(reflect.TypeFor[media.Document]())
+	accountFieldNames  = formfield.Names(reflect.TypeFor[auth.User](), "password")
+)
 
 // imageFormFields is the image edit form, with the fields of Config.ImageModel. It does
 // not offer the focal point.

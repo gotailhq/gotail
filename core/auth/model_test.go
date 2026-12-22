@@ -2,6 +2,8 @@ package auth_test
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -69,6 +71,9 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 	}
 	if got.Base().Email != "owner@example.com" || !got.Base().IsSuperuser {
 		t.Errorf("base fields = %+v", got.Base())
+	}
+	if out, err := json.Marshal(got); err != nil || strings.Contains(string(out), got.PasswordHash) || !strings.Contains(string(out), `"email":"owner@example.com"`) {
+		t.Errorf("as JSON the account is %s (%v), want no password hash", out, err)
 	}
 
 	signedIn, err := auth.Authenticate(db, "owner@example.com", "pw-owner")

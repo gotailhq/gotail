@@ -9,21 +9,21 @@ import (
 
 // Image is an image in the media library. AltText becomes the alt attribute.
 type Image struct {
-	ID       uint   `gorm:"primarykey"`
-	Title    string `gorm:"not null"`
-	AltText  string
-	File     string `gorm:"not null"` // Storage path
-	Width    int    `gorm:"not null"`
-	Height   int    `gorm:"not null"`
-	FileSize int64  `gorm:"not null"`
-	MimeType string `gorm:"not null"`
+	ID       uint   `gorm:"primarykey" json:"id"`
+	Title    string `gorm:"not null" json:"title"`
+	AltText  string `json:"alt_text"`
+	File     string `gorm:"not null" json:"file"` // Storage path
+	Width    int    `gorm:"not null" json:"width"`
+	Height   int    `gorm:"not null" json:"height"`
+	FileSize int64  `gorm:"not null" json:"file_size"`
+	MimeType string `gorm:"not null" json:"mime_type"`
 
-	OriginalFilename string
-	FocalPointX      *int
-	FocalPointY      *int
-	UploadedBy       uint
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	OriginalFilename string    `json:"original_filename"`
+	FocalPointX      *int      `json:"focal_point_x"`
+	FocalPointY      *int      `json:"focal_point_y"`
+	UploadedBy       uint      `json:"uploaded_by"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // TableName pins the table name.

@@ -16,18 +16,18 @@ import (
 
 // User is the admin account model.
 type User struct {
-	ID           uint   `gorm:"primarykey"`
-	Email        string `gorm:"uniqueIndex;not null"`
-	PasswordHash string `gorm:"not null"`
-	FirstName    string
-	LastName     string
-	IsActive     bool
-	IsSuperuser  bool
+	ID           uint   `gorm:"primarykey" json:"id"`
+	Email        string `gorm:"uniqueIndex;not null" json:"email"`
+	PasswordHash string `gorm:"not null" json:"-"`
+	FirstName    string `json:"first_name"`
+	LastName     string `json:"last_name"`
+	IsActive     bool   `json:"is_active"`
+	IsSuperuser  bool   `json:"is_superuser"`
 	// Role is the name of the account's group, or empty for none.
-	Role        string
-	LastLoginAt *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	Role        string     `json:"role"`
+	LastLoginAt *time.Time `json:"last_login_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 func (User) TableName() string { return "users" }

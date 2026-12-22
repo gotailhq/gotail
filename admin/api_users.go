@@ -38,21 +38,6 @@ type userDetail struct {
 
 func displayName(u *auth.User) string { return strings.TrimSpace(u.FirstName + " " + u.LastName) }
 
-// accountFieldNames are the base fields, which are not offered again as a project's own.
-var accountFieldNames = map[string]bool{
-	"id": true, "ID": true,
-	"email": true, "Email": true,
-	"password": true, "password_hash": true, "PasswordHash": true,
-	"first_name": true, "FirstName": true,
-	"last_name": true, "LastName": true,
-	"role": true, "Role": true,
-	"is_active": true, "IsActive": true,
-	"is_superuser": true, "IsSuperuser": true,
-	"last_login_at": true, "LastLoginAt": true,
-	"created_at": true, "CreatedAt": true,
-	"updated_at": true, "UpdatedAt": true,
-}
-
 func fmtTime(t *time.Time) string {
 	if t == nil || t.IsZero() {
 		return ""
