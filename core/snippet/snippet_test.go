@@ -2,6 +2,7 @@ package snippet_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"gorm.io/gorm"
@@ -258,6 +259,32 @@ func TestRepositoryList(t *testing.T) {
 
 	if _, _, err := repo.List(ctx, snippet.ListOptions{SortBy: "nope"}); err == nil {
 		t.Error("unknown sort field should be rejected")
+	}
+}
+
+func TestRepositoryListKeepsTiesInOrder(t *testing.T) {
+	repo, db := setup(t)
+	ctx := context.Background()
+	if err := db.Exec("CREATE INDEX newest_first ON authors (name, id DESC)").Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		if err := repo.Create(ctx, &Author{Name: "Same"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids []uint
+	for page := 1; page <= 2; page++ {
+		rows, _, err := repo.List(ctx, snippet.ListOptions{Page: page, PageSize: 2, SortBy: "name"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+	}
+	if !slices.Equal(ids, []uint{1, 2, 3, 4}) {
+		t.Errorf("rows with one name come as %v", ids)
 	}
 }
 

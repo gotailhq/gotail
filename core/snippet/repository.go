@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 )
 
@@ -118,8 +119,9 @@ func (r *Repository[T]) List(ctx context.Context, opts ListOptions) ([]T, int64,
 		return nil, 0, err
 	}
 
+	// The key comes last, or rows that sort the same could change places between pages.
 	var items []T
-	err := q.Offset((page - 1) * size).Limit(size).Find(&items).Error
+	err := q.Order(clause.OrderByColumn{Column: clause.PrimaryColumn}).Offset((page - 1) * size).Limit(size).Find(&items).Error
 	if err != nil {
 		return nil, 0, err
 	}
