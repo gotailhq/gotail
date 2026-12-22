@@ -11,5 +11,5 @@
     "isolatedModules": true,
     "moduleDetection": "force"
   },
-  "include": ["src"]
+  "include": ["src", "test", "e2e", "*.config.ts"]
 }

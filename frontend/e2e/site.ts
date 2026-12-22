@@ -1,0 +1,118 @@
+// The test object of the browser tests. Every worker has a site of its own, so a test may
+// change anything. page is signed in as a superuser.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { resolve } from "node:path";
+import { test as base, expect, request, type APIRequestContext, type BrowserContextOptions, type Page } from "@playwright/test";
+
+export { expect };
+
+// siteFlags are the flags of internal/uitest.
+export type SiteOptions = { siteFlags: string[] };
+
+type Session = NonNullable<BrowserContextOptions["storageState"]>;
+type Site = { url: string; signIn: (email: string, password?: string) => Promise<Session> };
+
+export const SIGNED_OUT = { cookies: [], origins: [] };
+
+type Fixtures = { cms: CMS; pageErrors: string[] };
+
+export const test = base.extend<Fixtures, SiteOptions & { site: Site; admin: Session }>({
+  siteFlags: [[], { option: true, scope: "worker" }],
+
+  site: [
+    async ({ siteFlags }, use) => {
+      const child = spawn(process.env.GOTAIL_SITE!, siteFlags, { cwd: resolve(import.meta.dirname, "../..") });
+      child.stderr.pipe(process.stderr);
+      const [line] = await once(child.stdout, "data");
+      const url = String(line).trim();
+      await use({
+        url,
+        signIn: async (email, password = "secret123") => {
+          const api = await request.newContext({ baseURL: url });
+          await expect(await api.post("/admin/api/login", { data: { email, password } })).toBeOK();
+          const session = await api.storageState();
+          await api.dispose();
+          return session;
+        },
+      });
+      child.stdin.end(); // the site stops and removes its files
+      await once(child, "exit");
+    },
+    { scope: "worker" },
+  ],
+
+  admin: [async ({ site }, use) => use(await site.signIn("admin@example.com")), { scope: "worker" }],
+
+  baseURL: async ({ site }, use) => use(`${site.url}/admin/`),
+  storageState: async ({ admin }, use) => use(admin),
+
+  // A test that expects an error in the page empties the list.
+  pageErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      page.on("pageerror", (err) => errors.push(err.stack ?? err.message));
+      await use(errors);
+      expect(errors).toEqual([]);
+    },
+    { auto: true },
+  ],
+
+  cms: async ({ request }, use) => use(new CMS(request)),
+});
+
+type Values = Record<string, unknown>;
+let made = 0;
+
+// CMS fills the site through its API.
+export class CMS {
+  constructor(private request: APIRequestContext) {}
+
+  async send(method: "GET" | "POST" | "PUT" | "DELETE", path: string, data?: Values) {
+    const res = await this.request.fetch(`api${path}`, { method, data });
+    expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true);
+    return res.status() === 204 ? null : res.json();
+  }
+
+  // page creates an article and returns its path, such as "/pages/5".
+  async page(values: Values = {}) {
+    const title = `Page ${++made}`;
+    const { id } = await this.send("POST", "/pages", { parent: "1", content_type: "models.Article", title, slug: `page-${made}` });
+    const path = `/pages/${id}`;
+    const { fields } = await this.send("GET", path);
+    const all = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));
+    await this.send("PUT", path, { ...all, headline: "Old", notes: "Note", body: "<p>Text</p>", rating: "3", price: "1", ...values });
+    return path;
+  }
+
+  // snippet creates an entry and returns its path, such as "/snippets/movies/5".
+  async snippet(table: string, values: Values) {
+    return `/snippets/${table}/${(await this.send("POST", `/snippets/${table}`, values)).id}`;
+  }
+
+  async field(path: string, name: string): Promise<string> {
+    const { fields } = await this.send("GET", path);
+    return fields.find((f: { name: string }) => f.name === name)?.value ?? "";
+  }
+}
+
+// parts is the value of an article's stream field.
+export const parts = (...items: { type: string; value: unknown }[]) => JSON.stringify({ items });
+
+export const saveKey = (page: Page) => page.keyboard.press("Control+s");
+
+// holdSaves keeps the answers to PUT requests back until release is called.
+export async function holdSaves(page: Page) {
+  let release = () => {};
+  const gate = new Promise<void>((done) => (release = done));
+  let answered = () => {};
+  const held = new Promise<void>((done) => (answered = done));
+  await page.route("**/admin/api/**", async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    const response = await route.fetch();
+    answered();
+    await gate;
+    await route.fulfill({ response });
+  });
+  return { held, release };
+}

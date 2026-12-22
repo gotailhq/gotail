@@ -1,4 +1,5 @@
-@import "tailwindcss";
+@import "tailwindcss" source("./");
+@source not "./**/*.test.*";
 /* Must come after tailwindcss. */
 @import "@heroui/styles";
 

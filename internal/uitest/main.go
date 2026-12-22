@@ -1,10 +1,11 @@
-// Command uitest serves a small site for frontend/tests/admin.mjs. It prints its address and
-// stops when its standard input closes.
+// Command uitest serves a small site for the browser tests in frontend/e2e. It prints its
+// address and stops when its standard input closes.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"html/template"
 	"io"
@@ -110,15 +111,19 @@ func (movie) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{Dire
 func (movie) Defaults() map[string]any         { return nil }
 
 func main() {
+	noAudit := flag.Bool("no-audit", false, "turn the audit log off")
+	empty := flag.Bool("empty", false, "create no superuser")
+	flag.Parse()
 	dir, err := os.MkdirTemp("", "gotail-uitest-")
 	check(err)
 	db, err := gotail.OpenSQLite(filepath.Join(dir, "site.db"))
 	check(err)
 	app, err := gotail.New(gotail.Config{
-		DB:        db,
-		SiteName:  "UI test",
-		SecretKey: "a secret key that only the browser tests use",
-		MediaDir:  filepath.Join(dir, "media"),
+		DB:           db,
+		SiteName:     "UI test",
+		SecretKey:    "a secret key that only the browser tests use",
+		MediaDir:     filepath.Join(dir, "media"),
+		DisableAudit: *noAudit,
 	})
 	check(err)
 	streamfield.RegisterBlock(anySnippet{})
@@ -126,12 +131,14 @@ func main() {
 	app.RegisterSetting(&options{})
 	app.RegisterSnippet(&author{})
 	app.RegisterSnippet(&movie{})
-	script, err := os.ReadFile("frontend/tests/admin-extension.js")
+	script, err := os.ReadFile("frontend/e2e/admin-extension.js")
 	check(err)
 	app.RegisterAdminScript("admin-extension.js", script)
 	app.Setup()
-	_, err = app.CreateSuperuser("admin@example.com", "secret123", "Ada", "Admin")
-	check(err)
+	if !*empty {
+		_, err = app.CreateSuperuser("admin@example.com", "secret123", "Ada", "Admin")
+		check(err)
+	}
 
 	addPageWithRemovedBlock(db)
 
