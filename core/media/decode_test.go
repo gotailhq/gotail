@@ -1,0 +1,136 @@
+package media_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"strings"
+	"testing"
+)
+
+// turnedJPEG is a 40x20 JPEG, red in its stored top left quarter, that asks to be shown in
+// the given EXIF orientation.
+func turnedJPEG(t *testing.T, order binary.AppendByteOrder, orientation uint16) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 40, 20))
+	for y := range 20 {
+		for x := range 40 {
+			c := color.RGBA{B: 255, A: 255}
+			if x < 20 && y < 10 {
+				c = color.RGBA{R: 255, A: 255}
+			}
+			img.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	tiff := []byte("MM\x00\x2a")
+	if order == binary.AppendByteOrder(binary.LittleEndian) {
+		tiff = []byte("II\x2a\x00")
+	}
+	tiff = order.AppendUint32(tiff, 8) // where the entries start
+	tiff = order.AppendUint16(tiff, 1) // how many there are
+	tiff = order.AppendUint16(tiff, 0x0112)
+	tiff = order.AppendUint16(tiff, 3)
+	tiff = order.AppendUint32(tiff, 1)
+	tiff = order.AppendUint16(tiff, orientation)
+	tiff = append(tiff, 0, 0, 0, 0, 0, 0)
+	exif := append([]byte("Exif\x00\x00"), tiff...)
+	out := append([]byte{}, buf.Bytes()[:2]...)
+	out = append(out, 0xFF, 0xE1)
+	out = binary.BigEndian.AppendUint16(out, uint16(len(exif)+2))
+	out = append(out, exif...)
+	return append(out, buf.Bytes()[2:]...)
+}
+
+func TestRenditionsOfATurnedPhotoStandUpright(t *testing.T) {
+	store, storage := newURLStore(t)
+	ctx := context.Background()
+	for o, want := range map[uint16]struct {
+		turned   bool
+		redRight bool
+		redDown  bool
+	}{
+		1: {false, false, false}, 2: {false, true, false}, 3: {false, true, true}, 4: {false, false, true},
+		5: {true, false, false}, 6: {true, true, false}, 7: {true, true, true}, 8: {true, false, true},
+	} {
+		var order binary.AppendByteOrder = binary.BigEndian
+		if o%2 == 0 {
+			order = binary.LittleEndian
+		}
+		img, err := store.Upload(ctx, "photo", bytes.NewReader(turnedJPEG(t, order, o)), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, h := 40, 20
+		if want.turned {
+			w, h = h, w
+		}
+		if img.Width != w || img.Height != h {
+			t.Errorf("orientation %d: recorded as %dx%d, want %dx%d", o, img.Width, img.Height, w, h)
+		}
+		rd, err := store.Rendition(ctx, img.ID, "max-40x40|format-jpeg|quality-95")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := jpeg.Decode(strings.NewReader(readStored(t, storage, rd.File)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, y := w/4, h/4
+		if want.redRight {
+			x = w * 3 / 4
+		}
+		if want.redDown {
+			y = h * 3 / 4
+		}
+		if r, _, b, _ := out.At(x, y).RGBA(); out.Bounds().Dx() != w || r>>8 < 200 || b>>8 > 60 {
+			t.Errorf("orientation %d: the rendition is %v and (%d,%d) is not red", o, out.Bounds(), x, y)
+		}
+	}
+}
+
+func TestDamagedExifIsIgnored(t *testing.T) {
+	store, _ := newURLStore(t)
+	whole := turnedJPEG(t, binary.LittleEndian, 6)
+	for i := 2; i < 40; i++ {
+		for _, b := range []byte{0x00, 0x7F, 0xFF} {
+			data := bytes.Clone(whole)
+			data[i] = b
+			// Either answer will do, as long as it is an answer.
+			_, _ = store.Upload(context.Background(), "damaged", bytes.NewReader(data), 0)
+		}
+	}
+}
+
+// A small file can claim to be a picture of any size, and decoding makes room for all of it.
+func TestAnImageWithTooManyPixelsIsRefused(t *testing.T) {
+	store, _ := newURLStore(t)
+	data := bytes.Clone(rampPNG(t, 8, 8))
+	binary.BigEndian.PutUint32(data[16:], 40000)
+	binary.BigEndian.PutUint32(data[20:], 40000)
+	binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
+	_, err := store.Upload(context.Background(), "bomb", bytes.NewReader(data), 0)
+	if err == nil || !strings.Contains(err.Error(), "40000x40000") {
+		t.Errorf("error = %v, want one that names the size", err)
+	}
+}
+
+func TestALowerUploadLimitDoesNotTouchStoredImages(t *testing.T) {
+	store, _ := newURLStore(t)
+	ctx := context.Background()
+	img, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 100, 100)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SetMaxUploadSize(10)
+	if _, err := store.Rendition(ctx, img.ID, "width-50"); err != nil {
+		t.Errorf("rendition of an image stored earlier: %v", err)
+	}
+}

@@ -1,14 +1,12 @@
 package media
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"math"
 	"strconv"
 	"strings"
 
-	"github.com/chai2010/webp"
 	xdraw "golang.org/x/image/draw"
 )
 
@@ -89,67 +87,12 @@ func ParseFilter(spec string) ([]Filter, error) {
 	return out, nil
 }
 
-func decodeImage(mimeType string, data []byte) (image.Image, error) {
-	switch mimeType {
-	case "image/jpeg":
-		img, err := jpegDecode(data)
-		if err != nil {
-			return nil, err
-		}
-		return img, nil
-	case "image/png":
-		img, err := pngDecode(data)
-		if err != nil {
-			return nil, err
-		}
-		return img, nil
-	case "image/gif":
-		img, err := gifDecode(data)
-		if err != nil {
-			return nil, err
-		}
-		return img, nil
-	case "image/webp":
-		img, err := webp.Decode(bytes.NewReader(data))
-		if err != nil {
-			return nil, fmt.Errorf("media: decoding webp: %w", err)
-		}
-		return img, nil
-	default:
-		return nil, fmt.Errorf("media: unsupported mime type %q", mimeType)
-	}
-}
-
 // renditionFormat is used when a spec names no format. One still GIF frame is best as a PNG.
 func renditionFormat(mime string) string {
 	if mime == "image/gif" {
 		return "png"
 	}
 	return strings.TrimPrefix(mime, "image/")
-}
-
-func encodeImage(img image.Image, format string, quality int) ([]byte, error) {
-	if quality == 0 {
-		quality = DefaultQuality
-	}
-	var buf bytes.Buffer
-	switch format {
-	case "webp":
-		if err := webp.Encode(&buf, img, &webp.Options{Quality: float32(quality)}); err != nil {
-			return nil, fmt.Errorf("media: encoding webp: %w", err)
-		}
-	case "jpeg":
-		if err := jpegEncode(&buf, flatten(img), quality); err != nil {
-			return nil, fmt.Errorf("media: encoding jpeg: %w", err)
-		}
-	case "png":
-		if err := pngEncode(&buf, img); err != nil {
-			return nil, fmt.Errorf("media: encoding png: %w", err)
-		}
-	default:
-		return nil, fmt.Errorf("media: unsupported output format %q", format)
-	}
-	return buf.Bytes(), nil
 }
 
 // applyFilters runs the resize steps. The focal point is in pixels of src, and is the centre

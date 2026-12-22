@@ -2,32 +2,72 @@ package media
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
-	"image/gif"
+	_ "image/gif"
 	"image/jpeg"
 	"image/png"
+
+	"github.com/chai2010/webp"
 )
 
-func jpegDecode(data []byte) (image.Image, error) {
-	return jpeg.Decode(bytes.NewReader(data))
-}
+// MaxImagePixels is the largest image accepted, width times height. A small file can
+// describe a huge picture, and decoding it takes up to 4 bytes of memory a pixel.
+const MaxImagePixels = 128_000_000
 
-func pngDecode(data []byte) (image.Image, error) {
-	return png.Decode(bytes.NewReader(data))
-}
+var formatExts = map[string]string{"jpeg": ".jpg", "png": ".png", "gif": ".gif", "webp": ".webp"}
 
-func gifDecode(data []byte) (image.Image, error) {
-	g, err := gif.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
+// imageHeader reads the format and size of an image from its first bytes.
+func imageHeader(data []byte) (format string, w, h int, err error) {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || formatExts[format] == "" {
+		return "", 0, 0, errors.New("media: unsupported image format")
 	}
-	return g, nil
+	return format, cfg.Width, cfg.Height, nil
 }
 
-func jpegEncode(buf *bytes.Buffer, img image.Image, quality int) error {
-	return jpeg.Encode(buf, img, &jpeg.Options{Quality: quality})
+// decodeImage decodes an image and turns it the way its EXIF data says it is seen.
+func decodeImage(data []byte) (img image.Image, format string, err error) {
+	format, w, h, err := imageHeader(data)
+	if err != nil {
+		return nil, "", err
+	}
+	if int64(w)*int64(h) > MaxImagePixels {
+		return nil, "", fmt.Errorf("media: the image is %dx%d, and the limit is %d million pixels",
+			w, h, MaxImagePixels/1_000_000)
+	}
+	if img, _, err = image.Decode(bytes.NewReader(data)); err != nil {
+		return nil, "", fmt.Errorf("media: decoding %s: %w", format, err)
+	}
+	if format == "jpeg" {
+		img = turn(img, jpegOrientation(data))
+	}
+	return img, format, nil
+}
+
+func encodeImage(img image.Image, format string, quality int) ([]byte, error) {
+	if quality == 0 {
+		quality = DefaultQuality
+	}
+	var buf bytes.Buffer
+	var err error
+	switch format {
+	case "webp":
+		err = webp.Encode(&buf, img, &webp.Options{Quality: float32(quality)})
+	case "jpeg":
+		err = jpeg.Encode(&buf, flatten(img), &jpeg.Options{Quality: quality})
+	case "png":
+		err = png.Encode(&buf, img)
+	default:
+		err = errors.New("unsupported output format")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("media: encoding %s: %w", format, err)
+	}
+	return buf.Bytes(), nil
 }
 
 // flatten composites img onto white, for a format without an alpha channel.
@@ -37,8 +77,4 @@ func flatten(img image.Image) image.Image {
 	draw.Draw(out, b, image.NewUniform(color.White), image.Point{}, draw.Src)
 	draw.Draw(out, b, img, b.Min, draw.Over)
 	return out
-}
-
-func pngEncode(buf *bytes.Buffer, img image.Image) error {
-	return png.Encode(buf, img)
 }

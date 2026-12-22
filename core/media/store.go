@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"image"
 	"io"
 	"log/slog"
 	"math/big"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chai2010/webp"
 	"github.com/gotailhq/gotail/core/hooks"
 	"gorm.io/gorm"
 )
@@ -120,37 +118,6 @@ func (s *Store) readUpload(r io.Reader) ([]byte, error) {
 	return data, nil
 }
 
-var sniffDecoders = []struct {
-	mime   string
-	decode func([]byte) (image.Image, error)
-}{
-	{"image/jpeg", jpegDecode},
-	{"image/png", pngDecode},
-	{"image/gif", gifDecode},
-	{"image/webp", webpDecodeHeader},
-}
-
-// sniffImage determines MIME type and dimensions from raw bytes.
-func sniffImage(data []byte) (string, int, int, error) {
-	for _, d := range sniffDecoders {
-		img, err := d.decode(data)
-		if err != nil {
-			continue
-		}
-		b := img.Bounds()
-		return d.mime, b.Dx(), b.Dy(), nil
-	}
-	return "", 0, 0, fmt.Errorf("media: unsupported image format")
-}
-
-func webpDecodeHeader(data []byte) (image.Image, error) {
-	img, err := webp.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	return img, nil
-}
-
 // Upload stores a new image and records it as a row of the registered image model.
 func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedBy uint) (*Image, error) {
 	return s.upload(ctx, title, "", r, uploadedBy)
@@ -166,17 +133,16 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	if err != nil {
 		return nil, err
 	}
-	mime, w, h, err := sniffImage(data)
+	decoded, format, err := decodeImage(data)
 	if err != nil {
 		return nil, err
 	}
-	ext := extForMime(mime)
 	filename = baseName(strings.TrimSpace(filename))
 	name := title
 	if imageExts[strings.ToLower(filepath.Ext(title))] {
 		name = withoutExt(title)
 	}
-	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+ext, data)
+	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[format], data)
 	if err != nil {
 		return nil, err
 	}
@@ -186,10 +152,10 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	img := record.Base()
 	img.Title = title
 	img.File = path
-	img.Width = w
-	img.Height = h
+	img.Width = decoded.Bounds().Dx()
+	img.Height = decoded.Bounds().Dy()
 	img.FileSize = int64(len(data))
-	img.MimeType = mime
+	img.MimeType = "image/" + format
 	img.UploadedBy = uploadedBy
 	img.OriginalFilename = filename
 	if err := s.CreateImage(ctx, record); err != nil {
@@ -346,13 +312,13 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 	if err != nil {
 		return nil, err
 	}
-	data, err := s.readUpload(src)
+	data, err := io.ReadAll(src)
 	_ = src.Close()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("media: reading %s: %w", img.File, err)
 	}
 
-	parsed, err := decodeImage(img.MimeType, data)
+	parsed, _, err := decodeImage(data)
 	if err != nil {
 		return nil, err
 	}
@@ -596,7 +562,7 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	if err != nil {
 		return nil, err
 	}
-	if _, _, _, err := sniffImage(data); err == nil {
+	if _, _, _, err := imageHeader(data); err == nil {
 		return nil, errors.New("media: image files belong to the Images library")
 	}
 	filename = baseName(strings.TrimSpace(filename))
@@ -774,10 +740,5 @@ func (s *Store) FileURL(path string) string { return s.storage.URL(path) }
 
 // Storage exposes the underlying backend (for serving files).
 func (s *Store) Storage() StorageBackend { return s.storage }
-
-// extForMime takes a type that sniffImage returns.
-func extForMime(mime string) string { return formatExts[strings.TrimPrefix(mime, "image/")] }
-
-var formatExts = map[string]string{"jpeg": ".jpg", "png": ".png", "gif": ".gif", "webp": ".webp"}
 
 var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}
