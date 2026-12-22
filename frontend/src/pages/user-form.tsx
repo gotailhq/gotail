@@ -79,7 +79,7 @@ export function UserFormPage() {
       )}
 
       {data && (
-        <FormActionBar secondary={<FormActions resource="users" targets={[{ id: "new", label: form.values["email"] || "New account" }]} data={form.values} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions resource="users" targets={[{ id: "new", label: form.values["email"] || "New account" }]} data={form.data} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="user-new-form" isPending={busy}>
             Create user
           </Button>

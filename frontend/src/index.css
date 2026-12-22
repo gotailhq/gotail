@@ -181,21 +181,6 @@ body {
   border-end-end-radius: 0;
 }
 
-/* On a narrow screen only the arrow stays, so it takes the whole shape. */
-@media (max-width: 639px) {
-  .gotail-action-promoted {
-    display: none;
-  }
-
-  .button-group:has(.gotail-action-promoted) > .button:last-child {
-    border-radius: calc(var(--radius) * 3);
-  }
-
-  .button-group:has(.gotail-action-promoted) .gotail-group-separator {
-    display: none;
-  }
-}
-
 /* Larger toolbar buttons for fingers. */
 @media (max-width: 639px) {
   .editor-toolbar.editor-toolbar {

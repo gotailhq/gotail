@@ -116,7 +116,7 @@ export function DocumentDetailPage() {
       </Card>
 
       <FormActionBar
-        secondary={<FormActions resource="documents" targets={[{ id: id || "new", label: form.values["title"] || "Document" }]} data={form.values} save={save} />}
+        secondary={<FormActions resource="documents" targets={[{ id: id || "new", label: form.values["title"] || "Document", type: data.document.mime }]} data={form.data} save={save} />}
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         destructive={
           <ConfirmAction

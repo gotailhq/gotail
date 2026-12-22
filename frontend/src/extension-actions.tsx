@@ -1,44 +1,42 @@
 // The buttons and menus for actions that scripts registered (see extensions.tsx).
-import { useEffect, useState, type Key } from "react";
+import { useContext, useEffect, useState, type Key } from "react";
 import { Button, ButtonGroup, Description, Dropdown, Label } from "@heroui/react";
 
 import {
   ExtensionIcon,
+  FormScopeContext,
   actionContext,
   askConfirm,
-  blockContext,
   invokeAction,
-  richTextContext,
+  scopeContext,
   useActions,
   useBlockActions,
   useRichTextActions,
+  type ActionContext,
   type ActionResource,
-  type ActionSpec,
   type ActionSpecBase,
   type ActionTarget,
+  type ActionView,
+  type FormScope,
   type RichText,
 } from "./extensions";
 import { ChevronDownIcon, EllipsisIcon } from "./icons";
 import { invalidateApi } from "./query";
-import { ConfirmAction, ConfirmDialog, IconAction } from "./ui";
+import { ConfirmDialog, IconAction } from "./ui";
 
 // resourcePath is a resource's path in the JSON API, where groups are called roles.
 function resourcePath(resource: ActionResource): string {
   return resource === "groups" ? "/roles" : `/${resource}`;
 }
 
-export type ActionItem = {
-  key: string;
-  label: string;
-  description: string;
+type ActionItem = {
+  spec: ActionSpecBase;
   // Why the action cannot run, or "". It is shown in place of the description.
   reason: string;
   disabled: boolean;
-  tone?: ActionSpec["tone"];
-  // The question to ask before running, or "".
-  question: string;
-  confirmLabel?: string;
   running: boolean;
+  // The question to ask before running, or "".
+  ask: () => string;
   run: () => void;
 };
 
@@ -67,310 +65,206 @@ export function ActionControls({
   // True while something else on the screen is running.
   groupDisabled?: boolean;
 }) {
+  const [asking, setAsking] = useState<{ item: ActionItem; question: string } | null>(null);
   if (actions.length === 0) return null;
-  const leadingClass = leading
-    ? "inline-flex items-center gap-1 order-first"
-    : "inline-flex items-center gap-1";
-  if (actions.length > limit) {
-    return (
-      <span className={leadingClass}>
-        <ActionMenu actions={actions} layout={layout} variant={variant} groupDisabled={groupDisabled} keepFocus={keepFocus} />
-      </span>
-    );
-  }
+  const press = (item: ActionItem) => {
+    const question = item.ask();
+    if (question) setAsking({ item, question });
+    else item.run();
+  };
+  const shared = { layout, variant, groupDisabled, keepFocus, press };
   return (
-    <span className={leadingClass}>
-      {actions.map((item) => (
-        <ActionButton
-          key={item.key}
-          item={item}
-          layout={layout}
-          variant={variant}
-          groupDisabled={groupDisabled}
-          keepFocus={keepFocus}
+    <span className={`inline-flex items-center gap-1 ${leading ? "order-first" : ""}`}>
+      {actions.length > limit ? (
+        <ActionMenu actions={actions} {...shared} />
+      ) : (
+        actions.map((item) => <ActionButton key={item.spec.key} item={item} {...shared} />)
+      )}
+      {asking && (
+        <ConfirmDialog
+          title={asking.item.spec.label}
+          body={asking.question}
+          confirmLabel={asking.item.spec.confirmLabel ?? asking.item.spec.label}
+          danger={asking.item.spec.tone === "danger"}
+          isOpen
+          onOpenChange={(open) => !open && setAsking(null)}
+          action={asking.item.run}
         />
-      ))}
+      )}
     </span>
   );
 }
 
-function ActionButton({
-  item,
-  layout,
-  variant,
-  groupDisabled,
-  className,
-  keepFocus,
-}: {
-  item: ActionItem;
+type Shared = {
   layout: "row" | "buttons";
   variant: "tertiary" | "secondary";
   groupDisabled: boolean;
-  className?: string;
-  keepFocus?: boolean;
-}) {
-  const blocked = groupDisabled || item.disabled;
-  const hint = item.reason || item.description;
+  keepFocus: boolean;
+  press: (item: ActionItem) => void;
+};
+
+function ActionButton({ item, layout, variant, groupDisabled, keepFocus, press }: Shared & { item: ActionItem }) {
+  const { label, description, tone } = item.spec;
+  const blocked = groupDisabled || item.disabled || item.running;
+  const hint = item.reason || description;
   if (layout === "row") {
     return (
       <IconAction
-        label={item.label}
+        label={label}
         hint={hint}
         icon={<ExtensionIcon className="size-3.5 sm:size-4" />}
-        isDisabled={blocked || item.running}
-        onPress={item.run}
+        variant={tone === "danger" ? "danger-soft" : "ghost"}
+        isDisabled={blocked}
+        onPress={() => press(item)}
         onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
       />
     );
   }
-  if (item.question && !blocked) {
-    return (
-      <ConfirmAction
-        title={item.label}
-        body={item.question}
-        label={item.label}
-        confirmLabel={item.confirmLabel ?? item.label}
-        danger={item.tone === "danger"}
-        icon={<ExtensionIcon className="size-3.5 sm:size-4" />}
-        action={async () => item.run()}
-      />
-    );
-  }
   return (
-    <span className={className ? `inline-flex ${className}` : "inline-flex"} title={hint || undefined}>
+    <span className="inline-flex" title={hint || undefined}>
       <Button
         type="button"
         size="sm"
-        variant={item.tone === "danger" ? "danger-soft" : variant}
-        aria-label={item.label}
+        variant={tone === "danger" ? "danger-soft" : variant}
+        aria-label={label}
         isPending={item.running}
-        isDisabled={blocked || item.running}
-        onPress={item.run}
+        isDisabled={blocked}
+        onPress={() => press(item)}
       >
         <ExtensionIcon className="size-3.5 sm:size-4" />
-        <span className="hidden sm:inline">{item.label}</span>
+        <span className="hidden sm:inline">{label}</span>
       </Button>
     </span>
   );
 }
 
 // ActionMenu puts a row's actions in a menu. In a bar the first one stays a button.
-function ActionMenu({
-  actions,
-  layout,
-  variant,
-  groupDisabled,
-  keepFocus = false,
-}: {
-  actions: ActionItem[];
-  layout: "row" | "buttons";
-  variant: "tertiary" | "secondary";
-  groupDisabled: boolean;
-  keepFocus?: boolean;
-}) {
-  const [asking, setAsking] = useState<ActionItem | null>(null);
+function ActionMenu({ actions, press, ...shared }: Shared & { actions: ActionItem[] }) {
+  const { layout, variant, groupDisabled, keepFocus } = shared;
   const busy = groupDisabled || actions.some((item) => item.running);
   const first = layout === "buttons" ? actions[0] : undefined;
   const inMenu = first ? actions.slice(1) : actions;
 
   const choose = (key: Key) => {
-    const item = inMenu.find((candidate) => candidate.key === key);
-    if (!item || busy || item.disabled) return;
-    // The menu closes now, so the dialog is opened from state and not by a trigger.
-    if (item.question) setAsking(item);
-    else item.run();
+    const item = inMenu.find((candidate) => candidate.spec.key === key);
+    if (item && !busy && !item.disabled) press(item);
   };
 
   const menu = (
     <Dropdown.Menu aria-label="More actions" onAction={choose}>
       {inMenu.map((item) => (
         <Dropdown.Item
-          key={item.key}
-          id={item.key}
-          textValue={item.label}
+          key={item.spec.key}
+          id={item.spec.key}
+          textValue={item.spec.label}
           isDisabled={busy || item.disabled}
           className="flex flex-row items-start gap-2"
         >
           <ExtensionIcon className="mt-0.5 size-4 shrink-0" />
           <span className="flex flex-col items-start gap-1">
-            <Label>{item.label}</Label>
-            {item.reason || item.description ? (
-              <Description>{item.reason || item.description}</Description>
-            ) : null}
+            <Label>{item.spec.label}</Label>
+            {(item.reason || item.spec.description) && <Description>{item.reason || item.spec.description}</Description>}
           </span>
         </Dropdown.Item>
       ))}
     </Dropdown.Menu>
   );
 
+  if (layout === "row") {
+    return (
+      <span className="inline-flex" title="More actions" onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}>
+        <Dropdown>
+          <Button
+            size="sm"
+            type="button"
+            variant="ghost"
+            className="gotail-menu-trigger size-8 min-w-8 rounded-full p-0"
+            aria-label="More actions"
+            isDisabled={busy}
+          >
+            <EllipsisIcon className="size-3.5 sm:size-4" />
+          </Button>
+          <Dropdown.Popover placement="bottom end">{menu}</Dropdown.Popover>
+        </Dropdown>
+      </span>
+    );
+  }
   return (
-    <>
-      {layout === "row" ? (
-        <span
-          className="inline-flex"
-          title="More actions"
-          onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
+    <ButtonGroup size="sm" variant={variant}>
+      <ActionButton item={actions[0]} press={press} {...shared} />
+      <Dropdown>
+        <Button
+          type="button"
+          size="sm"
+          variant={variant}
+          className="gotail-menu-trigger"
+          aria-label="More actions"
+          isDisabled={busy}
         >
-          <Dropdown>
-            <Button
-              size="sm"
-              type="button"
-              variant="ghost"
-              className="gotail-menu-trigger size-8 min-w-8 rounded-full p-0"
-              aria-label="More actions"
-              isDisabled={busy}
-            >
-              <EllipsisIcon className="size-3.5 sm:size-4" />
-            </Button>
-            <Dropdown.Popover placement="bottom end">{menu}</Dropdown.Popover>
-          </Dropdown>
-        </span>
-      ) : (
-        <ButtonGroup size="sm" variant={variant}>
-          <ActionButton
-            item={first!}
-            layout="buttons"
-            variant={variant}
-            groupDisabled={groupDisabled}
-            className="gotail-action-promoted"
-          />
-          <Dropdown>
-            <Button
-              type="button"
-              size="sm"
-              variant={variant}
-              className="gotail-menu-trigger"
-              aria-label="More actions"
-              isDisabled={busy}
-            >
-              <ButtonGroup.Separator className="gotail-group-separator" />
-              <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
-            </Button>
-            <Dropdown.Popover placement="bottom end">{menu}</Dropdown.Popover>
-          </Dropdown>
-        </ButtonGroup>
-      )}
-      {asking ? (
-        <ConfirmDialog
-          title={asking.label}
-          body={asking.question}
-          confirmLabel={asking.confirmLabel ?? asking.label}
-          danger={asking.tone === "danger"}
-          isOpen
-          onOpenChange={(open) => {
-            if (!open) setAsking(null);
-          }}
-          action={async () => asking.run()}
-        />
-      ) : null}
-    </>
+          <ButtonGroup.Separator className="gotail-group-separator" />
+          <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
+        </Button>
+        <Dropdown.Popover placement="bottom end">{menu}</Dropdown.Popover>
+      </Dropdown>
+    </ButtonGroup>
   );
 }
 
-function actionItems(
-  actions: { spec: ActionSpecBase; why: string; disabled: boolean }[],
-  running: string,
-  question: (spec: ActionSpecBase, disabled: boolean) => string,
-  run: (spec: ActionSpecBase) => void
-): ActionItem[] {
-  return actions.map(({ spec, why, disabled }) => ({
-    key: spec.key,
-    label: spec.label,
-    description: spec.description ?? "",
+type Reports = {
+  onRunning?: (key: string) => void; // "" when it is done
+  onResults?: (results: unknown[]) => void;
+};
+
+// useActionItems turns actions into buttons. context is asked again for each press, so that
+// an action gets the state of that moment.
+export function useActionItems(views: ActionView[], context: () => ActionContext, { onRunning, onResults }: Reports = {}): ActionItem[] {
+  const [running, setRunning] = useState("");
+  const show = (key: string) => {
+    setRunning(key);
+    onRunning?.(key);
+  };
+  return views.map(({ spec, why, disabled }) => ({
+    spec,
     reason: why,
     disabled,
-    tone: spec.tone,
-    question: question(spec, disabled),
-    confirmLabel: spec.confirmLabel,
     running: running === spec.key,
-    run: () => run(spec),
+    ask: () => askConfirm(spec, context()),
+    run: () => {
+      show(spec.key);
+      void invokeAction(spec, context()).then((results) => {
+        show("");
+        if (results) onResults?.(results);
+      });
+    },
   }));
 }
 
-export function RowActions({ resource, target }: { resource: ActionResource; target: ActionTarget }) {
-  const actions = useActions({ resource, place: "row", targets: [target] });
-  const [running, setRunning] = useState("");
-  if (actions.length === 0) return null;
-  return (
-    <ActionControls
-      layout="row"
-      leading
-      actions={actionItems(
-        actions,
-        running,
-        () => "",
-        (spec) => {
-          setRunning(spec.key);
-          void invokeAction(
-            spec,
-            actionContext(resource, "row", [target], { refresh: () => void invalidateApi(resourcePath(resource)) })
-          ).finally(() => setRunning(""));
-        }
-      )}
-    />
-  );
+export function RowActions({
+  resource,
+  target,
+  isDisabled,
+  ...reports
+}: { resource: ActionResource; target: ActionTarget; isDisabled?: boolean } & Reports) {
+  const refresh = () => void invalidateApi(resourcePath(resource));
+  const views = useActions({ resource, place: "row", targets: [target], refresh });
+  const items = useActionItems(views, () => actionContext(resource, "row", [target], { refresh }), reports);
+  return <ActionControls layout="row" leading groupDisabled={isDisabled} actions={items} />;
 }
 
 // FormActions goes in FormActionBar's secondary slot.
-export function FormActions({
-  resource,
-  targets,
-  data,
-  save,
-}: {
-  resource: ActionResource;
-  targets: ActionTarget[];
-  data?: Record<string, unknown>;
-  save?: () => Promise<void>;
-}) {
-  const actions = useActions({ resource, place: "form", targets, data, save });
-  const [running, setRunning] = useState("");
-  if (actions.length === 0) return null;
-  const context = (spec: ActionSpecBase, disabled: boolean) => {
-    const ctx = actionContext(resource, "form", targets, { data, save });
-    return disabled ? "" : askConfirm(spec, ctx);
-  };
-  return (
-    <ActionControls
-      layout="buttons"
-      limit={2}
-      actions={actionItems(actions, running, context, (spec) => {
-        setRunning(spec.key);
-        void invokeAction(spec, actionContext(resource, "form", targets, { data, save })).finally(() => setRunning(""));
-      })}
-    />
-  );
+export function FormActions(scope: FormScope) {
+  const items = useActionItems(useActions({ ...scope, place: "form" }), () => scopeContext(scope));
+  return <ActionControls layout="buttons" limit={2} actions={items} />;
 }
 
-export function BlockActions({
-  type,
-  block,
-  page,
-  data,
-}: {
-  type: string;
-  block: ActionTarget;
-  page?: ActionTarget;
-  data?: Record<string, unknown>;
-}) {
-  const [running, setRunning] = useState("");
-  const views = useBlockActions({ type, block, page, data });
-  if (views.length === 0) return null;
-  return (
-    <ActionControls
-      layout="row"
-      actions={actionItems(views, running, () => "", (spec) => {
-        setRunning(spec.key);
-        void invokeAction(spec, blockContext({ block, page, data })).finally(() => setRunning(""));
-      })}
-    />
-  );
+export function BlockActions({ block }: { block: ActionTarget }) {
+  const scope = useContext(FormScopeContext);
+  const items = useActionItems(useBlockActions(block), () => scopeContext(scope, { blocks: [block] }));
+  return <ActionControls layout="row" actions={items} />;
 }
 
-// RichTextActions calls build again when an action runs, so that the action gets the
-// selection of that moment.
 export function RichTextActions({ build }: { build: () => RichText }) {
-  const [running, setRunning] = useState("");
+  const scope = useContext(FormScopeContext);
   // The selection is not React state, so render again when it changes: a when or why may
   // depend on it.
   const [, setTick] = useState(0);
@@ -379,19 +273,12 @@ export function RichTextActions({ build }: { build: () => RichText }) {
     document.addEventListener("selectionchange", bump);
     return () => document.removeEventListener("selectionchange", bump);
   }, []);
-  const views = useRichTextActions({ field: build() });
-  if (views.length === 0) return null;
+  const items = useActionItems(useRichTextActions(build()), () => scopeContext(scope, { richText: build() }));
+  if (items.length === 0) return null;
   return (
     <>
       <span className="mx-1 h-5 w-px self-center bg-separator" />
-      <ActionControls
-        layout="row"
-        keepFocus
-        actions={actionItems(views, running, () => "", (spec) => {
-          setRunning(spec.key);
-          void invokeAction(spec, richTextContext(build())).finally(() => setRunning(""));
-        })}
-      />
+      <ActionControls layout="row" keepFocus actions={items} />
     </>
   );
 }

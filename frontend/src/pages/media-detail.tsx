@@ -127,7 +127,7 @@ export function MediaDetailPage() {
       </div>
 
       <FormActionBar
-        secondary={<FormActions resource="media" targets={[{ id: id || "new", label: form.values["title"] || "Image" }]} data={form.values} save={save} />}
+        secondary={<FormActions resource="media" targets={[{ id: id || "new", label: form.values["title"] || "Image", type: data.image.mime }]} data={form.data} save={save} />}
         hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         destructive={
           <ConfirmAction

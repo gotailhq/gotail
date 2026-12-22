@@ -4,19 +4,8 @@ import { Button, Checkbox, Modal, Table } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { PageRow } from "../types";
-import {
-  actionContext,
-  actionsFor,
-  askConfirm,
-  invokeAction,
-  useActions,
-  useRegistry,
-  type ActionPlace,
-  type ActionSpec,
-  type ActionSpecBase,
-  type ActionTarget,
-} from "../extensions";
-import { ActionControls } from "../extension-actions";
+import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../extensions";
+import { ActionControls, RowActions, useActionItems } from "../extension-actions";
 import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ChooseModal } from "../blocks/chooser-modal";
 import { hasPermission, PERM, useAuth } from "../auth";
@@ -115,6 +104,8 @@ type PagesAction = {
   run: () => unknown;
 };
 
+const refused = (results: BulkResult[]) => results.filter((r) => !r.ok);
+
 // slot: null keeps React Aria's table from overriding a checkbox's own state.
 const checkboxProps = { slot: null } as const;
 
@@ -125,9 +116,17 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   const [busy, setBusy] = useState("");
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [failures, setFailures] = useState<BulkResult[] | null>(null);
+  const [failures, setFailures] = useState<BulkResult[]>([]);
 
   const can = (perm: string) => hasPermission(user, perm);
+
+  // report lists the pages an action refused, and keeps them selected for a second attempt.
+  function report(results: BulkResult[]): BulkResult[] {
+    const failed = refused(results);
+    setFailures(failed);
+    setSelected(new Set(failed.map((r) => r.id).filter((id) => rows.some((r) => r.id === id))));
+    return failed;
+  }
 
   // send runs one action on the pages and answers whether it worked for all of them.
   async function send(action: string, ids: number[], extra?: Record<string, unknown>): Promise<boolean> {
@@ -135,17 +134,13 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
     try {
       const answer = await api.post<{ results: BulkResult[] }>("/pages/bulk", { action, ids, ...extra });
       const results = answer.results ?? [];
-      const failed = results.filter((r) => !r.ok);
+      const failed = report(results);
       const done = results.length - failed.length;
       await invalidateApi("/pages");
       if (done > 0) toast("ok", `${done} page${done === 1 ? "" : "s"} ${VERB[action].past}`);
       if (failed.length > 0) {
         toast("err", `${failed.length} page${failed.length === 1 ? "" : "s"} could not be ${VERB[action].done}`);
-        setFailures(failed);
       }
-      // Keep the failed pages selected, for a second attempt.
-      const here = new Set(rows.map((r) => r.id));
-      setSelected(new Set(failed.map((r) => r.id).filter((id) => here.has(id))));
       return failed.length === 0;
     } catch (e) {
       toast("err", e instanceof ApiError ? e.message : "The action failed");
@@ -179,24 +174,17 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   const usable = actions.filter((a) => can(a.perm));
 
   // Actions from scripts share the busy state, so that only one action runs at a time.
-  const reg = useRegistry();
-  const selectedPages: ActionTarget[] = rows
-    .filter((r) => selected.has(r.id))
-    .map((r) => ({ id: r.id, label: r.title || "page", type: r.type, live: r.live }));
-  const registered = useActions({ resource: "pages", place: "toolbar", targets: selectedPages });
-
-  const runRegistered = (spec: ActionSpecBase, targets: ActionTarget[], place: ActionPlace) => async () => {
-    setBusy(spec.key);
-    try {
-      const results = await invokeAction(
-        spec,
-        actionContext("pages", place, targets, { refresh: () => void invalidateApi("/pages") })
-      );
-      if (results) setFailures(results as BulkResult[]);
-    } finally {
-      setBusy("");
-    }
+  const targetOf = (r: PageRow): ActionTarget => ({ id: r.id, label: r.title || "page", type: r.type, live: r.live });
+  const toolbar: ActionQuery = {
+    resource: "pages",
+    place: "toolbar",
+    targets: rows.filter((r) => selected.has(r.id)).map(targetOf),
+    refresh: () => void invalidateApi("/pages"),
   };
+  const registered = useActionItems(useActions(toolbar), () => actionContext("pages", "toolbar", toolbar.targets, toolbar), {
+    onRunning: setBusy,
+    onResults: (results) => report(results as BulkResult[]),
+  });
 
   return (
     <>
@@ -224,21 +212,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
             layout="buttons"
             variant="secondary"
             groupDisabled={busy !== ""}
-            actions={registered.map(({ spec, why, disabled }) => {
-              const ctx = actionContext("pages", "toolbar", selectedPages, { refresh: () => void invalidateApi("/pages") });
-              return {
-                key: spec.key,
-                label: spec.label,
-                description: spec.description ?? "",
-                reason: why,
-                disabled,
-                tone: spec.tone,
-                question: disabled ? "" : askConfirm(spec, ctx),
-                confirmLabel: spec.confirmLabel,
-                running: busy === spec.key,
-                run: () => void runRegistered(spec, selectedPages, "toolbar")(),
-              };
-            })}
+            actions={registered}
           />
           <Button size="sm" variant="ghost" onPress={() => setSelected(new Set())}>
             Clear
@@ -334,27 +308,12 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                           icon={<PlusIcon className="size-4" />}
                         />
                         <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
-                        <ActionControls
-                          layout="row"
-                          leading
-                          groupDisabled={busy !== ""}
-                          actions={actionsFor(reg, {
-                              resource: "pages",
-                              place: "row",
-                              targets: [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }],
-                              held: (perm?: string) => !perm || can(perm),
-                            }).map(({ spec, why, disabled }) => ({
-                              key: spec.key,
-                              label: spec.label,
-                              description: spec.description ?? "",
-                              reason: why,
-                              disabled,
-                              tone: spec.tone,
-                              question: "",
-                              confirmLabel: spec.confirmLabel,
-                              running: busy === spec.key,
-                              run: () => void runRegistered(spec, [{ id: r.id, label: r.title || "page", type: r.type, live: r.live }], "row")(),
-                            }))}
+                        <RowActions
+                          resource="pages"
+                          target={targetOf(r)}
+                          isDisabled={busy !== ""}
+                          onRunning={setBusy}
+                          onResults={(results) => setFailures(refused(results as BulkResult[]))}
                         />
                         {r.live && r.url && (
                           <IconAction
@@ -396,8 +355,8 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
         action={() => send("delete", ids).then(() => undefined)}
       />
 
-      {failures && (
-        <Modal isOpen onOpenChange={() => setFailures(null)}>
+      {failures.length > 0 && (
+        <Modal isOpen onOpenChange={() => setFailures([])}>
           <Modal.Backdrop>
             <Modal.Container placement="center" size="md">
               <Modal.Dialog>
@@ -414,7 +373,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                   ))}
                 </Modal.Body>
                 <Modal.Footer className="flex justify-end p-4">
-                  <Button variant="primary" onPress={() => setFailures(null)}>
+                  <Button variant="primary" onPress={() => setFailures([])}>
                     Close
                   </Button>
                 </Modal.Footer>

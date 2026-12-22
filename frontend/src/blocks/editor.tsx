@@ -642,10 +642,7 @@ export function StreamEditor({
                   </button>
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <BlockActions
-                    type={item.type}
-                    block={{ id: uid, label: view?.label ?? item.type, type: item.type, value: item }}
-                  />
+                  <BlockActions block={{ id: uid, label: view?.label ?? item.type, type: item.type, value: item }} />
                   <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={i === 0} onPress={() => move(uid, uids[i - 1] ?? uid)} />
                   <IconAction
                     label="Move down"

@@ -11,7 +11,7 @@ import { ChevronDownIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../ic
 import { useToast } from "../toast";
 import { pageItemPath } from "../blocks/chooserdata";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
-import { publish as publishEvent, Slot } from "../extensions";
+import { FormScopeContext, publish as publishEvent, Slot, type FormScope } from "../extensions";
 import { FormActions } from "../extension-actions";
 
 type EditData = {
@@ -99,7 +99,7 @@ export function PageEditPage() {
     try {
       await form.submit((body) => api.put(`/pages/${id}`, body));
       toast("ok", "Draft saved");
-      publishEvent("save", { id, type: data.page.type, data: { ...form.values } });
+      publishEvent("save", { id, type: data.page.type, data: form.data });
       setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
@@ -170,6 +170,13 @@ export function PageEditPage() {
   const tabs = tabsOf(fields);
   const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
 
+  const scope: FormScope = {
+    resource: "pages",
+    targets: [{ id: Number(id), label: title, type: page.type, live: isLive }],
+    data: form.data,
+    save,
+  };
+
   // openBlamedTab opens the tab with a field that the API refused.
   function openBlamedTab(names: string[]) {
     const tab = tabs.find((t) => t.fields.some((f) => names.includes(f.name)));
@@ -238,17 +245,19 @@ export function PageEditPage() {
             }}
           >
             <Card.Content>
-              {tabs.map((tab) => (
-                <Tabs.Panel key={tab.name} id={tab.name} shouldForceMount>
-                  {fieldSections(tab.fields).map((section, i) => (
-                    <FormSection key={i} title={section.title}>
-                      {section.fields.map((f) => (
-                        <Field key={f.name} field={f} form={form} />
-                      ))}
-                    </FormSection>
-                  ))}
-                </Tabs.Panel>
-              ))}
+              <FormScopeContext.Provider value={scope}>
+                {tabs.map((tab) => (
+                  <Tabs.Panel key={tab.name} id={tab.name} shouldForceMount>
+                    {fieldSections(tab.fields).map((section, i) => (
+                      <FormSection key={i} title={section.title}>
+                        {section.fields.map((f) => (
+                          <Field key={f.name} field={f} form={form} />
+                        ))}
+                      </FormSection>
+                    ))}
+                  </Tabs.Panel>
+                ))}
+              </FormScopeContext.Provider>
             </Card.Content>
           </form>
         </Card>
@@ -266,12 +275,7 @@ export function PageEditPage() {
             <ActionButton to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
               Revisions
             </ActionButton>
-            <FormActions
-              resource="pages"
-              targets={[{ id: Number(id), label: title, type: data.page.type, live: isLive }]}
-              data={form.values}
-              save={save}
-            />
+            <FormActions {...scope} />
           </>
         }
         destructive={

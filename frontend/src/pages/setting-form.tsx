@@ -8,6 +8,7 @@ import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { FormActions } from "../extension-actions";
+import { FormScopeContext, type FormScope } from "../extensions";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 
@@ -43,6 +44,8 @@ export function SettingFormPage() {
 
   useSaveShortcut(save);
 
+  const scope: FormScope = { resource: "settings", targets: [{ id: table ?? "", label: name, type: table }], data: form.data, save };
+
   return (
     <div>
       <PageHeader title={name} crumbs={[{ label: "Settings", url: "/settings" }, { label: name }]}>
@@ -66,14 +69,16 @@ export function SettingFormPage() {
               }}
             >
               <Card.Content className="space-y-5">
-                {data.fields.map((f) => (
-                  <Field key={f.name} field={f} form={form} />
-                ))}
+                <FormScopeContext.Provider value={scope}>
+                  {data.fields.map((f) => (
+                    <Field key={f.name} field={f} form={form} />
+                  ))}
+                </FormScopeContext.Provider>
               </Card.Content>
             </form>
           </Card>
 
-          <FormActionBar secondary={<FormActions resource="settings" targets={[{ id: table ?? "settings", label: table ?? "Settings" }]} data={form.values} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+          <FormActionBar secondary={<FormActions {...scope} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
             <Button type="submit" form="setting-form" isPending={busy}>
               Save
             </Button>

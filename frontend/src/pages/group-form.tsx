@@ -231,7 +231,7 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
       )}
 
       {data && (
-        <FormActionBar secondary={<FormActions resource="groups" targets={[{ id: name || "new", label: form.values["name"] || name || "Group" }]} data={form.values} save={save} />} hint={dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions resource="groups" targets={[{ id: name || "new", label: form.values["name"] || name || "Group" }]} data={{ ...form.data, permissions: selected }} save={save} />} hint={dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="group-form" isPending={busy}>
             {mode === "new" ? "Create group" : "Save group"}
           </Button>

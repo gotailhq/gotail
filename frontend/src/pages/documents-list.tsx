@@ -214,7 +214,7 @@ export function DocumentsListPage() {
                             <Table.Cell className="text-muted">{doc.size_kb}</Table.Cell>
                             <Table.Cell style={{ textAlign: "right" }}>
                               <div className="flex items-center justify-end gap-2">
-                                <RowActions resource="documents" target={{ id: doc.id, label: doc.title }} />
+                                <RowActions resource="documents" target={{ id: doc.id, label: doc.title, type: doc.mime }} />
                                 <IconAction
                                   label={`Edit ${doc.title}`}
                                   icon={<PencilIcon className="size-4" />}

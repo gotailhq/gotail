@@ -312,6 +312,34 @@ check("an account without access can sign out", async (page, newTab) => {
   return (await other.until(() => location.pathname === "/admin/login" && document.querySelector("input[type=password]"))) ? "" : "still on the same screen";
 });
 
+check("a script's row action asks before it runs", async (page) => {
+  await newSnippet(page, "authors", { Name: "Zoe" });
+  await page.open("/snippets/authors", "main table");
+  await page.click("Greet");
+  if (!(await page.until(() => /Greet \w+\?/.test(document.querySelector("[role=alertdialog]")?.innerText)))) return "no question";
+  if (await page.run(() => document.body.innerText.includes("Hello "))) return "it ran before the answer";
+  await page.click("[role=alertdialog] button:last-of-type");
+  return (await toast(page, "Hello ")) ? "" : "it did not run";
+});
+
+check("script actions show in every form they are registered for", async (page) => {
+  const author = await newSnippet(page, "authors", { Name: "Max" });
+  const { body } = await page.api("GET", "/me");
+  for (const [path, label] of [[`/snippets/authors/${author}`, "Greet"], [`/users/${body.user.id}`, "Print a badge"], ["/settings/redirects/new", "Try it"]]) {
+    await page.open(path, ".action-bar");
+    if (!(await page.until((l) => document.querySelector(`.action-bar [aria-label="${l}"]`), label))) return `${label} is missing on ${path}`;
+  }
+});
+
+check("a script's block action knows the page and the form", async (page) => {
+  const path = await newPage(page, { parts: parts({ type: "char", value: "shown" }, { type: "char", value: "secret" }) });
+  await page.open(path, "[aria-label=Describe]");
+  if ((await page.run(() => document.querySelectorAll("[aria-label=Describe]").length)) !== 1) return "applies was not asked";
+  await page.type(input("headline"), "Unsaved");
+  await page.click("Describe");
+  return (await toast(page, "models.Article / Unsaved / shown")) ? "" : "the action was not told";
+});
+
 const { newTab, stop } = await start();
 let failures = 0;
 try {

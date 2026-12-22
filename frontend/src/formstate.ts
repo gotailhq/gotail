@@ -40,16 +40,18 @@ export function useFormState(fields: FieldView[], opts: { excludePageId?: number
     setChecked(seen.length > 0 ? merge(checked, saved.checked, next.checked) : next.checked);
   }
 
+  const data: Values = {};
+  for (const f of fields) data[f.name] = f.kind === "checkbox" ? (checked[f.name] ? "1" : "") : (values[f.name] ?? "");
+
   return {
     values,
     checked,
     dirty: differs(values, saved.values) || differs(checked, saved.checked),
     setValue: (name, value) => setValues((s) => ({ ...s, [name]: value })),
     setCheckedValue: (name, b) => setChecked((s) => ({ ...s, [name]: b })),
+    data,
     submit: async (send) => {
-      const body: Values = {};
-      for (const f of fields) body[f.name] = f.kind === "checkbox" ? (checked[f.name] ? "1" : "") : values[f.name];
-      const answer = await send(body);
+      const answer = await send(data);
       // A password is not shown again, unless a new one was typed meanwhile.
       const sent = { ...values };
       for (const f of fields) if (f.kind === "password") sent[f.name] = "";

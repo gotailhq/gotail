@@ -74,7 +74,7 @@ export function SiteFormPage({ mode }: { mode: "new" | "edit" }) {
       )}
 
       {data && (
-        <FormActionBar secondary={<FormActions resource="sites" targets={[{ id: id || "new", label: form.values["hostname"] || "Site" }]} data={form.values} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar secondary={<FormActions resource="sites" targets={[{ id: id || "new", label: form.values["hostname"] || "Site" }]} data={form.data} save={save} />} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
           <Button type="submit" form="site-form" isPending={busy}>
             Save site
           </Button>

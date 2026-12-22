@@ -7,6 +7,7 @@ import { useFormState } from "../formstate";
 import { invalidateApi, useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { ActionButton, FailureBanner, FormActionBar, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { FormActions } from "../extension-actions";
 import { LinkIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -123,7 +124,17 @@ export function RedirectFormPage({ mode }: { mode: "new" | "edit" }) {
       )}
 
       {data && (
-        <FormActionBar hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+        <FormActionBar
+          secondary={
+            <FormActions
+              resource="redirects"
+              targets={[{ id: id || "new", label: redirect?.old_path ?? "New redirect", type: redirect?.to_kind }]}
+              data={form.data}
+              save={save}
+            />
+          }
+          hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
+        >
           <Button type="submit" form="redirect-form" isPending={busy}>
             {mode === "new" ? "Create redirect" : "Save redirect"}
           </Button>

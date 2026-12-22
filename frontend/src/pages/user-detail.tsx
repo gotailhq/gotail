@@ -18,6 +18,7 @@ import {
   SectionTitle,
   UnsavedChangesDialog,
 } from "../ui";
+import { FormActions } from "../extension-actions";
 import { TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -142,6 +143,7 @@ export function UserDetailPage() {
 
       <FormActionBar
         hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
+        secondary={<FormActions resource="users" targets={[{ id: user.id, label: user.email }]} data={form.data} save={readOnly ? undefined : save} />}
         destructive={
           // The API refuses to delete your own account.
           !user.is_self && !readOnly ? (

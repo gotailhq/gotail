@@ -13,6 +13,23 @@ gotailAdmin.ready(function (extras) {
     },
   });
   gotailAdmin.registerRichTextAction({ key: "sign", label: "Add a signature", run: function (ctx) { ctx.richText.insert("Yours"); } });
+  gotailAdmin.registerSnippetAction({
+    key: "greet",
+    label: "Greet",
+    place: ["row", "form"],
+    types: ["authors"],
+    confirm: function (ctx) { return "Greet " + ctx.snippets[0].label + "?"; },
+    run: function (ctx) { ctx.toast("ok", "Hello " + ctx.snippets[0].label); },
+  });
+  gotailAdmin.registerUserAction({ key: "badge", label: "Print a badge", place: "form", run: function () {} });
+  gotailAdmin.registerRedirectAction({ key: "try", label: "Try it", place: "form", run: function () {} });
+  gotailAdmin.registerBlockAction({
+    key: "describe",
+    label: "Describe",
+    types: ["char"],
+    applies: function (block) { return block.value.value !== "secret"; },
+    run: function (ctx) { ctx.toast("ok", [ctx.pages[0].type, ctx.data.headline, ctx.blocks[0].value.value].join(" / ")); },
+  });
   gotailAdmin.registerDashboardCard({ title: "Broken", render: function () { throw new Error("broken on purpose"); } });
   gotailAdmin.registerDashboardCard({
     title: "Works",

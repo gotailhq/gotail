@@ -226,7 +226,7 @@ export function MediaListPage() {
                             <Table.Cell className="text-muted">{img.size_kb}</Table.Cell>
                             <Table.Cell style={{ textAlign: "right" }}>
                               <div className="flex items-center justify-end gap-2">
-                                <RowActions resource="media" target={{ id: img.id, label: img.title }} />
+                                <RowActions resource="media" target={{ id: img.id, label: img.title, type: img.mime }} />
                                 <IconAction
                                   label={`Edit ${img.title}`}
                                   icon={<PencilIcon className="size-4" />}

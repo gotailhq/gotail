@@ -15,7 +15,8 @@ export type FormState = {
   dirty: boolean;
   setValue: (name: string, value: string) => void;
   setCheckedValue: (name: string, checked: boolean) => void;
-  // Sends the form. Edits made while send is running stay unsaved edits.
+  data: Record<string, string>; // as submit sends it: a checkbox is "1" or ""
+  // Edits made while send is running stay unsaved edits.
   submit: <T>(send: (body: Record<string, string>) => Promise<T>) => Promise<T>;
   // The page being edited, which its own blocks' page choosers leave out.
   excludePageId?: number;
@@ -114,8 +115,8 @@ export function Field({
       <ExtensionFieldEditor
         spec={custom}
         view={field}
-        value={form.values[field.name] ?? ""}
-        onChange={(v) => set(v as string)}
+        value={form.data[field.name] ?? ""}
+        onChange={(v) => (field.kind === "checkbox" ? form.setCheckedValue(field.name, !!v) : set(v as string))}
       />
     );
   }

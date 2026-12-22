@@ -8,6 +8,7 @@ import { useFormState } from "../formstate";
 import type { FieldView } from "../types";
 import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 import { FormActions } from "../extension-actions";
+import { FormScopeContext, type FormScope } from "../extensions";
 import { HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -59,6 +60,14 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
     nav(listPath);
   }
 
+  const label = form.values[data?.fields[0]?.name ?? ""] || "New entry";
+  const scope: FormScope = {
+    resource: "snippets",
+    targets: [{ id: id || "new", label, type: snippetTable }],
+    data: form.data,
+    save,
+  };
+
   return (
     <div>
       <PageHeader
@@ -85,13 +94,15 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
             }}
           >
             <Card.Content>
-              {secs.map((s, i) => (
-                <FormSection key={i} title={s.title}>
-                  {s.fields.map((f) => (
-                    <Field key={f.name} field={f} form={form} />
-                  ))}
-                </FormSection>
-              ))}
+              <FormScopeContext.Provider value={scope}>
+                {secs.map((s, i) => (
+                  <FormSection key={i} title={s.title}>
+                    {s.fields.map((f) => (
+                      <Field key={f.name} field={f} form={form} />
+                    ))}
+                  </FormSection>
+                ))}
+              </FormScopeContext.Provider>
             </Card.Content>
           </form>
         </Card>
@@ -102,7 +113,7 @@ export function SnippetFormPage({ mode }: { mode: "new" | "edit" }) {
           hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
           secondary={
             <>
-              <FormActions resource="snippets" targets={[{ id: id || "new", label: snippetTable || "Snippet" }]} data={form.values} save={save} />
+              <FormActions {...scope} />
               {mode === "edit" ? (
               <ActionButton
                 to={`/snippets/${snippetTable}/${id}/revisions`}

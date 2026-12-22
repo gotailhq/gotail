@@ -1,7 +1,7 @@
 // The client half of the admin's extension points (Go: admin_assets.go). The bootstrap
 // script there defines window.gotailAdmin and queues the calls that install then repeats.
 import * as React from "react";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, useLocation } from "react-router-dom";
 import { toast } from "@heroui/react";
@@ -100,7 +100,7 @@ export type ActionSpec = {
   applies?: (target: ActionTarget) => boolean;
   // why returns the reason the action cannot run now, which disables it, or "".
   why?: (ctx: ActionContext) => string;
-  // confirm returns a question to ask before running, or "". A row's action never asks.
+  // confirm returns a question to ask before running, or "".
   confirm?: (ctx: ActionContext) => string;
   // confirmLabel is the text of the dialog's button. The default is label.
   confirmLabel?: string;
@@ -114,10 +114,10 @@ export type ActionSpec = {
 export type ActionSpecBase = Omit<ActionSpec, "place">;
 
 // BlockActionSpec is an action in a block's header. types limits it to these block types.
-export type BlockActionSpec = Omit<ActionSpecBase, "confirm" | "confirmLabel">;
+export type BlockActionSpec = ActionSpecBase;
 
 // RichTextActionSpec is an action in every rich text field's toolbar.
-export type RichTextActionSpec = Omit<ActionSpecBase, "confirm" | "confirmLabel">;
+export type RichTextActionSpec = Omit<ActionSpecBase, "types" | "applies">;
 
 // RichText is the field a rich text action works on. The editor does not check what an
 // action writes.
@@ -141,8 +141,8 @@ export type ActionContext = Extras &
     place: ActionPlace;
     // refresh reloads the list the action ran from. In a form it does nothing.
     refresh: () => void;
-    // data and save are set for a form's action: the current values, unsaved edits
-    // included, and the form's own save.
+    // data and save are set in a form, also for its blocks and rich text: the current
+    // values, unsaved edits included, and the form's own save.
     data?: Record<string, unknown>;
     save?: () => Promise<void>;
     // blocks holds the one block of a block action. Its id is not saved with the page.
@@ -321,7 +321,6 @@ export type ActionQuery = {
   resource: ActionResource;
   place: ActionPlace;
   targets: ActionTarget[];
-  held: (perm?: string) => boolean;
   data?: Record<string, unknown>;
   save?: () => Promise<void>;
   refresh?: () => void;
@@ -329,108 +328,66 @@ export type ActionQuery = {
 
 export type ActionView = { spec: ActionSpecBase; why: string; disabled: boolean };
 
-// actionsFor lists the actions of one place. One that does not fit the targets is disabled
-// in a toolbar and left out elsewhere. It is not a hook, so a table can call it per row.
-export function actionsFor(reg: Registry, q: ActionQuery): ActionView[] {
-  const out: ActionView[] = [];
-  for (const spec of reg.actions) {
-    if (spec.resource !== q.resource || !placesOf(spec).includes(q.place) || !q.held(spec.perm)) continue;
-    const ctx = actionContext(q.resource, q.place, q.targets, { data: q.data, save: q.save, refresh: q.refresh });
-    if (!askWhen(spec, ctx)) continue;
-    const fits = fitsTargets(spec, q.targets);
-    if (!fits && q.place !== "toolbar") continue;
-    const own = askWhy(spec, ctx);
-    const why = fits ? own : reasonFor(spec, q.targets);
-    out.push({ spec, why, disabled: !fits || !!own });
-  }
-  return out;
+// viewOf says how an action is offered. One that does not fit the targets is left out, or
+// disabled with the reason when unfit is set.
+function viewOf(spec: ActionSpecBase, ctx: ActionContext, held: (perm?: string) => boolean, targets?: ActionTarget[], unfit = false): ActionView[] {
+  if (!held(spec.perm) || !askWhen(spec, ctx)) return [];
+  const fits = !targets || fitsTargets(spec, targets);
+  if (!fits && !unfit) return [];
+  const why = fits ? askWhy(spec, ctx) : reasonFor(spec, targets);
+  return [{ spec, why, disabled: !!why }];
 }
 
-export function useActions(q: Omit<ActionQuery, "held">): ActionView[] {
+export function useActions({ resource, place, targets, ...opts }: ActionQuery): ActionView[] {
   const reg = useRegistry();
   const held = useHasPerm();
-  return actionsFor(reg, { ...q, held });
+  const ctx = actionContext(resource, place, targets, opts);
+  return reg.actions
+    .filter((spec) => spec.resource === resource && placesOf(spec).includes(place))
+    .flatMap((spec) => viewOf(spec, ctx, held, targets, place === "toolbar"));
 }
 
-export type BlockActionQuery = {
-  type: string;
-  block: ActionTarget;
-  page?: ActionTarget;
-  held: (perm?: string) => boolean;
+// FormScope is the form on screen, as its blocks and rich text fields see it.
+export type FormScope = {
+  resource: ActionResource;
+  targets: ActionTarget[];
   data?: Record<string, unknown>;
   save?: () => Promise<void>;
 };
 
-export function blockContext(
-  q: { block: ActionTarget; page?: ActionTarget; data?: Record<string, unknown>; save?: () => Promise<void> },
-): ActionContext {
-  return {
-    ...extras,
-    resource: "pages",
-    place: "form",
-    refresh: () => {},
-    data: q.data,
-    save: q.save,
-    blocks: [q.block],
-    ...(q.page ? { pages: [q.page] } : {}),
-  };
-}
+export const FormScopeContext = createContext<FormScope>({ resource: "pages", targets: [] });
 
-export function blockActionsFor(reg: Registry, q: BlockActionQuery): ActionView[] {
-  const out: ActionView[] = [];
-  for (const spec of reg.blockActions) {
-    if (!q.held(spec.perm)) continue;
-    if (spec.types && !spec.types.includes(q.type)) continue;
-    const ctx = blockContext(q);
-    if (!askWhen(spec, ctx)) continue;
-    const why = askWhy(spec, ctx);
-    out.push({ spec, why, disabled: !!why });
-  }
-  return out;
-}
+export const scopeContext = (scope: FormScope, extra: Partial<ActionContext> = {}): ActionContext => ({
+  ...actionContext(scope.resource, "form", scope.targets, scope),
+  ...extra,
+});
 
-export function useBlockActions(q: Omit<BlockActionQuery, "held">): ActionView[] {
+export function useBlockActions(block: ActionTarget): ActionView[] {
   const reg = useRegistry();
   const held = useHasPerm();
-  return blockActionsFor(reg, { ...q, held });
+  const ctx = scopeContext(useContext(FormScopeContext), { blocks: [block] });
+  return reg.blockActions.flatMap((spec) => viewOf(spec, ctx, held, [block]));
 }
 
-export function richTextContext(field: RichText): ActionContext {
-  return { ...extras, resource: "pages", place: "form", refresh: () => {}, richText: field };
-}
-
-export function richTextActionsFor(
-  reg: Registry,
-  q: { field: RichText; held: (perm?: string) => boolean; data?: Record<string, unknown> },
-): ActionView[] {
-  const out: ActionView[] = [];
-  for (const spec of reg.richTextActions) {
-    if (!q.held(spec.perm)) continue;
-    const ctx = richTextContext(q.field);
-    if (!askWhen(spec, ctx)) continue;
-    const why = askWhy(spec, ctx);
-    out.push({ spec, why, disabled: !!why });
-  }
-  return out;
-}
-
-export function useRichTextActions(q: { field: RichText }): ActionView[] {
+export function useRichTextActions(richText: RichText): ActionView[] {
   const reg = useRegistry();
   const held = useHasPerm();
-  return richTextActionsFor(reg, { ...q, held });
+  const ctx = scopeContext(useContext(FormScopeContext), { richText });
+  return reg.richTextActions.flatMap((spec) => viewOf(spec, ctx, held));
 }
 
-// A when, why or confirm that throws counts as missing, so the action is still offered.
-export function askWhen(spec: ActionSpecBase, ctx: ActionContext): boolean {
+// A when or why that throws counts as missing, so the action is still offered.
+function askWhen(spec: ActionSpecBase, ctx: ActionContext): boolean {
   return guard(`when of "${spec.key}"`, () => spec.when?.(ctx)) ?? true;
 }
 
-export function askWhy(spec: ActionSpecBase, ctx: ActionContext): string {
+function askWhy(spec: ActionSpecBase, ctx: ActionContext): string {
   return guard(`why of "${spec.key}"`, () => spec.why?.(ctx)) ?? "";
 }
 
 export function askConfirm(spec: ActionSpecBase, ctx: ActionContext): string {
-  return guard(`confirm of "${spec.key}"`, () => spec.confirm?.(ctx)) ?? "";
+  if (!spec.confirm) return "";
+  return guard(`confirm of "${spec.key}"`, () => spec.confirm?.(ctx) || "") ?? `Run “${spec.label}”?`;
 }
 
 // invokeAction runs an action and returns its results. A failure is shown as a toast.
@@ -448,12 +405,13 @@ function placesOf(spec: ActionSpec): ActionPlace[] {
   return Array.isArray(spec.place) ? spec.place : [spec.place];
 }
 
-function fitsTargets(spec: ActionSpec, targets: ActionTarget[]): boolean {
+function fitsTargets(spec: ActionSpecBase, targets: ActionTarget[]): boolean {
   if (targets.length === 0) return false;
-  return targets.every((t) => (!spec.types || spec.types.includes(t.type ?? "")) && (!spec.applies || spec.applies(t)));
+  const applies = (t: ActionTarget) => !spec.applies || !!guard(`applies of "${spec.key}"`, () => spec.applies?.(t));
+  return targets.every((t) => (!spec.types || spec.types.includes(t.type ?? "")) && applies(t));
 }
 
-function reasonFor(spec: ActionSpec, targets: ActionTarget[]): string {
+function reasonFor(spec: ActionSpecBase, targets: ActionTarget[]): string {
   if (spec.types?.length) {
     const names = spec.types.map(humanizeType).join(", ");
     const all = targets.every((t) => spec.types?.includes(t.type ?? ""));
