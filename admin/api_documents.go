@@ -161,7 +161,7 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.mediaStore.SaveDocument(r.Context(), m); err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.searchDocument(r.Context(), m.Base().ID)

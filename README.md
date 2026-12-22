@@ -284,7 +284,7 @@ func audit(ctx context.Context, m any) error {
 
 | hook | what it does |
 | --- | --- |
-| `BeforeSave` | runs before a page, a snippet or a setting is written. Returning an error refuses the save, and the editor is shown your message. |
+| `BeforeSave` | runs before a model is written. Returning an error refuses the save, and the editor is shown your message. |
 | `AfterSave` | runs after a model has been written: a page draft, a snippet, a setting, an image, a document, an account. Creating and updating are the same event. |
 | `AfterDelete` | runs after a model has been deleted, with it as it was just before it went. |
 | `AfterPublish` | runs after a page goes live. |

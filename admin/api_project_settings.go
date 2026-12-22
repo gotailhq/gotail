@@ -96,7 +96,7 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
-		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	if err := s.db.WithContext(ctx).Save(inst.Interface()).Error; err != nil {

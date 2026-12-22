@@ -80,7 +80,7 @@ func uploadStoreError(w http.ResponseWriter, err error) {
 		apiError(w, http.StatusRequestEntityTooLarge, tooLargeMessage(tooLarge.Limit))
 		return
 	}
-	apiError(w, http.StatusBadRequest, err.Error())
+	saveError(w, err, http.StatusBadRequest)
 }
 
 func tooLargeMessage(limit int64) string {

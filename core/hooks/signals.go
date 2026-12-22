@@ -2,8 +2,8 @@ package hooks
 
 import "context"
 
-// BeforeSave runs before a page, a snippet or a setting is saved. An error refuses
-// the save and goes back to the editor.
+// BeforeSave runs before a model is created or updated. An error refuses the save and
+// goes back to the editor.
 func BeforeSave[T any](fn func(ctx context.Context, m T) error, models ...Model) {
 	generic("BeforeSave", HookBeforeSave, fn, models)
 }
@@ -13,8 +13,7 @@ func AfterSave[T any](fn func(ctx context.Context, m T) error, models ...Model) 
 	generic("AfterSave", HookAfterSave, fn, models)
 }
 
-// AfterDelete runs after a page, a snippet, an image or an account has been deleted,
-// and receives it as it was before.
+// AfterDelete runs after a model has been deleted, and receives it as it was before.
 func AfterDelete[T any](fn func(ctx context.Context, m T) error, models ...Model) {
 	generic("AfterDelete", HookAfterDelete, fn, models)
 }

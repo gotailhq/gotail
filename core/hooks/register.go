@@ -1,66 +1,11 @@
 package hooks
 
-import (
-	"context"
-	"log"
-	"reflect"
-	"sync"
-)
+import "reflect"
 
 // Model is a model an event can be about: a page type, a snippet, a setting, an
 // image, a document or an account. It is any because this package imports none of
 // them.
 type Model = any
-
-// entry is one typed handler: whether an event is meant for it, and how to call it.
-type entry struct {
-	match func(args []any) bool
-	call  func(ctx context.Context, args []any) error
-}
-
-var (
-	typedMu sync.Mutex
-	typed   = map[HookType][]entry{}
-)
-
-// file records one handler under a hook type, and installs the fan-out the first
-// time that type is used.
-func file(hookType HookType, e entry) {
-	typedMu.Lock()
-	defer typedMu.Unlock()
-	if _, seen := typed[hookType]; !seen {
-		registerHook(hookType, func(ctx context.Context, args ...any) error {
-			return fanOut(ctx, hookType, args)
-		})
-	}
-	typed[hookType] = append(typed[hookType], e)
-}
-
-// fanOut runs the typed handlers for one hook type, in registration order.
-func fanOut(ctx context.Context, hookType HookType, args []any) error {
-	typedMu.Lock()
-	list := append([]entry(nil), typed[hookType]...)
-	typedMu.Unlock()
-
-	for _, e := range list {
-		if !e.match(args) {
-			continue
-		}
-		err := e.call(ctx, args)
-		if err == nil {
-			continue
-		}
-		if refusable(hookType) {
-			return err
-		}
-		// The write has already happened, so the error cannot refuse it.
-		log.Printf("hooks: %s: %v", hookType, err)
-	}
-	return nil
-}
-
-// refusable reports whether an error from hookType stops the operation.
-func refusable(hookType HookType) bool { return hookType == HookBeforeSave }
 
 // contentTyper and tableNamer recognise GoTail's models without importing their
 // packages: a page has a content type, everything else a table name.

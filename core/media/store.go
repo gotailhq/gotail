@@ -120,15 +120,16 @@ func (s *Store) readUpload(r io.Reader) ([]byte, error) {
 
 // Upload stores a new image and records it as a row of the registered image model.
 func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedBy uint) (*Image, error) {
-	return s.upload(ctx, title, "", r, uploadedBy)
+	return s.UploadNamed(ctx, title, "", r, uploadedBy)
 }
 
 // UploadNamed is Upload for a caller that knows the name the file arrived under.
 func (s *Store) UploadNamed(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Image, error) {
-	return s.upload(ctx, title, filename, r, uploadedBy)
+	return s.UploadImage(ctx, Image{Title: title, OriginalFilename: filename, UploadedBy: uploadedBy}, r)
 }
 
-func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Image, error) {
+// UploadImage stores a new image with the title, alt text, uploader and file name of info.
+func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Image, error) {
 	data, err := s.readUpload(r)
 	if err != nil {
 		return nil, err
@@ -137,10 +138,10 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	if err != nil {
 		return nil, err
 	}
-	filename = baseName(strings.TrimSpace(filename))
-	name := title
-	if imageExts[strings.ToLower(filepath.Ext(title))] {
-		name = withoutExt(title)
+	filename := baseName(strings.TrimSpace(info.OriginalFilename))
+	name := info.Title
+	if imageExts[strings.ToLower(filepath.Ext(name))] {
+		name = withoutExt(name)
 	}
 	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[format], data)
 	if err != nil {
@@ -150,13 +151,14 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 
 	record := NewImage()
 	img := record.Base()
-	img.Title = title
+	img.Title = info.Title
+	img.AltText = info.AltText
 	img.File = path
 	img.Width = decoded.Bounds().Dx()
 	img.Height = decoded.Bounds().Dy()
 	img.FileSize = int64(len(data))
 	img.MimeType = "image/" + format
-	img.UploadedBy = uploadedBy
+	img.UploadedBy = info.UploadedBy
 	img.OriginalFilename = filename
 	if err := s.CreateImage(ctx, record); err != nil {
 		s.deleteFile(ctx, originalDir, path)
@@ -178,6 +180,9 @@ func (s *Store) hasRenditionsTable() bool {
 
 // CreateImage stores a new image record of the registered model.
 func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
 		return fmt.Errorf("media: recording image: %w", err)
 	}
@@ -187,6 +192,9 @@ func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
 
 // SaveImage writes an image record back, base fields and a project's own alike.
 func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
 		return fmt.Errorf("media: saving image: %w", err)
 	}
@@ -597,6 +605,9 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 
 // CreateDocument stores a new document record of the registered model.
 func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
 		return fmt.Errorf("media: recording document: %w", err)
 	}
@@ -606,6 +617,9 @@ func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
 
 // SaveDocument writes a document record back, a project's own fields included.
 func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
 		return fmt.Errorf("media: saving document: %w", err)
 	}
@@ -696,14 +710,15 @@ func (s *Store) UpdateDocument(ctx context.Context, id uint, title string) error
 
 // DeleteDocument removes a document and its file.
 func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
-	doc, err := s.GetDocument(ctx, id)
+	doc, err := s.DocumentByID(ctx, id)
 	if err != nil {
 		return err
 	}
 	if err := s.db.WithContext(ctx).Where("id = ?", id).Delete(NewDocument()).Error; err != nil {
 		return fmt.Errorf("media: deleting document: %w", err)
 	}
-	s.deleteFile(ctx, documentsDir, doc.File)
+	s.deleteFile(ctx, documentsDir, doc.Base().File)
+	hooks.Fire(ctx, hooks.HookAfterDelete, doc)
 	return nil
 }
 

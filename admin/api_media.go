@@ -203,17 +203,11 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 	if sess := currentSession(r); sess != nil {
 		userID = sess.UserID
 	}
-	img, err := s.mediaStore.UploadNamed(r.Context(), title, header.Filename, file, userID)
+	info := media.Image{Title: title, AltText: altText, OriginalFilename: header.Filename, UploadedBy: userID}
+	img, err := s.mediaStore.UploadImage(r.Context(), info, file)
 	if err != nil {
 		uploadStoreError(w, err)
 		return
-	}
-	if altText != "" {
-		if err := s.mediaStore.UpdateImage(r.Context(), img.ID, img.Title, altText); err != nil {
-			apiError(w, http.StatusInternalServerError, "saving image: "+err.Error())
-			return
-		}
-		img.AltText = altText
 	}
 	s.searchImage(r.Context(), img.ID)
 	row, err := s.mediaRowFrom(r.Context(), img)
@@ -279,7 +273,7 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.mediaStore.SaveImage(r.Context(), m); err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
+		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.searchImage(r.Context(), img.ID)

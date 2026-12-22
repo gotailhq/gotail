@@ -214,7 +214,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
-		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	if err := s.db.WithContext(r.Context()).Create(inst.Interface()).Error; err != nil {
@@ -256,7 +256,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
-		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	if err := s.db.WithContext(r.Context()).Save(inst.Interface()).Error; err != nil {

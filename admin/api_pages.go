@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/page"
 )
 
@@ -228,7 +229,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	base.Title = in.Title
 	base.Slug = in.Slug
 	if err := s.pages.CreatePage(ctx, &parent, p); err != nil {
-		pageSaveError(w, err, http.StatusBadRequest)
+		saveError(w, err, http.StatusBadRequest)
 		return
 	}
 	if sess := currentSession(r); sess != nil {
@@ -286,7 +287,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.pages.SavePage(r.Context(), obj); err != nil {
-		pageSaveError(w, err, http.StatusBadRequest)
+		saveError(w, err, http.StatusBadRequest)
 		return
 	}
 	if sess := currentSession(r); sess != nil {
@@ -302,7 +303,7 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.publish(r.Context(), obj); err != nil {
-		pageSaveError(w, err, http.StatusInternalServerError)
+		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"message": "Page published"})
@@ -333,11 +334,14 @@ func pageStatus(b *page.BasePage) string {
 	}
 }
 
-// pageSaveError reports why a page was not stored. A refused slug blames its field, and any
+// saveError reports why something was not stored. A refused slug blames its field, and any
 // other error answers with status.
-func pageSaveError(w http.ResponseWriter, err error, status int) {
+func saveError(w http.ResponseWriter, err error, status int) {
 	var refused *fieldError
+	var refusal *hooks.Refusal
 	switch {
+	case errors.As(err, &refusal):
+		apiError(w, http.StatusUnprocessableEntity, refusal.Error())
 	case errors.As(err, &refused):
 		formError(w, err)
 	case errors.Is(err, page.ErrSlugTaken):

@@ -330,6 +330,10 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		formError(w, err)
 		return false
 	}
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, u); err != nil {
+		saveError(w, err, http.StatusInternalServerError)
+		return false
+	}
 	store := s.users.Save
 	if creating {
 		store = s.users.Create

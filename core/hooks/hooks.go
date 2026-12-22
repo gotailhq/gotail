@@ -20,7 +20,8 @@ package hooks
 
 import (
 	"context"
-	"fmt"
+	"log"
+	"slices"
 	"sync"
 )
 
@@ -36,54 +37,53 @@ const (
 	HookAfterMove      HookType = "after_move"
 )
 
-// Handler is what a hook runs. It receives the event's arguments, such as the page
-// or the snippet.
-type Handler func(ctx context.Context, args ...any) error
+// Refusal is the error of a BeforeSave handler. Its text goes to the editor.
+type Refusal struct{ Err error }
+
+func (r *Refusal) Error() string { return r.Err.Error() }
+func (r *Refusal) Unwrap() error { return r.Err }
+
+// entry is one handler: whether an event is meant for it, and how to call it.
+type entry struct {
+	match func(args []any) bool
+	call  func(ctx context.Context, args []any) error
+}
 
 var (
 	mu       sync.RWMutex
-	registry = map[HookType][]Handler{}
+	registry = map[HookType][]entry{}
 )
 
-// registerHook adds fn to the handlers run for hookType, in registration order.
-func registerHook(hookType HookType, fn Handler) {
-	if fn == nil {
-		panic("hooks: cannot register a nil handler")
-	}
+func file(hookType HookType, e entry) {
 	mu.Lock()
 	defer mu.Unlock()
-	registry[hookType] = append(registry[hookType], fn)
+	registry[hookType] = append(registry[hookType], e)
 }
 
 // Fire runs the handlers of hookType in order. GoTail calls it, applications never
-// do. Only an error from a BeforeSave handler is returned; the others are logged.
+// do. Only an error from a BeforeSave handler is returned, as a Refusal.
 func Fire(ctx context.Context, hookType HookType, args ...any) error {
 	mu.RLock()
-	handlers := append([]Handler(nil), registry[hookType]...)
+	entries := slices.Clone(registry[hookType])
 	mu.RUnlock()
-
-	for i, h := range handlers {
-		if err := h(ctx, args...); err != nil {
-			return fmt.Errorf("%s (handler %d): %w", hookType, i, err)
+	for _, e := range entries {
+		if !e.match(args) {
+			continue
+		}
+		err := e.call(ctx, args)
+		if err != nil && hookType == HookBeforeSave {
+			return &Refusal{Err: err}
+		}
+		if err != nil {
+			log.Printf("hooks: %s: %v", hookType, err)
 		}
 	}
 	return nil
-}
-
-// RegisteredCount returns 1 if a hook type has handlers and 0 if not. For tests.
-func RegisteredCount(hookType HookType) int {
-	mu.RLock()
-	defer mu.RUnlock()
-	return len(registry[hookType])
 }
 
 // Reset removes every registered handler. For tests.
 func Reset() {
 	mu.Lock()
 	defer mu.Unlock()
-	registry = map[HookType][]Handler{}
-
-	typedMu.Lock()
-	defer typedMu.Unlock()
-	typed = map[HookType][]entry{}
+	registry = map[HookType][]entry{}
 }
