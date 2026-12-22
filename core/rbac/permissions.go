@@ -199,14 +199,6 @@ func RegisterGroupsSection(slug, label, description string) *Section {
 	return section
 }
 
-// SectionBySlug returns the registered section with that slug.
-func SectionBySlug(slug string) (*Section, bool) {
-	catalog.mu.Lock()
-	defer catalog.mu.Unlock()
-	s, ok := catalog.bySlug[slug]
-	return s, ok
-}
-
 // PermissionGroups returns every section with its permissions, in registration order.
 func PermissionGroups() []PermissionGroup {
 	catalog.mu.Lock()

@@ -88,6 +88,3 @@ func (l *Ltree) Scan(value any) error {
 	}
 	return nil
 }
-
-// JoinPath joins a parent path and a slug into a child path.
-func JoinPath(parent, slug string) Ltree { return Ltree(parent).ChildPath(slug) }

@@ -124,7 +124,7 @@ func isBookkeeping(name string) bool {
 	case "ID", "BaseID", "ObjectID", "IsSuperuser", "IsActive", "PasswordHash",
 		"CreatedAt", "UpdatedAt", "DeletedAt", "LastLoginAt",
 		"FirstPublishedAt", "LastPublishedAt", "LatestRevisionID",
-		"SortOrder", "LockedBy", "LockedAt", "NumChild", "Depth",
+		"SortOrder", "NumChild", "Depth",
 		"Path", "URLPath", "Slug", "ContentType", "Live",
 		"HasUnpublishedChanges", "NoIndex", "CanonicalURL",
 		"OGImageID", "FocalPointX", "FocalPointY", "UploadedBy",

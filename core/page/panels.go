@@ -51,12 +51,6 @@ var frameworkFormFields = [][2]string{
 	{"no_index", "NoIndex"},
 }
 
-// KnownFormField reports whether name is a framework field: the title, slug or SEO.
-func KnownFormField(name string) bool {
-	_, ok := formFieldNames(nil)[name]
-	return ok
-}
-
 // FieldName resolves a Go field name or json tag to the field's form name.
 func FieldName(proto PageInterface, name string) (string, bool) {
 	canonical, ok := formFieldNames(proto)[name]

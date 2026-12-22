@@ -34,9 +34,6 @@ func NewIndexer(store *page.Store, backend SearchBackend) *Indexer {
 	}
 }
 
-// DB returns the database.
-func (x *Indexer) DB() *gorm.DB { return x.db }
-
 // Backend returns the backend the indexer writes to.
 func (x *Indexer) Backend() SearchBackend { return x.backend }
 
@@ -138,14 +135,6 @@ func (x *Indexer) indexPage(ctx context.Context, base *page.BasePage) error {
 		return fmt.Errorf("search: reading page %d: %w", base.ID, err)
 	}
 	return x.Index(ctx, PageEntry(base, obj))
-}
-
-// RemovePage drops a page from the index.
-func (x *Indexer) RemovePage(ctx context.Context, contentType string, id uint) error {
-	if contentType == "" {
-		return nil
-	}
-	return x.Remove(ctx, contentType, id)
 }
 
 // IndexSnippet indexes one snippet row of a registered type.

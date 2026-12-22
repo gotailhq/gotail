@@ -392,16 +392,6 @@ func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) 
 // thumbSpec is the rendition the admin's lists show.
 const thumbSpec = "max-128x128|format-webp"
 
-// Migrate creates the unique index on (image_id, filter_spec) if it is missing.
-func Migrate(db *gorm.DB) error {
-	err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_renditions_image_spec
-		ON renditions (image_id, filter_spec)`).Error
-	if err != nil {
-		return fmt.Errorf("media: indexing renditions: %w", err)
-	}
-	return nil
-}
-
 // Thumbnail returns the small copy of an image that lists show, making it if needed.
 func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*Rendition, error) {
 	return s.Rendition(ctx, imageID, thumbSpec)

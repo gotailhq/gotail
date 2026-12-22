@@ -218,46 +218,6 @@ func (s *Store) GetPageByURLPath(ctx context.Context, url string) (*BasePage, er
 	return &p, nil
 }
 
-// GetPageByURLPathAny is GetPageByURLPath for live and draft pages.
-func (s *Store) GetPageByURLPathAny(ctx context.Context, url string) (*BasePage, error) {
-	path := Ltree("root")
-	for _, seg := range strings.Split(strings.Trim(url, "/"), "/") {
-		if seg == "" {
-			continue
-		}
-		path = path.ChildPath(seg)
-	}
-	var p BasePage
-	err := s.db.WithContext(ctx).Where("url_path = ?", string(path)).First(&p).Error
-	if err != nil {
-		return nil, ErrNotFound
-	}
-	return &p, nil
-}
-
-// CountByType returns the number of live pages per content type.
-func (s *Store) CountByType(ctx context.Context) (map[string]int64, error) {
-	type row struct {
-		ContentType string
-		N           int64
-	}
-	var rows []row
-	err := s.db.WithContext(ctx).
-		Model(&BasePage{}).
-		Select("content_type, COUNT(*) as n").
-		Where("live = ?", true).
-		Group("content_type").
-		Scan(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]int64, len(rows))
-	for _, r := range rows {
-		out[r.ContentType] = r.N
-	}
-	return out, nil
-}
-
 // AllLivePages returns every live page ordered by URL path.
 func (s *Store) AllLivePages(ctx context.Context) ([]BasePage, error) {
 	var out []BasePage
@@ -267,14 +227,4 @@ func (s *Store) AllLivePages(ctx context.Context) ([]BasePage, error) {
 		Order("url_path ASC").
 		Find(&out).Error
 	return out, err
-}
-
-// ListPages returns pages ordered by path, of all types when contentType is empty.
-func (s *Store) ListPages(ctx context.Context, contentType string) ([]BasePage, error) {
-	q := s.db.WithContext(ctx).Model(&BasePage{}).Order("path ASC")
-	if contentType != "" {
-		q = q.Where("content_type = ?", contentType)
-	}
-	var out []BasePage
-	return out, q.Find(&out).Error
 }

@@ -41,10 +41,6 @@ type BasePage struct {
 
 	SortOrder int `gorm:"not null;default:0" json:"sort_order"`
 
-	// Unused: pages are not locked.
-	LockedBy *uint      `json:"locked_by"`
-	LockedAt *time.Time `json:"locked_at"`
-
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `json:"-"`
@@ -269,27 +265,6 @@ func URLFor(path Ltree) string {
 		out += "/" + s
 	}
 	return out
-}
-
-// SlugFromURLPath derives the page slug from a public URL path.
-func SlugFromURLPath(url string) string {
-	s := url
-	for len(s) > 0 && s[len(s)-1] == '/' {
-		s = s[:len(s)-1]
-	}
-	if i := lastIndexByte(s, '/'); i >= 0 {
-		return s[i+1:]
-	}
-	return s
-}
-
-func lastIndexByte(s string, b byte) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == b {
-			return i
-		}
-	}
-	return -1
 }
 
 // IsRoot reports whether p is the root node.

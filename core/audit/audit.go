@@ -203,15 +203,6 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Entry, int64, error) {
 	return out, total, nil
 }
 
-// Get returns one entry.
-func (s *Store) Get(ctx context.Context, id uint) (*Entry, error) {
-	var e Entry
-	if err := s.db.WithContext(ctx).First(&e, id).Error; err != nil {
-		return nil, err
-	}
-	return &e, nil
-}
-
 // Actions returns the distinct recorded actions, sorted by name.
 func (s *Store) Actions(ctx context.Context) ([]string, error) {
 	if s == nil || s.db == nil {

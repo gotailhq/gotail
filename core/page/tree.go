@@ -192,16 +192,6 @@ func childAllowsParentType(p PageInterface, parentCT string) bool {
 	return false
 }
 
-// subtreeQuery selects the page at path and all of its descendants.
-func (s *Store) subtreeQuery(ctx context.Context, tx *gorm.DB, path Ltree) *gorm.DB {
-	if tx == nil {
-		tx = s.db.WithContext(ctx)
-	} else {
-		tx = tx.WithContext(ctx)
-	}
-	return s.subtreeWhere(tx.Model(&BasePage{}), path, true)
-}
-
 // GetPage loads a BasePage by ID.
 func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
 	p, err := readPage(s.db.WithContext(ctx), id)

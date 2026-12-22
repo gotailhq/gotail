@@ -279,6 +279,3 @@ func (s *Store) Count() int {
 	}
 	return int(n)
 }
-
-// ErrNotAuthenticated means that a request has no valid session. Unused.
-var ErrNotAuthenticated = errors.New("auth: not authenticated")
