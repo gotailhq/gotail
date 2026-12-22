@@ -714,3 +714,49 @@ func TestExtrasRoundTrip(t *testing.T) {
 		t.Error("RootPage should have no extras table")
 	}
 }
+
+// An underscore in a slug is a wildcard in SQL's LIKE.
+func TestUnderscoreInSlugMatchesOnlyItself(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	create := func(parent *page.BasePage, slug string) *page.BasePage {
+		t.Helper()
+		p := &SectionPage{Intro: "intro of " + slug}
+		p.Title, p.Slug = slug, slug
+		if err := s.CreatePage(ctx, parent, p); err != nil {
+			t.Fatal(err)
+		}
+		return p.GetBasePage()
+	}
+
+	dash := create(root, "a-b")
+	first := create(dash, "first")
+	create(dash, "second")
+	underscore := create(root, "a_b")
+	if own := create(underscore, "own"); own.SortOrder != 0 {
+		t.Errorf("first child of a_b has sort order %d, want 0", own.SortOrder)
+	}
+	last := create(underscore, "last")
+
+	if err := s.ReorderPage(ctx, last, 0); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.GetPage(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.SortOrder != 0 {
+		t.Errorf("reordering below a_b moved a-b/first to position %d", again.SortOrder)
+	}
+
+	if err := s.DeletePage(ctx, underscore, true); err != nil {
+		t.Fatal(err)
+	}
+	full, err := s.GetMaterialized(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("a-b/first was deleted together with a_b: %v", err)
+	}
+	if intro := full.(*SectionPage).Intro; intro != "intro of first" {
+		t.Errorf("a-b/first lost its fields: intro = %q", intro)
+	}
+}

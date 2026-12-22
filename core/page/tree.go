@@ -322,8 +322,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Read before the insert, so the new row is not counted.
 		var maxSort int
-		if err := tx.Model(&BasePage{}).
-			Where("path LIKE ? AND path NOT LIKE ?", string(parent.Path.ChildPath("%")), string(parent.Path.ChildPath("%"))+".%").
+		if err := s.childrenWhere(tx.Model(&BasePage{}), parent.Path).
 			Select("COALESCE(MAX(sort_order), -1)").Scan(&maxSort).Error; err != nil {
 			return err
 		}
@@ -598,8 +597,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		}
 
 		var maxSort int
-		if err := tx.Model(&BasePage{}).
-			Where("path LIKE ? AND path NOT LIKE ?", string(newParent.Path.ChildPath("%")), string(newParent.Path.ChildPath("%"))+".%").
+		if err := s.childrenWhere(tx.Model(&BasePage{}), newParent.Path).
 			Select("COALESCE(MAX(sort_order), -1)").Scan(&maxSort).Error; err != nil {
 			return err
 		}
@@ -636,7 +634,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		var ids []uint
 		q := tx.Model(&BasePage{}).Where("id = ?", p.ID)
 		if cascade {
-			q = tx.Model(&BasePage{}).Where("id = ? OR path LIKE ?", p.ID, string(p.Path)+".%")
+			q = s.subtreeWhere(tx.Model(&BasePage{}), p.Path, true)
 		}
 		if err := q.Pluck("id", &ids).Error; err != nil {
 			return err
@@ -649,8 +647,8 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 			return err
 		}
 		if cascade {
-			if res := tx.Model(&BasePage{}).Where("path LIKE ?", string(p.Path)+".%").Delete(nil); res.Error != nil {
-				return res.Error
+			if err := s.subtreeWhere(tx.Model(&BasePage{}), p.Path, false).Delete(nil).Error; err != nil {
+				return err
 			}
 		}
 		oldParentPath := parentPathOf(p.Path)
@@ -677,9 +675,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) error {
 	var siblings []BasePage
 	parentPath := parentPathOf(p.Path)
-	err := s.db.WithContext(ctx).
-		Model(&BasePage{}).
-		Where("path LIKE ?", string(parentPath.ChildPath("%"))).
+	err := s.childrenWhere(s.db.WithContext(ctx).Model(&BasePage{}), parentPath).
 		Order("sort_order ASC, id ASC").
 		Find(&siblings).Error
 	if err != nil {
