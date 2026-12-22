@@ -95,7 +95,7 @@ export function GroupsListPage() {
                             {r.is_built_in && (
                               <span
                                 className="rounded-full bg-surface-secondary px-2 py-0.5 text-[11px] text-muted"
-                                title="One of the groups goTail creates for a new project"
+                                title="One of the groups GoTail creates for a new project"
                               >
                                 default
                               </span>
@@ -129,7 +129,7 @@ export function GroupsListPage() {
                               body={
                                 <>
                                   <strong>{r.label}</strong>
-                                  {r.is_built_in && " is one of the groups goTail creates for a new project."} It will be
+                                  {r.is_built_in && " is one of the groups GoTail creates for a new project."} It will be
                                   removed, and no account may hold a group while it is deleted. Deleting it is permanent: it will
                                   not be created again. Accounts that need another group can be moved first.
                                 </>

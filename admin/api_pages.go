@@ -131,16 +131,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 
 	rows := make([]pageRow, 0, len(children))
 	for i := range children {
-		p := &children[i]
-		rows = append(rows, pageRow{
-			ID:                    p.ID,
-			Title:                 p.Title,
-			Type:                  p.ContentType,
-			URL:                   p.GetURL(),
-			Live:                  p.Live,
-			HasUnpublishedChanges: p.HasUnpublishedChanges,
-			NumChild:              p.NumChild,
-		})
+		rows = append(rows, rowOf(&children[i]))
 	}
 
 	crumbs := []crumb{{Label: "Pages", URL: "/pages"}}
@@ -166,25 +157,22 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"rows": rows, "crumbs": crumbs})
 }
 
-func flatRow(p *page.BasePage) pageRow {
+func rowOf(p *page.BasePage) pageRow {
 	return pageRow{
-		ID:    p.ID,
-		Title: p.Title,
-		Type:  p.ContentType,
-		URL:   p.GetURL(),
-		Live:  p.Live,
-		Path:  string(p.Path),
+		ID:                    p.ID,
+		Title:                 p.Title,
+		Type:                  p.ContentType,
+		URL:                   p.GetURL(),
+		Live:                  p.Live,
+		HasUnpublishedChanges: p.HasUnpublishedChanges,
+		NumChild:              p.NumChild,
 	}
 }
 
-// pathExcluded reports whether a page is in one of the given subtrees.
-func pathExcluded(path string, subtrees []string) bool {
-	for _, p := range subtrees {
-		if path == p || strings.HasPrefix(path, p+".") {
-			return true
-		}
-	}
-	return false
+func flatRow(p *page.BasePage) pageRow {
+	row := rowOf(p)
+	row.Path = string(p.Path)
+	return row
 }
 
 func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {

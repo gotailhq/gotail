@@ -32,7 +32,7 @@ export function SitesListPage() {
         description={
           sites.length > 0
             ? `${sites.length} site${sites.length === 1 ? "" : "s"}. Each hostname serves its own page tree.`
-            : "Serve several hostnames from one goTail project."
+            : "Serve several hostnames from one GoTail project."
         }
         crumbs={[{ label: "Settings", url: "/settings" }, { label: "Sites" }]}
       >

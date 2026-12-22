@@ -191,7 +191,7 @@ export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
                 ))}
                 {data.is_built_in ? (
                   <MutedText>
-                    This group ships with goTail as a default. Its permissions, its label and its name are yours to change,
+                    This group ships with GoTail as a default. Its permissions, its label and its name are yours to change,
                     and a project that has no use for it can delete it — it will not be created again.
                   </MutedText>
                 ) : (

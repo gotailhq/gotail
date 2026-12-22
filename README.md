@@ -513,7 +513,14 @@ npm run build   # tsc --noEmit && vite build
 
 Then compile the server again (`go build`, or restart `go run .`) so the new bundle is embedded.
 
-The checks under `frontend/tests` run against a server that is already up. The ones that drive a browser need Chrome listening on `:9333`; the others only need the server:
+`frontend/tests/admin.mjs` checks the admin in a real browser. It starts a small site and a headless Chrome by itself, so it needs only Go, Node and Chrome:
+
+```sh
+node frontend/tests/admin.mjs            # everything
+node frontend/tests/admin.mjs "chooser"  # the checks with this in their name
+```
+
+The other checks there run against a server that is already up. The ones that drive a browser need Chrome listening on `:9333`; the others only need the server:
 
 ```sh
 cd frontend

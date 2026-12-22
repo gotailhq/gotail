@@ -149,6 +149,19 @@ func TestListSearchAndPaging(t *testing.T) {
 	if len(prows) != 1 || fmt.Sprint(prows[0].(map[string]any)["title"]) != "Beta page" {
 		t.Fatalf("pages search: %v", out)
 	}
+	if err := env.db.Model(&page.BasePage{}).Where("slug = ?", "beta").
+		Updates(map[string]any{"live": true, "has_unpublished_changes": true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"", "?flat=true"} { // the tree and the search show the same state
+		_, out = doJSON(t, env, "GET", "/admin/api/pages"+query, env.admin, nil)
+		for _, row := range out["rows"].([]any) {
+			r := row.(map[string]any)
+			if changed := r["has_unpublished_changes"] == true; changed != (r["title"] == "Beta page") {
+				t.Errorf("pages%s: %v has_unpublished_changes = %v", query, r["title"], changed)
+			}
+		}
+	}
 	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true&page=2&per_page=2", env.admin, nil)
 	prows = out["rows"].([]any)
 	if len(prows) != 1 {

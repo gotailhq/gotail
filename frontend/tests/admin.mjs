@@ -340,6 +340,28 @@ check("a script's block action knows the page and the form", async (page) => {
   return (await toast(page, "models.Article / Unsaved / shown")) ? "" : "the action was not told";
 });
 
+check("blocks can be reordered with a finger", async (page) => {
+  const path = await newPage(page, { parts: parts({ type: "char", value: "one" }, { type: "char", value: "two" }) });
+  await page.open(path, "[data-drag-grip]");
+  await sleep(300);
+  const [from, to] = await page.run(() => {
+    const grips = [...document.querySelectorAll("[data-drag-grip]")];
+    grips[0].scrollIntoView({ block: "center" });
+    return grips.map((g) => g.getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }));
+  });
+  const touch = (type, ...touchPoints) => page.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await touch("touchStart", from);
+  for (let i = 1; i <= 10; i++) {
+    await touch("touchMove", { x: from.x, y: from.y + ((to.y - from.y + 60) * i) / 10 });
+    await sleep(20);
+  }
+  await touch("touchEnd");
+  await sleep(400);
+  await page.save();
+  await toast(page, "Draft saved");
+  return same(JSON.parse(await field(page, path, "parts")).items.map((b) => b.value), ["two", "one"]);
+});
+
 const { newTab, stop } = await start();
 let failures = 0;
 try {

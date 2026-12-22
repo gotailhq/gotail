@@ -123,7 +123,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	if err := indexer.IndexSnippet(ctx, "idx_authors", 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&idxSettings{ContactEmail: "hello@example.com", Footer: "Built with goTail"}).Error; err != nil {
+	if err := db.Create(&idxSettings{ContactEmail: "hello@example.com", Footer: "Built with GoTail"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := indexer.IndexSetting(ctx, "idx_settings"); err != nil {
@@ -192,7 +192,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	if authorHit.TypeLabel != "Snippet: Authors" {
 		t.Errorf("snippet label = %q", authorHit.TypeLabel)
 	}
-	found(t, "goTail", search.SettingKey("idx_settings"), "Site settings")
+	found(t, "GoTail", search.SettingKey("idx_settings"), "Site settings")
 	if hit := found(t, "tile", search.MediaImageKey, "Blue square"); hit.TypeLabel != "Image" {
 		t.Errorf("image label = %q", hit.TypeLabel)
 	}
@@ -347,7 +347,7 @@ func TestSettingEntrySkipsEmptyRows(t *testing.T) {
 	if _, ok := search.SettingEntry(reg, &idxSettings{}); ok {
 		t.Error("an empty setting row was indexed")
 	}
-	if _, ok := search.SettingEntry(reg, &idxSettings{Footer: "Built with goTail"}); !ok {
+	if _, ok := search.SettingEntry(reg, &idxSettings{Footer: "Built with GoTail"}); !ok {
 		t.Error("a setting row with text was not indexed")
 	}
 }

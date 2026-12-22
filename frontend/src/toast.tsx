@@ -1,9 +1,4 @@
-// Toast notifications backed by HeroUI v3's toast system (see the docs at
-// heroui.com/docs/react/components/toast). The public API is unchanged for
-// pages: useToast() returns (kind, text) => void.
-//
-// The <Toast.Provider> region is mounted in main.tsx; this module only maps
-// the app's "ok"/"err" kinds onto HeroUI's semantic variants.
+// The admin's messages, shown by the <Toast.Provider> of main.tsx.
 
 import { toast } from "@heroui/react";
 

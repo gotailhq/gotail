@@ -15,12 +15,12 @@ export function useListSearch() {
   return { query, setQuery, ...at, setPage };
 }
 
-// Sets the browser tab title: "Pages · goTail admin".
+// Sets the browser tab title: "Pages · GoTail admin".
 export function useDocumentTitle(title?: string) {
   useEffect(() => {
     if (!title) return;
     const previous = document.title;
-    document.title = `${title} · goTail admin`;
+    document.title = `${title} · GoTail admin`;
     return () => {
       document.title = previous;
     };

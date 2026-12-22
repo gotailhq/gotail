@@ -624,7 +624,7 @@ export function StreamEditor({
                     data-drag-grip
                     // Dragging must not select text.
                     onMouseDown={(e) => e.preventDefault()}
-                    className={`grid size-6 shrink-0 cursor-grab place-items-center rounded text-muted select-none ${
+                    className={`grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded text-muted select-none ${
                       dragUid === uid ? "cursor-grabbing" : ""
                     }`}
                     title="Drag to reorder"

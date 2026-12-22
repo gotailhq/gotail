@@ -72,7 +72,7 @@ export function UserFormPage() {
               {data.fields.map((f) => (
                 <Field key={f.name} field={f} form={form} />
               ))}
-              <MutedText>goTail does not send invitation emails yet — pass the password on yourself.</MutedText>
+              <MutedText>GoTail does not send invitation emails yet — pass the password on yourself.</MutedText>
             </Card.Content>
           </form>
         </Card>
