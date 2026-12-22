@@ -1128,15 +1128,15 @@ func TestPageSlugChangeRewritesPaths(t *testing.T) {
 	if err := env.db.Where("id = ?", parentID).First(&got).Error; err != nil {
 		t.Fatal(err)
 	}
-	if string(got.Path) != "root.renamed" || string(got.URLPath) != "root.renamed" {
-		t.Errorf("parent path = %q url = %q, want root.renamed", got.Path, got.URLPath)
+	if got.Path != "root.renamed" {
+		t.Errorf("parent path = %q, want root.renamed", got.Path)
 	}
 	var child page.BasePage
 	if err := env.db.Where("slug = ?", "kid").First(&child).Error; err != nil {
 		t.Fatal(err)
 	}
-	if string(child.Path) != "root.renamed.kid" || string(child.URLPath) != "root.renamed.kid" {
-		t.Errorf("child path = %q url = %q, want root.renamed.kid", child.Path, child.URLPath)
+	if child.Path != "root.renamed.kid" {
+		t.Errorf("child path = %q, want root.renamed.kid", child.Path)
 	}
 }
 

@@ -20,7 +20,7 @@ import (
 // ErrNotFound is returned when a page or site does not exist.
 var ErrNotFound = errors.New("page: not found")
 
-// ErrInvalidSlug is returned for slugs that would break the ltree path format.
+// ErrInvalidSlug is returned for slugs that a path or URL cannot hold.
 var ErrInvalidSlug = refusal.New("A slug may have only lowercase letters, digits, hyphens and underscores.")
 
 // ErrSlugTaken is returned when another page under the same parent has the slug.
@@ -31,16 +31,14 @@ type Store struct {
 	db *gorm.DB
 	// baseURL is the public base URL. Empty means URLs stay relative.
 	baseURL string
-	// postgres is true on PostgreSQL, whose path column is an ltree rather than text.
-	postgres bool
-	sites    atomic.Pointer[siteTable]
+	sites   atomic.Pointer[siteTable]
 	// gens carries the counters of a shared cache, when one is set.
 	gens *cache.Generations
 }
 
 // NewStore creates a page Store on db.
 func NewStore(db *gorm.DB) *Store {
-	s := &Store{db: db, postgres: db.Dialector.Name() == "postgres"}
+	s := &Store{db: db}
 	if g := defaultGens.Load(); g != nil {
 		s.gens = g
 	}
@@ -55,16 +53,10 @@ func (s *Store) UseCache(c cache.Cache) *Store {
 
 // pathUpperBound is the exclusive end of a subtree's path range: "{" sorts after every
 // character a slug may hold.
-func pathUpperBound(path Ltree) string { return string(path) + ".{" }
+func pathUpperBound(path Path) string { return string(path) + ".{" }
 
 // subtreeWhere narrows q to the pages below path, plus path itself when self is true.
-func (s *Store) subtreeWhere(q *gorm.DB, path Ltree, self bool) *gorm.DB {
-	if s.postgres {
-		if self {
-			return q.Where("path = ? OR path LIKE ?", string(path), string(path)+".%")
-		}
-		return q.Where("path LIKE ?", string(path)+".%")
-	}
+func subtreeWhere(q *gorm.DB, path Path, self bool) *gorm.DB {
 	if self {
 		return q.Where("path = ? OR (path >= ? AND path < ?)", string(path), string(path)+".", pathUpperBound(path))
 	}
@@ -72,31 +64,16 @@ func (s *Store) subtreeWhere(q *gorm.DB, path Ltree, self bool) *gorm.DB {
 }
 
 // childrenWhere narrows q to the pages exactly one segment below path.
-func (s *Store) childrenWhere(q *gorm.DB, path Ltree) *gorm.DB {
-	if s.postgres {
-		prefix := string(path.ChildPath("%"))
-		return q.Where("path LIKE ? AND path NOT LIKE ?", prefix, prefix+".%")
-	}
-	return q.Where("path >= ? AND path < ? AND path NOT LIKE ?", string(path)+".", pathUpperBound(path), string(path)+".%.%")
+func childrenWhere(q *gorm.DB, path Path) *gorm.DB {
+	return subtreeWhere(q, path, false).Where("path NOT LIKE ?", string(path)+".%.%")
 }
 
 // withoutSubtreesWhere leaves out the given paths and everything below them.
-func (s *Store) withoutSubtreesWhere(q *gorm.DB, paths []string) *gorm.DB {
-	if len(paths) == 0 {
-		return q
-	}
-	conds := make([]string, 0, len(paths))
-	args := make([]any, 0, len(paths)*3)
+func withoutSubtreesWhere(q *gorm.DB, paths []string) *gorm.DB {
 	for _, p := range paths {
-		if s.postgres {
-			conds = append(conds, "(path = ? OR path LIKE ?)")
-			args = append(args, p, p+".%")
-			continue
-		}
-		conds = append(conds, "(path = ? OR (path >= ? AND path < ?))")
-		args = append(args, p, p+".", pathUpperBound(Ltree(p)))
+		q = q.Where("NOT (path = ? OR (path >= ? AND path < ?))", p, p+".", pathUpperBound(Path(p)))
 	}
-	return q.Where("NOT ("+strings.Join(conds, " OR ")+")", args...)
+	return q
 }
 
 // SetBaseURL sets the public base URL, e.g. "https://example.com".
@@ -151,7 +128,7 @@ func ValidateSlug(slug string) error {
 }
 
 // checkPathFree returns ErrSlugTaken when a page already sits at path.
-func checkPathFree(tx *gorm.DB, path Ltree) error {
+func checkPathFree(tx *gorm.DB, path Path) error {
 	var n int64
 	if err := tx.Model(&BasePage{}).Where("path = ?", string(path)).Count(&n).Error; err != nil {
 		return err
@@ -228,7 +205,7 @@ func readPage(tx *gorm.DB, id uint) (*BasePage, error) {
 }
 
 // GetPageByPath loads a BasePage by its materialized path.
-func (s *Store) GetPageByPath(ctx context.Context, path Ltree) (*BasePage, error) {
+func (s *Store) GetPageByPath(ctx context.Context, path Path) (*BasePage, error) {
 	var p BasePage
 	err := lookup.First(s.db.WithContext(ctx).Where("path = ?", string(path)), &p)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -266,7 +243,6 @@ func (s *Store) EnsureAbstractRoot(ctx context.Context) (*BasePage, error) {
 		Title:       "Root",
 		Slug:        "root",
 		ContentType: RootPageContentType,
-		URLPath:     RootPath,
 		SortOrder:   0,
 		Live:        true, // the root is always published
 	}
@@ -305,7 +281,6 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 
 	base.Path = parent.Path.ChildPath(base.Slug)
 	base.Depth = parent.Depth + 1
-	base.URLPath = base.Path
 	base.ContentType = p.ContentType()
 
 	// The hook may fill in the title or the slug, so both are checked after it.
@@ -316,7 +291,6 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		return err
 	}
 	base.Path = parent.Path.ChildPath(base.Slug)
-	base.URLPath = base.Path
 
 	err := s.change(ctx, func(tx *gorm.DB) error {
 		if err := checkPathFree(tx, base.Path); err != nil {
@@ -324,7 +298,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		}
 		// Read before the insert, so the new row is not counted.
 		var maxSort int
-		if err := s.childrenWhere(tx.Model(&BasePage{}), parent.Path).
+		if err := childrenWhere(tx.Model(&BasePage{}), parent.Path).
 			Select("COALESCE(MAX(sort_order), -1)").Scan(&maxSort).Error; err != nil {
 			return err
 		}
@@ -402,7 +376,6 @@ func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, 
 			return false, err
 		}
 		base.Path = existing.Path
-		base.URLPath = existing.URLPath
 		renamed = true
 	}
 	// A map, because Updates skips the zero values of a struct.
@@ -454,54 +427,24 @@ func seoColumns(s seo.SEOFields) map[string]any {
 // renameSubtreePaths renames page's own path segment to newSlug in its whole subtree.
 func (s *Store) renameSubtreePaths(tx *gorm.DB, page *BasePage, newSlug string) error {
 	oldPath := string(page.Path)
-	newPath := string(parentPathOf(Ltree(oldPath)).ChildPath(newSlug))
+	newPath := string(parentPathOf(Path(oldPath)).ChildPath(newSlug))
 
 	if err := s.rewriteSubtreePaths(tx, oldPath, newPath, 0); err != nil {
 		return err
 	}
-	page.Path = Ltree(newPath)
-	page.URLPath = page.Path
+	page.Path = Path(newPath)
 	return nil
 }
 
 // rewriteSubtreePaths replaces oldPrefix with newPrefix in the whole subtree and shifts
-// the depths by depthDelta. On PostgreSQL the path is an ltree, so it goes row by row.
+// the depths by depthDelta.
 func (s *Store) rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix string, depthDelta int) error {
-	q := s.subtreeWhere(tx.Model(&BasePage{}), Ltree(oldPrefix), true)
-	if s.postgres {
-		return s.rewriteSubtreePathsPerRow(tx, oldPrefix, newPrefix, depthDelta)
-	}
 	from := len(oldPrefix) + 1 // substr counts from 1, so this is just past the prefix
-	updates := map[string]any{
-		"path":     gorm.Expr("? || substr(path, ?)", newPrefix, from),
-		"url_path": gorm.Expr("? || substr(url_path, ?)", newPrefix, from),
-	}
+	updates := map[string]any{"path": gorm.Expr("? || substr(path, ?)", newPrefix, from)}
 	if depthDelta != 0 {
 		updates["depth"] = gorm.Expr("depth + ?", depthDelta)
 	}
-	return q.Updates(updates).Error
-}
-
-// rewriteSubtreePathsPerRow is rewriteSubtreePaths for an ltree path column.
-func (s *Store) rewriteSubtreePathsPerRow(tx *gorm.DB, oldPrefix, newPrefix string, depthDelta int) error {
-	var nodes []BasePage
-	if err := s.subtreeWhere(tx.Model(&BasePage{}), Ltree(oldPrefix), true).
-		Order("path ASC").
-		Find(&nodes).Error; err != nil {
-		return err
-	}
-	for i := range nodes {
-		n := &nodes[i]
-		np := Ltree(newPrefix + strings.TrimPrefix(string(n.Path), oldPrefix))
-		updates := map[string]any{"path": string(np), "url_path": string(np)}
-		if depthDelta != 0 {
-			updates["depth"] = n.Depth + depthDelta
-		}
-		if err := tx.Model(&BasePage{}).Where("id = ?", n.ID).Updates(updates).Error; err != nil {
-			return err
-		}
-	}
-	return nil
+	return subtreeWhere(tx.Model(&BasePage{}), Path(oldPrefix), true).Updates(updates).Error
 }
 
 // Publish makes p's content the live version of the page. It replaces any draft.
@@ -596,7 +539,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 
 	err = s.change(ctx, func(tx *gorm.DB) error {
 		if newPrefix != oldPrefix {
-			if err := checkPathFree(tx, Ltree(newPrefix)); err != nil {
+			if err := checkPathFree(tx, Path(newPrefix)); err != nil {
 				return err
 			}
 		}
@@ -606,7 +549,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		}
 
 		var maxSort int
-		if err := s.childrenWhere(tx.Model(&BasePage{}), newParent.Path).
+		if err := childrenWhere(tx.Model(&BasePage{}), newParent.Path).
 			Select("COALESCE(MAX(sort_order), -1)").Scan(&maxSort).Error; err != nil {
 			return err
 		}
@@ -637,7 +580,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	if err != nil {
 		return err
 	}
-	p.Path, p.URLPath, p.Depth, p.SortOrder = stored.Path, stored.URLPath, stored.Depth, stored.SortOrder
+	p.Path, p.Depth, p.SortOrder = stored.Path, stored.Depth, stored.SortOrder
 	if moved != nil {
 		*moved.GetBasePage() = *stored
 		s.reportMove(ctx, moved, oldURL)
@@ -672,7 +615,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 
 	err = s.change(ctx, func(tx *gorm.DB) error {
 		var ids []uint
-		if err := s.subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Pluck("id", &ids).Error; err != nil {
+		if err := subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Pluck("id", &ids).Error; err != nil {
 			return err
 		}
 		if err := deleteExtras(ctx, tx, ids); err != nil {
@@ -681,7 +624,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if err := deleteDrafts(tx, ids...); err != nil {
 			return err
 		}
-		if err := s.subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Delete(nil).Error; err != nil {
+		if err := subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Delete(nil).Error; err != nil {
 			return err
 		}
 		oldParentPath := parentPathOf(stored.Path)
@@ -708,7 +651,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) error {
 	var siblings []BasePage
 	parentPath := parentPathOf(p.Path)
-	err := s.childrenWhere(s.db.WithContext(ctx).Model(&BasePage{}), parentPath).
+	err := childrenWhere(s.db.WithContext(ctx).Model(&BasePage{}), parentPath).
 		Order("sort_order ASC, id ASC").
 		Find(&siblings).Error
 	if err != nil {
@@ -746,10 +689,10 @@ func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) erro
 // decrementNumChild is numchild - 1, never below zero.
 var decrementNumChild = gorm.Expr("CASE WHEN numchild > 0 THEN numchild - 1 ELSE 0 END")
 
-func parentPathOf(path Ltree) Ltree {
+func parentPathOf(path Path) Path {
 	segs := path.Segments()
 	if len(segs) <= 1 {
 		return ""
 	}
-	return Ltree(strings.Join(segs[:len(segs)-1], "."))
+	return Path(strings.Join(segs[:len(segs)-1], "."))
 }

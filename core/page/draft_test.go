@@ -27,7 +27,7 @@ type DraftFieldsPage struct {
 	ImageID       *uint             `json:"image_id"`
 	Raw           []byte            `json:"raw"`
 	Tags          []string          `gorm:"serializer:json" json:"tags"`
-	Path2         page.Ltree        `gorm:"type:text" json:"path2"`
+	Path2         page.Path         `gorm:"type:text" json:"path2"`
 }
 
 func (DraftFieldsPage) ContentType() string          { return "draft.DraftFieldsPage" }
@@ -91,7 +91,7 @@ func TestSavingALivePageKeepsItPublished(t *testing.T) {
 		t.Fatal(err)
 	}
 	live = section(t, s.GetMaterialized, p.ID)
-	if live.Title != "Draft title" || live.Intro != "draft intro" || live.Path != "root.draft-slug" || live.URLPath != live.Path || live.HasUnpublishedChanges {
+	if live.Title != "Draft title" || live.Intro != "draft intro" || live.Path != "root.draft-slug" || live.HasUnpublishedChanges {
 		t.Errorf("after publishing: %+v", live)
 	}
 	if got := pathOf(t, s, child.ID); got != "root.draft-slug.child" {

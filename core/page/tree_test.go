@@ -28,9 +28,6 @@ func TestCreatePageComputesPathDepthAndSortOrder(t *testing.T) {
 	if base.Depth != 1 {
 		t.Errorf("depth = %d, want 1", base.Depth)
 	}
-	if base.URLPath != "root.news" {
-		t.Errorf("url_path = %q", base.URLPath)
-	}
 	if base.SortOrder != 0 {
 		t.Errorf("sort_order = %d, want 0", base.SortOrder)
 	}
@@ -342,7 +339,7 @@ func TestReorderPage(t *testing.T) {
 	}
 	want := []string{"root.c", "root.a", "root.b"}
 	for i, p := range sibs {
-		if p.Path != page.Ltree(want[i]) {
+		if p.Path != page.Path(want[i]) {
 			t.Errorf("sibling[%d] = %q, want %q", i, p.Path, want[i])
 		}
 	}
@@ -384,7 +381,7 @@ func TestTreeQueries(t *testing.T) {
 		t.Fatalf("ancestors of c = %v, want 3", anc)
 	}
 	for i, p := range anc {
-		if p.Path != page.Ltree(wantAnc[i]) {
+		if p.Path != page.Path(wantAnc[i]) {
 			t.Errorf("ancestor[%d] = %q, want %q", i, p.Path, wantAnc[i])
 		}
 	}
@@ -431,21 +428,6 @@ func TestTreeQueries(t *testing.T) {
 	}
 	if len(children) != 2 {
 		t.Errorf("children of root = %d, want 2", len(children))
-	}
-
-	if err := s.DB().Model(&page.BasePage{}).Where("id = ?", b.GetBasePage().ID).
-		UpdateColumn("live", true).Error; err != nil {
-		t.Fatal(err)
-	}
-	p, err := s.GetPageByURLPath(ctx, "/a/b")
-	if err != nil {
-		t.Fatalf("GetPageByURLPath: %v", err)
-	}
-	if p.ID != b.GetBasePage().ID {
-		t.Error("url /a/b should resolve to b")
-	}
-	if _, err := s.GetPageByURLPath(ctx, "/nope"); !errors.Is(err, page.ErrNotFound) {
-		t.Errorf("want ErrNotFound, got %v", err)
 	}
 }
 
@@ -579,15 +561,15 @@ func TestSavePageSlugChangeRewritesSubtree(t *testing.T) {
 	if err := s.DB().First(&got, a.GetBasePage().ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if string(got.Path) != "root.renamed" || string(got.URLPath) != "root.renamed" {
-		t.Errorf("path = %q url = %q, want root.renamed", got.Path, got.URLPath)
+	if got.Path != "root.renamed" {
+		t.Errorf("path = %q, want root.renamed", got.Path)
 	}
 	var child page.BasePage
 	if err := s.DB().Where("slug = ?", "b").First(&child).Error; err != nil {
 		t.Fatal(err)
 	}
-	if string(child.Path) != "root.renamed.b" || string(child.URLPath) != "root.renamed.b" {
-		t.Errorf("child path = %q url = %q, want root.renamed.b", child.Path, child.URLPath)
+	if child.Path != "root.renamed.b" {
+		t.Errorf("child path = %q, want root.renamed.b", child.Path)
 	}
 
 	d := &SectionPage{}
@@ -626,8 +608,8 @@ func TestSavePageRootSlugChange(t *testing.T) {
 	if err := s.DB().First(&got, root.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if string(got.Path) != "root" || string(got.URLPath) != "root" {
-		t.Errorf("root path = %q url = %q, want root", got.Path, got.URLPath)
+	if got.Path != "root" {
+		t.Errorf("root path = %q, want root", got.Path)
 	}
 	if got.Slug != "home" {
 		t.Errorf("root slug = %q, want home", got.Slug)
@@ -636,8 +618,8 @@ func TestSavePageRootSlugChange(t *testing.T) {
 	if err := s.DB().First(&child, a.GetBasePage().ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if string(child.Path) != "root.a" || string(child.URLPath) != "root.a" {
-		t.Errorf("child path = %q url = %q, want root.a", child.Path, child.URLPath)
+	if child.Path != "root.a" {
+		t.Errorf("child path = %q, want root.a", child.Path)
 	}
 }
 

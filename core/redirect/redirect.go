@@ -199,7 +199,7 @@ func (s *Store) checkDestination(ctx context.Context, r *Redirect) error {
 }
 
 // livePageAtURL reports whether a live page is served at url, relative to rootPath.
-func (s *Store) livePageAtURL(ctx context.Context, rootPath page.Ltree, url string) (bool, error) {
+func (s *Store) livePageAtURL(ctx context.Context, rootPath page.Path, url string) (bool, error) {
 	var n int64
 	if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
 		Where("path = ? AND live = ?", string(rootPath.PathForURL(url)), true).
@@ -210,7 +210,7 @@ func (s *Store) livePageAtURL(ctx context.Context, rootPath page.Ltree, url stri
 }
 
 // rootPath is the path of the page that serves "/" on a site.
-func (s *Store) rootPath(ctx context.Context, siteID uint) (page.Ltree, error) {
+func (s *Store) rootPath(ctx context.Context, siteID uint) (page.Path, error) {
 	var site page.Site
 	if err := lookup.First(s.db.WithContext(ctx), &site, siteID); err != nil {
 		return "", fmt.Errorf("redirect: reading site %d: %w", siteID, err)

@@ -67,7 +67,7 @@ func TestGetURL(t *testing.T) {
 
 	// A hand-built page falls back to the cached site root.
 	var handMade page.BasePage
-	handMade.Path = page.Ltree("root.blog")
+	handMade.Path = page.Path("root.blog")
 	if got := handMade.GetURL(); got != "/blog" {
 		t.Errorf("a hand-built page reports URL %q, want /blog (the fallback "+
 			"should resolve the default site's root)", got)
@@ -77,7 +77,7 @@ func TestGetURL(t *testing.T) {
 	}
 
 	// An explicit base still wins over the fallback.
-	handMade = handMade.WithURLBase(page.Ltree("root"), "https://other.example")
+	handMade = handMade.WithURLBase(page.Path("root"), "https://other.example")
 	if handMade.GetURL() != "/blog" {
 		t.Errorf("after WithURLBase, GetURL = %q, want /blog", handMade.GetURL())
 	}
@@ -85,7 +85,7 @@ func TestGetURL(t *testing.T) {
 		t.Errorf("after WithURLBase, GetAbsoluteURL = %q", handMade.GetAbsoluteURL())
 	}
 
-	outside := page.BasePage{Path: page.Ltree("elsewhere.page")}
+	outside := page.BasePage{Path: page.Path("elsewhere.page")}
 	if got := outside.GetURL(); got != "" {
 		t.Errorf("a page outside the site root reports %q, want empty", got)
 	}

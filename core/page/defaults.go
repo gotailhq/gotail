@@ -40,7 +40,7 @@ func ResetDefaults() {
 
 // defaultURLBase is the URL base of a page that no Store stamped. It is empty when the
 // sites cannot be read.
-func defaultURLBase(path Ltree) urlBase {
+func defaultURLBase(path Path) urlBase {
 	ctx := context.Background()
 	stamp := defaultSiteStamp(ctx)
 	sites := defaultSites.Load()

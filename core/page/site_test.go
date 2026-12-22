@@ -152,8 +152,8 @@ func TestSiteCRUD(t *testing.T) {
 }
 
 func TestRelativeURL(t *testing.T) {
-	root := page.Ltree("root")
-	cases := map[page.Ltree]string{
+	root := page.Path("root")
+	cases := map[page.Path]string{
 		"root":     "/",
 		"root.a":   "/a",
 		"root.a.b": "/a/b",
@@ -197,7 +197,7 @@ func TestLookupsThatFindNothingAreQuiet(t *testing.T) {
 		}
 	}
 
-	if _, err := s.GetPageByPath(ctx, page.Ltree("root.nothing.here")); !errors.Is(err, page.ErrNotFound) {
+	if _, err := s.GetPageByPath(ctx, page.Path("root.nothing.here")); !errors.Is(err, page.ErrNotFound) {
 		t.Errorf("missing page = %v, want ErrNotFound", err)
 	}
 }

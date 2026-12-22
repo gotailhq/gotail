@@ -14,7 +14,7 @@ import (
 type SiteTree struct {
 	Site
 	// RootPath is the path of the page that serves "/", empty when that page is gone.
-	RootPath Ltree
+	RootPath Path
 }
 
 // siteTable is every site, as of one site stamp.
@@ -77,7 +77,7 @@ func (t *siteTable) forHost(host string) *SiteTree {
 
 // urlBaseOf returns what the URL of the page at path is measured from: the nearest site
 // root above it. The default site wins a tie. baseURL is the default site's.
-func (t *siteTable) urlBaseOf(path Ltree, baseURL string) urlBase {
+func (t *siteTable) urlBaseOf(path Path, baseURL string) urlBase {
 	if len(t.trees) == 0 {
 		return urlBase{root: RootPath, base: baseURL, known: true}
 	}

@@ -79,7 +79,7 @@ func TestViewReadsAsOneTable(t *testing.T) {
 	if got.ID != id || got.Title != "Hello" || got.Slug != "hello" || !got.Live {
 		t.Errorf("page columns missing: %+v", got.BasePage)
 	}
-	if got.ContentType() != "blog.BlogPostPage" || got.Path == "" || got.URLPath == "" {
+	if got.ContentType() != "blog.BlogPostPage" || got.Path == "" {
 		t.Errorf("tree columns missing: %+v", got.BasePage)
 	}
 	if got.Depth != 2 { // root -> blog -> hello

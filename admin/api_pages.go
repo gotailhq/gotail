@@ -111,7 +111,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		kept := children[:0]
 		for i := range children {
 			for _, ex := range excluded {
-				if page.Ltree(ex).IsAncestorOf(children[i].Path) {
+				if page.Path(ex).IsAncestorOf(children[i].Path) {
 					goto next
 				}
 			}

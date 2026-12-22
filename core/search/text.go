@@ -125,7 +125,7 @@ func isBookkeeping(name string) bool {
 		"CreatedAt", "UpdatedAt", "DeletedAt", "LastLoginAt",
 		"FirstPublishedAt", "LastPublishedAt", "LatestRevisionID",
 		"SortOrder", "NumChild", "Depth",
-		"Path", "URLPath", "Slug", "ContentType", "Live",
+		"Path", "Slug", "ContentType", "Live",
 		"HasUnpublishedChanges", "NoIndex", "CanonicalURL",
 		"OGImageID", "FocalPointX", "FocalPointY", "UploadedBy",
 		"Width", "Height", "FileSize", "MimeType", "File",

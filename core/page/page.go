@@ -23,13 +23,12 @@ const RootPath = "root"
 // the type's own fields go in a second table per type.
 type BasePage struct {
 	ID          uint   `gorm:"primarykey" json:"id"`
-	Path        Ltree  `gorm:"type:ltree;not null;uniqueIndex:idx_pages_live_path,where:deleted_at IS NULL" json:"path"`
+	Path        Path   `gorm:"not null;uniqueIndex:idx_pages_live_path,where:deleted_at IS NULL" json:"path"`
 	Depth       int    `gorm:"not null;default:0" json:"depth"`
 	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
 	Title       string `gorm:"size:255;not null" json:"title"`
 	Slug        string `gorm:"size:255;not null" json:"slug"`
 	ContentType string `gorm:"size:100;not null;index" json:"content_type"`
-	URLPath     Ltree  `gorm:"type:ltree;index" json:"url_path"`
 
 	Live                  bool       `gorm:"not null;default:false;index" json:"live"`
 	HasUnpublishedChanges bool       `gorm:"not null;default:false" json:"has_unpublished_changes"`
@@ -51,7 +50,7 @@ type BasePage struct {
 
 // urlBase is what a page's public URL is measured from.
 type urlBase struct {
-	root  Ltree  // path of the site's root page
+	root  Path   // path of the site's root page
 	base  string // public base URL of the site, e.g. "https://example.com"
 	known bool
 	// absolute is set when there are several sites: a path would lead to the wrong one.
@@ -59,7 +58,7 @@ type urlBase struct {
 }
 
 // WithURLBase returns a copy of the page that builds its URLs from root and baseURL.
-func (p BasePage) WithURLBase(root Ltree, baseURL string) BasePage {
+func (p BasePage) WithURLBase(root Path, baseURL string) BasePage {
 	p.urlBase = urlBase{root: root, base: strings.TrimRight(baseURL, "/"), known: true}
 	return p
 }
@@ -255,7 +254,7 @@ func MaterializePage(ctx context.Context, db *gorm.DB, base *BasePage) (PageInte
 }
 
 // URLFor returns path as a URL from the tree root: "root.home.blog" -> "/home/blog".
-func URLFor(path Ltree) string {
+func URLFor(path Path) string {
 	segs := path.Segments()
 	if len(segs) <= 1 {
 		return "/"

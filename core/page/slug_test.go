@@ -24,7 +24,7 @@ func mustCreate(t *testing.T, s *page.Store, parent *page.BasePage, slug string)
 	return p
 }
 
-func pathOf(t *testing.T, s *page.Store, id uint) page.Ltree {
+func pathOf(t *testing.T, s *page.Store, id uint) page.Path {
 	t.Helper()
 	p, err := s.GetPage(context.Background(), id)
 	if err != nil {
@@ -100,8 +100,8 @@ func TestBeforeSaveCanSetTheSlug(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.Slug != slug || stored.Path != "root.from-hook" || stored.URLPath != stored.Path {
-		t.Errorf("slug %q, path %q, url path %q", stored.Slug, stored.Path, stored.URLPath)
+	if stored.Slug != slug || stored.Path != "root.from-hook" {
+		t.Errorf("slug %q, path %q", stored.Slug, stored.Path)
 	}
 
 	slug = "Not A Slug"

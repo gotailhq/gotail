@@ -136,8 +136,8 @@ func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 	if err := s.DB().Where("slug = ?", "large-renamed").First(&moved).Error; err != nil {
 		t.Fatal(err)
 	}
-	if string(moved.Path) != "root.dest.large-renamed" || string(moved.URLPath) != "root.dest.large-renamed" {
-		t.Errorf("moved page path = %q url = %q", moved.Path, moved.URLPath)
+	if moved.Path != "root.dest.large-renamed" {
+		t.Errorf("moved page path = %q", moved.Path)
 	}
 	if moved.Depth != 2 {
 		t.Errorf("moved page depth = %d, want 2", moved.Depth)
@@ -146,8 +146,8 @@ func TestTreeRewritesAreOneStatementEach(t *testing.T) {
 	if err := s.DB().Where("slug = ?", "large-kid-3").First(&child).Error; err != nil {
 		t.Fatal(err)
 	}
-	if string(child.Path) != "root.dest.large-renamed.large-kid-3" || string(child.URLPath) != string(child.Path) {
-		t.Errorf("moved child path = %q url = %q", child.Path, child.URLPath)
+	if child.Path != "root.dest.large-renamed.large-kid-3" {
+		t.Errorf("moved child path = %q", child.Path)
 	}
 	if child.Depth != 3 {
 		t.Errorf("moved child depth = %d, want 3", child.Depth)

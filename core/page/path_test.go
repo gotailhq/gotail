@@ -7,9 +7,9 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-func TestLtreeSegmentsAndDepth(t *testing.T) {
+func TestPathSegmentsAndDepth(t *testing.T) {
 	cases := []struct {
-		path  page.Ltree
+		path  page.Path
 		segs  []string
 		depth int
 		slug  string
@@ -38,36 +38,36 @@ func TestLtreeSegmentsAndDepth(t *testing.T) {
 	}
 }
 
-func TestLtreeChildPathAndAncestor(t *testing.T) {
-	p := page.Ltree("root.blog")
+func TestPathChildPathAndAncestor(t *testing.T) {
+	p := page.Path("root.blog")
 	if got := p.ChildPath("my_post"); got != "root.blog.my_post" {
 		t.Errorf("ChildPath = %q", got)
 	}
-	if !p.IsAncestorOf(page.Ltree("root.blog.my_post")) {
+	if !p.IsAncestorOf(page.Path("root.blog.my_post")) {
 		t.Error("blog should be ancestor of my_post")
 	}
-	if p.IsAncestorOf(page.Ltree("root.other")) {
+	if p.IsAncestorOf(page.Path("root.other")) {
 		t.Error("blog is not ancestor of other")
 	}
-	if !page.Ltree("root").IsAncestorOf(page.Ltree("root.blog")) {
+	if !page.Path("root").IsAncestorOf(page.Path("root.blog")) {
 		t.Error("root should be ancestor of blog")
 	}
 }
 
-func TestLtreeValueAndScan(t *testing.T) {
-	l := page.Ltree("root.a.b")
+func TestPathValueAndScan(t *testing.T) {
+	l := page.Path("root.a.b")
 	v, err := l.Value()
 	if err != nil || v != "root.a.b" {
 		t.Fatalf("Value = %v, %v", v, err)
 	}
-	var s page.Ltree
+	var s page.Path
 	if err := s.Scan([]byte("x.y")); err != nil || s != "x.y" {
 		t.Fatalf("Scan(bytes) = %q, %v", s, err)
 	}
 	if err := s.Scan("z"); err != nil || s != "z" {
 		t.Fatalf("Scan(string) = %q, %v", s, err)
 	}
-	var s2 page.Ltree
+	var s2 page.Path
 	if err := s2.Scan(42); err == nil {
 		t.Fatal("Scan(int) should fail")
 	}
@@ -90,7 +90,7 @@ func TestValidateSlug(t *testing.T) {
 }
 
 func TestURLFor(t *testing.T) {
-	cases := map[page.Ltree]string{
+	cases := map[page.Path]string{
 		"root":           "/",
 		"root.home":      "/home",
 		"root.home.blog": "/home/blog",

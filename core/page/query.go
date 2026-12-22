@@ -53,7 +53,7 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 		if len(q.NotIn) > 0 {
 			tx = tx.Where("id NOT IN ?", q.NotIn)
 		}
-		return s.withoutSubtreesWhere(tx, excluded)
+		return withoutSubtreesWhere(tx, excluded)
 	}
 
 	var total int64
@@ -82,7 +82,7 @@ func likeEscape(s string) string {
 // GetDescendants returns the pages below page, ordered by path.
 func (s *Store) GetDescendants(ctx context.Context, page *BasePage) ([]BasePage, error) {
 	var out []BasePage
-	q := s.subtreeWhere(s.db.WithContext(ctx).Model(&BasePage{}), page.Path, false)
+	q := subtreeWhere(s.db.WithContext(ctx).Model(&BasePage{}), page.Path, false)
 	err := q.Order("path ASC").Find(&out).Error
 	if err != nil {
 		return nil, err
@@ -142,8 +142,8 @@ func (s *Store) GetLiveChildren(ctx context.Context, page *BasePage) ([]BasePage
 }
 
 // directChildrenQuery returns the pages exactly one segment below parentPath.
-func directChildrenQuery(ctx context.Context, q *gorm.DB, parentPath Ltree, liveOnly bool, s *Store) ([]BasePage, error) {
-	q = s.childrenWhere(q.Model(&BasePage{}), parentPath)
+func directChildrenQuery(ctx context.Context, q *gorm.DB, parentPath Path, liveOnly bool, s *Store) ([]BasePage, error) {
+	q = childrenWhere(q.Model(&BasePage{}), parentPath)
 	if liveOnly {
 		q = q.Where("live = ?", true)
 	}
@@ -157,7 +157,7 @@ func directChildrenQuery(ctx context.Context, q *gorm.DB, parentPath Ltree, live
 
 // RelativeURL returns the public URL of a page under base ("/" for base
 // itself), or "" when the page is not under base.
-func RelativeURL(base, path Ltree) string {
+func RelativeURL(base, path Path) string {
 	if !base.IsAncestorOf(path) {
 		return ""
 	}
@@ -197,34 +197,13 @@ func (s *Store) GetPages(ctx context.Context, ids []uint) (map[uint]BasePage, er
 	return out, nil
 }
 
-// GetPageByURLPath returns the live page at a URL measured from the top of the tree.
-func (s *Store) GetPageByURLPath(ctx context.Context, url string) (*BasePage, error) {
-	path := Ltree("root")
-	for _, seg := range strings.Split(strings.Trim(url, "/"), "/") {
-		if seg == "" {
-			continue
-		}
-		path = path.ChildPath(seg)
-	}
-	var p BasePage
-	err := s.db.WithContext(ctx).
-		Model(&BasePage{}).
-		Where("url_path = ? AND live = ?", string(path), true).
-		First(&p).Error
-	if err != nil {
-		return nil, ErrNotFound
-	}
-	s.stampURLBases(ctx, &p)
-	return &p, nil
-}
-
-// AllLivePages returns every live page ordered by URL path.
+// AllLivePages returns every live page ordered by path.
 func (s *Store) AllLivePages(ctx context.Context) ([]BasePage, error) {
 	var out []BasePage
 	err := s.db.WithContext(ctx).
 		Model(&BasePage{}).
 		Where("live = ?", true).
-		Order("url_path ASC").
+		Order("path ASC").
 		Find(&out).Error
 	return out, err
 }
