@@ -93,16 +93,13 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}
-	// LOWER in SQLite folds only ASCII, so other terms ("über") are matched in Go below.
-	if asciiTerms(queryTerms) {
-		conds := make([]string, 0, len(queryTerms))
-		args := make([]any, 0, len(queryTerms))
-		for _, term := range queryTerms {
-			conds = append(conds, `LOWER(coalesce(title, '') || ' ' || coalesce(body_text, '')) LIKE ? ESCAPE '\'`)
-			args = append(args, "%"+likeEscape(term)+"%")
-		}
-		q = q.Where(strings.Join(conds, " OR "), args...)
+	conds := make([]string, 0, len(queryTerms))
+	args := make([]any, 0, len(queryTerms))
+	for _, term := range queryTerms {
+		conds = append(conds, `LOWER(coalesce(title, '') || ' ' || coalesce(body_text, '')) LIKE ? ESCAPE '\'`)
+		args = append(args, "%"+likeEscape(term)+"%")
 	}
+	q = q.Where(strings.Join(conds, " OR "), args...)
 
 	var rows []ContentIndex
 	if err := q.Find(&rows).Error; err != nil {
@@ -201,17 +198,6 @@ func likeEscape(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `%`, `\%`)
 	return strings.ReplaceAll(s, `_`, `\_`)
-}
-
-func asciiTerms(terms []string) bool {
-	for _, term := range terms {
-		for i := 0; i < len(term); i++ {
-			if term[i] >= 0x80 {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // excerpt returns about size letters, not bytes, of body around the first match of query.

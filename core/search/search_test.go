@@ -6,6 +6,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"gorm.io/gorm"
+
 	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
@@ -109,10 +111,30 @@ func TestSimpleSearchWildcardsAndLetters(t *testing.T) {
 		t.Errorf("underscore results = %+v, %v", res, err)
 	}
 
-	// A term SQL's LOWER does not fold still finds the page.
 	res, err = b.Search(ctx, "über", search.SearchOptions{Limit: 10})
 	if err != nil || len(res) != 1 || res[0].Title != "Über uns" {
 		t.Errorf("umlaut results = %+v, %v", res, err)
+	}
+}
+
+func TestSearchReadsOnlyTheRowsThatMatch(t *testing.T) {
+	db := testutil.NewTestDB(t, &search.ContentIndex{})
+	b := search.NewSimpleBackend(db)
+	ctx := context.Background()
+	for i, title := range []string{"Über uns", "ПРИВІТ", "ΑΘΗΝΑ", "Contact"} {
+		if err := b.Index(ctx, "blog.BlogPage", uint(i+1), map[string]any{"title": title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var read int64
+	if err := db.Callback().Query().After("gorm:query").Register("count", func(tx *gorm.DB) { read = tx.RowsAffected }); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"über", "привіт", "αθηνα", "contact"} {
+		res, err := b.Search(ctx, query, search.SearchOptions{Limit: 10})
+		if err != nil || len(res) != 1 || read != 1 {
+			t.Errorf("%s: %d results out of %d rows, %v", query, len(res), read, err)
+		}
 	}
 }
 
