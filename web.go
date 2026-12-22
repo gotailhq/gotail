@@ -126,12 +126,7 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 	}
 	id, html, etag := theShell(siteName, extras)
 
-	if rest, ok := strings.CutPrefix(rel, "ext/"); ok {
-		if extras != nil && extras.serve(w, r, "ext/"+rest) {
-			return
-		}
-		// Not the shell: the browser asked for a script or a style sheet.
-		http.NotFound(w, r)
+	if strings.HasPrefix(rel, "ext/") && extras != nil && extras.serve(w, r, rel) {
 		return
 	}
 
@@ -169,6 +164,11 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 		}
 	}
 
+	if strings.HasPrefix(rel, "ext/") || strings.HasPrefix(rel, "assets/") {
+		// Not the shell: the browser asked for a script or a style sheet.
+		http.NotFound(w, r)
+		return
+	}
 	if len(html) == 0 {
 		http.Error(w, "admin SPA not built: run `npm run build` in frontend/", http.StatusInternalServerError)
 		return

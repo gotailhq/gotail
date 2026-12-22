@@ -5,7 +5,7 @@ import { Suspense, lazy, type ComponentProps, type ReactNode } from "react";
 
 export type { DayRange } from "./shared-controls";
 
-const load = () => import("./shared-controls");
+export const load = () => import("./shared-controls");
 const NumberControlLazy = lazy(async () => ({ default: (await load()).NumberControl }));
 const DateControlLazy = lazy(async () => ({ default: (await load()).DateControl }));
 const DateRangeControlLazy = lazy(async () => ({ default: (await load()).DateRangeControl }));

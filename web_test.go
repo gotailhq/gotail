@@ -148,22 +148,15 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		}
 	}
 
-	// An older build id gets the shell, which must not be immutable at that URL.
-	w = doGet("/admin/assets/deadbeef00/" + jsName)
-	if w.Code != http.StatusOK {
-		t.Errorf("an old build id = %d, want the current file", w.Code)
-	}
-	if cc := w.Header().Get("Cache-Control"); strings.Contains(cc, "immutable") {
-		t.Error("a stale build id was served as immutable")
+	// The browser wants a script here, so the shell would only be a confusing answer.
+	for _, p := range []string{"/admin/assets/deadbeef00/" + jsName, "/admin/assets/does-not-exist.js"} {
+		if w := doGet(p); w.Code != http.StatusNotFound || strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
+			t.Errorf("%s = %d %v, want a 404 that is not kept", p, w.Code, w.Header())
+		}
 	}
 
 	if cc := shell.Header().Get("Cache-Control"); cc != "no-cache" {
 		t.Errorf("shell cache-control = %q, want no-cache", cc)
-	}
-
-	w = doGet("/admin/assets/does-not-exist.js")
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<div id="root">`) {
-		t.Fatalf("asset fallback: %d", w.Code)
 	}
 
 	w = doGet("/")
