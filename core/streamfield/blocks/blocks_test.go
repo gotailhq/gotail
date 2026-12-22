@@ -89,26 +89,14 @@ func TestNumberBlockDecimalAcceptsNumber(t *testing.T) {
 
 func TestRegisterAll(t *testing.T) {
 	setup(t)
-	want := []string{
+	for _, name := range []string{
 		"char", "text", "email", "integer", "float", "decimal", "regex",
 		"url", "boolean", "date", "time", "datetime", "rich_text", "raw_html",
 		"block_quote", "page_chooser", "document_chooser",
 		"image_chooser", "embed",
-	}
-	got := streamfield.AllBlockTypes()
-	if len(got) != len(want) {
-		t.Fatalf("registered = %v", got)
-	}
-	for _, w := range want {
-		found := false
-		for _, g := range got {
-			if g == w {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("missing block type %q", w)
+	} {
+		if _, ok := streamfield.LookupBlock(name); !ok {
+			t.Errorf("missing block type %q", name)
 		}
 	}
 }
@@ -366,35 +354,35 @@ func TestChooserBlocks(t *testing.T) {
 		t.Error("page chooser without resolver should fail")
 	}
 
-	pageCtx := streamfield.WithPageResolver(ctx, func(_ context.Context, id uint) (string, error) {
+	pageCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Page: func(_ context.Context, id uint) (string, error) {
 		return "/pages/" + itoa(id), nil
-	})
+	}})
 	out, err := p.RenderPublic(pageCtx)
 	if err != nil || !strings.Contains(string(out), `href="/pages/7"`) {
 		t.Errorf("page chooser render = %q, %v", out, err)
 	}
 
 	d := blocks.DocumentChooserBlock{DocumentID: 3}
-	docCtx := streamfield.WithDocumentResolver(ctx, func(_ context.Context, id uint) (string, string, error) {
+	docCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Document: func(_ context.Context, id uint) (string, string, error) {
 		return "/media/doc.pdf", "Annual Report 2025", nil
-	})
+	}})
 	out2, err := d.RenderPublic(docCtx)
 	if err != nil || !strings.Contains(string(out2), `href="/media/doc.pdf"`) || !strings.Contains(string(out2), `>Annual Report 2025</a>`) {
 		t.Errorf("document chooser render = %q, %v", out2, err)
 	}
 
-	docCtx2 := streamfield.WithDocumentResolver(ctx, func(_ context.Context, id uint) (string, string, error) {
+	docCtx2 := streamfield.WithResolvers(ctx, streamfield.Resolvers{Document: func(_ context.Context, id uint) (string, string, error) {
 		return "/media/doc.pdf", "", nil
-	})
+	}})
 	out2b, err := d.RenderPublic(docCtx2)
 	if err != nil || !strings.Contains(string(out2b), `>Download document</a>`) {
 		t.Errorf("document chooser fallback render = %q, %v", out2b, err)
 	}
 
 	img := blocks.ImageChooserBlock{ImageID: 9}
-	imgCtx := streamfield.WithMediaResolver(ctx, func(_ context.Context, id uint) (string, string, error) {
+	imgCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Media: func(_ context.Context, id uint) (string, string, error) {
 		return "/media/9.jpg", "Alt from the media record", nil
-	})
+	}})
 	out3, err := img.RenderPublic(imgCtx)
 	if err != nil || !strings.Contains(string(out3), `src="/media/9.jpg"`) || !strings.Contains(string(out3), `alt="Alt from the media record"`) {
 		t.Errorf("image chooser render = %q, %v", out3, err)
@@ -413,9 +401,9 @@ func TestChooserBlocks(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"snippet_type":"author_snippets","snippet_id":2}`), sn); err != nil {
 		t.Fatal(err)
 	}
-	snCtx := streamfield.WithSnippetRenderer(ctx, func(_ context.Context, typ string, id uint) (template.HTML, error) {
+	snCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Snippet: func(_ context.Context, typ string, id uint) (template.HTML, error) {
 		return template.HTML(`<span>Author</span>`), nil
-	})
+	}})
 	out4, err := sn.RenderPublic(snCtx)
 	if err != nil || out4 != `<span>Author</span>` {
 		t.Errorf("snippet ref render = %q, %v", out4, err)

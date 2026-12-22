@@ -19,7 +19,7 @@ func (r DocumentRef) HTML() template.HTML {
 		return ""
 	}
 	ctx := context.Background()
-	resolver := streamfield.DocumentResolverFrom(ctx)
+	resolver := streamfield.ResolversFrom(ctx).Document
 	if resolver == nil {
 		return ""
 	}

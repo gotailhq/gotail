@@ -9,7 +9,6 @@ import (
 	"github.com/gotailhq/gotail/admin"
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -50,8 +49,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {"admin.save": "Save"}})
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site", nil, nil)
+	srv := admin.NewServer(db, sessions, enforcer, pages, ms, "Test Site", nil, nil)
 
 	if _, err := pages.EnsureAbstractRoot(context.Background()); err != nil {
 		t.Fatal(err)
@@ -64,7 +62,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, catalog: catalog, admin: tok}
+	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, admin: tok}
 }
 
 func TestCustomAccountModelThroughAdmin(t *testing.T) {

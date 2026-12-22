@@ -117,9 +117,6 @@ func DocumentEntry(m media.DocumentModel) Entry {
 // SnippetKey is the index key for a snippet table.
 func SnippetKey(table string) string { return snippetKey(table) }
 
-// SettingKey is the index key for a setting table.
-func SettingKey(table string) string { return settingKey(table) }
-
 func snippetKey(table string) string { return snippetPrefix + table }
 
 func settingKey(table string) string { return settingPrefix + table }

@@ -57,7 +57,7 @@ func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, 
 	if err := p.check(ctx); err != nil {
 		return "", refusal(err)
 	}
-	resolver := streamfield.PageResolverFrom(ctx)
+	resolver := streamfield.ResolversFrom(ctx).Page
 	if resolver == nil {
 		return "", errors.New("page chooser requires a page resolver in the render context")
 	}
@@ -71,7 +71,7 @@ func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, 
 // check verifies the reference against the allowed types and the publish rule. It
 // allows everything if the application installed no resolver.
 func (p *pageChooserInstance) check(ctx context.Context) error {
-	info := streamfield.PageInfoResolverFrom(ctx)
+	info := streamfield.ResolversFrom(ctx).PageInfo
 	if info == nil {
 		return nil
 	}
@@ -120,7 +120,7 @@ func (d *documentChooserInstance) RenderPublic(ctx context.Context) (template.HT
 	if err := d.check(ctx); err != nil {
 		return "", refusal(err)
 	}
-	resolver := streamfield.DocumentResolverFrom(ctx)
+	resolver := streamfield.ResolversFrom(ctx).Document
 	if resolver == nil {
 		return "", errors.New("document chooser requires a document resolver in the render context")
 	}
@@ -140,7 +140,7 @@ func (d *documentChooserInstance) check(ctx context.Context) error {
 	if len(d.allowed.DocumentTypes) == 0 {
 		return nil
 	}
-	types := streamfield.DocumentTypeResolverFrom(ctx)
+	types := streamfield.ResolversFrom(ctx).DocumentType
 	if types == nil {
 		return nil
 	}
@@ -185,7 +185,7 @@ func (i *imageChooserInstance) RenderPublic(ctx context.Context) (template.HTML,
 	if err := i.check(ctx); err != nil {
 		return "", refusal(err)
 	}
-	resolver := streamfield.MediaResolverFrom(ctx)
+	resolver := streamfield.ResolversFrom(ctx).Media
 	if resolver == nil {
 		return "", errors.New("image chooser requires a media resolver in the render context")
 	}
@@ -201,7 +201,7 @@ func (i *imageChooserInstance) check(ctx context.Context) error {
 	if len(i.allowed.ImageTypes) == 0 {
 		return nil
 	}
-	types := streamfield.ImageTypeResolverFrom(ctx)
+	types := streamfield.ResolversFrom(ctx).ImageType
 	if types == nil {
 		return nil
 	}

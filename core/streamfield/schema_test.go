@@ -187,24 +187,6 @@ func TestSchemaAppendAndContent(t *testing.T) {
 	}
 }
 
-func TestAllowedBlockTypes(t *testing.T) {
-	setupRegistry(t)
-	var s streamfield.Schema[testSchema]
-	metas := s.AllowedBlockTypes()
-	if len(metas) != 6 {
-		t.Fatalf("metas = %+v", metas)
-	}
-	labels := map[string]bool{}
-	for _, m := range metas {
-		labels[m.Label] = true
-	}
-	for _, want := range []string{"Char", "Rich Text", "Block Quote", "Limited"} {
-		if !labels[want] {
-			t.Errorf("missing label %q in %v", want, labels)
-		}
-	}
-}
-
 // TestPayloadShapes: a single value is stored bare, anything else keeps its object,
 // and older rows that hold objects are still read.
 func TestPayloadShapes(t *testing.T) {

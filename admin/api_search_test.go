@@ -9,7 +9,6 @@ import (
 
 	"github.com/gotailhq/gotail/admin"
 	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -61,7 +60,7 @@ func TestSearchEndpoint(t *testing.T) {
 		{Type: search.SnippetKey("test_authors"), ID: 3, Title: "Ada Lovelace", Body: "wrote invoices", TypeLabel: "Snippet: Authors"},
 		{Type: search.MediaImageKey, ID: 4, Title: "Invoice scan", Body: "a scanned invoice", TypeLabel: "Image"},
 		{Type: search.MediaDocumentKey, ID: 5, Title: "Invoice template", Body: "paperwork", TypeLabel: "Document"},
-		{Type: search.SettingKey("test_site_settings"), ID: 1, Title: "Site settings", Body: "invoice address", TypeLabel: "Setting"},
+		{Type: "setting:test_site_settings", ID: 1, Title: "Site settings", Body: "invoice address", TypeLabel: "Setting"},
 	} {
 		if err := indexer.Index(ctx, e); err != nil {
 			t.Fatal(err)
@@ -136,7 +135,7 @@ func TestSearchRespectsPermissions(t *testing.T) {
 		{Type: "test.TestPage", ID: 21, Title: "Invoice notes", Body: "paper", Page: true, Live: true, HasLive: true, TypeLabel: "Page"},
 		{Type: search.SnippetKey("test_authors"), ID: 3, Title: "Invoice author", Body: "paper", TypeLabel: "Snippet: Authors"},
 		{Type: search.MediaImageKey, ID: 4, Title: "Invoice scan", Body: "paper", TypeLabel: "Image"},
-		{Type: search.SettingKey("test_site_settings"), ID: 1, Title: "Invoice settings", Body: "paper", TypeLabel: "Setting"},
+		{Type: "setting:test_site_settings", ID: 1, Title: "Invoice settings", Body: "paper", TypeLabel: "Setting"},
 	} {
 		if err := indexer.Index(ctx, e); err != nil {
 			t.Fatal(err)
@@ -207,9 +206,8 @@ func TestSearchWithoutIndexer(t *testing.T) {
 	sessions := auth.NewStore(db, 0)
 	enforcer := rbac.NewEnforcer()
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})
 
-	srv := admin.NewServer(db, sessions, enforcer, page.NewStore(db), ms, catalog, "Test Site", nil, nil)
+	srv := admin.NewServer(db, sessions, enforcer, page.NewStore(db), ms, "Test Site", nil, nil)
 	user, err := auth.CreateSuperuser(db, "admin@test.dev", "pw-admin", "Admin", "User")
 	if err != nil {
 		t.Fatal(err)

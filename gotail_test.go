@@ -932,7 +932,7 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&webTestPage{}) // templated: the public site is mounted
 	page.RegisterPageType(&apiOnlyPage{}) // not templated: content with no URL
-	defer streamfield.ResetDefaultResolvers()
+	defer streamfield.SetDefaultResolvers(streamfield.Resolvers{})
 
 	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Choosers", MediaDir: t.TempDir()})
 	if err != nil {
@@ -942,11 +942,11 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	app.Setup()
 
 	ctx := context.Background()
-	info := streamfield.PageInfoResolverFrom(ctx)
+	info := streamfield.ResolversFrom(ctx).PageInfo
 	if info == nil {
 		t.Fatal("no page-info resolver: a constrained page chooser could not check anything")
 	}
-	if streamfield.DocumentTypeResolverFrom(ctx) == nil || streamfield.ImageTypeResolverFrom(ctx) == nil {
+	if streamfield.ResolversFrom(ctx).DocumentType == nil || streamfield.ResolversFrom(ctx).ImageType == nil {
 		t.Error("no media-type resolver: a constrained document or image chooser could not check anything")
 	}
 
@@ -1036,7 +1036,7 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	if got := media.DocumentRef(img.ID).HTML(); got != "" {
 		t.Errorf("a missing document shows the image with its id: %s", got)
 	}
-	if typ, err := streamfield.DocumentTypeResolverFrom(ctx)(ctx, img.ID); err == nil {
+	if typ, err := streamfield.ResolversFrom(ctx).DocumentType(ctx, img.ID); err == nil {
 		t.Errorf("a missing document has the type of the image with its id: %s", typ)
 	}
 }

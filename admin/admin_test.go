@@ -22,7 +22,6 @@ import (
 	"github.com/gotailhq/gotail/admin"
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -194,7 +193,6 @@ type testEnv struct {
 	sessions *auth.Store
 	enforcer *rbac.Enforcer
 	media    *media.Store
-	catalog  *i18n.MessageCatalog
 	admin    string // session cookie for the superuser
 	editor   string // session cookie for an editor-role user
 }
@@ -224,9 +222,8 @@ func newEnv(t *testing.T) *testEnv {
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {"admin.save": "Save"}})
 
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site",
+	srv := admin.NewServer(db, sessions, enforcer, pages, ms, "Test Site",
 		search.NewIndexer(page.NewStore(db), search.NewSimpleBackend(db)), redirect.NewStore(db))
 
 	ctx := context.Background()
@@ -253,7 +250,7 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 
-	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, catalog: catalog, admin: adminTok, editor: editorTok}
+	return &testEnv{server: srv, db: db, sessions: sessions, enforcer: enforcer, media: ms, admin: adminTok, editor: editorTok}
 }
 
 // createAccount makes an ordinary account, not a superuser, in the given group.
@@ -281,7 +278,7 @@ func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
 	e.sessions = auth.NewStore(e.db, 0)
 	e.sessions.Configure(auth.NewUserStore(e.db), testutil.SecretKey)
-	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, e.catalog, "Test Site",
+	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, "Test Site",
 		search.NewIndexer(page.NewStore(e.db), search.NewSimpleBackend(e.db)), redirect.NewStore(e.db))
 }
 
@@ -1167,9 +1164,8 @@ func TestSetupFlow(t *testing.T) {
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	catalog := i18n.NewMessageCatalog(map[string]map[string]string{"en": {}})
 
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, catalog, "Test Site", nil, nil)
+	srv := admin.NewServer(db, sessions, enforcer, pages, ms, "Test Site", nil, nil)
 	srv.SetSetupToken("tok-123")
 	e := srv.Handler()
 

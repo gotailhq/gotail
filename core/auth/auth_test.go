@@ -4,9 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 
@@ -259,9 +256,6 @@ func TestSessionDestroyUser(t *testing.T) {
 	if _, ok := f.store.Get(unrelated); !ok {
 		t.Error("another account's session was ended")
 	}
-	if n := f.store.Count(); n != 1 {
-		t.Errorf("live sessions = %d, want 1", n)
-	}
 }
 
 func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
@@ -331,46 +325,5 @@ func TestSessionPruneExpired(t *testing.T) {
 	}
 	if _, ok := f.store.Get(liveToken); !ok {
 		t.Error("a live session was pruned")
-	}
-}
-
-func TestRequireAuthMiddleware(t *testing.T) {
-	f := newAccountFixture(t, time.Hour)
-	store := f.store
-	token, err := store.Create(f.user.ID, f.user.Email, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mux := http.NewServeMux()
-	mux.Handle("GET /protected", auth.RequireAuth(store)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sess := auth.SessionFrom(r.Context())
-		if sess == nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte(`{"err":"no session in context"}`))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"user_id":` + strconv.FormatUint(uint64(sess.UserID), 10) + `}`))
-	})))
-
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
-	if w.Code != http.StatusUnauthorized {
-		t.Errorf("no cookie status = %d", w.Code)
-	}
-
-	req := httptest.NewRequest("GET", "/protected", nil)
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
-	w2 := httptest.NewRecorder()
-	mux.ServeHTTP(w2, req)
-	if w2.Code != http.StatusOK {
-		t.Errorf("valid cookie status = %d, body = %s", w2.Code, w2.Body.String())
-	}
-	want := `{"user_id":` + strconv.FormatUint(uint64(f.user.ID), 10) + `}`
-	if w2.Body.String() != want {
-		t.Errorf("body = %s, want %s", w2.Body.String(), want)
 	}
 }

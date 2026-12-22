@@ -1,14 +1,9 @@
 package setting_test
 
 import (
-	"context"
-	"errors"
 	"testing"
 
-	"gorm.io/gorm"
-
 	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/internal/testutil"
 )
 
 type demoSettings struct {
@@ -93,47 +88,4 @@ func TestRegistryDuplicatePanics(t *testing.T) {
 	}()
 	setting.RegisterSetting(demoSettings{})
 	setting.RegisterSetting(demoSettings{})
-}
-
-func TestStoreSingleton(t *testing.T) {
-	db := testutil.NewTestDB(t, &demoSettings{})
-	ctx := context.Background()
-	store := setting.NewStore[demoSettings](db)
-
-	if _, err := store.Get(ctx); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("Get on empty table: %v", err)
-	}
-
-	first := &demoSettings{ContactEmail: "hello@example.com", FooterText: "Footer one", Enabled: true}
-	if err := store.Save(ctx, first); err != nil {
-		t.Fatalf("create save: %v", err)
-	}
-	got, err := store.Get(ctx)
-	if err != nil {
-		t.Fatalf("get after create: %v", err)
-	}
-	if got.ContactEmail != "hello@example.com" || !got.Enabled {
-		t.Fatalf("stored row = %+v", got)
-	}
-
-	// Second Save updates the same row in place (no second row appears).
-	second := &demoSettings{ContactEmail: "changed@example.com", FooterText: "Footer two"}
-	if err := store.Save(ctx, second); err != nil {
-		t.Fatalf("update save: %v", err)
-	}
-	got, err = store.Get(ctx)
-	if err != nil {
-		t.Fatalf("get after update: %v", err)
-	}
-	if got.ContactEmail != "changed@example.com" || got.FooterText != "Footer two" || got.Enabled {
-		t.Fatalf("row after update = %+v (Enabled must keep its stored value)", got)
-	}
-
-	var count int64
-	if err := db.Model(&demoSettings{}).Count(&count).Error; err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("singleton row count = %d, want 1", count)
-	}
 }

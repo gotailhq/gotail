@@ -11,7 +11,6 @@ import { GlobeIcon, GroupsIcon, HistoryIcon, LinkIcon, PencilIcon, PlusIcon, Set
 import { useDocumentTitle, useFailure } from "../hooks";
 
 type SettingsData = {
-  locales: string;
   show_sites: boolean;
   show_groups: boolean;
   show_audit: boolean;

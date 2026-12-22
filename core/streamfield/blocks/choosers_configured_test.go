@@ -64,11 +64,9 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 		t.Errorf("stored constraints = %+v, %v", got, ok)
 	}
 
-	ctx := streamfield.WithPageResolver(context.Background(), func(_ context.Context, id uint) (string, error) {
-		return "/shop/product-" + itoa(id), nil
-	})
-	ctx = streamfield.WithPageInfoResolver(ctx, func(_ context.Context, _ uint) (string, bool, error) {
-		return "shop.ProductPage", true, nil
+	ctx := streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
+		Page:     productURL,
+		PageInfo: func(context.Context, uint) (string, bool, error) { return "shop.ProductPage", true, nil },
 	})
 	out, err := stored.RenderPublic(ctx)
 	if err != nil || !strings.Contains(string(out), `href="/shop/product-5"`) {
@@ -86,16 +84,17 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 	}
 }
 
+func productURL(_ context.Context, id uint) (string, error) { return "/shop/product-" + itoa(id), nil }
+
 func TestPageChooserRefusesWhatItDoesNotAllow(t *testing.T) {
 	setup(t)
 	blocks.RegisterPageChooser("page_chooser.product", &productPage{})
 
-	link := streamfield.WithPageResolver(context.Background(), func(_ context.Context, id uint) (string, error) {
-		return "/shop/product-" + itoa(id), nil
-	})
+	link := streamfield.WithResolvers(context.Background(), streamfield.Resolvers{Page: productURL})
 	withInfo := func(contentType string, live bool) context.Context {
-		return streamfield.WithPageInfoResolver(link, func(_ context.Context, _ uint) (string, bool, error) {
-			return contentType, live, nil
+		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
+			Page:     productURL,
+			PageInfo: func(context.Context, uint) (string, bool, error) { return contentType, live, nil },
 		})
 	}
 
@@ -137,11 +136,9 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 	}
 
 	docCtx := func(mime string) context.Context {
-		ctx := streamfield.WithDocumentResolver(context.Background(), func(_ context.Context, _ uint) (string, string, error) {
-			return "/media/brochure.pdf", "The brochure", nil
-		})
-		return streamfield.WithDocumentTypeResolver(ctx, func(_ context.Context, _ uint) (string, error) {
-			return mime, nil
+		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
+			Document:     func(context.Context, uint) (string, string, error) { return "/media/brochure.pdf", "The brochure", nil },
+			DocumentType: func(context.Context, uint) (string, error) { return mime, nil },
 		})
 	}
 	doc := decode(t, "document_chooser.brochure", "3")
@@ -159,28 +156,21 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		t.Errorf("image types = %q, want jpeg,png", got)
 	}
 
-	imgCtx := func(mime string) context.Context {
-		ctx := streamfield.WithMediaResolver(context.Background(), func(_ context.Context, _ uint) (string, string, error) {
-			return "/media/portrait.jpg", "A portrait", nil
-		})
-		return streamfield.WithImageTypeResolver(ctx, func(_ context.Context, _ uint) (string, error) {
-			return mime, nil
+	imgCtx := func(mime string, err error) context.Context {
+		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
+			Media:     func(context.Context, uint) (string, string, error) { return "/media/portrait.jpg", "A portrait", nil },
+			ImageType: func(context.Context, uint) (string, error) { return mime, err },
 		})
 	}
 	img := decode(t, "image_chooser.portrait", "9")
-	if out, err := img.RenderPublic(imgCtx("image/jpeg")); err != nil || !strings.Contains(string(out), `src="/media/portrait.jpg"`) {
+	if out, err := img.RenderPublic(imgCtx("image/jpeg", nil)); err != nil || !strings.Contains(string(out), `src="/media/portrait.jpg"`) {
 		t.Errorf("an allowed image rendered %q, %v", out, err)
 	}
-	if out, err := img.RenderPublic(imgCtx("image/svg+xml")); err != nil || out != "" {
+	if out, err := img.RenderPublic(imgCtx("image/svg+xml", nil)); err != nil || out != "" {
 		t.Errorf("an image outside the list rendered %q, %v", out, err)
 	}
 
-	broken := streamfield.WithImageTypeResolver(context.Background(), func(_ context.Context, _ uint) (string, error) {
-		return "", errors.New("no such image")
-	})
-	if _, err := img.RenderPublic(streamfield.WithMediaResolver(broken, func(_ context.Context, _ uint) (string, string, error) {
-		return "/media/portrait.jpg", "", nil
-	})); err == nil {
+	if _, err := img.RenderPublic(imgCtx("", errors.New("no such image"))); err == nil {
 		t.Error("an unreadable reference should be reported")
 	}
 }

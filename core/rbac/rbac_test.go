@@ -246,92 +246,6 @@ func TestGroupGuards(t *testing.T) {
 	}
 }
 
-func TestUpgradeFromAPreSeededProject(t *testing.T) {
-	db := testutil.NewTestDB(t, &auth.User{})
-	// The old schema: no seed marker, and the editor and moderator defaults deleted.
-	if err := db.AutoMigrate(&rbac.Role{}, &rbac.RolePermission{}); err != nil {
-		t.Fatal(err)
-	}
-	roles := []rbac.Role{
-		{Name: rbac.RoleAdmin, DisplayName: "Admin", Description: "Full access."},
-		{Name: rbac.RoleViewer, DisplayName: "Viewer", Description: "Read-only access."},
-		{Name: "content", DisplayName: "Content", Description: "The project's own group."},
-	}
-	if err := db.Create(&roles).Error; err != nil {
-		t.Fatal(err)
-	}
-	// The viewer has its old default permissions, without admin:access.
-	perms := make([]rbac.RolePermission, 0, 24)
-	for _, p := range rbac.AllPermissions() {
-		perms = append(perms, rbac.RolePermission{RoleName: rbac.RoleAdmin, Permission: p.Key()})
-	}
-	for _, p := range []rbac.Perm{rbac.PermPageView, rbac.PermSnippetView, rbac.PermMediaView, rbac.PermUserView, rbac.PermSettingsView, rbac.PermAuditView} {
-		perms = append(perms, rbac.RolePermission{RoleName: rbac.RoleViewer, Permission: p.Key()})
-	}
-	perms = append(perms, rbac.RolePermission{RoleName: "content", Permission: rbac.PermPageEdit.Key()})
-	if err := db.Create(&perms).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	en := rbac.NewEnforcer()
-	sto := rbac.NewStore(db, en)
-	if err := sto.EnsureStorage(); err != nil {
-		t.Fatalf("opening an existing project failed: %v", err)
-	}
-	all, err := sto.Roles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(all) != 3 {
-		t.Fatalf("groups after the upgrade = %d, want the 3 that existed: %+v", len(all), all)
-	}
-	admin, err := sto.Role(rbac.RoleAdmin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !admin.IsBuiltIn {
-		t.Error("an untouched default group was not labelled as a default")
-	}
-	if len(admin.Permissions) != len(rbac.AllPermissions()) {
-		t.Errorf("existing permissions were overwritten: %d of %d", len(admin.Permissions), len(rbac.AllPermissions()))
-	}
-	viewer, err := sto.Role(rbac.RoleViewer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !viewer.IsBuiltIn {
-		t.Error("an untouched default group was not labelled as a default")
-	}
-	// The 6 stored permissions, plus admin:access from the upgrade.
-	if len(viewer.Permissions) != 7 {
-		t.Errorf("existing permissions were changed: %v", viewer.Permissions)
-	}
-	content, err := sto.Role("content")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if content.IsBuiltIn {
-		t.Error("the project's own group was labelled as a default")
-	}
-	if !en.HasPerm(rbac.RoleAdmin, rbac.PermPageCreate) {
-		t.Error("policies were not loaded from an existing project")
-	}
-	if !en.HasPerm(rbac.RoleViewer, rbac.PermPageView) || en.HasPerm(rbac.RoleViewer, rbac.PermPageEdit) {
-		t.Error("a stored matrix was not enforced as stored")
-	}
-	for _, gone := range []string{rbac.RoleEditor, rbac.RoleModerator} {
-		if _, err := sto.Role(gone); !errors.Is(err, gorm.ErrRecordNotFound) {
-			t.Errorf("the %q group, deleted before the upgrade, came back: %v", gone, err)
-		}
-	}
-	if err := sto.EnsureStorage(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sto.Role(rbac.RoleEditor); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Errorf("a deleted group came back after reopening the store: %v", err)
-	}
-}
-
 func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 	env := setup(t)
 
@@ -492,9 +406,6 @@ func TestPermissionCatalog(t *testing.T) {
 	if rbac.IsPermission("wizard:cast") || rbac.IsPermission("noseparator") {
 		t.Error("unknown keys reported as permissions")
 	}
-	if got := rbac.PermissionGroupName(rbac.PermPagePublish.Key()); got != "Pages" {
-		t.Errorf("PermissionGroupName = %q", got)
-	}
 }
 
 func TestRegisterGroupsSection(t *testing.T) {
@@ -510,9 +421,6 @@ func TestRegisterGroupsSection(t *testing.T) {
 	}
 	if got := rbac.PermissionLabel(publish.Key()); got != "Publish products." {
 		t.Errorf("PermissionLabel = %q", got)
-	}
-	if got := rbac.PermissionGroupName(publish.Key()); got != "Products" {
-		t.Errorf("PermissionGroupName = %q", got)
 	}
 	perm, ok := rbac.PermissionByKey(publish.Key())
 	if !ok {

@@ -13,11 +13,8 @@ import (
 
 // Scopes of cached values. GoTail bumps only ScopeSites and ScopePolicy.
 const (
-	ScopePages    = "pages"
-	ScopeSites    = "sites"
-	ScopeSnippets = "snippets"
-	ScopeSettings = "settings"
-	ScopePolicy   = "policy"
+	ScopeSites  = "sites"
+	ScopePolicy = "policy"
 )
 
 // Cache stores values under keys with an expiry, and counters under keys. An

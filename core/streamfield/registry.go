@@ -3,7 +3,6 @@ package streamfield
 import (
 	"fmt"
 	"reflect"
-	"sort"
 	"sync"
 )
 
@@ -65,18 +64,6 @@ func LookupBlock(blockType string) (Block, bool) {
 		return nil, false
 	}
 	return e.new(), true
-}
-
-// AllBlockTypes returns all registered block type identifiers, sorted.
-func AllBlockTypes() []string {
-	regMu.RLock()
-	defer regMu.RUnlock()
-	out := make([]string, 0, len(blockReg))
-	for t := range blockReg {
-		out = append(out, t)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // ResetBlocks clears the registry. Intended for tests.

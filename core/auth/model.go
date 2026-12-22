@@ -96,9 +96,6 @@ type UserStore struct {
 // NewUserStore builds a store over db.
 func NewUserStore(db *gorm.DB) *UserStore { return &UserStore{db: db} }
 
-// DB exposes the underlying handle (for project queries against the same table).
-func (s *UserStore) DB() *gorm.DB { return s.db }
-
 // query starts a query on the registered model's table. It uses NewUser because the
 // registered model itself is shared by all requests.
 func (s *UserStore) query(ctx context.Context) *gorm.DB {

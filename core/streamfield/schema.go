@@ -22,8 +22,7 @@ type Schema[T BlockList] struct {
 	Items []TypedBlock `json:"items"`
 
 	// Caches derived from T; not serialized.
-	allowedList  []Block     `json:"-"`
-	allowedMetas []BlockMeta `json:"-"`
+	allowedList []Block `json:"-"`
 }
 
 // TypedBlock is one stored item: a block type and its raw JSON payload.
@@ -120,24 +119,6 @@ func (s Schema[T]) AllowedBlocks() []Block { return s.allowedBlocks() }
 func (s Schema[T]) Allowed(blockType string) bool {
 	_, ok := blockOf(s.allowedBlocks(), blockType)
 	return ok
-}
-
-// AllowedBlockTypes returns the metadata of all allowed blocks.
-func (s *Schema[T]) AllowedBlockTypes() []BlockMeta {
-	if s.allowedMetas == nil {
-		list := s.allowedBlocks()
-		s.allowedMetas = make([]BlockMeta, 0, len(list))
-		for _, b := range list {
-			s.allowedMetas = append(s.allowedMetas, b.Meta())
-		}
-	}
-	return s.allowedMetas
-}
-
-// ResetCached clears the caches derived from T.
-func (s *Schema[T]) ResetCached() {
-	s.allowedList = nil
-	s.allowedMetas = nil
 }
 
 // Append adds a block to the stream, rejecting types the schema does not allow.

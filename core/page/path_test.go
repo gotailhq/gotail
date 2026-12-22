@@ -88,16 +88,3 @@ func TestValidateSlug(t *testing.T) {
 		}
 	}
 }
-
-func TestURLFor(t *testing.T) {
-	cases := map[page.Path]string{
-		"root":           "/",
-		"root.home":      "/home",
-		"root.home.blog": "/home/blog",
-	}
-	for in, want := range cases {
-		if got := page.URLFor(in); got != want {
-			t.Errorf("URLFor(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

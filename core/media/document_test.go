@@ -52,7 +52,7 @@ func TestStoreDocumentUpload(t *testing.T) {
 		t.Errorf("rejection = %q", err)
 	}
 
-	if err := s.UpdateDocument(ctx, doc.ID, "Annual Report 2025"); err != nil {
+	if err := db.Model(doc).Update("title", "Annual Report 2025").Error; err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.GetDocument(ctx, doc.ID)

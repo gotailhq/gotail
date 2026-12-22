@@ -272,12 +272,3 @@ func (s *Store) PruneExpired() (int, error) {
 	}
 	return int(res.RowsAffected), nil
 }
-
-// Count returns the number of live sessions (for diagnostics/tests).
-func (s *Store) Count() int {
-	var n int64
-	if err := s.db.Model(&sessionRow{}).Where("expires_at > ?", time.Now()).Count(&n).Error; err != nil {
-		return 0
-	}
-	return int(n)
-}

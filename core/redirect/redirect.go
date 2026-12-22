@@ -151,16 +151,6 @@ func (s *Store) DeleteByPage(ctx context.Context, pageID uint) (int64, error) {
 	return res.RowsAffected, nil
 }
 
-// CountByPage reports how many redirects point at a page.
-func (s *Store) CountByPage(ctx context.Context, pageID uint) (int64, error) {
-	var n int64
-	err := s.db.WithContext(ctx).Model(&Redirect{}).Where("page_id = ?", pageID).Count(&n).Error
-	if err != nil {
-		return 0, fmt.Errorf("redirect: counting redirects to page %d: %w", pageID, err)
-	}
-	return n, nil
-}
-
 // checkPathFree refuses a path that a live page serves.
 func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 	// OldPath is relative to the site's root page, not to the top of the tree.

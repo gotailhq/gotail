@@ -55,18 +55,18 @@ func TestEnsureDefaultSite(t *testing.T) {
 	}
 }
 
-func TestFindSiteForRequest(t *testing.T) {
+func TestSiteOfARequest(t *testing.T) {
 	s, root := newSiteStore(t)
 	ctx := context.Background()
 
-	if _, err := s.FindSiteForRequest(ctx, "example.com"); !errors.Is(err, page.ErrNoSite) {
+	if _, err := s.SiteForHost(ctx, "example.com"); !errors.Is(err, page.ErrNoSite) {
 		t.Fatalf("no-site error = %v, want ErrNoSite", err)
 	}
 
 	if err := s.EnsureDefaultSite(ctx, "default.example", root.ID); err != nil {
 		t.Fatal(err)
 	}
-	site, err := s.FindSiteForRequest(ctx, "unknown.example")
+	site, err := s.SiteForHost(ctx, "unknown.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestFindSiteForRequest(t *testing.T) {
 	if err := s.CreateSite(ctx, &page.Site{Hostname: "exact.example", Port: 443, RootPageID: root.ID}); err != nil {
 		t.Fatal(err)
 	}
-	site, err = s.FindSiteForRequest(ctx, "EXACT.example:443")
+	site, err = s.SiteForHost(ctx, "EXACT.example:443")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestFindSiteForRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"localhost", "LOCALHOST:8081", "127.0.0.1", "127.0.0.1:8081", "::1", "[::1]:8081"} {
-		site, err := s.FindSiteForRequest(ctx, host)
+		site, err := s.SiteForHost(ctx, host)
 		if err != nil {
 			t.Fatalf("%s: %v", host, err)
 		}
@@ -105,7 +105,7 @@ func TestFindSiteForRequest(t *testing.T) {
 	if err := ipStore.CreateSite(ctx, &page.Site{Hostname: "127.0.0.1", Port: 8081, RootPageID: ipRoot.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ipStore.FindSiteForRequest(ctx, "localhost:8081"); err != nil || got.Hostname != "127.0.0.1" {
+	if got, err := ipStore.SiteForHost(ctx, "localhost:8081"); err != nil || got.Hostname != "127.0.0.1" {
 		t.Errorf("localhost resolved to %+v (err %v), want the 127.0.0.1 site", got, err)
 	}
 }
@@ -192,7 +192,7 @@ func TestLookupsThatFindNothingAreQuiet(t *testing.T) {
 	ctx := context.Background()
 
 	for _, host := range []string{"unknown.example", "127.0.0.1", "localhost:8081", "[::1]:8081"} {
-		if _, err := s.FindSiteForRequest(ctx, host); !errors.Is(err, page.ErrNoSite) {
+		if _, err := s.SiteForHost(ctx, host); !errors.Is(err, page.ErrNoSite) {
 			t.Errorf("%s = %v, want ErrNoSite", host, err)
 		}
 	}

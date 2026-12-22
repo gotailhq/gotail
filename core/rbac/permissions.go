@@ -145,13 +145,6 @@ func (s *Section) Add(key, label string, description ...string) Perm {
 	return Perm(key)
 }
 
-// Permissions returns the section's permissions, in registration order.
-func (s *Section) Permissions() []Permission {
-	catalog.mu.Lock()
-	defer catalog.mu.Unlock()
-	return s.permissionsLocked()
-}
-
 // permissionsLocked is Permissions for a caller that already holds catalog.mu.
 func (s *Section) permissionsLocked() []Permission {
 	out := make([]Permission, 0, len(catalog.order))
@@ -237,20 +230,6 @@ func PermissionLabel(key string) string {
 		return p.Label
 	}
 	return key
-}
-
-// PermissionGroupName is the label of a permission's section, or "" for an unknown key.
-func PermissionGroupName(key string) string {
-	catalog.mu.Lock()
-	defer catalog.mu.Unlock()
-	p, ok := catalog.byKey[key]
-	if !ok {
-		return ""
-	}
-	if s, ok := catalog.bySlug[p.SectionSlug]; ok {
-		return s.Label
-	}
-	return ""
 }
 
 // IsPermission reports whether key is a registered permission.

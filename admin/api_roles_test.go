@@ -334,9 +334,6 @@ func TestSettingsListsGroups(t *testing.T) {
 	if out["show_groups"] != true || out["show_sites"] != true {
 		t.Errorf("settings does not offer both sections: %v", out)
 	}
-	if out["locales"] != "en" {
-		t.Errorf("locales = %v, want the ones of the catalog", out["locales"])
-	}
 	items, _ := out["items"].([]any)
 	var keys []string
 	for _, it := range items {

@@ -135,7 +135,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := imgStore.UpdateImage(ctx, img.ID, "Blue square", "a calm blue tile"); err != nil {
+	if err := db.Model(img).Update("alt_text", "a calm blue tile").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := indexer.IndexImage(ctx, img.ID); err != nil {
@@ -192,7 +192,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	if authorHit.TypeLabel != "Snippet: Authors" {
 		t.Errorf("snippet label = %q", authorHit.TypeLabel)
 	}
-	found(t, "GoTail", search.SettingKey("idx_settings"), "Site settings")
+	found(t, "GoTail", "setting:idx_settings", "Site settings")
 	if hit := found(t, "tile", search.MediaImageKey, "Blue square"); hit.TypeLabel != "Image" {
 		t.Errorf("image label = %q", hit.TypeLabel)
 	}

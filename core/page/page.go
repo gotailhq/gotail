@@ -57,12 +57,6 @@ type urlBase struct {
 	absolute bool
 }
 
-// WithURLBase returns a copy of the page that builds its URLs from root and baseURL.
-func (p BasePage) WithURLBase(root Path, baseURL string) BasePage {
-	p.urlBase = urlBase{root: root, base: strings.TrimRight(baseURL, "/"), known: true}
-	return p
-}
-
 // GetURL returns the page's public URL: its path on the site ("/" for the root page), or
 // the whole address in a project with several sites. A page outside every site has none.
 func (p BasePage) GetURL() string {
@@ -251,19 +245,6 @@ func MaterializePage(ctx context.Context, db *gorm.DB, base *BasePage) (PageInte
 		return nil, err
 	}
 	return p, nil
-}
-
-// URLFor returns path as a URL from the tree root: "root.home.blog" -> "/home/blog".
-func URLFor(path Path) string {
-	segs := path.Segments()
-	if len(segs) <= 1 {
-		return "/"
-	}
-	out := ""
-	for _, s := range segs[1:] {
-		out += "/" + s
-	}
-	return out
 }
 
 // IsRoot reports whether p is the root node.

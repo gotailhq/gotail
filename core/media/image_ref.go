@@ -18,7 +18,7 @@ func (r ImageRef) HTML() template.HTML {
 		return ""
 	}
 	ctx := context.Background()
-	resolver := streamfield.MediaResolverFrom(ctx)
+	resolver := streamfield.ResolversFrom(ctx).Media
 	if resolver == nil {
 		return ""
 	}

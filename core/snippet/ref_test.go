@@ -29,7 +29,7 @@ func TestRefTableAndID(t *testing.T) {
 }
 
 func TestRefHTML(t *testing.T) {
-	streamfield.SetDefaultResolvers(streamfield.DefaultResolvers{
+	streamfield.SetDefaultResolvers(streamfield.Resolvers{
 		Snippet: func(_ context.Context, typ string, id uint) (template.HTML, error) {
 			if typ != "test_ref_snippets" || id != 4 {
 				return "", context.Canceled
@@ -37,7 +37,7 @@ func TestRefHTML(t *testing.T) {
 			return template.HTML(`<span class="snippet"><strong>Ada</strong></span>`), nil
 		},
 	})
-	defer streamfield.ResetDefaultResolvers()
+	defer streamfield.SetDefaultResolvers(streamfield.Resolvers{})
 
 	if got := Ref[testRefSnippet](4).HTML(); got != `<span class="snippet"><strong>Ada</strong></span>` {
 		t.Errorf("Ref.HTML = %v", got)

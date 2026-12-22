@@ -8,7 +8,7 @@ const items = [
   { key: "groups", label: "Groups", url: "/settings/groups", icon: null },
   { key: "site_settings", label: "Site settings", description: "Name and logo.", url: "/settings/site_settings", icon: null },
 ];
-const all = { locales: "en", show_sites: true, show_groups: true, show_audit: true, show_redirects: true, items };
+const all = { show_sites: true, show_groups: true, show_audit: true, show_redirects: true, items };
 
 describe("the settings screen", () => {
   it.each([

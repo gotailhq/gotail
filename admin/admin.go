@@ -12,7 +12,6 @@ import (
 
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/ratelimit"
@@ -34,7 +33,6 @@ type Server struct {
 	roles      *rbac.Store
 	pages      *page.Store
 	mediaStore *media.Store
-	catalog    *i18n.MessageCatalog
 	revisions  *versioning.Store
 	audit      *audit.Store
 	// search may be nil, which means there is no search.
@@ -62,7 +60,7 @@ type Server struct {
 
 // NewServer builds the admin server on its own http.ServeMux. A nil indexer means no
 // search and nil redirects means no redirects: their routes are not registered.
-func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, catalog *i18n.MessageCatalog, siteName string, indexer *search.Indexer, redirects *redirect.Store) *Server {
+func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, siteName string, indexer *search.Indexer, redirects *redirect.Store) *Server {
 	roleStore := rbac.NewStore(db, enforcer)
 	if err := roleStore.EnsureStorage(); err != nil {
 		panic("gotail: " + err.Error())
@@ -76,7 +74,6 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 		roles:         roleStore,
 		pages:         pages,
 		mediaStore:    mediaStore,
-		catalog:       catalog,
 		revisions:     versioning.NewStore(db),
 		audit:         audit.NewStore(db),
 		search:        indexer,
@@ -98,9 +95,6 @@ func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages
 //	mux.Handle("/admin/api/", adminServer.Handler())
 func (s *Server) Handler() http.Handler { return s.mux }
 
-// Mux exposes the underlying ServeMux, for routes registered next to the admin's own.
-func (s *Server) Mux() *http.ServeMux { return s.mux }
-
 // SetLogger replaces the logger used for internal failures.
 func (s *Server) SetLogger(l *slog.Logger) {
 	if l != nil {
@@ -115,9 +109,6 @@ func (s *Server) logf(format string, args ...any) {
 	}
 	logger.Error("gotail admin: " + fmt.Sprintf(format, args...))
 }
-
-// AuditStore exposes the audit store.
-func (s *Server) AuditStore() *audit.Store { return s.audit }
 
 // SetAuditEnabled turns the audit log on or off. It is on by default. While it is off
 // nothing is recorded and the audit API answers 404; stored entries are kept.
@@ -138,9 +129,6 @@ func (s *Server) SetRevisionMaxPerObject(max int) { s.revisionMax = max }
 // SetMaxUploadSize limits an upload, in bytes; zero or negative removes the limit. The
 // media store has a limit of its own.
 func (s *Server) SetMaxUploadSize(n int64) { s.maxUploadSize = n }
-
-// MaxUploadSize returns the upload limit in bytes.
-func (s *Server) MaxUploadSize() int64 { return s.maxUploadSize }
 
 // SetLoginRateLimit sets how many failed sign-ins in a row an account is allowed before
 // it must wait. Zero or less means LoginRateLimitMax.

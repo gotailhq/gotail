@@ -220,7 +220,6 @@ func TestRedirectsListReadsItsPagesAtOnce(t *testing.T) {
 
 func TestRedirectsCleanedUpOnPageDelete(t *testing.T) {
 	env := newEnv(t)
-	ctx := context.Background()
 	siteID, homeID := createTestSite(t, env)
 
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin,
@@ -240,15 +239,8 @@ func TestRedirectsCleanedUpOnPageDelete(t *testing.T) {
 		t.Fatalf("create redirect: %d %s", w.Code, w.Body.String())
 	}
 
-	if n, err := redirect.NewStore(env.db).CountByPage(ctx, pageID); err != nil || n != 1 {
-		t.Fatalf("redirects pointing at the page = %d (%v), want 1", n, err)
-	}
-
 	if w, _ := doJSON(t, env, "DELETE", "/admin/api/pages/"+fmt.Sprint(pageID), env.admin, nil); w.Code != http.StatusNoContent {
 		t.Fatalf("delete page: %d", w.Code)
-	}
-	if n, err := redirect.NewStore(env.db).CountByPage(ctx, pageID); err != nil || n != 0 {
-		t.Errorf("redirects left pointing at a deleted page = %d (%v), want 0", n, err)
 	}
 	_, out = doJSON(t, env, "GET", "/admin/api/redirects", env.admin, nil)
 	if rows := redirectRows(t, out); len(rows) != 0 {

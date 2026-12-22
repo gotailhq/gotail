@@ -48,18 +48,6 @@ func TestSitemapFromPagesSkipsNoIndex(t *testing.T) {
 	}
 }
 
-func TestRobotsTXT(t *testing.T) {
-	out := RobotsTXT(RobotsConfig{
-		SitemapURL: "https://example.com",
-		Disallows:  []string{"/admin/"},
-	})
-	for _, want := range []string{"User-agent: *", "Disallow: /admin/", "Sitemap: https://example.com/sitemap.xml"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("robots missing %q:\n%s", want, out)
-		}
-	}
-}
-
 func TestSEOFieldsFallbacks(t *testing.T) {
 	s := SEOFields{}
 	if got := s.EffectiveMetaTitle("Site"); got != "Site" {

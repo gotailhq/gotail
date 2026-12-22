@@ -75,9 +75,6 @@ type roleSeed struct {
 
 func (roleSeed) TableName() string { return "role_seed_state" }
 
-// adminAccessSeed marks the one-time grant made by seedAdminAccess.
-const adminAccessSeed = "admin-access"
-
 // seeded reports whether GoTail has already seeded its default groups.
 func (s *Store) seeded() (bool, error) {
 	var n int64
@@ -230,9 +227,6 @@ func (s *Store) policiesChanged() error {
 	return nil
 }
 
-// DB exposes the underlying database.
-func (s *Store) DB() *gorm.DB { return s.db }
-
 // EnsureStorage migrates the group tables, seeds the default groups on the first run and
 // loads the policies.
 func (s *Store) EnsureStorage() error {
@@ -247,113 +241,14 @@ func (s *Store) EnsureStorage() error {
 		return fmt.Errorf("rbac: reading seed state: %w", err)
 	}
 	if !already {
-		// Groups older than the seed marker are the project's own: leave them.
-		adopted, err := s.adoptSeeded()
-		if err != nil {
+		if err := s.seedBuiltIns(); err != nil {
 			return err
-		}
-		if !adopted {
-			if err := s.seedBuiltIns(); err != nil {
-				return err
-			}
 		}
 		if err := s.markSeeded(); err != nil {
 			return fmt.Errorf("rbac: recording seed state: %w", err)
 		}
 	}
-	if err := s.seedAdminAccess(); err != nil {
-		return err
-	}
 	return s.Reload()
-}
-
-// seedAdminAccess grants admin:access to every group, once: groups from before the
-// permission existed could all use the admin, and an upgrade must not lock them out.
-func (s *Store) seedAdminAccess() error {
-	var n int64
-	if err := s.db.Model(&roleSeed{}).Where("name = ?", adminAccessSeed).Count(&n).Error; err != nil {
-		return fmt.Errorf("rbac: reading the admin-access seed state: %w", err)
-	}
-	if n > 0 {
-		return nil
-	}
-	var roles []Role
-	if err := s.db.Select("name").Find(&roles).Error; err != nil {
-		return fmt.Errorf("rbac: listing groups for the admin-access backfill: %w", err)
-	}
-	for _, role := range roles {
-		var granted int64
-		if err := s.db.Model(&RolePermission{}).
-			Where("role_name = ? AND permission = ?", role.Name, PermAdminAccess.Key()).
-			Count(&granted).Error; err != nil {
-			return fmt.Errorf("rbac: reading the permissions of %q: %w", role.Name, err)
-		}
-		if granted > 0 {
-			continue
-		}
-		row := RolePermission{RoleName: role.Name, Permission: PermAdminAccess.Key(), CreatedAt: time.Now().UTC()}
-		if err := s.db.Create(&row).Error; err != nil {
-			return fmt.Errorf("rbac: granting admin access to %q: %w", role.Name, err)
-		}
-	}
-	return s.db.Create(&roleSeed{Name: adminAccessSeed, CreatedAt: time.Now().UTC()}).Error
-}
-
-// adoptSeeded reports whether there were groups before the seed marker existed. Those
-// that still have their default permissions are marked as built-in.
-func (s *Store) adoptSeeded() (bool, error) {
-	var total int64
-	if err := s.db.Model(&Role{}).Count(&total).Error; err != nil {
-		return false, fmt.Errorf("rbac: counting roles: %w", err)
-	}
-	if total == 0 {
-		return false, nil // a fresh database: seedBuiltIns does the work
-	}
-	rows, err := s.permissionsByRole()
-	if err != nil {
-		return false, err
-	}
-	for _, seed := range builtInRoles() {
-		stored, ok := rows[seed.Name]
-		if !ok {
-			continue
-		}
-		// An older default has no admin:access yet: seedAdminAccess runs after this.
-		if !sameSet(stored, seed.Permissions) && !sameSet(stored, withoutAdminAccess(seed.Permissions)) {
-			continue
-		}
-		if err := s.db.Model(&Role{}).Where("name = ?", seed.Name).Update("is_built_in", true).Error; err != nil {
-			return false, fmt.Errorf("rbac: labelling role %q: %w", seed.Name, err)
-		}
-	}
-	return true, nil
-}
-
-func withoutAdminAccess(perms []Perm) []Perm {
-	out := make([]Perm, 0, len(perms))
-	for _, p := range perms {
-		if p != PermAdminAccess {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// sameSet reports whether two permission lists hold the same permissions.
-func sameSet(a, b []Perm) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	have := make(map[Perm]bool, len(a))
-	for _, k := range a {
-		have[k] = true
-	}
-	for _, k := range b {
-		if !have[k] {
-			return false
-		}
-	}
-	return true
 }
 
 // seedBuiltIns inserts the default groups with their permissions.

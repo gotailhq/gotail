@@ -31,7 +31,6 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/cache"
 	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -121,7 +120,6 @@ type App struct {
 	enforcer   *rbac.Enforcer
 	pages      *page.Store
 	mediaStore *media.Store
-	catalog    *i18n.MessageCatalog
 	searchB    search.SearchBackend
 	appCache   cache.Cache
 	extras     *adminExtras
@@ -232,7 +230,6 @@ func New(cfg Config) (*App, error) {
 	storage := cfg.MediaStorage()
 	media.UseDefaultStorage(storage)
 	mediaStore := media.NewStore(db, storage)
-	catalog := i18n.NewMessageCatalog(map[string]map[string]string{i18n.DefaultLocale: {}})
 
 	searchBackend := cfg.Search
 	if searchBackend == nil {
@@ -251,7 +248,6 @@ func New(cfg Config) (*App, error) {
 		enforcer:   enforcer,
 		pages:      pages,
 		mediaStore: mediaStore,
-		catalog:    catalog,
 		searchB:    searchBackend,
 		appCache:   appCache,
 		extras:     extras,
@@ -542,7 +538,7 @@ func (a *App) setup() error {
 
 // mountAdmin builds the admin server and mounts its JSON API.
 func (a *App) mountAdmin() {
-	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.catalog, a.cfg.SiteName,
+	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.cfg.SiteName,
 		a.searchIndexer(), a.redirects())
 	srv.SetLogger(a.logger)
 	srv.SetAuditEnabled(!a.cfg.DisableAudit)
@@ -642,7 +638,7 @@ func (a *App) rebuildSearchIndex() {
 // robots.txt only when a registered page type has a template.
 func (a *App) mountPublicSite() {
 	// Process-wide: {{.Body.Content}} in a template cannot carry a request context.
-	streamfield.SetDefaultResolvers(streamfield.DefaultResolvers{
+	streamfield.SetDefaultResolvers(streamfield.Resolvers{
 		Media:        a.resolveMedia,
 		Document:     a.resolveDocument,
 		Snippet:      a.renderSnippet,
@@ -667,9 +663,6 @@ func (a *App) mountPublicSite() {
 // HasPublicSite reports whether Setup mounted the public site, which it does when a
 // registered page type has a template.
 func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
-
-// APIOnly is the opposite of HasPublicSite.
-func (a *App) APIOnly() bool { return !a.publicSite.Load() }
 
 func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error) {
 	img, err := a.mediaStore.GetImage(ctx, id)

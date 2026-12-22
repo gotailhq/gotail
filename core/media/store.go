@@ -281,17 +281,6 @@ func (s *Store) GetImage(ctx context.Context, id uint) (*Image, error) {
 	return m.Base(), nil
 }
 
-// UpdateImage updates an image record's title and alt text.
-func (s *Store) UpdateImage(ctx context.Context, id uint, title, altText string) error {
-	m, err := s.ImageByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	m.Base().Title = title
-	m.Base().AltText = altText
-	return s.SaveImage(ctx, m)
-}
-
 // Rendition returns the rendition for spec, generating it on first use. Its File is a
 // storage path; FileURL turns it into a URL.
 func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rendition, error) {
@@ -687,16 +676,6 @@ func (s *Store) GetDocument(ctx context.Context, id uint) (*Document, error) {
 		return nil, err
 	}
 	return m.Base(), nil
-}
-
-// UpdateDocument updates a document record's title.
-func (s *Store) UpdateDocument(ctx context.Context, id uint, title string) error {
-	m, err := s.DocumentByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	m.Base().Title = title
-	return s.SaveDocument(ctx, m)
 }
 
 // DeleteDocument removes a document and its file.

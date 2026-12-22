@@ -237,7 +237,7 @@ func TestAPIOnlyMode(t *testing.T) {
 	page.ResetPageTypes()
 	// The default root path is cached process-wide: drop the one of an earlier test.
 	page.ResetDefaults()
-	streamfield.ResetDefaultResolvers()
+	streamfield.SetDefaultResolvers(streamfield.Resolvers{})
 	page.RegisterPageType(&apiOnlyPage{})
 
 	staticDir := t.TempDir()
@@ -257,8 +257,8 @@ func TestAPIOnlyMode(t *testing.T) {
 	defer app.Close()
 	app.Setup()
 
-	if !app.APIOnly() || app.HasPublicSite() {
-		t.Fatalf("APIOnly() = %v, HasPublicSite() = %v with no template anywhere", app.APIOnly(), app.HasPublicSite())
+	if app.HasPublicSite() {
+		t.Fatal("there is a public site with no template anywhere")
 	}
 
 	doc := media.Document{Title: "Price list", File: "prices.pdf"}

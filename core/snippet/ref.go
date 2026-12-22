@@ -25,7 +25,7 @@ func (r Ref[T]) HTML() template.HTML {
 		return ""
 	}
 	ctx := context.Background()
-	renderer := streamfield.SnippetRendererFrom(ctx)
+	renderer := streamfield.ResolversFrom(ctx).Snippet
 	if renderer == nil {
 		return ""
 	}

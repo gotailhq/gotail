@@ -89,15 +89,6 @@ func (s *Store) siteChanged(ctx context.Context) {
 	}
 }
 
-// FindSiteForRequest is SiteForHost without the root path.
-func (s *Store) FindSiteForRequest(ctx context.Context, host string) (*Site, error) {
-	tree, err := s.SiteForHost(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	return &tree.Site, nil
-}
-
 // FindDefaultSite returns the default site, or ErrNoSite when there is none.
 func (s *Store) FindDefaultSite(ctx context.Context) (*Site, error) {
 	var found []Site

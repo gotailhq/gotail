@@ -192,7 +192,7 @@ func TestMemoryCountersSurviveCulling(t *testing.T) {
 	m := cache.NewMemory().SetMaxValues(1)
 	gens := cache.NewGenerations(m)
 
-	if err := gens.Bump(ctx, cache.ScopeSnippets); err != nil {
+	if err := gens.Bump(ctx, cache.ScopePolicy); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 5; i++ {
@@ -200,7 +200,7 @@ func TestMemoryCountersSurviveCulling(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stamp := gens.Stamp(ctx, cache.ScopeSnippets)
+	stamp := gens.Stamp(ctx, cache.ScopePolicy)
 	if stamp != "1" {
 		t.Errorf("stamp = %q after culling, want \"1\"", stamp)
 	}
@@ -225,13 +225,13 @@ func TestGenerationsStamp(t *testing.T) {
 	ctx := context.Background()
 	gens := cache.NewGenerations(cache.NewMemory())
 
-	if stamp := gens.Stamp(ctx, cache.ScopeSites, cache.ScopeSnippets); stamp != "0.0" {
+	if stamp := gens.Stamp(ctx, cache.ScopeSites, cache.ScopePolicy); stamp != "0.0" {
 		t.Errorf("stamp before any write = %q, want \"0.0\"", stamp)
 	}
 	if err := gens.Bump(ctx, cache.ScopeSites); err != nil {
 		t.Fatal(err)
 	}
-	if stamp := gens.Stamp(ctx, cache.ScopeSites, cache.ScopeSnippets); stamp != "1.0" {
+	if stamp := gens.Stamp(ctx, cache.ScopeSites, cache.ScopePolicy); stamp != "1.0" {
 		t.Errorf("stamp = %q, want \"1.0\"", stamp)
 	}
 	if err := gens.Bump(ctx, cache.ScopeSites); err != nil {
@@ -247,11 +247,11 @@ func TestGenerationsWithoutACache(t *testing.T) {
 	ctx := context.Background()
 	gens := cache.NewGenerations(nil)
 
-	stamp := gens.Stamp(ctx, cache.ScopePages)
+	stamp := gens.Stamp(ctx, cache.ScopeSites)
 	if stamp != "0" {
 		t.Errorf("stamp = %q, want \"0\"", stamp)
 	}
-	if err := gens.Bump(ctx, cache.ScopePages); err != nil {
+	if err := gens.Bump(ctx, cache.ScopeSites); err != nil {
 		t.Errorf("Bump: %v", err)
 	}
 }

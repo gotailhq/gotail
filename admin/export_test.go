@@ -7,3 +7,5 @@ func (s *Server) StopLoginClock() {
 	now := time.Now()
 	s.loginLimiter().SetClock(func() time.Time { return now })
 }
+
+func (s *Server) MaxUploadSize() int64 { return s.maxUploadSize }

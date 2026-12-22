@@ -1,7 +1,6 @@
 package streamfield
 
 import (
-	"context"
 	"strings"
 )
 
@@ -35,64 +34,6 @@ func BlockConstraints(b Block) (Constraints, bool) {
 		return Constraints{}, false
 	}
 	return c.Constraints(), true
-}
-
-// PageInfoResolver reports the content type and publish state of a page.
-type PageInfoResolver func(ctx context.Context, pageID uint) (contentType string, live bool, err error)
-
-// DocumentTypeResolver reports a document's MIME type.
-type DocumentTypeResolver func(ctx context.Context, documentID uint) (mimeType string, err error)
-
-// ImageTypeResolver reports an image's MIME type.
-type ImageTypeResolver func(ctx context.Context, imageID uint) (mimeType string, err error)
-
-// WithPageInfoResolver stores a page-info resolver in the context.
-func WithPageInfoResolver(ctx context.Context, r PageInfoResolver) context.Context {
-	return context.WithValue(ctx, pageInfoResolverKey, r)
-}
-
-// WithDocumentTypeResolver stores a document-type resolver in the context.
-func WithDocumentTypeResolver(ctx context.Context, r DocumentTypeResolver) context.Context {
-	return context.WithValue(ctx, documentTypeResolverKey, r)
-}
-
-// WithImageTypeResolver stores an image-type resolver in the context.
-func WithImageTypeResolver(ctx context.Context, r ImageTypeResolver) context.Context {
-	return context.WithValue(ctx, imageTypeResolverKey, r)
-}
-
-// PageInfoResolverFrom returns the page-info resolver for ctx, falling back to the
-// process-wide default. Nil means the application installed none.
-func PageInfoResolverFrom(ctx context.Context) PageInfoResolver {
-	if r, ok := ctx.Value(pageInfoResolverKey).(PageInfoResolver); ok && r != nil {
-		return r
-	}
-	if d := defaultResolversNow(); d != nil {
-		return d.PageInfo
-	}
-	return nil
-}
-
-// DocumentTypeResolverFrom returns the document-type resolver for ctx.
-func DocumentTypeResolverFrom(ctx context.Context) DocumentTypeResolver {
-	if r, ok := ctx.Value(documentTypeResolverKey).(DocumentTypeResolver); ok && r != nil {
-		return r
-	}
-	if d := defaultResolversNow(); d != nil {
-		return d.DocumentType
-	}
-	return nil
-}
-
-// ImageTypeResolverFrom returns the image-type resolver for ctx.
-func ImageTypeResolverFrom(ctx context.Context) ImageTypeResolver {
-	if r, ok := ctx.Value(imageTypeResolverKey).(ImageTypeResolver); ok && r != nil {
-		return r
-	}
-	if d := defaultResolversNow(); d != nil {
-		return d.ImageType
-	}
-	return nil
 }
 
 // AllowsPageType reports whether a page content type is allowed.

@@ -321,13 +321,6 @@ func TestDeleteByPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	n, err := store.CountByPage(ctx, pageID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != 2 {
-		t.Fatalf("CountByPage = %d, want 2", n)
-	}
 	removed, err := store.DeleteByPage(ctx, pageID)
 	if err != nil {
 		t.Fatal(err)

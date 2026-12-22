@@ -575,8 +575,8 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("sign-in with auditing off: %d %s", login.Code, login.Body.String())
 	}
 
-	if n, err := env.server.AuditStore().Count(ctx); err != nil || n != 0 {
-		rows, _, listErr := env.server.AuditStore().List(ctx, audit.Filter{PerPage: 50})
+	if n, err := audit.NewStore(env.db).Count(ctx); err != nil || n != 0 {
+		rows, _, listErr := audit.NewStore(env.db).List(ctx, audit.Filter{PerPage: 50})
 		t.Errorf("auditing is off but %d entries were recorded: %v (err %v/%v)", n, actionsOfRows(rows), err, listErr)
 	}
 
@@ -602,7 +602,7 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 	}); w.Code != http.StatusOK {
 		t.Fatalf("updating the page once auditing was back on: %d", w.Code)
 	}
-	if n, err := env.server.AuditStore().Count(ctx); err != nil || n != 1 {
+	if n, err := audit.NewStore(env.db).Count(ctx); err != nil || n != 1 {
 		t.Errorf("count after turning auditing back on = %d (err %v), want 1", n, err)
 	}
 	if _, total := auditRows(t, env, env.admin, ""); total != 1 {

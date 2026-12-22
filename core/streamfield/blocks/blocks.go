@@ -870,7 +870,7 @@ func (b PageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, erro
 	if b.PageID == 0 {
 		return "", nil
 	}
-	resolver := streamfield.PageResolverFrom(ctx)
+	resolver := streamfield.ResolversFrom(ctx).Page
 	if resolver == nil {
 		return "", errors.New("page chooser requires a page resolver in the render context")
 	}
@@ -896,7 +896,7 @@ func (b DocumentChooserBlock) RenderPublic(ctx context.Context) (template.HTML, 
 	if b.DocumentID == 0 {
 		return "", nil
 	}
-	resolver := streamfield.DocumentResolverFrom(ctx)
+	resolver := streamfield.ResolversFrom(ctx).Document
 	if resolver == nil {
 		return "", errors.New("document chooser requires a document resolver in the render context")
 	}
@@ -926,7 +926,7 @@ func (b ImageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, err
 	if b.ImageID == 0 {
 		return "", nil
 	}
-	resolver := streamfield.MediaResolverFrom(ctx)
+	resolver := streamfield.ResolversFrom(ctx).Media
 	if resolver == nil {
 		return "", errors.New("image chooser requires a media resolver in the render context")
 	}
@@ -960,7 +960,7 @@ func (c *snippetRefInstance) Validate() error {
 	return nil
 }
 func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	renderer := streamfield.SnippetRendererFrom(ctx)
+	renderer := streamfield.ResolversFrom(ctx).Snippet
 	if renderer == nil {
 		return "", errors.New("snippet ref requires a snippet renderer in the render context")
 	}

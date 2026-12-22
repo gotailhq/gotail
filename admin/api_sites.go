@@ -209,7 +209,6 @@ func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	canAudit := s.can(r, rbac.PermAuditView) && !s.auditOff
 	canRedirects := canView && s.redirects != nil
 	writeJSON(w, http.StatusOK, H{
-		"locales":        strings.Join(s.catalog.Locales(), ", "),
 		"show_sites":     canView,
 		"show_groups":    canView,
 		"show_audit":     canAudit,

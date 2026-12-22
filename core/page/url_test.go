@@ -76,15 +76,6 @@ func TestGetURL(t *testing.T) {
 		t.Errorf("GetAbsoluteURL = %q, want the configured base URL prefixed", got)
 	}
 
-	// An explicit base still wins over the fallback.
-	handMade = handMade.WithURLBase(page.Path("root"), "https://other.example")
-	if handMade.GetURL() != "/blog" {
-		t.Errorf("after WithURLBase, GetURL = %q, want /blog", handMade.GetURL())
-	}
-	if handMade.GetAbsoluteURL() != "https://other.example/blog" {
-		t.Errorf("after WithURLBase, GetAbsoluteURL = %q", handMade.GetAbsoluteURL())
-	}
-
 	outside := page.BasePage{Path: page.Path("elsewhere.page")}
 	if got := outside.GetURL(); got != "" {
 		t.Errorf("a page outside the site root reports %q, want empty", got)
