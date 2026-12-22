@@ -2,12 +2,10 @@
 package site
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"html/template"
 	"io"
 	"log/slog"
 	"mime"
@@ -18,11 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gotailhq/gotail/core/cache"
-	"text/template/parse"
-
 	"gorm.io/gorm"
 
+	"github.com/gotailhq/gotail/core/cache"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/redirect"
@@ -38,9 +34,7 @@ type Handler struct {
 	baseURL    string
 	// favicon answers /favicon.ico when the project has no icon of its own.
 	favicon   []byte
-	templates sync.Map // page template path -> *template.Template (cached, page parsed in)
-	// layouts is not used.
-	layouts sync.Map // directory -> *template.Template
+	templates sync.Map // page template path -> *pageSet
 	// redirects is nil when the project does not use them.
 	redirects *redirect.Store
 	// logger falls back to slog.Default when nil.
@@ -172,41 +166,37 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
-	t, err := h.pageTemplate(templatePath)
+	tmpl, err := h.pageTemplate(templatePath)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	key := h.pageKey(ctx, obj, templatePath)
+	key := h.pageKey(ctx, obj, tmpl)
 	if body, ok := h.cachedPage(ctx, key); ok {
 		writePage(w, body)
 		return
 	}
-	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, pageTemplateName(templatePath), obj); err != nil {
+	body, err := tmpl.render(obj)
+	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	h.storePage(ctx, key, buf.Bytes())
-	writePage(w, buf.Bytes())
+	h.storePage(ctx, key, body)
+	writePage(w, body)
 }
 
 // pageCacheTTL limits how long a rendered page is reused, because the key does not see
 // changes to the snippets and settings that a template reads.
 const pageCacheTTL = time.Minute
 
-// pageKey identifies a rendered page by its content, template file and site stamp.
-func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, templatePath string) string {
+// pageKey identifies a rendered page by its content, template files and site stamp.
+func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, tmpl *pageSet) string {
 	content, err := json.Marshal(obj)
 	if err != nil {
 		return ""
 	}
 	sum := sha256.Sum256(content)
-	modified := int64(0)
-	if st, err := os.Stat(templatePath); err == nil {
-		modified = st.ModTime().UnixNano()
-	}
-	return fmt.Sprintf("page:%x:%s:%d:%s", sum[:8], templatePath, modified, h.pages.SiteStamp(ctx))
+	return fmt.Sprintf("page:%x:%s:%s", sum[:8], tmpl.stamp, h.pages.SiteStamp(ctx))
 }
 
 // cachedPage returns a rendered page, or false to render it.
@@ -305,104 +295,6 @@ func (h *Handler) toRootPath(ctx context.Context, host string) (rootEntryValue, 
 	}
 	return rootEntryValue{path: root.Path, id: site.ID, name: site.SiteName}, nil
 }
-
-// layoutSetName names the empty template that each set of templates starts from.
-const layoutSetName = "…layouts…"
-
-// pageTemplate returns the parsed template for a page's file and the files it extends. A
-// file extends another by invoking it at its own top level:
-//
-//	{{define "title"}}{{.Title}}{{end}}{{template "layout.html" .}}
-//
-// Each file is parsed into its own copy of its parents, so its blocks never reach the
-// other pages.
-func (h *Handler) pageTemplate(path string) (*template.Template, error) {
-	if t, ok := h.templates.Load(path); ok {
-		return t.(*template.Template), nil
-	}
-	return h.prepareTemplate(path, map[string]bool{})
-}
-
-// prepareTemplate parses what path extends, then path itself, so that its blocks win.
-func (h *Handler) prepareTemplate(path string, seen map[string]bool) (*template.Template, error) {
-	if t, ok := h.templates.Load(path); ok {
-		return t.(*template.Template), nil
-	}
-	if seen[path] {
-		return nil, fmt.Errorf("site: template %s extends itself", path)
-	}
-	seen[path] = true
-	defer delete(seen, path)
-
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	name := filepath.Base(path)
-
-	base := template.New(layoutSetName)
-	if parent := extendsName(string(b)); parent != "" {
-		dir := filepath.Dir(path)
-		parentPath := filepath.Join(dir, parent)
-		if _, err := os.Stat(parentPath); err != nil {
-			// Try the name as written, in case it names a path of its own.
-			parentPath = parent
-		}
-		prepared, err := h.prepareTemplate(parentPath, seen)
-		if err != nil {
-			return nil, err
-		}
-		if base, err = prepared.Clone(); err != nil {
-			return nil, err
-		}
-	}
-	t, err := base.New(name).Parse(string(b))
-	if err != nil {
-		return nil, err
-	}
-	h.templates.Store(path, t)
-	return t, nil
-}
-
-// extendsName returns the template a file extends: the first one it invokes at its top
-// level. A {{block}} parses as a {{template}} call too, so names that the file defines
-// itself are skipped.
-func extendsName(body string) string {
-	parsed, err := template.New(layoutSetName).Parse(body)
-	if err != nil || parsed.Tree == nil || parsed.Tree.Root == nil {
-		// A file that does not parse is reported when it is parsed for real.
-		return ""
-	}
-	declared := map[string]bool{}
-	for _, other := range parsed.Templates() {
-		declared[other.Name()] = true
-	}
-	return extendFrom(parsed.Tree.Root, declared)
-}
-
-// extendFrom returns the first template called in list that is not in declared. It does
-// not look inside {{if}}, {{range}} or {{with}}.
-func extendFrom(list *parse.ListNode, declared map[string]bool) string {
-	if list == nil {
-		return ""
-	}
-	for _, node := range list.Nodes {
-		switch n := node.(type) {
-		case *parse.TemplateNode:
-			if !declared[n.Name] {
-				return n.Name
-			}
-		case *parse.ListNode:
-			if name := extendFrom(n, declared); name != "" {
-				return name
-			}
-		}
-	}
-	return ""
-}
-
-// pageTemplateName is the name a page's template file has in its set.
-func pageTemplateName(path string) string { return filepath.Base(path) }
 
 // serveMedia serves a stored file by its storage path: images inline, other files as
 // downloads. LocalBackend refuses a path that leaves its root.

@@ -105,17 +105,14 @@ func (h *Handler) renderError(w http.ResponseWriter, r *http.Request, status int
 func (h *Handler) errorBody(r *http.Request, status int) ([]byte, error) {
 	var failures []error
 	if path := h.errorTemplatePath(status); path != "" {
-		t, err := h.pageTemplate(path)
+		tmpl, err := h.pageTemplate(path)
 		if err == nil {
-			var body bytes.Buffer
-			if err := t.ExecuteTemplate(&body, pageTemplateName(path), h.errorData(r, status)); err == nil {
-				return body.Bytes(), nil
-			} else {
-				failures = append(failures, fmt.Errorf("%s: %w", path, err))
+			var body []byte
+			if body, err = tmpl.render(h.errorData(r, status)); err == nil {
+				return body, nil
 			}
-		} else {
-			failures = append(failures, fmt.Errorf("%s: %w", path, err))
 		}
+		failures = append(failures, fmt.Errorf("%s: %w", path, err))
 	}
 	t, err := shippedErrorTemplate(status)
 	if err != nil {

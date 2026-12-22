@@ -2,6 +2,7 @@ package site
 
 import (
 	"context"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -250,7 +251,7 @@ func TestTemplatesExtendEachOther(t *testing.T) {
 	}
 }
 
-func TestExtendsName(t *testing.T) {
+func TestTheParentOfATemplate(t *testing.T) {
 	for _, tc := range []struct {
 		what string
 		body string
@@ -263,8 +264,9 @@ func TestExtendsName(t *testing.T) {
 		{"nothing invoked", `<html><body>{{.Title}}</body></html>`, ""},
 		{"only partials, no parent", `{{define "content"}}{{template "a.html" .}}{{end}}`, ""},
 	} {
-		if got := extendsName(tc.body); got != tc.want {
-			t.Errorf("%s: extendsName = %q, want %q", tc.what, got, tc.want)
+		file := template.Must(template.New("page.html").Parse(tc.body))
+		if got, _ := usedNames(file); got != tc.want {
+			t.Errorf("%s: the parent is %q, want %q", tc.what, got, tc.want)
 		}
 	}
 }
