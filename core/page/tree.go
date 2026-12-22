@@ -21,6 +21,9 @@ var ErrNotFound = errors.New("page: not found")
 // ErrInvalidSlug is returned for slugs that would break the ltree path format.
 var ErrInvalidSlug = errors.New("page: invalid slug")
 
+// ErrSlugTaken is returned when another page under the same parent has the slug.
+var ErrSlugTaken = errors.New("page: another page here already uses this slug")
+
 // Store performs page tree operations against a GORM database.
 type Store struct {
 	db *gorm.DB
@@ -142,6 +145,18 @@ func ValidateSlug(slug string) error {
 		default:
 			return fmt.Errorf("%w: %q", ErrInvalidSlug, slug)
 		}
+	}
+	return nil
+}
+
+// checkPathFree returns ErrSlugTaken when a page already sits at path.
+func checkPathFree(tx *gorm.DB, path Ltree) error {
+	var n int64
+	if err := tx.Model(&BasePage{}).Where("path = ?", string(path)).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%w: %q", ErrSlugTaken, path.Slug())
 	}
 	return nil
 }
@@ -280,19 +295,19 @@ func (s *Store) MigrateToAbstractRoot(ctx context.Context) error {
 	})
 }
 
+func validateBase(base *BasePage) error {
+	if strings.TrimSpace(base.Title) == "" {
+		return errors.New("page: title must not be empty")
+	}
+	return ValidateSlug(base.Slug)
+}
+
 // CreatePage inserts p under parent, as its last child.
 func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterface) error {
 	base := p.GetBasePage()
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
 	}
-	if err := ValidateSlug(base.Slug); err != nil {
-		return err
-	}
-	if base.Title == "" {
-		return errors.New("page: title must not be empty")
-	}
-
 	if !parentAllowsChildType(parent.ContentType, p.ContentType()) {
 		return fmt.Errorf("page: %s does not allow child type %q", parent.ContentType, p.ContentType())
 	}
@@ -300,27 +315,25 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		return fmt.Errorf("page: %s does not allow parent type %q", p.ContentType(), parent.ContentType)
 	}
 
-	var dup BasePage
-	err := s.db.WithContext(ctx).
-		Where("path = ? AND slug = ?", string(parent.Path.ChildPath(base.Slug)), base.Slug).
-		First(&dup).Error
-	if err == nil {
-		return fmt.Errorf("page: sibling with slug %q already exists under %q", base.Slug, parent.Title)
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
-
 	base.Path = parent.Path.ChildPath(base.Slug)
 	base.Depth = parent.Depth + 1
 	base.URLPath = base.Path
 	base.ContentType = p.ContentType()
 
+	// The hook may fill in the title or the slug, so both are checked after it.
 	if err := RunBeforeSave(ctx, p); err != nil {
 		return err
 	}
+	if err := validateBase(base); err != nil {
+		return err
+	}
+	base.Path = parent.Path.ChildPath(base.Slug)
+	base.URLPath = base.Path
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := checkPathFree(tx, base.Path); err != nil {
+			return err
+		}
 		// Read before the insert, so the new row is not counted.
 		var maxSort int
 		if err := s.childrenWhere(tx.Model(&BasePage{}), parent.Path).
@@ -352,13 +365,10 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
 	}
-	if strings.TrimSpace(base.Title) == "" {
-		return errors.New("page: title must not be empty")
-	}
-	if err := ValidateSlug(base.Slug); err != nil {
+	if err := RunBeforeSave(ctx, p); err != nil {
 		return err
 	}
-	if err := RunBeforeSave(ctx, p); err != nil {
+	if err := validateBase(base); err != nil {
 		return err
 	}
 
@@ -370,13 +380,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 
 		slugChanged := !IsRoot(base) && existing.Slug != base.Slug
 		if slugChanged {
-			childPath := string(existing.Path.ChildPath(base.Slug))
-			var dup BasePage
-			err := tx.Where("path = ? AND slug = ?", childPath, base.Slug).First(&dup).Error
-			if err == nil {
-				return fmt.Errorf("page: a sibling with slug %q already exists", base.Slug)
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
+			if err := checkPathFree(tx, parentPathOf(existing.Path).ChildPath(base.Slug)); err != nil {
 				return err
 			}
 			if err := s.renameSubtreePaths(tx, &existing, base.Slug); err != nil {
@@ -592,6 +596,11 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	newDepthBase := newParent.Depth + 1
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if newPrefix != oldPrefix {
+			if err := checkPathFree(tx, Ltree(newPrefix)); err != nil {
+				return err
+			}
+		}
 		// Descendants keep their parents, so their types need no check.
 		if err := s.rewriteSubtreePaths(tx, oldPrefix, newPrefix, newDepthBase-p.Depth); err != nil {
 			return err
