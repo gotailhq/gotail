@@ -13,9 +13,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// newEnv builds a database with a page tree and one site, which is what a
-// redirect needs to exist at all: a path is a path on a site, and a page
-// destination has to resolve to a public URL.
+// newEnv builds a database with a home page and one site.
 func newEnv(t *testing.T) (*redirect.Store, *page.Store, page.Site, *page.BasePage) {
 	t.Helper()
 	// The registry is process-wide, so each test starts from its own types.
@@ -56,7 +54,6 @@ type redirPage struct {
 	page.BasePage `gorm:"embedded"`
 }
 
-// uintPtr is the address of a page id, which is how a redirect holds one.
 func uintPtr(v uint) *uint { return &v }
 
 func (p redirPage) ContentType() string          { return "redir.Page" }
@@ -99,14 +96,11 @@ func TestNormalizePath(t *testing.T) {
 }
 
 func TestValidateURL(t *testing.T) {
-	// Accepted: an absolute URL, a protocol-relative address, a site path, and
-	// a bare hash (which keeps a visitor where they are).
 	for _, ok := range []string{"https://example.com/x", "http://example.com", "//cdn.example.com/x", "/news", "/news/2026", "#"} {
 		if err := redirect.ValidateURL(ok); err != nil {
 			t.Errorf("ValidateURL(%q) = %v, want accepted", ok, err)
 		}
 	}
-	// Refused: anything a Location header could not mean.
 	for _, bad := range []string{"", "example.com", "about-us", "mailto:x@example.com", "javascript:alert(1)", "ftp://example.com"} {
 		if err := redirect.ValidateURL(bad); err == nil {
 			t.Errorf("ValidateURL(%q) was accepted, want refused", bad)
@@ -114,8 +108,6 @@ func TestValidateURL(t *testing.T) {
 	}
 }
 
-// TestCreateValidates covers what must not be stored: two destinations, no
-// destination, the site root, and a path a live page already serves.
 func TestCreateValidates(t *testing.T) {
 	store, pages, site, home := newEnv(t)
 	ctx := context.Background()
@@ -139,14 +131,11 @@ func TestCreateValidates(t *testing.T) {
 		t.Errorf("a junk URL = %v, want ErrInvalid", err)
 	}
 
-	// A live page already answers for its own path, so a redirect there would
-	// never be reached: refused rather than stored and ignored.
 	clash := &redirect.Redirect{SiteID: site.ID, OldPath: "/about-us", PageID: &id}
 	if err := store.Create(ctx, clash); !errors.Is(err, redirect.ErrPathInUse) {
 		t.Errorf("a live page's path = %v, want ErrPathInUse", err)
 	}
 
-	// The same path twice on one site is a conflict, not two rows.
 	first := &redirect.Redirect{SiteID: site.ID, OldPath: "/prices", URL: "/pricing"}
 	if err := store.Create(ctx, first); err != nil {
 		t.Fatal(err)
@@ -156,18 +145,13 @@ func TestCreateValidates(t *testing.T) {
 		t.Errorf("the same path twice = %v, want ErrExists", err)
 	}
 
-	// A URL destination may point at a path that has its own redirect: the
-	// chain is followed at resolve time, so it is stored as written.
+	// A chain is followed when it is resolved, so it can be stored.
 	chain := &redirect.Redirect{SiteID: site.ID, OldPath: "/old-prices", URL: "/prices"}
 	if err := store.Create(ctx, chain); err != nil {
 		t.Errorf("a URL destination naming a redirected path = %v, want accepted", err)
 	}
 }
 
-// TestCreateRefusesSelfRedirect covers the one destination that is never a
-// redirect: a page sent to the URL it is already served at. Nothing creates it
-// on purpose — it is the page an editor is looking at, picked by mistake — and
-// it could never serve, because the page is found first.
 func TestCreateRefusesSelfRedirect(t *testing.T) {
 	store, pages, site, home := newEnv(t)
 	ctx := context.Background()
@@ -176,17 +160,11 @@ func TestCreateRefusesSelfRedirect(t *testing.T) {
 
 	self := &redirect.Redirect{SiteID: site.ID, OldPath: "/about", PageID: &targetID}
 	err := store.Create(ctx, self)
-	// "/about" is the page's own path, so it is refused twice over: no live
-	// page's path may be a redirect's source, and a page may not be sent to
-	// itself. Either refusal is the right answer; the path rule is checked
-	// first, so that is the one that comes back.
+	// Either refusal is right. The path is checked first.
 	if !errors.Is(err, redirect.ErrPathInUse) && !errors.Is(err, redirect.ErrSelf) {
 		t.Fatalf("a self-redirect = %v, want a refusal", err)
 	}
 
-	// The same rule reached through the update path, which is how a redirect
-	// that answers for another path gets pointed at a page it must not: the
-	// destination is checked against the stored path.
 	rd := &redirect.Redirect{SiteID: site.ID, OldPath: "/about-legacy", URL: "https://example.com"}
 	if err := store.Create(ctx, rd); err != nil {
 		t.Fatal(err)
@@ -203,9 +181,6 @@ func TestCreateRefusesSelfRedirect(t *testing.T) {
 	}
 }
 
-// TestResolve covers what a request to an old path actually gets: a page, an
-// address, a chain, and the cases that must degrade to a 404 rather than send a
-// visitor somewhere wrong.
 func TestResolve(t *testing.T) {
 	store, pages, site, home := newEnv(t)
 	ctx := context.Background()
@@ -220,9 +195,6 @@ func TestResolve(t *testing.T) {
 	draftID := uint(draft.ID)
 	homeID := uint(home.ID)
 
-	// A page destination resolves to that page's public URL. The old path is a
-	// different one, because the page's own path is refused as a redirect (see
-	// TestCreateValidates).
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/about-us-legacy", PageID: &targetID}); err != nil {
 		t.Fatal(err)
 	}
@@ -230,12 +202,10 @@ func TestResolve(t *testing.T) {
 	if !ok || res.PageID != targetID || res.Path != "/about" || res.Temporary {
 		t.Fatalf("page redirect resolved to %+v (ok=%v), want /about", res, ok)
 	}
-	// The path is normalized on the way in, so the untidy request still finds it.
 	if _, ok := store.Resolve(ctx, site.ID, "/about-us-legacy/?utm=x"); !ok {
 		t.Error("a path with a query string did not resolve")
 	}
 
-	// A URL destination is final: nothing follows it.
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/prices", URL: "https://example.com/pricing", Temporary: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -244,9 +214,7 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("URL redirect resolved to %+v (ok=%v)", res, ok)
 	}
 
-	// A chain ends at the last URL destination: a path moved twice, with the
-	// middle hop left in place. The permanence that wins is the last one's,
-	// because that is the answer a client caches.
+	// A chain ends at its last destination and takes its status from it.
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/old", URL: "/middle", Temporary: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -258,8 +226,6 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("a chain resolved to %+v (ok=%v), want the end of the chain", res, ok)
 	}
 
-	// A page destination is where it stops: the page owns its URL, so a
-	// redirect to a page is a redirect to the page.
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/moved-page", PageID: &targetID, Temporary: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +234,6 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("a page destination resolved to %+v (ok=%v)", res, ok)
 	}
 
-	// The site's own root page redirects to "/" rather than to nothing.
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/start", PageID: &homeID}); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +242,6 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("a redirect to the site root resolved to %+v (ok=%v), want /", res, ok)
 	}
 
-	// A loop resolves to nothing, rather than following itself forever.
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/loop-a", URL: "/loop-b"}); err != nil {
 		t.Fatal(err)
 	}
@@ -288,11 +252,7 @@ func TestResolve(t *testing.T) {
 		t.Error("a loop resolved to something")
 	}
 
-	// A destination that is gone or unpublished is refused at save time now:
-	// the API will not store a redirect that promises a visitor something the
-	// site is not serving. Resolution still has to survive such a row — one
-	// written before the check existed, or by hand — so it is written directly
-	// and asked about below.
+	// Create refuses a draft as destination, so the row is written directly.
 	if err := pages.DB().Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/soon", PageID: &draftID}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -300,8 +260,6 @@ func TestResolve(t *testing.T) {
 		t.Error("a redirect to an unpublished page resolved")
 	}
 
-	// A deleted destination degrades the same way. The page is created first,
-	// because a redirect to a page that never existed is refused instead.
 	vanishes := mkPage(t, pages, home, "vanishes")
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/vanished", PageID: uintPtr(uint(vanishes.ID))}); err != nil {
 		t.Fatal(err)
@@ -316,7 +274,6 @@ func TestResolve(t *testing.T) {
 		t.Error("a redirect to a deleted page resolved")
 	}
 
-	// A path with no redirect, and a site with none, resolve to nothing.
 	if _, ok := store.Resolve(ctx, site.ID, "/never-existed"); ok {
 		t.Error("a path with no redirect resolved")
 	}
@@ -325,8 +282,6 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// TestUpdateKeepsThePath covers the rule that makes the table legible: an edit
-// changes where a redirect goes, never what it answers for.
 func TestUpdateKeepsThePath(t *testing.T) {
 	store, _, site, home := newEnv(t)
 	ctx := context.Background()
@@ -336,8 +291,6 @@ func TestUpdateKeepsThePath(t *testing.T) {
 	if err := store.Create(ctx, rd); err != nil {
 		t.Fatal(err)
 	}
-	// A caller that tries to move the path and the site is ignored on both: the
-	// stored row keeps answering for the path it was created with.
 	moved := &redirect.Redirect{ID: rd.ID, OldPath: "/somewhere-else", SiteID: 99, PageID: &pageID}
 	if err := store.Update(ctx, moved); err != nil {
 		t.Fatal(err)
@@ -354,8 +307,6 @@ func TestUpdateKeepsThePath(t *testing.T) {
 	}
 }
 
-// TestDeleteByPage covers the cleanup a page deletion needs: a redirect whose
-// destination is gone promises something it cannot deliver.
 func TestDeleteByPage(t *testing.T) {
 	store, _, site, home := newEnv(t)
 	ctx := context.Background()
@@ -393,9 +344,7 @@ func TestDeleteByPage(t *testing.T) {
 	}
 }
 
-// gormQuiet fails a test when gorm reports a query error, which keeps the rule "a
-// lookup that finds nothing is an answer, not an error" honest: First logs every
-// miss, Find logs none.
+// gormQuiet fails a test when gorm logs a missing row.
 type gormQuiet struct {
 	logger.Interface
 	t *testing.T
@@ -412,8 +361,6 @@ func (l gormQuiet) Trace(ctx context.Context, begin time.Time, fc func() (string
 	l.t.Logf("gorm reported: %v", err)
 }
 
-// TestResolveMissIsQuiet: a path with no redirect is the usual answer — every 404
-// walks this — and it must not write to the query log.
 func TestResolveMissIsQuiet(t *testing.T) {
 	quiet := &gormQuiet{Interface: logger.Default, t: t}
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}).Session(&gorm.Session{Logger: quiet})

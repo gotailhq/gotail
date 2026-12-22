@@ -9,9 +9,6 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// TestPermissionChangeReachesAnotherInstance: two enforcers on one database with
-// one shared cache. A permission written through one is enforced by the other
-// after WatchPolicies, and so is its removal.
 func TestPermissionChangeReachesAnotherInstance(t *testing.T) {
 	db := testutil.NewTestDB(t, &auth.User{})
 	shared := cache.NewMemory()

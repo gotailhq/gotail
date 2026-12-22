@@ -5,10 +5,7 @@ import (
 	"sync/atomic"
 )
 
-// permSet is an immutable snapshot of the whole policy set: the permissions
-// granted to each role, the roles linked to each user, and the permissions
-// granted to a user directly. It is what permission checks read, so a
-// permission change never leaves a request looking at a half-updated rule set.
+// permSet is an immutable snapshot of all the rules. A write replaces it as a whole.
 type permSet struct {
 	rolePerms map[string]map[string]bool
 	userRoles map[string][]string
@@ -23,8 +20,7 @@ func newPermSet() *permSet {
 	}
 }
 
-// clone copies the snapshot so a write can mutate it without affecting
-// requests already in flight.
+// clone copies the snapshot, so that a write does not touch the one being read.
 func (p *permSet) clone() *permSet {
 	out := newPermSet()
 	for role, perms := range p.rolePerms {
@@ -47,28 +43,20 @@ func (p *permSet) clone() *permSet {
 	return out
 }
 
-// Enforcer answers permission questions for the admin. Its rules come from the
-// database (see Store): Store.Reload replaces them all at once, and the admin
-// mirrors each account's stored role in on creation, edit, sign-in and startup.
-//
-// The rules live in one immutable snapshot that a write swaps atomically, so a
-// check either sees the whole old rule set or the whole new one. Callers use
-// Perm.Allows or HasPerm; both end up in the map lookups below.
+// Enforcer answers permission questions from memory. Store.Reload loads the groups into
+// it, and the admin links each account to its group.
 type Enforcer struct {
 	set atomic.Pointer[permSet]
 	mu  sync.Mutex // serializes policy writes and reloads
 }
 
-// NewEnforcer builds an empty enforcer: every permission comes from the stored
-// groups, so no rule exists until the policies are loaded (Store.EnsureStorage /
-// Store.Reload).
+// NewEnforcer builds an empty enforcer, which grants nothing until a Store loads it.
 func NewEnforcer() *Enforcer {
 	en := &Enforcer{}
 	en.set.Store(newPermSet())
 	return en
 }
 
-// snapshot returns the current policy set.
 func (en *Enforcer) snapshot() *permSet {
 	if s := en.set.Load(); s != nil {
 		return s
@@ -76,25 +64,21 @@ func (en *Enforcer) snapshot() *permSet {
 	return newPermSet()
 }
 
-// ReloadPolicies replaces every policy with the given role → permissions map.
-// The new rule set becomes visible atomically, so no request sees a partially
-// applied change.
+// ReloadPolicies replaces the permissions of every role.
 func (en *Enforcer) ReloadPolicies(policies map[string][]Perm) {
 	en.mu.Lock()
 	defer en.mu.Unlock()
 	en.install(policies)
 }
 
-// install swaps in the new rule set. Role links and direct user grants are kept;
-// it must be called with en.mu held.
+// install swaps in the new rule set, keeping role links and direct user grants. The
+// caller must hold en.mu.
 func (en *Enforcer) install(policies map[string][]Perm) {
 	next := en.snapshot().clone()
 	next.rolePerms = make(map[string]map[string]bool, len(policies))
 	for role, perms := range policies {
 		cp := make(map[string]bool, len(perms))
 		for _, perm := range perms {
-			// A key without an action is not a usable permission: the (obj, act)
-			// split has nothing to grant.
 			if _, act := SplitPerm(perm.Key()); act == "" {
 				continue
 			}
@@ -105,8 +89,7 @@ func (en *Enforcer) install(policies map[string][]Perm) {
 	en.set.Store(next)
 }
 
-// AssignRole links a user id to a role. Linking a role the user already holds
-// changes nothing.
+// AssignRole links an account, given as its UserKey, to a role.
 func (en *Enforcer) AssignRole(userID, role string) {
 	if role == "" {
 		return
@@ -144,8 +127,7 @@ func (en *Enforcer) HasPerm(userID string, perm Perm) bool {
 	return en.HasPermission(userID, obj, act)
 }
 
-// HasRolePerm reports whether the role itself grants the permission (used by
-// the groups API to report what a group may do).
+// HasRolePerm reports whether the role itself grants the permission.
 func (en *Enforcer) HasRolePerm(role string, perm Perm) bool {
 	return en.snapshot().rolePerms[role][perm.Key()]
 }
@@ -155,8 +137,7 @@ func (en *Enforcer) RolesOf(userID string) []string {
 	return append([]string(nil), en.snapshot().userRoles[userID]...)
 }
 
-// AddPolicy grants a permission to a subject directly — a role name or a user
-// id, without a role link.
+// AddPolicy grants a permission in memory, to a role name or a UserKey.
 func (en *Enforcer) AddPolicy(sub, obj, act string) {
 	en.mu.Lock()
 	defer en.mu.Unlock()
@@ -195,8 +176,7 @@ func (en *Enforcer) RemoveRole(userID, role string) {
 	en.set.Store(next)
 }
 
-// SetRole makes role the user's only role, clearing anything assigned before.
-// An empty role revokes every role the user holds.
+// SetRole makes role the user's only role. An empty role removes them all.
 func (en *Enforcer) SetRole(userID, role string) {
 	for _, existing := range en.RolesOf(userID) {
 		en.RemoveRole(userID, existing)

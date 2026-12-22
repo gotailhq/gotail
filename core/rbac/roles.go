@@ -17,11 +17,8 @@ import (
 	"github.com/gotailhq/gotail/core/cache"
 )
 
-// Built-in role names. These are the groups seeded the first time the store is
-// opened, with a sensible default matrix for the usual editorial split. From
-// then on they are ordinary groups: their permissions can be changed, they can
-// be renamed, and a project that does not need one can delete it — the name is
-// never required, and deleting a group is permanent (the seeding happens once).
+// Built-in role names: the groups seeded on the first run. After that they are ordinary
+// groups, which can be changed, renamed or deleted.
 const (
 	RoleAdmin     = "admin"
 	RoleEditor    = "editor"
@@ -32,24 +29,14 @@ const (
 // ErrRoleExists is returned when a group name is already taken.
 var ErrRoleExists = errors.New("rbac: role already exists")
 
-// Role is a group: a named set of permissions that accounts can be assigned
-// to. It is stored in the `roles` table and edited in the admin under
-// Settings → Groups, so a project can shape its own set of groups instead of
-// choosing from a fixed list.
-//
-// The name is also the subject the enforcer links accounts to, which is why it
-// is the primary key.
+// Role is a group: a named set of permissions that accounts can be assigned to.
 type Role struct {
 	Name string `gorm:"primarykey;size:50" json:"name"`
 	// DisplayName is the group's label in the admin; it falls back to Name.
 	DisplayName string `gorm:"size:100" json:"display_name"`
-	// Description is the one-line explanation shown in the groups list and next
-	// to the group in every account's role picker.
+	// Description is shown in the groups list and in the group picker of an account.
 	Description string `gorm:"size:255" json:"description"`
-	// IsBuiltIn marks the groups that shipped as goTail's defaults. It is
-	// informational — the admin labels them so an editor can tell the standard
-	// groups from the project's own — and it does not restrict editing,
-	// renaming or deleting them.
+	// IsBuiltIn marks a group that GoTail seeded. It restricts nothing.
 	IsBuiltIn   bool      `gorm:"not null;default:false" json:"is_built_in"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -67,9 +54,7 @@ func (r Role) Label() string {
 	return r.Name
 }
 
-// RolePermission grants one permission to one group. One row per (group,
-// permission) pair, so the matrix the admin edits is exactly what the enforcer
-// loads.
+// RolePermission grants one permission to one group.
 type RolePermission struct {
 	RoleName   string    `gorm:"primaryKey;size:50" json:"role_name"`
 	Permission string    `gorm:"primaryKey;size:100" json:"permission"`
@@ -79,32 +64,19 @@ type RolePermission struct {
 // TableName pins the table name.
 func (RolePermission) TableName() string { return "role_permissions" }
 
-// roleSeed records that goTail has already seeded its default groups. It exists
-// for one reason: seeding must happen exactly once. Without it, a project that
-// deleted a default group it did not need would find it back after the next
-// restart, because "insert the groups that are missing" cannot tell a first run
-// from a deleted group.
-//
-// The table starts empty; the first EnsureStorage inserts a row per default
-// group it creates and then clears them all, so a non-empty table means
-// "seeding is done". A future version that adds another default group can
-// insert its own marker, which is why the name is the key rather than a single
-// boolean row.
+// roleSeed marks a one-time step as done, so that a restart does not undo what a project
+// has changed since.
 type roleSeed struct {
 	Name      string    `gorm:"primarykey;size:50"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// TableName pins the table name.
 func (roleSeed) TableName() string { return "role_seed_state" }
 
-// adminAccessSeed marks the one-time backfill of admin:access. Before that
-// permission existed, any active account could use the admin, so the groups a
-// project already had must keep working after the upgrade; the marker makes the
-// grant happen once, so a group an editor later turns it off for stays off.
+// adminAccessSeed marks the one-time grant made by seedAdminAccess.
 const adminAccessSeed = "admin-access"
 
-// seeded reports whether goTail has already seeded its default groups.
+// seeded reports whether GoTail has already seeded its default groups.
 func (s *Store) seeded() (bool, error) {
 	var n int64
 	if err := s.db.Model(&roleSeed{}).Count(&n).Error; err != nil {
@@ -118,19 +90,15 @@ func (s *Store) markSeeded() error {
 	return s.db.Create(&roleSeed{Name: "built-in", CreatedAt: time.Now().UTC()}).Error
 }
 
-// roleNamePattern is what a group name may contain. The name is stored on every
-// user row and used as a permission subject.
 var roleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 // MaxRoleNameLength matches the size of the roles.name column.
 const MaxRoleNameLength = 50
 
-// NormalizeRoleName lowercases and trims a group name, so "Content Editor"
-// style input fails validation instead of silently becoming a second group.
+// NormalizeRoleName lowercases and trims a group name.
 func NormalizeRoleName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
-// ValidateRoleName checks a normalized group name and returns a message meant
-// for the admin UI (empty when the name is usable).
+// ValidateRoleName returns what is wrong with a normalized group name, or "".
 func ValidateRoleName(name string) string {
 	switch {
 	case name == "":
@@ -143,15 +111,12 @@ func ValidateRoleName(name string) string {
 	return ""
 }
 
-// RoleNames returns the names of the groups goTail seeds on a fresh database,
-// from least to most privileged. It describes the defaults, not a fixed set:
-// each of these can be renamed, re-permissioned or deleted afterwards.
+// RoleNames returns the names of the groups GoTail seeds.
 func RoleNames() []string {
 	return []string{RoleViewer, RoleEditor, RoleModerator, RoleAdmin}
 }
 
-// builtInRoles describes the groups seeded into a fresh store. Every entry
-// grants exactly the permissions of its corresponding default group.
+// builtInRoles describes the groups seeded into a fresh store.
 func builtInRoles() []Role {
 	return []Role{
 		{
@@ -201,16 +166,14 @@ func builtInRoles() []Role {
 	}
 }
 
-// Store reads and writes groups in the database. Write methods rebuild the
-// enforcer's policies, so a permission change takes effect on the next
-// request.
+// Store reads and writes groups. A write also updates the enforcer, so that it takes
+// effect on the next request.
 type Store struct {
 	db *gorm.DB
 	en *Enforcer
-	// gens carries the counters of a shared cache, when the project set one.
+	// gens carries the counters of a shared cache, when one is set.
 	gens *cache.Generations
-	// genMu guards policyGen, the counter stamp the installed policies were
-	// read at.
+	// genMu guards policyGen, the counter the installed policies were read at.
 	genMu     sync.Mutex
 	policyGen string
 }
@@ -218,12 +181,10 @@ type Store struct {
 // defaultGens carries the counters of the app cache, when one was installed.
 var defaultGens atomic.Pointer[cache.Generations]
 
-// UseDefaultCache tells the package where the counters of the app cache live.
-// gotail.New calls it.
+// UseDefaultCache sets the cache that tells new Stores about policy changes.
 func UseDefaultCache(c cache.Cache) { defaultGens.Store(cache.NewGenerations(c)) }
 
-// NewStore returns a group store backed by db. When en is non-nil, every write
-// reloads its policies.
+// NewStore returns a group store on db. en may be nil.
 func NewStore(db *gorm.DB, en *Enforcer) *Store {
 	s := &Store{db: db, en: en}
 	if g := defaultGens.Load(); g != nil {
@@ -232,16 +193,14 @@ func NewStore(db *gorm.DB, en *Enforcer) *Store {
 	return s
 }
 
-// UseCache gives the store the counters of the app cache, so a policy written
-// by another instance is noticed here (see WatchPolicies).
+// UseCache shares policy changes with other instances through c.
 func (s *Store) UseCache(c cache.Cache) *Store {
 	s.gens = cache.NewGenerations(c)
 	return s
 }
 
-// WatchPolicies reloads the policies when the shared policy counter has moved
-// since they were installed, so a change made by another instance reaches this
-// one. One counter read, and a reload only when it moved.
+// WatchPolicies reloads the policies when another instance has changed them, and reports
+// whether it did.
 func (s *Store) WatchPolicies(ctx context.Context) bool {
 	stamp := s.gens.Stamp(ctx, cache.ScopePolicy)
 	s.genMu.Lock()
@@ -258,9 +217,8 @@ func (s *Store) WatchPolicies(ctx context.Context) bool {
 	return true
 }
 
-// BumpPolicies moves the shared policy counter on for a change the store did not
-// make itself, such as an account moving to another group. Other instances
-// reload when they see it (WatchPolicies).
+// BumpPolicies tells other instances about a change the store did not make itself, such
+// as an account moving to another group.
 func (s *Store) BumpPolicies(ctx context.Context) {
 	if err := s.gens.Bump(ctx, cache.ScopePolicy); err != nil {
 		slog.Error("gotail rbac: bumping the policy counter", "error", err)
@@ -268,8 +226,7 @@ func (s *Store) BumpPolicies(ctx context.Context) {
 	s.markPolicyGen(ctx)
 }
 
-// policiesChanged reloads the policies after a write, bumps the shared counter
-// and records the counter they were read at.
+// policiesChanged reloads the policies after a write and tells other instances.
 func (s *Store) policiesChanged() error {
 	if err := s.Reload(); err != nil {
 		return err
@@ -282,7 +239,7 @@ func (s *Store) policiesChanged() error {
 	return nil
 }
 
-// markPolicyGen records the counter the installed policies were read at.
+// markPolicyGen records the current counter as the one the policies were read at.
 func (s *Store) markPolicyGen(ctx context.Context) {
 	stamp := s.gens.Stamp(ctx, cache.ScopePolicy)
 	s.genMu.Lock()
@@ -290,13 +247,11 @@ func (s *Store) markPolicyGen(ctx context.Context) {
 	s.genMu.Unlock()
 }
 
-// DB exposes the underlying database (used by the admin for user counts).
+// DB exposes the underlying database.
 func (s *Store) DB() *gorm.DB { return s.db }
 
-// EnsureStorage migrates the group tables, seeds goTail's default groups the
-// first time it runs, grants the permissions a later build added to the groups
-// that predate them, and loads enforcer policies from the database. Seeding
-// happens once per project: a default group the project deleted stays deleted.
+// EnsureStorage migrates the group tables, seeds the default groups on the first run and
+// loads the policies.
 func (s *Store) EnsureStorage() error {
 	if s.db == nil {
 		return errors.New("rbac: no database")
@@ -309,9 +264,7 @@ func (s *Store) EnsureStorage() error {
 		return fmt.Errorf("rbac: reading seed state: %w", err)
 	}
 	if !already {
-		// A project that predates the seed marker already has its groups: those
-		// rows are the project's own (they may even be edited copies of the
-		// defaults), so nothing is inserted for it.
+		// Groups older than the seed marker are the project's own: leave them.
 		adopted, err := s.adoptSeeded()
 		if err != nil {
 			return err
@@ -321,8 +274,6 @@ func (s *Store) EnsureStorage() error {
 				return err
 			}
 		}
-		// Seeding is done for good: from here on the stored groups are the
-		// project's.
 		if err := s.markSeeded(); err != nil {
 			return fmt.Errorf("rbac: recording seed state: %w", err)
 		}
@@ -337,11 +288,8 @@ func (s *Store) EnsureStorage() error {
 	return nil
 }
 
-// seedAdminAccess grants admin:access to every group once, the first time a
-// build that knows the permission opens the store. Before it existed the admin
-// was reachable by any active account, so an upgrade must not lock a project's
-// groups out of it; from then on it is an ordinary checkbox, and a group that
-// had it turned off stays off (see adminAccessSeed).
+// seedAdminAccess grants admin:access to every group, once: groups from before the
+// permission existed could all use the admin, and an upgrade must not lock them out.
 func (s *Store) seedAdminAccess() error {
 	var n int64
 	if err := s.db.Model(&roleSeed{}).Where("name = ?", adminAccessSeed).Count(&n).Error; err != nil {
@@ -372,13 +320,8 @@ func (s *Store) seedAdminAccess() error {
 	return s.db.Create(&roleSeed{Name: adminAccessSeed, CreatedAt: time.Now().UTC()}).Error
 }
 
-// adoptSeeded handles the upgrade from a project whose groups table predates
-// the built-in flag. A table that already holds rows has been seeded, so it
-// must not be seeded again: re-inserting would fail on the primary key at best,
-// and at worst resurrect a group the project deleted. It also decides the
-// upgrade's risk: only the groups that still carry goTail's default matrix are
-// labelled as defaults, so a renamed or re-permissioned copy is left as the
-// project's own group.
+// adoptSeeded reports whether there were groups before the seed marker existed. Those
+// that still have their default permissions are marked as built-in.
 func (s *Store) adoptSeeded() (bool, error) {
 	var total int64
 	if err := s.db.Model(&Role{}).Count(&total).Error; err != nil {
@@ -396,10 +339,7 @@ func (s *Store) adoptSeeded() (bool, error) {
 		if !ok {
 			continue
 		}
-		// A project upgrading from a build without admin:access still carries
-		// the default matrix of that build, which is the current one minus the
-		// permission: it is an untouched default too, and seedAdminAccess grants
-		// it the missing permission moments later.
+		// An older default has no admin:access yet: seedAdminAccess runs after this.
 		if !sameSet(stored, seed.Permissions) && !sameSet(stored, withoutAdminAccess(seed.Permissions)) {
 			continue
 		}
@@ -410,8 +350,6 @@ func (s *Store) adoptSeeded() (bool, error) {
 	return true, nil
 }
 
-// withoutAdminAccess returns perms without the admin-access permission, which is
-// the matrix a build that predates that permission seeded.
 func withoutAdminAccess(perms []Perm) []Perm {
 	out := make([]Perm, 0, len(perms))
 	for _, p := range perms {
@@ -439,7 +377,7 @@ func sameSet(a, b []Perm) bool {
 	return true
 }
 
-// seedBuiltIns inserts goTail's default groups with their default matrices.
+// seedBuiltIns inserts the default groups with their permissions.
 func (s *Store) seedBuiltIns() error {
 	for _, want := range builtInRoles() {
 		role := want
@@ -459,8 +397,7 @@ func (s *Store) seedBuiltIns() error {
 	return nil
 }
 
-// Reload rebuilds the enforcer's policies from the stored groups, so the
-// database is the single source of truth for what a group may do.
+// Reload rebuilds the enforcer's policies from the stored groups.
 func (s *Store) Reload() error {
 	if s.en == nil {
 		return nil
@@ -519,8 +456,7 @@ func (s *Store) RoleExists(name string) (bool, error) {
 	return n > 0, nil
 }
 
-// Assignments returns the stored role of every account that has one, keyed by
-// user id, so the caller can mirror them into the enforcer at startup.
+// Assignments returns the stored role of every account that has one, keyed by user id.
 func (s *Store) Assignments() (map[uint]string, error) {
 	type row struct {
 		ID   uint
@@ -580,8 +516,7 @@ func (s *Store) CreateRole(role Role, perms []Perm) error {
 	}
 	role.DisplayName = strings.TrimSpace(role.DisplayName)
 	role.Description = strings.TrimSpace(role.Description)
-	// Re-creating a name goTail seeded is the project's own group: it does not
-	// inherit the default matrix and is not labelled as a default.
+	// Reusing the name of a deleted default group does not make this one a default.
 	role.IsBuiltIn = false
 	rp := uniquePermissions(perms)
 	if err := s.db.Create(&role).Error; err != nil {
@@ -593,10 +528,8 @@ func (s *Store) CreateRole(role Role, perms []Perm) error {
 	return s.policiesChanged()
 }
 
-// UpdateRole saves a group's label, description and permissions. Within the
-// same transaction it renames the group when newName differs, carrying the
-// accounts that hold it over to the new name. A group goTail seeded is an
-// ordinary group here: renaming it is allowed like any other.
+// UpdateRole saves a group's label, description and permissions. A different role.Name
+// renames the group, and its accounts move along.
 func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 	existing, err := s.Role(name)
 	if err != nil {
@@ -644,9 +577,7 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 		return err
 	}
 	if newName != existing.Name {
-		// The enforcer links accounts to the old name, so a rename must re-link
-		// them by hand: otherwise the group's members lose access until they sign
-		// in again.
+		// The enforcer still links the accounts to the old name.
 		if err := s.moveAccounts(existing.Name, newName); err != nil {
 			return err
 		}
@@ -654,8 +585,7 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 	return nil
 }
 
-// moveAccounts re-points the enforcer's links from the old role name to the new
-// one, so a rename takes effect without another sign-in.
+// moveAccounts links the accounts of a renamed role to its new name in the enforcer.
 func (s *Store) moveAccounts(from, to string) error {
 	if s.en == nil || from == to {
 		return nil
@@ -673,10 +603,7 @@ func (s *Store) moveAccounts(from, to string) error {
 	return nil
 }
 
-// DeleteRole removes a group, including one goTail seeded: a project that has no
-// use for the default groups can delete them, and they do not come back (the
-// seeding runs once). A group that accounts still hold cannot be deleted, so
-// nobody silently loses access; the caller moves those accounts first.
+// DeleteRole removes a group. A group that accounts still hold cannot be deleted.
 func (s *Store) DeleteRole(name string) error {
 	role, err := s.Role(name)
 	if err != nil {
@@ -700,9 +627,7 @@ func (s *Store) DeleteRole(name string) error {
 	return s.policiesChanged()
 }
 
-// savePermissions makes the stored permissions of a group exactly perms: rows
-// no longer wanted are removed, new ones inserted. It runs inside the caller's
-// transaction, so a failure leaves the group as it was.
+// savePermissions makes the stored permissions of a group exactly perms.
 func (s *Store) savePermissions(tx *gorm.DB, roleName string, perms []Perm) error {
 	keep := map[string]bool{}
 	for _, p := range perms {
@@ -745,8 +670,7 @@ func (s *Store) permissionsByRole() (map[string][]Perm, error) {
 	return out, nil
 }
 
-// uniquePermissions drops duplicates and unknown keys, keeping catalog order,
-// so what the admin submits is always a subset of the permission catalog.
+// uniquePermissions drops duplicates and unknown keys, in catalog order.
 func uniquePermissions(perms []Perm) []Perm {
 	want := map[Perm]bool{}
 	for _, p := range perms {

@@ -7,9 +7,6 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// TestPermAllows covers the question a project's own code asks: does this
-// permission allow this account? The rules are the stored groups, consulted
-// through the enforcer the admin installed with SetDefault.
 func TestPermAllows(t *testing.T) {
 	env := setup(t)
 	rbac.SetDefault(env.en) // what admin.NewServer does at startup
@@ -26,8 +23,7 @@ func TestPermAllows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The account's group has to be mirrored into the enforcer, exactly as the
-	// admin does when an account is saved.
+	// The admin does this when an account is saved.
 	env.en.SetRole(rbac.UserKey(member.ID), member.Role)
 	env.en.SetRole(rbac.UserKey(outsider.ID), outsider.Role)
 
@@ -50,8 +46,6 @@ func TestPermAllows(t *testing.T) {
 		}
 	}
 
-	// Editing the group changes the answer on the next check, with no restart
-	// and no reload on the caller's side: the rules live in the enforcer.
 	if err := env.sto.UpdateRole("reporters", rbac.Role{Name: "reporters", DisplayName: "Reporters"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -60,9 +54,6 @@ func TestPermAllows(t *testing.T) {
 	}
 }
 
-// TestPermAllowsFailsClosed: without an installed enforcer nothing is granted
-// from the rules — but the superuser flag is the account's access, not a rule,
-// so it still passes.
 func TestPermAllowsFailsClosed(t *testing.T) {
 	rbac.SetDefault(nil)
 	t.Cleanup(func() { rbac.SetDefault(nil) })
@@ -75,7 +66,6 @@ func TestPermAllowsFailsClosed(t *testing.T) {
 	}
 }
 
-// TestUserKeyAndPermConversions pins the string forms used at the boundaries.
 func TestUserKeyAndPermConversions(t *testing.T) {
 	if got := rbac.UserKey(42); got != "user:42" {
 		t.Errorf("UserKey(42) = %q", got)

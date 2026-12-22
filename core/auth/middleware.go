@@ -10,8 +10,7 @@ type contextKey int
 
 const sessionContextKey contextKey = iota
 
-// WithSession returns a context carrying the signed-in session. Middleware that
-// authenticates a request stores it here; SessionFrom reads it back.
+// WithSession returns a context carrying the signed-in session.
 func WithSession(ctx context.Context, s *Session) context.Context {
 	return context.WithValue(ctx, sessionContextKey, s)
 }
@@ -22,11 +21,8 @@ func SessionFrom(ctx context.Context) *Session {
 	return s
 }
 
-// RequireAuth is middleware that loads the session from the cookie and stores it
-// on the request context. Requests without a valid session receive 401.
-//
-// It is a plain func(http.Handler) http.Handler, so it composes with the
-// standard library and with whatever router a project uses.
+// RequireAuth is middleware that loads the session from the cookie and stores it on the
+// request context. Requests without a valid session receive 401.
 func RequireAuth(store *Store) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,16 +41,9 @@ func RequireAuth(store *Store) func(http.Handler) http.Handler {
 	}
 }
 
-// SetSessionCookie writes the session cookie for a new session. A ttl of zero
-// writes a browser-session cookie — no Max-Age, so it is gone when the browser
-// closes, which is what a sign-in without "remember me" means. Any other ttl
-// makes it persistent for that long, so the visitor is still signed in after
-// closing the browser: pass RememberedSessionTTL for one of those.
-//
-// secure marks the cookie Secure, which a browser then only returns over HTTPS.
-// Pass it when the site is served over HTTPS (gotail.Config.BaseURL says); on a
-// plain-HTTP deployment a Secure cookie would simply never come back, which is
-// why it is the caller's decision rather than always on.
+// SetSessionCookie writes the session cookie. A ttl of zero makes it a browser-session
+// cookie; pass RememberedSessionTTL for a remembered session. secure must be true on an
+// HTTPS site and false on plain HTTP, where the cookie would not come back.
 func SetSessionCookie(w http.ResponseWriter, token string, ttl time.Duration, secure bool) {
 	c := &http.Cookie{
 		Name:     SessionCookieName,
@@ -70,10 +59,7 @@ func SetSessionCookie(w http.ResponseWriter, token string, ttl time.Duration, se
 	http.SetCookie(w, c)
 }
 
-// ClearSessionCookie removes the session cookie (logout). Its attributes match
-// the ones SetSessionCookie used — a cookie is identified by name, path and
-// domain, and browsers have been known to be fussy about clearing one they would
-// not have set — so pass the same secure the cookie was set with.
+// ClearSessionCookie removes the session cookie. Pass the same secure it was set with.
 func ClearSessionCookie(w http.ResponseWriter, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,

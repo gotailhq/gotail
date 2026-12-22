@@ -1,35 +1,15 @@
 // Package rbac implements role-based access control.
 //
-// A group is a named set of permissions (see roles.go) and a permission is an
-// "object:action" key. The permission catalog lives in a process-wide registry:
-// every section of the admin and every permission it offers is declared once,
-// and the registry is what the groups editor renders, what validates a stored
-// permission key, and what a project extends with its own screens:
+// A group (Role) holds permissions, each an "object:action" key. Groups live in the
+// database, and checks read an in-memory copy of them (Enforcer). A project adds its own
+// permissions in package variables or init, before the admin server is built:
 //
 //	var products = rbac.RegisterGroupsSection("products", "Products",
 //	    "The product catalogue and its publishing screen.")
 //
-//	var (
-//	    PermProductView    = products.Add("product:view", "See products.")
-//	    PermProductPublish = products.Add("product:publish", "Publish products.")
-//	)
+//	var PermProductPublish = products.Add("product:publish", "Publish products.")
 //
-// A registered permission appears as a checkbox in Settings → Groups with no
-// frontend change, can be granted to any group, is reported by /admin/api/me,
-// and can be enforced with rbac.PermProductPublish in the project's own routes
-// (requirePerm-style) or through Enforcer.HasPerm.
-//
-// Registration happens in init()/main(), before the admin server is built; like
-// the snippet and setting registries it panics on a duplicate, because a
-// duplicate is a programming error rather than a runtime condition.
-//
-// The permission rules themselves live in the database (see roles.go and
-// Store): every group has a row in `roles` and one `role_permissions` row per
-// granted permission, and the in-memory rule set is rebuilt from those rows
-// whenever a group changes and once at startup. The built-in groups
-// (admin, editor, moderator, viewer) are seeded with their default permissions
-// the first time the store is opened, and from then on they are ordinary
-// editable rows.
+// Each one appears as a checkbox in Settings → Groups, and Perm.Allows checks it.
 package rbac
 
 import (
@@ -38,32 +18,16 @@ import (
 	"sync"
 )
 
-// Perm is a registered permission: the key itself ("report:view"), as returned
-// by Section.Add. It is what a project holds as a constant and what the
-// framework's own route table is written with.
-//
-// Because it is a value rather than a bare string, the question a caller
-// actually has — "may this account do it?" — is asked on the permission itself:
-//
-//	var u auth.User
-//	db.First(&u)
-//	if permissions.PermReportView.Allows(&u) { … }
-//
-// See Allows for what that costs (a map lookup: the rules are already in
-// memory) and core/rbac/allows.go for how the enforcer is wired in.
+// Perm is a permission key, such as "report:view". Allows checks it for an account.
 type Perm string
 
-// Key is the stored form of the permission ("report:view"), which is what the
-// database rows, the API and the framework's string-shaped APIs use.
+// Key is the permission as a string, the way it is stored.
 func (p Perm) Key() string { return string(p) }
 
-// String makes a Perm print as its key, so it can be logged or used in a `%s`
-// without a conversion.
+// String returns the key.
 func (p Perm) String() string { return string(p) }
 
-// Perms converts stored keys (from a database row or a JSON request) into
-// permissions. Keys that are not registered are kept: the catalog decides what a
-// key grants, not this conversion.
+// Perms converts stored keys into permissions. Keys that are not registered are kept.
 func Perms(keys []string) []Perm {
 	out := make([]Perm, 0, len(keys))
 	for _, k := range keys {
@@ -72,9 +36,7 @@ func Perms(keys []string) []Perm {
 	return out
 }
 
-// Permission is one entry of the catalog: the key that is stored, the label the
-// groups editor shows next to the checkbox, and the explanation shown in the
-// usage hints.
+// Permission is one entry of the catalog: a checkbox in the groups editor.
 type Permission struct {
 	// Key is the "object:action" pair the enforcer is asked about.
 	Key string
@@ -86,15 +48,8 @@ type Permission struct {
 	SectionSlug string
 }
 
-// The sections of the admin the framework itself contributes, in the order the
-// groups editor renders them. A project's own sections follow them, in
-// registration order.
-//
-// The two sections that are about the admin itself rather than about content
-// lead the matrix: Admin decides whether the group may be here at all, and Audit
-// records what everyone did here. Both hold a single permission, which is also
-// why they sit next to each other — a one-entry section beside Pages reads like
-// an afterthought.
+// The sections of the admin that GoTail declares, in the order the groups editor shows
+// them. A project's own sections follow.
 var (
 	SectionAdmin    = RegisterGroupsSection("admin", "Admin", "Whether an account may use this admin at all.")
 	SectionAudit    = RegisterGroupsSection("audit", "Audit", "The history of who changed what.")
@@ -105,14 +60,10 @@ var (
 	SectionSettings = RegisterGroupsSection("settings", "Settings", "Project settings, groups and sites.")
 )
 
-// The framework's permissions, each declared in the section it belongs to: the
-// constant and its catalog entry are the same line, exactly as a project does
-// it for its own screens.
+// The permissions that GoTail declares.
 var (
-	// PermAdminAccess is required by every /admin request, including the ones
-	// that name no permission of their own. A group without it can still sign
-	// in: a project using goTail's accounts for its own screens and APIs keeps
-	// working, and the admin answers 403 everywhere.
+	// PermAdminAccess is required by every admin screen. An account without it can still
+	// sign in, for a project that uses GoTail's accounts in its own code.
 	PermAdminAccess = SectionAdmin.Add("admin:access", "Sign in to the admin.",
 		"Without it, accounts of this group can sign in to your project but may not use the admin.")
 
@@ -145,9 +96,7 @@ var (
 	PermSettingsEdit = SectionSettings.Add("settings:edit", "Change groups, sites and project settings.")
 )
 
-// AllPermissions lists every registered permission, in catalog order. It
-// includes the permissions a project registered before this was called, so build
-// it after registering.
+// AllPermissions lists every registered permission, in catalog order.
 func AllPermissions() []Perm {
 	catalog.mu.Lock()
 	defer catalog.mu.Unlock()
@@ -158,9 +107,7 @@ func AllPermissions() []Perm {
 	return out
 }
 
-// Keys converts permissions to their stored form, for the boundaries that speak
-// strings: database rows, JSON payloads and the framework's own string-shaped
-// APIs.
+// Keys converts permissions to their stored form.
 func Keys(perms []Perm) []string {
 	out := make([]string, 0, len(perms))
 	for _, p := range perms {
@@ -169,26 +116,15 @@ func Keys(perms []Perm) []string {
 	return out
 }
 
-// Section is one area of the admin: a group of permissions that the groups
-// editor renders as one heading with a checkbox per permission. Sections are
-// ordered as they are registered, so a project's own section appears after the
-// framework's.
+// Section is a heading in the groups editor, with a checkbox per permission.
 type Section struct {
 	Slug        string
 	Label       string
 	Description string
 }
 
-// Add registers a permission in the section and returns it, so a constant and
-// its catalog entry are the same line:
-//
-//	var PermProductPublish = products.Add("product:publish", "Publish products.", "Puts a product live on the public site.")
-//
-// The returned value is the permission, which is what a project asks about
-// (PermProductPublish.Allows(&u)) and what the framework's route table and
-// policy APIs are written with; Perm.Key() is the stored string form. Add panics
-// when the key is already registered: permission keys are global, so two
-// sections claiming one key is a programming error.
+// Add registers a permission in the section and returns it. It panics when the label is
+// empty, or when the key is taken or not in "object:action" form.
 func (s *Section) Add(key, label string, description ...string) Perm {
 	key = strings.TrimSpace(key)
 	if obj, act := SplitPerm(key); obj == "" || act == "" {
@@ -209,17 +145,14 @@ func (s *Section) Add(key, label string, description ...string) Perm {
 	return Perm(key)
 }
 
-// Permissions returns the section's permissions, in registration order. It
-// takes the catalog lock, so it must not be called from code that already holds
-// it: the catalog's own read paths use permissionsLocked instead.
+// Permissions returns the section's permissions, in registration order.
 func (s *Section) Permissions() []Permission {
 	catalog.mu.Lock()
 	defer catalog.mu.Unlock()
 	return s.permissionsLocked()
 }
 
-// permissionsLocked is the work behind Permissions; the caller must hold
-// catalog.mu.
+// permissionsLocked is Permissions for a caller that already holds catalog.mu.
 func (s *Section) permissionsLocked() []Permission {
 	out := make([]Permission, 0, len(catalog.order))
 	for _, key := range catalog.order {
@@ -230,8 +163,7 @@ func (s *Section) permissionsLocked() []Permission {
 	return out
 }
 
-// registry is the process-wide permission catalog: sections in registration
-// order plus a key lookup.
+// registry is the process-wide permission catalog.
 type registry struct {
 	mu       sync.Mutex
 	sections []*Section
@@ -245,11 +177,8 @@ var catalog = &registry{
 	byKey:  map[string]Permission{},
 }
 
-// RegisterGroupsSection declares a section of the admin for the groups editor
-// and returns it so permissions can be added. slug is the stable identifier the
-// code groups by ("products"), label is what an editor reads ("Products"), and
-// description is the one-line explanation shown under the section heading in
-// Settings → Groups. It panics when the slug is already taken.
+// RegisterGroupsSection declares a section of the groups editor. slug identifies it;
+// label and description are what the editor shows. It panics when the slug is taken.
 func RegisterGroupsSection(slug, label, description string) *Section {
 	slug = strings.TrimSpace(slug)
 	if slug == "" {
@@ -278,9 +207,7 @@ func SectionBySlug(slug string) (*Section, bool) {
 	return s, ok
 }
 
-// PermissionGroups returns the catalog: every registered section with its
-// permissions, in registration order. It is what the admin renders as the
-// permission matrix and what the UI labels checkboxes with.
+// PermissionGroups returns every section with its permissions, in registration order.
 func PermissionGroups() []PermissionGroup {
 	catalog.mu.Lock()
 	defer catalog.mu.Unlock()
@@ -298,8 +225,6 @@ func PermissionGroups() []PermissionGroup {
 
 // PermissionGroup is one section of the admin with the permissions it offers.
 type PermissionGroup struct {
-	// Slug is the section's stable identifier ("pages"), Label what an editor
-	// reads ("Pages"), and Description the area's one-line summary.
 	Slug        string
 	Label       string
 	Description string
@@ -314,9 +239,7 @@ func PermissionByKey(key string) (Permission, bool) {
 	return p, ok
 }
 
-// PermissionLabel is the checkbox text of a permission key; an unknown key
-// falls back to the key itself, so a row left behind by a removed constant is
-// still readable.
+// PermissionLabel is the checkbox text of a permission key, or an unknown key itself.
 func PermissionLabel(key string) string {
 	if p, ok := PermissionByKey(key); ok {
 		return p.Label
@@ -324,8 +247,7 @@ func PermissionLabel(key string) string {
 	return key
 }
 
-// PermissionGroupName is the label of the section a permission belongs to, or ""
-// when the key is not registered.
+// PermissionGroupName is the label of a permission's section, or "" for an unknown key.
 func PermissionGroupName(key string) string {
 	catalog.mu.Lock()
 	defer catalog.mu.Unlock()
@@ -339,9 +261,7 @@ func PermissionGroupName(key string) string {
 	return ""
 }
 
-// IsPermission reports whether key is a registered permission. Keys are stored
-// in the database, so a row written by an older build (or by hand) that no
-// longer matches a registered permission grants nothing.
+// IsPermission reports whether key is a registered permission.
 func IsPermission(key string) bool {
 	_, ok := PermissionByKey(key)
 	return ok

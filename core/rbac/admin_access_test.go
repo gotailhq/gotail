@@ -6,14 +6,9 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// TestAdminAccessSeededAndBackfilled covers the permission that decides whether
-// a group may use the admin at all: the seeded groups hold it, and a group that
-// predates the permission gains it exactly once, so an upgrade locks nobody out
-// while turning it off for a group still sticks.
 func TestAdminAccessSeededAndBackfilled(t *testing.T) {
 	env := setup(t)
 
-	// A fresh store: every seeded group may use the admin.
 	for _, name := range rbac.RoleNames() {
 		role, err := env.sto.Role(name)
 		if err != nil {
@@ -24,8 +19,7 @@ func TestAdminAccessSeededAndBackfilled(t *testing.T) {
 		}
 	}
 
-	// A project from before the permission existed: a group without it, and no
-	// marker recording that the backfill ran.
+	// A group from before the permission existed, with no marker of the backfill.
 	if err := env.sto.CreateRole(rbac.Role{Name: "legacy", DisplayName: "Legacy"}, []rbac.Perm{rbac.PermPageView}); err != nil {
 		t.Fatal(err)
 	}
@@ -33,8 +27,6 @@ func TestAdminAccessSeededAndBackfilled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Opening the store again grants it: the upgrade does not take the admin
-	// away from a group that had it all along.
 	if err := env.sto.EnsureStorage(); err != nil {
 		t.Fatal(err)
 	}
@@ -46,8 +38,7 @@ func TestAdminAccessSeededAndBackfilled(t *testing.T) {
 		t.Errorf("the backfill did not grant admin access: %v", rbac.Keys(role.Permissions))
 	}
 
-	// The backfill is once only: taking it off for the group is the project's
-	// decision and survives a restart.
+	// The backfill runs once, so taking the permission away sticks.
 	if err := env.sto.UpdateRole("legacy", rbac.Role{Name: "legacy", DisplayName: "Legacy"}, []rbac.Perm{rbac.PermPageView}); err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +54,6 @@ func TestAdminAccessSeededAndBackfilled(t *testing.T) {
 	}
 }
 
-// grantsAdminAccess reports whether a stored permission list holds the
-// admin-access permission.
 func grantsAdminAccess(perms []rbac.Perm) bool {
 	for _, p := range perms {
 		if p == rbac.PermAdminAccess {

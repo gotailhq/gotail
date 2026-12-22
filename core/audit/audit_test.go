@@ -50,8 +50,6 @@ func TestRecordRequiresAction(t *testing.T) {
 	}
 }
 
-// TestSecretsAreNeverStored: an audit log is readable by anyone with
-// audit:view, so a password that reaches Details must not survive.
 func TestSecretsAreNeverStored(t *testing.T) {
 	sto, ctx := newStore(t)
 	err := sto.Record(ctx, Entry{
@@ -73,7 +71,6 @@ func TestSecretsAreNeverStored(t *testing.T) {
 		t.Errorf("the entry was not marked as redacted: %s", got)
 	}
 
-	// An innocuous details value is kept as written.
 	if err := sto.Record(ctx, Entry{Action: "page.update", Details: `{"summary":"Saved “Home”"}`}); err != nil {
 		t.Fatal(err)
 	}
@@ -125,14 +122,11 @@ func TestListFiltersAndPaging(t *testing.T) {
 		{"search in action", Filter{Query: "page."}, 2},
 		{"search in ip", Filter{Query: "10.0.0.9"}, 1},
 		{"search with a wildcard", Filter{Query: "%"}, 0},
-		// Word by word: every word must match somewhere, the order does not matter,
-		// and the words may land in different columns.
 		{"search two words of an action", Filter{Query: "page delete"}, 1},
 		{"search two words in the other order", Filter{Query: "delete page"}, 1},
 		{"search a word of the action and one of the details", Filter{Query: "page Published"}, 1},
 		{"search a repeated word", Filter{Query: "page page"}, 2},
 		{"search a word that matches nothing", Filter{Query: "page nowhere"}, 0},
-		// A word may also match the account that acted, resolved by the caller.
 		{"search a word naming the actor", Filter{Query: "anna", ActorsByWord: map[string][]uint{"anna": {2}}}, 2},
 		{"search the actor and a word of the action", Filter{Query: "anna page.delete", ActorsByWord: map[string][]uint{"anna": {2}}}, 0},
 		{"search the actor and a word they wrote", Filter{Query: "anna permission", ActorsByWord: map[string][]uint{"anna": {2}}}, 1},
@@ -149,7 +143,6 @@ func TestListFiltersAndPaging(t *testing.T) {
 		})
 	}
 
-	// Paging: newest first, two per page.
 	page1, total, err := sto.List(ctx, Filter{Page: 1, PerPage: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +157,6 @@ func TestListFiltersAndPaging(t *testing.T) {
 	if len(page3) != 1 {
 		t.Errorf("page 3 = %d entries, want 1", len(page3))
 	}
-	// The newest entry (the refused attempt) comes first.
 	if page1[0].Action != ActionViewForbidden {
 		t.Errorf("newest first is not respected: %v", page1[0].Action)
 	}

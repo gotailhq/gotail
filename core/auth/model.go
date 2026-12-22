@@ -14,48 +14,29 @@ import (
 	"gorm.io/gorm"
 )
 
-// A project may bring its own account model. Embed User, add the fields the
-// project needs, name the table, and hand it to gotail.Config.AuthUserModel.
+// UserModel is the account model. A project may bring its own: embed User, name the table
+// and set it as gotail.Config.AuthUserModel.
 //
 //	type Account struct {
-//	    auth.User                `gorm:"embedded"`
-//	    Avatar   media.ImageRef  `json:"avatar"`
-//	    Timezone string          `json:"timezone" gorm:"size:64"`
+//	    auth.User `gorm:"embedded"`
+//	    Timezone  string `json:"timezone" gorm:"size:64"`
 //	}
 //
 //	func (Account) TableName() string { return "accounts" }
 //
-// Embedding is what makes it cheap: Base() is promoted from User, so the project
-// writes no methods, and every account field (email, password hash, name, role,
-// superuser flag, timestamps) keeps its own type and its own meaning. The
-// framework reads and writes base fields through Base(); anything it needs to
-// address generically — loading a row, saving one, naming the table — goes
-// through this package's accessors, so a custom model is a registration rather
-// than a fork.
-//
-// Two rules. The base fields stay: they are the account. And the model has to be
-// registered before gotail.New migrates the database (like a page type or a
-// snippet), because swapping later means moving rows and rewriting the role
-// links that point at them.
+// Choose it before the project has accounts: existing rows are not moved to its table.
 type UserModel interface {
-	// Base is the embedded account record. It is promoted from User, so a model
-	// that embeds it satisfies this interface without declaring anything.
+	// Base returns the embedded account record. Embedding User provides it.
 	Base() *User
-	// TableName is where the accounts live. It is GORM's own interface, so the
-	// model must name its table (the default User would answer "users").
+	// TableName is where the accounts live. A custom model must declare its own.
 	TableName() string
 }
 
-// userModel holds the registered account model. Registration happens once, at
-// startup, and reads happen on every request, so it is swapped atomically: last
-// registration wins, which is also what lets a test build several apps in one
-// process.
+// userModel holds the registered account model. The last registration wins.
 var userModel atomic.Pointer[UserModel]
 
-// RegisterUserModel makes m the account model for this process. gotail.New calls
-// it with Config.AuthUserModel; without one, accounts stay in the built-in
-// users table. It panics on a model that cannot be used, because that is a
-// programming error rather than a runtime condition.
+// RegisterUserModel makes m the account model for this process, and panics when it cannot
+// be used. gotail.New calls it with Config.AuthUserModel.
 func RegisterUserModel(m UserModel) {
 	if m == nil {
 		panic("auth: the account model is nil")
@@ -72,9 +53,7 @@ func RegisterUserModel(m UserModel) {
 	userModel.Store(&m)
 }
 
-// elemType strips a pointer type, which is how the registry looks at a model:
-// whether it was registered as a value or as a pointer, rows are allocated as
-// pointers to it.
+// elemType strips a pointer type.
 func elemType(t reflect.Type) reflect.Type {
 	if t.Kind() == reflect.Pointer {
 		return t.Elem()
@@ -85,12 +64,9 @@ func elemType(t reflect.Type) reflect.Type {
 // userModelType is the concrete type of the registered model (never a pointer).
 func userModelType() reflect.Type { return elemType(reflect.TypeOf(UserPrototype())) }
 
-// defaultUserModel is the framework's own account model, used until a project
-// registers one.
 func defaultUserModel() UserModel { return &User{} }
 
-// UserPrototype returns the registered account model, which is what the
-// framework migrates and what new accounts are allocated from.
+// UserPrototype returns the registered account model.
 func UserPrototype() UserModel {
 	if m := userModel.Load(); m != nil {
 		return *m
@@ -98,9 +74,7 @@ func UserPrototype() UserModel {
 	return defaultUserModel()
 }
 
-// UserTable is the table accounts live in. The SQL that cannot go through GORM —
-// rbac counts and reassignments name the table directly — reads it from here,
-// so a custom model moves them along with it.
+// UserTable is the table accounts live in.
 func UserTable() string { return UserPrototype().TableName() }
 
 // NewUser allocates an empty account of the registered model.
@@ -108,29 +82,22 @@ func NewUser() UserModel {
 	return reflect.New(userModelType()).Interface().(UserModel)
 }
 
-// ResetUserModel puts the built-in account model back. gotail.New calls it when
-// Config names no model, which is what keeps a process that builds several apps
-// (a test suite) from inheriting the previous one's accounts.
+// ResetUserModel puts the built-in account model back.
 func ResetUserModel() { userModel.Store(nil) }
 
-// UserStore reads and writes accounts of the registered model. Every row is
-// allocated from that model, so custom fields come along; base fields are
-// reached through Base().
+// UserStore reads and writes accounts of the registered model.
 type UserStore struct {
 	db *gorm.DB
 }
 
-// NewUserStore builds a store over db. The account model itself is the
-// process-wide registration, so the store follows it.
+// NewUserStore builds a store over db.
 func NewUserStore(db *gorm.DB) *UserStore { return &UserStore{db: db} }
 
 // DB exposes the underlying handle (for project queries against the same table).
 func (s *UserStore) DB() *gorm.DB { return s.db }
 
-// query is the model-shaped query builder, so every read targets the registered
-// table rather than a hardcoded one. It allocates a fresh instance to model the
-// query with: the registered prototype is shared and must not carry values into
-// a condition.
+// query starts a query on the registered model's table. It uses NewUser because the
+// registered model itself is shared by all requests.
 func (s *UserStore) query(ctx context.Context) *gorm.DB {
 	return s.db.WithContext(ctx).Model(NewUser())
 }
@@ -210,17 +177,12 @@ func (s *UserStore) TouchLastLogin(ctx context.Context, id uint, at time.Time) e
 		Update("last_login_at", at).Error
 }
 
-// Authenticate verifies email/password and returns the active account, recording
-// the sign-in. It is the registry-aware form of Authenticate.
-//
-// An account that does not exist still pays for a bcrypt comparison (see
-// absentPasswordHash): the answer is the same either way, and it has to take the
-// same time either way, or the response time tells an attacker which addresses
-// have accounts.
+// Authenticate verifies email/password and returns the active account, recording the
+// sign-in. An unknown email still costs one bcrypt comparison, so that the response time
+// does not reveal which addresses have accounts.
 func (s *UserStore) Authenticate(ctx context.Context, email, password string) (UserModel, error) {
 	u, err := s.ByEmail(ctx, email)
 	if err != nil {
-		// Burn the same work an existing account would have cost.
 		CheckPassword(absentPasswordHash(), password)
 		return nil, ErrInvalidCredentials
 	}
@@ -239,10 +201,8 @@ func (s *UserStore) Authenticate(ctx context.Context, email, password string) (U
 	return u, nil
 }
 
-// absentPasswordHash is a real bcrypt hash of a value nobody can supply, compared
-// against when the account does not exist so that a missing account and a wrong
-// password cost the same. It is computed once, at first use, because generating
-// it per attempt would itself be a difference.
+// absentPasswordHash is what Authenticate compares with when the account does not exist.
+// It is made once: hashing on every attempt would itself show in the response time.
 var absentPasswordHash = sync.OnceValue(func() string {
 	// The password is random and thrown away: only the cost matters.
 	buf := make([]byte, 32)
@@ -256,6 +216,5 @@ var absentPasswordHash = sync.OnceValue(func() string {
 	return hash
 })
 
-// ErrNoAccountModel is returned when an account model is required but none could
-// be allocated (a mistake in a custom model's definition).
+// ErrNoAccountModel means that no account model could be allocated. Unused.
 var ErrNoAccountModel = errors.New("auth: no account model registered")

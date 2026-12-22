@@ -8,9 +8,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// projectAccount is a project's own account model: the base fields plus the two
-// the project adds. Base() is promoted from the embedded auth.User, so no method
-// beyond TableName is needed to satisfy auth.UserModel.
+// projectAccount is a project's own account model.
 type projectAccount struct {
 	auth.User
 	JobTitle string  `json:"job_title"`
@@ -37,7 +35,6 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 		t.Fatalf("NewUser allocated %T", auth.NewUser())
 	}
 
-	// Creating through the framework fills the base fields of the project's row.
 	created, err := auth.CreateSuperuser(db, "Owner@Example.com", "pw-owner", "Olive", "Owner")
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +52,6 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatalf("ByEmail returned %T, want the project's own model", u)
 	}
-	// The project writes its own fields through the model it registered.
 	timezone := "Europe/Stockholm"
 	account.JobTitle = "Maintainer"
 	account.Timezone = &timezone
@@ -63,7 +59,6 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// And reads them back, with the base fields intact.
 	again, err := store.ByID(context.Background(), created.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +71,6 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 		t.Errorf("base fields = %+v", got.Base())
 	}
 
-	// Sign-in reads the project's table too.
 	signedIn, err := auth.Authenticate(db, "owner@example.com", "pw-owner")
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
@@ -85,12 +79,10 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 		t.Errorf("Authenticate = %+v", signedIn)
 	}
 
-	// Counting superusers (the first-admin guard) follows the registration.
 	if n, err := auth.CountSuperusers(context.Background(), db); err != nil || n != 1 {
 		t.Errorf("CountSuperusers = %d, %v", n, err)
 	}
 
-	// Listing allocates the project's model for every row.
 	list, err := store.List(context.Background(), "email ASC")
 	if err != nil || len(list) != 1 {
 		t.Fatalf("List = %d rows, %v", len(list), err)
@@ -99,7 +91,6 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 		t.Fatalf("List returned %T", list[0])
 	}
 
-	// The built-in table is never touched once a project registers a model.
 	if db.Migrator().HasTable("users") {
 		t.Error("the built-in users table was migrated alongside the project's model")
 	}
@@ -108,8 +99,6 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 func TestAccountModelRegistrationGuards(t *testing.T) {
 	defer auth.ResetUserModel()
 
-	// The built-in model's table is taken: two models sharing it would split the
-	// same rows between them.
 	shared := &sharedTableAccount{}
 	if !panics(func() { auth.RegisterUserModel(shared) }) {
 		t.Error("registering a custom model on the built-in table did not panic")
@@ -118,7 +107,7 @@ func TestAccountModelRegistrationGuards(t *testing.T) {
 		t.Error("registering a nil model did not panic")
 	}
 
-	// Registering the built-in model is fine, and leaves the framework as it was.
+	// Registering the built-in model is allowed.
 	auth.RegisterUserModel(&auth.User{})
 	if auth.UserTable() != "users" {
 		t.Errorf("UserTable = %q", auth.UserTable())
@@ -128,7 +117,6 @@ func TestAccountModelRegistrationGuards(t *testing.T) {
 // sharedTableAccount is a project model that failed to name its own table.
 type sharedTableAccount struct{ auth.User }
 
-// panics reports whether fn panicked.
 func panics(fn func()) (panicked bool) {
 	defer func() { panicked = recover() != nil }()
 	fn()

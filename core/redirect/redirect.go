@@ -1,15 +1,5 @@
-// Package redirect implements the redirects table: a path that used to mean
-// something, and where it should go now.
-//
-// A redirect is a row rather than a flag on a page, because it has to outlive
-// the thing it points at: a page's path is unique, so the old path cannot stay
-// on the page row, and the whole point of the feature is a URL that no longer
-// resolves. Nothing creates a redirect automatically — a slug change is someone
-// deciding to change a URL, and an editor who wants the old one to keep working
-// says so — so every row here is something a person meant.
-//
-// Redirects are per site: the same path means different things on different
-// hosts, and each site has its own root page to resolve against.
+// Package redirect stores the redirects of a site: an old path, and where it goes now.
+// They are made by hand: GoTail creates none when a slug changes.
 package redirect
 
 import (
@@ -25,12 +15,8 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// Redirect is one mapping: a path on a site, and where it should send a visitor.
-//
-// Exactly one destination is set. A page destination follows the page, so it
-// keeps working when the page is moved again; a URL destination is a literal
-// address, for the things a page cannot express — a file, another site, a path
-// that never was a page here.
+// Redirect sends a path of a site to a page or to a URL, never both. A page destination
+// follows the page when it moves.
 type Redirect struct {
 	ID     uint `gorm:"primaryKey" json:"id"`
 	SiteID uint `gorm:"uniqueIndex:idx_redirect_target;not null" json:"site_id"`
@@ -40,10 +26,7 @@ type Redirect struct {
 	PageID *uint `gorm:"index" json:"page_id"`
 	// URL is the address to send visitors to, when it is not a page.
 	URL string `gorm:"size:1000" json:"url"`
-	// Temporary marks a 302 rather than the usual 301. It stores the exception
-	// on purpose: the zero value is a permanent redirect, which is what a
-	// redirect almost always is (somebody fixing an old URL), so a row created
-	// by hand, by SQL or by the screen all mean the same thing by default.
+	// Temporary marks a 302 instead of the usual 301.
 	Temporary bool      `gorm:"not null;default:false" json:"temporary"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -58,12 +41,10 @@ var ErrInvalid = errors.New("redirect: invalid")
 // ErrExists is returned when the path already has a redirect on this site.
 var ErrExists = errors.New("redirect: this path already has a redirect")
 
-// ErrPathInUse is returned when the path belongs to a live page, which would
-// make the redirect unreachable: a page that resolves wins over a redirect.
+// ErrPathInUse is returned when a live page serves the path, since the page would win.
 var ErrPathInUse = errors.New("redirect: a live page already serves this path")
 
-// ErrSelf is returned when a redirect's destination is the path it answers
-// for: a page sent to its own URL, which can only ever be a loop.
+// ErrSelf is returned when the destination page is served at the redirect's own path.
 var ErrSelf = errors.New("redirect: a page cannot be redirected to its own URL")
 
 // Store reads and writes redirects.
@@ -101,8 +82,8 @@ func (s *Store) Get(ctx context.Context, id uint) (*Redirect, error) {
 	return &out, nil
 }
 
-// Create stores a redirect after checking that it can work: one destination, a
-// path nothing live is already serving, and no redirect on that path yet.
+// Create stores a redirect. The path must be free of live pages and other redirects, and
+// a destination page must be published.
 func (s *Store) Create(ctx context.Context, r *Redirect) error {
 	r.OldPath = NormalizePath(r.OldPath)
 	if err := validate(r); err != nil {
@@ -120,9 +101,7 @@ func (s *Store) Create(ctx context.Context, r *Redirect) error {
 	return nil
 }
 
-// Update changes an existing redirect's destination and permanence. The path it
-// answers for is fixed at creation — a redirect that changes its own path is a
-// different redirect — and the site never changes.
+// Update changes where a redirect goes. Its path and site never change.
 func (s *Store) Update(ctx context.Context, r *Redirect) error {
 	stored, err := s.Get(ctx, r.ID)
 	if err != nil {
@@ -144,9 +123,7 @@ func (s *Store) Update(ctx context.Context, r *Redirect) error {
 	return nil
 }
 
-// Delete removes one redirect. Deleting a redirect that is not there is not an
-// error: the intent ("this path should stop redirecting") is satisfied either
-// way, which matters when the caller is cascade-deleting.
+// Delete removes one redirect. A missing one is not an error.
 func (s *Store) Delete(ctx context.Context, id uint) error {
 	if err := s.db.WithContext(ctx).Delete(&Redirect{}, id).Error; err != nil {
 		return fmt.Errorf("redirect: deleting: %w", err)
@@ -154,9 +131,7 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-// DeleteByPage drops every redirect that points at a page — what happens when
-// the page itself goes away. A redirect to a page that no longer exists is worse
-// than no redirect: it promises a destination it cannot deliver.
+// DeleteByPage deletes every redirect that points at a page.
 func (s *Store) DeleteByPage(ctx context.Context, pageID uint) (int64, error) {
 	res := s.db.WithContext(ctx).Where("page_id = ?", pageID).Delete(&Redirect{})
 	if res.Error != nil {
@@ -165,8 +140,7 @@ func (s *Store) DeleteByPage(ctx context.Context, pageID uint) (int64, error) {
 	return res.RowsAffected, nil
 }
 
-// CountByPage reports how many redirects point at a page, so a delete
-// confirmation can say what else goes with it.
+// CountByPage reports how many redirects point at a page.
 func (s *Store) CountByPage(ctx context.Context, pageID uint) (int64, error) {
 	var n int64
 	err := s.db.WithContext(ctx).Model(&Redirect{}).Where("page_id = ?", pageID).Count(&n).Error
@@ -176,18 +150,14 @@ func (s *Store) CountByPage(ctx context.Context, pageID uint) (int64, error) {
 	return n, nil
 }
 
-// checkPathFree refuses a path a live page already serves. A redirect from a
-// path that resolves is dead weight a reader can never reach, because the page
-// is found first. A path served by a draft is fine: a draft serves nothing, and
-// the redirect is what a visitor gets until the page is published.
+// checkPathFree refuses a path that a live page serves, and a destination page that is
+// not published or is served at that path.
 func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 	site, err := s.site(ctx, r.SiteID)
 	if err != nil {
 		return err
 	}
-	// The path is compared as the public URL it is, not as a tree path: the two
-	// differ whenever the site's root is not the top of the tree, and the URL is
-	// what the redirect is keyed by.
+	// OldPath is relative to the site's root page, not to the top of the tree.
 	var root page.BasePage
 	if err := s.db.WithContext(ctx).Select("path").First(&root, site.RootPageID).Error; err != nil {
 		return fmt.Errorf("redirect: reading the site root: %w", err)
@@ -199,11 +169,6 @@ func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 	if live {
 		return ErrPathInUse
 	}
-	// A page destination that is served at the path this redirect answers for
-	// is a page sent to itself. Nothing creates that on purpose — it is what an
-	// editor picks by mistake, choosing the page they are looking at — and it
-	// could never serve: the page is found first, and following it would only
-	// arrive back where it started.
 	if r.PageID != nil && *r.PageID != 0 {
 		target, err := s.livePage(ctx, *r.PageID)
 		if err != nil {
@@ -216,9 +181,7 @@ func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 	return nil
 }
 
-// livePageAtURL reports whether a published page in the site rooted at rootPath
-// is served at the site-relative url: one indexed lookup, since a URL names at
-// most one page.
+// livePageAtURL reports whether a live page is served at url, relative to rootPath.
 func (s *Store) livePageAtURL(ctx context.Context, rootPath page.Ltree, url string) (bool, error) {
 	var n int64
 	if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
@@ -246,15 +209,12 @@ func (s *Store) pagePath(ctx context.Context, pageID uint) (page.Ltree, error) {
 	return p.Path, nil
 }
 
-// validate enforces the shape of a redirect: one destination, and a path that
-// can actually be asked for.
+// validate checks that a redirect has a usable path and exactly one destination.
 func validate(r *Redirect) error {
 	if r.SiteID == 0 {
 		return fmt.Errorf("%w: no site", ErrInvalid)
 	}
 	if r.OldPath == "" || r.OldPath == "/" {
-		// "/" is the site root, which always resolves to the root page: there
-		// is nothing to redirect, and storing it would shadow the whole site.
 		return fmt.Errorf("%w: the path must be a path below the site root", ErrInvalid)
 	}
 	hasPage := r.PageID != nil && *r.PageID != 0
@@ -274,18 +234,14 @@ func validate(r *Redirect) error {
 	return nil
 }
 
-// ValidateURL checks a URL destination: an absolute URL with a host, a
-// protocol-relative address, or a site-relative path. Anything else — a bare
-// word, a mail address — would be stored and then sent as a Location header that
-// means nothing.
+// ValidateURL checks a URL destination: an http or https URL, a protocol-relative one, a
+// path from the site root, or "#".
 func ValidateURL(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return fmt.Errorf("%w: empty URL", ErrInvalid)
 	}
 	if raw == "#" {
-		// A hash keeps visitors on the page they are on, which a redirect to a
-		// path cannot express; it is legal in a Location header all the same.
 		return nil
 	}
 	if strings.HasPrefix(raw, "//") {
@@ -306,22 +262,17 @@ func ValidateURL(raw string) error {
 	}
 }
 
-// NormalizePath puts a path in the one shape the table stores: leading slash,
-// no trailing slash, no neighbouring slashes. "/About-Us/" and "about-us" are
-// the same request, so they have to be the same row.
+// NormalizePath puts a path in the form that is stored: a leading slash, no trailing or
+// doubled slashes, no query or fragment.
 func NormalizePath(p string) string {
 	p = strings.TrimSpace(p)
 	if p == "" {
 		return ""
 	}
-	// A path pasted from a browser arrives with a query string or a fragment;
-	// only the path takes part in matching.
 	if i := strings.IndexAny(p, "?#"); i >= 0 {
 		p = p[:i]
 	}
-	// A full URL is reduced to its path. Only a scheme is stripped this way: a
-	// path starting with "//" is not a host, and treating it as one would turn
-	// "//about-us//team" into just "/team".
+	// A full URL is reduced to its path. "//about-us" is a path here, not a host.
 	if strings.Contains(p, "://") {
 		if u, err := url.Parse(p); err == nil && u.Host != "" {
 			p = u.Path
@@ -339,11 +290,8 @@ func NormalizePath(p string) string {
 	return "/" + strings.Join(parts, "/")
 }
 
-// isUniqueViolation reports whether the error is a duplicate key, which is how
-// the unique index on (site, path) reports that a path already has a redirect.
-// The drivers word it differently — SQLite says "UNIQUE constraint failed",
-// Postgres "duplicate key value violates unique constraint" — and neither
-// surfaces a typed error through this path, so the text is what is left.
+// isUniqueViolation recognizes a duplicate key by its message, which SQLite and
+// PostgreSQL word differently.
 func isUniqueViolation(err error) bool {
 	if err == nil {
 		return false

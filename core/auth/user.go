@@ -22,10 +22,8 @@ type User struct {
 	LastName     string `gorm:"size:100"`
 	IsActive     bool   `gorm:"default:true"`
 	IsSuperuser  bool   `gorm:"default:false"`
-	// Role is the account's role name (see core/rbac for the built-in roles and
-	// their permissions). It is a plain string so this package stays free of
-	// policy semantics; the admin mirrors it into the permission enforcer when
-	// an account is created, edited or the server starts.
+	// Role is the name of the account's group. The admin copies it into the permission
+	// enforcer when the account is saved there, at sign-in and at startup.
 	Role        string `gorm:"size:50"`
 	LastLoginAt *time.Time
 	CreatedAt   time.Time
@@ -35,9 +33,7 @@ type User struct {
 // TableName pins the table name.
 func (User) TableName() string { return "users" }
 
-// Base returns the account record itself. A project's own account model embeds
-// User, which promotes this method: that is what lets such a model satisfy
-// UserModel without writing a line (see model.go).
+// Base returns the account record itself. A model that embeds User inherits it.
 func (u *User) Base() *User { return u }
 
 // HashPassword returns the bcrypt hash of password.
@@ -61,15 +57,12 @@ var (
 	ErrInactiveUser = errors.New("auth: user is inactive")
 )
 
-// NormalizeEmail lowercases and trims an address, so sign-in, account creation
-// and the audit log all agree on what an email is.
+// NormalizeEmail lowercases and trims an email address.
 func NormalizeEmail(email string) string {
 	return strings.TrimSpace(strings.ToLower(email))
 }
 
 // Authenticate verifies email/password and returns the active account's record.
-// It reads through the registered account model (see model.go), so a project
-// that brought its own finds its accounts where it put them.
 func Authenticate(db *gorm.DB, email, password string) (*User, error) {
 	u, err := NewUserStore(db).Authenticate(context.Background(), email, password)
 	if err != nil {
@@ -78,8 +71,7 @@ func Authenticate(db *gorm.DB, email, password string) (*User, error) {
 	return u.Base(), nil
 }
 
-// CreateSuperuser creates the first admin account (the createsuperuser
-// command), of the registered account model, and returns its account record.
+// CreateSuperuser creates a superuser account of the registered account model.
 func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (*User, error) {
 	email = NormalizeEmail(email)
 	if email == "" || password == "" {
@@ -103,10 +95,7 @@ func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (
 	return b, nil
 }
 
-// CountSuperusers counts the superuser accounts of the registered model. Both
-// the framework (the first-admin setup link) and the admin (the last-superuser
-// guard) ask this of the table accounts actually live in, so it goes through the
-// registry rather than naming a model.
+// CountSuperusers counts the superuser accounts.
 func CountSuperusers(ctx context.Context, db *gorm.DB) (int64, error) {
 	return NewUserStore(db).Count(ctx, "is_superuser = ?", true)
 }

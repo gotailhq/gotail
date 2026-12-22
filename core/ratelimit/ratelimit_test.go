@@ -7,13 +7,7 @@ import (
 	"github.com/gotailhq/gotail/core/ratelimit"
 )
 
-// fakeClock is a clock a test moves by hand. A limiter's whole job is time, so
-// testing it against the real clock would mean sleeping for the backoff.
-//
-// It stands still until advance is called, so a test reads exactly the delays it
-// set up: failures recorded in a row are simultaneous, which is what a burst of
-// attempts looks like from the limiter's point of view, and every assertion can
-// compare durations exactly.
+// fakeClock stands still until advance moves it.
 type fakeClock struct{ t time.Time }
 
 func newClock() *fakeClock { return &fakeClock{t: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)} }
@@ -56,7 +50,6 @@ func TestDelayIsCappedSoTheAccountIsNeverPermanentlyLocked(t *testing.T) {
 	clock := newClock()
 	l := ratelimit.New(1, time.Second, time.Hour).SetClock(clock.now)
 
-	// Far more failures than it takes to reach the ceiling.
 	var d time.Duration
 	for i := 0; i < 200; i++ {
 		d = l.Fail("a@b.test")
@@ -65,8 +58,6 @@ func TestDelayIsCappedSoTheAccountIsNeverPermanentlyLocked(t *testing.T) {
 		t.Fatalf("delay after 200 failures = %v, want the 2m ceiling", d)
 	}
 
-	// The ceiling is a wait, not a lockout: after it passes the key is allowed
-	// again, with no administrative action.
 	if l.Allow("a@b.test") {
 		t.Fatal("key allowed during the backoff")
 	}
@@ -157,8 +148,6 @@ func TestQuietKeysAreForgotten(t *testing.T) {
 	}
 }
 
-// TestPruneKeepsTheMapBounded covers the memory side: an attacker cycling
-// through keys must not be able to grow the limiter without limit.
 func TestPruneKeepsTheMapBounded(t *testing.T) {
 	clock := newClock()
 	l := ratelimit.New(1, time.Second, time.Minute).SetClock(clock.now)
@@ -177,8 +166,6 @@ func TestPruneKeepsTheMapBounded(t *testing.T) {
 }
 
 func TestNewReplacesValuesThatWouldDisableTheLimiter(t *testing.T) {
-	// A max of 0 would otherwise mean "never limit", which reads as protection
-	// while providing none.
 	l := ratelimit.New(0, 0, 0).SetClock(newClock().now)
 	if l.Max() < 1 {
 		t.Fatalf("Max = %d, want a usable default", l.Max())

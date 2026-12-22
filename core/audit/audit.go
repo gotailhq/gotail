@@ -1,11 +1,5 @@
-// Package audit records what happened in the admin: who did what, to which
-// object, from where, and when.
-//
-// Rows are written by the admin server (one middleware covers every
-// state-changing request, so a new route is audited the moment it is
-// registered) and read back through the audit API for the Audit log screen.
-// Nothing here renders or authorizes anything: the caller decides who may read
-// the log, this package only stores and queries it.
+// Package audit stores and queries the admin's audit log: who did what, to which object,
+// from where, and when. It does not check who may read the log.
 package audit
 
 import (
@@ -18,26 +12,19 @@ import (
 	"gorm.io/gorm"
 )
 
-// Entry is one recorded action.
-//
-// UserID is nil for an action nobody was signed in for — a failed sign-in, or a
-// system action — which is exactly the case the log is most useful for, so the
-// attempted identity is kept in Details instead of being dropped.
+// Entry is one recorded action. UserID is nil when nobody was signed in, as in a failed
+// sign-in; Details then holds the email address that was tried.
 type Entry struct {
 	ID         uint   `gorm:"primarykey" json:"id"`
 	UserID     *uint  `gorm:"index" json:"user_id,omitempty"`
 	Action     string `gorm:"size:100;not null;index" json:"action"`
 	ObjectType string `gorm:"size:100;index" json:"object_type,omitempty"`
 	ObjectID   *uint  `json:"object_id,omitempty"`
-	// Details is a small JSON object (object title, target account, a short
-	// summary). Secrets are never written here: see Store.Record.
+	// Details is a small JSON object. It must not hold secrets.
 	Details string `gorm:"type:text" json:"details,omitempty"`
-	// IPAddress is the requesting client address as plain text, so the table
-	// works on SQLite and Postgres alike (Postgres INET is not used).
+	// IPAddress is text, so that the column works on SQLite and PostgreSQL alike.
 	IPAddress string `gorm:"size:64" json:"ip_address,omitempty"`
-	// Status is the HTTP status of the request, so a refused action ("tried to
-	// publish, was not allowed") is visible as such rather than looking like a
-	// success.
+	// Status is the HTTP status of the request. 400 and above means that it failed.
 	Status    int       `json:"status,omitempty"`
 	CreatedAt time.Time `gorm:"index" json:"created_at"`
 }
@@ -45,9 +32,7 @@ type Entry struct {
 // TableName pins the table name.
 func (Entry) TableName() string { return "audit_log" }
 
-// Action constants. The admin derives most of them from the route it handled
-// (see admin/audit.go); these are the ones recorded by hand because no route
-// shape describes them.
+// Actions the admin records by hand. It derives the others from the route.
 const (
 	ActionLogin         = "login"
 	ActionLoginFailed   = "login.failed"
@@ -71,9 +56,8 @@ func Migrate(db *gorm.DB) error {
 	return nil
 }
 
-// Record writes one entry. Recording must never undo the action it describes,
-// so a nil store or a database failure is returned to the caller, which logs it
-// rather than failing the request.
+// Record writes one entry. A caller should log the error rather than fail the action that
+// the entry describes.
 func (s *Store) Record(ctx context.Context, e Entry) error {
 	if s == nil || s.db == nil {
 		return errors.New("audit: no store")
@@ -84,9 +68,7 @@ func (s *Store) Record(ctx context.Context, e Entry) error {
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = time.Now().UTC()
 	}
-	// Defence in depth: the admin already keeps secrets out of Details, but a
-	// value that slips through must not end up in a log anyone with audit:view
-	// can read.
+	// A second line of defence: anyone with audit:view can read the log.
 	e.Details = scrub(e.Details)
 	if err := s.db.WithContext(ctx).Create(&e).Error; err != nil {
 		return fmt.Errorf("audit: recording %q: %w", e.Action, err)
@@ -97,8 +79,7 @@ func (s *Store) Record(ctx context.Context, e Entry) error {
 // secretKeys are the JSON keys never stored, matched case-insensitively.
 var secretKeys = []string{`"password"`, `"password_hash"`, `"passwordhash"`, `"token"`, `"secret"`, `"session"`}
 
-// scrub returns json with secret-looking keys removed, or "" when the value
-// cannot be stored safely.
+// scrub replaces details that hold a secret, and cuts long ones.
 func scrub(json string) string {
 	if strings.TrimSpace(json) == "" {
 		return ""
@@ -119,36 +100,26 @@ func scrub(json string) string {
 
 // Filter selects entries. Zero values mean "no filter".
 type Filter struct {
-	// Query matches the action, object type, details, address and — through
-	// ActorsByWord — the account that acted.
+	// Query matches the action, object type, details and address, and through
+	// ActorsByWord the account that acted.
 	Query string
 	// Action is an exact action match ("page.publish").
 	Action     string
 	ObjectType string
 	UserID     uint
-	// ActorsByWord lets a searched word match the account that acted: the caller
-	// resolves a word (part of an email, say) to account ids and passes them here,
-	// keyed by the word in the form QueryWords returns.
-	//
-	// Per word rather than per query, so "anna publish" finds what Anna published:
-	// "anna" matches her rows as an actor while "publish" matches the action, and
-	// the entry has to satisfy both. It stays keyed by the caller because this
-	// package knows nothing about accounts, which is also what keeps the store
-	// usable without a users table.
+	// ActorsByWord maps a word of Query, as QueryWords returns it, to the accounts it
+	// names, so that a search can match who acted.
 	ActorsByWord map[string][]uint
 	// FailedOnly keeps the refusals (4xx and 5xx rows).
 	FailedOnly bool
-	// From and To bound CreatedAt. Both are optional; From is inclusive and To
-	// is exclusive, so a whole day is expressed as [day, next day) and does not
-	// depend on the clock of whoever is reading the log.
+	// From is inclusive and To is exclusive.
 	From    time.Time
 	To      time.Time
 	Page    int
 	PerPage int // 0 = no limit
 }
 
-// List returns one page of entries, newest first, with the total count for the
-// whole filtered set.
+// List returns one page of entries, newest first, and the total that match the filter.
 func (s *Store) List(ctx context.Context, f Filter) ([]Entry, int64, error) {
 	if s == nil || s.db == nil {
 		return nil, 0, errors.New("audit: no store")
@@ -173,19 +144,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Entry, int64, error) {
 		q = q.Where("created_at < ?", f.To) // exclusive: [From, To)
 	}
 	if f.Query != "" {
-		// Word by word, in any order, every word having to match somewhere: "delete
-		// group" and "group delete" find the same entries, and so does a word from
-		// the action together with one from the details. The words may land in
-		// different columns — that is the point — so a value stored as
-		// "group.delete" is found by searching "group delete".
-		//
-		// Each group is parenthesised because GORM joins conditions with AND: an OR
-		// left unwrapped would let the rest of a filtered, paged request bind to its
-		// last alternative.
-		//
-		// Who did it is matched through ActorsByWord rather than by reading the
-		// users table here: this package stores rows and knows nothing about
-		// accounts, which is also what keeps it usable without one.
+		// Every word must match somewhere, in any order and in any column.
 		for _, word := range QueryWords(f.Query) {
 			pattern := likePattern(word)
 			cond := `(action LIKE ? ESCAPE '\' OR object_type LIKE ? ESCAPE '\' OR details LIKE ? ESCAPE '\' OR ip_address LIKE ? ESCAPE '\'`
@@ -226,8 +185,7 @@ func (s *Store) Get(ctx context.Context, id uint) (*Entry, error) {
 	return &e, nil
 }
 
-// Actions returns the distinct actions recorded, newest first, for the filter
-// dropdown on the Audit log screen.
+// Actions returns the distinct recorded actions, sorted by name.
 func (s *Store) Actions(ctx context.Context) ([]string, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("audit: no store")
@@ -261,12 +219,8 @@ func (s *Store) PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error
 	return res.RowsAffected, res.Error
 }
 
-// likePattern builds a SQL LIKE substring pattern with % and _ escaped, so a
-// literal search term is not treated as wildcards. Pair with ESCAPE '\'.
-// QueryWords splits a search into the words it is made of, lowercased, keeping
-// each word once: a word repeated cannot match more than it already does. It is
-// exported so a caller resolving words to accounts (Filter.ActorsByWord) splits
-// the query exactly the way the search does.
+// QueryWords splits a search into its lowercased words, each one once. Its words are the
+// keys of Filter.ActorsByWord.
 func QueryWords(query string) []string {
 	fields := strings.Fields(query)
 	out := make([]string, 0, len(fields))
@@ -282,6 +236,7 @@ func QueryWords(query string) []string {
 	return out
 }
 
+// likePattern builds a LIKE substring pattern. Pair it with ESCAPE '\'.
 func likePattern(q string) string {
 	q = strings.ReplaceAll(q, `\`, `\\`)
 	q = strings.ReplaceAll(q, "%", `\%`)

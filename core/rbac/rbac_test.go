@@ -12,8 +12,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// storeEnv is a role store on a fresh test database, migrated and seeded
-// exactly the way the admin server opens it at startup.
+// storeEnv is a role store on a fresh, seeded test database.
 type storeEnv struct {
 	db  *gorm.DB
 	en  *rbac.Enforcer
@@ -38,8 +37,6 @@ func TestSplitPerm(t *testing.T) {
 	}
 }
 
-// TestNoPoliciesWithoutStore: the enforcer starts empty, so a project that
-// never opens a role store grants nothing.
 func TestNoPoliciesWithoutStore(t *testing.T) {
 	en := rbac.NewEnforcer()
 	en.AssignRole("user:1", rbac.RoleAdmin)
@@ -69,7 +66,6 @@ func TestBuiltInRolesSeeded(t *testing.T) {
 		}
 	}
 
-	// Seeding is idempotent: reopening the store keeps the rows as they are.
 	if err := env.sto.EnsureStorage(); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +148,6 @@ func TestNoRoleNoAccess(t *testing.T) {
 
 func TestCustomPolicy(t *testing.T) {
 	env := setup(t)
-	// Direct per-user policy (no role link needed).
 	env.en.AddPolicy("user:9", "page", "publish")
 	if !env.en.HasPerm("user:9", rbac.PermPagePublish) {
 		t.Error("custom direct policy not effective")
@@ -161,7 +156,6 @@ func TestCustomPolicy(t *testing.T) {
 		t.Error("unrelated action should be denied")
 	}
 
-	// A direct policy survives role changes: it is not stored as a role link.
 	env.en.SetRole("user:9", rbac.RoleViewer)
 	env.en.SetRole("user:9", "")
 	if !env.en.HasPerm("user:9", rbac.PermPagePublish) {
@@ -172,8 +166,6 @@ func TestCustomPolicy(t *testing.T) {
 	}
 }
 
-// TestCustomGroup covers a group created the way the admin creates one: a row
-// plus its permission rows, which is all the enforcer needs.
 func TestCustomGroup(t *testing.T) {
 	env := setup(t)
 	if err := env.sto.CreateRole(rbac.Role{
@@ -203,8 +195,6 @@ func TestCustomGroup(t *testing.T) {
 	}
 }
 
-// TestGroupPermissionUpdateIsImmediate: editing a group's matrix changes what
-// its members may do on the next check, without restarting anything.
 func TestGroupPermissionUpdateIsImmediate(t *testing.T) {
 	env := setup(t)
 	env.en.AssignRole("user:11", rbac.RoleEditor)
@@ -224,7 +214,6 @@ func TestGroupPermissionUpdateIsImmediate(t *testing.T) {
 	if env.en.HasPerm("user:11", rbac.PermPagePublish) {
 		t.Error("revoked permission still granted")
 	}
-	// The edit persists across a reload (i.e. a server restart).
 	if err := env.sto.Reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -233,19 +222,10 @@ func TestGroupPermissionUpdateIsImmediate(t *testing.T) {
 	}
 }
 
-// TestGroupGuards covers the rules that keep a project from locking itself out
-// and from silently dropping access: a group in use cannot be deleted, and
-// unknown permission keys are dropped.
-//
-// A group goTail seeded is guarded only by the accounts holding it: a project
-// with no use for the default groups can rename or delete them, which the two
-// tests below this one cover.
 func TestGroupGuards(t *testing.T) {
 	env := setup(t)
 
 	if err := env.sto.DeleteRole(rbac.RoleViewer); err == nil {
-		// The viewer group holds no accounts in this fixture, so deleting it is
-		// allowed — and then it is gone.
 		if _, err := env.sto.Role(rbac.RoleViewer); !errors.Is(err, gorm.ErrRecordNotFound) {
 			t.Errorf("deleted group still present: %v", err)
 		}
@@ -253,7 +233,6 @@ func TestGroupGuards(t *testing.T) {
 		t.Errorf("an unused group could not be deleted: %v", err)
 	}
 
-	// A custom group that accounts still hold cannot be deleted.
 	if err := env.sto.CreateRole(rbac.Role{Name: "author"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
@@ -263,14 +242,12 @@ func TestGroupGuards(t *testing.T) {
 	if err := env.sto.DeleteRole("author"); err == nil {
 		t.Error("group in use was deleted")
 	}
-	// The same guard protects the groups goTail seeded.
 	if err := env.db.Create(&auth.User{Email: "v@test.dev", PasswordHash: "x", IsActive: true, Role: rbac.RoleEditor}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := env.sto.DeleteRole(rbac.RoleEditor); err == nil {
 		t.Error("seeded group in use was deleted")
 	}
-	// The account is removed from the group, then the group goes.
 	if err := env.db.Where("email = ?", "a@test.dev").Delete(&auth.User{}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -281,17 +258,14 @@ func TestGroupGuards(t *testing.T) {
 		t.Errorf("group still present after delete: %v", err)
 	}
 
-	// A duplicate name is refused.
 	if err := env.sto.CreateRole(rbac.Role{Name: rbac.RoleAdmin}, nil); !errors.Is(err, rbac.ErrRoleExists) {
 		t.Errorf("duplicate name accepted: %v", err)
 	}
-	// Names are validated (after normalization: "Upper" is stored as "upper").
 	for _, bad := range []string{"", "with space", "-leading", "1digit", "under_score!"} {
 		if err := env.sto.CreateRole(rbac.Role{Name: bad}, nil); err == nil {
 			t.Errorf("invalid name %q accepted", bad)
 		}
 	}
-	// Unknown permission keys are dropped instead of being stored.
 	if err := env.sto.CreateRole(rbac.Role{Name: "auditor"}, []rbac.Perm{rbac.PermAuditView, "wizard:cast"}); err != nil {
 		t.Fatal(err)
 	}
@@ -304,14 +278,9 @@ func TestGroupGuards(t *testing.T) {
 	}
 }
 
-// TestUpgradeFromAPreSeededProject covers a project whose groups table predates
-// the seed marker: it must not be seeded again (the rows are the project's,
-// possibly with a group deleted on purpose), and its untouched defaults are
-// still labelled as defaults.
 func TestUpgradeFromAPreSeededProject(t *testing.T) {
 	db := testutil.NewTestDB(t, &auth.User{})
-	// The old schema: groups and permissions, no seed marker, two of the
-	// defaults as an earlier version wrote them and one already deleted.
+	// The old schema: no seed marker, and the editor and moderator defaults deleted.
 	if err := db.AutoMigrate(&rbac.Role{}, &rbac.RolePermission{}); err != nil {
 		t.Fatal(err)
 	}
@@ -323,8 +292,7 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 	if err := db.Create(&roles).Error; err != nil {
 		t.Fatal(err)
 	}
-	// Admin and viewer still carry exactly the default matrices; "content" is
-	// the project's own, and the editor/moderator defaults were deleted.
+	// The viewer has its old default permissions, without admin:access.
 	perms := make([]rbac.RolePermission, 0, 24)
 	for _, p := range rbac.AllPermissions() {
 		perms = append(perms, rbac.RolePermission{RoleName: rbac.RoleAdmin, Permission: p.Key()})
@@ -339,8 +307,6 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 
 	en := rbac.NewEnforcer()
 	sto := rbac.NewStore(db, en)
-	// Opening the store is the migration: it must not try to insert the
-	// defaults over the existing rows.
 	if err := sto.EnsureStorage(); err != nil {
 		t.Fatalf("opening an existing project failed: %v", err)
 	}
@@ -368,8 +334,7 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 	if !viewer.IsBuiltIn {
 		t.Error("an untouched default group was not labelled as a default")
 	}
-	// Its stored matrix is kept, plus the one permission this build added: the
-	// upgrade grants it rather than taking the admin away from the group.
+	// The 6 stored permissions, plus admin:access from the upgrade.
 	if len(viewer.Permissions) != 7 {
 		t.Errorf("existing permissions were changed: %v", viewer.Permissions)
 	}
@@ -380,7 +345,6 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 	if content.IsBuiltIn {
 		t.Error("the project's own group was labelled as a default")
 	}
-	// The enforcer picked the stored matrix up.
 	en.AssignRole("user:1", rbac.RoleAdmin)
 	if !en.HasPerm("user:1", rbac.PermPageCreate) {
 		t.Error("policies were not loaded from an existing project")
@@ -389,14 +353,11 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 	if !en.HasPerm("user:2", rbac.PermPageView) || en.HasPerm("user:2", rbac.PermPageEdit) {
 		t.Error("a stored matrix was not enforced as stored")
 	}
-	// The editor and moderator defaults were deleted before the upgrade and
-	// must stay deleted.
 	for _, gone := range []string{rbac.RoleEditor, rbac.RoleModerator} {
 		if _, err := sto.Role(gone); !errors.Is(err, gorm.ErrRecordNotFound) {
 			t.Errorf("the %q group, deleted before the upgrade, came back: %v", gone, err)
 		}
 	}
-	// Reopening the store is a no-op for an upgraded project.
 	if err := sto.EnsureStorage(); err != nil {
 		t.Fatal(err)
 	}
@@ -405,13 +366,9 @@ func TestUpgradeFromAPreSeededProject(t *testing.T) {
 	}
 }
 
-// TestSeededGroupCanBeDeletedAndStaysDeleted: a project that does not need one
-// of goTail's default groups deletes it, and reopening the store — the admin
-// does that on every start — must not bring it back.
 func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 	env := setup(t)
 
-	// The seeded groups are labelled as goTail's defaults.
 	viewer, err := env.sto.Role(rbac.RoleViewer)
 	if err != nil {
 		t.Fatal(err)
@@ -427,14 +384,13 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 		t.Fatalf("group survived deletion: %v", err)
 	}
 
-	// Reopening the store (a server restart) re-runs the seeding path.
+	// A server restart runs the seeding path again.
 	if err := env.sto.EnsureStorage(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.sto.Role(rbac.RoleViewer); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Error("deleted default group came back after reopening the store")
 	}
-	// The other defaults are untouched, and their matrices are intact.
 	editor, err := env.sto.Role(rbac.RoleEditor)
 	if err != nil {
 		t.Fatal(err)
@@ -447,8 +403,6 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 		t.Error("policies were lost while reopening the store")
 	}
 
-	// The freed name can be reused, and the new group is the project's own: it
-	// carries no default matrix and is not labelled as a default.
 	if err := env.sto.CreateRole(rbac.Role{Name: rbac.RoleViewer, DisplayName: "Read only"}, []rbac.Perm{rbac.PermPageView}); err != nil {
 		t.Fatalf("deleted name cannot be reused: %v", err)
 	}
@@ -461,8 +415,6 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 	}
 }
 
-// TestSeededGroupCanBeRenamed: the defaults are ordinary groups, so a project
-// can call them what it likes.
 func TestSeededGroupCanBeRenamed(t *testing.T) {
 	env := setup(t)
 	if err := env.sto.UpdateRole(rbac.RoleViewer, rbac.Role{
@@ -484,8 +436,6 @@ func TestSeededGroupCanBeRenamed(t *testing.T) {
 	}
 }
 
-// TestGroupRenameMovesAccounts: renaming a group rewrites the accounts that
-// hold it, so nobody loses access to the group they were assigned.
 func TestGroupRenameMovesAccounts(t *testing.T) {
 	env := setup(t)
 	if err := env.sto.CreateRole(rbac.Role{Name: "author", DisplayName: "Author"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
@@ -506,12 +456,9 @@ func TestGroupRenameMovesAccounts(t *testing.T) {
 	if stored.Role != "writers" {
 		t.Errorf("account role after rename = %q, want writers", stored.Role)
 	}
-	// The enforcer link follows the rename by itself: no sign-in or restart is
-	// needed for a renamed group's members to keep their access.
 	if !env.en.HasPerm(fmt.Sprintf("user:%d", u.ID), rbac.PermPageCreate) {
 		t.Error("renamed group lost its permission")
 	}
-	// The old name is gone and the new one is usable again.
 	if _, err := env.sto.Role("author"); err == nil {
 		t.Error("old group name still resolves")
 	}
@@ -520,7 +467,6 @@ func TestGroupRenameMovesAccounts(t *testing.T) {
 	}
 }
 
-// TestUserCounts covers the counting the groups list and the delete guard use.
 func TestUserCounts(t *testing.T) {
 	env := setup(t)
 	for i, role := range []string{rbac.RoleEditor, rbac.RoleEditor, rbac.RoleViewer, ""} {
@@ -552,8 +498,6 @@ func TestUserCounts(t *testing.T) {
 	}
 }
 
-// TestPermissionCatalog: every permission belongs to exactly one catalog
-// section, which is what keeps the admin's checkbox matrix complete.
 func TestPermissionCatalog(t *testing.T) {
 	seen := map[string]bool{}
 	sections := rbac.PermissionGroups()
@@ -596,9 +540,6 @@ func TestPermissionCatalog(t *testing.T) {
 	}
 }
 
-// TestRegisterGroupsSection covers the extension point a project uses for its
-// own screens: a registered section and its permissions join the catalog, so
-// the groups editor offers them and a stored key survives validation.
 func TestRegisterGroupsSection(t *testing.T) {
 	products := rbac.RegisterGroupsSection("test_products", "Products", "Product screens.")
 	view := products.Add("product:view", "See products.")
@@ -624,8 +565,6 @@ func TestRegisterGroupsSection(t *testing.T) {
 		t.Errorf("stored permission = %+v", perm)
 	}
 
-	// The section is in the catalog, after the framework's own, and a project's
-	// permission is grantable and enforced like any other.
 	groups := rbac.PermissionGroups()
 	last := groups[len(groups)-1]
 	if last.Slug != "test_products" || len(last.Permissions) != 2 {
@@ -654,7 +593,6 @@ func TestRegisterGroupsSection(t *testing.T) {
 		t.Error("the group granted something it was not given")
 	}
 
-	// Registering the same slug or key twice is a programming error.
 	assertPanics(t, "duplicate section", func() { rbac.RegisterGroupsSection("test_products", "Again", "") })
 	assertPanics(t, "duplicate key", func() { products.Add(publish.Key(), "Again") })
 	assertPanics(t, "key without an action", func() { products.Add("product", "No action") })

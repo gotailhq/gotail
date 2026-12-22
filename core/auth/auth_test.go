@@ -21,8 +21,7 @@ func setup(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t, &auth.User{})
 }
 
-// sessionStore is a session store over a fresh database, the way the app builds
-// one (gotail.New migrates the sessions table and hands the store its db).
+// sessionStore is a session store over a fresh database.
 func sessionStore(t *testing.T, ttl time.Duration) *auth.Store {
 	t.Helper()
 	db := setup(t)
@@ -32,18 +31,13 @@ func sessionStore(t *testing.T, ttl time.Duration) *auth.Store {
 	return auth.NewStore(db, ttl).Configure(auth.NewUserStore(db), testutil.SecretKey)
 }
 
-// accountFixture is a database with one account in it, and a session store
-// configured the way gotail.New configures one. A session names an account, and a
-// store that was told where accounts live reads it on every request, so a test
-// about sessions needs an account to point at.
+// accountFixture is a database with one account, and a session store.
 type accountFixture struct {
 	db    *gorm.DB
 	store *auth.Store
 	user  *auth.User
 }
 
-// newAccountFixture builds the fixture: an active, non-superuser account, and a
-// store bound to the same database and secret as the application's.
 func newAccountFixture(t *testing.T, ttl time.Duration) *accountFixture {
 	t.Helper()
 	db := setup(t)
@@ -126,7 +120,6 @@ func TestAuthenticate(t *testing.T) {
 		t.Errorf("unknown email: %v", err)
 	}
 
-	// Duplicate email rejected.
 	if _, err := auth.CreateSuperuser(db, "admin@example.com", "x", "", ""); err == nil {
 		t.Error("duplicate superuser should fail")
 	}
@@ -168,7 +161,6 @@ func TestSessionStore(t *testing.T) {
 		t.Error("destroyed session should not resolve")
 	}
 
-	// Expired sessions are evicted.
 	short := auth.NewStore(f.db, time.Millisecond).
 		Configure(auth.NewUserStore(f.db), testutil.SecretKey)
 	tok, _ := short.Create(f.user.ID, f.user.Email, false)
@@ -178,9 +170,6 @@ func TestSessionStore(t *testing.T) {
 	}
 }
 
-// TestSessionSurvivesRestart: sessions are rows, not process memory, so a store
-// built again over the same database — which is what restarting the server does —
-// resolves the cookie the first one handed out.
 func TestSessionSurvivesRestart(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
 	before := f.store
@@ -189,7 +178,7 @@ func TestSessionSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A second store over the same database, configured the same way: the restart.
+	// A second store over the same database stands in for the restart.
 	after := auth.NewStore(f.db, time.Hour).Configure(auth.NewUserStore(f.db), testutil.SecretKey)
 	sess, ok := after.Get(token)
 	if !ok {
@@ -199,15 +188,12 @@ func TestSessionSurvivesRestart(t *testing.T) {
 		t.Errorf("session after restart = %+v", sess)
 	}
 
-	// And either side can end it: the row is the session.
 	after.Destroy(token)
 	if _, ok := before.Get(token); ok {
 		t.Error("a session destroyed elsewhere still resolves")
 	}
 }
 
-// TestSessionTokenIsStoredHashed: the cookie's token is never written down, so a
-// copy of the database carries no session anyone can present.
 func TestSessionTokenIsStoredHashed(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
 	token, err := f.store.Create(f.user.ID, f.user.Email, false)
@@ -231,8 +217,6 @@ func TestSessionTokenIsStoredHashed(t *testing.T) {
 	}
 }
 
-// TestSessionDestroyUser: ending an account's sessions ends all of them and
-// nobody else's, which is what deactivating or deleting an account relies on.
 func TestSessionDestroyUser(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
 	other := f.second(t, "c@d.co")
@@ -263,9 +247,6 @@ func TestSessionDestroyUser(t *testing.T) {
 	}
 }
 
-// TestRememberedSessionKeepsItsOwnLifetime: "remember me" is a longer session,
-// and using it slides it forward by its own lifetime — sliding it by the store's
-// default would quietly turn a month into the rest of the day.
 func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 	f := newAccountFixture(t, 0) // the ordinary lifetime: 12 hours
 	other := f.second(t, "b@c.co")
@@ -296,8 +277,7 @@ func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 		t.Errorf("remembered session lasts %v, want about 30 days", d)
 	}
 
-	// A remembered session that is close to running out is slid forward by its
-	// own lifetime, not by the store's default.
+	// Close to expiry, so that the next Get extends it.
 	if err := f.db.Table("sessions").Where("user_id = ?", other.ID).
 		Update("expires_at", time.Now().Add(time.Minute)).Error; err != nil {
 		t.Fatal(err)
@@ -311,8 +291,6 @@ func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 	}
 }
 
-// TestSessionPruneExpired: sessions that run out while nobody is looking are
-// dropped at startup, and a live one is not touched.
 func TestSessionPruneExpired(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
 	other := f.second(t, "b@c.co")
@@ -361,14 +339,12 @@ func TestRequireAuthMiddleware(t *testing.T) {
 		_, _ = w.Write([]byte(`{"user_id":` + strconv.FormatUint(uint64(sess.UserID), 10) + `}`))
 	})))
 
-	// No cookie -> 401.
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("no cookie status = %d", w.Code)
 	}
 
-	// Valid cookie -> 200 with user id.
 	req := httptest.NewRequest("GET", "/protected", nil)
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
 	w2 := httptest.NewRecorder()
