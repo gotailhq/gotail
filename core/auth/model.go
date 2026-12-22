@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"reflect"
 	"sync"
@@ -217,6 +216,3 @@ var absentPasswordHash = sync.OnceValue(func() string {
 	}
 	return hash
 })
-
-// ErrNoAccountModel means that no account model could be allocated. Unused.
-var ErrNoAccountModel = errors.New("auth: no account model registered")

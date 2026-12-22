@@ -107,14 +107,6 @@ func pathID(r *http.Request, name string) (uint, bool) {
 
 type middleware = func(http.Handler) http.Handler
 
-// chain wraps h in the given middleware, outermost first.
-func chain(h http.Handler, mw ...middleware) http.Handler {
-	for i := len(mw) - 1; i >= 0; i-- {
-		h = mw[i](h)
-	}
-	return h
-}
-
 // requestCtxKey keys the values the admin keeps on a request context.
 type requestCtxKey int
 

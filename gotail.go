@@ -123,16 +123,14 @@ type App struct {
 	appCache   cache.Cache
 	extras     *adminExtras
 	// extRoutes are extension routes registered before Setup.
-	extRoutes []extRoute
-	adminSrv  *admin.Server
-	siteH     *site.Handler
-	logger    *slog.Logger
-	ownsDB    bool
-	stopAudit chan struct{} // closes to stop the audit retention job
-	indexOnce sync.Once
-	indexer   *search.Indexer
-	// addr is the address passed to Run. Nothing reads it.
-	addr           string
+	extRoutes      []extRoute
+	adminSrv       *admin.Server
+	siteH          *site.Handler
+	logger         *slog.Logger
+	ownsDB         bool
+	stopAudit      chan struct{} // closes to stop the audit retention job
+	indexOnce      sync.Once
+	indexer        *search.Indexer
 	fallbacksWired atomic.Bool
 	setupDone      atomic.Bool
 	publicSite     atomic.Bool
@@ -925,7 +923,6 @@ func (a *App) Run(addr string) error {
 	if !a.setupDone.Load() {
 		panic("gotail: Run needs a prepared app; call app.Setup() before app.Run()")
 	}
-	a.addr = addr
 	a.StartAuditRetention()
 	a.PruneRevisions()
 	a.pruneSessions()

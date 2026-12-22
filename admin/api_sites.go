@@ -266,28 +266,6 @@ func (s *Server) settingsSections(canView bool) []settingsSection {
 	return items
 }
 
-// apiSettingsTypes is not used: the route calls apiSettingTypes.
-func (s *Server) apiSettingsTypes(w http.ResponseWriter, r *http.Request) {
-	types := make([]H, 0, len(setting.AllSettings()))
-	for _, reg := range setting.AllSettings() {
-		var icon interface{} = nil
-		switch {
-		case reg.Meta.DisableIcon:
-			icon = ""
-		case reg.Meta.Icon != "":
-			icon = "/static/" + reg.Meta.Icon
-		}
-		types = append(types, H{
-			"table":        reg.Proto.TableName(),
-			"display_name": reg.Proto.DisplayName(),
-			"description":  reg.Meta.Description,
-			"icon":         icon,
-			"direct":       reg.Meta.Direct,
-		})
-	}
-	writeJSON(w, http.StatusOK, H{"types": types})
-}
-
 // apiDashboard returns the counts and the recent page revisions that the account may see.
 func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
