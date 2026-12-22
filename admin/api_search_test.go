@@ -162,7 +162,7 @@ func TestSearchRespectsPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, err := env.sessions.Create(plain.ID, plain.Email, false)
+	tok, err := env.sessions.Create(plain.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestSearchWithoutIndexer(t *testing.T) {
 	if err := auth.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	sessions := auth.NewStore(db, 0)
+	sessions := auth.NewStore(db, testutil.SecretKey, 0)
 	enforcer := rbac.NewEnforcer()
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
@@ -212,7 +212,7 @@ func TestSearchWithoutIndexer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, err := sessions.Create(user.ID, user.Email, true)
+	tok, err := sessions.Create(user.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

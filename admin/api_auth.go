@@ -45,12 +45,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		s.rememberDevice(w, r, email)
 	}
 	remember := in.Remember == "1" || in.Remember == "true"
-	var token string
-	if remember {
-		token, err = s.sessions.CreateRemembered(user.ID, user.Email, user.IsSuperuser)
-	} else {
-		token, err = s.sessions.Create(user.ID, user.Email, user.IsSuperuser)
-	}
+	token, err := s.sessions.Create(user.ID, remember)
 	if err != nil {
 		s.fail(w, r, "creating a session", err)
 		return

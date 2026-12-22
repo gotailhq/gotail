@@ -16,7 +16,7 @@ func viewerCookie(t *testing.T, env *testEnv) string {
 	if err := env.db.Create(u).Error; err != nil {
 		t.Fatal(err)
 	}
-	tok, err := env.sessions.Create(u.ID, u.Email, false)
+	tok, err := env.sessions.Create(u.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

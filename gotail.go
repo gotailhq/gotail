@@ -214,8 +214,7 @@ func New(cfg Config) (*App, error) {
 	}
 
 	// A session is tied to its account's password, so changing it ends other sessions.
-	sessions := auth.NewStore(db, 0)
-	sessions.Configure(auth.NewUserStore(db), cfg.SecretKey)
+	sessions := auth.NewStore(db, cfg.SecretKey, 0)
 	enforcer := rbac.NewEnforcer()
 	appCache := cfg.Cache
 	if appCache == nil {

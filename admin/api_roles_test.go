@@ -370,7 +370,7 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 		t.Fatalf("create reader: %d %v", w.Code, out)
 	}
 	id := writerID(t, env, "reader@test.dev")
-	tok, err := env.sessions.Create(id, "reader@test.dev", false)
+	tok, err := env.sessions.Create(id, false)
 	if err != nil {
 		t.Fatal(err)
 	}

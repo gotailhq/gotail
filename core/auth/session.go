@@ -43,10 +43,8 @@ type Session struct {
 // sessionRow is a stored session. Only the token's SHA-256 is kept, so a copy of the
 // database holds no usable session.
 type sessionRow struct {
-	TokenHash string `gorm:"primaryKey"`
-	UserID    uint   `gorm:"index"`
-	Email     string
-	Superuser bool      `gorm:"column:is_superuser"`
+	TokenHash string    `gorm:"primaryKey"`
+	UserID    uint      `gorm:"index"`
 	ExpiresAt time.Time `gorm:"index"`
 	// Remembered picks the lifetime the session is extended by.
 	Remembered bool
@@ -63,29 +61,19 @@ func Migrate(db *gorm.DB) error { return db.AutoMigrate(&sessionRow{}) }
 // Store keeps admin sessions in the database, so that they survive a restart and are
 // shared between instances.
 type Store struct {
-	db    *gorm.DB
-	ttl   time.Duration
-	users *UserStore
-	// secret is the project's signing secret.
+	db     *gorm.DB
+	ttl    time.Duration
+	users  *UserStore
 	secret string
 }
 
-// NewStore builds a session store over db with the given TTL (zero = default).
-// Configure sets the signing secret.
-func NewStore(db *gorm.DB, ttl time.Duration) *Store {
+// NewStore builds a session store over db. secret is the project's signing secret, and ttl
+// the lifetime of a session that is not remembered, or 0 for DefaultSessionTTL.
+func NewStore(db *gorm.DB, secret string, ttl time.Duration) *Store {
 	if ttl <= 0 {
 		ttl = DefaultSessionTTL
 	}
-	return &Store{db: db, ttl: ttl, users: NewUserStore(db)}
-}
-
-// Configure sets the accounts store and the project's signing secret, and returns s.
-func (s *Store) Configure(users *UserStore, secret string) *Store {
-	if users != nil {
-		s.users = users
-	}
-	s.secret = secret
-	return s
+	return &Store{db: db, ttl: ttl, users: NewUserStore(db), secret: secret}
 }
 
 // Sign returns an HMAC of value under the project's signing secret, for Signed to check.
@@ -102,23 +90,8 @@ func (s *Store) Signed(value, signature string) bool {
 
 // authKey is an HMAC of the account's id and password hash. Get compares it with the
 // session's own, so a password change ends old sessions.
-func authKey(secret string, userID uint, passwordHash string) string {
-	mac := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(mac, "%d:%s", userID, passwordHash)
-	return hex.EncodeToString(mac.Sum(nil))
-}
-
-// passwordStillMatches reports whether the account's password is still the one this
-// session was created under. An empty key was never tied to a password, and passes.
-func (s *Store) passwordStillMatches(user UserModel, stored string) bool {
-	if stored == "" {
-		return true
-	}
-	if user == nil {
-		return false
-	}
-	base := user.Base()
-	return hmac.Equal([]byte(stored), []byte(authKey(s.secret, base.ID, base.PasswordHash)))
+func (s *Store) authKey(user UserModel) string {
+	return s.Sign(fmt.Sprintf("%d:%s", user.Base().ID, user.Base().PasswordHash))
 }
 
 // tokenHash is what the database holds for a token.
@@ -136,18 +109,13 @@ func randomToken() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-// Create starts a session for a user and returns its cookie token.
-func (s *Store) Create(userID uint, email string, superuser bool) (string, error) {
-	return s.create(userID, email, superuser, false)
-}
-
-// CreateRemembered is Create with RememberedSessionTTL as the lifetime. Pass the same TTL
-// to SetSessionCookie.
-func (s *Store) CreateRemembered(userID uint, email string, superuser bool) (string, error) {
-	return s.create(userID, email, superuser, true)
-}
-
-func (s *Store) create(userID uint, email string, superuser, remember bool) (string, error) {
+// Create starts a session for an account and returns its cookie token. A remembered one
+// lasts RememberedSessionTTL, which SetSessionCookie then needs too.
+func (s *Store) Create(userID uint, remember bool) (string, error) {
+	user, err := s.users.ByID(context.Background(), userID)
+	if err != nil {
+		return "", fmt.Errorf("auth: reading the account: %w", err)
+	}
 	token, err := randomToken()
 	if err != nil {
 		return "", err
@@ -155,29 +123,14 @@ func (s *Store) create(userID uint, email string, superuser, remember bool) (str
 	row := sessionRow{
 		TokenHash:  tokenHash(token),
 		UserID:     userID,
-		Email:      email,
-		Superuser:  superuser,
 		Remembered: remember,
 		ExpiresAt:  time.Now().Add(s.lifetime(remember)),
-		AuthKey:    s.keyFor(userID),
+		AuthKey:    s.authKey(user),
 	}
 	if err := s.db.Create(&row).Error; err != nil {
 		return "", fmt.Errorf("auth: storing session: %w", err)
 	}
 	return token, nil
-}
-
-// keyFor is the auth key to record for an account, or empty when the account cannot be
-// read, which leaves the session tied to no password.
-func (s *Store) keyFor(userID uint) string {
-	if s.users == nil {
-		return ""
-	}
-	u, err := s.users.ByID(context.Background(), userID)
-	if err != nil {
-		return ""
-	}
-	return authKey(s.secret, userID, u.Base().PasswordHash)
 }
 
 func (s *Store) lifetime(remember bool) time.Duration {
@@ -204,14 +157,11 @@ func (s *Store) Get(token string) (*Session, bool) {
 		return nil, false
 	}
 
-	if s.users == nil {
-		return nil, false
-	}
 	user, err := s.users.ByID(context.Background(), row.UserID)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, false // a passing failure, so the session stays
 	}
-	if err != nil || !user.Base().IsActive || !s.passwordStillMatches(user, row.AuthKey) {
+	if err != nil || !user.Base().IsActive || !hmac.Equal([]byte(row.AuthKey), []byte(s.authKey(user))) {
 		s.db.Where("token_hash = ?", row.TokenHash).Delete(&sessionRow{})
 		return nil, false
 	}
@@ -245,14 +195,9 @@ func (s *Store) Destroy(token string) {
 // UpdateAuthKey ties a session to the account's current password, so that the session
 // that changed the password survives. The account's other sessions still end.
 func (s *Store) UpdateAuthKey(token string, userID uint) {
-	if token == "" {
-		return
+	if user, err := s.users.ByID(context.Background(), userID); err == nil {
+		s.db.Model(&sessionRow{}).Where("token_hash = ?", tokenHash(token)).Update("auth_key", s.authKey(user))
 	}
-	key := s.keyFor(userID)
-	if key == "" {
-		return
-	}
-	s.db.Model(&sessionRow{}).Where("token_hash = ?", tokenHash(token)).Update("auth_key", key)
 }
 
 // DestroyUser ends every session of an account and returns how many it removed.

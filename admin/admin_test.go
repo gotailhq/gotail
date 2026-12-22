@@ -219,8 +219,7 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 
-	sessions := auth.NewStore(db, 0)
-	sessions.Configure(auth.NewUserStore(db), testutil.SecretKey)
+	sessions := auth.NewStore(db, testutil.SecretKey, 0)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	pages.SetBaseURL("https://main.test")
@@ -244,11 +243,11 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 
-	adminTok, err := sessions.Create(adminUser.ID, adminUser.Email, true)
+	adminTok, err := sessions.Create(adminUser.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	editorTok, err := sessions.Create(editorUser.ID, editorUser.Email, false)
+	editorTok, err := sessions.Create(editorUser.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,8 +278,7 @@ func createAccount(db *gorm.DB, email, password, firstName, lastName, role strin
 // restart rebuilds the server and the session store on the same database.
 func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
-	e.sessions = auth.NewStore(e.db, 0)
-	e.sessions.Configure(auth.NewUserStore(e.db), testutil.SecretKey)
+	e.sessions = auth.NewStore(e.db, testutil.SecretKey, 0)
 	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, "Test Site",
 		search.NewIndexer(page.NewStore(e.db), search.NewSimpleBackend(e.db)), redirect.NewStore(e.db))
 }
@@ -1069,7 +1067,7 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 		t.Errorf("last superuser deleted: %d %v", w.Code, out)
 	}
 
-	readerTok, err := env.sessions.Create(reader.ID, reader.Email, false)
+	readerTok, err := env.sessions.Create(reader.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1167,8 +1165,7 @@ func TestSetupFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sessions := auth.NewStore(db, 0)
-	sessions.Configure(auth.NewUserStore(db), testutil.SecretKey)
+	sessions := auth.NewStore(db, testutil.SecretKey, 0)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))

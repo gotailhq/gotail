@@ -25,7 +25,7 @@ func sessionStore(t *testing.T, ttl time.Duration) *auth.Store {
 	if err := auth.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	return auth.NewStore(db, ttl).Configure(auth.NewUserStore(db), testutil.SecretKey)
+	return auth.NewStore(db, testutil.SecretKey, ttl)
 }
 
 // accountFixture is a database with one account, and a session store.
@@ -55,7 +55,7 @@ func newAccountFixture(t *testing.T, ttl time.Duration) *accountFixture {
 	}
 	return &accountFixture{
 		db:    db,
-		store: auth.NewStore(db, ttl).Configure(auth.NewUserStore(db), testutil.SecretKey),
+		store: auth.NewStore(db, testutil.SecretKey, ttl),
 		user:  b,
 	}
 }
@@ -140,7 +140,7 @@ func TestSessionStore(t *testing.T) {
 	f := newAccountFixture(t, time.Minute)
 	store := f.store
 
-	token, err := store.Create(f.user.ID, f.user.Email, false)
+	token, err := store.Create(f.user.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,9 +158,8 @@ func TestSessionStore(t *testing.T) {
 		t.Error("destroyed session should not resolve")
 	}
 
-	short := auth.NewStore(f.db, time.Millisecond).
-		Configure(auth.NewUserStore(f.db), testutil.SecretKey)
-	tok, _ := short.Create(f.user.ID, f.user.Email, false)
+	short := auth.NewStore(f.db, testutil.SecretKey, time.Millisecond)
+	tok, _ := short.Create(f.user.ID, false)
 	time.Sleep(5 * time.Millisecond)
 	if _, ok := short.Get(tok); ok {
 		t.Error("expired session should be evicted")
@@ -169,7 +168,7 @@ func TestSessionStore(t *testing.T) {
 
 func TestSessionSurvivesADatabaseError(t *testing.T) {
 	f := newAccountFixture(t, time.Minute)
-	token, err := f.store.Create(f.user.ID, f.user.Email, false)
+	token, err := f.store.Create(f.user.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,13 +186,13 @@ func TestSessionSurvivesADatabaseError(t *testing.T) {
 func TestSessionSurvivesRestart(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
 	before := f.store
-	token, err := before.Create(f.user.ID, f.user.Email, false)
+	token, err := before.Create(f.user.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// A second store over the same database stands in for the restart.
-	after := auth.NewStore(f.db, time.Hour).Configure(auth.NewUserStore(f.db), testutil.SecretKey)
+	after := auth.NewStore(f.db, testutil.SecretKey, time.Hour)
 	sess, ok := after.Get(token)
 	if !ok {
 		t.Fatal("the session did not survive a new store over the same database")
@@ -210,7 +209,7 @@ func TestSessionSurvivesRestart(t *testing.T) {
 
 func TestSessionTokenIsStoredHashed(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
-	token, err := f.store.Create(f.user.ID, f.user.Email, false)
+	token, err := f.store.Create(f.user.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,14 +234,14 @@ func TestSessionDestroyUser(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
 	other := f.second(t, "c@d.co")
 
-	first, err := f.store.Create(f.user.ID, f.user.Email, false)
+	first, err := f.store.Create(f.user.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.Create(f.user.ID, f.user.Email, false); err != nil {
+	if _, err := f.store.Create(f.user.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	unrelated, err := f.store.Create(other.ID, other.Email, false)
+	unrelated, err := f.store.Create(other.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,11 +262,11 @@ func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 	other := f.second(t, "b@c.co")
 	store := f.store
 
-	ordinary, err := store.Create(f.user.ID, f.user.Email, false)
+	ordinary, err := store.Create(f.user.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	remembered, err := store.CreateRemembered(other.ID, other.Email, false)
+	remembered, err := store.Create(other.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,11 +305,11 @@ func TestSessionPruneExpired(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
 	other := f.second(t, "b@c.co")
 
-	stale := auth.NewStore(f.db, time.Millisecond).Configure(auth.NewUserStore(f.db), testutil.SecretKey)
-	if _, err := stale.Create(f.user.ID, f.user.Email, false); err != nil {
+	stale := auth.NewStore(f.db, testutil.SecretKey, time.Millisecond)
+	if _, err := stale.Create(f.user.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	liveToken, err := f.store.Create(other.ID, other.Email, false)
+	liveToken, err := f.store.Create(other.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

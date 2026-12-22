@@ -212,7 +212,7 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 		t.Fatalf("logout: %d", w.Code)
 	}
 	// The sign-out ended the session the other calls used.
-	adminTok, err := env.sessions.Create(superuserID(t, env), "admin@test.dev", true)
+	adminTok, err := env.sessions.Create(superuserID(t, env), false)
 	if err != nil {
 		t.Fatal(err)
 	}

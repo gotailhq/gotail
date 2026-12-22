@@ -38,7 +38,7 @@ func TestNothingIsLoggedWhenAllIsWell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := app.sessions.Create(u.ID, u.Email, true)
+	token, err := app.sessions.Create(u.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

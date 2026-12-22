@@ -45,7 +45,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 
-	sessions := auth.NewStore(db, 0)
+	sessions := auth.NewStore(db, testutil.SecretKey, 0)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
@@ -58,7 +58,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, err := sessions.Create(adminUser.ID, adminUser.Email, true)
+	tok, err := sessions.Create(adminUser.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
