@@ -7,6 +7,16 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
+func TestDashboardCountsLivePages(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	createPage(t, env, home, "Draft", "draft")
+	bulk(t, env, env.admin, "publish", []uint{home}, nil)
+	if _, out := doJSON(t, env, "GET", "/admin/api/dashboard", env.admin, nil); out["live_pages"] != 1.0 {
+		t.Errorf("live pages: %v, want 1", out["live_pages"])
+	}
+}
+
 func TestDashboardShowsOnlyWhatTheAccountMaySee(t *testing.T) {
 	env := newEnv(t)
 	for name, c := range map[string]struct {

@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -49,9 +50,13 @@ func TestOddNumbersInRequests(t *testing.T) {
 			t.Errorf("%v: %d %s", body, w.Code, w.Body)
 		}
 	}
-	for _, list := range []string{"audit", "pages?flat=true", "media", "documents", "redirects", "snippets/test_authors"} {
+	article := "q=" + strings.Repeat("lorem+ipsum+", 2000)
+	for i := range 1500 {
+		article += fmt.Sprint("+word", i)
+	}
+	for _, list := range []string{"search?" + article, "audit?" + article, "audit", "pages?flat=true", "media", "documents", "redirects", "snippets/test_authors"} {
 		if w := doRaw(t, env, "GET", "/admin/api/"+list, env.admin); w.Code != 200 {
-			t.Errorf("GET %s after all that: %d", list, w.Code)
+			t.Errorf("GET %.60s after all that: %d", list, w.Code)
 		}
 	}
 }

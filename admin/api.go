@@ -88,10 +88,7 @@ func (s *Server) apiOpen(method, pattern string, h http.HandlerFunc, perms ...rb
 }
 
 func (s *Server) apiWith(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
-	if method != "GET" {
-		h = finished(h)
-	}
-	handler := readable(h)
+	handler := readable(finished(h))
 	for i := len(perms) - 1; i >= 0; i-- {
 		handler = s.requirePerm(perms[i])(handler)
 	}

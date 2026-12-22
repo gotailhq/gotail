@@ -99,7 +99,7 @@ func (s *Server) refusedByDatabase(r *http.Request, err error) (status int, text
 			return http.StatusConflict, "Something that was chosen here does not exist."
 		case errors.Is(known, gorm.ErrCheckConstraintViolated), strings.Contains(err.Error(), "CHECK constraint failed"):
 			return http.StatusBadRequest, "One of these values is not allowed."
-		case errors.As(err, &state) && strings.HasPrefix(state.SQLState(), "22"):
+		case errors.As(err, &state) && (strings.HasPrefix(state.SQLState(), "22") || state.SQLState() == "54000"):
 			return http.StatusBadRequest, "One of these values does not fit its field."
 		}
 	}

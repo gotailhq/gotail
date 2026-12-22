@@ -287,7 +287,7 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 		args = append(args, name, q.WithContext(ctx).Select("count(*)"))
 	}
 	if s.can(r, rbac.PermPageView) {
-		count("live_pages", s.db.Model(&page.BasePage{}).Where("live = ?", true))
+		count("live_pages", s.db.Model(&page.BasePage{}).Where("live = ? AND path <> ?", true, page.RootPath))
 		out["revisions"] = s.recentPageRevisions(ctx)
 	}
 	if s.can(r, rbac.PermMediaView) {

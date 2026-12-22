@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -240,19 +241,17 @@ func (s *Store) PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error
 	return res.RowsAffected, res.Error
 }
 
-// QueryWords splits a search into its lowercased words, each one once. Its words are the
+// QueryWords returns the first 20 different words of a search in lower case. They are the
 // keys of Filter.ActorsByWord.
 func QueryWords(query string) []string {
-	fields := strings.Fields(query)
-	out := make([]string, 0, len(fields))
-	seen := make(map[string]bool, len(fields))
-	for _, f := range fields {
-		f = strings.ToLower(f)
-		if seen[f] {
-			continue
+	var words []string
+	for word := range strings.FieldsSeq(strings.ToLower(query)) {
+		if len(words) == 20 {
+			break
 		}
-		seen[f] = true
-		out = append(out, f)
+		if !slices.Contains(words, word) {
+			words = append(words, word)
+		}
 	}
-	return out
+	return words
 }
