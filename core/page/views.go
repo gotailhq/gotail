@@ -101,6 +101,9 @@ func managedViews(db *gorm.DB) (map[string]string, error) {
 	}
 	views := make(map[string]string, len(rows))
 	for _, row := range rows {
+		if !strings.HasPrefix(row.Name, viewPrefix) {
+			continue // the project's own, which joins the tables as ours do
+		}
 		_, own, _ := strings.Cut(row.Query, " AS ")
 		if db.Dialector.Name() == "postgres" {
 			own = row.Query

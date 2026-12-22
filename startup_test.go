@@ -262,12 +262,17 @@ func TestOwnViewOnAPageView(t *testing.T) {
 	if err := db.Exec("CREATE VIEW cheap_cars AS SELECT id, title FROM " + page.ViewName("cars.CarPage") + " WHERE price < 10").Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Exec("CREATE VIEW car_prices AS SELECT p.title, x.price FROM pages p JOIN " + page.ExtrasTableName("cars.CarPage") + " x ON x.base_id = p.id").Error; err != nil {
+		t.Fatal(err)
+	}
 	start(t, db, &oldCar{})
 	if db.Dialector.Name() == "postgres" {
 		start(t, db, &wideCar{}) // one more field at the end
 	}
-	if err := db.Exec("SELECT id, title FROM cheap_cars").Error; err != nil {
-		t.Errorf("the view of the project: %v", err)
+	for _, query := range []string{"SELECT id, title FROM cheap_cars", "SELECT title, price FROM car_prices"} {
+		if err := db.Exec(query).Error; err != nil {
+			t.Errorf("the view of the project: %v", err)
+		}
 	}
 }
 
