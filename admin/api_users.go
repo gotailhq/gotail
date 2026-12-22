@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -188,12 +189,6 @@ func (s *Server) accountFormFields(u auth.UserModel, creating, canManageRoles bo
 	return append(fields, modelExtraFields(u, accountFieldNames)...)
 }
 
-// applyAccountFields writes a project's own account fields. A field missing from the body
-// is emptied, or refused when it is required.
-func applyAccountFields(u auth.UserModel, in map[string]string) error {
-	return applyModelFields(u, in, accountFieldNames)
-}
-
 // canManageRoles reports whether the request may assign groups: superusers and
 // holders of user:manage.
 func (s *Server) canManageRoles(w http.ResponseWriter, r *http.Request) bool {
@@ -285,8 +280,8 @@ func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 	b.IsActive = in["is_active"] != ""
 	// user:manage creates accounts, but only a superuser creates superusers.
 	b.IsSuperuser = in["is_superuser"] != "" && s.isSuperuserCaller(r)
-	if err := applyAccountFields(u, in); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	if err := bindForm(reflect.ValueOf(u), in, accountFieldNames, false); err != nil {
+		formError(w, err)
 		return
 	}
 	if err := s.users.Create(r.Context(), u); err != nil {
@@ -415,8 +410,8 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 		b.PasswordHash = hash
 		passwordChanged = true
 	}
-	if err := applyAccountFields(u, in); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	if err := bindForm(reflect.ValueOf(u), in, accountFieldNames, false); err != nil {
+		formError(w, err)
 		return
 	}
 	if err := s.users.Save(ctx, u); err != nil {

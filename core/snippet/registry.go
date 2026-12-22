@@ -3,10 +3,11 @@ package snippet
 
 import (
 	"fmt"
-	"math"
 	"reflect"
 	"sort"
 	"sync"
+
+	"github.com/gotailhq/gotail/internal/formfield"
 )
 
 // FieldGroup is one panel of the edit form: a heading and the fields under it, named by
@@ -17,162 +18,36 @@ type FieldGroup struct {
 	Fields []string `json:"fields"`
 }
 
-// reservedFieldNames never appear in a form. Keep in step with admin's skipFieldNames.
-var reservedFieldNames = map[string]bool{
-	"ID": true, "CreatedAt": true, "UpdatedAt": true, "DeletedAt": true,
-	"BasePage": true, "SEOFields": true, "Data": true,
-}
-
-// formField finds a form field of t by Go name or json tag.
-func formField(t reflect.Type, name string) (reflect.StructField, bool) {
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() || f.Anonymous || reservedFieldNames[f.Name] {
-			continue
-		}
-		if f.Name == name {
-			return f, true
-		}
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" && tag == name {
-			return f, true
-		}
-	}
-	return reflect.StructField{}, false
-}
-
-func hasFormField(t reflect.Type, name string) bool {
-	_, ok := formField(t, name)
-	return ok
-}
-
-// defaultAssignable accepts t's own type, or a signed integer that fits a sized integer.
-func defaultAssignable(t reflect.Type, val any) bool {
-	if val == nil {
-		return true
-	}
-	dv := reflect.ValueOf(val)
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	vt := dv.Type()
-	if vt == t {
-		return true
-	}
-	if !isIntKind(vt.Kind()) || !(isIntKind(t.Kind()) || isUintKind(t.Kind())) {
-		return false
-	}
-	var n int64
-	if isUintKind(vt.Kind()) {
-		n = int64(dv.Uint())
-	} else {
-		n = dv.Int()
-	}
-	switch t.Kind() {
-	case reflect.Int8:
-		return n >= math.MinInt8 && n <= math.MaxInt8
-	case reflect.Int16:
-		return n >= math.MinInt16 && n <= math.MaxInt16
-	case reflect.Int32:
-		return n >= math.MinInt32 && n <= math.MaxInt32
-	case reflect.Int64:
-		return true
-	case reflect.Uint8:
-		return n >= 0 && n <= math.MaxUint8
-	case reflect.Uint16:
-		return n >= 0 && n <= math.MaxUint16
-	case reflect.Uint32:
-		return n >= 0 && n <= math.MaxUint32
-	case reflect.Uint64:
-		if isUintKind(vt.Kind()) {
-			return true
-		}
-		return n >= 0
-	}
-	return false
-}
-
-func isIntKind(k reflect.Kind) bool {
-	switch k {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return true
-	}
-	return false
-}
-
-func isUintKind(k reflect.Kind) bool {
-	switch k {
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return true
-	}
-	return false
-}
-
-// checkDefaults panics on a wrong Defaults entry, so a mistake fails at registration.
-func checkDefaults(table string, t reflect.Type, groups []FieldGroup, defaults map[string]any) {
-	if len(defaults) == 0 {
-		return
-	}
-	listed := map[string]bool{}
+// checkFields panics on wrong panels or defaults, so a mistake fails at registration.
+func checkFields(table string, t reflect.Type, groups []FieldGroup, defaults map[string]any) {
+	shown := map[string]bool{}
 	for _, g := range groups {
-		for _, n := range g.Fields {
-			listed[n] = true
+		for _, name := range g.Fields {
+			f, ok := formfield.Find(t, name)
+			if !ok {
+				panic(fmt.Sprintf("snippet: table %q EditFields lists unknown field %q", table, name))
+			}
+			if shown[f.Name] {
+				panic(fmt.Sprintf("snippet: table %q lists field %q more than once", table, name))
+			}
+			shown[f.Name] = true
+		}
+	}
+	for _, f := range formfield.Of(t) {
+		if len(groups) > 0 && formfield.Required(f) && !shown[f.Name] {
+			panic(fmt.Sprintf("snippet: table %q EditFields hides required field %q", table, f.Name))
 		}
 	}
 	for name, val := range defaults {
-		f, ok := formField(t, name)
+		f, ok := formfield.Find(t, name)
 		if !ok {
 			panic(fmt.Sprintf("snippet: table %q Defaults lists unknown field %q", table, name))
 		}
-		if len(groups) > 0 {
-			inPanels := listed[f.Name]
-			if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-				inPanels = inPanels || listed[tag]
-			}
-			if !inPanels {
-				panic(fmt.Sprintf("snippet: table %q Defaults covers field %q hidden by EditFields", table, f.Name))
-			}
+		if len(groups) > 0 && !shown[f.Name] {
+			panic(fmt.Sprintf("snippet: table %q Defaults covers field %q hidden by EditFields", table, f.Name))
 		}
-		if val != nil && !defaultAssignable(f.Type, val) {
-			panic(fmt.Sprintf("snippet: table %q Defaults value for %q has type %s, field expects %s", table, name, reflect.TypeOf(val), f.Type))
-		}
-	}
-}
-
-// checkEditFields panics on wrong panels, so a mistake fails at registration.
-func checkEditFields(table string, t reflect.Type, groups []FieldGroup) {
-	names := map[string]bool{}
-	for _, g := range groups {
-		for _, n := range g.Fields {
-			if names[n] {
-				panic(fmt.Sprintf("snippet: table %q lists field %q more than once", table, n))
-			}
-			names[n] = true
-		}
-	}
-	for name := range names {
-		if !hasFormField(t, name) {
-			panic(fmt.Sprintf("snippet: table %q EditFields lists unknown field %q", table, name))
-		}
-	}
-	if len(groups) == 0 {
-		return // no panels: every field is offered, so nothing is hidden
-	}
-	// A hidden required field could never be filled in, so the row could not be saved.
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() || f.Anonymous || reservedFieldNames[f.Name] {
-			continue
-		}
-		required := f.Type.Kind() != reflect.Pointer && f.Type.Kind() == reflect.String
-		if !required {
-			continue
-		}
-		listed := names[f.Name]
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-			listed = listed || names[tag]
-		}
-		if !listed {
-			panic(fmt.Sprintf("snippet: table %q EditFields hides required field %q", table, f.Name))
+		if _, ok := formfield.Convert(f.Type, val); val != nil && !ok {
+			panic(fmt.Sprintf("snippet: table %q Defaults value %v for %q does not fit a %s", table, val, name, f.Type))
 		}
 	}
 }
@@ -230,8 +105,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	checkEditFields(table, t, model.EditFields())
-	checkDefaults(table, t, model.EditFields(), model.Defaults())
+	checkFields(table, t, model.EditFields(), model.Defaults())
 	reg := &Registration{
 		Proto:       model,
 		New:         func() any { return reflect.New(t).Interface() },

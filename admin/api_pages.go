@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -304,33 +303,10 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	v := reflectValueOf(obj)
-	for i := 0; i < v.NumField(); i++ {
-		f := v.Type().Field(i)
-		if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
-			continue
-		}
-		name := f.Name
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-			name = tag
-		}
-		form := vals[name]
-		if isRequiredField(f) && form == "" {
-			apiFieldError(w, http.StatusBadRequest, fmt.Sprintf("field %s is required", f.Name), name)
-			return
-		}
-		fv := v.Field(i)
-		kind, _, _, _ := describeField(f, fv)
-		var min, max *float64
-		if kind == kindNumber || kind == kindFloat {
-			min, max, _ = numberParams(f)
-		}
-		if err := setFieldValue(fv, kind, form, min, max); err != nil {
-			apiFieldError(w, http.StatusBadRequest, fmt.Sprintf("Field %s: %v", f.Name, err), name)
-			return
-		}
+	if err := bindForm(reflectValueOf(obj), vals, nil, false); err != nil {
+		formError(w, err)
+		return
 	}
-
 	if err := s.pages.SavePage(r.Context(), obj); err != nil {
 		pageSaveError(w, err, http.StatusBadRequest)
 		return

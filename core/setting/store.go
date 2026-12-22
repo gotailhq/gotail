@@ -6,6 +6,8 @@ import (
 	"reflect"
 
 	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/internal/formfield"
 )
 
 // Store reads and writes the single row of setting type T.
@@ -40,19 +42,16 @@ func (s *Store[T]) Save(ctx context.Context, item *T) error {
 	if err != nil {
 		return err
 	}
-	CopyEditable(reflect.ValueOf(&existing).Elem(), reflect.ValueOf(item).Elem())
+	copyFields(reflect.ValueOf(&existing).Elem(), reflect.ValueOf(item).Elem())
 	return s.db.WithContext(ctx).Save(&existing).Error
 }
 
-var bookkeeping = map[string]bool{"ID": true, "CreatedAt": true, "UpdatedAt": true, "DeletedAt": true}
-
-// CopyEditable copies every exported field except the bookkeeping ones from src to dst.
-func CopyEditable(dst, src reflect.Value) {
+// copyFields copies every exported field except the bookkeeping ones from src to dst.
+func copyFields(dst, src reflect.Value) {
 	for i := 0; i < dst.NumField(); i++ {
 		f := dst.Type().Field(i)
-		if !f.IsExported() || bookkeeping[f.Name] {
-			continue
+		if f.IsExported() && !formfield.Bookkeeping(f.Name) {
+			dst.Field(i).Set(src.Field(i))
 		}
-		dst.Field(i).Set(src.Field(i))
 	}
 }

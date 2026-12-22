@@ -38,7 +38,7 @@ func TestProjectSettingsAPI(t *testing.T) {
 		icons[typesResp.Types[i].Table] = typesResp.Types[i].Icon
 		directs[typesResp.Types[i].Table] = typesResp.Types[i].Direct
 	}
-	if len(icons) != 4 {
+	if len(icons) != 5 {
 		t.Fatalf("settings-types = %+v", typesResp)
 	}
 	if v, ok := icons[table]; !ok || v != nil {

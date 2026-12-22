@@ -3,103 +3,22 @@ package setting
 
 import (
 	"fmt"
-	"math"
 	"reflect"
 	"sort"
 	"sync"
+
+	"github.com/gotailhq/gotail/internal/formfield"
 )
-
-// formField finds a form field of t by Go name or json tag.
-func formField(t reflect.Type, name string) (reflect.StructField, bool) {
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() || bookkeeping[f.Name] {
-			continue
-		}
-		if f.Name == name {
-			return f, true
-		}
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" && tag == name {
-			return f, true
-		}
-	}
-	return reflect.StructField{}, false
-}
-
-// defaultAssignable accepts t's own type, or a signed integer that fits a sized integer.
-func defaultAssignable(t reflect.Type, val any) bool {
-	if val == nil {
-		return true
-	}
-	dv := reflect.ValueOf(val)
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	vt := dv.Type()
-	if vt == t {
-		return true
-	}
-	if !isIntKind(vt.Kind()) || !(isIntKind(t.Kind()) || isUintKind(t.Kind())) {
-		return false
-	}
-	var n int64
-	if isUintKind(vt.Kind()) {
-		n = int64(dv.Uint())
-	} else {
-		n = dv.Int()
-	}
-	switch t.Kind() {
-	case reflect.Int8:
-		return n >= math.MinInt8 && n <= math.MaxInt8
-	case reflect.Int16:
-		return n >= math.MinInt16 && n <= math.MaxInt16
-	case reflect.Int32:
-		return n >= math.MinInt32 && n <= math.MaxInt32
-	case reflect.Int64:
-		return true
-	case reflect.Uint8:
-		return n >= 0 && n <= math.MaxUint8
-	case reflect.Uint16:
-		return n >= 0 && n <= math.MaxUint16
-	case reflect.Uint32:
-		return n >= 0 && n <= math.MaxUint32
-	case reflect.Uint64:
-		if isUintKind(vt.Kind()) {
-			return true
-		}
-		return n >= 0
-	}
-	return false
-}
-
-func isIntKind(k reflect.Kind) bool {
-	switch k {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return true
-	}
-	return false
-}
-
-func isUintKind(k reflect.Kind) bool {
-	switch k {
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return true
-	}
-	return false
-}
 
 // checkDefaults panics on a wrong Defaults entry, so a mistake fails at registration.
 func checkDefaults(table string, t reflect.Type, defaults map[string]any) {
-	if len(defaults) == 0 {
-		return
-	}
 	for name, val := range defaults {
-		f, ok := formField(t, name)
+		f, ok := formfield.Find(t, name)
 		if !ok {
 			panic(fmt.Sprintf("setting: table %q Defaults lists unknown field %q", table, name))
 		}
-		if val != nil && !defaultAssignable(f.Type, val) {
-			panic(fmt.Sprintf("setting: table %q Defaults value for %q has type %s, field expects %s", table, name, reflect.TypeOf(val), f.Type))
+		if _, ok := formfield.Convert(f.Type, val); val != nil && !ok {
+			panic(fmt.Sprintf("setting: table %q Defaults value %v for %q does not fit a %s", table, val, name, f.Type))
 		}
 	}
 }

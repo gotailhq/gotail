@@ -3,6 +3,8 @@ package page
 import (
 	"fmt"
 	"reflect"
+
+	"github.com/gotailhq/gotail/internal/formfield"
 )
 
 // FieldGroup is one panel of an edit form: a heading and the fields under it, named by Go
@@ -88,13 +90,12 @@ func checkPanels(proto PageInterface) {
 		}
 	}
 
-	// A hidden required field could never be filled in, so the page could not be saved.
 	if len(content) == 0 {
 		return
 	}
-	for _, name := range requiredFormFields(proto) {
-		if _, listed := seen[name]; !listed {
-			panic(fmt.Sprintf("page: %s EditFields hides required field %q", ct, name))
+	for _, f := range formfield.Of(protoType(proto)) {
+		if _, listed := seen[formfield.Name(f)]; formfield.Required(f) && !listed {
+			panic(fmt.Sprintf("page: %s EditFields hides required field %q", ct, formfield.Name(f)))
 		}
 	}
 
@@ -114,36 +115,13 @@ func formFieldNames(proto PageInterface) map[string]string {
 	if proto == nil {
 		return names
 	}
-	t := reflect.ValueOf(proto).Elem().Type()
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() || f.Anonymous {
-			continue
-		}
-		canonical := f.Name
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-			canonical = tag
-		}
-		names[f.Name] = canonical
-		names[canonical] = canonical
+	for _, f := range formfield.Of(protoType(proto)) {
+		names[f.Name] = formfield.Name(f)
+		names[formfield.Name(f)] = formfield.Name(f)
 	}
 	return names
 }
 
-// requiredFormFields lists the type's required fields: plain strings, not *string.
-func requiredFormFields(proto PageInterface) []string {
-	var out []string
-	t := reflect.ValueOf(proto).Elem().Type()
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() || f.Anonymous || f.Type.Kind() != reflect.String {
-			continue
-		}
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-			out = append(out, tag)
-			continue
-		}
-		out = append(out, f.Name)
-	}
-	return out
+func protoType(proto PageInterface) reflect.Type {
+	return reflect.TypeOf(proto).Elem()
 }

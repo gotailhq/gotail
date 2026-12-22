@@ -267,7 +267,7 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 	if title, carried := in["title"]; carried {
 		title = strings.TrimSpace(title)
 		if title == "" {
-			apiError(w, http.StatusBadRequest, "field Title is required")
+			apiFieldError(w, http.StatusBadRequest, "Title is required.", "title")
 			return
 		}
 		img.Title = title
@@ -275,8 +275,8 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 	if alt, carried := in["alt_text"]; carried {
 		img.AltText = strings.TrimSpace(alt)
 	}
-	if err := bindFormValues(reflect.ValueOf(m), in, formBindOptions{skip: imageFieldNames, present: true}); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	if err := bindForm(reflect.ValueOf(m), in, imageFieldNames, true); err != nil {
+		formError(w, err)
 		return
 	}
 	if err := s.mediaStore.SaveImage(r.Context(), m); err != nil {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/snippet"
+	"github.com/gotailhq/gotail/internal/formfield"
 )
 
 // snippetReg looks up the snippet registration for :table, answering 404.
@@ -52,28 +53,19 @@ func freshInstance(reg *snippet.Registration) reflect.Value {
 // snippetFormFields builds the edit form. When the model declares EditFields, the form
 // follows those panels and hides every other field.
 func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldView {
-	specs := objectFields(inst)
-	byName := map[string]fieldSpec{}
-	for _, s := range specs {
-		byName[s.Name] = s
-		byName[s.GoName] = s
-	}
 	groups := reg.Proto.EditFields()
 	if len(groups) == 0 {
-		fields := make([]FieldView, 0, len(specs))
-		for _, s := range specs {
-			fields = append(fields, fieldViewFromSpec(s))
-		}
-		return fields
+		return modelExtraFields(inst.Interface(), nil)
+	}
+	byName := map[string]FieldView{}
+	for _, f := range modelFields(inst) {
+		byName[f.Name] = f.FieldView
+		byName[f.GoName] = f.FieldView
 	}
 	fields := make([]FieldView, 0)
 	for _, g := range groups {
 		for _, name := range g.Fields {
-			s, ok := byName[name]
-			if !ok {
-				continue // validated at registration
-			}
-			fv := fieldViewFromSpec(s)
+			fv := byName[name] // checked at registration
 			fv.Group = g.Title
 			fields = append(fields, fv)
 		}
@@ -138,10 +130,11 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		id := e.FieldByName("ID").Uint()
 		r := row{ID: uint(id)}
 		for _, name := range listFields {
-			f := e.FieldByName(name)
-			if f.IsValid() {
-				r.Cells = append(r.Cells, fieldDisplay(f))
+			cell := ""
+			if f, ok := t.FieldByName(name); ok {
+				cell = cellText(f, e.FieldByIndex(f.Index))
 			}
+			r.Cells = append(r.Cells, cell)
 		}
 		rows = append(rows, r)
 	}
@@ -178,7 +171,7 @@ func (s *Server) apiSnippetNewForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inst := freshInstance(reg)
-	applyDefaults(reg.Proto.Defaults(), inst)
+	formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
 	writeJSON(w, http.StatusOK, H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
@@ -200,12 +193,6 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"id": id, "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
-// applyFormValues writes only the values that were sent. EditFields can hide a field from
-// the form, and clearing one that nobody can see would lose its data.
-func applyFormValues(inst reflect.Value, vals map[string]string) error {
-	return bindFormValues(inst, vals, formBindOptions{present: true})
-}
-
 func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -217,8 +204,9 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if err := applyFormValues(inst, vals); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
+	if err := bindForm(inst, vals, nil, false); err != nil {
+		formError(w, err)
 		return
 	}
 	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
@@ -260,8 +248,8 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if err := applyFormValues(inst, vals); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	if err := bindForm(inst, vals, nil, false); err != nil {
+		formError(w, err)
 		return
 	}
 	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
@@ -300,30 +288,23 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// fieldDisplay stringifies a struct field for table display.
-func fieldDisplay(v reflect.Value) string {
-	for v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			return ""
-		}
-		v = v.Elem()
+// cellText is a field's value in a list.
+func cellText(f reflect.StructField, v reflect.Value) string {
+	v = reflect.Indirect(v)
+	if !v.IsValid() {
+		return ""
 	}
-	switch v.Kind() {
-	case reflect.String:
-		return v.String()
-	case reflect.Bool:
-		if v.Bool() {
+	switch x := v.Interface().(type) {
+	case bool:
+		if x {
 			return "yes"
 		}
 		return "no"
-	case reflect.Struct:
-		if t, ok := v.Interface().(time.Time); ok {
-			// A time-only value is stored in year 1: show the time, not 0001-01-01.
-			if t.Year() == 1 && t.Month() == 1 && t.Day() == 1 && !t.IsZero() {
-				return t.Format("15:04")
-			}
-			return t.Format("2006-01-02")
+	case time.Time:
+		if x.IsZero() || dateMode(f) != "datetime" {
+			return valueText(f, v)
 		}
+		return x.UTC().Format("2006-01-02 15:04")
 	}
-	return fmt.Sprintf("%v", v.Interface())
+	return fmt.Sprint(v.Interface())
 }

@@ -51,7 +51,7 @@ func (s *Server) snippetRestoreWriter(ctx context.Context, table string, id uint
 	if err != nil {
 		return err
 	}
-	if err := applySnapshotValues(inst.Elem(), data); err != nil {
+	if err := setFields(inst, snapshotStrings(data), nil); err != nil {
 		return err
 	}
 	return s.db.WithContext(ctx).Save(inst.Interface()).Error

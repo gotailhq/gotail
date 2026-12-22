@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/setting"
+	"github.com/gotailhq/gotail/internal/formfield"
 )
 
 // settingReg looks up the setting registration for :table, answering 404.
@@ -44,29 +46,32 @@ func (s *Server) apiSettingTypes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
-// apiSettingGet returns the setting's form, with its declared defaults until it is saved.
+// settingInstance loads the setting's row, or its declared defaults until it is saved.
+func (s *Server) settingInstance(ctx context.Context, reg *setting.Registration) (reflect.Value, error) {
+	inst := reflect.ValueOf(reg.New()) // *T
+	err := s.db.WithContext(ctx).First(inst.Interface()).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
+		return inst, nil
+	}
+	return inst, err
+}
+
+// apiSettingGet returns the setting's form.
 func (s *Server) apiSettingGet(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.settingReg(w, r)
 	if !ok {
 		return
 	}
-	inst := reflect.ValueOf(reg.New()) // *T
-	err := s.db.WithContext(r.Context()).First(inst.Interface()).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	inst, err := s.settingInstance(r.Context(), reg)
+	if err != nil {
 		apiError(w, http.StatusInternalServerError, "loading setting: "+err.Error())
 		return
-	}
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		applyDefaults(reg.Proto.Defaults(), inst)
-	}
-	fields := make([]FieldView, 0)
-	for _, f := range objectFields(inst) {
-		fields = append(fields, fieldViewFromSpec(f))
 	}
 	writeJSON(w, http.StatusOK, H{
 		"type_name":   reg.Proto.DisplayName(),
 		"description": reg.Meta.Description,
-		"fields":      fields,
+		"fields":      modelExtraFields(inst.Interface(), nil),
 	})
 }
 
@@ -76,36 +81,26 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	inst := reflect.ValueOf(reg.New()) // *T
 	var vals map[string]string
 	if err := decodeJSON(r, &vals); err != nil {
 		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if err := applyFormValues(inst, vals); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	ctx := r.Context()
+	inst, err := s.settingInstance(ctx, reg)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "loading setting: "+err.Error())
 		return
 	}
-
-	ctx := r.Context()
+	if err := bindForm(inst, vals, nil, false); err != nil {
+		formError(w, err)
+		return
+	}
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
 		apiError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	// probe loads the existing row (if any) without touching the bound values.
-	probe := reflect.ValueOf(reg.New()) // *T
-	err := s.db.WithContext(ctx).First(probe.Interface()).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		err = s.db.WithContext(ctx).Create(inst.Interface()).Error
-	case err != nil:
-		apiError(w, http.StatusInternalServerError, "saving setting: "+err.Error())
-		return
-	default:
-		setting.CopyEditable(reflect.ValueOf(probe.Interface()).Elem(), reflect.ValueOf(inst.Interface()).Elem())
-		err = s.db.WithContext(ctx).Save(probe.Interface()).Error
-	}
-	if err != nil {
+	if err := s.db.WithContext(ctx).Save(inst.Interface()).Error; err != nil {
 		apiError(w, http.StatusInternalServerError, "saving setting: "+err.Error())
 		return
 	}

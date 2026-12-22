@@ -269,11 +269,11 @@ func pageFormFields(p page.PageInterface) []FieldView {
 	contentPanels, promotePanels := page.EditPanels(p)
 	base := p.GetBasePage()
 
-	specs := objectFields(reflectValueOf(p))
-	byName := map[string]fieldSpec{}
-	for _, s := range specs {
-		byName[s.Name] = s
-		byName[s.GoName] = s
+	fields := modelFields(reflectValueOf(p))
+	byName := map[string]FieldView{}
+	for _, f := range fields {
+		byName[f.Name] = f.FieldView
+		byName[f.GoName] = f.FieldView
 	}
 
 	// Both tabs are read first: a default tab leaves out what the other one placed.
@@ -291,13 +291,11 @@ func pageFormFields(p page.PageInterface) []FieldView {
 		for _, g := range panels {
 			for _, name := range g.Fields {
 				canonical, _ := page.FieldName(p, name)
-				if s, ok := byName[name]; ok {
-					fv := fieldViewFromSpec(s)
-					fv.Tab, fv.Group = tab, g.Title
-					out = append(out, fv)
-					continue
+				fv, ok := byName[name]
+				if !ok {
+					fv, ok = frameworkField(canonical, base)
 				}
-				if fv, ok := frameworkField(canonical, base); ok {
+				if ok {
 					fv.Tab, fv.Group = tab, g.Title
 					out = append(out, fv)
 				}
@@ -319,13 +317,12 @@ func pageFormFields(p page.PageInterface) []FieldView {
 		title, _ := frameworkField("title", base)
 		title.Tab = contentTab
 		content = append(content, title)
-		for _, s := range specs {
-			if placed[s.Name] {
+		for _, f := range fields {
+			if placed[f.Name] {
 				continue // a Promote panel took it
 			}
-			fv := fieldViewFromSpec(s)
-			fv.Tab = contentTab
-			content = append(content, fv)
+			f.Tab = contentTab
+			content = append(content, f.FieldView)
 		}
 	}
 

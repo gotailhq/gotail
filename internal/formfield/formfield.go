@@ -1,0 +1,128 @@
+// Package formfield finds the struct fields that the admin's forms can edit.
+package formfield
+
+import (
+	"reflect"
+	"strings"
+	"time"
+)
+
+var timeType = reflect.TypeOf(time.Time{})
+
+// Bookkeeping reports whether a Go field name is one that GORM maintains.
+func Bookkeeping(name string) bool {
+	switch name {
+	case "ID", "CreatedAt", "UpdatedAt", "DeletedAt":
+		return true
+	}
+	return false
+}
+
+// Of lists the fields of struct type t that a form can edit. It leaves out embedded and
+// bookkeeping fields, fields without a column and types that no control can show.
+func Of(t reflect.Type) []reflect.StructField {
+	var out []reflect.StructField
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if f.IsExported() && !f.Anonymous && !Bookkeeping(f.Name) && hasColumn(f) && editable(f.Type) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func hasColumn(f reflect.StructField) bool {
+	option, _, _ := strings.Cut(f.Tag.Get("gorm"), ";")
+	return option != "-" && option != "-:all"
+}
+
+func editable(t reflect.Type) bool {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.Kind() == reflect.String || t.Kind() == reflect.Bool || isNumber(t.Kind()) || t == timeType || IsStream(t)
+}
+
+// IsStream reports whether t is a streamfield.Schema: a struct with an Items slice.
+func IsStream(t reflect.Type) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	items, ok := t.FieldByName("Items")
+	return ok && items.Type.Kind() == reflect.Slice
+}
+
+func isNumber(k reflect.Kind) bool {
+	return k >= reflect.Int && k <= reflect.Uint64 || k == reflect.Float32 || k == reflect.Float64
+}
+
+// Name is the field's name in a form: its json name, or else its Go name.
+func Name(f reflect.StructField) string {
+	if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
+		return name
+	}
+	return f.Name
+}
+
+// Find looks up a form field of t by its Go name or its form name.
+func Find(t reflect.Type, name string) (reflect.StructField, bool) {
+	for _, f := range Of(t) {
+		if f.Name == name || Name(f) == name {
+			return f, true
+		}
+	}
+	return reflect.StructField{}, false
+}
+
+// Required reports whether a field must not be empty. A string must not, a *string may.
+func Required(f reflect.StructField) bool {
+	return f.Type.Kind() == reflect.String
+}
+
+// Convert returns val as a t, or as what t points to. It refuses a number that would change.
+func Convert(t reflect.Type, val any) (reflect.Value, bool) {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	v := reflect.ValueOf(val)
+	if !v.IsValid() {
+		return v, false
+	}
+	switch {
+	case v.Type() == t:
+		return v, true
+	case v.Kind() == t.Kind() && (v.Kind() == reflect.String || v.Kind() == reflect.Bool):
+		return v.Convert(t), true
+	case !isNumber(v.Kind()) || !isNumber(t.Kind()):
+		return v, false
+	}
+	out := v.Convert(t)
+	if t.Kind() == reflect.Float32 && v.Kind() == reflect.Float64 {
+		return out, true // 0.1 is not exact in either
+	}
+	return out, out.Convert(v.Type()).Equal(v) && negative(out) == negative(v)
+}
+
+func negative(v reflect.Value) bool {
+	return v.CanInt() && v.Int() < 0 || v.CanFloat() && v.Float() < 0
+}
+
+// SetDefaults writes a type's declared defaults onto v. Registration has checked them.
+func SetDefaults(v reflect.Value, defaults map[string]any) {
+	for name, val := range defaults {
+		f, ok := Find(v.Type(), name)
+		if !ok {
+			continue
+		}
+		value, ok := Convert(f.Type, val)
+		if !ok {
+			continue
+		}
+		field := v.FieldByIndex(f.Index)
+		if field.Kind() == reflect.Pointer {
+			field.Set(reflect.New(f.Type.Elem()))
+			field = field.Elem()
+		}
+		field.Set(value)
+	}
+}

@@ -87,78 +87,28 @@ func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, obje
 	}
 	applyBaseFields(b, vals)
 
-	if err := applySnapshotValues(reflectValueOf(obj), data); err != nil {
+	if err := setFields(reflectValueOf(obj), vals, nil); err != nil {
 		return err
 	}
 
 	return s.pages.SavePage(ctx, obj)
 }
 
-// applySnapshotValues writes a revision onto the type's own fields. A field the revision
-// does not mention keeps its value.
-func applySnapshotValues(v reflect.Value, data map[string]interface{}) error {
-	for i := 0; i < v.NumField(); i++ {
-		f := v.Type().Field(i)
-		if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
-			continue
-		}
-		name := f.Name
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-			name = tag
-		}
-		raw, ok := data[name]
-		if !ok {
-			continue
-		}
-		fv := v.Field(i)
-		kind, _, _, _ := describeField(f, fv)
-		str, err := snapshotValueToString(raw, kind)
-		if err != nil {
-			return fmt.Errorf("field %s: %w", f.Name, err)
-		}
-		var min, max *float64
-		if kind == kindNumber || kind == kindFloat {
-			min, max, _ = numberParams(f)
-		}
-		if err := setFieldValue(fv, kind, str, min, max); err != nil {
-			return fmt.Errorf("field %s: %w", f.Name, err)
-		}
-	}
-	return nil
-}
-
 // snapshotStrings turns a revision into the strings the edit form would have sent.
 func snapshotStrings(data map[string]interface{}) map[string]string {
 	vals := make(map[string]string, len(data))
 	for name, raw := range data {
-		if s, err := snapshotValueToString(raw, kindString); err == nil {
-			vals[name] = s
+		switch x := raw.(type) {
+		case nil:
+			vals[name] = ""
+		case string:
+			vals[name] = x
+		default:
+			b, _ := json.Marshal(raw)
+			vals[name] = string(b)
 		}
 	}
 	return vals
-}
-
-// snapshotValueToString renders one value the way setFieldValue expects it.
-func snapshotValueToString(v any, kind fieldKind) (string, error) {
-	switch x := v.(type) {
-	case nil:
-		return "", nil
-	case string:
-		return x, nil
-	case bool:
-		return strconv.FormatBool(x), nil
-	case float64:
-		if kind == kindNumber && x == float64(int64(x)) {
-			return strconv.FormatInt(int64(x), 10), nil
-		}
-		return strconv.FormatFloat(x, 'f', -1, 64), nil
-	default:
-		b, err := json.Marshal(v)
-		if err != nil {
-			return "", err
-		}
-		return string(b), nil
-	}
 }
 
 // recordPageRevision stores the page's current content as its latest revision. Errors are

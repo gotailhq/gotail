@@ -1,0 +1,237 @@
+package admin_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/setting"
+)
+
+// hidingPage has two fields that its panels do not show.
+type hidingPage struct {
+	page.BasePage `gorm:"embedded"`
+	Headline      string  `json:"headline"`
+	Rank          int     `json:"rank"`
+	Source        *string `json:"source"`
+}
+
+func (hidingPage) ContentType() string          { return "panels.HidingPage" }
+func (hidingPage) TemplatePath() string         { return "" }
+func (hidingPage) AllowedParentTypes() []string { return nil }
+func (hidingPage) AllowedChildTypes() []string  { return nil }
+func (hidingPage) EditFields() []page.FieldGroup {
+	return []page.FieldGroup{{Fields: []string{"title", "headline"}}}
+}
+
+// fieldSettings has a field of every shape that the forms support, and two that they do not.
+type fieldSettings struct {
+	ID      uint `gorm:"primaryKey"`
+	Name    string
+	Tagged  *string    `json:"tagged,omitempty"`
+	Count   *int       `json:"count"`
+	Score   *float64   `json:"score"`
+	Active  *bool      `json:"active"`
+	Small   int8       `json:"small"`
+	Size    uint8      `json:"size" gotail:"min=1,max=5"`
+	Ratio   float64    `json:"ratio"`
+	Opens   time.Time  `json:"opens" gotail:"time"`
+	Closes  *time.Time `json:"closes" gotail:"time"`
+	Starts  time.Time  `json:"starts"`
+	Ends    *time.Time `json:"ends"`
+	Labels  []string   `json:"labels" gorm:"serializer:json"`
+	Scratch string     `json:"scratch" gorm:"-"`
+}
+
+func (fieldSettings) TableName() string         { return "field_settings" }
+func (fieldSettings) DisplayName() string       { return "Fields" }
+func (fieldSettings) Meta() setting.SettingMeta { return setting.SettingMeta{} }
+func (fieldSettings) Defaults() map[string]any {
+	return map[string]any{"Name": "New", "count": 3, "score": 2, "ratio": 1.5, "size": 2, "tagged": "yes"}
+}
+
+// formValues is what the admin sends for an untouched form.
+func formValues(out map[string]any) map[string]string {
+	vals := map[string]string{}
+	for _, raw := range out["fields"].([]any) {
+		f := raw.(map[string]any)
+		v, _ := f["value"].(string)
+		if f["kind"] == "checkbox" {
+			v = ""
+			if f["checked"] == true {
+				v = "1"
+			}
+		}
+		vals[f["name"].(string)] = v
+	}
+	return vals
+}
+
+const fieldSettingsURL = "/admin/api/settings/field_settings"
+
+// saveFields changes some values of the settings form, saves it and returns the row.
+func saveFields(t *testing.T, env *testEnv, changes map[string]string) fieldSettings {
+	t.Helper()
+	w, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("load the form: %d %s", w.Code, w.Body)
+	}
+	vals := formValues(out)
+	for name, v := range changes {
+		if _, offered := vals[name]; !offered {
+			t.Fatalf("the form has no field %q: %v", name, vals)
+		}
+		vals[name] = v
+	}
+	if w, _ := doJSON(t, env, "PUT", fieldSettingsURL, env.admin, vals); w.Code != http.StatusOK {
+		t.Fatalf("save the form: %d %s", w.Code, w.Body)
+	}
+	return storedFields(t, env)
+}
+
+func storedFields(t *testing.T, env *testEnv) fieldSettings {
+	t.Helper()
+	var row fieldSettings
+	if err := env.db.First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
+func TestPageSaveKeepsHiddenFields(t *testing.T) {
+	env := newEnv(t)
+	formOf(t, env, "panels.HidingPage", "hiding")
+	source, table := "imported", page.ExtrasTableName("panels.HidingPage")
+	if err := env.db.Table(table).Where("1 = 1").Updates(map[string]any{"rank": 7, "source": source}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var id uint
+	env.db.Table("pages").Where("slug = ?", "hiding").Select("id").Scan(&id)
+
+	url := fmt.Sprintf("/admin/api/pages/%d", id)
+	_, out := doJSON(t, env, "GET", url, env.admin, nil)
+	vals := formValues(out)
+	vals["headline"] = "Edited"
+	if w, _ := doJSON(t, env, "PUT", url, env.admin, vals); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	var row struct {
+		Headline string
+		Rank     int
+		Source   *string
+	}
+	env.db.Table(table).Scan(&row)
+	if row.Headline != "Edited" || row.Rank != 7 || row.Source == nil || *row.Source != source {
+		t.Errorf("stored %+v, want the new headline and the hidden values", row)
+	}
+}
+
+func TestSettingSaveKeepsMissingFields(t *testing.T) {
+	env := newEnv(t)
+	saveFields(t, env, map[string]string{"count": "12", "tagged": "kept"})
+	if w, _ := doJSON(t, env, "PUT", fieldSettingsURL, env.admin, map[string]string{"Name": "Only this"}); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	row := storedFields(t, env)
+	if row.Name != "Only this" || row.Count == nil || *row.Count != 12 || row.Tagged == nil || *row.Tagged != "kept" {
+		t.Errorf("stored %+v, want the other fields kept", row)
+	}
+}
+
+func TestFormDefaults(t *testing.T) {
+	env := newEnv(t)
+	row := saveFields(t, env, nil)
+	if row.Name != "New" || *row.Tagged != "yes" || *row.Count != 3 || *row.Score != 2 || row.Ratio != 1.5 || row.Size != 2 {
+		t.Errorf("stored %+v, want the declared defaults", row)
+	}
+	if row.Ends != nil || row.Closes != nil {
+		t.Errorf("stored %v and %v for the empty times, want nil", row.Ends, row.Closes)
+	}
+}
+
+func TestFormOffersOnlyFieldsItCanEdit(t *testing.T) {
+	env := newEnv(t)
+	_, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
+	vals := formValues(out)
+	for _, name := range []string{"labels", "scratch", "tagged,omitempty"} {
+		if v, offered := vals[name]; offered {
+			t.Errorf("the form offers %q with the value %q", name, v)
+		}
+	}
+	env.db.Create(&fieldSettings{Name: "x", Labels: []string{"a"}, Size: 1})
+	if row := saveFields(t, env, nil); len(row.Labels) != 1 {
+		t.Errorf("labels = %v after a save, want them kept", row.Labels)
+	}
+}
+
+func TestPointerFieldsCanBeSetAndCleared(t *testing.T) {
+	env := newEnv(t)
+	row := saveFields(t, env, map[string]string{
+		"tagged": "a", "count": "0", "score": "4.25", "active": "1", "ends": "2026-03-14T09:30:00", "closes": "18:15",
+	})
+	if *row.Tagged != "a" || row.Count == nil || *row.Count != 0 || *row.Score != 4.25 || !*row.Active {
+		t.Errorf("stored %+v", row)
+	}
+	if got := row.Ends.UTC().Format(time.RFC3339); got != "2026-03-14T09:30:00Z" {
+		t.Errorf("ends = %s", got)
+	}
+	_, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
+	if vals := formValues(out); vals["closes"] != "18:15" || vals["count"] != "0" {
+		t.Errorf("the form shows closes = %q and count = %q", vals["closes"], vals["count"])
+	}
+	row = saveFields(t, env, map[string]string{"tagged": "", "count": "", "score": "", "active": "", "ends": "", "closes": ""})
+	if row.Tagged != nil || row.Count != nil || row.Score != nil || row.Ends != nil || row.Closes != nil {
+		t.Errorf("stored %+v after clearing, want nil", row)
+	}
+	if row.Active == nil || *row.Active {
+		t.Errorf("active = %v after unticking, want false", row.Active)
+	}
+}
+
+func TestFormRefusesValuesThatDoNotFit(t *testing.T) {
+	env := newEnv(t)
+	saveFields(t, env, map[string]string{"small": "127", "size": "5"})
+	for _, c := range []struct{ name, value, want string }{
+		{"Name", "", "Name is required."},
+		{"small", "300", "Small must be at most 127."},
+		{"size", "256", "Size must be at most 5."},
+		{"size", "0", "Size must be at least 1."},
+		{"size", "", "Size must be at least 1."},
+		{"size", "-1", "Size must be at least 1."},
+		{"small", "1.5", "Small must be a whole number."},
+		{"ratio", "NaN", "Ratio must be a number."},
+		{"starts", "tomorrow", "Starts must be a date and time."},
+	} {
+		w, out := doJSON(t, env, "PUT", fieldSettingsURL, env.admin, map[string]string{c.name: c.value})
+		if w.Code != http.StatusBadRequest || out["error"] != c.want || fmt.Sprint(out["fields"]) != "["+c.name+"]" {
+			t.Errorf("%s = %q answered %d %s, want %q", c.name, c.value, w.Code, strings.TrimSpace(w.Body.String()), c.want)
+		}
+	}
+	if row := storedFields(t, env); row.Small != 127 || row.Size != 5 {
+		t.Errorf("a refused value was stored: %+v", row)
+	}
+}
+
+// A database may return times in the server's own zone.
+func TestTimesKeepTheirValueInAnyZone(t *testing.T) {
+	env := newEnv(t)
+	east := time.FixedZone("east", 5*3600)
+	ends := time.Date(2026, 3, 14, 2, 0, 0, 0, east)
+	env.db.Create(&fieldSettings{Name: "x", Size: 1, Starts: ends, Ends: &ends})
+	row := saveFields(t, env, nil)
+	if !row.Starts.Equal(ends) || !row.Ends.Equal(ends) {
+		t.Errorf("a save moved %v to %v and %v", ends.UTC(), row.Starts.UTC(), row.Ends.UTC())
+	}
+}
+
+func TestMidnightIsATime(t *testing.T) {
+	env := newEnv(t)
+	saveFields(t, env, map[string]string{"opens": "00:00"})
+	_, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
+	if got := formValues(out)["opens"]; got != "00:00" {
+		t.Errorf("opens = %q after saving 00:00", got)
+	}
+}

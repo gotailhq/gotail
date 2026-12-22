@@ -349,8 +349,8 @@ func TestSettingsListsGroups(t *testing.T) {
 		t.Fatalf("settings-types: %d", w.Code)
 	}
 	types, _ := out["types"].([]any)
-	if len(types) != 4 { // the four registered fixture types
-		t.Errorf("setting types = %d, want 4", len(types))
+	if len(types) != 5 { // the registered fixture types
+		t.Errorf("setting types = %d, want 5", len(types))
 	}
 }
 

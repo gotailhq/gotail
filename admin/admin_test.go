@@ -173,6 +173,7 @@ func TestMain(m *testing.M) {
 	page.RegisterPageType(&reqPage{})
 	page.RegisterPageType(&panelledPage{})
 	page.RegisterPageType(&promoteOnlyPage{})
+	page.RegisterPageType(&hidingPage{})
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(author{})
 	snippet.RegisterSnippet(testDirectSnippet{})
@@ -181,6 +182,7 @@ func TestMain(m *testing.M) {
 	setting.RegisterSetting(testIconSettings{})
 	setting.RegisterSetting(testNoIconSettings{})
 	setting.RegisterSetting(testDirectSettings{})
+	setting.RegisterSetting(fieldSettings{})
 	os.Exit(m.Run())
 }
 
@@ -204,7 +206,7 @@ func (e *testEnv) setMaxUploadSize(n int64) {
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}

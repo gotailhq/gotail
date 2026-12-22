@@ -2,7 +2,10 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
+	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/richtext"
 	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/internal/formfield"
 )
 
 // FieldView describes one form field for the admin's React app. Kind is the control to
@@ -44,302 +48,74 @@ type Option struct {
 	Selected bool   `json:"selected,omitempty"`
 }
 
-// fieldKind controls how a generic form renders and parses one field.
-type fieldKind int
-
+// The controls that edit a model's fields.
 const (
-	kindString fieldKind = iota
-	kindText
-	kindNumber
-	kindFloat
-	kindBool
-	kindTime
-	kindStream
-	kindRichText
-	kindImage
-	kindDocument
-	kindSnippet
+	kindText     = "text"
+	kindTextarea = "textarea"
+	kindNumber   = "number"
+	kindCheckbox = "checkbox"
+	kindTime     = "datetime"
+	kindStream   = "stream"
+	kindRichText = "rich_text"
+	kindImage    = "image"
+	kindDocument = "document"
+	kindSnippet  = "snippet"
 )
 
-// fieldSpec is one editable field of an object.
-type fieldSpec struct {
-	Name         string
-	GoName       string // Go field name; Name is its JSON tag when present
-	Label        string // display label: the label tag, or the humanized Go name
-	HelpText     string // from the help tag; empty when unset
-	Kind         fieldKind
-	Value        string                  // current value rendered as a string
-	Allowed      []streamfield.BlockView // stream fields: allowed block descriptions
-	SnippetTable string                  // typed snippet refs: the snippet table
-	Group        string
-	Required     bool     // gorm-style: plain string is required, *string optional
-	DateMode     string   // time fields: "date", "time" or "datetime" (default)
-	MinValue     *float64 // number fields: declared min/max/step from the gotail tag
-	MaxValue     *float64
-	Step         *float64
+// snippetRef is implemented by every snippet.Ref.
+type snippetRef interface {
+	SnippetTable() string
+	ID() uint
 }
 
-// isRequiredField follows GORM's nullability: a string, rich text included, must not be
-// empty, a *string may be. Other kinds are never required.
-func isRequiredField(f reflect.StructField) bool {
-	t := f.Type
-	if t.Kind() == reflect.Pointer {
-		return false
-	}
-	return t.Kind() == reflect.String
+// modelField is a form field of a model, which panels may also name by its Go name.
+type modelField struct {
+	FieldView
+	GoName string
 }
 
-var skipFieldNames = map[string]bool{
-	"ID": true, "CreatedAt": true, "UpdatedAt": true, "DeletedAt": true,
-	"BasePage": true, "SEOFields": true, "Data": true,
-}
-
-// formBindOptions tunes how a submitted body is written onto a model.
-type formBindOptions struct {
-	// skip names the fields the caller writes itself, by json or Go name.
-	skip map[string]bool
-	// present leaves alone the fields the body does not carry, instead of emptying them.
-	present bool
-}
-
-// bindFormValues copies submitted values into inst, refusing an empty required field.
-func bindFormValues(inst reflect.Value, vals map[string]string, opt formBindOptions) error {
-	v := inst.Elem()
-	for i := 0; i < v.NumField(); i++ {
-		f := v.Type().Field(i)
-		if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
-			continue
+// modelFields returns the editable fields of v with their values.
+func modelFields(v reflect.Value) []modelField {
+	v = reflect.Indirect(v)
+	fields := formfield.Of(v.Type())
+	out := make([]modelField, 0, len(fields))
+	for _, f := range fields {
+		fv := FieldView{
+			Name:     formfield.Name(f),
+			Label:    fieldLabel(f),
+			HelpText: f.Tag.Get("help"),
+			Kind:     controlOf(f),
+			Value:    valueText(f, v.FieldByIndex(f.Index)),
+			Required: formfield.Required(f),
 		}
-		name := f.Name
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-			name = tag
+		zero := reflect.Zero(baseType(f.Type)).Interface()
+		switch fv.Kind {
+		case kindCheckbox:
+			fv.Checked = fv.Value == "true"
+		case kindNumber:
+			fv.MinValue, fv.MaxValue, fv.Step = numberParams(f)
+		case kindTime:
+			fv.DateMode = dateMode(f)
+		case kindSnippet:
+			fv.SnippetTable = zero.(snippetRef).SnippetTable()
+		case kindStream:
+			fv.AllowedBlocks = []streamfield.BlockView{}
+			if s, ok := zero.(streamfield.DescribableSchema); ok {
+				for _, b := range s.AllowedBlocks() {
+					fv.AllowedBlocks = append(fv.AllowedBlocks, streamfield.DescribeBlock(b))
+				}
+			}
 		}
-		if opt.skip[name] || opt.skip[f.Name] {
-			continue
-		}
-		form, carried := vals[name]
-		if opt.present && !carried {
-			continue
-		}
-		if isRequiredField(f) && form == "" {
-			return fmt.Errorf("field %s is required", f.Name)
-		}
-		fv := v.Field(i)
-		kind, _, _, _ := describeField(f, fv)
-		var min, max *float64
-		if kind == kindNumber || kind == kindFloat {
-			min, max, _ = numberParams(f)
-		}
-		if err := setFieldValue(fv, kind, form, min, max); err != nil {
-			return fmt.Errorf("field %s: %w", f.Name, err)
-		}
-	}
-	return nil
-}
-
-// objectFields returns the editable fields of v, without embedded and bookkeeping fields.
-func objectFields(v reflect.Value) []fieldSpec {
-	if v.Kind() == reflect.Pointer {
-		v = v.Elem()
-	}
-	var out []fieldSpec
-	for i := 0; i < v.NumField(); i++ {
-		f := v.Type().Field(i)
-		if !f.IsExported() || f.Anonymous {
-			continue
-		}
-		if skipFieldNames[f.Name] {
-			continue
-		}
-		name := f.Name
-		if tag := f.Tag.Get("json"); tag != "" && tag != "-" {
-			name = tag
-		}
-		fv := v.Field(i)
-		kind, val, allowed, table := describeField(f, fv)
-		label := humanize(f.Name)
-		if tag := f.Tag.Get("label"); tag != "" {
-			label = tag // explicit label is used verbatim
-		}
-		dm := ""
-		if kind == kindTime {
-			dm = dateMode(f)
-		}
-		var min, max, step *float64
-		if kind == kindNumber || kind == kindFloat {
-			min, max, step = numberParams(f)
-		}
-		out = append(out, fieldSpec{Name: name, GoName: f.Name, Label: label, HelpText: f.Tag.Get("help"), Kind: kind, Value: val, Allowed: allowed, SnippetTable: table, Required: isRequiredField(f), DateMode: dm, MinValue: min, MaxValue: max, Step: step})
+		out = append(out, modelField{FieldView: fv, GoName: f.Name})
 	}
 	return out
 }
 
-// dateMode reads the gotail tag of a time field: "date", "time", or else "datetime".
-func dateMode(f reflect.StructField) string {
-	switch f.Tag.Get("gotail") {
-	case "date", "time":
-		return f.Tag.Get("gotail")
-	default:
-		return "datetime"
+func fieldLabel(f reflect.StructField) string {
+	if label := f.Tag.Get("label"); label != "" {
+		return label
 	}
-}
-
-// numberParams reads a gotail tag like "min=0,max=5,step=0.01". min and max are enforced
-// on save; step only steers the control. Malformed pairs are ignored.
-func numberParams(f reflect.StructField) (min, max, step *float64) {
-	tag := f.Tag.Get("gotail")
-	if tag == "" {
-		return nil, nil, nil
-	}
-	for _, part := range strings.Split(tag, ",") {
-		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
-		if len(kv) != 2 {
-			continue
-		}
-		val, err := strconv.ParseFloat(strings.TrimSpace(kv[1]), 64)
-		if err != nil {
-			continue
-		}
-		v := val
-		switch strings.TrimSpace(kv[0]) {
-		case "min":
-			min = &v
-		case "max":
-			max = &v
-		case "step":
-			step = &v
-		}
-	}
-	return min, max, step
-}
-
-// describeField returns a field's form kind, its value as a string, the allowed blocks of
-// a stream field and the table of a snippet reference.
-func describeField(f reflect.StructField, fv reflect.Value) (fieldKind, string, []streamfield.BlockView, string) {
-	t := f.Type
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if ref, ok := fv.Interface().(interface {
-		SnippetTable() string
-		ID() uint
-	}); ok {
-		return kindSnippet, strconv.FormatUint(uint64(ref.ID()), 10), nil, ref.SnippetTable()
-	}
-	switch t {
-	case reflect.TypeOf(richtext.RichText("")):
-		return kindRichText, fv.String(), nil, ""
-	case reflect.TypeOf(media.ImageRef(0)):
-		return kindImage, strconv.FormatUint(fv.Uint(), 10), nil, ""
-	case reflect.TypeOf(media.DocumentRef(0)):
-		return kindDocument, strconv.FormatUint(fv.Uint(), 10), nil, ""
-	}
-	switch t.Kind() {
-	case reflect.String:
-		kind := kindString
-		if tag := f.Tag.Get("gorm"); tag != "" && strings.Contains(tag, "type:text") {
-			kind = kindText
-		}
-		sv := fv
-		for sv.Kind() == reflect.Pointer {
-			if sv.IsNil() {
-				return kind, "", nil, "" // nil pointer renders as empty
-			}
-			sv = sv.Elem()
-		}
-		return kind, sv.String(), nil, ""
-	case reflect.Bool:
-		return kindBool, strconv.FormatBool(fv.Bool()), nil, ""
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return kindNumber, strconv.FormatInt(fv.Int(), 10), nil, ""
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return kindNumber, strconv.FormatUint(fv.Uint(), 10), nil, ""
-	case reflect.Float32, reflect.Float64:
-		return kindFloat, strconv.FormatFloat(fv.Float(), 'f', -1, 64), nil, ""
-	case reflect.Struct:
-		if t == reflect.TypeOf(time.Time{}) {
-			var tv time.Time
-			if fv.Kind() == reflect.Pointer {
-				if fv.IsNil() {
-					return kindTime, "", nil, ""
-				}
-				tv = fv.Elem().Interface().(time.Time)
-			} else {
-				tv = fv.Interface().(time.Time)
-			}
-			if tv.IsZero() {
-				return kindTime, "", nil, ""
-			}
-			switch dateMode(f) {
-			case "date":
-				return kindTime, tv.Format("2006-01-02"), nil, ""
-			case "time":
-				return kindTime, tv.Format("15:04"), nil, ""
-			default:
-				return kindTime, tv.Format("2006-01-02T15:04:05"), nil, ""
-			}
-		}
-		if isStreamSchema(t) {
-			b, err := json.Marshal(fv.Interface())
-			if err != nil {
-				return kindString, "", nil, ""
-			}
-			allowed := []streamfield.BlockView{}
-			if s, ok := fv.Interface().(streamfield.DescribableSchema); ok {
-				for _, blk := range s.AllowedBlocks() {
-					allowed = append(allowed, streamfield.DescribeBlock(blk))
-				}
-			}
-			return kindStream, string(b), allowed, ""
-		}
-		return kindString, fv.String(), nil, ""
-	default:
-		return kindString, fv.String(), nil, ""
-	}
-}
-
-// isStreamSchema reports whether t is a streamfield.Schema: a struct with an Items slice.
-func isStreamSchema(t reflect.Type) bool {
-	if t.Kind() != reflect.Struct {
-		return false
-	}
-	f, ok := t.FieldByName("Items")
-	if !ok {
-		return false
-	}
-	ft := f.Type
-	for ft.Kind() == reflect.Pointer {
-		ft = ft.Elem()
-	}
-	return ft.Kind() == reflect.Slice
-}
-
-// viewKind maps a fieldKind to the control kind used by the SPA form.
-func viewKind(k fieldKind) string {
-	switch k {
-	case kindString:
-		return "text"
-	case kindText:
-		return "textarea"
-	case kindNumber, kindFloat:
-		return "number"
-	case kindBool:
-		return "checkbox"
-	case kindTime:
-		return "datetime"
-	case kindStream:
-		return "stream"
-	case kindRichText:
-		return "rich_text"
-	case kindImage:
-		return "image"
-	case kindDocument:
-		return "document"
-	case kindSnippet:
-		return "snippet"
-	default:
-		return "text"
-	}
+	return humanize(f.Name)
 }
 
 // humanize turns a Go field name into a label: "MetaTitle" becomes "Meta Title".
@@ -354,179 +130,302 @@ func humanize(s string) string {
 	return out.String()
 }
 
-func fieldViewFromSpec(f fieldSpec) FieldView {
-	fv := FieldView{Name: f.Name, Label: f.Label, HelpText: f.HelpText, Kind: viewKind(f.Kind), Value: f.Value, AllowedBlocks: f.Allowed, SnippetTable: f.SnippetTable, Group: f.Group, Required: f.Required, DateMode: f.DateMode, MinValue: f.MinValue, MaxValue: f.MaxValue, Step: f.Step}
-	if f.Kind == kindBool {
-		fv.Checked = f.Value == "true" || f.Value == "1"
+func baseType(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Pointer {
+		return t.Elem()
 	}
-	return fv
+	return t
 }
 
-// setFieldValue parses a form value into fv. min and max are the declared bounds, or nil.
-func setFieldValue(fv reflect.Value, kind fieldKind, form string, min, max *float64) error {
-	t := fv.Type()
-	for t.Kind() == reflect.Pointer {
-		if fv.IsNil() {
-			fv.Set(reflect.New(t.Elem()))
-		}
-		fv = fv.Elem()
-		t = fv.Type()
+// controlOf picks the control that edits a field.
+func controlOf(f reflect.StructField) string {
+	t := baseType(f.Type)
+	if _, ok := reflect.Zero(t).Interface().(snippetRef); ok {
+		return kindSnippet
 	}
-	switch kind {
-	case kindString, kindText, kindRichText:
-		fv.SetString(form)
-	case kindBool:
-		fv.SetBool(form == "1" || form == "true")
-	case kindNumber:
-		if form == "" {
-			fv.Set(reflect.Zero(t)) // an emptied field stores zero
-			return nil
+	switch t {
+	case reflect.TypeOf(richtext.RichText("")):
+		return kindRichText
+	case reflect.TypeOf(media.ImageRef(0)):
+		return kindImage
+	case reflect.TypeOf(media.DocumentRef(0)):
+		return kindDocument
+	case reflect.TypeOf(time.Time{}):
+		return kindTime
+	}
+	switch t.Kind() {
+	case reflect.String:
+		if strings.Contains(f.Tag.Get("gorm"), "type:text") {
+			return kindTextarea
 		}
-		n, err := strconv.ParseInt(form, 10, 64)
+		return kindText
+	case reflect.Bool:
+		return kindCheckbox
+	case reflect.Struct:
+		return kindStream
+	}
+	return kindNumber
+}
+
+// dateMode reads the gotail tag of a time field: "date", "time", or else "datetime".
+func dateMode(f reflect.StructField) string {
+	if tag := f.Tag.Get("gotail"); tag == "date" || tag == "time" {
+		return tag
+	}
+	return "datetime"
+}
+
+// timeLayouts holds the accepted forms of each date mode. Values are written in the first.
+var timeLayouts = map[string][]string{
+	"date":     {"2006-01-02"},
+	"time":     {"15:04", "15:04:05"},
+	"datetime": {"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"},
+}
+
+// numberParams reads a gotail tag like "min=0,max=5,step=0.01". min and max are enforced
+// on save; step only steers the control. Malformed pairs are ignored.
+func numberParams(f reflect.StructField) (min, max, step *float64) {
+	for _, part := range strings.Split(f.Tag.Get("gotail"), ",") {
+		name, text, _ := strings.Cut(part, "=")
+		n, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
 		if err != nil {
-			return fmt.Errorf("invalid number %q", form)
+			continue
 		}
-		if min != nil && float64(n) < *min {
-			return fmt.Errorf("value below minimum %g", *min)
+		switch strings.TrimSpace(name) {
+		case "min":
+			min = &n
+		case "max":
+			max = &n
+		case "step":
+			step = &n
 		}
-		if max != nil && float64(n) > *max {
-			return fmt.Errorf("value above maximum %g", *max)
+	}
+	return min, max, step
+}
+
+// valueText is a field's value the way its control sends it back. Times are in UTC.
+func valueText(f reflect.StructField, v reflect.Value) string {
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() && controlOf(f) != kindStream {
+			return ""
 		}
-		switch t.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			fv.SetInt(n)
-		default:
-			if n < 0 {
-				return fmt.Errorf("negative value for unsigned field")
+		v = reflect.Indirect(v)
+		if !v.IsValid() {
+			v = reflect.Zero(f.Type.Elem())
+		}
+	}
+	switch x := v.Interface().(type) {
+	case snippetRef:
+		return strconv.FormatUint(uint64(x.ID()), 10)
+	case time.Time:
+		if x.IsZero() {
+			return ""
+		}
+		return x.UTC().Format(timeLayouts[dateMode(f)][0])
+	}
+	switch {
+	case v.Kind() == reflect.String:
+		return v.String()
+	case v.CanFloat():
+		return strconv.FormatFloat(v.Float(), 'f', -1, v.Type().Bits())
+	case v.Kind() == reflect.Struct:
+		b, _ := json.Marshal(v.Interface())
+		return string(b)
+	}
+	return fmt.Sprint(v.Interface())
+}
+
+// setValue parses text into v, the value of field f. Its errors complete a sentence that
+// starts with the field's label.
+func setValue(f reflect.StructField, v reflect.Value, text string) error {
+	kind := controlOf(f)
+	if kind == kindStream && text == "" {
+		return nil // nothing sent: the stored stream stays
+	}
+	if v.Kind() == reflect.Pointer {
+		if text == "" && kind != kindCheckbox {
+			v.SetZero()
+			return nil
+		}
+		target := reflect.New(f.Type.Elem())
+		if err := parseValue(f, kind, target.Elem(), text); err != nil {
+			return err
+		}
+		v.Set(target)
+		return nil
+	}
+	return parseValue(f, kind, v, text)
+}
+
+func parseValue(f reflect.StructField, kind string, v reflect.Value, text string) error {
+	switch {
+	case kind == kindTime:
+		return parseTime(dateMode(f), v, text)
+	case kind == kindStream:
+		stream := reflect.New(v.Type())
+		if err := json.Unmarshal([]byte(text), stream.Interface()); err != nil {
+			return fmt.Errorf("is not valid: %w", err)
+		}
+		if s, ok := stream.Interface().(streamfield.ValidatableSchema); ok {
+			if err := s.Validate(); err != nil {
+				return fmt.Errorf("is not valid: %w", err)
 			}
-			fv.SetUint(uint64(n))
 		}
-	case kindFloat:
-		if form == "" {
-			fv.Set(reflect.Zero(t)) // an emptied field stores zero
-			return nil
-		}
-		n, err := strconv.ParseFloat(form, 64)
-		if err != nil {
-			return fmt.Errorf("invalid number %q", form)
-		}
-		if min != nil && n < *min {
-			return fmt.Errorf("value below minimum %g", *min)
-		}
-		if max != nil && n > *max {
-			return fmt.Errorf("value above maximum %g", *max)
-		}
-		fv.SetFloat(n)
-	case kindImage, kindDocument, kindSnippet:
-		if form == "" {
-			fv.Set(reflect.Zero(t)) // cleared: the field stores no reference
-			return nil
-		}
-		n, err := strconv.ParseUint(form, 10, 64)
-		if err != nil {
-			return fmt.Errorf("invalid id %q", form)
-		}
-		fv.SetUint(n)
-	case kindTime:
-		if form == "" {
-			fv.Set(reflect.Zero(t)) // an emptied field stores the zero time
-			return nil
-		}
-		// The control sends a timestamp, a date or a time. A bare time is stored in year
-		// 1, and the lists show only its time.
-		for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04"} {
-			tv, err := time.Parse(layout, form)
-			if err == nil {
-				fv.Set(reflect.ValueOf(tv))
-				return nil
-			}
-		}
-		if tv, err := time.Parse("2006-01-02", form); err == nil {
-			fv.Set(reflect.ValueOf(tv))
-			return nil
-		}
-		for _, layout := range []string{"15:04:05", "15:04"} {
-			tv, err := time.Parse(layout, form)
-			if err == nil {
-				fv.Set(reflect.ValueOf(time.Date(1, 1, 1, tv.Hour(), tv.Minute(), tv.Second(), 0, time.UTC)))
-				return nil
-			}
-		}
-		return fmt.Errorf("invalid time %q", form)
-	case kindStream:
-		if form == "" {
-			return nil // nothing sent: the stored stream stays
-		}
-		if err := json.Unmarshal([]byte(form), fv.Addr().Interface()); err != nil {
-			return fmt.Errorf("invalid stream JSON: %w", err)
-		}
-		if s, ok := fv.Interface().(streamfield.ValidatableSchema); ok {
-			return s.Validate()
-		}
+		v.Set(stream.Elem())
+	case v.Kind() == reflect.String:
+		v.SetString(text)
+	case v.Kind() == reflect.Bool:
+		v.SetBool(text == "1" || text == "true")
 	default:
-		return fmt.Errorf("unknown field kind")
+		return parseNumber(f, v, strings.TrimSpace(text))
 	}
 	return nil
+}
+
+var errNotWhole = errors.New("must be a whole number")
+
+// parseNumber reads an empty text as 0. Ids are numbers too, with 0 for none.
+func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
+	if text == "" {
+		text = "0"
+	}
+	n, err := strconv.ParseFloat(text, 64)
+	switch {
+	case !v.CanFloat() && (err != nil || n != math.Trunc(n)):
+		return errNotWhole
+	case err != nil || math.IsNaN(n) || math.IsInf(n, 0):
+		return errors.New("must be a number")
+	}
+	low, high := numberRange(v)
+	min, max, _ := numberParams(f)
+	if min != nil {
+		low = math.Max(low, *min)
+	}
+	if max != nil {
+		high = math.Min(high, *max)
+	}
+	if n < low {
+		return fmt.Errorf("must be at least %s", strconv.FormatFloat(low, 'f', -1, 64))
+	}
+	if n > high {
+		return fmt.Errorf("must be at most %s", strconv.FormatFloat(high, 'f', -1, 64))
+	}
+	switch {
+	case v.CanFloat():
+		v.SetFloat(n)
+	case v.CanInt():
+		i, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return errNotWhole
+		}
+		v.SetInt(i)
+	default:
+		u, err := strconv.ParseUint(text, 10, 64)
+		if err != nil {
+			return errNotWhole
+		}
+		v.SetUint(u)
+	}
+	return nil
+}
+
+// numberRange is what fits in v.
+func numberRange(v reflect.Value) (low, high float64) {
+	bits := v.Type().Bits()
+	switch {
+	case v.CanInt():
+		return -math.Ldexp(1, bits-1), math.Ldexp(1, bits-1) - 1
+	case v.CanUint():
+		return 0, math.Ldexp(1, bits) - 1
+	case bits == 32:
+		return -math.MaxFloat32, math.MaxFloat32
+	}
+	return -math.MaxFloat64, math.MaxFloat64
+}
+
+// parseTime stores a time without a date on 2000-01-01: in year 1, midnight would be the
+// zero time, which stands for no value.
+func parseTime(mode string, v reflect.Value, text string) error {
+	if text == "" {
+		v.SetZero()
+		return nil
+	}
+	for _, layout := range timeLayouts[mode] {
+		t, err := time.Parse(layout, text)
+		if err != nil {
+			continue
+		}
+		if mode == "time" {
+			t = t.AddDate(2000, 0, 0)
+		}
+		v.Set(reflect.ValueOf(t))
+		return nil
+	}
+	if mode == "datetime" {
+		return errors.New("must be a date and time")
+	}
+	return fmt.Errorf("must be a %s", mode)
+}
+
+// fieldError tells the user why a value was refused, and the form which field to blame.
+type fieldError struct{ field, reason string }
+
+func (e *fieldError) Error() string { return e.reason }
+
+// setFields copies submitted values into inst, except for the names in reserved. A field
+// that was not sent keeps its value, because its form may hide it.
+func setFields(inst reflect.Value, vals map[string]string, reserved map[string]bool) error {
+	v := reflect.Indirect(inst)
+	for _, f := range formfield.Of(v.Type()) {
+		name := formfield.Name(f)
+		text, sent := vals[name]
+		if !sent || reserved[name] || reserved[f.Name] {
+			continue
+		}
+		if err := setValue(f, v.FieldByIndex(f.Index), text); err != nil {
+			return &fieldError{name, fmt.Sprintf("%s %v.", fieldLabel(f), err)}
+		}
+	}
+	return nil
+}
+
+// bindForm is setFields for a whole form: it also refuses an empty required field. With
+// partial set, one that was not sent may stay empty.
+func bindForm(inst reflect.Value, vals map[string]string, reserved map[string]bool, partial bool) error {
+	if err := setFields(inst, vals, reserved); err != nil {
+		return err
+	}
+	v := reflect.Indirect(inst)
+	for _, f := range formfield.Of(v.Type()) {
+		name := formfield.Name(f)
+		if reserved[name] || reserved[f.Name] || !formfield.Required(f) {
+			continue
+		}
+		if _, sent := vals[name]; (sent || !partial) && v.FieldByIndex(f.Index).IsZero() {
+			return &fieldError{name, fieldLabel(f) + " is required."}
+		}
+	}
+	return nil
+}
+
+// formError answers a refused form.
+func formError(w http.ResponseWriter, err error) {
+	var refused *fieldError
+	if errors.As(err, &refused) {
+		apiFieldError(w, http.StatusBadRequest, refused.reason, refused.field)
+		return
+	}
+	apiError(w, http.StatusBadRequest, err.Error())
 }
 
 // modelExtraFields returns the fields a project's own model adds to a form of the
 // framework. The names in reserved belong to that form.
 func modelExtraFields(model any, reserved map[string]bool) []FieldView {
-	var out []FieldView
-	for _, f := range objectFields(reflect.ValueOf(model)) {
-		if reserved[f.Name] || reserved[f.GoName] {
-			continue
+	out := []FieldView{}
+	for _, f := range modelFields(reflect.ValueOf(model)) {
+		if !reserved[f.Name] && !reserved[f.GoName] {
+			out = append(out, f.FieldView)
 		}
-		out = append(out, fieldViewFromSpec(f))
 	}
 	return out
-}
-
-// applyModelFields writes a project's own model fields from a submitted body.
-func applyModelFields(model any, vals map[string]string, reserved map[string]bool) error {
-	return bindFormValues(reflect.ValueOf(model), vals, formBindOptions{skip: reserved})
-}
-
-// assignDefault writes a default onto a field. Its type was checked at registration.
-func assignDefault(fv reflect.Value, val any) {
-	t := fv.Type()
-	for t.Kind() == reflect.Pointer {
-		if fv.IsNil() {
-			fv.Set(reflect.New(t.Elem()))
-		}
-		fv = fv.Elem()
-		t = fv.Type()
-	}
-	dv := reflect.ValueOf(val)
-	if dv.Type() != t {
-		dv = dv.Convert(t)
-	}
-	fv.Set(dv)
-}
-
-// applyDefaults writes a type's declared defaults onto a new instance.
-func applyDefaults(defaults map[string]any, inst reflect.Value) {
-	if len(defaults) == 0 {
-		return
-	}
-	v := inst.Elem()
-	for name, val := range defaults {
-		if val == nil {
-			continue
-		}
-		for i := 0; i < v.NumField(); i++ {
-			f := v.Type().Field(i)
-			if !f.IsExported() || f.Anonymous || skipFieldNames[f.Name] {
-				continue
-			}
-			if f.Name == name {
-				assignDefault(v.Field(i), val)
-				break
-			}
-			if tag := f.Tag.Get("json"); tag != "" && tag != "-" && tag == name {
-				assignDefault(v.Field(i), val)
-				break
-			}
-		}
-	}
 }

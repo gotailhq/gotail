@@ -152,13 +152,13 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 	if title, carried := in["title"]; carried {
 		title = strings.TrimSpace(title)
 		if title == "" {
-			apiError(w, http.StatusBadRequest, "field Title is required")
+			apiFieldError(w, http.StatusBadRequest, "Title is required.", "title")
 			return
 		}
 		m.Base().Title = title
 	}
-	if err := bindFormValues(reflect.ValueOf(m), in, formBindOptions{skip: documentFieldNames, present: true}); err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	if err := bindForm(reflect.ValueOf(m), in, documentFieldNames, true); err != nil {
+		formError(w, err)
 		return
 	}
 	if err := s.mediaStore.SaveDocument(r.Context(), m); err != nil {
