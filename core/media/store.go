@@ -433,13 +433,14 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	}
 	var rds []Rendition
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// First, because SQLite refuses a read before the write when another save came between.
+		if err := tx.Where("id = ?", id).Delete(NewImage()).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("image_id = ?", id).Find(&rds).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&Rendition{}, "image_id = ?", id).Error; err != nil {
-			return err
-		}
-		return tx.Where("id = ?", id).Delete(NewImage()).Error
+		return tx.Delete(&Rendition{}, "image_id = ?", id).Error
 	})
 	if err != nil {
 		return fmt.Errorf("media: deleting image: %w", err)

@@ -68,13 +68,15 @@ Open `main.go` and edit the gotail.Config struct to your liking. Some example:
 import (
 	"log"
 
+	"github.com/glebarez/sqlite"
 	"github.com/gotailhq/gotail"
+	"gorm.io/gorm"
 
 	"mysite/models"
 )
 
 func main() {
-	db, err := gotail.OpenSQLite("gotail.db")
+	db, err := gorm.Open(sqlite.Open("gotail.db"), &gorm.Config{})
 	if err != nil {
 		log.Fatal(err)
 	}

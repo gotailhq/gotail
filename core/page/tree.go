@@ -192,6 +192,18 @@ func childAllowsParentType(p PageInterface, parentCT string) bool {
 	return false
 }
 
+// change runs fn in a transaction that is the only one changing the pages. It starts with a
+// write: SQLite refuses one that reads first, when another has saved since.
+func (s *Store) change(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		root := tx.Model(&BasePage{}).Where("path = ?", RootPath)
+		if err := root.UpdateColumn("sort_order", gorm.Expr("sort_order")).Error; err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
 // GetPage loads a BasePage by ID.
 func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
 	p, err := readPage(s.db.WithContext(ctx), id)
@@ -278,7 +290,7 @@ func (s *Store) MigrateToAbstractRoot(ctx context.Context) error {
 	if p.ContentType == RootPageContentType {
 		return nil
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.change(ctx, func(tx *gorm.DB) error {
 		res := tx.Exec("UPDATE pages SET path = 'root.' || path, url_path = 'root.' || url_path, depth = depth + 1")
 		if res.Error != nil {
 			return res.Error
@@ -339,7 +351,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	base.Path = parent.Path.ChildPath(base.Slug)
 	base.URLPath = base.Path
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.change(ctx, func(tx *gorm.DB) error {
 		if err := checkPathFree(tx, base.Path); err != nil {
 			return err
 		}
@@ -383,7 +395,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 
 	oldURL := s.urlOf(ctx, base.ID)
 	renamed := false
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.change(ctx, func(tx *gorm.DB) error {
 		existing, err := readPage(tx, base.ID)
 		if err != nil {
 			return err
@@ -538,7 +550,7 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 	oldURL := s.urlOf(ctx, base.ID)
 	renamed := false
 	now := time.Now().UTC()
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.change(ctx, func(tx *gorm.DB) error {
 		existing, err := readPage(tx, base.ID)
 		if err != nil {
 			return err
@@ -587,8 +599,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	return nil
 }
 
-// MovePage moves p and its descendants under newParent, as its last child. It updates p's
-// position.
+// MovePage moves p and its descendants under newParent, as its last child.
 func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) error {
 	if IsRoot(p) {
 		return refusal.New("The root page cannot be moved.")
@@ -616,7 +627,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	newDepthBase := newParent.Depth + 1
 	oldURL := s.urlOf(ctx, p.ID)
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.change(ctx, func(tx *gorm.DB) error {
 		if newPrefix != oldPrefix {
 			if err := checkPathFree(tx, Ltree(newPrefix)); err != nil {
 				return err
@@ -692,7 +703,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		}
 	}
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.change(ctx, func(tx *gorm.DB) error {
 		var ids []uint
 		if err := s.subtreeWhere(tx.Model(&BasePage{}), stored.Path, true).Pluck("id", &ids).Error; err != nil {
 			return err
@@ -748,7 +759,7 @@ func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) erro
 	newIndex = min(max(newIndex, 0), len(ids))
 	ids = slices.Insert(ids, newIndex, p.ID)
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.change(ctx, func(tx *gorm.DB) error {
 		cases := make([]string, 0, len(ids))
 		args := make([]any, 0, len(ids)*2)
 		for i, id := range ids {

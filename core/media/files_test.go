@@ -455,6 +455,46 @@ func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
 	}
 }
 
+func TestImagesDeletedAtTheSameMoment(t *testing.T) {
+	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
+	storage := media.NewLocalBackend(t.TempDir())
+	store := media.NewStore(db, storage)
+	ctx := context.Background()
+
+	var images []uint
+	var files []string
+	for i := range 8 {
+		img, err := store.Upload(ctx, fmt.Sprint("image ", i), bytes.NewReader(makeJPEG(t, 60, 60)), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rd, err := store.Rendition(ctx, img.ID, "width-20")
+		if err != nil {
+			t.Fatal(err)
+		}
+		images, files = append(images, img.ID), append(files, rd.File)
+	}
+	var wg sync.WaitGroup
+	for _, id := range images {
+		wg.Go(func() {
+			if err := store.Delete(ctx, id); err != nil {
+				t.Errorf("image %d: %v", id, err)
+			}
+		})
+	}
+	wg.Wait()
+	var left int64
+	db.Model(&media.Rendition{}).Count(&left)
+	if left != 0 {
+		t.Errorf("%d renditions of deleted images are left", left)
+	}
+	for _, file := range files {
+		if ok, _ := storage.Exists(ctx, file); ok {
+			t.Errorf("the file %q is still stored", file)
+		}
+	}
+}
+
 type stuckStorage struct{ media.StorageBackend }
 
 func (stuckStorage) Delete(context.Context, string) error { return errors.New("disk is stuck") }

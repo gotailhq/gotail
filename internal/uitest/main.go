@@ -16,7 +16,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/gotailhq/gotail"
 	"github.com/gotailhq/gotail/core/media"
@@ -116,7 +118,7 @@ func main() {
 	flag.Parse()
 	dir, err := os.MkdirTemp("", "gotail-uitest-")
 	check(err)
-	db, err := gotail.OpenSQLite(filepath.Join(dir, "site.db"))
+	db, err := gorm.Open(sqlite.Open(filepath.Join(dir, "site.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	check(err)
 	app, err := gotail.New(gotail.Config{
 		DB:           db,
