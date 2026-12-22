@@ -266,8 +266,8 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		return false
 	}
 	var in map[string]string
-	if err := decodeJSON(r, &in); err != nil {
-		return refuse(http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &in) {
+		return false
 	}
 	text := func(key, current string) string {
 		if v, sent := in[key]; sent {

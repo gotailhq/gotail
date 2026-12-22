@@ -254,8 +254,7 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in map[string]string
-	if err := decodeJSON(r, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid body")
+	if !readJSON(w, r, &in) {
 		return
 	}
 	m, err := s.mediaStore.ImageByID(r.Context(), uint(id))

@@ -44,8 +44,7 @@ var bulkPagePerms = map[string]rbac.Perm{
 // apiPagesBulk applies one action to several pages.
 func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 	var in bulkPageIn
-	if err := decodeJSON(r, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &in) {
 		return
 	}
 	action, ok := bulkPageActions[in.Action]

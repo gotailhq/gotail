@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -106,9 +105,8 @@ func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
-	site, err := s.siteFromBody(w, r)
-	if err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	site, ok := s.siteFromBody(w, r)
+	if !ok {
 		return
 	}
 	if err := s.pages.CreateSite(r.Context(), &site); err != nil {
@@ -128,9 +126,8 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "site not found")
 		return
 	}
-	site, err := s.siteFromBody(w, r)
-	if err != nil {
-		apiError(w, http.StatusBadRequest, err.Error())
+	site, ok := s.siteFromBody(w, r)
+	if !ok {
 		return
 	}
 	site.ID = id
@@ -154,37 +151,41 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site, error) {
+func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site, bool) {
+	refuse := func(reason string) (page.Site, bool) {
+		apiError(w, http.StatusBadRequest, reason)
+		return page.Site{}, false
+	}
 	var in struct {
 		Hostname      string `json:"hostname"`
 		SiteName      string `json:"site_name"`
 		RootPage      string `json:"root_page"`
 		IsDefaultSite bool   `json:"is_default_site"`
 	}
-	if err := decodeJSON(r, &in); err != nil {
-		return page.Site{}, errors.New("invalid JSON body")
+	if !readJSON(w, r, &in) {
+		return page.Site{}, false
 	}
 	host := strings.TrimSpace(in.Hostname)
 	if host == "" {
-		return page.Site{}, errors.New("Hostname is required.")
+		return refuse("Hostname is required.")
 	}
-	rootID, err := strconv.Atoi(in.RootPage)
+	rootID, err := strconv.ParseUint(in.RootPage, 10, 64)
 	if err != nil || rootID == 0 {
-		return page.Site{}, errors.New("Root page is required.")
+		return refuse("Root page is required.")
 	}
 	var root page.BasePage
 	if err := s.db.WithContext(r.Context()).First(&root, uint(rootID)).Error; err != nil {
-		return page.Site{}, errors.New("Unknown root page.")
+		return refuse("Unknown root page.")
 	}
 	if page.IsRoot(&root) {
-		return page.Site{}, errors.New("The root page cannot be a site root.")
+		return refuse("The root page cannot be a site root.")
 	}
 	return page.Site{
 		Hostname:      host,
 		SiteName:      strings.TrimSpace(in.SiteName),
 		RootPageID:    uint(rootID),
 		IsDefaultSite: in.IsDefaultSite,
-	}, nil
+	}, true
 }
 
 func (s *Server) idParam(w http.ResponseWriter, r *http.Request) (uint, bool) {

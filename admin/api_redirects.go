@@ -257,8 +257,7 @@ func redirectFromValues(w http.ResponseWriter, vals map[string]string) (*redirec
 // decodeForm reads the values of a submitted form, or answers with an error.
 func decodeForm(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
 	var vals map[string]string
-	if err := decodeJSON(r, &vals); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &vals) {
 		return nil, false
 	}
 	return vals, true

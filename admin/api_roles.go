@@ -351,8 +351,7 @@ func (s *Server) loadRole(w http.ResponseWriter, r *http.Request) (*rbac.Role, b
 
 func bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
 	var in roleInput
-	if err := decodeJSON(r, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &in) {
 		return in, false
 	}
 	in.Name = rbac.NormalizeRoleName(in.Name)

@@ -200,8 +200,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	}
 	inst := freshInstance(reg)
 	var vals map[string]string
-	if err := decodeJSON(r, &vals); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &vals) {
 		return
 	}
 	formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
@@ -244,8 +243,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var vals map[string]string
-	if err := decodeJSON(r, &vals); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &vals) {
 		return
 	}
 	if err := bindForm(inst, vals, nil, false); err != nil {

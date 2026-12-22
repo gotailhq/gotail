@@ -82,8 +82,7 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var vals map[string]string
-	if err := decodeJSON(r, &vals); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &vals) {
 		return
 	}
 	ctx := r.Context()

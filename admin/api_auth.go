@@ -21,8 +21,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		// Remember asks for a long session and a cookie that outlives the browser.
 		Remember string `json:"remember"`
 	}
-	if err := decodeJSON(r, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &in) {
 		return
 	}
 	email := auth.NormalizeEmail(in.Email)

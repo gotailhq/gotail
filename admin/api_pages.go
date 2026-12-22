@@ -212,8 +212,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 		Title       string `json:"title"`
 		Slug        string `json:"slug"`
 	}
-	if err := decodeJSON(r, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &in) {
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
@@ -284,8 +283,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var vals map[string]string
-	if err := decodeJSON(r, &vals); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &vals) {
 		return
 	}
 	b := obj.GetBasePage()

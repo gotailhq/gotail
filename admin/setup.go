@@ -19,8 +19,7 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 		FirstName string `json:"first_name"`
 		LastName  string `json:"last_name"`
 	}
-	if err := decodeJSON(r, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	if !readJSON(w, r, &in) {
 		return
 	}
 	s.setupMu.Lock()

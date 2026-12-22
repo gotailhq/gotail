@@ -33,13 +33,26 @@ func apiError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, H{"error": msg})
 }
 
-// decodeJSON reads a JSON request body into v. The Content-Type has to be JSON, which a
-// cross-site page cannot send without a CORS preflight: this is a defence against CSRF.
-func decodeJSON(r *http.Request, v any) error {
-	if !isJSONContentType(r.Header.Get("Content-Type")) {
-		return errors.New("expected a JSON request body")
+// readJSON reads a JSON request body into v, or answers with an error. The Content-Type has
+// to be JSON, which a cross-site page cannot send without a CORS preflight.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	limit := int64(16 << 20)
+	if currentSession(r) == nil {
+		limit = 64 << 10
 	}
-	return json.NewDecoder(r.Body).Decode(v)
+	if !isJSONContentType(r.Header.Get("Content-Type")) {
+		apiError(w, http.StatusBadRequest, "expected a JSON request body")
+		return false
+	}
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		apiError(w, http.StatusRequestEntityTooLarge, "The request is too large. The limit is "+humanBytes(limit)+".")
+	case err != nil:
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
+	}
+	return err == nil
 }
 
 func isJSONContentType(ct string) bool {
