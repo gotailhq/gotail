@@ -38,7 +38,7 @@ func NewTestDB(t *testing.T, models ...any) *gorm.DB {
 	if err := copyFile(src, dsn); err != nil {
 		t.Fatalf("copying the test schema: %v", err)
 	}
-	return open(t, dsn)
+	return open(t, dsn+"?_pragma=synchronous(0)") // no waiting for the disk
 }
 
 // NewMemoryDB opens an empty in-memory SQLite database, closed with the test.
