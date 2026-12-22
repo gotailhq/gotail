@@ -1,0 +1,134 @@
+package site_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"mime"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/testutil"
+	"github.com/gotailhq/gotail/site"
+)
+
+func newMediaEnv(t *testing.T, storage media.StorageBackend) (*media.Store, func(path string, header ...string) *httptest.ResponseRecorder) {
+	t.Helper()
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.Rendition{}, &media.Document{})
+	store := media.NewStore(db, storage)
+	mux := http.NewServeMux()
+	site.New(db, page.NewStore(db), store, t.TempDir(), "").RegisterAssets(mux)
+	return store, func(path string, header ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/media/"+path, nil)
+		for i := 0; i+1 < len(header); i += 2 {
+			r.Header.Set(header[i], header[i+1])
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+}
+
+// A deleted file's name is free again, so the same URL can come to mean another file.
+func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
+	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
+	ctx := context.Background()
+
+	img, err := store.Upload(ctx, "pic", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := get(img.File)
+	if cc := first.Header().Get("Cache-Control"); strings.Contains(cc, "immutable") {
+		t.Errorf("Cache-Control = %q, which never looks again", cc)
+	}
+	etag := first.Header().Get("ETag")
+	if w := get(img.File, "If-None-Match", etag); w.Code != http.StatusNotModified {
+		t.Errorf("an unchanged file answers %d, want 304", w.Code)
+	}
+	if err := store.Delete(ctx, img.ID); err != nil {
+		t.Fatal(err)
+	}
+	other := makeJPEG(t, 16, 16)
+	again, err := store.Upload(ctx, "pic", bytes.NewReader(other), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.File != img.File {
+		t.Fatalf("the name was not reused: %q, %q", img.File, again.File)
+	}
+	if w := get(img.File, "If-None-Match", etag); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), other) {
+		t.Errorf("the new file answers %d with %d bytes, want 200 with %d", w.Code, w.Body.Len(), len(other))
+	}
+}
+
+func TestMediaAnswersARange(t *testing.T) {
+	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
+	doc, err := store.UploadDocument(context.Background(), "a", "a.txt", strings.NewReader("0123456789"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := get(doc.File, "Range", "bytes=2-4"); w.Code != http.StatusPartialContent || w.Body.String() != "234" {
+		t.Errorf("range answers %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestAMediaDirectoryIsNotAFile(t *testing.T) {
+	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
+	if _, err := store.UploadDocument(context.Background(), "a", "a.txt", strings.NewReader("a"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if w := get("documents"); w.Code != http.StatusNotFound {
+		t.Errorf("a directory answers %d, want 404", w.Code)
+	}
+}
+
+func TestDownloadNames(t *testing.T) {
+	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
+	ctx := context.Background()
+	for _, tc := range []struct{ title, filename, want string }{
+		{"Report", "Annual Report.pdf", "Annual Report.pdf"},
+		{"Report", "Annual Report.PDF", "Annual Report.PDF"},
+		{"Звіт", "Звіт 2025.pdf", "Звіт 2025.pdf"},
+		{"Say \"hi\"", "", "Say \"hi\".bin"},
+	} {
+		doc, err := store.UploadDocument(ctx, tc.title, tc.filename, strings.NewReader("x"), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		header := get(doc.File).Header().Get("Content-Disposition")
+		kind, params, err := mime.ParseMediaType(header)
+		if err != nil || kind != "attachment" || params["filename"] != tc.want {
+			t.Errorf("%q: Content-Disposition = %s (%v), want the name %q", tc.filename, header, err, tc.want)
+		}
+	}
+}
+
+// streamStorage is a backend whose files cannot be rewound, as with most object stores.
+type streamStorage struct{ media.StorageBackend }
+
+func (s streamStorage) Get(ctx context.Context, path string) (io.ReadCloser, error) {
+	rc, err := s.StorageBackend.Get(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{rc, rc}, nil
+}
+
+func TestMediaFromABackendThatOnlyStreams(t *testing.T) {
+	store, get := newMediaEnv(t, streamStorage{media.NewLocalBackend(t.TempDir())})
+	doc, err := store.UploadDocument(context.Background(), "a", "a.txt", strings.NewReader("streamed"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := get(doc.File); w.Code != http.StatusOK || w.Body.String() != "streamed" {
+		t.Errorf("answers %d %q", w.Code, w.Body.String())
+	}
+}

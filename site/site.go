@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -418,30 +419,41 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
-	mime := mimeForExt(filepath.Ext(path))
-	w.Header().Set("Content-Type", mime)
+	contentType := mimeForExt(filepath.Ext(path))
+	w.Header().Set("Content-Type", contentType)
 	// Uploads are untrusted: an SVG opened on its own would run its scripts on this
 	// origin. The sandbox stops that and does not affect <img>.
 	w.Header().Set("Content-Security-Policy", "sandbox")
-	if !strings.HasPrefix(mime, "image/") {
-		if fn := attachmentFilename(h.mediaStore.DownloadNameForFile(ctx, path), filepath.Ext(path)); fn != "" {
-			w.Header().Set("Content-Disposition", `attachment; filename="`+fn+`"`)
+	if !strings.HasPrefix(contentType, "image/") {
+		w.Header().Set("Content-Disposition", attachment(h.mediaStore.DownloadNameForFile(ctx, path), filepath.Ext(path)))
+	}
+	// Not for long: once a file is deleted, another upload can take its name.
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	file, ok := rc.(io.ReadSeeker)
+	if !ok {
+		_, _ = io.Copy(w, rc)
+		return
+	}
+	var modified time.Time
+	if f, ok := rc.(interface{ Stat() (os.FileInfo, error) }); ok {
+		if info, err := f.Stat(); err == nil {
+			modified = info.ModTime()
+			w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, modified.UnixNano(), info.Size()))
 		}
 	}
-	// A stored file is never overwritten.
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, rc)
+	http.ServeContent(w, r, "", modified, file)
 }
 
-// attachmentFilename builds a download name from a title and a file extension.
-func attachmentFilename(title, ext string) string {
-	name := strings.TrimSpace(title)
+// attachment is the Content-Disposition of a download whose name ends in ext.
+func attachment(name, ext string) string {
+	name = strings.TrimSpace(name)
 	if name == "" {
-		return ""
+		return "attachment"
 	}
-	name = strings.ReplaceAll(name, `"`, "_")
-	return name + ext
+	if !strings.EqualFold(filepath.Ext(name), ext) {
+		name += ext
+	}
+	return mime.FormatMediaType("attachment", map[string]string{"filename": name})
 }
 
 // sitemap lists the live pages under the default site's root.

@@ -4,6 +4,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -65,8 +66,8 @@ func (s *LocalBackend) Save(_ context.Context, path string, reader io.Reader) er
 	if err != nil {
 		return fmt.Errorf("media: creating file: %w", err)
 	}
-	defer f.Close()
-	if _, err := io.Copy(f, reader); err != nil {
+	_, err = io.Copy(f, reader)
+	if err := errors.Join(err, f.Close()); err != nil {
 		return fmt.Errorf("media: writing file: %w", err)
 	}
 	return nil
@@ -81,6 +82,10 @@ func (s *LocalBackend) Get(_ context.Context, path string) (io.ReadCloser, error
 	f, err := os.Open(full)
 	if err != nil {
 		return nil, fmt.Errorf("media: opening file: %w", err)
+	}
+	if info, err := f.Stat(); err != nil || info.IsDir() {
+		_ = f.Close()
+		return nil, fmt.Errorf("media: %s is not a file", path)
 	}
 	return f, nil
 }
