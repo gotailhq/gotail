@@ -117,7 +117,7 @@ Pages are the content of your website. A page must embed `page.BasePage` and add
 ```go
 type HomePage struct {
 	page.BasePage `gorm:"embedded"`
-	Body          string `json:"body" gorm:"size:2000;index"`
+	Body          string `json:"body" gorm:"size:2000"`
 }
 
 func (p HomePage) ContentType() string          { return "models.HomePage" }
@@ -399,7 +399,7 @@ Everything is explicit, in your code — the framework reads no environment vari
 | Field | Meaning | Default |
 |---|---|---|
 | `SecretKey` | Signing secret for session authentication; changing it ends every session | — |
-| `DB` | `*gorm.DB`, the database the app runs on | SQLite at `gotail.db` |
+| `DB` | `*gorm.DB`, the database the app runs on: SQLite or PostgreSQL | SQLite at `gotail.db` |
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
 | `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
 | `Cache` | `cache.Cache`, for site lookups and rendered pages | `cache.Memory` |
@@ -504,6 +504,8 @@ go test ./core/page -run TestValidateSlug -v       # another one
 go test ./... -race                                # with the race detector
 go test ./... -count=1                             # ignore cached results
 ```
+
+The tests use SQLite. To run them on PostgreSQL, set `GOTAIL_TEST_POSTGRES` to the URL of a server, such as `postgres://postgres:secret@localhost:5432/postgres`. Each test creates a database of its own there, and removes it.
 
 The admin UI is a React app in `frontend/`. Its compiled bundle in `frontend/dist` is committed and embedded into the Go binary, so it only needs rebuilding when the UI changes:
 
