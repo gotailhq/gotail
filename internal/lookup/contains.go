@@ -1,6 +1,7 @@
 package lookup
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -18,13 +19,14 @@ type contains struct {
 	columns []string
 }
 
-var plainText = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+var globText = strings.NewReplacer("*", "[*]", "?", "[?]", "[", "[[]")
 
-// Build uses GLOB on SQLite, where LIKE and LOWER only know the capitals of A to Z.
+// Build does not use LIKE. Its capitals are those of A to Z only, on SQLite and, when the
+// database has the C locale, on PostgreSQL.
 func (c contains) Build(b clause.Builder) {
-	operator, pattern := " GLOB ", "*"+anyCase(c.text)+"*"
+	operator, pattern := " GLOB ", "*"+anyCase(c.text, globText.Replace)+"*"
 	if b.(*gorm.Statement).Dialector.Name() == "postgres" {
-		operator, pattern = " ILIKE ", "%"+plainText.Replace(c.text)+"%"
+		operator, pattern = " ~ ", anyCase(c.text, regexp.QuoteMeta)
 	}
 	b.WriteByte('(')
 	for i, column := range c.columns {
@@ -39,8 +41,8 @@ func (c contains) Build(b clause.Builder) {
 	b.WriteByte(')')
 }
 
-// anyCase turns "no?" into "[nN][oO][?]".
-func anyCase(text string) string {
+// anyCase turns "no" into "[nN][oO]", and quotes what is not a letter.
+func anyCase(text string, quote func(string) string) string {
 	var b strings.Builder
 	for _, r := range text {
 		forms := string(r)
@@ -50,10 +52,11 @@ func anyCase(text string) string {
 		if unicode.ToLower(r) == 'i' {
 			forms += "iIİ"
 		}
-		if len(forms) > len(string(r)) || strings.ContainsRune("*?[", r) {
-			forms = "[" + forms + "]"
+		if len(forms) > len(string(r)) {
+			b.WriteString("[" + forms + "]")
+		} else {
+			b.WriteString(quote(forms))
 		}
-		b.WriteString(forms)
 	}
 	return b.String()
 }

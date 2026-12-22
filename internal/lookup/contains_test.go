@@ -27,6 +27,11 @@ func TestContains(t *testing.T) {
 		db.Create(&entry{Title: title})
 	}
 	db.Create(&entry{Title: "sized", Order: "First", Size: &size})
+	if db.Dialector.Name() == "postgres" { // as in a database that was made with this locale
+		if err := db.Exec(`ALTER TABLE entries ALTER COLUMN title TYPE text COLLATE "C"`).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	find := func(text string, columns ...string) []string {
 		t.Helper()
