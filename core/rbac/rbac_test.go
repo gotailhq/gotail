@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -369,6 +370,52 @@ func TestUserCounts(t *testing.T) {
 	}
 }
 
+type softAccount struct {
+	auth.User
+	DeletedAt gorm.DeletedAt
+}
+
+func (softAccount) TableName() string { return "soft_accounts" }
+
+func TestDeletedAccountsDoNotCount(t *testing.T) {
+	auth.RegisterUserModel(&softAccount{})
+	defer auth.ResetUserModel()
+	db := testutil.NewTestDB(t, &softAccount{})
+	sto := rbac.NewStore(db, rbac.NewEnforcer())
+	if err := sto.EnsureStorage(); err != nil {
+		t.Fatal(err)
+	}
+	last := &softAccount{User: auth.User{Email: "last@test.dev", PasswordHash: "x", Role: rbac.RoleModerator}}
+	if err := db.Create(last).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Delete(last).Error; err != nil {
+		t.Fatal(err)
+	}
+	if counts, err := sto.UserCounts(); err != nil || len(counts) != 0 {
+		t.Errorf("the groups have %v accounts (%v), want none", counts, err)
+	}
+	if err := sto.DeleteRole(rbac.RoleModerator); err != nil {
+		t.Errorf("deleting the group of a deleted account: %v", err)
+	}
+}
+
+func TestAnotherServerChangesAGroup(t *testing.T) {
+	env := setup(t)
+	defer rbac.SetMaxPolicyAge(5 * time.Second)
+	env.sto.WatchPolicies(t.Context())
+	if err := env.db.Where("role_name = ?", rbac.RoleEditor).Delete(&rbac.RolePermission{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if env.sto.WatchPolicies(t.Context()); !env.en.HasPerm(rbac.RoleEditor, rbac.PermPageView) {
+		t.Error("the groups are read at every request")
+	}
+	rbac.SetMaxPolicyAge(0)
+	if env.sto.WatchPolicies(t.Context()); env.en.HasPerm(rbac.RoleEditor, rbac.PermPageView) {
+		t.Error("the group keeps a permission that another server took away")
+	}
+}
+
 func TestPermissionCatalog(t *testing.T) {
 	seen := map[string]bool{}
 	sections := rbac.PermissionGroups()
@@ -492,6 +539,9 @@ func TestRoleNameValidation(t *testing.T) {
 	}
 	if msg := rbac.ValidateRoleName(""); msg == "" {
 		t.Error("empty name accepted")
+	}
+	if msg := rbac.ValidateRoleName("new"); msg == "" {
+		t.Error("the name that is an address of the admin was accepted")
 	}
 	long := ""
 	for i := 0; i < rbac.MaxRoleNameLength+1; i++ {

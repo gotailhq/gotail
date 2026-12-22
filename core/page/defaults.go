@@ -17,7 +17,10 @@ import (
 func UseDefaultDB(db *gorm.DB) { defaultDB.Store(&db) }
 
 // SetDefaultBaseURL sets the public base URL for pages that have no URL base.
-func SetDefaultBaseURL(baseURL string) { defaultBaseURL.Store(&baseURL) }
+func SetDefaultBaseURL(baseURL string) {
+	defaultBaseURL.Store(&baseURL)
+	defaultSites.Store(nil)
+}
 
 // UseDefaultCache sets the cache that tells new Stores and GetURL about site changes.
 func UseDefaultCache(c cache.Cache) { defaultGens.Store(cache.NewGenerations(c)) }
@@ -44,18 +47,18 @@ func defaultURLBase(path Path) urlBase {
 	ctx := context.Background()
 	stamp := defaultSiteStamp(ctx)
 	sites := defaultSites.Load()
-	if sites == nil || sites.stamp != stamp {
+	if !sites.current(stamp) {
 		db := defaultDB.Load()
 		if db == nil {
 			return urlBase{}
 		}
 		var err error
-		if sites, err = loadSites(ctx, *db, stamp); err != nil {
+		if sites, err = loadSites(ctx, *db, stamp, baseURLDefault()); err != nil {
 			return urlBase{}
 		}
 		defaultSites.Store(sites)
 	}
-	return sites.urlBaseOf(path, baseURLDefault())
+	return sites.urlBaseOf(path)
 }
 
 var (

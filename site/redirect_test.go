@@ -1,7 +1,9 @@
 package site_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -30,6 +32,7 @@ func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *redirect.
 	}
 
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	ctx := context.Background()
 	root, err := pages.EnsureAbstractRoot(ctx)
@@ -61,7 +64,7 @@ func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *redirect.
 	}
 
 	store := redirect.NewStore(db)
-	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir())
 	if withRedirects {
 		h = h.WithRedirects(store)
 	}
@@ -102,6 +105,7 @@ func TestRedirectServing(t *testing.T) {
 		"/caf%C3%A9":          "/caf%C3%A9",
 		"/меню":               "/%D0%BC%D0%B5%D0%BD%D1%8E/",
 		"/wiki/What_is_Go%3F": "/wiki/What_is_Go%3F?from=search",
+		"/latin-1/caf%E9":     "/latin-1/caf%E9",
 	} {
 		if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: typed, PageID: &hello.ID}); err != nil {
 			t.Fatal(err)
@@ -125,6 +129,7 @@ func TestRedirectServing(t *testing.T) {
 
 	// The store refuses a redirect to a draft...
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
 	draft := &testPage{}
 	draft.BasePage.Title, draft.BasePage.Slug = "Draft", "draft"
 	if err := pages.CreatePage(ctx, hello, draft); err != nil {
@@ -159,5 +164,22 @@ func TestRedirectsOffServesNothing(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/hi", nil))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("GET /hi = %d with redirects off, want 404", w.Code)
+	}
+}
+
+func TestAVisitorWhoLeavesIsNoServerError(t *testing.T) {
+	_, _, db, _, _ := newServingEnv(t, true)
+	var log bytes.Buffer
+	h := site.New(db, page.NewStore(db), media.NewStore(db, media.NewLocalBackend(t.TempDir())), t.TempDir()).
+		WithLogger(slog.New(slog.NewTextHandler(&log, nil)))
+	mux := http.NewServeMux()
+	h.Register(mux)
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	for _, path := range []string{"/hello", "/nothing", "/sitemap.xml"} {
+		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil).WithContext(ctx))
+	}
+	if log.Len() > 0 {
+		t.Errorf("the log says:\n%s", &log)
 	}
 }

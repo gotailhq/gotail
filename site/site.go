@@ -32,7 +32,6 @@ type Handler struct {
 	pages      *page.Store
 	mediaStore *media.Store
 	staticDir  string
-	baseURL    string
 	// favicon answers /favicon.ico when the project has no icon of its own.
 	favicon   []byte
 	templates sync.Map // page template path -> *pageSet
@@ -44,10 +43,9 @@ type Handler struct {
 	cache cache.Cache
 }
 
-// New builds the public site handler. staticDir is served at /static/. baseURL is the
-// public origin used in the sitemap and robots.txt, such as "https://example.com".
-func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir, baseURL string) *Handler {
-	return &Handler{db: db, pages: pages, mediaStore: mediaStore, staticDir: staticDir, baseURL: baseURL}
+// New builds the public site handler. staticDir is served at /static/.
+func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir string) *Handler {
+	return &Handler{db: db, pages: pages, mediaStore: mediaStore, staticDir: staticDir}
 }
 
 // UseCache caches rendered pages in c.
@@ -133,7 +131,8 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) { h.servePag
 // servePage walks down from the site's root page to the requested one. A live page always
 // wins over a redirect.
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := context.WithoutCancel(r.Context()) // the next visitor gets the page from the cache
+	r = r.WithContext(ctx)
 	site, err := h.site(r)
 	if err != nil {
 		h.failed(w, r, err)
@@ -334,7 +333,7 @@ func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 			entries = append(entries, seo.SitemapEntry{URLPath: strings.TrimPrefix(url, "/"), LastMod: p.UpdatedAt, NoIndex: p.NoIndex})
 		}
 	}
-	xml, err := seo.SitemapXML(seo.SitemapFromPages(h.origin(r, site.Site), entries))
+	xml, err := seo.SitemapXML(seo.SitemapFromPages(origin(r, site), entries))
 	if err != nil {
 		h.serverError(w, r, err)
 		return
@@ -348,14 +347,14 @@ func (h *Handler) robots(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
-	body := fmt.Sprintf("User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n", h.origin(r, site.Site))
+	body := fmt.Sprintf("User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n", origin(r, site))
 	writeBody(w, http.StatusOK, "text/plain; charset=utf-8", []byte(body))
 }
 
-// origin is the site's public base URL, or the request's own when none is configured.
-func (h *Handler) origin(r *http.Request, site page.Site) string {
-	if base := site.BaseURL(strings.TrimRight(h.baseURL, "/")); base != "" {
-		return base
+// origin is the site's public address, or the request's own when none is configured.
+func origin(r *http.Request, site page.SiteTree) string {
+	if site.Origin != "" {
+		return site.Origin
 	}
 	if r.TLS != nil {
 		return "https://" + r.Host

@@ -73,6 +73,7 @@ func TestServePageSeeded(t *testing.T) {
 	}
 
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
 	storage := media.NewLocalBackend(t.TempDir())
 	ms := media.NewStore(db, storage)
 
@@ -105,7 +106,7 @@ func TestServePageSeeded(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir())
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -137,6 +138,7 @@ func TestServePageNoSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	ctx := context.Background()
@@ -155,7 +157,7 @@ func TestServePageNoSite(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir())
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -168,6 +170,7 @@ func TestServePageNoSite(t *testing.T) {
 func TestServeMedia(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.Rendition{})
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
 	storage := media.NewLocalBackend(t.TempDir())
 	ms := media.NewStore(db, storage)
 
@@ -179,7 +182,7 @@ func TestServeMedia(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir())
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -211,6 +214,7 @@ func TestSitemapAndRobots(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
 	storage := media.NewLocalBackend(t.TempDir())
 	ms := media.NewStore(db, storage)
 
@@ -242,7 +246,7 @@ func TestSitemapAndRobots(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, t.TempDir(), "https://example.com")
+	h := site.New(db, pages, ms, t.TempDir())
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -271,6 +275,7 @@ func TestSitemapAndRobots(t *testing.T) {
 func TestServeStatic(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	staticDir := t.TempDir()
@@ -283,7 +288,7 @@ func TestServeStatic(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, staticDir, "https://example.com")
+	h := site.New(db, pages, ms, staticDir)
 	h.Register(r)
 
 	w := httptest.NewRecorder()

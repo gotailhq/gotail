@@ -36,6 +36,7 @@ func newErrorEnv(t *testing.T) *errorEnv {
 		t.Fatal(err)
 	}
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	ctx := context.Background()
@@ -75,7 +76,7 @@ func newErrorEnv(t *testing.T) *errorEnv {
 	t.Cleanup(func() { _ = os.Chdir(oldWd) })
 
 	logs := &bytes.Buffer{}
-	handler := site.New(db, pages, ms, t.TempDir(), "https://example.com").
+	handler := site.New(db, pages, ms, t.TempDir()).
 		WithLogger(slog.New(slog.NewTextHandler(logs, nil)))
 	mux := http.NewServeMux()
 	handler.Register(mux)

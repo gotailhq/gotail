@@ -81,6 +81,9 @@ func (h *Handler) notFound(w http.ResponseWriter, r *http.Request) {
 
 // serverError answers 500 and logs the cause, which the visitor is not shown.
 func (h *Handler) serverError(w http.ResponseWriter, r *http.Request, cause error) {
+	if r.Context().Err() != nil {
+		return // the visitor has left
+	}
 	if cause != nil {
 		h.log().Error("gotail: site: server error", "method", r.Method, "path", r.URL.Path, "error", cause)
 	} else {

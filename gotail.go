@@ -644,7 +644,7 @@ func (a *App) mountPublicSite() {
 		DocumentType: a.resolveDocumentType,
 		ImageType:    a.resolveImageType,
 	})
-	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir, a.cfg.BaseURL).UseCache(a.appCache).
+	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir).UseCache(a.appCache).
 		UseFavicon(adminFavicon()).
 		WithRedirects(a.redirects()).
 		WithLogger(a.logger)

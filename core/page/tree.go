@@ -79,7 +79,10 @@ func withoutSubtreesWhere(q *gorm.DB, paths []string) *gorm.DB {
 }
 
 // SetBaseURL sets the public base URL, e.g. "https://example.com".
-func (s *Store) SetBaseURL(baseURL string) { s.baseURL = strings.TrimRight(baseURL, "/") }
+func (s *Store) SetBaseURL(baseURL string) {
+	s.baseURL = strings.TrimRight(baseURL, "/")
+	s.sites.Store(nil)
+}
 
 func (s *Store) BaseURL() string { return s.baseURL }
 
@@ -93,7 +96,7 @@ func (s *Store) stampURLBases(ctx context.Context, pages ...*BasePage) {
 	}
 	for _, p := range pages {
 		if p != nil {
-			p.urlBase = sites.urlBaseOf(p.Path, s.baseURL)
+			p.urlBase = sites.urlBaseOf(p.Path)
 		}
 	}
 }
@@ -107,7 +110,7 @@ func (s *Store) stampURLs(ctx context.Context, pages []BasePage) {
 		return
 	}
 	for i := range pages {
-		pages[i].urlBase = sites.urlBaseOf(pages[i].Path, s.baseURL)
+		pages[i].urlBase = sites.urlBaseOf(pages[i].Path)
 	}
 }
 

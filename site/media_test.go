@@ -21,7 +21,7 @@ func newMediaEnv(t *testing.T, storage media.StorageBackend) (*media.Store, func
 	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.Rendition{}, &media.Document{})
 	store := media.NewStore(db, storage)
 	mux := http.NewServeMux()
-	site.New(db, page.NewStore(db), store, t.TempDir(), "").RegisterAssets(mux)
+	site.New(db, page.NewStore(db), store, t.TempDir()).RegisterAssets(mux)
 	return store, func(path string, header ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/media/"+path, nil)
 		for i := 0; i+1 < len(header); i += 2 {

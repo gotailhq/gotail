@@ -3,6 +3,7 @@ package page_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/gotailhq/gotail/core/page"
 )
@@ -50,6 +51,18 @@ func TestURLsWithSeveralSites(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(cart.GetBasePage(), "http://shop.example:8443/cart", "http://shop.example:8443/cart")
+
+	second.Port, second.IsDefaultSite = 0, true
+	if err := s.UpdateSite(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	check(about.GetBasePage(), "https://main.example/about", "https://main.example/about")
+	check(cart.GetBasePage(), "https://shop.example/cart", "https://shop.example/cart")
+	for host, want := range map[string]string{"main.example": "https://main.example", "shop.example": "https://shop.example", "other.example": "https://shop.example"} {
+		if site, err := s.SiteForHost(ctx, host); err != nil || site.Origin != want {
+			t.Errorf("the origin at %s is %q (%v), want %q", host, site.Origin, err, want)
+		}
+	}
 }
 
 func TestSiteForHost(t *testing.T) {
@@ -88,12 +101,19 @@ func TestSiteForHost(t *testing.T) {
 		t.Errorf("the root path is %s, want %s", got.RootPath, shop.Path)
 	}
 
-	// Another process, or SQL, changes the table: nothing here notices until it is told.
-	if err := s.DB().Exec("UPDATE sites SET root_page_id = ? WHERE hostname = '::1'", home.ID).Error; err != nil {
-		t.Fatal(err)
+	// Another process, or SQL, changes the table: this one is told, or notices after a while.
+	for i, notice := range []func(){func() { s.ReloadSites(ctx) }, func() { page.SetMaxSiteAge(0) }} {
+		root := []*page.BasePage{home.GetBasePage(), shop.GetBasePage()}[i]
+		if err := s.DB().Exec("UPDATE sites SET root_page_id = ? WHERE hostname = '::1'", root.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.SiteForHost(ctx, "localhost"); got.RootPath == root.Path {
+			t.Error("the sites are read at every request")
+		}
+		notice()
+		if got, _ := s.SiteForHost(ctx, "localhost"); got.RootPath != root.Path {
+			t.Errorf("the root path is still %s, want %s", got.RootPath, root.Path)
+		}
 	}
-	s.ReloadSites(ctx)
-	if got, _ := s.SiteForHost(ctx, "localhost"); got.RootPath != home.Path {
-		t.Errorf("after ReloadSites the root path is %s, want %s", got.RootPath, home.Path)
-	}
+	page.SetMaxSiteAge(5 * time.Second)
 }

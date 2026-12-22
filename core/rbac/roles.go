@@ -105,6 +105,8 @@ func ValidateRoleName(name string) string {
 		return fmt.Sprintf("Name must be at most %d characters.", MaxRoleNameLength)
 	case !roleNamePattern.MatchString(name):
 		return "Name must start with a letter and may contain lowercase letters, digits, dashes and underscores."
+	case name == "new": // the address of the form for a new group
+		return "The name “new” is reserved."
 	}
 	return ""
 }
@@ -171,9 +173,10 @@ type Store struct {
 	en *Enforcer
 	// gens carries the counters of a shared cache, when one is set.
 	gens *cache.Generations
-	// genMu guards policyGen, the counter the installed policies were read at.
-	genMu     sync.Mutex
-	policyGen string
+	// genMu guards policyGen, the counter the installed policies were read at, and when.
+	genMu      sync.Mutex
+	policyGen  string
+	policyRead time.Time
 }
 
 // defaultGens carries the counters of the app cache, when one was installed.
@@ -200,20 +203,22 @@ func (s *Store) UseCache(c cache.Cache) *Store {
 	return s
 }
 
-// WatchPolicies reloads the policies when another instance has changed them.
+var maxPolicyAge = 5 * time.Second
+
+// WatchPolicies reloads the policies when another instance may have changed them.
 func (s *Store) WatchPolicies(ctx context.Context) {
 	// Read before the reload, so that a change made during it is seen the next time.
 	stamp := s.gens.Stamp(ctx, cache.ScopePolicy)
 	s.genMu.Lock()
 	defer s.genMu.Unlock()
-	if stamp == s.policyGen {
+	if stamp == s.policyGen && time.Since(s.policyRead) < maxPolicyAge {
 		return
 	}
 	if err := s.Reload(); err != nil {
 		slog.Error("gotail rbac: reloading policies", "error", err)
 		return
 	}
-	s.policyGen = stamp
+	s.policyGen, s.policyRead = stamp, time.Now()
 }
 
 // policiesChanged reloads the policies after a write and tells other instances.
@@ -337,7 +342,7 @@ func (s *Store) UserCounts() (map[string]int64, error) {
 		Total int64
 	}
 	var rows []row
-	if err := s.db.Table(auth.UserTable()).Select("role, COUNT(*) AS total").Group("role").Scan(&rows).Error; err != nil {
+	if err := s.db.Model(auth.NewUser()).Select("role, COUNT(*) AS total").Group("role").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[string]int64, len(rows))
@@ -352,7 +357,7 @@ func (s *Store) UserCounts() (map[string]int64, error) {
 // CountUsers returns how many accounts hold the group.
 func (s *Store) CountUsers(name string) (int64, error) {
 	var n int64
-	if err := s.db.Table(auth.UserTable()).Where("role = ?", name).Count(&n).Error; err != nil {
+	if err := s.db.Model(auth.NewUser()).Where("role = ?", name).Count(&n).Error; err != nil {
 		return 0, err
 	}
 	return n, nil

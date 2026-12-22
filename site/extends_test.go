@@ -170,7 +170,7 @@ func TestTemplatesExtendEachOther(t *testing.T) {
 	add("plain", plain, "just a page")
 
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	h := New(db, pages, ms, t.TempDir(), "https://example.com")
+	h := New(db, pages, ms, t.TempDir())
 	mux := http.NewServeMux()
 	h.Register(mux)
 	get := func(path string) string {
