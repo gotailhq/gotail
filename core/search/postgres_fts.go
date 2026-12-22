@@ -129,7 +129,7 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 // input can be read as query syntax.
 func tsqueryFrom(query string, fuzzy bool) string {
 	parts := make([]string, 0, 4)
-	for _, term := range terms(query, fuzzy) {
+	for _, term := range terms(query) {
 		term = strings.Map(func(r rune) rune {
 			switch {
 			case r >= 'a' && r <= 'z', r >= '0' && r <= '9':

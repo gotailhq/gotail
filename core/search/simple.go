@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -86,7 +87,7 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	if query == "" {
 		return nil, nil
 	}
-	queryTerms := terms(query, opts.Fuzzy)
+	queryTerms := terms(query)
 
 	q := b.db.WithContext(ctx).Model(&ContentIndex{})
 	if len(opts.ContentTypes) > 0 {
@@ -177,12 +178,8 @@ func (b *SimpleBackend) RebuildIndex(ctx context.Context) error {
 	return nil
 }
 
-func terms(query string, _ bool) []string {
-	var out []string
-	for _, t := range strings.Fields(strings.ToLower(query)) {
-		out = append(out, t)
-	}
-	return out
+func terms(query string) []string {
+	return strings.Fields(strings.ToLower(query))
 }
 
 // matchText reports whether text contains term; in fuzzy mode, at the start of a word.
@@ -217,36 +214,25 @@ func asciiTerms(terms []string) bool {
 	return true
 }
 
-// excerpt returns a short window of body text around the first query match.
-func excerpt(body, query string, max int) string {
-	bodyL := strings.ToLower(body)
-	qL := strings.ToLower(strings.TrimSpace(query))
-	pos := strings.Index(bodyL, qL)
-	if pos < 0 {
-		for _, t := range terms(query, false) {
-			if p := strings.Index(bodyL, t); p >= 0 {
-				pos = p
-				break
-			}
+// excerpt returns about size letters, not bytes, of body around the first match of query.
+func excerpt(body, query string, size int) string {
+	lower := strings.ToLower(body)
+	at := 0
+	for _, t := range append([]string{strings.ToLower(query)}, terms(query)...) {
+		if i := strings.Index(lower, t); i >= 0 {
+			at = utf8.RuneCountInString(lower[:i])
+			break
 		}
 	}
-	if pos < 0 {
-		if len(body) > max {
-			return body[:max] + "…"
-		}
-		return body
-	}
-	start := pos - max/4
-	if start < 0 {
-		start = 0
-	}
-	end := pos + max*3/4
-	if end > len(body) {
-		end = len(body)
-	}
-	s := body[start:end]
+	letters := []rune(body)
+	start := max(at-size/4, 0)
+	end := min(start+size, len(letters))
+	s := string(letters[start:end])
 	if start > 0 {
 		s = "…" + s
+	}
+	if end < len(letters) {
+		s += "…"
 	}
 	return s
 }

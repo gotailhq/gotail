@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/internal/testutil"
@@ -112,5 +113,33 @@ func TestSimpleSearchWildcardsAndLetters(t *testing.T) {
 	res, err = b.Search(ctx, "über", search.SearchOptions{Limit: 10})
 	if err != nil || len(res) != 1 || res[0].Title != "Über uns" {
 		t.Errorf("umlaut results = %+v, %v", res, err)
+	}
+}
+
+func TestSnippetOfLettersThatChangeSize(t *testing.T) {
+	b := setup(t)
+	ctx := context.Background()
+	for i, body := range []string{
+		strings.Repeat("Ⱥ", 300) + " needle",
+		strings.Repeat("\u212a", 300) + " needle " + strings.Repeat("ж", 300),
+		strings.Repeat("ж", 100) + "Needle" + strings.Repeat("ж", 300),
+	} {
+		if err := b.Index(ctx, "blog.BlogPage", uint(i+1), map[string]interface{}{"title": "Letters", "body_text": body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, query := range []string{"needle", "letters"} {
+		res, err := b.Search(ctx, query, search.SearchOptions{})
+		if err != nil || len(res) != 3 {
+			t.Fatalf("%s: results = %+v, %v", query, res, err)
+		}
+		for _, r := range res {
+			if !utf8.ValidString(r.Snippet) {
+				t.Errorf("%s: the snippet of page %d is cut inside a letter: %q", query, r.ID, r.Snippet)
+			}
+			if query == "needle" && !strings.Contains(strings.ToLower(r.Snippet), "needle") {
+				t.Errorf("the snippet of page %d does not show the match: %q", r.ID, r.Snippet)
+			}
+		}
 	}
 }
