@@ -372,6 +372,8 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 		return err
 	}
 
+	oldURL := s.urlOf(ctx, base.ID)
+	pathChanged := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing BasePage
 		if err := tx.First(&existing, base.ID).Error; err != nil {
@@ -388,6 +390,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 			}
 			base.Path = existing.Path
 			base.URLPath = existing.URLPath
+			pathChanged = true
 		}
 
 		extrasChg, err := extrasChanged(ctx, tx, &existing, p)
@@ -423,7 +426,30 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 	}
 
 	RunAfterSave(ctx, p)
+	if pathChanged {
+		s.afterPathChange(ctx, p, oldURL)
+	}
 	return nil
+}
+
+// urlOf returns the stored page's URL, or "" when it has none.
+func (s *Store) urlOf(ctx context.Context, id uint) string {
+	p, err := s.GetPage(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return p.GetURL()
+}
+
+// afterPathChange expires the cached site roots, one of which may have moved, and then
+// reports the page's new URL.
+func (s *Store) afterPathChange(ctx context.Context, p PageInterface, oldURL string) {
+	s.siteChanged(ctx)
+	base := p.GetBasePage()
+	s.stampURLBases(ctx, base)
+	if newURL := base.GetURL(); newURL != oldURL {
+		RunAfterMove(ctx, p, oldURL, newURL)
+	}
 }
 
 // seoColumns must list every SEO field: SavePage and Publish write only these.
@@ -568,7 +594,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	return nil
 }
 
-// MovePage moves p and its descendants under newParent, as its last child.
+// MovePage moves p and its descendants under newParent, as its last child. It updates p.
 func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) error {
 	if IsRoot(p) {
 		return errors.New("page: cannot move the root page")
@@ -594,8 +620,9 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	oldPrefix := string(p.Path)
 	newPrefix := string(newParent.Path.ChildPath(p.Slug))
 	newDepthBase := newParent.Depth + 1
+	oldURL := s.urlOf(ctx, p.ID)
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if newPrefix != oldPrefix {
 			if err := checkPathFree(tx, Ltree(newPrefix)); err != nil {
 				return err
@@ -629,6 +656,22 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		return tx.Model(&BasePage{}).Where("id = ?", newParent.ID).
 			UpdateColumn("numchild", gorm.Expr("numchild + 1")).Error
 	})
+	if err != nil {
+		return err
+	}
+
+	stored, err := s.GetPage(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	*p = *stored
+	if moved == nil {
+		s.siteChanged(ctx)
+		return nil
+	}
+	*moved.GetBasePage() = *stored
+	s.afterPathChange(ctx, moved, oldURL)
+	return nil
 }
 
 // DeletePage soft-deletes the page, and its descendants when cascade is true. The page

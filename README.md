@@ -291,7 +291,7 @@ func audit(ctx context.Context, m any) error {
 | `AfterDelete` | runs after a model has been deleted, with it as it was just before it went. |
 | `AfterPublish` | runs after a page goes live. |
 | `AfterUnpublish` | runs after a page is taken offline. |
-| `AfterMove` | runs after a page moves, with the URL it left behind. |
+| `AfterMove` | runs after a page's URL changes, by a move or a new slug, with the URL it left behind. |
 
 Publishing a page that has unsaved edits saves them first, so that publish runs
 `BeforeSave`, `AfterSave` and `AfterPublish`.

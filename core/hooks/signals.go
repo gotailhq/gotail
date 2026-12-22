@@ -29,8 +29,8 @@ func AfterUnpublish[T any](fn func(ctx context.Context, p T) error, models ...Mo
 	generic("AfterUnpublish", HookAfterUnpublish, fn, models)
 }
 
-// AfterMove registers a handler for a page move, called with the old and new URL.
-// GoTail does not fire it yet.
+// AfterMove runs after a page's URL has changed, by a move or a new slug, with the old
+// and the new URL. It does not run for the pages below it.
 func AfterMove[T any](fn func(ctx context.Context, p T, from, to string) error, models ...Model) {
 	name, arg := "AfterMove", subjectType(fn)
 	requireModel(name, arg)
