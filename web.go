@@ -2,15 +2,16 @@ package gotail
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"fmt"
 	"html/template"
-	"io"
 	"io/fs"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -30,8 +31,7 @@ func adminFavicon() []byte {
 	return icon
 }
 
-// assetETags caches the ETag of each embedded file.
-var assetETags sync.Map // path -> `"…"`
+var embeddedAssets sync.Map // path in frontend/dist -> asset
 
 // shellDev is index.html as built; shellBase has buildID in its asset paths.
 var (
@@ -132,34 +132,8 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 
 	if rel != "" && rel != "index.html" && !strings.Contains(rel, "..") {
 		path, versioned := assetPath(rel, id)
-		if f, err := webFS.Open("frontend/dist/" + path); err == nil {
-			defer f.Close()
-			mime := assetMime(path)
-			if mime == "" {
-				// Unknown extension: let the content decide.
-				b, err := io.ReadAll(f)
-				if err != nil {
-					http.Error(w, "reading asset", http.StatusInternalServerError)
-					return
-				}
-				w.Header().Set("Content-Type", http.DetectContentType(b))
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write(b)
-				return
-			}
-			if versioned {
-				// The URL names this build, so its content never changes.
-				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			} else {
-				// Without the build id the content can change, so it is revalidated.
-				if setETag(w, "frontend/dist/"+path, r) {
-					return
-				}
-				w.Header().Set("Cache-Control", "no-cache")
-			}
-			w.Header().Set("Content-Type", mime)
-			w.WriteHeader(http.StatusOK)
-			_, _ = io.Copy(w, f)
+		if file, ok := embeddedAsset(path); ok {
+			file.send(w, r, versioned)
 			return
 		}
 	}
@@ -197,33 +171,80 @@ func assetPath(rel, id string) (string, bool) {
 	return "assets/" + rest, false
 }
 
-// setETag sets the ETag of an embedded file and reports whether it answered with a 304.
-func setETag(w http.ResponseWriter, path string, r *http.Request) bool {
-	etag := assetETag(path)
-	if etag == "" {
-		return false
-	}
-	w.Header().Set("ETag", etag)
-	if etagMatches(r.Header.Get("If-None-Match"), etag) {
-		w.WriteHeader(http.StatusNotModified)
-		return true
-	}
-	return false
+// asset is a file of the admin, as browsers get it.
+type asset struct {
+	mime    string
+	sum     string // hash of body
+	body    []byte
+	gzipped []byte // nil when that saves little
 }
 
-// assetETag returns the ETag of an embedded file, or "" when it cannot be read.
-func assetETag(path string) string {
-	if v, ok := assetETags.Load(path); ok {
-		return v.(string)
+func newAsset(body []byte, mime string) asset {
+	sum := sha256.Sum256(body)
+	a := asset{mime: mime, sum: hex.EncodeToString(sum[:8]), body: body}
+	var small bytes.Buffer
+	gz := gzip.NewWriter(&small)
+	_, _ = gz.Write(body)
+	_ = gz.Close()
+	if small.Len() < len(body)*9/10 {
+		a.gzipped = small.Bytes()
 	}
-	b, err := fs.ReadFile(webFS, path)
+	return a
+}
+
+// embeddedAsset returns a file of frontend/dist.
+func embeddedAsset(path string) (asset, bool) {
+	if v, ok := embeddedAssets.Load(path); ok {
+		return v.(asset), true
+	}
+	body, err := fs.ReadFile(webFS, "frontend/dist/"+path)
 	if err != nil {
-		return ""
+		return asset{}, false
 	}
-	sum := sha256.Sum256(b)
-	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
-	assetETags.Store(path, etag)
-	return etag
+	mime := assetMime(path)
+	if mime == "" {
+		mime = http.DetectContentType(body)
+	}
+	a := newAsset(body, mime)
+	embeddedAssets.Store(path, a)
+	return a, true
+}
+
+// send answers with the file. versioned says that the URL names these very bytes.
+func (a asset) send(w http.ResponseWriter, r *http.Request, versioned bool) {
+	h := w.Header()
+	etag := `W/"` + a.sum + `"` // weak, because it stands for both encodings
+	h.Set("ETag", etag)
+	h.Set("Vary", "Accept-Encoding")
+	if versioned {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		h.Set("Cache-Control", "no-cache")
+	}
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	body := a.body
+	if a.gzipped != nil && acceptsGzip(r) {
+		h.Set("Content-Encoding", "gzip")
+		body = a.gzipped
+	}
+	h.Set("Content-Type", a.mime)
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+func acceptsGzip(r *http.Request) bool {
+	for _, coding := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		name, weight, _ := strings.Cut(strings.ReplaceAll(coding, " ", ""), ";")
+		if strings.EqualFold(name, "gzip") {
+			q, err := strconv.ParseFloat(strings.TrimPrefix(weight, "q="), 64)
+			return err != nil || q > 0
+		}
+	}
+	return false
 }
 
 // etagMatches reports whether an If-None-Match header covers the ETag.

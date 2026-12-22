@@ -41,22 +41,16 @@ const adminBootstrap = `(function () {
 // versioned by their hash, and the same bytes are loaded once.
 type adminExtras struct {
 	mu      sync.Mutex
-	dev     bool                  // serve under the registered names, revalidated
-	assets  map[string]adminAsset // path under /admin/, e.g. "ext/dashboard.js"
-	scripts []string              // asset paths and URLs, in load order
+	dev     bool             // serve under the registered names, revalidated
+	assets  map[string]asset // path under /admin/, e.g. "ext/dashboard.js"
+	scripts []string         // asset paths and URLs, in load order
 	styles  []string
 	tags    []byte // the tags the shell carries
 	digest  string // of everything the shell depends on, for its cache key
 }
 
-type adminAsset struct {
-	body []byte
-	mime string
-	sum  string // hash of the bytes, which is the version in the URL
-}
-
 func newAdminExtras(dev bool) *adminExtras {
-	x := &adminExtras{dev: dev, assets: map[string]adminAsset{}}
+	x := &adminExtras{dev: dev, assets: map[string]asset{}}
 	x.registerScript("gotail-bootstrap.js", []byte(adminBootstrap))
 	return x
 }
@@ -87,13 +81,12 @@ func (x *adminExtras) add(name string, body []byte, mime, ext string) {
 	if base == "" || base == "." || base == ".." {
 		base = "asset"
 	}
-	hash := sha256.Sum256(body)
-	sum := hex.EncodeToString(hash[:8])
+	added := newAsset(body, mime)
 
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	for _, a := range x.assets {
-		if a.sum == sum && a.mime == mime {
+		if a.sum == added.sum && a.mime == mime {
 			return
 		}
 	}
@@ -101,7 +94,7 @@ func (x *adminExtras) add(name string, body []byte, mime, ext string) {
 	for n := 2; x.assets[p].sum != ""; n++ {
 		p = fmt.Sprintf("ext/%s-%d%s", base, n, ext)
 	}
-	x.assets[p] = adminAsset{body: body, mime: mime, sum: sum}
+	x.assets[p] = added
 	if ext == ".css" {
 		x.styles = append(x.styles, p)
 	} else {
@@ -203,21 +196,7 @@ func (x *adminExtras) serve(w http.ResponseWriter, r *http.Request, path string)
 	if !ok {
 		return false
 	}
-	etag := `"` + a.sum + `"`
-	w.Header().Set("ETag", etag)
-	w.Header().Set("Content-Type", a.mime)
-	// Keep a versioned URL; revalidate one without a version.
-	if !x.dev && r.URL.Query().Get("v") == a.sum {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "no-cache")
-		if etagMatches(r.Header.Get("If-None-Match"), etag) {
-			w.WriteHeader(http.StatusNotModified)
-			return true
-		}
-	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(a.body)
+	a.send(w, r, !x.dev && r.URL.Query().Get("v") == a.sum)
 	return true
 }
 

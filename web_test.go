@@ -1,9 +1,12 @@
 package gotail
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -182,6 +185,48 @@ func TestAdminAssetsHaveTheirType(t *testing.T) {
 		if ct := w.Header().Get("Content-Type"); w.Code != http.StatusOK || !strings.HasPrefix(ct, want) {
 			t.Errorf("%s: %d, type %q, want %s", name, w.Code, ct, want)
 		}
+	}
+}
+
+func TestAdminAssetsAreCompressed(t *testing.T) {
+	app := adminExtrasApp(t, Config{})
+	script := []byte(strings.Repeat("window.gotailAdmin.ready(function () {});\n", 50))
+	app.RegisterAdminScript("dashboard.js", script)
+	bundle, err := webFS.ReadFile("frontend/dist/assets/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path, accepts string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Accept-Encoding", accepts)
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, r)
+		return w
+	}
+	for path, want := range map[string][]byte{"/admin/assets/index.js": bundle, "/admin/ext/dashboard.js": script} {
+		for _, accepts := range []string{"gzip, deflate, br", "br;q=1.0, gzip;q=0.5"} {
+			w := get(path, accepts)
+			if w.Header().Get("Content-Encoding") != "gzip" || w.Header().Get("Vary") != "Accept-Encoding" || w.Body.Len() > len(want)/2 {
+				t.Errorf("%s for %q: %d bytes of %d, %v", path, accepts, w.Body.Len(), len(want), w.Header())
+				continue
+			}
+			gz, err := gzip.NewReader(w.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := io.ReadAll(gz); err != nil || !bytes.Equal(got, want) {
+				t.Errorf("%s for %q does not unpack to the file: %v", path, accepts, err)
+			}
+		}
+		for _, accepts := range []string{"", "br", "gzip;q=0"} {
+			w := get(path, accepts)
+			if w.Header().Get("Content-Encoding") != "" || !bytes.Equal(w.Body.Bytes(), want) {
+				t.Errorf("%s for %q is not the plain file: %v", path, accepts, w.Header())
+			}
+		}
+	}
+	if w := get("/admin/favicon.ico", "gzip"); w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/x-icon" {
+		t.Errorf("favicon: %d %v", w.Code, w.Header())
 	}
 }
 
