@@ -303,7 +303,14 @@ func (c Config) database() (*gorm.DB, error) {
 // OpenSQLite opens a SQLite file for a site: visitors read while an editor saves, and
 // saves at the same moment wait for each other instead of failing.
 func OpenSQLite(path string) (*gorm.DB, error) {
-	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	if path == ":memory:" {
+		return nil, errors.New("gotail: OpenSQLite needs a file, because every connection to :memory: gets a database of its own")
+	}
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	dsn := path + sep + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
 	return gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})

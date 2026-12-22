@@ -52,3 +52,25 @@ func TestSavesAtTheSameMomentAllSucceed(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenSQLitePaths(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, path := range []string{"site.db", "file:site.db?_pragma=foreign_keys(1)"} {
+		db, err := OpenSQLite(path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		var timeout int
+		db.Raw("PRAGMA busy_timeout").Scan(&timeout)
+		if timeout != 5000 {
+			t.Errorf("%s: busy_timeout = %d", path, timeout)
+		}
+		if conn, err := db.DB(); err == nil {
+			_ = conn.Close()
+		}
+	}
+	if _, err := OpenSQLite(":memory:"); err == nil {
+		t.Error("a database in memory was accepted")
+	}
+}
