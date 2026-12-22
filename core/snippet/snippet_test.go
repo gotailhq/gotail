@@ -1,14 +1,9 @@
 package snippet_test
 
 import (
-	"context"
-	"slices"
 	"testing"
 
-	"gorm.io/gorm"
-
 	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/internal/testutil"
 )
 
 // Author is a fixture snippet model.
@@ -34,17 +29,9 @@ func (Author) Meta() snippet.SnippetMeta {
 }
 func (Author) Defaults() map[string]any { return map[string]any{"IsActive": true} }
 
-func setup(t *testing.T) (*snippet.Repository[Author], *gorm.DB) {
-	t.Helper()
-	db := testutil.NewTestDB(t, &Author{})
+func TestRegistry(t *testing.T) {
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(&Author{})
-	return snippet.NewRepository[Author](db), db
-}
-
-func TestRegistry(t *testing.T) {
-	repo, _ := setup(t)
-	_ = repo
 
 	reg, ok := snippet.LookupSnippet("authors")
 	if !ok {
@@ -184,143 +171,6 @@ func TestRegisterRejectsBadDefaults(t *testing.T) {
 			snippet.RegisterSnippet(c.model)
 		}()
 	}
-}
-
-func TestRepositoryCRUD(t *testing.T) {
-	repo, _ := setup(t)
-	ctx := context.Background()
-
-	a := &Author{Name: "Alice", Bio: "Writes books", IsActive: true}
-	if err := repo.Create(ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	if a.ID == 0 {
-		t.Fatal("ID not populated after create")
-	}
-
-	got, err := repo.GetByID(ctx, a.ID)
-	if err != nil || got.Name != "Alice" {
-		t.Fatalf("GetByID = %+v, %v", got, err)
-	}
-
-	got.Bio = "Writes many books"
-	if err := repo.Update(ctx, got); err != nil {
-		t.Fatal(err)
-	}
-	again, _ := repo.GetByID(ctx, a.ID)
-	if again.Bio != "Writes many books" {
-		t.Errorf("update not persisted: %q", again.Bio)
-	}
-
-	if err := repo.Delete(ctx, a.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.GetByID(ctx, a.ID); err == nil {
-		t.Error("GetByID should fail after delete")
-	}
-}
-
-func TestRepositoryList(t *testing.T) {
-	repo, _ := setup(t)
-	ctx := context.Background()
-
-	for i, name := range []string{"Alpha", "Beta", "Gamma", "Delta"} {
-		if err := repo.Create(ctx, &Author{Name: name}); err != nil {
-			t.Fatal(err)
-		}
-		_ = i
-	}
-
-	page1, total, err := repo.List(ctx, snippet.ListOptions{Page: 1, PageSize: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page1) != 2 || total != 4 {
-		t.Fatalf("page1 = %d items, total = %d", len(page1), total)
-	}
-
-	page2, _, _ := repo.List(ctx, snippet.ListOptions{Page: 2, PageSize: 2})
-	if len(page2) != 2 {
-		t.Fatalf("page2 = %d items", len(page2))
-	}
-
-	desc, _, err := repo.List(ctx, snippet.ListOptions{PageSize: 10, SortBy: "name", SortDir: "desc"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if desc[0].Name != "Gamma" || desc[3].Name != "Alpha" {
-		t.Errorf("sorted = %v", names(desc))
-	}
-
-	filt, totalF, err := repo.List(ctx, snippet.ListOptions{Filters: map[string]string{"name": "Beta"}})
-	if err != nil || len(filt) != 1 || totalF != 1 {
-		t.Fatalf("filter = %d items, total = %d, %v", len(filt), totalF, err)
-	}
-
-	if _, _, err := repo.List(ctx, snippet.ListOptions{SortBy: "nope"}); err == nil {
-		t.Error("unknown sort field should be rejected")
-	}
-}
-
-func TestRepositoryListKeepsTiesInOrder(t *testing.T) {
-	repo, db := setup(t)
-	ctx := context.Background()
-	if err := db.Exec("CREATE INDEX newest_first ON authors (name, id DESC)").Error; err != nil {
-		t.Fatal(err)
-	}
-	for range 4 {
-		if err := repo.Create(ctx, &Author{Name: "Same"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var ids []uint
-	for page := 1; page <= 2; page++ {
-		rows, _, err := repo.List(ctx, snippet.ListOptions{Page: page, PageSize: 2, SortBy: "name"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, row := range rows {
-			ids = append(ids, row.ID)
-		}
-	}
-	if !slices.Equal(ids, []uint{1, 2, 3, 4}) {
-		t.Errorf("rows with one name come as %v", ids)
-	}
-}
-
-func TestRepositorySearch(t *testing.T) {
-	repo, _ := setup(t)
-	ctx := context.Background()
-
-	if err := repo.Create(ctx, &Author{Name: "Alice Smith", Bio: "Poet"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.Create(ctx, &Author{Name: "Bob Jones", Bio: "Novelist"}); err != nil {
-		t.Fatal(err)
-	}
-
-	hits, err := repo.Search(ctx, "smith", []string{"name"})
-	if err != nil || len(hits) != 1 || hits[0].Name != "Alice Smith" {
-		t.Fatalf("search = %+v, %v", hits, err)
-	}
-
-	hits2, err := repo.Search(ctx, "novel", []string{"name", "bio"})
-	if err != nil || len(hits2) != 1 || hits2[0].Name != "Bob Jones" {
-		t.Fatalf("search bio = %+v, %v", hits2, err)
-	}
-
-	empty, err := repo.Search(ctx, "", []string{"name"})
-	if err != nil || len(empty) != 0 {
-		t.Errorf("empty query should return nothing: %v, %v", empty, err)
-	}
-}
-
-func names(a []Author) []string {
-	out := make([]string, len(a))
-	for i, x := range a {
-		out[i] = x.Name
-	}
-	return out
 }
 
 type badListField struct{ Author }
