@@ -3,9 +3,7 @@ package media
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -58,7 +56,7 @@ type Store struct {
 	storage StorageBackend
 	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
-	hashLen       int
+	busy          claims
 	// logger may be nil, which logs to the default slog logger.
 	logger *slog.Logger
 }
@@ -80,7 +78,7 @@ func (s *Store) logf(format string, args ...any) {
 
 // NewStore builds a media store over db with the given storage backend.
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
-	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hashLen: shortHashLen}
+	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize}
 }
 
 type storeKey struct{}
@@ -178,7 +176,6 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 		return nil, err
 	}
 	ext := extForMime(mime)
-	sum := md5.Sum(data)
 	name := filename
 	if strings.TrimSpace(title) != "" {
 		name = title
@@ -187,14 +184,11 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	if stem == "" {
 		stem = "file"
 	}
-	path, err := s.uniquePath(ctx, originalDir, stem+ext, sum[:])
+	path, release, err := s.saveNew(ctx, originalDir, stem+ext, data)
 	if err != nil {
 		return nil, err
 	}
-
-	if err := s.saveContent(ctx, path, data); err != nil {
-		return nil, err
-	}
+	defer release()
 
 	record := NewImage()
 	img := record.Base()
@@ -207,8 +201,8 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	img.UploadedBy = uploadedBy
 	img.OriginalFilename = filepath.Base(strings.ReplaceAll(filename, `\`, "/"))
 	if err := s.CreateImage(ctx, record); err != nil {
-		_ = s.storage.Delete(ctx, path) // roll back the file
-		return nil, fmt.Errorf("media: recording image: %w", err)
+		s.deleteFile(ctx, originalDir, path)
+		return nil, err
 	}
 	// The image is usable without a thumbnail, so a failure is only logged.
 	if s.hasRenditionsTable() {
@@ -339,10 +333,17 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		return nil, err
 	}
 
-	var rd Rendition
-	err = s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", imageID, spec).First(&rd).Error
-	if err == nil {
-		return &rd, nil
+	if rd, err := s.storedRendition(ctx, imageID, spec); rd != nil || err != nil {
+		return rd, err
+	}
+	// Making one is slow, so requests that arrive meanwhile wait for the first.
+	release, err := s.busy.wait(ctx, fmt.Sprintf("%d|%s", imageID, spec))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if rd, err := s.storedRendition(ctx, imageID, spec); rd != nil || err != nil {
+		return rd, err
 	}
 
 	img, err := s.GetImage(ctx, imageID)
@@ -393,16 +394,13 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 	case "png":
 		ext = ".png"
 	}
-	sum := md5.Sum(encoded)
-	path, err := s.uniquePath(ctx, renditionsDir, renditionFilename(img, spec, ext, wantFormat), sum[:])
+	path, releasePath, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, spec, ext, wantFormat), encoded)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.saveContent(ctx, path, encoded); err != nil {
-		return nil, err
-	}
+	defer releasePath()
 
-	rd = Rendition{
+	rd := Rendition{
 		ImageID:    imageID,
 		FilterSpec: spec,
 		File:       path,
@@ -410,10 +408,24 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		Height:     b.Dy(),
 	}
 	if err := s.db.WithContext(ctx).Create(&rd).Error; err != nil {
-		_ = s.storage.Delete(ctx, path)
+		s.deleteFile(ctx, renditionsDir, path)
+		// Another process may have stored the same rendition first.
+		if theirs, _ := s.storedRendition(ctx, imageID, spec); theirs != nil {
+			return theirs, nil
+		}
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
 	return &rd, nil
+}
+
+// storedRendition returns nil when the rendition has not been made yet.
+func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) (*Rendition, error) {
+	var rds []Rendition
+	err := s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", imageID, spec).Limit(1).Find(&rds).Error
+	if err != nil || len(rds) == 0 {
+		return nil, err
+	}
+	return &rds[0], nil
 }
 
 // thumbSpec is the rendition the admin's lists show.
@@ -508,94 +520,99 @@ func isHex(s string) bool {
 	return true
 }
 
-// Delete removes an image, its renditions, and its file unless another record uses it.
+// Delete removes an image, its renditions, and their files.
 func (s *Store) Delete(ctx context.Context, id uint) error {
 	record, err := s.ImageByID(ctx, id)
-	img := record.Base()
 	if err != nil {
 		return err
 	}
 	var rds []Rendition
-	if err := s.db.WithContext(ctx).Where("image_id = ?", id).Find(&rds).Error; err != nil {
-		return err
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("image_id = ?", id).Find(&rds).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&Rendition{}, "image_id = ?", id).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", id).Delete(NewImage()).Error
+	})
+	if err != nil {
+		return fmt.Errorf("media: deleting image: %w", err)
 	}
 	for _, rd := range rds {
-		s.deleteRenditionFile(ctx, rd.File)
+		s.deleteFile(ctx, renditionsDir, rd.File)
 	}
-	s.deleteFileIfUnreferenced(ctx, "images", img.File, id)
-	if err := s.db.WithContext(ctx).Delete(&Rendition{}, "image_id = ?", id).Error; err != nil {
-		return err
-	}
-	if err := s.db.WithContext(ctx).Where("id = ?", id).Delete(NewImage()).Error; err != nil {
-		return err
-	}
+	s.deleteFile(ctx, originalDir, record.Base().File)
 	hooks.Fire(ctx, hooks.HookAfterDelete, record)
 	return nil
 }
 
-// deleteFileIfUnreferenced removes a stored file unless another record uses it: uploads
-// with the same name and bytes share one. When the check fails, the file stays.
-func (s *Store) deleteFileIfUnreferenced(ctx context.Context, table, path string, exceptID uint) {
+// deleteFile removes a stored file unless a row still names it. A failure is only logged.
+func (s *Store) deleteFile(ctx context.Context, dir, path string) {
 	if path == "" {
 		return
 	}
-	// The registered model may name its own table.
-	var model any
-	switch table {
-	case "images":
-		model = NewImage()
-	case "documents":
-		model = NewDocument()
-	default:
-		return
+	// The file goes even when the request that caused this is over.
+	ctx = context.WithoutCancel(ctx)
+	named, err := s.isNamed(ctx, dir, path)
+	if err == nil && !named {
+		err = s.storage.Delete(ctx, path)
 	}
-	var n int64
-	q := s.db.WithContext(ctx).Model(model).Where("file = ?", path)
-	if exceptID != 0 {
-		q = q.Where("id <> ?", exceptID)
+	if err != nil {
+		s.logf("removing %s: %v", path, err)
 	}
-	if err := q.Count(&n).Error; err != nil || n > 0 {
-		return
-	}
-	_ = s.storage.Delete(ctx, path)
 }
-
-func (s *Store) deleteRenditionFile(ctx context.Context, path string) {
-	if path == "" {
-		return
-	}
-	_ = s.storage.Delete(ctx, path)
-}
-
-const shortHashLen = 8
 
 // maxStoredName is the longest filename a stored path may carry.
 const maxStoredName = 255
 
-// uniquePath returns dir/name, with a random suffix when a row already uses that name for
-// other bytes. The same name and bytes share one file.
-func (s *Store) uniquePath(ctx context.Context, dir, name string, sum []byte) (string, error) {
+// saveNew stores data as dir/name, or under a random suffix when that name is taken. The
+// name stays taken until release, which the caller calls once a row names the file.
+func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (path string, release func(), err error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	candidate := name
-	for {
-		path := dir + "/" + candidate
+	for candidate := name; ; candidate = stem + "_" + randomSuffix(suffixLen) + ext {
 		if len(candidate) > maxStoredName {
-			return "", errors.New("media: no free name is left for this file")
+			return "", nil, errors.New("media: no free name is left for this file")
 		}
-		var owners []string
-		if err := s.db.WithContext(ctx).Table(mediaTableKey(dir)).
-			Select("file").Where("file = ?", path).Scan(&owners).Error; err != nil {
-			return "", fmt.Errorf("media: checking for a name collision: %w", err)
+		path = dir + "/" + candidate
+		release, _ = s.busy.take(path)
+		if release == nil {
+			continue
 		}
-		if len(owners) == 0 {
-			return path, nil
+		taken, err := s.isNamed(ctx, dir, path)
+		if err == nil && !taken {
+			taken, err = s.storage.Exists(ctx, path)
 		}
-		if sum != nil && s.pathHoldsHash(ctx, path, hex.EncodeToString(sum)) {
-			return path, nil
+		if err != nil {
+			release()
+			return "", nil, fmt.Errorf("media: checking for a name collision: %w", err)
 		}
-		candidate = stem + "_" + randomSuffix(suffixLen) + ext
+		if !taken {
+			break
+		}
+		release()
 	}
+	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
+		s.deleteFile(ctx, dir, path)
+		release()
+		return "", nil, fmt.Errorf("media: storing upload: %w", err)
+	}
+	return path, release, nil
+}
+
+// isNamed reports whether a row names the file at path, which lies in dir.
+func (s *Store) isNamed(ctx context.Context, dir, path string) (bool, error) {
+	table := NewImage().TableName()
+	switch dir {
+	case documentsDir:
+		table = NewDocument().TableName()
+	case renditionsDir:
+		table = Rendition{}.TableName()
+	}
+	var n int64
+	err := s.db.WithContext(ctx).Table(table).Where("file = ?", path).Count(&n).Error
+	return n > 0, err
 }
 
 const suffixLen = 7
@@ -613,43 +630,6 @@ func randomSuffix(n int) string {
 		b[i] = suffixAlphabet[v.Int64()]
 	}
 	return string(b)
-}
-
-// pathHoldsHash reports whether the bytes stored at path hash to full, a hex MD5.
-func (s *Store) pathHoldsHash(ctx context.Context, path, full string) bool {
-	rc, err := s.storage.Get(ctx, path)
-	if err != nil {
-		return false
-	}
-	defer rc.Close()
-	h := md5.New()
-	if _, err := io.Copy(h, rc); err != nil {
-		return false
-	}
-	return hex.EncodeToString(h.Sum(nil)) == full
-}
-
-// mediaTableKey maps a storage directory to the table whose rows name files in it.
-func mediaTableKey(dir string) string {
-	switch dir {
-	case documentsDir:
-		return NewDocument().TableName()
-	case renditionsDir:
-		return Rendition{}.TableName()
-	default:
-		return NewImage().TableName()
-	}
-}
-
-// saveContent writes data to path unless a file is already there.
-func (s *Store) saveContent(ctx context.Context, path string, data []byte) error {
-	if exists, err := s.storage.Exists(ctx, path); err == nil && exists {
-		return nil
-	}
-	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
-		return fmt.Errorf("media: storing upload: %w", err)
-	}
-	return nil
 }
 
 var documentMimes = map[string]string{
@@ -687,19 +667,15 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 			ext = ".bin"
 		}
 	}
-	sum := md5.Sum(data)
 	stem := slugStem(filename, ext)
 	if stem == "" {
 		stem = "file"
 	}
-	path, err := s.uniquePath(ctx, documentsDir, stem+ext, sum[:])
+	path, release, err := s.saveNew(ctx, documentsDir, stem+ext, data)
 	if err != nil {
 		return nil, err
 	}
-
-	if err := s.saveContent(ctx, path, data); err != nil {
-		return nil, err
-	}
+	defer release()
 
 	doc := NewDocument()
 	base := doc.Base()
@@ -710,8 +686,8 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	base.UploadedBy = uploadedBy
 	base.DownloadFilename = filepath.Base(strings.TrimSpace(filename))
 	if err := s.CreateDocument(ctx, doc); err != nil {
-		_ = s.storage.Delete(ctx, path) // roll back the file
-		return nil, fmt.Errorf("media: recording document: %w", err)
+		s.deleteFile(ctx, documentsDir, path)
+		return nil, err
 	}
 	return base, nil
 }
@@ -815,14 +791,17 @@ func (s *Store) UpdateDocument(ctx context.Context, id uint, title string) error
 	return s.SaveDocument(ctx, m)
 }
 
-// DeleteDocument removes a document, and its file unless another record uses it.
+// DeleteDocument removes a document and its file.
 func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 	doc, err := s.GetDocument(ctx, id)
 	if err != nil {
 		return err
 	}
-	s.deleteFileIfUnreferenced(ctx, "documents", doc.File, id)
-	return s.db.WithContext(ctx).Where("id = ?", id).Delete(NewDocument()).Error
+	if err := s.db.WithContext(ctx).Where("id = ?", id).Delete(NewDocument()).Error; err != nil {
+		return fmt.Errorf("media: deleting document: %w", err)
+	}
+	s.deleteFile(ctx, documentsDir, doc.File)
+	return nil
 }
 
 // TitleForFile returns the title of the document or image stored at path;

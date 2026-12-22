@@ -103,36 +103,6 @@ func TestPathUnsafeFilenamesAreReducedToASlug(t *testing.T) {
 	}
 }
 
-func TestIdenticalUploadsWithTheSameNameShareOneFile(t *testing.T) {
-	store, rec := newURLStore(t)
-	ctx := context.Background()
-
-	body := makeJPEG(t, 8, 8)
-	first, err := store.UploadNamed(ctx, "one", "photo.jpg", bytes.NewReader(body), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := store.UploadNamed(ctx, "one", "photo.jpg", bytes.NewReader(body), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.File != second.File {
-		t.Errorf("identical name and bytes stored twice: %q vs %q", first.File, second.File)
-	}
-	if first.ID == second.ID {
-		t.Error("the two uploads should still be two records")
-	}
-
-	other, err := store.UploadNamed(ctx, "three", "different-name.jpg", bytes.NewReader(body), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if other.File == first.File {
-		t.Error("a different filename should give a different stored name")
-	}
-	_ = rec
-}
-
 func TestDocumentFileNameFollowsTheRecord(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()

@@ -1,0 +1,422 @@
+package media_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/internal/testutil"
+)
+
+// recordingStorage records the path of every write.
+type recordingStorage struct {
+	media.StorageBackend
+	paths []string
+}
+
+func (s *recordingStorage) Save(ctx context.Context, path string, r io.Reader) error {
+	s.paths = append(s.paths, path)
+	return s.StorageBackend.Save(ctx, path, r)
+}
+
+func newProbeStore(t *testing.T) (*media.Store, *recordingStorage) {
+	t.Helper()
+	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
+	rec := &recordingStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
+	return media.NewStore(db, rec), rec
+}
+
+// TestStoredPathsCarryNoDate checks each kind's directory, and that no
+// path carries a date.
+func TestStoredPathsCarryNoDate(t *testing.T) {
+	store, _ := newProbeStore(t)
+	ctx := context.Background()
+
+	img, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPrefix(img.File, "images/original/") {
+		t.Errorf("original at %q, want it under images/original/", img.File)
+	}
+
+	doc, err := store.UploadDocument(ctx, "notes", "notes.txt", strings.NewReader("hello"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPrefix(doc.File, "documents/") {
+		t.Errorf("document at %q, want it under documents/", doc.File)
+	}
+
+	for _, p := range []string{img.File, doc.File} {
+		for _, dated := range []string{"/20", "/19"} {
+			if contains(p, dated) {
+				t.Errorf("stored path %q looks like it carries a date", p)
+			}
+		}
+	}
+}
+
+func TestRenditionsAreSeparateFromOriginals(t *testing.T) {
+	store, _ := newProbeStore(t)
+	ctx := context.Background()
+
+	img, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 40, 40)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd, err := store.Rendition(ctx, img.ID, "width-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !hasPrefix(rd.File, "images/renditions/") {
+		t.Errorf("rendition at %q, want images/renditions/...", rd.File)
+	}
+	if img.File == rd.File {
+		t.Error("an original and its rendition resolved to one path")
+	}
+}
+
+func TestRenditionNameCarriesTheSpec(t *testing.T) {
+	store, _ := newProbeStore(t)
+	ctx := context.Background()
+
+	img, err := store.UploadNamed(ctx, "photo", "Team Photo (final).jpg", bytes.NewReader(makeJPEG(t, 800, 600)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for spec, want := range map[string]string{
+		"width-400":                           "images/renditions/team-photo-final.width-400.jpg",
+		"fill-300x150|format-jpeg|quality-60": "images/renditions/team-photo-final.fill-300x150.format-jpeg.quality-60.jpg",
+		"max-128x128|format-webp":             "images/renditions/team-photo-final.max-128x128.format-webp.webp",
+	} {
+		rd, err := store.Rendition(ctx, img.ID, spec)
+		if err != nil {
+			t.Fatalf("%s: %v", spec, err)
+		}
+		if rd.File != want {
+			t.Errorf("%s stored at %q, want %q", spec, rd.File, want)
+		}
+	}
+
+	// An image uploaded without a filename still gets a name.
+	plain, err := store.Upload(ctx, "no name", bytes.NewReader(makeJPEG(t, 100, 100)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd, err := store.Rendition(ctx, plain.ID, "width-50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPrefix(rd.File, "images/renditions/file.width-50.") {
+		t.Errorf("nameless image stored at %q", rd.File)
+	}
+
+	// Two images with the same filename but different bytes get a rendition file each.
+	first, err := store.UploadNamed(ctx, "a", "Roman_Popov.jpg", bytes.NewReader(makeJPEG(t, 400, 400)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.UploadNamed(ctx, "b", "Roman_Popov.jpg", bytes.NewReader(differentJPEG(t, 400, 400)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ra, err := store.Rendition(ctx, first.ID, "width-100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, err := store.Rendition(ctx, second.ID, "width-100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ra.File == rb.File {
+		t.Errorf("two images share one rendition file: %q", ra.File)
+	}
+	if ra.File != "images/renditions/roman-popov.width-100.jpg" {
+		t.Errorf("first stored at %q", ra.File)
+	}
+	if !hasPrefix(rb.File, "images/renditions/roman-popov.width-100_") {
+		t.Errorf("second stored at %q, want the name suffixed", rb.File)
+	}
+	if !strings.HasSuffix(rb.File, ".jpg") {
+		t.Errorf("second stored at %q, want the extension kept", rb.File)
+	}
+	if exists, _ := store.Storage().Exists(ctx, rb.File); !exists {
+		t.Errorf("the suffixed name does not name a stored file: %q", rb.File)
+	}
+}
+
+func TestManyUploadsOfOneNameStayApart(t *testing.T) {
+	store, storage := newProbeStore(t)
+	ctx := context.Background()
+
+	seen := map[string]bool{}
+	for i := 0; i < 25; i++ {
+		body := makeJPEG(t, 10+i, 10)
+		img, err := store.UploadNamed(ctx, "same", "photo.jpg", bytes.NewReader(body), 0)
+		if err != nil {
+			t.Fatalf("upload %d: %v", i, err)
+		}
+		if seen[img.File] {
+			t.Fatalf("upload %d reused %q", i, img.File)
+		}
+		seen[img.File] = true
+		if exists, _ := storage.Exists(ctx, img.File); !exists {
+			t.Errorf("upload %d: %q is not stored", i, img.File)
+		}
+	}
+	if len(seen) != 25 {
+		t.Errorf("%d distinct paths for 25 uploads", len(seen))
+	}
+	if !seen["images/original/same.jpg"] {
+		t.Error("the first upload did not get the plain name")
+	}
+}
+
+func readStored(t *testing.T, storage media.StorageBackend, path string) string {
+	t.Helper()
+	rc, err := storage.Get(context.Background(), path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	return string(data)
+}
+
+func TestDeletingOneOfTwoIdenticalImagesKeepsTheOther(t *testing.T) {
+	store, storage := newURLStore(t)
+	ctx := context.Background()
+
+	body := makeJPEG(t, 200, 200)
+	first, err := store.UploadNamed(ctx, "Photo", "photo.jpg", bytes.NewReader(body), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.UploadNamed(ctx, "Photo", "photo.jpg", bytes.NewReader(body), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.File == second.File {
+		t.Errorf("two records share the file %q", first.File)
+	}
+	gone, err := store.Thumbnail(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Delete(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	thumb, err := store.Thumbnail(ctx, second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{second.File, thumb.File} {
+		if ok, _ := storage.Exists(ctx, path); !ok {
+			t.Errorf("deleting one image removed %s, which the other one uses", path)
+		}
+	}
+	for _, path := range []string{first.File, gone.File} {
+		if ok, _ := storage.Exists(ctx, path); ok {
+			t.Errorf("%s outlived its image", path)
+		}
+	}
+}
+
+func TestDeletingOneOfTwoIdenticalDocumentsKeepsTheOther(t *testing.T) {
+	store, storage := newURLStore(t)
+	ctx := context.Background()
+
+	first, err := store.UploadDocument(ctx, "a", "report.txt", strings.NewReader("same"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.UploadDocument(ctx, "b", "report.txt", strings.NewReader("same"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteDocument(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := readStored(t, storage, second.File); got != "same" {
+		t.Errorf("the other document holds %q", got)
+	}
+	if name := store.TitleForFile(ctx, second.File); name != "b" {
+		t.Errorf("the file belongs to %q, want b", name)
+	}
+	if ok, _ := storage.Exists(ctx, first.File); ok {
+		t.Errorf("%s outlived its document", first.File)
+	}
+}
+
+// A project may point two records at one file itself.
+func TestDeletingARecordKeepsAFileAnotherRecordNames(t *testing.T) {
+	store, storage := newURLStore(t)
+	ctx := context.Background()
+
+	first, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := *first
+	copied.ID = 0
+	if err := store.CreateImage(ctx, &copied); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Delete(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := storage.Exists(ctx, copied.File); !ok {
+		t.Error("the file was removed while a record still names it")
+	}
+	if err := store.Delete(ctx, copied.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := storage.Exists(ctx, copied.File); ok {
+		t.Error("the file outlived its last record")
+	}
+}
+
+func TestDeletingAMissingRecordIsAnError(t *testing.T) {
+	store, _ := newURLStore(t)
+	ctx := context.Background()
+	if err := store.Delete(ctx, 99); err == nil {
+		t.Error("deleting an image that does not exist succeeded")
+	}
+	if err := store.DeleteDocument(ctx, 99); err == nil {
+		t.Error("deleting a document that does not exist succeeded")
+	}
+}
+
+func TestAFailedUploadLeavesNoFileAndHurtsNoOther(t *testing.T) {
+	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
+	storage := &recordingStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
+	store := media.NewStore(db, storage)
+	ctx := context.Background()
+
+	body := makeJPEG(t, 8, 8)
+	img, err := store.Upload(ctx, "one", bytes.NewReader(body), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := store.UploadDocument(ctx, "one", "one.txt", strings.NewReader("doc"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"images", "documents"} {
+		if err := db.Exec(`CREATE TRIGGER refuse_` + table + ` BEFORE INSERT ON ` + table +
+			` BEGIN SELECT RAISE(ABORT, 'refused'); END`).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := len(storage.paths)
+	if _, err := store.Upload(ctx, "one", bytes.NewReader(body), 0); err == nil {
+		t.Fatal("the refused image was accepted")
+	}
+	if _, err := store.UploadDocument(ctx, "one", "one.txt", strings.NewReader("doc"), 0); err == nil {
+		t.Fatal("the refused document was accepted")
+	}
+	for _, path := range []string{img.File, doc.File} {
+		if ok, _ := storage.Exists(ctx, path); !ok {
+			t.Errorf("a failed upload removed %s of another record", path)
+		}
+	}
+	for _, path := range storage.paths[before:] {
+		if ok, _ := storage.Exists(ctx, path); ok {
+			t.Errorf("a failed upload left %s behind", path)
+		}
+	}
+}
+
+func TestAnUploadNeverTakesTheNameOfAFileAlreadyStored(t *testing.T) {
+	store, storage := newURLStore(t)
+	ctx := context.Background()
+
+	if err := storage.Save(ctx, "documents/notes.txt", strings.NewReader("old")); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := store.UploadDocument(ctx, "notes", "notes.txt", strings.NewReader("new"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readStored(t, storage, doc.File); got != "new" {
+		t.Errorf("the new document holds %q", got)
+	}
+	if got := readStored(t, storage, "documents/notes.txt"); got != "old" {
+		t.Errorf("the file already there now holds %q", got)
+	}
+}
+
+func TestConcurrentUploadsOfOneNameKeepTheirOwnBytes(t *testing.T) {
+	store, storage := newURLStore(t)
+	ctx := context.Background()
+
+	docs := make([]*media.Document, 8)
+	var wg sync.WaitGroup
+	for i := range docs {
+		wg.Go(func() {
+			doc, err := store.UploadDocument(ctx, "notes", "notes.txt", strings.NewReader(fmt.Sprint("body ", i)), 0)
+			if err != nil {
+				t.Errorf("upload %d: %v", i, err)
+				return
+			}
+			docs[i] = doc
+		})
+	}
+	wg.Wait()
+	for i, doc := range docs {
+		if doc == nil {
+			continue
+		}
+		if got, want := readStored(t, storage, doc.File), fmt.Sprint("body ", i); got != want {
+			t.Errorf("%s holds %q, want %q", doc.File, got, want)
+		}
+	}
+}
+
+// Two stores over one database stand for two processes.
+func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
+	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
+	storage := media.NewLocalBackend(t.TempDir())
+	stores := []*media.Store{media.NewStore(db, storage), media.NewStore(db, storage)}
+	ctx := context.Background()
+
+	img, err := stores[0].Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 300, 300)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make([]string, 12)
+	var wg sync.WaitGroup
+	for i := range files {
+		wg.Go(func() {
+			rd, err := stores[i%2].Rendition(ctx, img.ID, "width-120")
+			if err != nil {
+				t.Errorf("request %d: %v", i, err)
+				return
+			}
+			files[i] = rd.File
+		})
+	}
+	wg.Wait()
+	for i, f := range files {
+		if f != files[0] {
+			t.Errorf("request %d got %q, request 0 got %q", i, f, files[0])
+		}
+	}
+	if ok, _ := storage.Exists(ctx, files[0]); !ok {
+		t.Errorf("the rendition's file %q is not stored", files[0])
+	}
+}
+
+func contains(haystack, needle string) bool { return strings.Contains(haystack, needle) }
+
+func hasPrefix(s, prefix string) bool { return strings.HasPrefix(s, prefix) }
