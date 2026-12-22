@@ -181,16 +181,35 @@ func deleteExtras(ctx context.Context, tx *gorm.DB, ids []uint) error {
 	return nil
 }
 
+// Migrate creates or updates the tables of pages and sites. MigrateExtras has to follow.
+func Migrate(db *gorm.DB) error {
+	return migrateUnderViews(db, func(db *gorm.DB) error {
+		return migrate.Tables(db, &BasePage{}, &Site{})
+	})
+}
+
 // MigrateExtras migrates the tables of the registered page types and of their drafts, and
-// rebuilds the views.
+// their views. On PostgreSQL that is one step for the servers that are running already.
 func MigrateExtras(db *gorm.DB) error {
-	if err := db.AutoMigrate(&pageDraft{}); err != nil {
-		return fmt.Errorf("page: migrating drafts: %w", err)
-	}
-	for ct, model := range AllExtrasModels() {
-		if err := migrate.Tables(db.Table(ExtrasTableName(ct)), model); err != nil {
-			return fmt.Errorf("page: migrating extras for %s: %w", ct, err)
+	tables := func(db *gorm.DB) error {
+		if err := db.AutoMigrate(&pageDraft{}); err != nil {
+			return fmt.Errorf("page: migrating drafts: %w", err)
 		}
+		for ct, model := range AllExtrasModels() {
+			if err := migrate.Tables(db.Table(ExtrasTableName(ct)), model); err != nil {
+				return fmt.Errorf("page: migrating extras for %s: %w", ct, err)
+			}
+		}
+		return nil
 	}
-	return CreateViews(db)
+	all := func(db *gorm.DB) error {
+		if err := migrateUnderViews(db, tables); err != nil {
+			return err
+		}
+		return CreateViews(db)
+	}
+	if db.Dialector.Name() == "postgres" {
+		return db.Transaction(all)
+	}
+	return all(db)
 }

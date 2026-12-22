@@ -1,0 +1,181 @@
+package gotail
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/testutil"
+)
+
+type oldCar struct {
+	page.BasePage `gorm:"embedded"`
+	Price         int32
+	Color         string `gorm:"size:20"`
+	Gone          string
+}
+
+type newCar struct {
+	page.BasePage `gorm:"embedded"`
+	Price         float64
+	Color         string    `gorm:"size:200"`
+	Built         time.Time `gotail:"date"`
+}
+
+func (oldCar) ContentType() string          { return "cars.CarPage" }
+func (oldCar) AllowedParentTypes() []string { return nil }
+func (oldCar) AllowedChildTypes() []string  { return nil }
+func (oldCar) TemplatePath() string         { return "" }
+func (newCar) ContentType() string          { return "cars.CarPage" }
+func (newCar) AllowedParentTypes() []string { return nil }
+func (newCar) AllowedChildTypes() []string  { return nil }
+func (newCar) TemplatePath() string         { return "" }
+
+type statements struct {
+	logger.Interface
+	mu  sync.Mutex
+	ddl []string
+}
+
+func (s *statements) LogMode(logger.LogLevel) logger.Interface { return s }
+
+func (s *statements) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
+	if sql, _ := fc(); regexp.MustCompile(`(?i)^\s*(create|alter|drop)\b`).MatchString(sql) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.ddl = append(s.ddl, sql)
+	}
+}
+
+func start(t *testing.T, db *gorm.DB, types ...page.PageInterface) *App {
+	t.Helper()
+	page.ResetPageTypes()
+	app, err := New(Config{DB: db, SecretKey: testutil.SecretKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range types {
+		app.RegisterPageType(p)
+	}
+	app.Setup()
+	return app
+}
+
+func TestPageTypeChangesBetweenStarts(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	app := start(t, db, &oldCar{})
+	ctx := context.Background()
+	root, err := app.pages.GetPageByPath(ctx, page.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	car := &oldCar{Price: 5, Color: "red", Gone: "x"}
+	car.Title, car.Slug = "Car", "car"
+	if err := app.pages.CreatePage(ctx, root, car); err != nil {
+		t.Fatal(err)
+	}
+
+	start(t, db, &newCar{})
+	var got newCar
+	if err := db.Table(page.ViewName("cars.CarPage")).First(&got, car.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.Price != 5 || got.Color != "red" || got.Title != "Car" {
+		t.Errorf("after the change the view gives %+v", got)
+	}
+}
+
+func TestPagesTableChangesBetweenStarts(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start(t, db, &oldCar{})
+	view := page.ViewName("cars.CarPage")
+	db.Exec("DROP VIEW " + view)
+	if db.Dialector.Name() == "postgres" {
+		db.Exec("ALTER TABLE pages ALTER COLUMN sort_order TYPE text")
+	} else {
+		db.Exec("ALTER TABLE pages DROP COLUMN sort_order")
+		db.Exec("ALTER TABLE pages ADD COLUMN sort_order text NOT NULL DEFAULT '0'")
+	}
+	if err := page.CreateViews(db); err != nil {
+		t.Fatal(err)
+	}
+	start(t, db, &oldCar{})
+	columns, err := db.Migrator().ColumnTypes(&page.BasePage{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range columns {
+		if c.Name() == "sort_order" && !strings.Contains(strings.ToLower(c.DatabaseTypeName()), "int") {
+			t.Errorf("sort_order is still %s", c.DatabaseTypeName())
+		}
+	}
+	if err := db.Table(view).Find(&[]oldCar{}).Error; err != nil {
+		t.Error(err)
+	}
+}
+
+func TestSecondStartChangesNoTable(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start(t, db, &newCar{})
+	seen := &statements{Interface: logger.Discard}
+	start(t, db.Session(&gorm.Session{Logger: seen}), &newCar{})
+	if len(seen.ddl) > 0 {
+		t.Errorf("a second start ran:\n%s", strings.Join(seen.ddl, "\n"))
+	}
+}
+
+const startURL = "GOTAIL_TEST_START"
+
+// TestStartOneServer is one of the servers of the test below, in a process of its own.
+func TestStartOneServer(t *testing.T) {
+	url := os.Getenv(startURL)
+	if url == "" {
+		t.Skip("only used by TestServersStartTogether")
+	}
+	db, err := gorm.Open(postgres.Open(url), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start(t, db, &e2ePage{}, &newCar{})
+}
+
+func TestServersStartTogether(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	pg, ok := db.Dialector.(*postgres.Dialector)
+	if !ok {
+		t.Skip("several servers need PostgreSQL")
+	}
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			cmd := exec.Command(program, "-test.run", "^TestStartOneServer$")
+			cmd.Env = append(os.Environ(), startURL+"="+pg.DSN)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("a server did not start: %v\n%.600s", err, out)
+			}
+		})
+	}
+	wg.Wait()
+	var paths []string
+	db.Model(&page.BasePage{}).Order("path").Pluck("path", &paths)
+	var sites int64
+	db.Model(&page.Site{}).Count(&sites)
+	if !slices.Equal(paths, []string{"root", "root.home"}) || sites != 1 {
+		t.Errorf("pages %v and %d sites", paths, sites)
+	}
+}

@@ -210,28 +210,7 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
 
-	coreModels := []any{
-		&page.BasePage{},
-		&page.Site{},
-		media.ImagePrototype(), // the built-in images table, or the project's model
-		&media.Rendition{},
-		media.DocumentPrototype(),
-		auth.UserPrototype(), // the built-in users table, or the project's model
-		&versioning.Revision{},
-		&search.ContentIndex{},
-	}
-	for _, m := range coreModels {
-		if err := migrate.Tables(db, m); err != nil {
-			return nil, fmt.Errorf("gotail: migrating %T: %w", m, err)
-		}
-	}
-	if err := audit.Migrate(db); err != nil {
-		return nil, fmt.Errorf("gotail: %w", err)
-	}
-	if err := redirect.Migrate(db); err != nil {
-		return nil, fmt.Errorf("gotail: %w", err)
-	}
-	if err := auth.Migrate(db); err != nil {
+	if err := migrate.OneAtATime(db, func() error { return migrateCore(db) }); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 
@@ -280,6 +259,27 @@ func New(cfg Config) (*App, error) {
 	}
 	app.warnSecretKey(cfg.SecretKey)
 	return app, nil
+}
+
+func migrateCore(db *gorm.DB) error {
+	for _, m := range []any{
+		media.ImagePrototype(), // the built-in images table, or the project's model
+		&media.Rendition{},
+		media.DocumentPrototype(),
+		auth.UserPrototype(), // the built-in users table, or the project's model
+		&versioning.Revision{},
+		&search.ContentIndex{},
+	} {
+		if err := migrate.Tables(db, m); err != nil {
+			return fmt.Errorf("migrating %T: %w", m, err)
+		}
+	}
+	for _, tables := range []func(*gorm.DB) error{page.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
+		if err := tables(db); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MediaStorage returns Storage, or the disk backend under MediaDir when it is unset.
@@ -506,22 +506,29 @@ func (a *App) Setup() {
 		return
 	}
 
+	if err := migrate.OneAtATime(a.db, a.setup); err != nil {
+		panic(fmt.Sprintf("gotail: %v", err))
+	}
+}
+
+func (a *App) setup() error {
+	var models []any
 	for _, reg := range snippet.AllSnippets() {
-		if err := migrate.Tables(a.db, reg.Proto); err != nil {
-			panic(fmt.Sprintf("gotail: migrating %T: %v", reg.Proto, err))
-		}
+		models = append(models, reg.Proto)
 	}
 	for _, reg := range setting.AllSettings() {
-		if err := migrate.Tables(a.db, reg.Proto); err != nil {
-			panic(fmt.Sprintf("gotail: migrating %T: %v", reg.Proto, err))
+		models = append(models, reg.Proto)
+	}
+	for _, m := range models {
+		if err := migrate.Tables(a.db, m); err != nil {
+			return fmt.Errorf("migrating %T: %w", m, err)
 		}
 	}
 	if err := page.MigrateExtras(a.db); err != nil {
-		panic(fmt.Sprintf("gotail: %v", err))
+		return err
 	}
-
 	if err := a.ensureRootAndSite(); err != nil {
-		panic(fmt.Sprintf("gotail: %v", err))
+		return err
 	}
 
 	a.watchContentForSearch()
@@ -530,6 +537,7 @@ func (a *App) Setup() {
 	a.mountAdmin()
 	a.mountPublicSite()
 	a.setupNoRoute() // the SPA under /admin/
+	return nil
 }
 
 // mountAdmin builds the admin server and mounts its JSON API.
@@ -663,7 +671,6 @@ func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
 // APIOnly is the opposite of HasPublicSite.
 func (a *App) APIOnly() bool { return !a.publicSite.Load() }
 
-// resolveMedia returns an image's public URL and alt text.
 func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error) {
 	img, err := a.mediaStore.GetImage(ctx, id)
 	if err != nil {
@@ -672,7 +679,6 @@ func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error)
 	return img.URL(), img.AltText, nil
 }
 
-// resolveDocument returns a document's public URL and title.
 func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, error) {
 	doc, err := a.mediaStore.GetDocument(ctx, id)
 	if err != nil {
@@ -703,7 +709,6 @@ func (a *App) resolvePageInfo(ctx context.Context, id uint) (string, bool, error
 	return base.ContentType, base.Live, nil
 }
 
-// resolveDocumentType returns a document's MIME type.
 func (a *App) resolveDocumentType(ctx context.Context, id uint) (string, error) {
 	doc, err := a.mediaStore.GetDocument(ctx, id)
 	if err != nil {
@@ -712,7 +717,6 @@ func (a *App) resolveDocumentType(ctx context.Context, id uint) (string, error) 
 	return doc.MimeType, nil
 }
 
-// resolveImageType reports an image's MIME type.
 func (a *App) resolveImageType(ctx context.Context, id uint) (string, error) {
 	img, err := a.mediaStore.GetImage(ctx, id)
 	if err != nil {
@@ -884,7 +888,6 @@ func logRequests(h http.Handler, w io.Writer) http.Handler {
 	})
 }
 
-// statusRecorder records the status a handler wrote.
 type statusRecorder struct {
 	http.ResponseWriter
 	status int

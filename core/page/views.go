@@ -1,13 +1,13 @@
 package page
 
 import (
-	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/schema"
+	"gorm.io/gorm/logger"
 )
 
 const (
@@ -38,135 +38,118 @@ func AllViewNames() map[string]string {
 	return out
 }
 
-// CreateViews rebuilds one read-only view per page type with extra fields. The view joins
+// CreateViews keeps one read-only view per page type with extra fields. The view joins
 // "pages" with the type's own table, so plain GORM can read both as one.
 func CreateViews(db *gorm.DB) error {
-	ctx := context.Background()
-	if err := dropManagedViews(ctx, db); err != nil {
+	existing, err := managedViews(db)
+	if err != nil {
 		return err
 	}
-	for ct := range AllViewNames() {
-		ddl, err := viewDDL(db, ct)
-		if err != nil {
+	wanted := map[string]string{}
+	for contentType, view := range AllViewNames() {
+		if wanted[view], err = viewQuery(db, contentType); err != nil {
 			return err
 		}
-		if err := db.WithContext(ctx).Exec(ddl).Error; err != nil {
-			return fmt.Errorf("page: creating view for %s: %w", ct, err)
+	}
+	for _, view := range existing {
+		if query, ok := wanted[view]; ok && sameColumns(db, view, query) {
+			delete(wanted, view)
+		} else if err := dropView(db, view); err != nil {
+			return err
+		}
+	}
+	for view, query := range wanted {
+		if err := db.Exec("CREATE VIEW " + db.Statement.Quote(view) + " AS " + query).Error; err != nil {
+			return fmt.Errorf("page: creating the view %s: %w", view, err)
 		}
 	}
 	return nil
 }
 
-// dropManagedViews drops every view with viewJoin in it, so no stale view survives.
-func dropManagedViews(ctx context.Context, db *gorm.DB) error {
+// managedViews lists the views with viewJoin in them, also those of types that are gone.
+func managedViews(db *gorm.DB) ([]string, error) {
+	query := "SELECT name FROM sqlite_master WHERE type = 'view' AND sql LIKE ?"
+	if db.Dialector.Name() == "postgres" {
+		query = "SELECT viewname FROM pg_views WHERE schemaname = current_schema() AND definition LIKE ?"
+	}
 	var names []string
-	switch db.Dialector.Name() {
-	case "postgres":
-		if err := db.WithContext(ctx).
-			Raw("SELECT viewname FROM pg_views WHERE schemaname = current_schema() AND definition LIKE ?", "%"+viewJoin+"%").
-			Scan(&names).Error; err != nil {
-			return fmt.Errorf("page: listing views: %w", err)
-		}
-	default: // sqlite
-		if err := db.WithContext(ctx).
-			Raw("SELECT name FROM sqlite_master WHERE type = 'view' AND sql LIKE ?", "%"+viewJoin+"%").
-			Scan(&names).Error; err != nil {
-			return fmt.Errorf("page: listing views: %w", err)
-		}
+	if err := db.Raw(query, "%"+viewJoin+"%").Scan(&names).Error; err != nil {
+		return nil, fmt.Errorf("page: listing views: %w", err)
 	}
-	for _, name := range names {
-		if err := db.WithContext(ctx).Exec("DROP VIEW IF EXISTS " + db.Statement.Quote(name)).Error; err != nil {
-			return fmt.Errorf("page: dropping view %s: %w", name, err)
-		}
+	return names, nil
+}
+
+func dropView(db *gorm.DB, view string) error {
+	if err := db.Exec("DROP VIEW IF EXISTS " + db.Statement.Quote(view)).Error; err != nil {
+		return fmt.Errorf("page: dropping the view %s: %w", view, err)
 	}
 	return nil
 }
 
-func viewDDL(db *gorm.DB, contentType string) (string, error) {
-	table := ExtrasTableName(contentType)
-	view := ViewName(contentType)
-	if table == "" || view == "" {
+// migrateUnderViews runs migrate, which changes tables that views show. No database changes
+// the type of such a column, so when migrate fails it runs again without the views.
+func migrateUnderViews(db *gorm.DB, migrate func(db *gorm.DB) error) error {
+	if db.Session(&gorm.Session{Logger: logger.Discard}).Transaction(migrate) == nil {
+		return nil
+	}
+	views, err := managedViews(db)
+	if err != nil {
+		return err
+	}
+	for _, view := range views {
+		if err := dropView(db, view); err != nil {
+			return err
+		}
+	}
+	return migrate(db)
+}
+
+func viewQuery(db *gorm.DB, contentType string) (string, error) {
+	own, ok := lookupExtras(contentType)
+	if !ok {
 		return "", fmt.Errorf("page: %s has no extras table", contentType)
 	}
-
-	cols, err := basePageColumns()
+	shared, err := columnsOf(db, &BasePage{})
 	if err != nil {
 		return "", err
 	}
-	extras, err := extrasColumns(contentType)
+	extra, err := columnsOf(db, reflect.New(own.proto).Interface())
 	if err != nil {
 		return "", err
 	}
-
-	selects := make([]string, 0, len(cols)+len(extras))
-	for _, c := range cols {
-		selects = append(selects, "p."+db.Statement.Quote(c))
+	var columns []string
+	for _, c := range shared {
+		columns = append(columns, "p."+db.Statement.Quote(c))
 	}
-	for _, c := range extras {
-		selects = append(selects, "x."+db.Statement.Quote(c))
-	}
-
-	return fmt.Sprintf(
-		"CREATE VIEW %s AS SELECT %s FROM pages p JOIN %s x ON "+viewJoin,
-		db.Statement.Quote(view), strings.Join(selects, ", "), db.Statement.Quote(table),
-	), nil
-}
-
-func basePageColumns() ([]string, error) {
-	return structColumns(reflect.TypeOf(BasePage{}))
-}
-
-// extrasColumns leaves out base_id, which the view already has as id.
-func extrasColumns(contentType string) ([]string, error) {
-	m, ok := lookupExtras(contentType)
-	if !ok {
-		return nil, fmt.Errorf("page: %s has no extras table", contentType)
-	}
-	cols, err := structColumns(m.proto)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(cols))
-	for _, c := range cols {
-		if c == "base_id" {
-			continue
-		}
-		out = append(out, c)
-	}
-	return out, nil
-}
-
-// structColumns returns the GORM column names of t, including embedded structs.
-func structColumns(t reflect.Type) ([]string, error) {
-	naming := schema.NamingStrategy{}
-	var out []string
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() {
-			continue
-		}
-		if f.Anonymous {
-			inner, err := structColumns(f.Type)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, inner...)
-			continue
-		}
-		out = append(out, columnName(naming, f))
-	}
-	return out, nil
-}
-
-// columnName returns a field's column: its `column:` tag, else GORM's default name.
-func columnName(naming schema.NamingStrategy, f reflect.StructField) string {
-	for _, part := range strings.Split(f.Tag.Get("gorm"), ";") {
-		part = strings.TrimSpace(part)
-		if strings.HasPrefix(part, "column:") {
-			if name := strings.TrimSpace(strings.TrimPrefix(part, "column:")); name != "" {
-				return name
-			}
+	for _, c := range extra {
+		if c != "base_id" { // the view has it as id
+			columns = append(columns, "x."+db.Statement.Quote(c))
 		}
 	}
-	return naming.ColumnName("", f.Name)
+	return "SELECT " + strings.Join(columns, ", ") + " FROM pages p JOIN " + db.Statement.Quote(own.table) + " x ON " + viewJoin, nil
+}
+
+func columnsOf(db *gorm.DB, model any) ([]string, error) {
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(model); err != nil {
+		return nil, fmt.Errorf("page: reading the columns of %T: %w", model, err)
+	}
+	return stmt.Schema.DBNames, nil
+}
+
+func sameColumns(db *gorm.DB, view, query string) bool {
+	db = db.Session(&gorm.Session{Logger: logger.Discard})
+	var columns [2][]string
+	for i, from := range []string{db.Statement.Quote(view), "(" + query + ") q"} {
+		rows, err := db.Raw("SELECT * FROM " + from + " LIMIT 0").Rows()
+		if err != nil {
+			return false
+		}
+		columns[i], err = rows.Columns()
+		_ = rows.Close()
+		if err != nil {
+			return false
+		}
+	}
+	return slices.Equal(columns[0], columns[1])
 }
