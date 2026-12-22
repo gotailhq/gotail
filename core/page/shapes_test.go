@@ -21,6 +21,11 @@ type shapeTag struct {
 	Name string
 }
 
+type shapePhoto struct {
+	ID      uint
+	ShapeID uint
+}
+
 type shapeAddress struct{ Street, City string }
 
 type ShapeHero struct {
@@ -37,11 +42,12 @@ type shapePage struct {
 	Shipping shapeAddress `gorm:"embedded;embeddedPrefix:shipping_"`
 	AuthorID *uint
 	Author   *shapeAuthor
-	Tags     []shapeTag `gorm:"many2many:shape_page_tags"`
-	Ignored  *shapeTag  `gorm:"-"`
-	Body     string     `gorm:"Column:body_text"`
-	Price    float64    `gorm:"type:decimal(10,2)"`
-	Shown    bool       `gorm:"default:true"`
+	Tags     []shapeTag   `gorm:"many2many:shape_page_tags"`
+	Photos   []shapePhoto `gorm:"foreignKey:ShapeID"`
+	Ignored  *shapeTag    `gorm:"-"`
+	Body     string       `gorm:"Column:body_text"`
+	Price    float64      `gorm:"type:decimal(10,2)"`
+	Shown    bool         `gorm:"default:true"`
 	Data     json.RawMessage
 }
 
@@ -68,7 +74,7 @@ func TestPageTypesOfEveryShape(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&shapePage{})
 	page.RegisterPageType(&shapeChildPage{})
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &shapeAuthor{}, &shapeTag{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &shapeAuthor{}, &shapeTag{}, &shapePhoto{})
 	for range 2 {
 		if err := page.MigrateExtras(db); err != nil {
 			t.Fatal(err)
