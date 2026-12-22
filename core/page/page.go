@@ -138,6 +138,9 @@ func RegisterPageType(proto PageInterface) {
 	}
 	checkPanels(proto)
 	extras := deriveExtras(proto)
+	if extras != nil && len(viewPrefix+extras.table) > 63 {
+		panic(fmt.Sprintf("page: the content type %q is too long: PostgreSQL keeps 63 bytes of the name %s", ct, viewPrefix+extras.table))
+	}
 	for other, e := range pageTypes {
 		if extras != nil && e.extras != nil && e.extras.table == extras.table {
 			panic(fmt.Sprintf("page: content types %q and %q would share the table %s", other, ct, extras.table))

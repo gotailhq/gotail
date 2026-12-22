@@ -2,6 +2,8 @@ package page_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -303,4 +305,26 @@ func TestPageTypesDoNotShareATable(t *testing.T) {
 		}
 	}()
 	page.RegisterPageType(&twinPage{ct: "blog_article.Page"})
+}
+
+type longNamedPage struct {
+	page.BasePage
+	Text string
+}
+
+func (longNamedPage) ContentType() string {
+	return "internationalconferences.InternationalConferenceRegistrationPage"
+}
+func (longNamedPage) AllowedParentTypes() []string { return nil }
+func (longNamedPage) AllowedChildTypes() []string  { return nil }
+func (longNamedPage) TemplatePath() string         { return "" }
+
+func TestTypeNamesThatPostgresWouldCut(t *testing.T) {
+	page.ResetPageTypes()
+	defer func() {
+		if said := fmt.Sprint(recover()); !strings.Contains(said, "too long") {
+			t.Errorf("registering it says %q", said)
+		}
+	}()
+	page.RegisterPageType(&longNamedPage{})
 }
