@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// maxTemplateBytes limits the download of a GitHub template.
+// maxTemplateBytes limits the unpacked size of a GitHub template.
 const maxTemplateBytes = 64 << 20
 
 // templateSource is where a project's template comes from.
@@ -49,21 +49,21 @@ func resolveTemplateArg(value string) (fs.FS, error) {
 	}
 }
 
-// classifyTemplate tells what kind of template value names. A GitHub reference is
-// recognised by its shape, before looking at the disk.
+// classifyTemplate tells what kind of template value names. What is on the disk wins, so
+// that "house/style" can be a directory as well as a GitHub repository.
 func classifyTemplate(value string) (templateSource, string) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return templateEmbedded, ""
-	}
-	if ref, ok := githubRef(trimmed); ok {
-		return templateGitHub, ref
 	}
 	if info, err := os.Stat(trimmed); err == nil {
 		if info.IsDir() {
 			return templateDir, trimmed
 		}
 		return templateZip, trimmed
+	}
+	if ref, ok := githubRef(trimmed); ok {
+		return templateGitHub, ref
 	}
 	// A local path that is not there yet, but names a zip.
 	if strings.HasSuffix(strings.ToLower(trimmed), ".zip") {
@@ -99,7 +99,7 @@ func githubRef(value string) (string, bool) {
 	default:
 		// Bare owner/repo or owner/repo@ref.
 		parts := strings.Split(trimmed, "/")
-		if parts[0] == "" || parts[0] == "." || parts[0] == ".." {
+		if strings.Trim(parts[0], ".") == "" || strings.ContainsAny(trimmed, `:\`) {
 			return "", false
 		}
 		if len(parts) > 2 && parts[2] != "tree" && parts[2] != "blob" {
@@ -155,14 +155,9 @@ func fetchGitHubTemplate(repoRef string) (fs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	limit := &io.LimitedReader{R: resp.Body, N: maxTemplateBytes}
-	if err := extractTarGz(limit, dir); err != nil {
+	if err := extractTarGz(resp.Body, dir, maxTemplateBytes); err != nil {
 		os.RemoveAll(dir)
 		return nil, fmt.Errorf("unpacking %s: %w", tarballURL, err)
-	}
-	if limit.N <= 0 {
-		os.RemoveAll(dir)
-		return nil, fmt.Errorf("the template at %s is larger than %d bytes", tarballURL, maxTemplateBytes)
 	}
 
 	root, err := stripArchiveRoot(dir)
@@ -203,17 +198,22 @@ func splitRepoRef(ref string) (owner, repo, revision, sub string) {
 	return owner, repo, revision, sub
 }
 
-// extractTarGz unpacks a .tar.gz into dir, refusing entries that would escape it.
-func extractTarGz(r io.Reader, dir string) error {
+// extractTarGz unpacks a .tar.gz of at most maxBytes into dir, refusing entries that would
+// escape it.
+func extractTarGz(r io.Reader, dir string, maxBytes int64) error {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return err
 	}
 	defer gz.Close()
 
-	tr := tar.NewReader(gz)
+	limit := &io.LimitedReader{R: gz, N: maxBytes}
+	tr := tar.NewReader(limit)
 	for {
 		header, err := tr.Next()
+		if limit.N <= 0 {
+			return fmt.Errorf("it is larger than %d MiB", maxBytes>>20)
+		}
 		if errors.Is(err, io.EOF) {
 			return nil
 		}

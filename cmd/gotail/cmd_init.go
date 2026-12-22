@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -120,6 +119,9 @@ func runInit(args []string, template fs.FS) error {
 func templateFiles(template fs.FS) ([]string, error) {
 	var paths []string
 	err := fs.WalkDir(template, ".", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == ".git" {
+			return fs.SkipDir
+		}
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -147,6 +149,9 @@ func scaffoldReplacements(name, siteName, secretKey, modulePath, version, root s
 	replace := ""
 	if version == "" {
 		framework = modulePath + " v0.0.0"
+		if strings.ContainsAny(root, " \t'`,()[]{}") {
+			root = strconv.Quote(root)
+		}
 		replace = "\n\nreplace " + modulePath + " => " + root
 	}
 	return map[string]string{
@@ -230,10 +235,11 @@ func newSecretKey() (string, error) {
 }
 
 func fillPlaceholders(body string, values map[string]string) string {
+	pairs := make([]string, 0, len(values)*2)
 	for holder, value := range values {
-		body = strings.ReplaceAll(body, holder, value)
+		pairs = append(pairs, holder, value)
 	}
-	return body
+	return strings.NewReplacer(pairs...).Replace(body)
 }
 
 // parseInitArgs is parseInitFlags without the template.
@@ -304,8 +310,8 @@ func promptSiteName(in io.Reader, out io.Writer, fallback string) (string, error
 	return fallback, nil
 }
 
-// frameworkRoot finds the GoTail source for a new project. With an empty version the
-// project uses root through a replace. GOTAIL_PATH overrides the search.
+// frameworkRoot finds the GoTail that a new project is to use: a published version, or
+// else the local source at root. GOTAIL_PATH overrides the search.
 func frameworkRoot() (root, modulePath, version string, err error) {
 	if p := os.Getenv("GOTAIL_PATH"); p != "" {
 		abs, err := filepath.Abs(p)
@@ -314,32 +320,33 @@ func frameworkRoot() (root, modulePath, version string, err error) {
 		}
 		return abs, "", "", nil
 	}
-	_, file, _, ok := runtime.Caller(0)
-	if ok && filepath.IsAbs(file) {
-		// untrimmed source paths: walk up to go.mod
-		dir := filepath.Dir(file)
-		for {
-			if m, err := readModuleLine(filepath.Join(dir, "go.mod")); err == nil {
-				return dir, m, "", nil
-			}
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
-			dir = parent
+	if _, file, _, ok := runtime.Caller(0); ok {
+		if root, modulePath, version, ok = sourceOf(file); ok {
+			return root, modulePath, version, nil
 		}
 	}
-	// trimmed source paths: find the module in the module cache
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Path != "" {
-		v := bi.Main.Version
-		if strings.HasPrefix(v, "v") && v != "v0.0.0" && v != "(devel)" {
-			root, err := moduleCacheDir(bi.Main.Path, v)
-			if err == nil {
-				return root, bi.Main.Path, v, nil
-			}
-		}
+	// A binary built with -trimpath does not know where its source was.
+	if bi, ok := debug.ReadBuildInfo(); ok && strings.HasPrefix(bi.Main.Version, "v") && !strings.HasSuffix(bi.Main.Version, "+dirty") {
+		return "", bi.Main.Path, bi.Main.Version, nil
 	}
 	return "", "", "", fmt.Errorf("could not locate the gotail framework source; set GOTAIL_PATH")
+}
+
+// sourceOf finds the module that a source file belongs to. It has a version when it is in
+// the module cache, in a directory such as "gotail@v1.2.0".
+func sourceOf(file string) (root, modulePath, version string, ok bool) {
+	if !filepath.IsAbs(file) {
+		return "", "", "", false
+	}
+	for dir := filepath.Dir(file); ; dir = filepath.Dir(dir) {
+		if m, err := readModuleLine(filepath.Join(dir, "go.mod")); err == nil {
+			_, version, _ = strings.Cut(filepath.Base(dir), "@")
+			return dir, m, version, true
+		}
+		if dir == filepath.Dir(dir) {
+			return "", "", "", false
+		}
+	}
 }
 
 // readModuleLine extracts the module path from a go.mod file.
@@ -355,32 +362,4 @@ func readModuleLine(goModPath string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no module line in %s", goModPath)
-}
-
-// moduleCacheDir returns a module version's directory in the Go module cache.
-func moduleCacheDir(modulePath, version string) (string, error) {
-	out, err := exec.Command("go", "env", "GOMODCACHE").Output()
-	if err != nil {
-		return "", fmt.Errorf("go env GOMODCACHE: %w", err)
-	}
-	cache := strings.TrimSpace(string(out))
-	dir := filepath.Join(cache, encodeModulePath(modulePath)+"@"+version)
-	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
-		return "", fmt.Errorf("module %s@%s not found in the module cache", modulePath, version)
-	}
-	return dir, nil
-}
-
-// encodeModulePath writes each uppercase letter as the module cache does: 'A' as "!a".
-func encodeModulePath(p string) string {
-	var b strings.Builder
-	for _, r := range p {
-		if 'A' <= r && r <= 'Z' {
-			b.WriteRune('!')
-			b.WriteRune(r + 32)
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }

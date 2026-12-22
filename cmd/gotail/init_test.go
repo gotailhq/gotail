@@ -447,3 +447,34 @@ func TestSecretKeyIsGenerated(t *testing.T) {
 		t.Errorf("the scaffolded main.go does not parse: %v", err)
 	}
 }
+
+func TestSourceOfTheFramework(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "gotailhq")
+	for _, name := range []string{"gotail@v1.2.0", "gotail"} {
+		if err := os.MkdirAll(filepath.Join(cache, name, "cmd", "gotail"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cache, name, "go.mod"), []byte("module example.com/gotail\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{"gotail@v1.2.0": "v1.2.0", "gotail": ""} {
+		root, module, version, ok := sourceOf(filepath.Join(cache, name, "cmd", "gotail", "cmd_init.go"))
+		if !ok || module != "example.com/gotail" || version != want || filepath.Base(root) != name {
+			t.Errorf("in %s: %q %q %q %v, want version %q", name, root, module, version, ok, want)
+		}
+	}
+}
+
+func TestReplaceLineCanHoldASpace(t *testing.T) {
+	for root, want := range map[string]string{
+		`C:\src\gotail`:    `=> C:\src\gotail`,
+		`C:\my src\gotail`: `=> "C:\\my src\\gotail"`,
+		"/home/ann/(new)":  `=> "/home/ann/(new)"`,
+	} {
+		values, err := scaffoldReplacements("acme", "Acme", "key", "", "", root)
+		if err != nil || !strings.HasSuffix(values[replaceLineHolder], want) {
+			t.Errorf("replace line for %q = %q, %v, want it to end with %s", root, values[replaceLineHolder], err, want)
+		}
+	}
+}

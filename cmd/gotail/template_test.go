@@ -18,6 +18,7 @@ func writeTemplate(t *testing.T, dir string) {
 		"go.mod.tmpl":         "module [[Project]]\n\nrequire [[Framework]][[Replace]]\n",
 		"main.go.tmpl":        "package main\n\nconst site = [[SiteNameQuoted]]\nconst key = [[SecretKeyQuoted]]\n",
 		"templates/page.html": "<h1>[[SiteName]]</h1>",
+		".git/config":         "[core]",
 	}
 	for name, body := range files {
 		full := filepath.Join(dir, filepath.FromSlash(name))
@@ -92,6 +93,9 @@ func TestTemplateFromDirectory(t *testing.T) {
 	if !strings.Contains(string(page), "<h1>Acme</h1>") {
 		t.Errorf("the site's name did not reach the template: %s", page)
 	}
+	if _, err := os.Stat(filepath.Join(dest, ".git")); err == nil {
+		t.Error("the template's git history came along")
+	}
 	if _, err := os.Stat(filepath.Join(dest, "static", "style.css")); err == nil {
 		t.Error("the built-in scaffold's stylesheet came along with a custom template")
 	}
@@ -119,6 +123,10 @@ func TestTemplateFromZip(t *testing.T) {
 }
 
 func TestClassifyTemplate(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("house/style", 0o755); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	zipPath := filepath.Join(t.TempDir(), "t.zip")
 	if err := os.WriteFile(zipPath, []byte("PK"), 0o644); err != nil {
@@ -131,6 +139,9 @@ func TestClassifyTemplate(t *testing.T) {
 	}{
 		{dir, templateDir, dir},
 		{zipPath, templateZip, zipPath},
+		{"house/style", templateDir, "house/style"},
+		{"C:/not-there-yet", templateDir, "C:/not-there-yet"},
+		{`house\not-there-yet/x`, templateDir, `house\not-there-yet/x`},
 		{"./not-there-yet", templateDir, "./not-there-yet"},
 		{"./not-there-yet.zip", templateZip, "./not-there-yet.zip"},
 		{"acme/gotail-template", templateGitHub, "acme/gotail-template"},
@@ -217,8 +228,11 @@ func TestExtractTarGz(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	if err := extractTarGz(strings.NewReader(buf.String()), dir); err != nil {
+	if err := extractTarGz(strings.NewReader(buf.String()), dir, 1<<20); err != nil {
 		t.Fatalf("extractTarGz: %v", err)
+	}
+	if err := extractTarGz(strings.NewReader(buf.String()), t.TempDir(), 600); err == nil {
+		t.Error("the limit does not count the unpacked size")
 	}
 	root, err := stripArchiveRoot(dir)
 	if err != nil {
