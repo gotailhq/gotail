@@ -1,176 +1,127 @@
 package ratelimit_test
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gotailhq/gotail/core/ratelimit"
 )
 
-// fakeClock stands still until advance moves it.
-type fakeClock struct{ t time.Time }
+const key = "a@b.test"
 
-func newClock() *fakeClock { return &fakeClock{t: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)} }
+// newLimiter returns a limiter on a clock that only advance moves.
+func newLimiter(max int, base, window time.Duration) (l *ratelimit.Limiter, advance func(time.Duration)) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	l = ratelimit.New(max, base, window).SetClock(func() time.Time { return now })
+	return l, func(d time.Duration) { now = now.Add(d) }
+}
 
-func (c *fakeClock) now() time.Time          { return c.t }
-func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
-
-func TestFailuresWithinTheAllowanceAreFree(t *testing.T) {
-	clock := newClock()
-	l := ratelimit.New(3, time.Second, time.Hour).SetClock(clock.now)
-
+func TestTheWaitGrowsWithEachFailurePastTheAllowance(t *testing.T) {
+	l, advance := newLimiter(2, time.Second, time.Hour)
 	for i := 1; i <= 3; i++ {
-		if d := l.Fail("a@b.test"); d != 0 {
-			t.Fatalf("failure %d waited %v, want no delay", i, d)
-		}
-		if !l.Allow("a@b.test") {
-			t.Fatalf("failure %d left the key disallowed", i)
+		if d := l.Attempt(key); d != 0 {
+			t.Fatalf("attempt %d waits %v, want none", i, d)
 		}
 	}
-}
-
-func TestDelayGrowsWithEachFailurePastTheAllowance(t *testing.T) {
-	clock := newClock()
-	l := ratelimit.New(2, time.Second, time.Hour).SetClock(clock.now)
-
-	l.Fail("a@b.test") // 1: within the allowance, free
-	l.Fail("a@b.test") // 2: within the allowance, free
-	if d := l.Fail("a@b.test"); d != time.Second {
-		t.Fatalf("first failure past the allowance = %v, want 1s", d)
-	}
-	if d := l.Fail("a@b.test"); d != 2*time.Second {
-		t.Fatalf("second failure past the allowance = %v, want 2s", d)
-	}
-	if d := l.Fail("a@b.test"); d != 4*time.Second {
-		t.Fatalf("third failure past the allowance = %v, want 4s", d)
+	for _, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
+		if d := l.Attempt(key); d != want {
+			t.Fatalf("wait = %v, want %v", d, want)
+		}
+		advance(want - time.Millisecond)
+		if d := l.Attempt(key); d != time.Millisecond {
+			t.Fatalf("just before the end of %v: %v left, want 1ms", want, d)
+		}
+		advance(time.Millisecond)
+		if d := l.Attempt(key); d != 0 {
+			t.Fatalf("after %v: still waits %v", want, d)
+		}
 	}
 }
 
-func TestDelayIsCappedSoTheAccountIsNeverPermanentlyLocked(t *testing.T) {
-	clock := newClock()
-	l := ratelimit.New(1, time.Second, time.Hour).SetClock(clock.now)
-
-	var d time.Duration
-	for i := 0; i < 200; i++ {
-		d = l.Fail("a@b.test")
+func TestTheWaitIsNeverALockout(t *testing.T) {
+	l, advance := newLimiter(1, time.Second, 24*time.Hour)
+	for range 200 {
+		advance(l.Attempt(key))
 	}
-	if d != 2*time.Minute {
-		t.Fatalf("delay after 200 failures = %v, want the 2m ceiling", d)
-	}
-
-	if l.Allow("a@b.test") {
-		t.Fatal("key allowed during the backoff")
-	}
-	clock.advance(2 * time.Minute)
-	if !l.Allow("a@b.test") {
-		t.Fatal("key still refused after the ceiling elapsed: this is a lockout")
+	l.Attempt(key)
+	if d := l.Attempt(key); d != 2*time.Minute {
+		t.Errorf("wait after many failures = %v, want the 2m ceiling", d)
 	}
 }
 
-func TestAllowIsFalseDuringTheDelayAndTrueAfterIt(t *testing.T) {
-	clock := newClock()
-	l := ratelimit.New(1, 8*time.Second, time.Hour).SetClock(clock.now)
-
-	l.Fail("a@b.test")
-	l.Fail("a@b.test") // now waiting 8s
-
-	if l.Allow("a@b.test") {
-		t.Fatal("allowed while waiting")
+func TestSuccessForgetsTheFailures(t *testing.T) {
+	l, _ := newLimiter(1, time.Second, time.Hour)
+	l.Attempt(key)
+	l.Attempt(key)
+	if l.Attempt(key) == 0 {
+		t.Fatal("the key should be waiting")
 	}
-	if got := l.Retry("a@b.test"); got != 8*time.Second {
-		t.Fatalf("Retry = %v, want 8s", got)
-	}
-
-	clock.advance(3 * time.Second)
-	if l.Allow("a@b.test") {
-		t.Fatal("allowed after only 3 of 8 seconds")
-	}
-	if got := l.Retry("a@b.test"); got != 5*time.Second {
-		t.Fatalf("Retry after 3s = %v, want 5s", got)
-	}
-
-	clock.advance(5 * time.Second)
-	if !l.Allow("a@b.test") {
-		t.Fatal("still refused after the full delay")
-	}
-	if got := l.Retry("a@b.test"); got != 0 {
-		t.Fatalf("Retry once allowed = %v, want 0", got)
-	}
-}
-
-func TestSuccessForgetsTheHistory(t *testing.T) {
-	clock := newClock()
-	l := ratelimit.New(1, time.Second, time.Hour).SetClock(clock.now)
-
-	l.Fail("a@b.test") // within the allowance
-	l.Fail("a@b.test") // past it: now waiting
-	if l.Allow("a@b.test") {
-		t.Fatal("key should be waiting")
-	}
-
-	l.Succeeded("a@b.test")
-	if !l.Allow("a@b.test") {
-		t.Fatal("a correct password must clear the wait immediately")
-	}
-	if d := l.Fail("a@b.test"); d != 0 {
-		t.Fatalf("next failure after success = %v, want no delay", d)
+	l.Succeeded(key)
+	for i := 1; i <= 2; i++ {
+		if d := l.Attempt(key); d != 0 {
+			t.Fatalf("attempt %d after a success waits %v", i, d)
+		}
 	}
 }
 
 func TestKeysAreIndependent(t *testing.T) {
-	clock := newClock()
-	l := ratelimit.New(1, time.Minute, time.Hour).SetClock(clock.now)
-
-	l.Fail("a@b.test")
-	l.Fail("a@b.test")
-
-	if l.Allow("a@b.test") {
-		t.Fatal("the failing key should be waiting")
+	l, _ := newLimiter(1, time.Minute, time.Hour)
+	for range 3 {
+		l.Attempt(key)
 	}
-	if !l.Allow("c@d.test") {
-		t.Fatal("one account's failures must not affect another")
+	if d := l.Attempt("c@d.test"); d != 0 {
+		t.Errorf("another key's failures cost this one %v", d)
 	}
 }
 
 func TestQuietKeysAreForgotten(t *testing.T) {
-	clock := newClock()
-	l := ratelimit.New(1, time.Second, 10*time.Minute).SetClock(clock.now)
-
-	l.Fail("a@b.test")
-	l.Fail("a@b.test")
-	clock.advance(11 * time.Minute)
-
-	if !l.Allow("a@b.test") {
-		t.Fatal("an old failure should not still be counted")
+	l, advance := newLimiter(1, time.Second, 10*time.Minute)
+	l.Attempt(key)
+	l.Attempt(key)
+	advance(11 * time.Minute)
+	for i := 1; i <= 2; i++ {
+		if d := l.Attempt(key); d != 0 {
+			t.Fatalf("attempt %d after the quiet window waits %v", i, d)
+		}
 	}
-	if d := l.Fail("a@b.test"); d != 0 {
-		t.Fatalf("failure after the quiet window = %v, want no delay", d)
+}
+
+func TestAttemptsMadeAtOnceAllCount(t *testing.T) {
+	l, _ := newLimiter(3, time.Second, time.Hour)
+	var allowed atomic.Int32
+	var wg sync.WaitGroup
+	for range 100 {
+		wg.Go(func() {
+			if l.Attempt(key) == 0 {
+				allowed.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := allowed.Load(); n != 4 {
+		t.Errorf("%d attempts went on, want the 3 free ones and the one that starts the wait", n)
 	}
 }
 
 func TestPruneKeepsTheMapBounded(t *testing.T) {
-	clock := newClock()
-	l := ratelimit.New(1, time.Second, time.Minute).SetClock(clock.now)
-
-	for i := 0; i < 5000; i++ {
-		l.Fail(string(rune('a'+i%26)) + string(rune('a'+i/26%26)) + "@x.test")
-		clock.advance(time.Millisecond)
+	l, advance := newLimiter(1, time.Second, time.Minute)
+	for i := range 5000 {
+		l.Attempt(time.Duration(i).String())
+		advance(100 * time.Millisecond)
 	}
-	size := l.Size()
-	if size > 1024 {
-		t.Fatalf("limiter holds %d keys, want the pruning threshold or below", size)
-	}
-	if size == 0 {
-		t.Fatal("limiter pruned every key, including recent ones")
+	if size := l.Size(); size == 0 || size > 1024 {
+		t.Errorf("limiter holds %d keys, want between 1 and 1024", size)
 	}
 }
 
 func TestNewReplacesValuesThatWouldDisableTheLimiter(t *testing.T) {
-	l := ratelimit.New(0, 0, 0).SetClock(newClock().now)
-	if l.Max() < 1 {
-		t.Fatalf("Max = %d, want a usable default", l.Max())
+	l, _ := newLimiter(0, 0, 0)
+	for range 100 {
+		l.Attempt(key)
 	}
-	if l.Base() <= 0 {
-		t.Fatalf("Base = %v, want a usable default", l.Base())
+	if l.Attempt(key) == 0 {
+		t.Error("nothing waits after 100 failures")
 	}
 }

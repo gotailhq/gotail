@@ -86,6 +86,18 @@ func (s *Store) Configure(users *UserStore, secret string) *Store {
 	return s
 }
 
+// Sign returns an HMAC of value under the project's signing secret, for Signed to check.
+func (s *Store) Sign(value string) string {
+	mac := hmac.New(sha256.New, []byte(s.secret))
+	mac.Write([]byte(value))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// Signed reports whether signature is Sign's answer for value. Without a secret, never.
+func (s *Store) Signed(value, signature string) bool {
+	return s.secret != "" && hmac.Equal([]byte(signature), []byte(s.Sign(value)))
+}
+
 // authKey is an HMAC of the account's id and password hash. Get compares it with the
 // session's own, so a password change ends old sessions.
 func authKey(secret string, userID uint, passwordHash string) string {

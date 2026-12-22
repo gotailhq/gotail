@@ -26,9 +26,9 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := auth.NormalizeEmail(in.Email)
-	// Checked before the password, so that a refused attempt costs no bcrypt check.
-	if limiter := s.loginLimiter(); limiter != nil {
-		if wait, blocked := limiter.blocked(email); blocked {
+	limiter, key := s.loginLimiter(), s.loginKey(r, email)
+	if limiter != nil {
+		if wait := limiter.Attempt(key); wait > 0 {
 			s.recordRateLimitedLogin(w, r, email, wait)
 			apiError(w, http.StatusTooManyRequests,
 				"Too many failed sign-in attempts. Try again in "+waitText(wait)+".")
@@ -38,14 +38,12 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	user, err := auth.Authenticate(s.db, in.Email, in.Password)
 	if err != nil {
 		s.recordFailedLogin(w, r, email, err)
-		if limiter := s.loginLimiter(); limiter != nil {
-			limiter.failed(email)
-		}
 		apiError(w, http.StatusUnauthorized, "Invalid credentials or inactive account.")
 		return
 	}
-	if limiter := s.loginLimiter(); limiter != nil {
-		limiter.succeeded(email)
+	if limiter != nil {
+		limiter.Succeeded(key)
+		s.rememberDevice(w, r, email)
 	}
 	remember := in.Remember == "1" || in.Remember == "true"
 	var token string
@@ -106,14 +104,14 @@ func (s *Server) recordRateLimitedLogin(w http.ResponseWriter, r *http.Request, 
 
 // waitText words a wait for the error message: "8 seconds", "2 minutes".
 func waitText(d time.Duration) string {
-	if secs := retryAfterSeconds(d); secs < 60 {
-		return strconv.Itoa(secs) + " seconds"
+	n, unit := retryAfterSeconds(d), "second"
+	if n >= 60 {
+		n, unit = (n+59)/60, "minute"
 	}
-	mins := (retryAfterSeconds(d) + 59) / 60
-	if mins == 1 {
-		return "1 minute"
+	if n != 1 {
+		unit += "s"
 	}
-	return strconv.Itoa(mins) + " minutes"
+	return strconv.Itoa(n) + " " + unit
 }
 
 // apiLogout ends the session and clears the cookie.

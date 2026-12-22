@@ -15,6 +15,7 @@ import (
 	"github.com/gotailhq/gotail/core/i18n"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/ratelimit"
 	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/core/redirect"
 	"github.com/gotailhq/gotail/core/search"
@@ -54,7 +55,7 @@ type Server struct {
 	maxUploadSize int64
 	// loginLimits is built on first use, because the limit can be set after NewServer.
 	loginOnce     sync.Once
-	loginLimits   *loginLimiter
+	loginLimits   *ratelimit.Limiter
 	loginMax      int
 	loginDisabled bool
 }
@@ -149,11 +150,16 @@ func (s *Server) SetLoginRateLimit(max int) { s.loginMax = max }
 func (s *Server) SetLoginRateLimitEnabled(enabled bool) { s.loginDisabled = !enabled }
 
 // loginLimiter returns the limiter for failed sign-ins, or nil when it is off.
-func (s *Server) loginLimiter() *loginLimiter {
+func (s *Server) loginLimiter() *ratelimit.Limiter {
 	if s.loginDisabled {
 		return nil
 	}
-	s.loginOnce.Do(func() { s.loginLimits = newLoginLimiter(s.loginMax) })
+	s.loginOnce.Do(func() {
+		if s.loginMax <= 0 {
+			s.loginMax = LoginRateLimitMax
+		}
+		s.loginLimits = ratelimit.New(s.loginMax, loginWait, loginQuietWindow)
+	})
 	return s.loginLimits
 }
 

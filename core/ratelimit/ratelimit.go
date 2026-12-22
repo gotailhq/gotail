@@ -50,33 +50,9 @@ func New(max int, base, window time.Duration) *Limiter {
 	}
 }
 
-// Allow reports whether key may try now.
-func (l *Limiter) Allow(key string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	f, ok := l.fails[key]
-	if !ok {
-		return true
-	}
-	return l.now().Sub(f.last) >= l.delay(f.count)
-}
-
-// Retry is how long key must wait, or zero when Allow would return true.
-func (l *Limiter) Retry(key string) time.Duration {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	f, ok := l.fails[key]
-	if !ok {
-		return 0
-	}
-	if left := l.delay(f.count) - l.now().Sub(f.last); left > 0 {
-		return left
-	}
-	return 0
-}
-
-// Fail records a failed attempt for key and returns how long that key must now wait.
-func (l *Limiter) Fail(key string) time.Duration {
+// Attempt returns how long key must wait. Zero means it may go on: the attempt then counts
+// as a failure until Succeeded is called, so that attempts made at once all count.
+func (l *Limiter) Attempt(key string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.pruneLocked()
@@ -85,13 +61,17 @@ func (l *Limiter) Fail(key string) time.Duration {
 	if !ok {
 		f = &failure{}
 		l.fails[key] = f
-	} else if !f.last.IsZero() && now.Sub(f.last) >= l.window {
-		// Quiet for long enough: this failure starts a new streak.
+	}
+	quiet := now.Sub(f.last)
+	if left := l.delay(f.count) - quiet; left > 0 {
+		return left
+	}
+	if quiet >= l.window {
 		f.count = 0
 	}
 	f.count++
 	f.last = now
-	return l.delay(f.count)
+	return 0
 }
 
 // Succeeded forgets everything recorded for key.
@@ -144,20 +124,6 @@ func (l *Limiter) SetClock(now func() time.Time) *Limiter {
 	defer l.mu.Unlock()
 	l.now = now
 	return l
-}
-
-// Max is the number of failures allowed before any delay is imposed.
-func (l *Limiter) Max() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.max
-}
-
-// Base is the delay imposed on the first failure past the allowance.
-func (l *Limiter) Base() time.Duration {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.base
 }
 
 // Size is how many keys the limiter is tracking.
