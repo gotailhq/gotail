@@ -130,7 +130,7 @@ func (s *Server) roleFormOf(r *http.Request, role rbac.Role) (roleForm, error) {
 			Kind:     "text",
 			Value:    role.Name,
 			Required: true,
-			HelpText: "Lowercase identifier, unique to this project. It cannot be changed for the built-in groups.",
+			HelpText: "Lowercase identifier, unique to this project.",
 		},
 		{
 			Name:     "display_name",
@@ -187,7 +187,7 @@ func (s *Server) apiRoleNewForm(w http.ResponseWriter, r *http.Request) {
 				Label:    "Name",
 				Kind:     "text",
 				Required: true,
-				HelpText: "Lowercase identifier, unique to this project. It cannot be changed for the built-in groups.",
+				HelpText: "Lowercase identifier, unique to this project.",
 			},
 			{
 				Name:     "display_name",
