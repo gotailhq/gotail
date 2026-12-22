@@ -19,7 +19,6 @@ import (
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/redirect"
 	"github.com/gotailhq/gotail/internal/refusal"
 )
 
@@ -50,7 +49,6 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, doing string, err 
 	apiError(w, http.StatusInternalServerError, serverFailure)
 }
 
-// saveError answers why something was not saved.
 func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
 	status, text, field := s.explain(r, "saving", err)
 	if field != "" {
@@ -63,36 +61,44 @@ func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
 // explain returns what to tell an editor about err, and the form field to blame, if any. An
 // error that was not written for editors is logged.
 func (s *Server) explain(r *http.Request, doing string, err error) (status int, text, field string) {
-	var ofField *fieldError
 	var ofHook *hooks.Refusal
 	var refused *refusal.Error
 	switch {
 	case errors.As(err, &ofHook):
 		return http.StatusUnprocessableEntity, ofHook.Error(), ""
-	case errors.As(err, &ofField):
-		return http.StatusBadRequest, ofField.reason, ofField.field
+	case errors.As(err, &refused) && refused.Taken:
+		return http.StatusConflict, refused.Error(), refused.Field
 	case errors.As(err, &refused):
-		status, field = blame(err)
-		return status, refused.Error(), field
+		return http.StatusBadRequest, refused.Error(), refused.Field
 	case notFound(err):
 		return http.StatusNotFound, "This no longer exists: it may have been deleted in the meantime.", ""
 	}
 	s.logFailure(r, doing, err)
+	if status, text := s.refusedByDatabase(r, err); status > 0 {
+		return status, text, ""
+	}
 	return http.StatusInternalServerError, serverFailure, ""
 }
 
-func blame(err error) (status int, field string) {
-	switch {
-	case errors.Is(err, page.ErrInvalidSlug):
-		return http.StatusBadRequest, "slug"
-	case errors.Is(err, page.ErrSlugTaken):
-		return http.StatusConflict, "slug"
-	case errors.Is(err, redirect.ErrExists), errors.Is(err, redirect.ErrPathInUse):
-		return http.StatusConflict, "old_path"
-	case errors.Is(err, redirect.ErrSelf):
-		return http.StatusConflict, "page"
+func (s *Server) refusedByDatabase(r *http.Request, err error) (status int, text string) {
+	translator, ok := s.db.Dialector.(gorm.ErrorTranslator)
+	for ; ok && err != nil; err = errors.Unwrap(err) {
+		known := translator.Translate(err)
+		var state interface{ SQLState() string }
+		switch {
+		case errors.Is(known, gorm.ErrDuplicatedKey):
+			return http.StatusConflict, "One of these values is already taken."
+		case errors.Is(known, gorm.ErrForeignKeyViolated) && r.Method == http.MethodDelete:
+			return http.StatusConflict, "Something else still uses this, so it cannot be deleted."
+		case errors.Is(known, gorm.ErrForeignKeyViolated):
+			return http.StatusConflict, "Something that was chosen here does not exist."
+		case errors.Is(known, gorm.ErrCheckConstraintViolated), strings.Contains(err.Error(), "CHECK constraint failed"):
+			return http.StatusBadRequest, "One of these values is not allowed."
+		case errors.As(err, &state) && strings.HasPrefix(state.SQLState(), "22"):
+			return http.StatusBadRequest, "One of these values does not fit its field."
+		}
 	}
-	return http.StatusBadRequest, ""
+	return 0, ""
 }
 
 func notFound(err error) bool {

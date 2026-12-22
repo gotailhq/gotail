@@ -52,7 +52,7 @@ func TestNewAccountIsStoredAsSubmitted(t *testing.T) {
 		t.Error(`is_active "false" was read as true`)
 	}
 	w, out := doJSON(t, env, "POST", "/admin/api/users", env.admin, vals)
-	if w.Code != http.StatusBadRequest || out["error"] != "Another account already uses that email." {
+	if w.Code != http.StatusConflict || out["error"] != "Email is already taken by another account." {
 		t.Errorf("a taken email: %d %v", w.Code, out)
 	}
 }

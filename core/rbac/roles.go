@@ -29,7 +29,7 @@ const (
 )
 
 // ErrRoleExists is returned when a group name is already taken.
-var ErrRoleExists = refusal.New("Another group already uses that name.")
+var ErrRoleExists = refusal.Taken("name", "Another group already uses that name.")
 
 // Role is a group: a named set of permissions that accounts can be assigned to.
 type Role struct {

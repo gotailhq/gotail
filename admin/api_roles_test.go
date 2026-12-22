@@ -261,7 +261,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	} else if msg := fmt.Sprint(out["error"]); msg == "" || msg[:1] == " " {
 		t.Errorf("delete refusal lacks a message: %v", out)
 	}
-	if w, _ := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{"name": rbac.RoleModerator}); w.Code != http.StatusBadRequest {
+	if w, _ := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{"name": rbac.RoleModerator}); w.Code != http.StatusConflict {
 		t.Errorf("duplicate group name accepted: %d", w.Code)
 	}
 	if w, _ := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{"name": "Bad Name"}); w.Code != http.StatusBadRequest {

@@ -17,6 +17,7 @@ import (
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
+	"github.com/gotailhq/gotail/internal/unique"
 	"gorm.io/gorm"
 )
 
@@ -181,6 +182,9 @@ func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
 		return err
 	}
+	if err := unique.Check(s.db.WithContext(ctx), m, "image"); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
 		return fmt.Errorf("media: recording image: %w", err)
 	}
@@ -191,6 +195,9 @@ func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
 // SaveImage writes an image record back, base fields and a project's own alike.
 func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
+		return err
+	}
+	if err := unique.Check(s.db.WithContext(ctx), m, "image"); err != nil {
 		return err
 	}
 	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
@@ -564,6 +571,9 @@ func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
 		return err
 	}
+	if err := unique.Check(s.db.WithContext(ctx), m, "document"); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
 		return fmt.Errorf("media: recording document: %w", err)
 	}
@@ -574,6 +584,9 @@ func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
 // SaveDocument writes a document record back, a project's own fields included.
 func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
+		return err
+	}
+	if err := unique.Check(s.db.WithContext(ctx), m, "document"); err != nil {
 		return err
 	}
 	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {

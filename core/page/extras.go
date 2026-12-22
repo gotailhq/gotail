@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/gotailhq/gotail/internal/migrate"
+	"github.com/gotailhq/gotail/internal/unique"
 )
 
 // extrasModel is the table of one page type's own fields: BaseID (the page ID), then the
@@ -159,10 +160,21 @@ func (m *extrasModel) copyTo(p PageInterface, row any) {
 	}
 }
 
+func checkUnique(ctx context.Context, tx *gorm.DB, p PageInterface) error {
+	m, ok := lookupExtras(p.ContentType())
+	if !ok {
+		return nil
+	}
+	return unique.Check(tx.WithContext(ctx).Table(m.table), m.newRow(p), "page")
+}
+
 func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	m, ok := lookupExtras(p.ContentType())
 	if !ok {
 		return nil
+	}
+	if err := checkUnique(ctx, tx, p); err != nil {
+		return err
 	}
 	row := m.newRow(p)
 	if err := tx.WithContext(ctx).Table(m.table).Omit(clause.Associations).Save(row).Error; err != nil {

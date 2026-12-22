@@ -58,7 +58,6 @@ func (s *Server) settingInstance(ctx context.Context, reg *setting.Registration)
 	return inst, err
 }
 
-// apiSettingGet returns the setting's form.
 func (s *Server) apiSettingGet(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.settingReg(w, r)
 	if !ok {
@@ -102,7 +101,7 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.saveForm(ctx, inst.Interface()); err != nil {
-		s.fail(w, r, "saving setting", err)
+		s.saveError(w, r, err)
 		return
 	}
 	s.searchSetting(ctx, reg.Proto.TableName())

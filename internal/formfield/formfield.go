@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode"
 )
 
 var timeType = reflect.TypeOf(time.Time{})
@@ -90,6 +91,22 @@ func Name(f reflect.StructField) string {
 	return f.Name
 }
 
+// Label is what people call the field: its label tag, or else its Go name in words.
+func Label(f reflect.StructField) string {
+	if label := f.Tag.Get("label"); label != "" {
+		return label
+	}
+	name := []rune(f.Name)
+	var out strings.Builder
+	for i, r := range name {
+		if i > 0 && unicode.IsUpper(r) && (!unicode.IsUpper(name[i-1]) || i+1 < len(name) && unicode.IsLower(name[i+1])) {
+			out.WriteByte(' ')
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
 // Find looks up a form field of t by its Go name or its form name.
 func Find(t reflect.Type, name string) (reflect.StructField, bool) {
 	for _, f := range Of(t) {
@@ -107,9 +124,10 @@ func FindAny(t reflect.Type, name string) (reflect.StructField, bool) {
 	return Find(t, name)
 }
 
-// Required reports whether a field must not be empty. A string must not, a *string may.
+// Required reports whether a field must not be empty. A *string may, unless it is "not null".
 func Required(f reflect.StructField) bool {
-	return f.Type.Kind() == reflect.String
+	return f.Type.Kind() == reflect.String ||
+		f.Type.Kind() == reflect.Pointer && strings.Contains(strings.ToLower(f.Tag.Get("gorm")), "not null")
 }
 
 // Convert returns val as a t, or as what t points to. It refuses a number that would change.

@@ -176,7 +176,7 @@ func (s *Store) UpdateSite(ctx context.Context, site Site) error {
 func (s *Store) saveSite(ctx context.Context, site *Site, save func(tx *gorm.DB, others int64) error) error {
 	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
 	if site.Hostname == "" {
-		return refusal.New("A hostname is required.")
+		return refusal.On("hostname", "A hostname is required.")
 	}
 	err := s.change(ctx, func(tx *gorm.DB) error {
 		var others []Site
@@ -184,7 +184,7 @@ func (s *Store) saveSite(ctx context.Context, site *Site, save func(tx *gorm.DB,
 			return err
 		}
 		if slices.ContainsFunc(others, func(o Site) bool { return o.Hostname == site.Hostname }) {
-			return refusal.New("Another site already uses the hostname %s.", site.Hostname)
+			return refusal.Taken("hostname", "Another site already uses the hostname %s.", site.Hostname)
 		}
 		if err := save(tx, int64(len(others))); err != nil || !site.IsDefaultSite {
 			return err

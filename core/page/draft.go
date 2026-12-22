@@ -225,6 +225,9 @@ func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInter
 	}
 	base.HasUnpublishedChanges = !edited.equal(published)
 	if base.HasUnpublishedChanges {
+		if err := checkUnique(ctx, tx, p); err != nil {
+			return err
+		}
 		data, err := json.Marshal(edited)
 		if err != nil {
 			return fmt.Errorf("page: storing the draft of page %d: %w", base.ID, err)

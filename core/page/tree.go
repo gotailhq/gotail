@@ -23,10 +23,10 @@ import (
 var ErrNotFound = errors.New("page: not found")
 
 // ErrInvalidSlug is returned for slugs that a path or URL cannot hold.
-var ErrInvalidSlug = refusal.New("A slug may have only lowercase letters, digits, hyphens and underscores.")
+var ErrInvalidSlug = refusal.On("slug", "A slug may have only lowercase letters, digits, hyphens and underscores.")
 
 // ErrSlugTaken is returned when another page under the same parent has the slug.
-var ErrSlugTaken = refusal.New("Another page here already uses this slug.")
+var ErrSlugTaken = refusal.Taken("slug", "Another page here already uses this slug.")
 
 // Store performs page tree operations against a GORM database.
 type Store struct {
@@ -129,7 +129,7 @@ func ValidateSlug(slug string) error {
 		return fmt.Errorf("%w: slug must not be empty", ErrInvalidSlug)
 	}
 	if len(slug) > maxSlugLength {
-		return fmt.Errorf("%w (%w)", refusal.New("The slug must be at most %d characters.", maxSlugLength), ErrInvalidSlug)
+		return fmt.Errorf("%w (%w)", refusal.On("slug", "The slug must be at most %d characters.", maxSlugLength), ErrInvalidSlug)
 	}
 	for _, r := range slug {
 		switch {
@@ -282,7 +282,7 @@ func refusePlace(contentType string, parent *BasePage) error {
 
 func validateBase(base *BasePage) error {
 	if strings.TrimSpace(base.Title) == "" {
-		return refusal.New("A title is required.")
+		return refusal.On("title", "A title is required.")
 	}
 	return ValidateSlug(base.Slug)
 }

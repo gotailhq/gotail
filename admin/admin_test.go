@@ -173,11 +173,13 @@ func TestMain(m *testing.M) {
 	page.RegisterPageType(&panelledPage{})
 	page.RegisterPageType(&promoteOnlyPage{})
 	page.RegisterPageType(&hidingPage{})
+	page.RegisterPageType(&productPage{})
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(author{})
 	snippet.RegisterSnippet(testDirectSnippet{})
 	snippet.RegisterSnippet(testProduct{})
 	snippet.RegisterSnippet(shelf{})
+	snippet.RegisterSnippet(book{})
 	setting.ResetSettings()
 	setting.RegisterSetting(testSiteSettings{})
 	setting.RegisterSetting(testIconSettings{})
@@ -206,7 +208,7 @@ func (e *testEnv) setMaxUploadSize(n int64) {
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &shelf{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &shelf{}, &book{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -619,7 +621,7 @@ func TestSitesManagement(t *testing.T) {
 
 	w, out = doJSON(t, env, "POST", "/admin/api/sites", env.admin,
 		map[string]string{"hostname": "example.com", "site_name": "Example", "root_page": homeID})
-	if w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "already uses") {
+	if w.Code != http.StatusConflict || !strings.Contains(fmt.Sprint(out["error"]), "already uses") {
 		t.Fatalf("duplicate site: %d %v", w.Code, out)
 	}
 

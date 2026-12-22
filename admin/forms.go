@@ -20,6 +20,8 @@ import (
 	"github.com/gotailhq/gotail/core/richtext"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/internal/formfield"
+	"github.com/gotailhq/gotail/internal/refusal"
+	"github.com/gotailhq/gotail/internal/unique"
 )
 
 // FieldView describes one form field for the admin's React app. Kind is the control to
@@ -79,7 +81,6 @@ type modelField struct {
 	GoName string
 }
 
-// modelFields returns the editable fields of v with their values.
 func modelFields(v reflect.Value) []modelField {
 	v = reflect.Indirect(v)
 	fields := formfield.Of(v.Type())
@@ -87,7 +88,7 @@ func modelFields(v reflect.Value) []modelField {
 	for _, f := range fields {
 		fv := FieldView{
 			Name:     formfield.Name(f),
-			Label:    fieldLabel(f),
+			Label:    formfield.Label(f),
 			HelpText: f.Tag.Get("help"),
 			Kind:     controlOf(f),
 			Value:    valueText(f, v.FieldByIndex(f.Index)),
@@ -119,25 +120,6 @@ func modelFields(v reflect.Value) []modelField {
 	return out
 }
 
-func fieldLabel(f reflect.StructField) string {
-	if label := f.Tag.Get("label"); label != "" {
-		return label
-	}
-	return humanize(f.Name)
-}
-
-// humanize turns a Go field name into a label: "MetaTitle" becomes "Meta Title".
-func humanize(s string) string {
-	var out strings.Builder
-	for i, r := range s {
-		if i > 0 && r >= 'A' && r <= 'Z' {
-			out.WriteByte(' ')
-		}
-		out.WriteRune(r)
-	}
-	return out.String()
-}
-
 func baseType(t reflect.Type) reflect.Type {
 	if t.Kind() == reflect.Pointer {
 		return t.Elem()
@@ -145,7 +127,6 @@ func baseType(t reflect.Type) reflect.Type {
 	return t
 }
 
-// controlOf picks the control that edits a field.
 func controlOf(f reflect.StructField) string {
 	t := baseType(f.Type)
 	if _, ok := reflect.Zero(t).Interface().(snippetRef); ok {
@@ -285,8 +266,12 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 		}
 		v.Set(stream.Elem())
 	case v.Kind() == reflect.String:
-		if limit := maxLength(f); limit > 0 && utf8.RuneCountInString(text) > limit {
-			return fmt.Errorf("must be at most %d characters", limit)
+		col := columnOf(f)
+		if col.size > 0 && utf8.RuneCountInString(text) > col.size {
+			return fmt.Errorf("must be at most %d characters", col.size)
+		}
+		if col.json && !json.Valid([]byte(text)) {
+			return errors.New("must be JSON")
 		}
 		v.SetString(text)
 	case v.Kind() == reflect.Bool:
@@ -297,20 +282,41 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 	return nil
 }
 
-var charColumn = regexp.MustCompile(`(?i)char[a-z ]*\((\d+)\)`)
+// column is what the column of a field can hold, with 0 for no limit.
+type column struct {
+	size             int // characters of a text, or bits of a whole number
+	digits, decimals int
+	json             bool
+}
 
-// maxLength is how long the gorm tag of a field lets its text be, or 0. SQLite would not mind.
-func maxLength(f reflect.StructField) int {
-	tag := schema.ParseTagSetting(f.Tag.Get("gorm"), ";")
-	size := tag["SIZE"]
-	if column, ok := tag["TYPE"]; ok {
-		size = ""
-		if found := charColumn.FindStringSubmatch(column); found != nil {
-			size = found[1]
-		}
+var (
+	sizedColumn = regexp.MustCompile(`^(.*char.*|decimal|numeric)\s*\(\s*(\d+)\s*,?\s*(\d*)\s*\)`)
+	wholeColumn = map[string]int{"smallint": 16, "int2": 16, "integer": 32, "int": 32, "int4": 32}
+)
+
+// columnOf reads the gorm tag of a field. SQLite would store what does not fit.
+func columnOf(f reflect.StructField) column {
+	number := func(text string) int {
+		n, _ := strconv.Atoi(text)
+		return n
 	}
-	n, _ := strconv.Atoi(size)
-	return n
+	tag := schema.ParseTagSetting(f.Tag.Get("gorm"), ";")
+	name := strings.ToLower(tag["TYPE"])
+	if name == "" {
+		return column{size: number(tag["SIZE"]), digits: number(tag["PRECISION"]), decimals: number(tag["SCALE"])}
+	}
+	sized := sizedColumn.FindStringSubmatch(name)
+	switch {
+	case sized == nil:
+		col := column{size: wholeColumn[name], json: strings.HasPrefix(name, "json")}
+		if k := baseType(f.Type).Kind(); col.size > 0 && k >= reflect.Uint && k <= reflect.Uint64 {
+			col.size-- // the bit of the sign
+		}
+		return col
+	case strings.Contains(sized[1], "char"):
+		return column{size: number(sized[2])}
+	}
+	return column{digits: number(sized[2]), decimals: number(sized[3])}
 }
 
 var errNotWhole = errors.New("must be a whole number")
@@ -327,7 +333,8 @@ func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 	case err != nil || math.IsNaN(n) || math.IsInf(n, 0):
 		return errors.New("must be a number")
 	}
-	low, high := numberRange(v)
+	col := columnOf(f)
+	low, high := numberRange(v, col)
 	min, max, _ := numberParams(f)
 	if min != nil {
 		low = math.Max(low, *min)
@@ -340,6 +347,14 @@ func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 	}
 	if n > high {
 		return fmt.Errorf("must be at most %s", strconv.FormatFloat(high, 'f', -1, 64))
+	}
+	rounded, _ := strconv.ParseFloat(strconv.FormatFloat(n, 'f', col.decimals, 64), 64)
+	switch {
+	case col.digits == 0 || rounded == n:
+	case col.decimals == 0:
+		return errNotWhole
+	default:
+		return fmt.Errorf("must be rounded to %s", strconv.FormatFloat(math.Pow10(-col.decimals), 'f', -1, 64))
 	}
 	switch {
 	case v.CanFloat():
@@ -360,18 +375,27 @@ func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 	return nil
 }
 
-// numberRange is what fits in v.
-func numberRange(v reflect.Value) (low, high float64) {
+// numberRange is what fits in v and in its column.
+func numberRange(v reflect.Value, col column) (low, high float64) {
 	bits := v.Type().Bits()
+	if col.size > 0 && !v.CanFloat() {
+		bits = min(bits, col.size)
+	}
 	switch {
 	case v.CanInt():
-		return -math.Ldexp(1, bits-1), math.Ldexp(1, bits-1) - 1
+		low, high = -math.Ldexp(1, bits-1), math.Ldexp(1, bits-1)-1
 	case v.CanUint():
-		return 0, math.Ldexp(1, min(bits, 63)) - 1
+		high = math.Ldexp(1, min(bits, 63)) - 1
 	case bits == 32:
-		return -math.MaxFloat32, math.MaxFloat32
+		low, high = -math.MaxFloat32, math.MaxFloat32
+	default:
+		low, high = -math.MaxFloat64, math.MaxFloat64
 	}
-	return -math.MaxFloat64, math.MaxFloat64
+	if col.digits > 0 {
+		most := (math.Pow10(col.digits) - 1) / math.Pow10(col.decimals)
+		low, high = math.Max(low, -most), math.Min(high, most)
+	}
+	return low, high
 }
 
 // parseTime stores a time without a date on 2000-01-01: in year 1, midnight would be the
@@ -402,11 +426,6 @@ func parseTime(mode string, v reflect.Value, text string) error {
 	return fmt.Errorf("must be a %s", mode)
 }
 
-// fieldError tells the user why a value was refused, and the form which field to blame.
-type fieldError struct{ field, reason string }
-
-func (e *fieldError) Error() string { return e.reason }
-
 // setFields copies submitted values into inst, except for the names in reserved. A field
 // that was not sent keeps its value, because its form may hide it.
 func setFields(inst reflect.Value, vals map[string]string, reserved map[string]bool) error {
@@ -418,7 +437,7 @@ func setFields(inst reflect.Value, vals map[string]string, reserved map[string]b
 			continue
 		}
 		if err := setValue(f, v.FieldByIndex(f.Index), text); err != nil {
-			return &fieldError{name, fmt.Sprintf("%s %v.", fieldLabel(f), err)}
+			return refusal.On(name, "%s %v.", formfield.Label(f), err)
 		}
 	}
 	return nil
@@ -437,7 +456,7 @@ func bindForm(inst reflect.Value, vals map[string]string, reserved map[string]bo
 			continue
 		}
 		if _, sent := vals[name]; (sent || !partial) && v.FieldByIndex(f.Index).IsZero() {
-			return &fieldError{name, fieldLabel(f) + " is required."}
+			return refusal.On(name, "%s is required.", formfield.Label(f))
 		}
 	}
 	return nil
@@ -455,8 +474,10 @@ func modelExtraFields(model any, reserved map[string]bool) []FieldView {
 	return out
 }
 
-// saveForm stores a model that was filled from a form.
 func (s *Server) saveForm(ctx context.Context, item any) error {
+	if err := unique.Check(s.db.WithContext(ctx), item, "entry"); err != nil {
+		return err
+	}
 	return s.keepZeros(ctx, item, func() error { return s.db.WithContext(ctx).Save(item).Error })
 }
 

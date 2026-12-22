@@ -13,6 +13,7 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/internal/unique"
 )
 
 // userRow is one account in the users list.
@@ -341,10 +342,11 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 			return s.keepZeros(ctx, u, func() error { return s.users.Create(ctx, u) })
 		}
 	}
-	if err := store(ctx, u); err != nil {
-		if taken, _ := s.users.Count(ctx, "email = ? AND id <> ?", email, b.ID); taken > 0 {
-			return refuse(http.StatusBadRequest, "Another account already uses that email.")
-		}
+	err := unique.Check(s.db.WithContext(ctx), u, "account")
+	if err == nil {
+		err = store(ctx, u)
+	}
+	if err != nil {
 		s.saveError(w, r, err)
 		return false
 	}
@@ -378,7 +380,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.users.Delete(r.Context(), b.ID); err != nil {
-		s.fail(w, r, "deleting an account", err)
+		s.saveError(w, r, err)
 		return
 	}
 	s.sessions.DestroyUser(b.ID)

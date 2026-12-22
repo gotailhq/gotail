@@ -46,13 +46,13 @@ func invalid(format string, args ...any) error {
 }
 
 // ErrExists is returned when the path already has a redirect on this site.
-var ErrExists = refusal.New("This path already has a redirect.")
+var ErrExists = refusal.Taken("old_path", "This path already has a redirect.")
 
 // ErrPathInUse is returned when a live page serves the path, since the page would win.
-var ErrPathInUse = refusal.New("A live page is at this path, so visitors would never see the redirect.")
+var ErrPathInUse = refusal.Taken("old_path", "A live page is at this path, so visitors would never see the redirect.")
 
 // ErrSelf is returned when the destination page is served at the redirect's own path.
-var ErrSelf = refusal.New("A page cannot be redirected to its own address.")
+var ErrSelf = refusal.Taken("page", "A page cannot be redirected to its own address.")
 
 // Store reads and writes redirects.
 type Store struct {
