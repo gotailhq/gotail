@@ -5,41 +5,100 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/migrate"
 )
 
-// extrasModel is the table of one page type's own fields. proto is BaseID (the page ID)
-// plus each exported, non-embedded field of the type.
+// extrasModel is the table of one page type's own fields: BaseID (the page ID), then the
+// fields of the type, whose places in it are in index.
 type extrasModel struct {
 	proto reflect.Type
+	index [][]int
 	table string // explicit GORM table name
+}
+
+var basePageType = reflect.TypeFor[BasePage]()
+
+// ownFields lists the fields of a page type apart from BasePage, which may be deeper inside.
+func ownFields(t reflect.Type) []reflect.StructField {
+	var out []reflect.StructField
+	add := func(f reflect.StructField) {
+		same := func(o reflect.StructField) bool { return o.Name == f.Name }
+		if i := slices.IndexFunc(out, same); i < 0 {
+			out = append(out, f)
+		} else if len(f.Index) < len(out[i].Index) {
+			out[i] = f
+		}
+	}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Type == basePageType {
+			continue
+		}
+		if f.Anonymous && embedsBasePage(f.Type) {
+			for _, inner := range ownFields(f.Type) {
+				inner.Index = append([]int{i}, inner.Index...)
+				add(inner)
+			}
+		} else if f.IsExported() {
+			add(f)
+		}
+	}
+	return out
+}
+
+func embedsBasePage(t reflect.Type) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	f, ok := t.FieldByName("BasePage")
+	return ok && f.Type == basePageType
 }
 
 // deriveExtras builds the storage model for a page type's own fields, or nil without any.
 func deriveExtras(proto PageInterface) *extrasModel {
-	t := reflect.ValueOf(proto).Elem().Type()
-
-	fields := []reflect.StructField{
-		{Name: "BaseID", Type: reflect.TypeOf(uint(0)), Tag: `gorm:"primaryKey"`},
-	}
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() || f.Anonymous {
-			continue
-		}
-		fields = append(fields, reflect.StructField{Name: f.Name, Type: f.Type, Tag: f.Tag})
-	}
-	if len(fields) == 1 {
+	own := ownFields(reflect.TypeOf(proto).Elem())
+	if len(own) == 0 {
 		return nil
 	}
+	m := &extrasModel{table: extrasTable(proto.ContentType())}
+	fields := []reflect.StructField{{Name: "BaseID", Type: reflect.TypeFor[uint](), Tag: `gorm:"primaryKey"`}}
+	for _, f := range own {
+		tag := f.Tag
+		if f.Anonymous { // reflect cannot embed a struct with methods, but GORM can be told
+			tag = reflect.StructTag("gorm:" + strconv.Quote(strings.Trim(f.Tag.Get("gorm")+";embedded", ";")) + " " + string(tag))
+		}
+		fields = append(fields, reflect.StructField{Name: f.Name, Type: f.Type, Tag: tag})
+		m.index = append(m.index, f.Index)
+	}
+	m.proto = reflect.StructOf(fields)
+	return m
+}
 
-	return &extrasModel{proto: reflect.StructOf(fields), table: extrasTable(proto.ContentType())}
+// sharedColumn returns the field of m that has a column of BasePage, or "".
+func (m *extrasModel) sharedColumn() string {
+	var schemas [2]*schema.Schema
+	for i, t := range []reflect.Type{basePageType, m.proto} {
+		var err error
+		if schemas[i], err = schema.Parse(reflect.New(t).Interface(), &sync.Map{}, schema.NamingStrategy{}); err != nil {
+			return "" // the migration reports it
+		}
+	}
+	for _, f := range schemas[1].Fields {
+		if f.DBName != "" && schemas[0].FieldsByDBName[f.DBName] != nil {
+			return f.Name
+		}
+	}
+	return ""
 }
 
 // extrasTable names the table of a content type, "blog_article_page" for
@@ -85,44 +144,32 @@ func ExtrasTableName(contentType string) string {
 	return m.table
 }
 
-// populateExtrasRow copies p's own fields into a new extras row for baseID.
-func populateExtrasRow(m *extrasModel, p PageInterface, baseID uint) (any, error) {
-	row := reflect.New(m.proto).Interface()
-	rv := reflect.ValueOf(row).Elem()
-	bf, _ := m.proto.FieldByName("BaseID")
-	rv.FieldByIndex(bf.Index).SetUint(uint64(baseID))
+func (m *extrasModel) newRow(p PageInterface) any {
+	row, v := reflect.New(m.proto), reflect.ValueOf(p).Elem()
+	row.Elem().Field(0).SetUint(uint64(p.GetBasePage().ID))
+	for i, index := range m.index {
+		row.Elem().Field(i + 1).Set(v.FieldByIndex(index))
+	}
+	return row.Interface()
+}
 
-	v := reflect.ValueOf(p)
-	for v.Kind() == reflect.Pointer {
-		v = v.Elem()
+func (m *extrasModel) copyTo(p PageInterface, row any) {
+	v := reflect.ValueOf(p).Elem()
+	for i, index := range m.index {
+		v.FieldByIndex(index).Set(reflect.ValueOf(row).Elem().Field(i + 1))
 	}
-	for i := 0; i < v.Type().NumField(); i++ {
-		f := v.Type().Field(i)
-		if !f.IsExported() || f.Anonymous {
-			continue
-		}
-		j, ok := m.proto.FieldByName(f.Name)
-		if !ok {
-			return nil, fmt.Errorf("page: %s field %q missing from extras model", p.ContentType(), f.Name)
-		}
-		rv.FieldByIndex(j.Index).Set(v.Field(i))
-	}
-	return row, nil
 }
 
 func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface) error {
-	base := p.GetBasePage()
 	m, ok := lookupExtras(p.ContentType())
 	if !ok {
 		return nil
 	}
-	row, err := populateExtrasRow(m, p, base.ID)
-	if err != nil {
-		return err
-	}
-	if err := tx.WithContext(ctx).Table(m.table).Save(row).Error; err != nil {
+	row := m.newRow(p)
+	if err := tx.WithContext(ctx).Table(m.table).Omit(clause.Associations).Save(row).Error; err != nil {
 		return fmt.Errorf("page: saving extras for %s: %w", p.ContentType(), err)
 	}
+	m.copyTo(p, row) // with the defaults of the columns
 	return nil
 }
 
@@ -140,27 +187,8 @@ func loadExtras(ctx context.Context, db *gorm.DB, base *BasePage, p PageInterfac
 	if err != nil {
 		return fmt.Errorf("page: loading extras for %s: %w", base.ContentType, err)
 	}
-	copyExtras(row, p)
+	m.copyTo(p, row)
 	return nil
-}
-
-func copyExtras(row any, p PageInterface) {
-	rv := reflect.ValueOf(row).Elem()
-	v := reflect.ValueOf(p)
-	for v.Kind() == reflect.Pointer {
-		v = v.Elem()
-	}
-	for i := 0; i < rv.Type().NumField(); i++ {
-		f := rv.Type().Field(i)
-		if !f.IsExported() || f.Anonymous || f.Name == "BaseID" {
-			continue
-		}
-		j, ok := v.Type().FieldByName(f.Name)
-		if !ok {
-			continue
-		}
-		v.FieldByIndex(j.Index).Set(rv.Field(i))
-	}
 }
 
 // deleteExtras removes the extras rows of the given pages from every table.

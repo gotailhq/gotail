@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/internal/testutil"
@@ -35,6 +36,12 @@ type newCar struct {
 	Price         float64
 	Color         string    `gorm:"size:200"`
 	Built         time.Time `gotail:"date"`
+	Weight        float64   `gorm:"type:decimal(8,2)"`
+	Volume        float64   `gorm:"precision:10;scale:2"`
+	Country       string    `gorm:"type:char(2)"`
+	Doors         int       `gorm:"size:16;default:4"`
+	Sold          bool      `gorm:"default:false"`
+	Note          *string   `gorm:"type:varchar(50);default:'none'"`
 }
 
 func (oldCar) ContentType() string          { return "cars.CarPage" }
@@ -65,6 +72,7 @@ func (s *statements) Trace(_ context.Context, _ time.Time, fc func() (string, in
 func start(t *testing.T, db *gorm.DB, types ...page.PageInterface) *App {
 	t.Helper()
 	page.ResetPageTypes()
+	hooks.Reset() // an app of an earlier test would index the pages too
 	app, err := New(Config{DB: db, SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
@@ -216,3 +224,31 @@ func TestServersStartTogether(t *testing.T) {
 		t.Errorf("pages %v and %d sites", paths, sites)
 	}
 }
+
+func TestOwnViewOnAPageView(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start(t, db, &oldCar{})
+	if err := db.Exec("CREATE VIEW cheap_cars AS SELECT id, title FROM " + page.ViewName("cars.CarPage") + " WHERE price < 10").Error; err != nil {
+		t.Fatal(err)
+	}
+	start(t, db, &oldCar{})
+	if db.Dialector.Name() == "postgres" {
+		start(t, db, &wideCar{}) // one more field at the end
+	}
+	if err := db.Exec("SELECT id, title FROM cheap_cars").Error; err != nil {
+		t.Errorf("the view of the project: %v", err)
+	}
+}
+
+type wideCar struct {
+	page.BasePage `gorm:"embedded"`
+	Price         int32
+	Color         string `gorm:"size:20"`
+	Gone          string
+	Width         int
+}
+
+func (wideCar) ContentType() string          { return "cars.CarPage" }
+func (wideCar) AllowedParentTypes() []string { return nil }
+func (wideCar) AllowedChildTypes() []string  { return nil }
+func (wideCar) TemplatePath() string         { return "" }

@@ -79,7 +79,6 @@ func withoutSubtreesWhere(q *gorm.DB, paths []string) *gorm.DB {
 // SetBaseURL sets the public base URL, e.g. "https://example.com".
 func (s *Store) SetBaseURL(baseURL string) { s.baseURL = strings.TrimRight(baseURL, "/") }
 
-// stampURLBases fills in each page's URL base.
 func (s *Store) stampURLBases(ctx context.Context, pages ...*BasePage) {
 	if len(pages) == 0 {
 		return
@@ -95,7 +94,6 @@ func (s *Store) stampURLBases(ctx context.Context, pages ...*BasePage) {
 	}
 }
 
-// stampURLs is stampURLBases for a slice of pages.
 func (s *Store) stampURLs(ctx context.Context, pages []BasePage) {
 	if len(pages) == 0 {
 		return
@@ -109,7 +107,6 @@ func (s *Store) stampURLs(ctx context.Context, pages []BasePage) {
 	}
 }
 
-// DB exposes the underlying GORM handle.
 func (s *Store) DB() *gorm.DB { return s.db }
 
 const maxSlugLength = 255
@@ -418,7 +415,6 @@ func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, 
 	return renamed, saveExtras(ctx, tx, p)
 }
 
-// urlOf returns the stored page's URL, or "" when it has none.
 func (s *Store) urlOf(ctx context.Context, id uint) string {
 	p, err := s.GetPage(ctx, id)
 	if err != nil {

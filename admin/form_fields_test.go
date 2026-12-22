@@ -29,23 +29,28 @@ func (hidingPage) EditFields() []page.FieldGroup {
 
 // fieldSettings has a field of every shape that the forms support, and two that they do not.
 type fieldSettings struct {
-	ID      uint `gorm:"primaryKey"`
-	Name    string
-	Tagged  *string    `json:"tagged,omitempty"`
-	Count   *int       `json:"count"`
-	Score   *float64   `json:"score"`
-	Active  *bool      `json:"active"`
-	Small   int8       `json:"small"`
-	Size    uint8      `json:"size" gotail:"min=1,max=5"`
-	Ratio   float64    `json:"ratio"`
-	Opens   time.Time  `json:"opens" gotail:"time"`
-	Closes  *time.Time `json:"closes" gotail:"time"`
-	Starts  time.Time  `json:"starts"`
-	Day     time.Time  `json:"day" gotail:"date"`
-	Ends    *time.Time `json:"ends"`
-	Labels  []string   `json:"labels" gorm:"serializer:json"`
-	Scratch string     `json:"scratch" gorm:"-"`
-	Listed  bool       `json:"listed" gorm:"default:true"`
+	ID     uint `gorm:"primaryKey"`
+	Name   string
+	Tagged *string    `json:"tagged,omitempty"`
+	Count  *int       `json:"count"`
+	Score  *float64   `json:"score"`
+	Active *bool      `json:"active"`
+	Small  int8       `json:"small"`
+	Size   uint8      `json:"size" gotail:"min=1,max=5"`
+	Ratio  float64    `json:"ratio"`
+	Opens  time.Time  `json:"opens" gotail:"time"`
+	Closes *time.Time `json:"closes" gotail:"time"`
+	Starts time.Time  `json:"starts"`
+	Day    time.Time  `json:"day" gotail:"date"`
+	Ends   *time.Time `json:"ends"`
+	Labels []string   `json:"labels" gorm:"serializer:json"`
+	SharedFields
+	Scratch string `json:"scratch" gorm:"-"`
+	Listed  bool   `json:"listed" gorm:"default:true"`
+}
+
+type SharedFields struct {
+	Note *string `json:"note" label:"Shared note"`
 }
 
 func (fieldSettings) TableName() string         { return "field_settings" }
@@ -245,5 +250,17 @@ func TestMidnightIsATime(t *testing.T) {
 	_, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
 	if got := formValues(out)["opens"]; got != "00:00" {
 		t.Errorf("opens = %q after saving 00:00", got)
+	}
+}
+
+func TestFieldsOfAnEmbeddedStruct(t *testing.T) {
+	env := newEnv(t)
+	row := saveFields(t, env, map[string]string{"note": "hello"})
+	if row.Note == nil || *row.Note != "hello" {
+		t.Errorf("stored %+v", row)
+	}
+	_, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
+	if f := fieldByName(t, out, "note"); f["label"] != "Shared note" || f["value"] != "hello" {
+		t.Errorf("the form has %v", f)
 	}
 }

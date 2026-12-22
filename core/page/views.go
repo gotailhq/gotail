@@ -3,7 +3,6 @@ package page
 import (
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -51,37 +50,69 @@ func CreateViews(db *gorm.DB) error {
 			return err
 		}
 	}
-	for _, view := range existing {
-		if query, ok := wanted[view]; ok && sameColumns(db, view, query) {
+	for view, query := range existing {
+		want, ok := wanted[view]
+		if ok && (want == query || replaceView(db, view, want)) {
 			delete(wanted, view)
 		} else if err := dropView(db, view); err != nil {
 			return err
 		}
 	}
 	for view, query := range wanted {
-		if err := db.Exec("CREATE VIEW " + db.Statement.Quote(view) + " AS " + query).Error; err != nil {
+		if err := createView(db, "CREATE VIEW", view, query); err != nil {
 			return fmt.Errorf("page: creating the view %s: %w", view, err)
 		}
 	}
 	return nil
 }
 
-// managedViews lists the views with viewJoin in them, also those of types that are gone.
-func managedViews(db *gorm.DB) ([]string, error) {
-	query := "SELECT name FROM sqlite_master WHERE type = 'view' AND sql LIKE ?"
-	if db.Dialector.Name() == "postgres" {
-		query = "SELECT viewname FROM pg_views WHERE schemaname = current_schema() AND definition LIKE ?"
+func createView(db *gorm.DB, create, view, query string) error {
+	name := db.Statement.Quote(view)
+	if db.Dialector.Name() != "postgres" {
+		return db.Exec(create + " " + name + " AS " + query).Error
 	}
-	var names []string
-	if err := db.Raw(query, "%"+viewJoin+"%").Scan(&names).Error; err != nil {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(create + " " + name + " AS " + query).Error; err != nil {
+			return err
+		}
+		// PostgreSQL gives the query of a view back in its own words, so this keeps ours.
+		return tx.Exec("COMMENT ON VIEW " + name + " IS " + literal(query)).Error
+	})
+}
+
+// replaceView changes a view that a project's own views may use, if PostgreSQL lets it.
+func replaceView(db *gorm.DB, view, query string) bool {
+	quiet := db.Session(&gorm.Session{Logger: logger.Discard})
+	return db.Dialector.Name() == "postgres" && createView(quiet, "CREATE OR REPLACE VIEW", view, query) == nil
+}
+
+func literal(text string) string { return "'" + strings.ReplaceAll(text, "'", "''") + "'" }
+
+// managedViews returns the queries of the views with viewJoin in them, also of gone types.
+func managedViews(db *gorm.DB) (map[string]string, error) {
+	query := "SELECT name, sql AS query FROM sqlite_master WHERE type = 'view' AND sql LIKE ?"
+	if db.Dialector.Name() == "postgres" {
+		query = `SELECT viewname AS name, coalesce(obj_description(format('%I.%I', schemaname, viewname)::regclass), '') AS query
+			FROM pg_views WHERE schemaname = current_schema() AND definition LIKE ?`
+	}
+	var rows []struct{ Name, Query string }
+	if err := db.Raw(query, "%"+viewJoin+"%").Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("page: listing views: %w", err)
 	}
-	return names, nil
+	views := make(map[string]string, len(rows))
+	for _, row := range rows {
+		_, own, _ := strings.Cut(row.Query, " AS ")
+		if db.Dialector.Name() == "postgres" {
+			own = row.Query
+		}
+		views[row.Name] = own
+	}
+	return views, nil
 }
 
 func dropView(db *gorm.DB, view string) error {
 	if err := db.Exec("DROP VIEW IF EXISTS " + db.Statement.Quote(view)).Error; err != nil {
-		return fmt.Errorf("page: dropping the view %s: %w", view, err)
+		return fmt.Errorf("page: dropping the view %s, which a view of your own may use: %w", view, err)
 	}
 	return nil
 }
@@ -96,7 +127,7 @@ func migrateUnderViews(db *gorm.DB, migrate func(db *gorm.DB) error) error {
 	if err != nil {
 		return err
 	}
-	for _, view := range views {
+	for view := range views {
 		if err := dropView(db, view); err != nil {
 			return err
 		}
@@ -126,7 +157,8 @@ func viewQuery(db *gorm.DB, contentType string) (string, error) {
 			columns = append(columns, "x."+db.Statement.Quote(c))
 		}
 	}
-	return "SELECT " + strings.Join(columns, ", ") + " FROM pages p JOIN " + db.Statement.Quote(own.table) + " x ON " + viewJoin, nil
+	return "SELECT " + strings.Join(columns, ", ") + " FROM pages p LEFT JOIN " + db.Statement.Quote(own.table) + " x ON " + viewJoin +
+		" WHERE p.content_type = " + literal(contentType) + " AND p.deleted_at IS NULL", nil
 }
 
 func columnsOf(db *gorm.DB, model any) ([]string, error) {
@@ -135,21 +167,4 @@ func columnsOf(db *gorm.DB, model any) ([]string, error) {
 		return nil, fmt.Errorf("page: reading the columns of %T: %w", model, err)
 	}
 	return stmt.Schema.DBNames, nil
-}
-
-func sameColumns(db *gorm.DB, view, query string) bool {
-	db = db.Session(&gorm.Session{Logger: logger.Discard})
-	var columns [2][]string
-	for i, from := range []string{db.Statement.Quote(view), "(" + query + ") q"} {
-		rows, err := db.Raw("SELECT * FROM " + from + " LIMIT 0").Rows()
-		if err != nil {
-			return false
-		}
-		columns[i], err = rows.Columns()
-		_ = rows.Close()
-		if err != nil {
-			return false
-		}
-	}
-	return slices.Equal(columns[0], columns[1])
 }

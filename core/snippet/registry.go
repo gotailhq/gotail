@@ -112,6 +112,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+	formfield.CheckEmbedded(t)
 	checkFields(table, t, model)
 	reg := &Registration{
 		Proto:       model,

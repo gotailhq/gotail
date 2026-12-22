@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/seo"
+	"github.com/gotailhq/gotail/internal/formfield"
 )
 
 // RootPath is the path of the synthetic root node.
@@ -136,8 +137,12 @@ func RegisterPageType(proto PageInterface) {
 	if _, exists := pageTypes[ct]; exists {
 		panic(fmt.Sprintf("page: content type %q already registered", ct))
 	}
+	formfield.CheckEmbedded(reflect.TypeOf(proto).Elem())
 	checkPanels(proto)
 	extras := deriveExtras(proto)
+	if extras != nil && extras.sharedColumn() != "" {
+		panic(fmt.Sprintf("page: %s: every page has a column like that of the field %s, so it needs another name", ct, extras.sharedColumn()))
+	}
 	if extras != nil && len(viewPrefix+extras.table) > 63 {
 		panic(fmt.Sprintf("page: the content type %q is too long: PostgreSQL keeps 63 bytes of the name %s", ct, viewPrefix+extras.table))
 	}

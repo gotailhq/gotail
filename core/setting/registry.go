@@ -67,6 +67,7 @@ func RegisterSetting(model SettingInterface) *Registration {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+	formfield.CheckEmbedded(t)
 	checkDefaults(table, t, model.Defaults())
 	reg := &Registration{
 		Proto: model,

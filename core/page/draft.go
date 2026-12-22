@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
 	"github.com/gotailhq/gotail/core/seo"
+	"github.com/gotailhq/gotail/internal/samejson"
 )
 
 // pageDraft holds the unpublished changes of a page, apart from the row visitors see.
@@ -44,10 +46,20 @@ type columnValue struct {
 	Time  *time.Time `json:",omitempty"`
 }
 
-func newColumnValue(v any) (columnValue, error) {
+func newColumnValue(ctx context.Context, f *schema.Field, row any) (columnValue, error) {
+	v, _ := f.ValueOf(ctx, reflect.ValueOf(row).Elem())
 	stored, err := driver.DefaultParameterConverter.ConvertValue(v)
 	if err != nil {
 		return columnValue{}, err
+	}
+	if strings.Contains(strings.ToLower(string(f.DataType)), "json") {
+		raw, _ := stored.([]byte)
+		if text, ok := stored.(string); ok {
+			raw = []byte(text)
+		}
+		if same, err := samejson.Canonical(raw); err == nil {
+			stored = string(same)
+		}
 	}
 	switch x := stored.(type) {
 	case nil:
@@ -63,6 +75,10 @@ func newColumnValue(v any) (columnValue, error) {
 	case []byte:
 		return columnValue{Bytes: &x}, nil
 	case time.Time:
+		x = x.Truncate(time.Microsecond)
+		if _, offset := x.Zone(); offset%60 != 0 { // of a year long ago; JSON would round it
+			x = x.UTC()
+		}
 		return columnValue{Time: &x}, nil
 	default:
 		return columnValue{}, fmt.Errorf("unsupported type %T", stored)
@@ -100,18 +116,16 @@ func (c pageContent) equal(o pageContent) bool {
 		maps.EqualFunc(c.Fields, o.Fields, columnValue.equal)
 }
 
-// contentOf reads p's content.
 func contentOf(ctx context.Context, db *gorm.DB, p PageInterface) (pageContent, error) {
 	base := p.GetBasePage()
 	c := pageContent{Title: base.Title, Slug: base.Slug, SEO: base.SEOFields}
-	row, fields, err := extrasFields(db, p)
+	_, row, fields, err := extrasFields(db, p)
 	if err != nil || row == nil {
 		return c, err
 	}
 	c.Fields = make(map[string]columnValue, len(fields))
 	for _, f := range fields {
-		v, _ := f.ValueOf(ctx, reflect.ValueOf(row).Elem())
-		if c.Fields[f.Name], err = newColumnValue(v); err != nil {
+		if c.Fields[f.DBName], err = newColumnValue(ctx, f, row); err != nil {
 			return c, fmt.Errorf("page: %s field %q: %w", p.ContentType(), f.Name, err)
 		}
 	}
@@ -122,13 +136,13 @@ func contentOf(ctx context.Context, db *gorm.DB, p PageInterface) (pageContent, 
 func (c pageContent) apply(ctx context.Context, db *gorm.DB, p PageInterface) error {
 	base := p.GetBasePage()
 	base.Title, base.Slug, base.SEOFields = c.Title, c.Slug, c.SEO
-	row, fields, err := extrasFields(db, p)
+	m, row, fields, err := extrasFields(db, p)
 	if err != nil || row == nil {
 		return err
 	}
 	rv := reflect.ValueOf(row).Elem()
 	for _, f := range fields {
-		stored, ok := c.Fields[f.Name]
+		stored, ok := c.Fields[f.DBName]
 		if !ok {
 			continue
 		}
@@ -143,24 +157,21 @@ func (c pageContent) apply(ctx context.Context, db *gorm.DB, p PageInterface) er
 				"page", base.ID, "field", f.Name, "error", err)
 		}
 	}
-	copyExtras(row, p)
+	m.copyTo(p, row)
 	return nil
 }
 
 // extrasFields returns an extras row holding p's own fields, and its columns. The row is
 // nil for a type without fields of its own.
-func extrasFields(db *gorm.DB, p PageInterface) (any, []*schema.Field, error) {
+func extrasFields(db *gorm.DB, p PageInterface) (*extrasModel, any, []*schema.Field, error) {
 	m, ok := lookupExtras(p.ContentType())
 	if !ok {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
-	row, err := populateExtrasRow(m, p, p.GetBasePage().ID)
-	if err != nil {
-		return nil, nil, err
-	}
+	row := m.newRow(p)
 	stmt := &gorm.Statement{DB: db}
 	if err := stmt.Parse(row); err != nil {
-		return nil, nil, fmt.Errorf("page: reading the fields of %s: %w", p.ContentType(), err)
+		return nil, nil, nil, fmt.Errorf("page: reading the fields of %s: %w", p.ContentType(), err)
 	}
 	fields := make([]*schema.Field, 0, len(stmt.Schema.Fields))
 	for _, f := range stmt.Schema.Fields {
@@ -168,7 +179,7 @@ func extrasFields(db *gorm.DB, p PageInterface) (any, []*schema.Field, error) {
 			fields = append(fields, f)
 		}
 	}
-	return row, fields, nil
+	return m, row, fields, nil
 }
 
 // GetDraft loads a page as its editors see it: with its unpublished changes, if any.

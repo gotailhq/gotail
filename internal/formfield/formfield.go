@@ -2,6 +2,7 @@
 package formfield
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -18,17 +19,42 @@ func Bookkeeping(name string) bool {
 	return false
 }
 
-// Of lists the fields of struct type t that a form can edit. It leaves out embedded and
-// bookkeeping fields, fields without a column and types that no control can show.
+// ownForm holds the structs of gotail that a project embeds.
+var ownForm = map[string]bool{"page.BasePage": true, "auth.User": true, "media.Image": true, "media.Document": true}
+
+// Of lists the fields of struct type t, and of the structs it embeds, that a form can edit.
+// It leaves out bookkeeping fields and those without a column or a control.
 func Of(t reflect.Type) []reflect.StructField {
 	var out []reflect.StructField
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		if f.IsExported() && !f.Anonymous && !Bookkeeping(f.Name) && hasColumn(f) && editable(f.Type) {
+		if f.Anonymous && f.Type.Kind() == reflect.Struct {
+			if ownForm[f.Type.String()] || !f.IsExported() {
+				continue
+			}
+			for _, inner := range Of(f.Type) {
+				inner.Index = append([]int{i}, inner.Index...)
+				out = append(out, inner)
+			}
+		} else if f.IsExported() && !Bookkeeping(f.Name) && hasColumn(f) && editable(f.Type) {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+// CheckEmbedded panics when model type t embeds a struct that GORM would not store.
+func CheckEmbedded(t reflect.Type) {
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.Anonymous || f.Type.Kind() != reflect.Struct || ownForm[f.Type.String()] {
+			continue
+		}
+		if !f.IsExported() {
+			panic(fmt.Sprintf("gotail: %s embeds %s, whose fields GORM does not store: its name needs a capital letter", t, f.Name))
+		}
+		CheckEmbedded(f.Type)
+	}
 }
 
 func hasColumn(f reflect.StructField) bool {
