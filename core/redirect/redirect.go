@@ -9,8 +9,10 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/internal/lookup"
@@ -100,11 +102,12 @@ func (s *Store) Create(ctx context.Context, r *Redirect) error {
 	if err := s.checkDestination(ctx, r); err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Create(r).Error; err != nil {
-		if isUniqueViolation(err) {
-			return ErrExists
-		}
-		return fmt.Errorf("redirect: creating: %w", err)
+	created := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(r)
+	if created.Error != nil {
+		return fmt.Errorf("redirect: creating: %w", created.Error)
+	}
+	if created.RowsAffected == 0 {
+		return ErrExists
 	}
 	return nil
 }
@@ -267,8 +270,8 @@ func ValidateURL(raw string) error {
 	}
 }
 
-// NormalizePath puts a path in the form that is stored: a leading slash, no trailing or
-// doubled slashes, no query or fragment.
+// NormalizePath puts the path of an address in the form that is stored: a leading slash, no
+// trailing or doubled slashes, no query or fragment, no percent codes.
 func NormalizePath(p string) string {
 	p = strings.TrimSpace(p)
 	if p == "" {
@@ -278,10 +281,11 @@ func NormalizePath(p string) string {
 		p = p[:i]
 	}
 	// A full URL is reduced to its path. "//about-us" is a path here, not a host.
-	if strings.Contains(p, "://") {
-		if u, err := url.Parse(p); err == nil && u.Host != "" {
-			p = u.Path
-		}
+	if u, err := url.Parse(p); err == nil && u.IsAbs() && u.Host != "" {
+		p = u.EscapedPath()
+	}
+	if text, err := url.PathUnescape(p); err == nil && utf8.ValidString(text) && !strings.Contains(text, "\x00") {
+		p = text
 	}
 	parts := make([]string, 0, 4)
 	for _, seg := range strings.Split(p, "/") {
@@ -293,14 +297,4 @@ func NormalizePath(p string) string {
 		return "/"
 	}
 	return "/" + strings.Join(parts, "/")
-}
-
-// isUniqueViolation recognizes a duplicate key by its message, which SQLite and
-// PostgreSQL word differently.
-func isUniqueViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique") || strings.Contains(msg, "duplicate")
 }

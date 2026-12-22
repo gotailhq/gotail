@@ -98,6 +98,21 @@ func TestRedirectServing(t *testing.T) {
 		t.Errorf("GET /pricing Location = %q", loc)
 	}
 
+	for typed, visited := range map[string]string{
+		"/caf%C3%A9":          "/caf%C3%A9",
+		"/меню":               "/%D0%BC%D0%B5%D0%BD%D1%8E/",
+		"/wiki/What_is_Go%3F": "/wiki/What_is_Go%3F?from=search",
+	} {
+		if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: typed, PageID: &hello.ID}); err != nil {
+			t.Fatal(err)
+		}
+		w = httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", visited, nil))
+		if loc := w.Header().Get("Location"); loc != "/hello" {
+			t.Errorf("GET %s = %d to %q, want the redirect that was entered as %s", visited, w.Code, loc, typed)
+		}
+	}
+
 	// A live page wins. The store refuses such a redirect, so it is inserted directly.
 	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/hello", URL: "/elsewhere"}).Error; err != nil {
 		t.Fatal(err)

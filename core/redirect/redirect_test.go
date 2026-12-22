@@ -77,16 +77,23 @@ func mkPage(t *testing.T, pages *page.Store, parent *page.BasePage, slug string)
 
 func TestNormalizePath(t *testing.T) {
 	cases := map[string]string{
-		"/about-us":                  "/about-us",
-		"about-us":                   "/about-us",
-		"/about-us/":                 "/about-us",
-		"//about-us//team//":         "/about-us/team",
-		"/about-us?utm_source=email": "/about-us",
-		"/about-us#contact":          "/about-us",
-		"https://example.com/about":  "/about",
-		"":                           "",
-		"/":                          "/",
-		"   /spaced/  ":              "/spaced",
+		"/about-us":                         "/about-us",
+		"about-us":                          "/about-us",
+		"/about-us/":                        "/about-us",
+		"//about-us//team//":                "/about-us/team",
+		"/about-us?utm_source=email":        "/about-us",
+		"/about-us#contact":                 "/about-us",
+		"https://example.com/about":         "/about",
+		"":                                  "",
+		"/":                                 "/",
+		"   /spaced/  ":                     "/spaced",
+		"/caf%C3%A9/men%C3%BC":              "/café/menü",
+		"https://example.com/caf%C3%A9?x=1": "/café",
+		"/what-is-go%3F":                    "/what-is-go?",
+		"/50%-off":                          "/50%-off",
+		"/%FF":                              "/%FF",
+		"/nul%00":                           "/nul%00",
+		"/to/https://example.com/x":         "/to/https:/example.com/x",
 	}
 	for in, want := range cases {
 		if got := redirect.NormalizePath(in); got != want {
@@ -149,6 +156,30 @@ func TestCreateValidates(t *testing.T) {
 	chain := &redirect.Redirect{SiteID: site.ID, OldPath: "/old-prices", URL: "/prices"}
 	if err := store.Create(ctx, chain); err != nil {
 		t.Errorf("a URL destination naming a redirected path = %v, want accepted", err)
+	}
+}
+
+func TestImportInOneTransactionSkipsTakenPaths(t *testing.T) {
+	store, pages, site, _ := newEnv(t)
+	ctx := context.Background()
+	paths := []string{"/one", "/two", "/one/", "/three"}
+	taken := 0
+	err := pages.DB().Transaction(func(tx *gorm.DB) error {
+		for _, path := range paths {
+			err := redirect.NewStore(tx).Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: path, URL: "/new"})
+			if errors.Is(err, redirect.ErrExists) {
+				taken++
+			} else if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil || taken != 1 {
+		t.Fatalf("the import = %v with %d taken paths, want 1", err, taken)
+	}
+	if stored, err := store.List(ctx, site.ID); err != nil || len(stored) != 3 {
+		t.Errorf("stored %d redirects (%v), want 3", len(stored), err)
 	}
 }
 

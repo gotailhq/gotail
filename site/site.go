@@ -229,7 +229,7 @@ func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID u
 	if h.redirects == nil || siteID == 0 {
 		return false
 	}
-	res, ok := h.redirects.Resolve(r.Context(), siteID, r.URL.Path)
+	res, ok := h.redirects.Resolve(r.Context(), siteID, r.URL.EscapedPath())
 	if !ok {
 		return false
 	}

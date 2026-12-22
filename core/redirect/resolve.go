@@ -34,7 +34,7 @@ func (r Resolution) Target() string {
 
 const maxHops = 10
 
-// Resolve follows the redirect for a site-relative path, and any redirects it leads to.
+// Resolve follows the redirect for the path of an address, and any redirects it leads to.
 // It returns false when there is none, when it loops, and when it ends at a page that is
 // gone or not published.
 func (s *Store) Resolve(ctx context.Context, siteID uint, path string) (Resolution, bool) {
