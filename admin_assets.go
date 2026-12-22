@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 )
@@ -43,7 +43,6 @@ type adminExtras struct {
 	mu      sync.Mutex
 	dev     bool                  // serve under the registered names, revalidated
 	assets  map[string]adminAsset // path under /admin/, e.g. "ext/dashboard.js"
-	sums    map[string]string     // content hash -> the one path that loads it
 	scripts []string              // asset paths and URLs, in load order
 	styles  []string
 	tags    []byte // the tags the shell carries
@@ -57,7 +56,7 @@ type adminAsset struct {
 }
 
 func newAdminExtras(dev bool) *adminExtras {
-	x := &adminExtras{dev: dev, assets: map[string]adminAsset{}, sums: map[string]string{}}
+	x := &adminExtras{dev: dev, assets: map[string]adminAsset{}}
 	x.registerScript("gotail-bootstrap.js", []byte(adminBootstrap))
 	return x
 }
@@ -72,43 +71,43 @@ func (a *App) RegisterAdminStyle(name string, style []byte) {
 	a.extras.registerStyle(name, style)
 }
 
-func (x *adminExtras) registerScript(name string, body []byte) string {
-	return x.add(name, body, "text/javascript; charset=utf-8", ".js")
+func (x *adminExtras) registerScript(name string, body []byte) {
+	x.add(name, body, "text/javascript; charset=utf-8", ".js")
 }
 
-func (x *adminExtras) registerStyle(name string, body []byte) string {
-	return x.add(name, body, "text/css; charset=utf-8", ".css")
+func (x *adminExtras) registerStyle(name string, body []byte) {
+	x.add(name, body, "text/css; charset=utf-8", ".css")
 }
 
-// add stores an asset under its sanitized name and returns the path it is served at.
-func (x *adminExtras) add(name string, body []byte, mime, ext string) string {
-	clean := strings.ReplaceAll(name, "\\", "/")
-	base := strings.TrimSuffix(path.Base(clean), path.Ext(path.Base(clean)))
+// add stores an asset under its file name. The next one with that name gets a number, and
+// the same bytes are only loaded once.
+func (x *adminExtras) add(name string, body []byte, mime, ext string) {
+	base := path.Base(strings.ReplaceAll(name, "\\", "/"))
+	base = strings.TrimSuffix(base, path.Ext(base))
 	if base == "" || base == "." || base == ".." {
 		base = "asset"
 	}
-	p := "ext/" + base + ext
-
-	sum := sha256.Sum256(body)
-	sumHex := hex.EncodeToString(sum[:8])
+	hash := sha256.Sum256(body)
+	sum := hex.EncodeToString(hash[:8])
 
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.assets[p] = adminAsset{body: body, mime: mime, sum: sumHex}
-	if _, loaded := x.sums[sumHex]; loaded {
-		// The same bytes are already loaded under another name.
-		return p
+	for _, a := range x.assets {
+		if a.sum == sum && a.mime == mime {
+			return
+		}
 	}
-	x.sums[sumHex] = p
-	list := &x.scripts
+	p := "ext/" + base + ext
+	for n := 2; x.assets[p].sum != ""; n++ {
+		p = fmt.Sprintf("ext/%s-%d%s", base, n, ext)
+	}
+	x.assets[p] = adminAsset{body: body, mime: mime, sum: sum}
 	if ext == ".css" {
-		list = &x.styles
-	}
-	if !slices.Contains(*list, p) {
-		*list = append(*list, p)
+		x.styles = append(x.styles, p)
+	} else {
+		x.scripts = append(x.scripts, p)
 	}
 	x.rebuildLocked()
-	return p
 }
 
 // addURLs adds the URLs from Config, which are linked but not served from here.

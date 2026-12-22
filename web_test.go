@@ -419,6 +419,29 @@ func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 	}
 }
 
+func TestScriptsWithOneNameAreAllLoaded(t *testing.T) {
+	app := adminExtrasApp(t, Config{Debug: true})
+	for _, name := range []string{"blog/admin.js", "shop/admin.js", "admin.js"} {
+		app.RegisterAdminScript(name, []byte("// "+name))
+	}
+	app.RegisterAdminStyle("admin.css", []byte("/* style */"))
+
+	shell := serveAdmin(app, "/admin/").Body.String()
+	for path, want := range map[string]string{
+		"/admin/ext/admin.js":   "// blog/admin.js",
+		"/admin/ext/admin-2.js": "// shop/admin.js",
+		"/admin/ext/admin-3.js": "// admin.js",
+		"/admin/ext/admin.css":  "/* style */",
+	} {
+		if got := serveAdmin(app, path).Body.String(); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+		if strings.Count(shell, `"`+path+`"`) != 1 {
+			t.Errorf("the admin does not load %s once:\n%s", path, shell)
+		}
+	}
+}
+
 func TestAdminAssetsInDevelopment(t *testing.T) {
 	app := adminExtrasApp(t, Config{Debug: true})
 	app.RegisterAdminScript("dashboard.js", []byte("window.gotailAdmin.ready(function () {});\n"))
