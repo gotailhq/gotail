@@ -90,7 +90,7 @@ class Page {
       this.waiting.delete(msg.id);
       msg.error ? fail(new Error(msg.error.message)) : done(msg.result);
     } else if (msg.method === "Page.javascriptDialogOpening") {
-      this.send("Page.handleJavaScriptDialog", { accept: true });
+      this.send("Page.handleJavaScriptDialog", { accept: true, promptText: this.answer });
     } else if (msg.method === "Runtime.exceptionThrown") {
       const d = msg.params.exceptionDetails;
       this.errors.push(d.exception?.description ?? d.text);

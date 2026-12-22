@@ -84,6 +84,33 @@ function caretAt(root: HTMLElement, offset: number) {
   selection?.addRange(range);
 }
 
+// linkTarget completes an address typed without https:// or mailto:.
+function linkTarget(typed: string): string {
+  const url = typed.trim();
+  if (/^[^\s/@]+@[^\s/@]+$/.test(url)) return `mailto:${url}`;
+  return /^[\w-]+(\.[\w-]+)+([/?#:]|$)/.test(url) ? `https://${url}` : url;
+}
+
+function wrapTypedLine(root: HTMLElement) {
+  let line = window.getSelection()?.anchorNode;
+  while (line && line.parentNode !== root) line = line.parentNode;
+  if (line && !BLOCKS.has(line.nodeName) && !KEPT.has(line.nodeName)) document.execCommand("formatBlock", false, "p");
+}
+
+// toggleList repairs what Chrome does: it moves the caret, and puts the list in a paragraph.
+function toggleList(root: HTMLElement) {
+  const s = window.getSelection();
+  if (!s) return;
+  const { anchorOffset: caret, isCollapsed } = s;
+  const line = s.anchorNode?.nodeValue;
+  document.execCommand("insertUnorderedList");
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = s;
+  root.querySelectorAll("p > ul").forEach((list) => list.parentElement?.replaceWith(...list.parentElement.childNodes));
+  if (!(anchorNode instanceof Text) || !focusNode) return;
+  if (isCollapsed && line === anchorNode.nodeValue) s.collapse(anchorNode, caret);
+  else s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+}
+
 export function RichTextEditor({ html, onChange, name = "" }: { html: string; onChange: (html: string) => void; name?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [sourceMode, setSourceMode] = useState(false);
@@ -95,6 +122,7 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
     const el = ref.current;
     if (!el || document.activeElement === el) return;
     if (!sourceMode && el.innerHTML !== html) el.innerHTML = html;
+    document.execCommand("defaultParagraphSeparator", false, "p");
   }, [html, sourceMode]);
 
   const write = (value: string) => {
@@ -107,6 +135,14 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
     ref.current?.focus();
     document.execCommand(cmd, false, arg);
     if (ref.current) onChange(ref.current.innerHTML);
+  };
+
+  const makeList = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    toggleList(el);
+    onChange(el.innerHTML);
   };
 
   const toggleSource = () => {
@@ -133,13 +169,13 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
         <IconAction label="Bold" icon={<BoldIcon className="size-4" />} onPress={() => exec("bold")} isDisabled={sourceMode} onMouseDown={keepSelection} />
         <IconAction label="Italic" icon={<ItalicIcon className="size-4" />} onPress={() => exec("italic")} isDisabled={sourceMode} onMouseDown={keepSelection} />
         <IconAction label="Heading" icon={<HeadingIcon className="size-4" />} onPress={() => exec("formatBlock", "h2")} isDisabled={sourceMode} onMouseDown={keepSelection} />
-        <IconAction label="Bulleted list" icon={<ListIcon className="size-4" />} onPress={() => exec("insertUnorderedList")} isDisabled={sourceMode} onMouseDown={keepSelection} />
+        <IconAction label="Bulleted list" icon={<ListIcon className="size-4" />} onPress={makeList} isDisabled={sourceMode} onMouseDown={keepSelection} />
         <IconAction
           label="Insert link"
           isDisabled={sourceMode}
           icon={<LinkIcon className="size-4" />}
           onPress={() => {
-            const url = window.prompt("Link URL");
+            const url = linkTarget(window.prompt("Link URL") ?? "");
             if (url) exec("createLink", url);
           }}
           onMouseDown={keepSelection}
@@ -181,7 +217,9 @@ export function RichTextEditor({ html, onChange, name = "" }: { html: string; on
         data-placeholder="Write the content…"
         className={`editor-surface p-3 text-base outline-none sm:text-sm ${sourceMode ? "hidden" : "min-h-36"}`}
         onInput={() => {
-          if (ref.current) onChange(ref.current.innerHTML);
+          if (!ref.current) return;
+          wrapTypedLine(ref.current);
+          onChange(ref.current.innerHTML);
         }}
       />
       {sourceMode && (

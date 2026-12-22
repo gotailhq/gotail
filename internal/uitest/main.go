@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail"
 	"github.com/gotailhq/gotail/core/media"
@@ -128,6 +131,8 @@ func main() {
 	_, err = app.CreateSuperuser("admin@example.com", "secret123", "Ada", "Admin")
 	check(err)
 
+	addPageWithRemovedBlock(db)
+
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	check(err)
 	go func() { check(http.Serve(l, app.Handler())) }()
@@ -135,6 +140,19 @@ func main() {
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	_ = app.Close()
 	_ = os.RemoveAll(dir)
+}
+
+func addPageWithRemovedBlock(db *gorm.DB) {
+	old := &article{Headline: "Old", Notes: "Note", Body: "<p>Text</p>", Rating: 3}
+	old.Title, old.Slug = "Old blocks", "old-blocks"
+	old.Parts.Items = []streamfield.TypedBlock{
+		{Type: "gone", Value: json.RawMessage(`{"a":1}`)},
+		{Type: "char", Value: json.RawMessage(`"Stays"`)},
+	}
+	pages := page.NewStore(db)
+	root, err := pages.EnsureAbstractRoot(context.Background())
+	check(err)
+	check(pages.CreatePage(context.Background(), root, old))
 }
 
 func check(err error) {

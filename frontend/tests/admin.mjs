@@ -217,6 +217,44 @@ check("a formatting button in source view keeps the source", async (page) => {
   return same(await field(page, path, "body"), "<p>From the source</p>");
 });
 
+check("lines typed in the rich text editor stay apart", async (page) => {
+  const path = await newPage(page, { body: "<br>" });
+  await page.open(path, ".editor-surface");
+  await page.run(() => document.querySelector(".editor-surface").focus());
+  for (const key of ["a", "Enter", "b"]) await page.key(key, key === "Enter" ? key : `Key${key.toUpperCase()}`);
+  await page.click("Bulleted list");
+  await page.key("c", "KeyC");
+  await page.save();
+  await toast(page, "Draft saved");
+  return same(await field(page, path, "body"), "<p>a</p><ul><li>bc</li></ul>");
+});
+
+check("a link typed without https leads to the site", async (page) => {
+  const got = [];
+  for (const typed of ["example.com/a", "/about/", "a@example.com", "https://b.example"]) {
+    const path = await newPage(page);
+    await page.open(path, ".editor-surface p");
+    await page.run(() => getSelection().selectAllChildren(document.querySelector(".editor-surface p")));
+    page.answer = typed;
+    await page.click("Insert link");
+    await page.save();
+    await toast(page, "Draft saved");
+    got.push((await field(page, path, "body")).match(/href="([^"]*)"/)?.[1]);
+  }
+  return same(got, ["https://example.com/a", "/about/", "mailto:a@example.com", "https://b.example"]);
+});
+
+check("a block whose type is gone can be removed", async (page) => {
+  const { body } = await page.api("GET", "/pages?flat=true&q=Old%20blocks");
+  const path = `/pages/${body.rows[0].id}`;
+  await page.open(path, "[aria-label='Remove block']");
+  await page.click("[aria-label='Remove block']");
+  await toast(page, "Unsaved edits");
+  await page.save();
+  await toast(page, "Draft saved");
+  return same(JSON.parse(await field(page, path, "parts")).items, [{ type: "char", value: "Stays" }]);
+});
+
 check("the year of a date can be typed again", async (page) => {
   const path = await newPage(page, { starts: "2024-03-14" });
   await page.open(path, "[data-type=year]");
