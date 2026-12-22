@@ -508,6 +508,9 @@ func (a *App) Setup() {
 }
 
 func (a *App) setup() error {
+	if err := checkTables(); err != nil {
+		return err
+	}
 	var models []any
 	for _, reg := range snippet.AllSnippets() {
 		models = append(models, reg.Proto)
@@ -736,7 +739,6 @@ func (a *App) SiteRoot(ctx context.Context) (*page.Site, *page.BasePage, error) 
 	return site, root, nil
 }
 
-// resolvePageURL returns a live page's URL.
 func (a *App) resolvePageURL(ctx context.Context, id uint) (string, error) {
 	base, err := a.pages.GetPage(ctx, id)
 	if err != nil || !base.Live {
