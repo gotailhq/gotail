@@ -31,8 +31,7 @@ type Store struct {
 	baseURL string
 	// postgres is true on PostgreSQL, whose path column is an ltree rather than text.
 	postgres bool
-	// writes counts the sites this Store has written.
-	writes atomic.Int64
+	sites    atomic.Pointer[siteTable]
 	// gens carries the counters of a shared cache, when one is set.
 	gens *cache.Generations
 }
@@ -101,18 +100,18 @@ func (s *Store) withoutSubtreesWhere(q *gorm.DB, paths []string) *gorm.DB {
 // SetBaseURL sets the public base URL, e.g. "https://example.com".
 func (s *Store) SetBaseURL(baseURL string) { s.baseURL = strings.TrimRight(baseURL, "/") }
 
-// stampURLBases fills in each page's URL base, resolving the site root once for all.
+// stampURLBases fills in each page's URL base.
 func (s *Store) stampURLBases(ctx context.Context, pages ...*BasePage) {
 	if len(pages) == 0 {
 		return
 	}
-	root, err := defaultRootPath(ctx, s.db)
+	sites, err := s.siteTable(ctx)
 	if err != nil {
 		return
 	}
 	for _, p := range pages {
 		if p != nil {
-			*p = p.WithURLBase(root, s.baseURL)
+			p.urlBase = sites.urlBaseOf(p.Path, s.baseURL)
 		}
 	}
 }
@@ -122,12 +121,12 @@ func (s *Store) stampURLs(ctx context.Context, pages []BasePage) {
 	if len(pages) == 0 {
 		return
 	}
-	root, err := defaultRootPath(ctx, s.db)
+	sites, err := s.siteTable(ctx)
 	if err != nil {
 		return
 	}
 	for i := range pages {
-		pages[i] = pages[i].WithURLBase(root, s.baseURL)
+		pages[i].urlBase = sites.urlBaseOf(pages[i].Path, s.baseURL)
 	}
 }
 

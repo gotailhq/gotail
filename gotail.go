@@ -136,7 +136,6 @@ type App struct {
 	fallbacksWired atomic.Bool
 	setupDone      atomic.Bool
 	publicSite     atomic.Bool
-	defaultSite    atomic.Pointer[siteRoot]
 }
 
 // DefaultAdminCSP is the admin's content security policy. Inline styles are allowed
@@ -726,24 +725,13 @@ func (a *App) resolveImageType(ctx context.Context, id uint) (string, error) {
 	return img.MimeType, nil
 }
 
-// ReloadSite drops the default site that SiteRoot caches, for code that changes the
-// sites table with SQL. It does not drop the public site's own cache.
-func (a *App) ReloadSite() {
-	a.defaultSite.Store(nil)
-}
+// ReloadSite makes every part of the app read the sites again, for code that changes the
+// sites table with SQL.
+func (a *App) ReloadSite() { a.pages.ReloadSites(context.Background()) }
 
 // SiteRoot returns the default site and the page that serves "/" for it. A project with
-// several sites uses page.Store.FindSiteForRequest instead.
+// several sites uses page.Store.SiteForHost instead.
 func (a *App) SiteRoot(ctx context.Context) (*page.Site, *page.BasePage, error) {
-	return a.siteAndRoot(ctx)
-}
-
-// siteAndRoot resolves the default site and its root page, cached until SiteStamp changes.
-func (a *App) siteAndRoot(ctx context.Context) (*page.Site, *page.BasePage, error) {
-	stamp := a.pages.SiteStamp(ctx)
-	if v := a.defaultSite.Load(); v != nil && v.stamp == stamp {
-		return &v.site, &v.root, nil
-	}
 	site, err := a.pages.FindDefaultSite(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -752,28 +740,16 @@ func (a *App) siteAndRoot(ctx context.Context) (*page.Site, *page.BasePage, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	a.defaultSite.Store(&siteRoot{stamp: stamp, site: *site, root: *root})
 	return site, root, nil
 }
 
-// siteRoot is the cached default site, with the stamp it was read at.
-type siteRoot struct {
-	stamp string
-	site  page.Site
-	root  page.BasePage
-}
-
-// resolvePageURL returns a live page's path, relative to the default site's root.
+// resolvePageURL returns a live page's URL.
 func (a *App) resolvePageURL(ctx context.Context, id uint) (string, error) {
 	base, err := a.pages.GetPage(ctx, id)
 	if err != nil || !base.Live {
 		return "", fmt.Errorf("page %d is not live", id)
 	}
-	if _, root, err := a.siteAndRoot(ctx); err == nil {
-		return page.RelativeURL(root.Path, base.Path), nil
-	}
-	// No site yet: measure from the top of the tree, as GetURL does.
-	return page.RelativeURL(page.Ltree(page.RootPath), base.Path), nil
+	return base.GetURL(), nil
 }
 
 // ensureRootAndSite gives an empty page tree its abstract root, a published homepage and

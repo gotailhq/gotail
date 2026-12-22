@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -39,8 +40,6 @@ type Handler struct {
 	redirects *redirect.Store
 	// logger falls back to slog.Default when nil.
 	logger *slog.Logger
-	// roots caches the root page of each hostname: hostname -> *rootEntry.
-	roots sync.Map
 	// cache holds rendered pages, when the app has one.
 	cache cache.Cache
 }
@@ -135,21 +134,18 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) { h.servePag
 // wins over a redirect.
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	site, ok := h.siteRoot(ctx, r.Host)
-	if !ok {
-		h.notFound(w, r)
+	site, err := h.site(r)
+	if err != nil {
+		h.failed(w, r, err)
 		return
 	}
-	path := site.path
-	for _, seg := range strings.Split(strings.Trim(r.URL.Path, "/"), "/") {
-		if seg == "" {
-			continue
-		}
-		path = path.ChildPath(seg)
+	base, err := h.pages.GetPageByPath(ctx, site.RootPath.PathForURL(r.URL.Path))
+	if err != nil && !errors.Is(err, page.ErrNotFound) {
+		h.serverError(w, r, err)
+		return
 	}
-	base, err := h.pages.GetPageByPath(ctx, path)
 	if err != nil || !base.Live {
-		if h.serveRedirect(w, r, site.id) {
+		if h.serveRedirect(w, r, site.ID) {
 			return
 		}
 		h.notFound(w, r)
@@ -245,55 +241,23 @@ func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID u
 	return true
 }
 
-// siteRoot returns the site for host, cached per hostname until SiteStamp changes.
-func (h *Handler) siteRoot(ctx context.Context, host string) (rootEntryValue, bool) {
-	key := strings.ToLower(strings.TrimSpace(host))
-	if i := strings.IndexByte(key, ':'); i >= 0 {
-		key = key[:i] // the port does not take part in matching
+// site returns the site that answers a request, or page.ErrNotFound when none does.
+func (h *Handler) site(r *http.Request) (page.SiteTree, error) {
+	site, err := h.pages.SiteForHost(r.Context(), r.Host)
+	if errors.Is(err, page.ErrNoSite) || err == nil && (site.RootPath == "" || site.RootPath == page.RootPath) {
+		// The top of the tree is no page, so a site cannot serve it.
+		return site, page.ErrNotFound
 	}
-	stamp := h.pages.SiteStamp(ctx)
-	if cached, ok := h.roots.Load(key); ok {
-		if e, stale := cached.(*rootEntry); !stale || e.stamp != stamp {
-			h.roots.Delete(key)
-		} else {
-			return rootEntryValue{path: e.path, id: e.siteID, name: e.name}, e.path != ""
-		}
-	}
-	resolved, err := h.toRootPath(ctx, host)
-	if err != nil {
-		return rootEntryValue{}, false
-	}
-	h.roots.Store(key, &rootEntry{stamp: stamp, path: resolved.path, siteID: resolved.id, name: resolved.name})
-	return resolved, resolved.path != ""
+	return site, err
 }
 
-// rootEntryValue is the site found for a host, with the path of its root page.
-type rootEntryValue struct {
-	path page.Ltree
-	id   uint
-	name string
-}
-
-// rootEntry is a cached rootEntryValue, with the stamp it was read at.
-type rootEntry struct {
-	stamp  string
-	path   page.Ltree
-	siteID uint
-	name   string
-}
-
-// toRootPath looks up the site for host, without the cache.
-func (h *Handler) toRootPath(ctx context.Context, host string) (rootEntryValue, error) {
-	site, err := h.pages.FindSiteForRequest(ctx, host)
-	if err != nil {
-		return rootEntryValue{}, err
+// failed answers 404 when something was not found, and 500 for any other error.
+func (h *Handler) failed(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, page.ErrNotFound) {
+		h.notFound(w, r)
+		return
 	}
-	root, err := h.pages.GetPage(ctx, site.RootPageID)
-	if err != nil || page.IsRoot(root) {
-		// A site must point at a real page; the abstract root serves nothing.
-		return rootEntryValue{}, page.ErrNotFound
-	}
-	return rootEntryValue{path: root.Path, id: site.ID, name: site.SiteName}, nil
+	h.serverError(w, r, err)
 }
 
 // serveMedia serves a stored file by its storage path: images inline, other files as
@@ -348,35 +312,25 @@ func attachment(name, ext string) string {
 	return mime.FormatMediaType("attachment", map[string]string{"filename": name})
 }
 
-// sitemap lists the live pages under the default site's root.
+// sitemap lists the live pages of the site that have a template.
 func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	site, err := h.pages.FindDefaultSite(ctx)
+	site, err := h.site(r)
 	if err != nil {
-		h.serverError(w, r, err)
+		h.failed(w, r, err)
 		return
 	}
-	root, err := h.pages.GetPage(ctx, site.RootPageID)
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	pages, err := h.pages.AllLivePages(ctx)
+	pages, err := h.pages.AllLivePages(r.Context())
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
 	entries := make([]seo.SitemapEntry, 0, len(pages))
 	for _, p := range pages {
-		if urlPath := page.RelativeURL(root.Path, p.Path); urlPath != "" {
-			entries = append(entries, seo.SitemapEntry{
-				URLPath: strings.TrimPrefix(urlPath, "/"),
-				LastMod: p.UpdatedAt,
-				NoIndex: p.NoIndex,
-			})
+		if url := page.RelativeURL(site.RootPath, p.Path); url != "" && page.HasTemplate(p.ContentType) {
+			entries = append(entries, seo.SitemapEntry{URLPath: strings.TrimPrefix(url, "/"), LastMod: p.UpdatedAt, NoIndex: p.NoIndex})
 		}
 	}
-	xml, err := seo.SitemapXML(seo.SitemapFromPages(h.baseURL, entries))
+	xml, err := seo.SitemapXML(seo.SitemapFromPages(h.origin(r, site.Site), entries))
 	if err != nil {
 		h.serverError(w, r, err)
 		return
@@ -385,8 +339,24 @@ func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) robots(w http.ResponseWriter, r *http.Request) {
-	body := fmt.Sprintf("User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n", strings.TrimRight(h.baseURL, "/"))
+	site, err := h.site(r)
+	if err != nil && !errors.Is(err, page.ErrNotFound) {
+		h.serverError(w, r, err)
+		return
+	}
+	body := fmt.Sprintf("User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n", h.origin(r, site.Site))
 	writeBody(w, http.StatusOK, "text/plain; charset=utf-8", []byte(body))
+}
+
+// origin is the site's public base URL, or the request's own when none is configured.
+func (h *Handler) origin(r *http.Request, site page.Site) string {
+	if base := site.BaseURL(strings.TrimRight(h.baseURL, "/")); base != "" {
+		return base
+	}
+	if r.TLS != nil {
+		return "https://" + r.Host
+	}
+	return "http://" + r.Host
 }
 
 func writeBody(w http.ResponseWriter, status int, contentType string, body []byte) {

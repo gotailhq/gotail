@@ -1,0 +1,99 @@
+package page_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/gotailhq/gotail/core/page"
+)
+
+func TestURLsWithSeveralSites(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	s.SetBaseURL("https://main.example/")
+
+	home, shop := mustCreate(t, s, root, "home"), mustCreate(t, s, root, "shop")
+	about, cart := mustCreate(t, s, home.GetBasePage(), "about"), mustCreate(t, s, shop.GetBasePage(), "cart")
+	stray := mustCreate(t, s, root, "stray")
+	if err := s.CreateSite(ctx, &page.Site{Hostname: "main.example", RootPageID: home.ID, IsDefaultSite: true}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(p *page.BasePage, url, absolute string) {
+		t.Helper()
+		stored, err := s.GetPage(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := stored.GetURL(); got != url {
+			t.Errorf("GetURL of %s = %q, want %q", p.Slug, got, url)
+		}
+		if got := stored.GetAbsoluteURL(); got != absolute {
+			t.Errorf("GetAbsoluteURL of %s = %q, want %q", p.Slug, got, absolute)
+		}
+	}
+	check(about.GetBasePage(), "/about", "https://main.example/about")
+	check(cart.GetBasePage(), "", "")
+
+	second := page.Site{Hostname: "shop.example", RootPageID: shop.ID}
+	if err := s.CreateSite(ctx, &second); err != nil {
+		t.Fatal(err)
+	}
+	// A path would lead to the wrong site from a page of the other one.
+	check(home.GetBasePage(), "https://main.example/", "https://main.example/")
+	check(about.GetBasePage(), "https://main.example/about", "https://main.example/about")
+	check(shop.GetBasePage(), "https://shop.example/", "https://shop.example/")
+	check(cart.GetBasePage(), "https://shop.example/cart", "https://shop.example/cart")
+	check(stray.GetBasePage(), "", "")
+
+	second.Port = 8443
+	if err := s.UpdateSite(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	check(cart.GetBasePage(), "http://shop.example:8443/cart", "http://shop.example:8443/cart")
+}
+
+func TestSiteForHost(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	if _, err := s.SiteForHost(ctx, "any.example"); err != page.ErrNoSite {
+		t.Errorf("without sites the error is %v, want ErrNoSite", err)
+	}
+	home, shop := mustCreate(t, s, root, "home"), mustCreate(t, s, root, "shop")
+	for _, site := range []page.Site{
+		{Hostname: "main.example", RootPageID: home.ID, IsDefaultSite: true},
+		{Hostname: "::1", RootPageID: shop.ID},
+		{Hostname: "2001:db8::1", RootPageID: shop.ID},
+	} {
+		if err := s.CreateSite(ctx, &site); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for host, want := range map[string]string{
+		"main.example:8080":  "main.example",
+		"[::1]:8080":         "::1",
+		"localhost":          "::1",
+		"[2001:db8::1]:8080": "2001:db8::1",
+		"[2001:db8::2]:8080": "main.example",
+		"unknown.example":    "main.example",
+	} {
+		got, err := s.SiteForHost(ctx, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Hostname != want {
+			t.Errorf("%s is served by %s, want %s", host, got.Hostname, want)
+		}
+	}
+	if got, _ := s.SiteForHost(ctx, "localhost"); got.RootPath != shop.Path {
+		t.Errorf("the root path is %s, want %s", got.RootPath, shop.Path)
+	}
+
+	// Another process, or SQL, changes the table: nothing here notices until it is told.
+	if err := s.DB().Exec("UPDATE sites SET root_page_id = ? WHERE hostname = '::1'", home.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	s.ReloadSites(ctx)
+	if got, _ := s.SiteForHost(ctx, "localhost"); got.RootPath != home.Path {
+		t.Errorf("after ReloadSites the root path is %s, want %s", got.RootPath, home.Path)
+	}
+}

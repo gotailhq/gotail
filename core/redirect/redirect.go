@@ -153,16 +153,12 @@ func (s *Store) CountByPage(ctx context.Context, pageID uint) (int64, error) {
 // checkPathFree refuses a path that a live page serves, and a destination page that is
 // not published or is served at that path.
 func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
-	site, err := s.site(ctx, r.SiteID)
+	// OldPath is relative to the site's root page, not to the top of the tree.
+	root, err := s.rootPath(ctx, r.SiteID)
 	if err != nil {
 		return err
 	}
-	// OldPath is relative to the site's root page, not to the top of the tree.
-	var root page.BasePage
-	if err := s.db.WithContext(ctx).Select("path").First(&root, site.RootPageID).Error; err != nil {
-		return fmt.Errorf("redirect: reading the site root: %w", err)
-	}
-	live, err := s.livePageAtURL(ctx, root.Path, r.OldPath)
+	live, err := s.livePageAtURL(ctx, root, r.OldPath)
 	if err != nil {
 		return err
 	}
@@ -174,7 +170,7 @@ func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 		if err != nil {
 			return err // a destination that is gone or unpublished
 		}
-		if s.urlPathOf(ctx, target.Path) == r.OldPath {
+		if page.RelativeURL(root, target.Path) == r.OldPath {
 			return ErrSelf
 		}
 	}
@@ -192,21 +188,17 @@ func (s *Store) livePageAtURL(ctx context.Context, rootPath page.Ltree, url stri
 	return n > 0, nil
 }
 
-// site loads the site a redirect belongs to.
-func (s *Store) site(ctx context.Context, siteID uint) (*page.Site, error) {
-	var out page.Site
-	if err := s.db.WithContext(ctx).First(&out, siteID).Error; err != nil {
-		return nil, fmt.Errorf("redirect: reading site %d: %w", siteID, err)
+// rootPath is the path of the page that serves "/" on a site.
+func (s *Store) rootPath(ctx context.Context, siteID uint) (page.Ltree, error) {
+	var site page.Site
+	if err := s.db.WithContext(ctx).First(&site, siteID).Error; err != nil {
+		return "", fmt.Errorf("redirect: reading site %d: %w", siteID, err)
 	}
-	return &out, nil
-}
-
-func (s *Store) pagePath(ctx context.Context, pageID uint) (page.Ltree, error) {
-	var p page.BasePage
-	if err := s.db.WithContext(ctx).Select("path").First(&p, pageID).Error; err != nil {
-		return "", fmt.Errorf("redirect: reading page %d: %w", pageID, err)
+	var root page.BasePage
+	if err := s.db.WithContext(ctx).Select("path").First(&root, site.RootPageID).Error; err != nil {
+		return "", fmt.Errorf("redirect: reading the site root: %w", err)
 	}
-	return p.Path, nil
+	return root.Path, nil
 }
 
 // validate checks that a redirect has a usable path and exactly one destination.

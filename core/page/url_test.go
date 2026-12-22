@@ -15,6 +15,7 @@ func TestGetURL(t *testing.T) {
 	store.SetBaseURL("https://example.com")
 	// For the hand-built page below, which has no URL base.
 	page.SetDefaultBaseURL("https://example.com")
+	page.UseDefaultDB(store.DB())
 	t.Cleanup(page.ResetDefaults)
 
 	section := &SectionPage{}

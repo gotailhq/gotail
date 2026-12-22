@@ -144,18 +144,15 @@ func (h *Handler) errorTemplatePath(status int) string {
 }
 
 func (h *Handler) errorData(r *http.Request, status int) ErrorData {
-	ctx := r.Context()
 	data := ErrorData{
 		Status:     status,
 		StatusText: http.StatusText(status),
 		Title:      strconv.Itoa(status) + " " + http.StatusText(status),
 		Path:       r.URL.Path,
 	}
-	root, ok := h.siteRoot(ctx, r.Host)
-	if !ok {
-		return data
+	if site, err := h.pages.SiteForHost(r.Context(), r.Host); err == nil {
+		data.SiteName = site.SiteName
 	}
-	data.SiteName = root.name
 	return data
 }
 

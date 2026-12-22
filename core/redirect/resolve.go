@@ -10,7 +10,7 @@ import (
 
 // Resolution is where a path leads: either a page or a literal address.
 type Resolution struct {
-	// PageID is set when the destination is a page, and Path is that page's URL.
+	// PageID is set when the destination is a page, and Path is its URL from the site asked.
 	PageID uint
 	Path   string
 	// URL is set when the destination is a literal address.
@@ -71,7 +71,7 @@ func (s *Store) Resolve(ctx context.Context, siteID uint, path string) (Resoluti
 		if err != nil {
 			return Resolution{}, false // deleted, or a draft: not a public destination
 		}
-		return Resolution{PageID: *r.PageID, Path: s.urlPathOf(ctx, target.Path), Temporary: r.Temporary}, true
+		return Resolution{PageID: *r.PageID, Path: s.urlFrom(ctx, siteID, target), Temporary: r.Temporary}, true
 	}
 	return Resolution{}, false
 }
@@ -116,29 +116,13 @@ func (s *Store) livePage(ctx context.Context, pageID uint) (*page.BasePage, erro
 	return &p, nil
 }
 
-// urlPathOf is the public URL of a tree path, relative to the default site's root page:
-// "root.home.about" -> "/about".
-func (s *Store) urlPathOf(ctx context.Context, nodePath page.Ltree) string {
-	root, err := s.defaultRootPath(ctx)
-	if err != nil {
-		return ""
+// urlFrom is the URL of a page for a visitor of the given site: a path on that site, or the
+// whole address when another site serves the page.
+func (s *Store) urlFrom(ctx context.Context, siteID uint, target *page.BasePage) string {
+	if root, err := s.rootPath(ctx, siteID); err == nil {
+		if url := page.RelativeURL(root, target.Path); url != "" {
+			return url
+		}
 	}
-	if url := page.RelativeURL(root, nodePath); url != "" {
-		return url
-	}
-	return "/"
-}
-
-// defaultRootPath is the path of the default site's root page.
-func (s *Store) defaultRootPath(ctx context.Context) (page.Ltree, error) {
-	var site page.Site
-	err := s.db.WithContext(ctx).Where("is_default_site = ?", true).First(&site).Error
-	if err != nil {
-		return page.Ltree(page.RootPath), nil // no site: measure from the top
-	}
-	var root page.BasePage
-	if err := s.db.WithContext(ctx).Select("path").First(&root, site.RootPageID).Error; err != nil {
-		return page.Ltree(page.RootPath), nil
-	}
-	return root.Path, nil
+	return target.GetURL()
 }

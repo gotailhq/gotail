@@ -69,8 +69,8 @@ func (s *Server) redirectRow(ctx context.Context, site page.Site, rd redirect.Re
 	}
 	if rd.PageID != nil && *rd.PageID != 0 {
 		row.ToKind = "page"
-		var p page.BasePage
-		if err := s.db.WithContext(ctx).Select("title", "path", "live").First(&p, *rd.PageID).Error; err != nil {
+		p, err := s.pages.GetPage(ctx, *rd.PageID)
+		if err != nil {
 			row.Broken = true
 			row.To = "a page that no longer exists"
 			return row
@@ -80,7 +80,7 @@ func (s *Server) redirectRow(ctx context.Context, site page.Site, rd redirect.Re
 			row.Broken = true
 			return row
 		}
-		row.ToURL = page.RelativeURL(s.urlBase(ctx), p.Path)
+		row.ToURL = p.GetURL()
 		return row
 	}
 	row.ToKind = "url"

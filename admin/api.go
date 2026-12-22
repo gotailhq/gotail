@@ -226,29 +226,6 @@ type crumb struct {
 	Last  bool   `json:"last,omitempty"`
 }
 
-// urlBase returns the path that public URLs are computed against: the default site's root
-// page, or the tree root without a site. It is cached until a site changes.
-func (s *Server) urlBase(ctx context.Context) page.Ltree {
-	stamp := s.pages.SiteStamp(ctx)
-	if v := s.urlBasePath.Load(); v != nil && v.stamp == stamp {
-		return v.path
-	}
-	out := page.Ltree(page.RootPath)
-	if site, err := s.pages.FindDefaultSite(ctx); err == nil {
-		if root, err := s.pages.GetPage(ctx, site.RootPageID); err == nil {
-			out = root.Path
-		}
-	}
-	s.urlBasePath.Store(&urlBaseEntry{stamp: stamp, path: out})
-	return out
-}
-
-// urlBaseEntry is the cached URL base and the site stamp it was resolved for.
-type urlBaseEntry struct {
-	stamp string
-	path  page.Ltree
-}
-
 // pageBreadcrumbs returns the trail from "Pages" to the page, without the hidden root.
 func (s *Server) pageBreadcrumbs(ctx context.Context, base *page.BasePage) []crumb {
 	out := []crumb{{Label: "Pages", URL: "/pages"}}

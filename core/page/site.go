@@ -16,7 +16,8 @@ import (
 // ErrNoSite is returned when no site matches the host and there is no default site.
 var ErrNoSite = errors.New("page: no site for host")
 
-// Site maps a hostname to the page that serves "/" for it. Port is stored but not used.
+// Site maps a hostname to the page that serves "/" for it. A Port other than 80 and 443
+// becomes part of its URLs.
 type Site struct {
 	ID            uint   `gorm:"primaryKey" json:"id"`
 	Hostname      string `gorm:"size:255;uniqueIndex" json:"hostname"`
@@ -32,10 +33,10 @@ func (Site) TableName() string { return "sites" }
 // localSiteVersion counts the site changes made by every Store in this process.
 var localSiteVersion atomic.Int64
 
-// SiteStamp changes when this Store, or one that shares its cache, changes a site.
+// SiteStamp changes when a Store of this process, or one that shares its cache, changes a
+// site.
 func (s *Store) SiteStamp(ctx context.Context) string {
-	local := strconv.FormatInt(s.writes.Load(), 10)
-	return local + "." + s.gens.Stamp(ctx, cache.ScopeSites)
+	return strconv.FormatInt(localSiteVersion.Load(), 10) + "." + s.gens.Stamp(ctx, cache.ScopeSites)
 }
 
 // loopbackHosts are the names of the local machine that a site may use.
@@ -80,34 +81,19 @@ func loopbackName(host string) bool {
 
 // siteChanged invalidates every cache derived from the sites table.
 func (s *Store) siteChanged(ctx context.Context) {
-	s.writes.Add(1)
 	localSiteVersion.Add(1)
 	if err := s.gens.Bump(ctx, cache.ScopeSites); err != nil {
 		slog.Error("gotail page: bumping the sites counter", "error", err)
 	}
 }
 
-// FindSiteForRequest finds the site for a request host: an exact match, then another name
-// of the loopback host, then the default site. The port is ignored.
+// FindSiteForRequest is SiteForHost without the root path.
 func (s *Store) FindSiteForRequest(ctx context.Context, host string) (*Site, error) {
-	host = requestHostname(host)
-	wanted := []string{host}
-	if loopbackName(host) {
-		wanted = append(wanted, loopbackHosts...)
-	}
-	var found []Site
-	if err := s.db.WithContext(ctx).Where("hostname IN ?", wanted).Order("id").Find(&found).Error; err != nil {
+	tree, err := s.SiteForHost(ctx, host)
+	if err != nil {
 		return nil, err
 	}
-	for i := range found {
-		if strings.EqualFold(found[i].Hostname, host) {
-			return &found[i], nil
-		}
-	}
-	if len(found) > 0 {
-		return &found[0], nil
-	}
-	return s.FindDefaultSite(ctx)
+	return &tree.Site, nil
 }
 
 // FindDefaultSite returns the default site, or ErrNoSite when there is none.

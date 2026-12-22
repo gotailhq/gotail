@@ -256,6 +256,9 @@ func TestSubtreeReadIsIndexed(t *testing.T) {
 		}
 	}
 
+	if _, err := s.GetPage(ctx, root.ID); err != nil { // reads the sites, once
+		t.Fatal(err)
+	}
 	cap := &sqlCapture{}
 	db.Logger = cap
 

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
-	"sync/atomic"
 
 	"gorm.io/gorm"
 
@@ -48,8 +47,6 @@ type Server struct {
 	setupToken string // one-time first-admin setup token; empty disables /admin/setup
 	// secureCookies marks the session cookie Secure, for a site served over HTTPS.
 	secureCookies bool
-	// urlBasePath caches the path that public URLs are computed against (see urlBase).
-	urlBasePath atomic.Pointer[urlBaseEntry]
 	// revisionMax is the most revisions kept per object; zero or negative keeps them all.
 	revisionMax int
 	// maxUploadSize is in bytes; zero or negative means no limit.

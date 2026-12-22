@@ -56,8 +56,10 @@ type BasePage struct {
 // urlBase is what a page's public URL is measured from.
 type urlBase struct {
 	root  Ltree  // path of the site's root page
-	base  string // configured public base URL, e.g. "https://example.com"
+	base  string // public base URL of the site, e.g. "https://example.com"
 	known bool
+	// absolute is set when there are several sites: a path would lead to the wrong one.
+	absolute bool
 }
 
 // WithURLBase returns a copy of the page that builds its URLs from root and baseURL.
@@ -66,33 +68,32 @@ func (p BasePage) WithURLBase(root Ltree, baseURL string) BasePage {
 	return p
 }
 
-// GetURL returns the page's public URL, relative to the site root ("/" for the root
-// itself). It returns "" when the page is outside the root or the root is unknown.
+// GetURL returns the page's public URL: its path on the site ("/" for the root page), or
+// the whole address in a project with several sites. A page outside every site has none.
 func (p BasePage) GetURL() string {
-	if p.urlBase.known {
-		return RelativeURL(p.urlBase.root, p.Path)
+	from := p.urlSource()
+	path := RelativeURL(from.root, p.Path)
+	if path == "" || !from.absolute {
+		return path
 	}
-	root, err := defaultRootPath(context.Background(), nil)
-	if err != nil {
-		return ""
-	}
-	return RelativeURL(root, p.Path)
+	return from.base + path
 }
 
-// GetAbsoluteURL returns GetURL prefixed with the public base URL, if one is set.
+// GetAbsoluteURL returns the page's whole address, or GetURL when no base URL is set.
 func (p BasePage) GetAbsoluteURL() string {
-	rel := p.GetURL()
-	if rel == "" {
+	from := p.urlSource()
+	path := RelativeURL(from.root, p.Path)
+	if path == "" {
 		return ""
 	}
-	base := p.urlBase.base
-	if !p.urlBase.known {
-		base = baseURLDefault()
+	return from.base + path
+}
+
+func (p BasePage) urlSource() urlBase {
+	if p.urlBase.known {
+		return p.urlBase
 	}
-	if base == "" {
-		return rel
-	}
-	return base + rel
+	return defaultURLBase(p.Path)
 }
 
 // TableName is the single shared table for all page types.

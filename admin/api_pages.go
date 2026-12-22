@@ -34,7 +34,6 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("flat") == "true" {
 		wanted := listFilter(r.URL.Query().Get("types"))
 		liveOnly := r.URL.Query().Get("live_only") == "true"
-		urlBase := s.urlBase(ctx)
 		q := page.PageQuery{
 			ID:        p.ID,
 			Search:    p.Query,
@@ -67,7 +66,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 			if !matchesFilter(wanted, pg.ContentType) {
 				continue
 			}
-			rows = append(rows, flatRow(pg, urlBase))
+			rows = append(rows, flatRow(pg))
 		}
 		writeJSON(w, http.StatusOK, H{
 			"rows":     rows,
@@ -92,8 +91,6 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		}
 		section = &p
 	}
-
-	urlBase := s.urlBase(ctx)
 
 	// Pages being moved are left out, so that a picker cannot walk into one.
 	var excluded []string
@@ -140,7 +137,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 			ID:                    p.ID,
 			Title:                 p.Title,
 			Type:                  p.ContentType,
-			URL:                   page.RelativeURL(urlBase, p.Path),
+			URL:                   p.GetURL(),
 			Live:                  p.Live,
 			HasUnpublishedChanges: p.HasUnpublishedChanges,
 			NumChild:              p.NumChild,
@@ -170,12 +167,12 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"rows": rows, "crumbs": crumbs})
 }
 
-func flatRow(p *page.BasePage, urlBase page.Ltree) pageRow {
+func flatRow(p *page.BasePage) pageRow {
 	return pageRow{
 		ID:    p.ID,
 		Title: p.Title,
 		Type:  p.ContentType,
-		URL:   page.RelativeURL(urlBase, p.Path),
+		URL:   p.GetURL(),
 		Live:  p.Live,
 		Path:  string(p.Path),
 	}

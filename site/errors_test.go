@@ -161,8 +161,8 @@ func TestErrorPageDefaults(t *testing.T) {
 		t.Errorf("static 404 = %d %q", w.Code, w.Body.String())
 	}
 
-	// Without a sites table, the sitemap is a server error.
-	if err := env.db.Migrator().DropTable(&page.Site{}); err != nil {
+	// Without a pages table, the sitemap is a server error.
+	if err := env.db.Migrator().DropTable(&page.BasePage{}); err != nil {
 		t.Fatal(err)
 	}
 	w = env.get("/sitemap.xml", "")
@@ -191,8 +191,8 @@ func TestServerErrorPage(t *testing.T) {
 	env := newErrorEnv(t)
 	env.write(t, "templates/500.html", `<title>{{.Title}}</title><p>{{.SiteName}} is having a moment.</p>`)
 
-	// Without a sites table, the sitemap is a server error.
-	if err := env.db.Migrator().DropTable(&page.Site{}); err != nil {
+	// Without a pages table, the sitemap is a server error.
+	if err := env.db.Migrator().DropTable(&page.BasePage{}); err != nil {
 		t.Fatal(err)
 	}
 

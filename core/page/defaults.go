@@ -35,56 +35,32 @@ func ResetDefaults() {
 	defaultDB.Store(nil)
 	defaultBaseURL.Store(nil)
 	defaultGens.Store(nil)
-	cachedRootPath.Store(nil)
+	defaultSites.Store(nil)
 }
 
-// defaultRootPath returns the path URLs are measured from: the default site's root page,
-// or the top of the tree without a site. The cached answer assumes one database per
-// process.
-func defaultRootPath(ctx context.Context, db *gorm.DB) (Ltree, error) {
-	version := defaultSiteStamp(ctx)
-	if v := cachedRootPath.Load(); v != nil && v.stamp == version {
-		return v.path, nil
-	}
-	if db == nil {
-		if p := defaultDB.Load(); p != nil {
-			db = *p
+// defaultURLBase is the URL base of a page that no Store stamped. It is empty when the
+// sites cannot be read.
+func defaultURLBase(path Ltree) urlBase {
+	ctx := context.Background()
+	stamp := defaultSiteStamp(ctx)
+	sites := defaultSites.Load()
+	if sites == nil || sites.stamp != stamp {
+		db := defaultDB.Load()
+		if db == nil {
+			return urlBase{}
 		}
-	}
-	if db == nil {
-		return "", ErrNotFound
-	}
-
-	var root Ltree
-	var site Site
-	// An error counts as no site: a test may have no sites table.
-	if err := db.WithContext(ctx).Where("is_default_site = ?", true).First(&site).Error; err == nil {
-		// Not GetPage, which would call back into this function.
-		var rootPage BasePage
-		if err := db.WithContext(ctx).First(&rootPage, site.RootPageID).Error; err != nil {
-			return "", ErrNotFound
+		var err error
+		if sites, err = loadSites(ctx, *db, stamp); err != nil {
+			return urlBase{}
 		}
-		root = rootPage.Path
-	} else {
-		var top BasePage
-		if err := db.WithContext(ctx).Where("path = ?", RootPath).First(&top).Error; err != nil {
-			return "", ErrNotFound
-		}
-		root = top.Path
+		defaultSites.Store(sites)
 	}
-	cachedRootPath.Store(&rootPathEntry{stamp: version, path: root})
-	return root, nil
-}
-
-type rootPathEntry struct {
-	stamp string
-	path  Ltree
+	return sites.urlBaseOf(path, baseURLDefault())
 }
 
 var (
-	defaultGens atomic.Pointer[cache.Generations]
-	// cachedRootPath is valid while the site stamp is unchanged.
-	cachedRootPath atomic.Pointer[rootPathEntry]
+	defaultGens    atomic.Pointer[cache.Generations]
+	defaultSites   atomic.Pointer[siteTable]
 	defaultDB      atomic.Pointer[*gorm.DB]
 	defaultBaseURL atomic.Pointer[string]
 )
