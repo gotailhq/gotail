@@ -224,14 +224,14 @@ func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// apiUserGet returns an account and its edit form. Any but your own needs user:manage.
+// apiUserGet returns an account and its edit form. Any but your own needs user:view.
 func (s *Server) apiUserGet(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.loadUser(w, r)
 	if !ok {
 		return
 	}
 	self := s.isSelf(r, u.Base().ID)
-	if !self && !s.can(r, rbac.PermUserManage) {
+	if !self && !s.can(r, rbac.PermUserView) {
 		apiError(w, http.StatusForbidden, "permission denied")
 		return
 	}

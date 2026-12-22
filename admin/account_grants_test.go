@@ -47,7 +47,7 @@ func TestManagersCannotTouchSuperusers(t *testing.T) {
 func TestNobodyGrantsMoreThanTheyHold(t *testing.T) {
 	env := newEnv(t)
 	held := []string{
-		rbac.PermAdminAccess.Key(), rbac.PermUserManage.Key(),
+		rbac.PermAdminAccess.Key(), rbac.PermUserView.Key(), rbac.PermUserManage.Key(),
 		rbac.PermSettingsView.Key(), rbac.PermSettingsEdit.Key(), rbac.PermPageView.Key(),
 	}
 	group := func(session, method, path, name string, perms ...string) int {

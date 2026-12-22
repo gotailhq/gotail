@@ -4,7 +4,7 @@ import type { UserRow } from "../types";
 import { ActionButton, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader, TableSurface } from "../ui";
 import { RowActions } from "../extension-actions";
 import { PencilIcon, PlusIcon, UsersIcon } from "../icons";
-import { useAuth } from "../auth";
+import { Allowed, PERM, useAuth } from "../auth";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { formatDateTime, parseServerTime, timeAgo } from "../format";
 
@@ -37,9 +37,11 @@ export function UsersListPage() {
             : "People who can sign in to this admin."
         }
       >
-        <ActionButton to="/users/new" icon={<PlusIcon className="size-4" />}>
-          Add user
-        </ActionButton>
+        <Allowed perm={PERM.userManage}>
+          <ActionButton to="/users/new" icon={<PlusIcon className="size-4" />}>
+            Add user
+          </ActionButton>
+        </Allowed>
       </PageHeader>
 
       <FailureBanner failure={failure} retry={refetch} />
@@ -50,9 +52,11 @@ export function UsersListPage() {
           title="No users yet"
           description="Create an account for everyone who edits content, then pick what each one may do."
           action={
-            <ActionButton to="/users/new" icon={<PlusIcon className="size-4" />}>
-              Add user
-            </ActionButton>
+            <Allowed perm={PERM.userManage}>
+              <ActionButton to="/users/new" icon={<PlusIcon className="size-4" />}>
+                Add user
+              </ActionButton>
+            </Allowed>
           }
         />
       )}

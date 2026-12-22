@@ -43,7 +43,7 @@ function load(s: State, fields: FieldView[]): State {
 
 const EMPTY: State = { fields: [], values: {}, checked: {}, saved: { values: {}, checked: {} } };
 
-export function useFormState(fields: FieldView[], opts: { excludePageId?: number } = {}): FormState {
+export function useFormState(fields: FieldView[], opts: { excludePageId?: number; readOnly?: boolean } = {}): FormState {
   const [state, setState] = useState(() => load(EMPTY, fields));
   const now = fields.length > 0 && fields !== state.fields ? load(state, fields) : state;
   if (now !== state) setState(now);
@@ -54,14 +54,15 @@ export function useFormState(fields: FieldView[], opts: { excludePageId?: number
     latest.current = now;
   }, [now]);
   const change = (next: (s: State) => State) => setState((latest.current = next(latest.current)));
+  const edit = (next: (s: State) => State) => void (opts.readOnly || change(next));
 
   return {
     values: now.values,
     checked: now.checked,
     dirty: edited(now),
     hasEdits: () => edited(latest.current),
-    setValue: (name, value) => change((s) => ({ ...s, values: { ...s.values, [name]: value } })),
-    setCheckedValue: (name, b) => change((s) => ({ ...s, checked: { ...s.checked, [name]: b } })),
+    setValue: (name, value) => edit((s) => ({ ...s, values: { ...s.values, [name]: value } })),
+    setCheckedValue: (name, b) => edit((s) => ({ ...s, checked: { ...s.checked, [name]: b } })),
     data: dataOf(now),
     submit: async (send) => {
       const before = latest.current;
@@ -73,6 +74,6 @@ export function useFormState(fields: FieldView[], opts: { excludePageId?: number
       flushSync(() => change((s) => ({ ...s, saved: { values: sent, checked: before.checked }, values: merge(s.values, before.values, sent) })));
       return answer;
     },
-    excludePageId: opts.excludePageId,
+    ...opts,
   };
 }

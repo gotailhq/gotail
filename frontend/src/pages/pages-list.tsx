@@ -8,7 +8,7 @@ import { actionContext, useActions, type ActionQuery, type ActionTarget } from "
 import { ActionControls, RowActions, useActionItems } from "../extension-actions";
 import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ChooseModal } from "../blocks/chooser-modal";
-import { hasPermission, PERM, useAuth } from "../auth";
+import { Allowed, PERM, useCan } from "../auth";
 import { useToast } from "../toast";
 import {
   ActionButton,
@@ -51,9 +51,11 @@ export function PagesListPage() {
         description={section && sectionCrumb ? `Browsing inside “${sectionCrumb.label}”` : "Everything published on the site, organised as a tree."}
         crumbs={crumbs.length > 1 ? crumbs : undefined}
       >
-        <ActionButton to={addChildPath} icon={<PlusIcon className="size-4" />}>
-          New page
-        </ActionButton>
+        <Allowed perm={PERM.pageCreate}>
+          <ActionButton to={addChildPath} icon={<PlusIcon className="size-4" />}>
+            New page
+          </ActionButton>
+        </Allowed>
       </PageHeader>
 
       <FailureBanner failure={failure} retry={refetch} />
@@ -68,9 +70,11 @@ export function PagesListPage() {
               : "Create your first page — a homepage or a section to hold other pages."
           }
           action={
-            <ActionButton to={addChildPath} icon={<PlusIcon className="size-4" />}>
-              {section ? "Add a page here" : "Add a page"}
-            </ActionButton>
+            <Allowed perm={PERM.pageCreate}>
+              <ActionButton to={addChildPath} icon={<PlusIcon className="size-4" />}>
+                {section ? "Add a page here" : "Add a page"}
+              </ActionButton>
+            </Allowed>
           }
         />
       )}
@@ -110,7 +114,6 @@ const refused = (results: BulkResult[]) => results.filter((r) => !r.ok);
 const checkboxProps = { slot: null } as const;
 
 function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section: string | null; addChildPath: string }) {
-  const { user } = useAuth();
   const toast = useToast();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState("");
@@ -119,7 +122,7 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
   const [inDialog, setInDialog] = useState<number[]>([]);
   const [failures, setFailures] = useState<BulkResult[]>([]);
 
-  const can = (perm: string) => hasPermission(user, perm);
+  const can = useCan();
 
   // report lists the pages an action refused, and keeps them selected for a second attempt.
   function report(results: BulkResult[]): BulkResult[] {
@@ -316,11 +319,13 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
                             icon={<ChevronRightIcon className="size-4" />}
                           />
                         )}
-                        <IconLink
-                          to={`/pages/new?parent=${r.id}`}
-                          label={`Add a page under ${r.title || "this page"}`}
-                          icon={<PlusIcon className="size-4" />}
-                        />
+                        <Allowed perm={PERM.pageCreate}>
+                          <IconLink
+                            to={`/pages/new?parent=${r.id}`}
+                            label={`Add a page under ${r.title || "this page"}`}
+                            icon={<PlusIcon className="size-4" />}
+                          />
+                        </Allowed>
                         <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
                         <RowActions
                           resource="pages"

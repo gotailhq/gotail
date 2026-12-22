@@ -1,4 +1,5 @@
 import { Chip, Table } from "@heroui/react";
+import { Allowed, PERM } from "../auth";
 import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { ActionButton, EmptyState, FailureBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
@@ -55,9 +56,11 @@ export function RedirectsPage() {
         }
         crumbs={[{ label: "Settings", url: "/settings" }, { label: "Redirects" }]}
       >
-        <ActionButton to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
-          New redirect
-        </ActionButton>
+        <Allowed perm={PERM.settingsEdit}>
+          <ActionButton to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
+            New redirect
+          </ActionButton>
+        </Allowed>
       </PageHeader>
 
       <FailureBanner failure={failure} retry={refetch} />
@@ -68,9 +71,11 @@ export function RedirectsPage() {
           title="No redirects yet"
           description="Nothing here is created for you: add a redirect by hand when a path that used to work should still take visitors somewhere."
           action={
-            <ActionButton to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
-              New redirect
-            </ActionButton>
+            <Allowed perm={PERM.settingsEdit}>
+              <ActionButton to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
+                New redirect
+              </ActionButton>
+            </Allowed>
           }
         />
       )}
@@ -126,19 +131,21 @@ export function RedirectsPage() {
                               label={`Edit the redirect for ${r.old_path}`}
                               icon={<PencilIcon className="size-4" />}
                             />
-                            <IconConfirmAction
-                              title="Delete redirect"
-                              body={
-                                <>
-                                  <strong className="font-mono">{r.old_path}</strong> will stop redirecting, and visitors to it will
-                                  get the usual not-found page. The path itself is untouched, so a redirect for it can be added
-                                  again.
-                                </>
-                              }
-                              label="Delete"
-                              icon={<TrashIcon className="size-4" />}
-                              action={() => del(r.id)}
-                            />
+                            <Allowed perm={PERM.settingsEdit}>
+                              <IconConfirmAction
+                                title="Delete redirect"
+                                body={
+                                  <>
+                                    <strong className="font-mono">{r.old_path}</strong> will stop redirecting, and visitors to it will
+                                    get the usual not-found page. The path itself is untouched, so a redirect for it can be added
+                                    again.
+                                  </>
+                                }
+                                label="Delete"
+                                icon={<TrashIcon className="size-4" />}
+                                action={() => del(r.id)}
+                              />
+                            </Allowed>
                           </div>
                         </Table.Cell>
                       </Table.Row>

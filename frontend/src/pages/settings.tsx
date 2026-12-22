@@ -3,6 +3,7 @@
 
 import { type ReactNode } from "react";
 import { Card, Table } from "@heroui/react";
+import { Allowed, PERM } from "../auth";
 import { useApiQuery } from "../query";
 import type { SettingsSection } from "../types";
 import { ActionButton, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader, SectionTitle, TableSurface } from "../ui";
@@ -51,9 +52,11 @@ function SectionCard({
           <ActionButton to={primaryTo} icon={icon}>
             {primaryLabel}
           </ActionButton>
-          <ActionButton to={secondaryTo} variant="outline" icon={<PlusIcon className="size-4" />}>
-            {secondaryLabel}
-          </ActionButton>
+          <Allowed perm={PERM.settingsEdit}>
+            <ActionButton to={secondaryTo} variant="outline" icon={<PlusIcon className="size-4" />}>
+              {secondaryLabel}
+            </ActionButton>
+          </Allowed>
         </div>
       </Card.Content>
     </Card>
@@ -208,9 +211,11 @@ export function SettingsPage() {
                     <ActionButton to="/settings/redirects" icon={<LinkIcon className="size-4" />}>
                       Manage redirects
                     </ActionButton>
-                    <ActionButton to="/settings/redirects/new" variant="outline" icon={<PlusIcon className="size-4" />}>
-                      Add redirect
-                    </ActionButton>
+                    <Allowed perm={PERM.settingsEdit}>
+                      <ActionButton to="/settings/redirects/new" variant="outline" icon={<PlusIcon className="size-4" />}>
+                        Add redirect
+                      </ActionButton>
+                    </Allowed>
                   </div>
                 </Card.Content>
               </Card>

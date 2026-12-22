@@ -1,6 +1,7 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { Table } from "@heroui/react";
+import { Allowed, PERM } from "../auth";
 import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import { ActionButton, EmptyState, FailureBanner, IconConfirmAction, IconLink, LinkButton, MutedText, PageHeader, Pager, SearchInput, TableSurface } from "../ui";
@@ -43,9 +44,11 @@ export function SnippetsListPage() {
             : "Reusable content that can be picked from pages and StreamField blocks."
         }
       >
-        <ActionButton to={newPath} icon={<PlusIcon className="size-4" />}>
-          Add entry
-        </ActionButton>
+        <Allowed perm={PERM.snippetCreate}>
+          <ActionButton to={newPath} icon={<PlusIcon className="size-4" />}>
+            Add entry
+          </ActionButton>
+        </Allowed>
       </PageHeader>
 
       <FailureBanner failure={failure} retry={refetch} />
@@ -56,9 +59,11 @@ export function SnippetsListPage() {
           title={`No ${name.toLowerCase()} yet`}
           description="Snippets are edited in place and stay in sync everywhere they are used."
           action={
-            <ActionButton to={newPath} icon={<PlusIcon className="size-4" />}>
-              Add entry
-            </ActionButton>
+            <Allowed perm={PERM.snippetCreate}>
+              <ActionButton to={newPath} icon={<PlusIcon className="size-4" />}>
+                Add entry
+              </ActionButton>
+            </Allowed>
           }
         />
       )}
@@ -103,17 +108,19 @@ export function SnippetsListPage() {
                           <div className="flex items-center justify-end gap-1">
                             <RowActions resource="snippets" target={{ id: r.id, label: r.cells[0] || "entry", type: snippetTable }} />
                             <IconLink to={`/snippets/${snippetTable}/${r.id}`} label={`Edit ${r.cells[0] || "entry"}`} icon={<PencilIcon className="size-4" />} />
-                            <IconConfirmAction
-                              title="Delete this entry?"
-                              body={
-                                <>
-                                  This entry will be removed. Content that references it will lose it. This cannot be undone.
-                                </>
-                              }
-                              label="Delete"
-                              icon={<TrashIcon className="size-4" />}
-                              action={() => del(r.id)}
-                            />
+                            <Allowed perm={PERM.snippetDelete}>
+                              <IconConfirmAction
+                                title="Delete this entry?"
+                                body={
+                                  <>
+                                    This entry will be removed. Content that references it will lose it. This cannot be undone.
+                                  </>
+                                }
+                                label="Delete"
+                                icon={<TrashIcon className="size-4" />}
+                                action={() => del(r.id)}
+                              />
+                            </Allowed>
                           </div>
                         </Table.Cell>
                       </Table.Row>

@@ -7,7 +7,7 @@ import { Link, useLocation } from "react-router-dom";
 import { toast } from "@heroui/react";
 
 import { api } from "./api";
-import { hasPermission, useAuth, type User } from "./auth";
+import { hasPermission, useAuth, useCan, type User } from "./auth";
 import { NotFoundPage } from "./pages/not-found";
 
 // ActionTarget is one row, or the object a form is editing, as an action sees it.
@@ -311,12 +311,6 @@ export function useRegistry(): Registry {
   return useSyncExternalStore(subscribe, snapshot);
 }
 
-// useHasPerm allows an entry that names no permission.
-export function useHasPerm(): (perm?: string) => boolean {
-  const { user } = useAuth();
-  return (perm?: string) => !perm || hasPermission(user, perm);
-}
-
 export type ActionQuery = {
   resource: ActionResource;
   place: ActionPlace;
@@ -340,7 +334,7 @@ function viewOf(spec: ActionSpecBase, ctx: ActionContext, held: (perm?: string) 
 
 export function useActions({ resource, place, targets, ...opts }: ActionQuery): ActionView[] {
   const reg = useRegistry();
-  const held = useHasPerm();
+  const held = useCan();
   const ctx = actionContext(resource, place, targets, opts);
   return reg.actions
     .filter((spec) => spec.resource === resource && placesOf(spec).includes(place))
@@ -364,14 +358,14 @@ export const scopeContext = (scope: FormScope, extra: Partial<ActionContext> = {
 
 export function useBlockActions(block: ActionTarget): ActionView[] {
   const reg = useRegistry();
-  const held = useHasPerm();
+  const held = useCan();
   const ctx = scopeContext(useContext(FormScopeContext), { blocks: [block] });
   return reg.blockActions.flatMap((spec) => viewOf(spec, ctx, held, [block]));
 }
 
 export function useRichTextActions(richText: RichText): ActionView[] {
   const reg = useRegistry();
-  const held = useHasPerm();
+  const held = useCan();
   const ctx = scopeContext(useContext(FormScopeContext), { richText });
   return reg.richTextActions.flatMap((spec) => viewOf(spec, ctx, held));
 }
@@ -459,7 +453,7 @@ function SlotPart({ name, slot, ctx }: { name: string; slot: SlotSpec; ctx?: Rec
 export function ExtensionRoute() {
   const { pathname } = useLocation();
   const reg = useRegistry();
-  const held = useHasPerm();
+  const held = useCan();
   const item = reg.nav.find((n) => n.render && stripSlash(n.to) === stripSlash(pathname) && held(n.perm));
   if (!item) return <NotFoundPage />;
   return <ExtensionPage item={item} />;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Button, Card, Chip, ListBox, Select, Table } from "@heroui/react";
+import { PERM, useCan } from "../auth";
 import { api, ApiError } from "../api";
 import { fetchApiQuery, invalidateApi, useApiQuery } from "../query";
 import type { DiffResult, RevisionListData } from "../types";
@@ -39,6 +40,7 @@ export function SnippetRevisionsPage() {
 function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
   const { id, table } = useParams();
   const isSnippet = kind === "snippet";
+  const can = useCan();
   const base = isSnippet ? `/snippets/${table}/${id}/revisions` : `/pages/${id}/revisions`;
   const backTo = isSnippet ? `/snippets/${table}/${id}` : `/pages/${id}`;
   const noun = isSnippet ? "snippet" : "page";
@@ -228,7 +230,7 @@ function RevisionsPage({ kind }: { kind: "page" | "snippet" }) {
                                 <Button size="sm" type="button" variant="ghost" isDisabled={busy} onPress={() => compare(r.id)}>
                                   Compare with current
                                 </Button>
-                                {!isLatest && (
+                                {!isLatest && can(isSnippet ? PERM.snippetEdit : PERM.pageEdit) && (
                                   <ConfirmAction
                                     title="Restore this revision?"
                                     body={

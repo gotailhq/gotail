@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { Table } from "@heroui/react";
+import { Allowed, PERM } from "../auth";
 import { useApiQuery } from "../query";
 import { EmptyState, FailureBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { ChevronRightIcon, PlusIcon, SnippetIcon } from "../icons";
@@ -82,11 +83,13 @@ export function SnippetsIndexPage() {
                               label={`Manage ${t.display_name}`}
                               icon={<ChevronRightIcon className="size-4" />}
                             />
-                            <IconLink
-                              to={`/snippets/${t.table}/new`}
-                              label={`Add to ${t.display_name}`}
-                              icon={<PlusIcon className="size-4" />}
-                            />
+                            <Allowed perm={PERM.snippetCreate}>
+                              <IconLink
+                                to={`/snippets/${t.table}/new`}
+                                label={`Add to ${t.display_name}`}
+                                icon={<PlusIcon className="size-4" />}
+                              />
+                            </Allowed>
                           </div>
                         </Table.Cell>
                       </Table.Row>

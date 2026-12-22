@@ -169,7 +169,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("PUT", "/admin/api/documents/{id}", s.apiDocumentUpdate, rbac.PermMediaEdit)
 	s.api("DELETE", "/admin/api/documents/{id}", s.apiDocumentDelete, rbac.PermMediaDelete)
 
-	s.api("GET", "/admin/api/users", s.apiUsersList, rbac.PermUserManage)
+	s.api("GET", "/admin/api/users", s.apiUsersList, rbac.PermUserView)
 	s.api("GET", "/admin/api/users/new", s.apiUserNewForm, rbac.PermUserManage)
 	s.api("POST", "/admin/api/users", s.apiUserNew, rbac.PermUserManage)
 	// Everyone may open and edit their own profile, so these two handlers check access.
@@ -198,7 +198,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("GET", "/admin/api/sites", s.apiSitesList, rbac.PermSettingsView)
 	s.api("GET", "/admin/api/sites/new", s.apiSiteNewForm, rbac.PermSettingsEdit)
 	s.api("POST", "/admin/api/sites", s.apiSiteNew, rbac.PermSettingsEdit)
-	s.api("GET", "/admin/api/sites/{id}", s.apiSiteGet, rbac.PermSettingsEdit)
+	s.api("GET", "/admin/api/sites/{id}", s.apiSiteGet, rbac.PermSettingsView)
 	s.api("PUT", "/admin/api/sites/{id}", s.apiSiteUpdate, rbac.PermSettingsEdit)
 	s.api("DELETE", "/admin/api/sites/{id}", s.apiSiteDelete, rbac.PermSettingsEdit)
 
@@ -206,7 +206,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		s.api("GET", "/admin/api/redirects", s.apiRedirectsList, rbac.PermSettingsView)
 		s.api("GET", "/admin/api/redirects/new", s.apiRedirectNewForm, rbac.PermSettingsEdit)
 		s.api("POST", "/admin/api/redirects", s.apiRedirectCreate, rbac.PermSettingsEdit)
-		s.api("GET", "/admin/api/redirects/{id}", s.apiRedirectEditForm, rbac.PermSettingsEdit)
+		s.api("GET", "/admin/api/redirects/{id}", s.apiRedirectEditForm, rbac.PermSettingsView)
 		s.api("PUT", "/admin/api/redirects/{id}", s.apiRedirectUpdate, rbac.PermSettingsEdit)
 		s.api("DELETE", "/admin/api/redirects/{id}", s.apiRedirectDelete, rbac.PermSettingsEdit)
 	}

@@ -1,156 +1,68 @@
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { Button, Card, Chip } from "@heroui/react";
-import { api } from "../api";
-import { invalidateApi, useApiQuery } from "../query";
-import { Field } from "../fields";
-import { useFormState } from "../formstate";
-import type { MediaDetailData } from "../types";
-import { ActionButton, ConfirmAction, ErrorBanner, FailureBanner, FormActionBar, IconAction, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
-import { FormActions, ScopedForm } from "../extension-actions";
-import type { FormScope } from "../extensions";
-import { ExternalLinkIcon, TrashIcon } from "../icons";
-import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
+import { useParams } from "react-router-dom";
+import { Card } from "@heroui/react";
+import { PERM, useCan } from "../auth";
+import { ExternalLinkIcon } from "../icons";
+import { RecordScreen, useRecordForm } from "../record-form";
+import type { MediaDetailData, MediaImage } from "../types";
+import { IconAction, MutedText, SectionTitle } from "../ui";
 
 // The editable fields include those that the project's Config.ImageModel adds.
 export function MediaDetailPage() {
-  const { id } = useParams();
-  const [busy, setBusy] = useState(false);
-
-  const { data, error: loadError } = useApiQuery<MediaDetailData>(`/media/${id}`);
-  const failure = useFailure(loadError, "Failed to load the image");
-
-  const form = useFormState(data?.fields ?? []);
-  const nav = useNavigate();
-  const toast = useToast();
-  const guard = useUnsavedChanges(form.dirty);
-
-  const title = data?.image.title || "Image";
-  useDocumentTitle(title);
-
-  async function save() {
-    if (!data || busy) return;
-    if (!form.hasEdits()) {
-      toast("ok", "No changes to save");
-      return;
-    }
-    setBusy(true);
-    failure.clear();
-    try {
-      await form.submit((body) => api.put(`/media/${id}`, body));
-      toast("ok", "Image saved");
-      await invalidateApi("/media");
-    } catch (err) {
-      failure.show(err, "Failed to save the image");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  useSaveShortcut(save);
-
-  async function del() {
-    if (!data) return;
-    await api.del(`/media/${id}`);
-    toast("ok", `“${data.image.title}” deleted`);
-    await invalidateApi("/media");
-    guard.allow();
-    nav("/media");
-  }
-
-  if (loadError && !data) {
-    return (
-      <div>
-        <ErrorBanner>{failure.message}</ErrorBanner>
-        <ActionButton to="/media" variant="outline">
-          Back to images
-        </ActionButton>
-      </div>
-    );
-  }
-  if (!data) return null;
-
-  const { image, fields } = data;
-
-  const scope: FormScope = { resource: "media", targets: [{ id: id || "new", label: form.values["title"] || "Image", type: image.mime }], data: form.data, save };
-
+  const { id = "" } = useParams();
+  const can = useCan();
+  const record = useRecordForm<MediaDetailData>({
+    base: "/media",
+    id,
+    noun: "image",
+    perm: PERM.mediaEdit,
+    saved: () => "Image saved",
+    invalidates: ["/media"],
+  });
+  const image = record.data?.image;
+  const title = image?.title || "Image";
   return (
-    <div>
-      <PageHeader
-        title={title}
-        description={`${image.width}×${image.height} · ${image.size_kb} · ${image.mime}`}
-        crumbs={[{ label: "Images", url: "/media" }, { label: title }]}
-      >
-        {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
-      </PageHeader>
+    <RecordScreen
+      record={record}
+      title={title}
+      description={image && `${image.width}×${image.height} · ${image.size_kb} · ${image.mime}`}
+      crumbs={[{ label: "Images", url: "/media" }, { label: title }]}
+      target={{ resource: "media", label: record.form.values["title"] || "Image", type: image?.mime }}
+      back="/media"
+      heading="Details"
+      aside={image && <Preview image={image} />}
+      note={<MutedText>Thumbnails and crops are generated from this file; editing these fields never touches it.</MutedText>}
+      deletionWarning={
+        can(PERM.mediaDelete) && (
+          <>
+            <strong>{title}</strong> will be removed from the library, along with its thumbnails. Pages and blocks that reference it will
+            lose the image.
+          </>
+        )
+      }
+    />
+  );
+}
 
-      <FailureBanner failure={failure} />
-
-      <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
-        <Card>
-          <Card.Header>
-            <SectionTitle>Preview</SectionTitle>
-          </Card.Header>
-          <Card.Content className="space-y-3">
-            <img
-              src={image.file_url}
-              alt={image.alt_text ?? ""}
-              className="w-full rounded-lg border border-border bg-surface-secondary object-contain"
-            />
-            <div className="flex items-center justify-between gap-2" title={image.file_url}>
-              <div className="min-w-0">
-                <p className="text-sm font-medium">Stored file</p>
-                <MutedText className="truncate">{image.file_url}</MutedText>
-              </div>
-              <IconAction label="Open the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={image.file_url} />
-            </div>
-          </Card.Content>
-        </Card>
-
-        <Card>
-          <Card.Header>
-            <SectionTitle>Details</SectionTitle>
-          </Card.Header>
-          <ScopedForm id="media-detail-form" scope={scope}>
-            <Card.Content className="space-y-5">
-              {fields.map((f) => (
-                <Field key={f.name} field={f} form={form} />
-              ))}
-              <MutedText>Thumbnails and crops are generated from this file; editing these fields never touches it.</MutedText>
-            </Card.Content>
-          </ScopedForm>
-        </Card>
-      </div>
-
-      <FormActionBar
-        secondary={<FormActions {...scope} />}
-        hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
-        destructive={
-          <ConfirmAction
-            title="Delete image"
-            body={
-              <>
-                <strong>{image.title}</strong> will be removed from the library, along with its thumbnails. Pages and blocks that
-                reference it will lose the image.
-              </>
-            }
-            label="Delete"
-            confirmLabel="Delete image"
-            icon={<TrashIcon className="size-4" />}
-            action={del}
-          />
-        }
-      >
-        <Button type="submit" form="media-detail-form" isPending={busy}>
-          Save
-        </Button>
-        <ActionButton to="/media" variant="outline">
-          Cancel
-        </ActionButton>
-      </FormActionBar>
-
-      <UnsavedChangesDialog guard={guard} />
-    </div>
+function Preview({ image }: { image: MediaImage }) {
+  return (
+    <Card>
+      <Card.Header>
+        <SectionTitle>Preview</SectionTitle>
+      </Card.Header>
+      <Card.Content className="space-y-3">
+        <img
+          src={image.file_url}
+          alt={image.alt_text ?? ""}
+          className="w-full rounded-lg border border-border bg-surface-secondary object-contain"
+        />
+        <div className="flex items-center justify-between gap-2" title={image.file_url}>
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Stored file</p>
+            <MutedText className="truncate">{image.file_url}</MutedText>
+          </div>
+          <IconAction label="Open the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={image.file_url} />
+        </div>
+      </Card.Content>
+    </Card>
   );
 }

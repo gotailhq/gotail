@@ -6,7 +6,7 @@ import type { FieldView, Option } from "./types";
 import { DateControl, NumberControl } from "./lazy-controls";
 import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
 import { MediaChooser, PageChooser, SnippetPicker } from "./blocks/choosers";
-import { RichTextEditor } from "./blocks/richtext";
+import { ReadOnly, RichTextEditor } from "./blocks/richtext";
 
 export type FormState = {
   values: Record<string, string>;
@@ -21,6 +21,7 @@ export type FormState = {
   submit: <T>(send: (body: Record<string, string>) => Promise<T>) => Promise<T>;
   // The page being edited, which its own blocks' page choosers leave out.
   excludePageId?: number;
+  readOnly?: boolean;
 };
 
 export type FieldSection = { title: string; fields: FieldView[] };
@@ -70,13 +71,18 @@ function autoCompleteFor(kind: string): string {
 
 import { ExtensionFieldEditor, useFieldEditor } from "./extensions";
 
-export function Field({
-  field,
-  form,
-  onValueChange,
-  optionLabel,
-  hint,
-}: {
+export function Field(props: FieldProps) {
+  if (!props.form.readOnly) return <FieldControl {...props} />;
+  return (
+    <ReadOnly.Provider value={true}>
+      <fieldset disabled className="min-w-0">
+        <FieldControl {...props} />
+      </fieldset>
+    </ReadOnly.Provider>
+  );
+}
+
+type FieldProps = {
   field: FieldView;
   form: FormState;
   // Called after an edit, but not for a checkbox.
@@ -85,7 +91,9 @@ export function Field({
   optionLabel?: (option: Option) => string;
   // Extra line rendered under the control (independent of the API help text).
   hint?: ReactNode;
-}) {
+};
+
+function FieldControl({ field, form, onValueChange, optionLabel, hint }: FieldProps) {
   const set = (value: string) => {
     form.setValue(field.name, value);
     onValueChange?.(field.name, value);

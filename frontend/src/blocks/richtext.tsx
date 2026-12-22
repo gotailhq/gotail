@@ -1,6 +1,6 @@
 // Rich text editor: a contenteditable element, a toolbar and a source view.
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { BoldIcon, CodeIcon, EraserIcon, HeadingIcon, ItalicIcon, LinkIcon, ListIcon } from "../icons";
 import { IconAction } from "../ui";
@@ -115,11 +115,15 @@ function toggleList(root: HTMLElement) {
   else s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
 }
 
+// Around a field that cannot be edited. A disabled fieldset does not stop contentEditable.
+export const ReadOnly = createContext(false);
+
 type Props = { html: string; onChange: (html: string) => void; label: string; name?: string };
 
 export function RichTextEditor({ html, onChange, label, name = "" }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const sourceBox = useRef<HTMLTextAreaElement>(null);
+  const readOnly = useContext(ReadOnly);
   const [sourceMode, setSourceMode] = useState(false);
   const [source, setSource] = useState(html);
 
@@ -235,10 +239,11 @@ export function RichTextEditor({ html, onChange, label, name = "" }: Props) {
       </div>
       <div
         ref={ref}
-        contentEditable
+        contentEditable={!readOnly}
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"
+        aria-readonly={readOnly}
         aria-label={label}
         data-placeholder="Write the content…"
         className={`editor-surface p-3 text-base outline-none sm:text-sm ${sourceMode ? "hidden" : "min-h-36"}`}

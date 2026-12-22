@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { ExtensionIcon, useRegistry, useScreenWatch } from "./extensions";
 import { Button } from "@heroui/react";
-import { hasPermission, PERM, useAuth, type User } from "./auth";
+import { PERM, useAuth, useCan, type User } from "./auth";
 import { mark } from "./brand";
 import { initials } from "./format";
 import { useSnippetTypes } from "./blocks/chooserdata";
@@ -140,7 +140,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   }, []);
 
   // Hiding an entry is a convenience: the API checks the permission itself.
-  const can = (perm?: string) => !perm || hasPermission(user, perm);
+  const can = useCan();
 
   const contentItems: NavItem[] = [
     { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" />, perm: PERM.pageView },
@@ -184,7 +184,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
 
   const visibleContent = contentItems.filter((i) => can(i.perm));
   const visibleSite = siteItems.filter((i) => can(i.perm));
-  const showTeam = can(PERM.userManage);
+  const showTeam = can(PERM.userView);
   // The longest match, because a direct type's entry is also below /snippets or /settings.
   const active = [...visibleContent, ...visibleSite, { to: "/users" }]
     .map((i) => i.to)

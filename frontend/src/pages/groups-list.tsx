@@ -1,4 +1,5 @@
 import { Chip, Table } from "@heroui/react";
+import { Allowed, PERM } from "../auth";
 import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { RoleRow } from "../types";
@@ -54,9 +55,11 @@ export function GroupsListPage() {
         }
         crumbs={[{ label: "Settings", url: "/settings" }, { label: "Groups" }]}
       >
-        <ActionButton to="/settings/groups/new" icon={<PlusIcon className="size-4" />}>
-          Add group
-        </ActionButton>
+        <Allowed perm={PERM.settingsEdit}>
+          <ActionButton to="/settings/groups/new" icon={<PlusIcon className="size-4" />}>
+            Add group
+          </ActionButton>
+        </Allowed>
       </PageHeader>
 
       <FailureBanner failure={failure} retry={refetch} />
@@ -67,9 +70,11 @@ export function GroupsListPage() {
           title="No groups yet"
           description="Add a group, tick the parts of the admin it may use, then assign it to an account."
           action={
-            <ActionButton to="/settings/groups/new" icon={<PlusIcon className="size-4" />}>
-              Add group
-            </ActionButton>
+            <Allowed perm={PERM.settingsEdit}>
+              <ActionButton to="/settings/groups/new" icon={<PlusIcon className="size-4" />}>
+                Add group
+              </ActionButton>
+            </Allowed>
           }
         />
       )}
@@ -124,20 +129,22 @@ export function GroupsListPage() {
                               label={`Edit ${r.label}`}
                               icon={<PencilIcon className="size-4" />}
                             />
-                            <IconConfirmAction
-                              title={`Delete ${r.label}?`}
-                              body={
-                                <>
-                                  <strong>{r.label}</strong>
-                                  {r.is_built_in && " is one of the groups GoTail creates for a new project."} It will be
-                                  removed, and no account may hold a group while it is deleted. Deleting it is permanent: it will
-                                  not be created again. Accounts that need another group can be moved first.
-                                </>
-                              }
-                              label="Delete"
-                              icon={<TrashIcon className="size-4" />}
-                              action={() => del(r.name)}
-                            />
+                            <Allowed perm={PERM.settingsEdit}>
+                              <IconConfirmAction
+                                title={`Delete ${r.label}?`}
+                                body={
+                                  <>
+                                    <strong>{r.label}</strong>
+                                    {r.is_built_in && " is one of the groups GoTail creates for a new project."} It will be
+                                    removed, and no account may hold a group while it is deleted. Deleting it is permanent: it will
+                                    not be created again. Accounts that need another group can be moved first.
+                                  </>
+                                }
+                                label="Delete"
+                                icon={<TrashIcon className="size-4" />}
+                                action={() => del(r.name)}
+                              />
+                            </Allowed>
                           </div>
                         </Table.Cell>
                       </Table.Row>

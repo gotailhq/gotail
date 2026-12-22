@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
+import { Allowed, PERM, useCan } from "../auth";
 import { api, uploadMedia } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { MediaImage } from "../types";
@@ -24,6 +25,7 @@ export function MediaListPage() {
   const [dragging, setDragging] = useState(false);
   const { query, setQuery, q, page, setPage } = useListSearch();
   const toast = useToast();
+  const canEdit = useCan()(PERM.mediaEdit);
   const nav = useNavigate();
   useDocumentTitle("Images");
 
@@ -96,69 +98,71 @@ export function MediaListPage() {
       
       {data && (
         <>
-          <Card className="mb-6">
-            <Card.Header>
-              <SectionTitle>Upload an image</SectionTitle>
-            </Card.Header>
-            <Card.Content>
-              <form onSubmit={upload} className="space-y-4">
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragging(true);
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragging(false);
-                    pickFile(e.dataTransfer.files?.[0] ?? null);
-                  }}
-                  className={`flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-8 text-center transition-colors ${
-                    dragging ? "border-accent bg-accent-soft" : "border-border bg-surface-secondary"
-                  }`}
-                >
-                  <span className="grid size-10 place-items-center rounded-full bg-surface text-muted">
-                    <UploadIcon className="size-5" />
-                  </span>
-                  <p className="text-sm">
-                    {file ? (
-                      <>
-                        <span className="font-medium">{file.name}</span>{" "}
-                        <span className="text-muted">({fileSize(file.size)})</span>
-                      </>
-                    ) : (
-                      "Drag an image here, or choose a file"
-                    )}
-                  </p>
-                  <label htmlFor="media-file" className="cursor-pointer text-sm font-medium text-accent hover:underline">
-                    {file ? "Choose a different file" : "Browse files"}
-                  </label>
-                  <input
-                    id="media-file"
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
-                  />
-                  <MutedText>PNG, JPEG, GIF, WebP or SVG.</MutedText>
-                </div>
+          <Allowed perm={PERM.mediaUpload}>
+            <Card className="mb-6">
+              <Card.Header>
+                <SectionTitle>Upload an image</SectionTitle>
+              </Card.Header>
+              <Card.Content>
+                <form onSubmit={upload} className="space-y-4">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragging(false);
+                      pickFile(e.dataTransfer.files?.[0] ?? null);
+                    }}
+                    className={`flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-8 text-center transition-colors ${
+                      dragging ? "border-accent bg-accent-soft" : "border-border bg-surface-secondary"
+                    }`}
+                  >
+                    <span className="grid size-10 place-items-center rounded-full bg-surface text-muted">
+                      <UploadIcon className="size-5" />
+                    </span>
+                    <p className="text-sm">
+                      {file ? (
+                        <>
+                          <span className="font-medium">{file.name}</span>{" "}
+                          <span className="text-muted">({fileSize(file.size)})</span>
+                        </>
+                      ) : (
+                        "Drag an image here, or choose a file"
+                      )}
+                    </p>
+                    <label htmlFor="media-file" className="cursor-pointer text-sm font-medium text-accent hover:underline">
+                      {file ? "Choose a different file" : "Browse files"}
+                    </label>
+                    <input
+                      id="media-file"
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                    />
+                    <MutedText>PNG, JPEG, GIF, WebP or SVG.</MutedText>
+                  </div>
 
-                <div className="flex flex-wrap items-end gap-3">
-                  <TextField className="min-w-56 flex-1" value={title} onChange={setTitle}>
-                    <Label>Title</Label>
-                    <Input placeholder="How the image is listed in the library" />
-                  </TextField>
-                  <TextField className="min-w-56 flex-1" value={altText} onChange={setAltText}>
-                    <Label>Alt text</Label>
-                    <Input placeholder="Describe the image for screen readers" />
-                  </TextField>
-                  <Button type="submit" variant="primary" isPending={busy}>
-                    Upload
-                  </Button>
-                </div>
-              </form>
-            </Card.Content>
-          </Card>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <TextField className="min-w-56 flex-1" value={title} onChange={setTitle}>
+                      <Label>Title</Label>
+                      <Input placeholder="How the image is listed in the library" />
+                    </TextField>
+                    <TextField className="min-w-56 flex-1" value={altText} onChange={setAltText}>
+                      <Label>Alt text</Label>
+                      <Input placeholder="Describe the image for screen readers" />
+                    </TextField>
+                    <Button type="submit" variant="primary" isPending={busy}>
+                      Upload
+                    </Button>
+                  </div>
+                </form>
+              </Card.Content>
+            </Card>
+          </Allowed>
 
           {total === 0 && !q ? (
             <EmptyState
@@ -207,18 +211,22 @@ export function MediaListPage() {
                             </Table.Cell>
                             <Table.Cell className="font-medium">{img.title}</Table.Cell>
                             <Table.Cell>
-                              <input
-                                defaultValue={img.alt_text ?? ""}
-                                aria-label={`Alt text for ${img.title}`}
-                                onBlur={(e) => {
-                                  const v = e.target.value;
-                                  if (v !== (img.alt_text ?? "")) void saveAlt(img.id, v);
-                                }}
-                                placeholder="Add alt text"
-                                className={`w-full min-w-40 rounded-md border bg-field px-2 py-1 text-sm text-foreground outline-none placeholder:text-field-placeholder focus:ring-2 focus:ring-focus ${
-                                  img.alt_text ? "border-border" : "border-warning"
-                                }`}
-                              />
+                              {canEdit ? (
+                                <input
+                                  defaultValue={img.alt_text ?? ""}
+                                  aria-label={`Alt text for ${img.title}`}
+                                  onBlur={(e) => {
+                                    const v = e.target.value;
+                                    if (v !== (img.alt_text ?? "")) void saveAlt(img.id, v);
+                                  }}
+                                  placeholder="Add alt text"
+                                  className={`w-full min-w-40 rounded-md border bg-field px-2 py-1 text-sm text-foreground outline-none placeholder:text-field-placeholder focus:ring-2 focus:ring-focus ${
+                                    img.alt_text ? "border-border" : "border-warning"
+                                  }`}
+                                />
+                              ) : (
+                                img.alt_text || <span className="text-muted">—</span>
+                              )}
                             </Table.Cell>
                             <Table.Cell className="text-muted">
                               {img.width}×{img.height}
@@ -233,18 +241,20 @@ export function MediaListPage() {
                                   onPress={() => nav(`/media/${img.id}`)}
                                 />
                                 <IconAction label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
-                                <ConfirmAction
-                                  title="Delete image"
-                                  body={
-                                    <>
-                                      <strong>{img.title}</strong> will be removed from the library. Pages and blocks that reference it
-                                      will lose the image.
-                                    </>
-                                  }
-                                  label="Delete"
-                                  icon={<TrashIcon className="size-4" />}
-                                  action={() => del(img.id)}
-                                />
+                                <Allowed perm={PERM.mediaDelete}>
+                                  <ConfirmAction
+                                    title="Delete image"
+                                    body={
+                                      <>
+                                        <strong>{img.title}</strong> will be removed from the library. Pages and blocks that reference it
+                                        will lose the image.
+                                      </>
+                                    }
+                                    label="Delete"
+                                    icon={<TrashIcon className="size-4" />}
+                                    action={() => del(img.id)}
+                                  />
+                                </Allowed>
                               </div>
                             </Table.Cell>
                           </Table.Row>
@@ -257,7 +267,7 @@ export function MediaListPage() {
 
               <Pager page={page} totalPages={Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE))} onPage={setPage} />
 
-              <MutedText className="mt-3">Alt text saves when you leave the field. Images without alt text are outlined in amber.</MutedText>
+              {canEdit && <MutedText className="mt-3">Alt text saves when you leave the field. Images without alt text are outlined in amber.</MutedText>}
             </>
           )}
         </>

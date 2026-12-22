@@ -1,4 +1,5 @@
 import { Chip, Table } from "@heroui/react";
+import { Allowed, PERM } from "../auth";
 import { api } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { SiteRow } from "../types";
@@ -36,9 +37,11 @@ export function SitesListPage() {
         }
         crumbs={[{ label: "Settings", url: "/settings" }, { label: "Sites" }]}
       >
-        <ActionButton to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
-          Add site
-        </ActionButton>
+        <Allowed perm={PERM.settingsEdit}>
+          <ActionButton to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
+            Add site
+          </ActionButton>
+        </Allowed>
       </PageHeader>
 
       <FailureBanner failure={failure} retry={refetch} />
@@ -49,9 +52,11 @@ export function SitesListPage() {
           title="No sites configured"
           description="Without a site, pages are served from the default route. Add a site to bind a hostname to a page tree."
           action={
-            <ActionButton to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
-              Add site
-            </ActionButton>
+            <Allowed perm={PERM.settingsEdit}>
+              <ActionButton to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
+                Add site
+              </ActionButton>
+            </Allowed>
           }
         />
       )}
@@ -90,18 +95,20 @@ export function SitesListPage() {
                           <div className="flex items-center justify-end gap-1">
                             <RowActions resource="sites" target={{ id: s.id, label: s.hostname || s.site_name }} />
                             <IconLink to={`/settings/sites/${s.id}`} label={`Edit ${s.hostname}`} icon={<PencilIcon className="size-4" />} />
-                            <IconConfirmAction
-                              title="Delete site"
-                              body={
-                                <>
-                                  <strong>{s.hostname}</strong> will stop serving pages. Pages themselves are kept and can be served by
-                                  another site.
-                                </>
-                              }
-                              label="Delete"
-                              icon={<TrashIcon className="size-4" />}
-                              action={() => del(s.id)}
-                            />
+                            <Allowed perm={PERM.settingsEdit}>
+                              <IconConfirmAction
+                                title="Delete site"
+                                body={
+                                  <>
+                                    <strong>{s.hostname}</strong> will stop serving pages. Pages themselves are kept and can be served by
+                                    another site.
+                                  </>
+                                }
+                                label="Delete"
+                                icon={<TrashIcon className="size-4" />}
+                                action={() => del(s.id)}
+                              />
+                            </Allowed>
                           </div>
                         </Table.Cell>
                       </Table.Row>

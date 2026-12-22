@@ -2,18 +2,19 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Tabs } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { PERM, hasPermission, useAuth } from "../auth";
+import { PERM, useCan } from "../auth";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
 import { useFormState } from "../formstate";
 import type { Crumb, FieldView } from "../types";
-import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, PageHeader, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, MutedText, PageHeader, UnsavedChangesDialog } from "../ui";
 import { ChevronDownIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { pageItemPath } from "../blocks/chooserdata";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
-import { FormScopeContext, publish as publishEvent, Slot, type FormScope } from "../extensions";
-import { FormActions } from "../extension-actions";
+import { publish as publishEvent, Slot, type FormScope } from "../extensions";
+import { FormActions, ScopedForm } from "../extension-actions";
+import { SEE_ONLY } from "../record-form";
 
 type EditData = {
   page: { id: number; path: string; type: string; live: boolean; has_unpublished_changes?: boolean; breadcrumbs: Crumb[] };
@@ -41,7 +42,8 @@ const TAB_STRIP_GAP = 12;
 
 export function PageEditPage() {
   const { id } = useParams();
-  const { user } = useAuth();
+  const can = useCan();
+  const readOnly = !can(PERM.pageEdit);
   const [busy, setBusy] = useState(false);
   const [openTab, setOpenTab] = useState("");
   // The tab strip, and the scroll position before a tab switch.
@@ -72,7 +74,7 @@ export function PageEditPage() {
   const failure = useFailure(loadError, "Failed to load the page");
 
   // This page cannot be chosen in its own blocks, where it would link to itself.
-  const form = useFormState(data?.fields ?? [], { excludePageId: Number(id) || 0 });
+  const form = useFormState(data?.fields ?? [], { excludePageId: Number(id) || 0, readOnly });
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
@@ -90,7 +92,7 @@ export function PageEditPage() {
   const isLive = !!data?.page.live;
 
   async function save() {
-    if (!data || busy) return;
+    if (!data || busy || readOnly) return;
     if (!form.hasEdits()) {
       // Save stays enabled, because HeroUI's disabled style is hard to read.
       toast("ok", "No changes to save");
@@ -168,8 +170,8 @@ export function PageEditPage() {
   if (!data) return null;
 
   const { page, fields } = data;
-  const can = (perm: string) => hasPermission(user, perm);
   const offersUnpublish = page.live && can(PERM.pageUnpublish);
+  const upToDate = page.live && !page.has_unpublished_changes && !form.dirty;
 
   const tabs = tabsOf(fields);
   const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
@@ -178,7 +180,7 @@ export function PageEditPage() {
     resource: "pages",
     targets: [{ id: Number(id), label: title, type: page.type, live: isLive }],
     data: form.data,
-    save,
+    save: readOnly ? undefined : save,
   };
 
   // openBlamedTab opens the tab with a field that the API refused.
@@ -241,34 +243,27 @@ export function PageEditPage() {
         </Tabs.ListContainer>
 
         <Card className={form.dirty ? "max-w-3xl border-accent" : "max-w-3xl"}>
-          <form
-            id="page-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
+          <ScopedForm id="page-form" scope={scope}>
             <Card.Content>
-              <FormScopeContext.Provider value={scope}>
-                {tabs.map((tab) => (
-                  <Tabs.Panel key={tab.name} id={tab.name} shouldForceMount>
-                    {fieldSections(tab.fields).map((section, i) => (
-                      <FormSection key={i} title={section.title}>
-                        {section.fields.map((f) => (
-                          <Field key={f.name} field={f} form={form} />
-                        ))}
-                      </FormSection>
-                    ))}
-                  </Tabs.Panel>
-                ))}
-              </FormScopeContext.Provider>
+              {readOnly && <MutedText className="mb-5 block">{SEE_ONLY}</MutedText>}
+              {tabs.map((tab) => (
+                <Tabs.Panel key={tab.name} id={tab.name} shouldForceMount>
+                  {fieldSections(tab.fields).map((section, i) => (
+                    <FormSection key={i} title={section.title}>
+                      {section.fields.map((f) => (
+                        <Field key={f.name} field={f} form={form} />
+                      ))}
+                    </FormSection>
+                  ))}
+                </Tabs.Panel>
+              ))}
             </Card.Content>
-          </form>
+          </ScopedForm>
         </Card>
       </Tabs>
 
       <FormActionBar
-        hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
+        hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
         secondary={
           <>
             {isLive && publicPath && (
@@ -283,67 +278,86 @@ export function PageEditPage() {
           </>
         }
         destructive={
-          <ConfirmAction
-            title="Delete this page?"
-            body={
-              <>
-                <strong>{title}</strong> and everything under it will be removed from the site. This cannot be undone.
-              </>
-            }
-            label="Delete"
-            confirmLabel="Delete page"
-            icon={<TrashIcon className="size-4" />}
-            action={del}
-          />
+          can(PERM.pageDelete) && (
+            <ConfirmAction
+              title="Delete this page?"
+              body={
+                <>
+                  <strong>{title}</strong> and everything under it will be removed from the site. This cannot be undone.
+                </>
+              }
+              label="Delete"
+              confirmLabel="Delete page"
+              icon={<TrashIcon className="size-4" />}
+              action={del}
+            />
+          )
         }
       >
-        {/* Unsaved edits enable Publish too, because it saves them first. */}
-        <ButtonGroup size="sm">
-          <Button type="button" isPending={busy} onPress={save}>
-            Save draft
-          </Button>
-          {(can(PERM.pagePublish) || offersUnpublish) && (
-            <Dropdown>
-              <Button
-                type="button"
-                size="sm"
-                className="gotail-menu-trigger"
-                aria-label="Publishing actions"
-                isDisabled={busy}
-              >
-                <ButtonGroup.Separator className="gotail-group-separator" />
-                <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
+        {readOnly ? (
+          <>
+            {can(PERM.pagePublish) && (
+              <Button type="button" isPending={busy} isDisabled={upToDate} onPress={publish}>
+                {isLive ? "Republish" : "Publish"}
               </Button>
-              <Dropdown.Popover placement="bottom end">
-                <Dropdown.Menu aria-label="Publishing actions">
-                  {can(PERM.pagePublish) ? (
-                    <Dropdown.Item
-                      id="publish"
-                      textValue={isLive ? "Republish" : "Publish"}
-                      isDisabled={page.live && !page.has_unpublished_changes && !form.dirty}
-                      onAction={publish}
-                      className="flex flex-col items-start gap-1"
-                    >
-                      <Label>{isLive ? "Republish" : "Publish"}</Label>
-                      <Description>Saves the draft and puts it on the live site.</Description>
-                    </Dropdown.Item>
-                  ) : null}
-                  {offersUnpublish ? (
-                    <Dropdown.Item
-                      id="unpublish"
-                      textValue="Unpublish"
-                      onAction={unpublish}
-                      className="flex flex-col items-start gap-1"
-                    >
-                      <Label>Unpublish</Label>
-                      <Description>Takes the page off the live site, keeping the draft.</Description>
-                    </Dropdown.Item>
-                  ) : null}
-                </Dropdown.Menu>
-              </Dropdown.Popover>
-            </Dropdown>
-          )}
-        </ButtonGroup>
+            )}
+            {offersUnpublish && (
+              <Button type="button" variant="outline" isDisabled={busy} onPress={unpublish}>
+                Unpublish
+              </Button>
+            )}
+            <ActionButton to="/pages" variant="outline">
+              Back to pages
+            </ActionButton>
+          </>
+        ) : (
+          <ButtonGroup size="sm">
+            <Button type="button" isPending={busy} onPress={save}>
+              Save draft
+            </Button>
+            {(can(PERM.pagePublish) || offersUnpublish) && (
+              <Dropdown>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gotail-menu-trigger"
+                  aria-label="Publishing actions"
+                  isDisabled={busy}
+                >
+                  <ButtonGroup.Separator className="gotail-group-separator" />
+                  <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
+                </Button>
+                <Dropdown.Popover placement="bottom end">
+                  <Dropdown.Menu aria-label="Publishing actions">
+                    {can(PERM.pagePublish) ? (
+                      <Dropdown.Item
+                        id="publish"
+                        textValue={isLive ? "Republish" : "Publish"}
+                        isDisabled={upToDate}
+                        onAction={publish}
+                        className="flex flex-col items-start gap-1"
+                      >
+                        <Label>{isLive ? "Republish" : "Publish"}</Label>
+                        <Description>Saves the draft and puts it on the live site.</Description>
+                      </Dropdown.Item>
+                    ) : null}
+                    {offersUnpublish ? (
+                      <Dropdown.Item
+                        id="unpublish"
+                        textValue="Unpublish"
+                        onAction={unpublish}
+                        className="flex flex-col items-start gap-1"
+                      >
+                        <Label>Unpublish</Label>
+                        <Description>Takes the page off the live site, keeping the draft.</Description>
+                      </Dropdown.Item>
+                    ) : null}
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
+            )}
+          </ButtonGroup>
+        )}
       </FormActionBar>
 
       <UnsavedChangesDialog guard={guard} />

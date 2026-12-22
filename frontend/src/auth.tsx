@@ -46,19 +46,39 @@ export function hasPermission(user: User | null, perm: string): boolean {
   return (user.permissions ?? []).includes(perm);
 }
 
+// useCan allows what needs no permission, such as a script's entry that names none.
+export function useCan(): (perm?: string) => boolean {
+  const { user } = useAuth();
+  return (perm) => !perm || hasPermission(user, perm);
+}
+
+export function Allowed({ perm, children }: { perm: string; children: ReactNode }) {
+  return useCan()(perm) ? children : null;
+}
+
 // PERM holds the permission keys that the admin checks (Go: core/rbac/permissions.go).
 export const PERM = {
   // Without adminAccess an account can sign in but not use the admin.
   adminAccess: "admin:access",
   pageView: "page:view",
+  pageCreate: "page:create",
+  pageEdit: "page:edit",
   pagePublish: "page:publish",
   pageUnpublish: "page:unpublish",
   pageDelete: "page:delete",
   pageMove: "page:move",
   snippetView: "snippet:view",
+  snippetCreate: "snippet:create",
+  snippetEdit: "snippet:edit",
+  snippetDelete: "snippet:delete",
   mediaView: "media:view",
+  mediaUpload: "media:upload",
+  mediaEdit: "media:edit",
+  mediaDelete: "media:delete",
+  userView: "user:view",
   userManage: "user:manage",
   settingsView: "settings:view",
+  settingsEdit: "settings:edit",
   auditView: "audit:view",
 } as const;
 

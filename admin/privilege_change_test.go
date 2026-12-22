@@ -100,8 +100,8 @@ func TestChangingAGroupTakesEffectAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if w, _ := doJSON(t, env, "GET", "/admin/api/users", session, nil); w.Code == http.StatusOK {
-		t.Errorf("a viewer still lists accounts: %d", w.Code)
+	if w, _ := doJSON(t, env, "GET", "/admin/api/users/new", session, nil); w.Code == http.StatusOK {
+		t.Errorf("a viewer may still add accounts: %d", w.Code)
 	}
 }
 

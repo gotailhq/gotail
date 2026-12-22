@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -78,6 +79,29 @@ func TestSeeingTheMediaIsNotChangingIt(t *testing.T) {
 		method, path, _ := strings.Cut(request, " ")
 		if w, _ := doJSON(t, env, method, path, env.editor, nil); w.Code != want {
 			t.Errorf("%s = %d, want %d", request, w.Code, want)
+		}
+	}
+}
+
+func TestSeeingTheAccountsIsNotChangingThem(t *testing.T) {
+	env := newEnv(t)
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermUserView)
+	_, out := doJSON(t, env, "GET", "/admin/api/users", env.editor, nil)
+	rows, _ := out["users"].([]any)
+	if len(rows) < 2 {
+		t.Fatalf("user:view does not list the accounts: %v", out)
+	}
+	for _, row := range rows {
+		u := row.(map[string]any)
+		path := fmt.Sprint("/admin/api/users/", u["id"])
+		w, out := doJSON(t, env, "GET", path, env.editor, nil)
+		detail, _ := out["user"].(map[string]any)
+		own := u["email"] == "editor@test.dev"
+		if w.Code != http.StatusOK || detail["can_edit"] != own {
+			t.Errorf("%s: %d, can_edit %v, want %v", u["email"], w.Code, detail["can_edit"], own)
+		}
+		if w, _ := doJSON(t, env, "PUT", path, env.editor, map[string]string{"first_name": "X"}); (w.Code == http.StatusOK) != own {
+			t.Errorf("changing %s: %d", u["email"], w.Code)
 		}
 	}
 }

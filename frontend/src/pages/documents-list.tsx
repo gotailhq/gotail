@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Card, Input, Label, Table, TextField } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
+import { Allowed, PERM, useCan } from "../auth";
 import { api, uploadDocument } from "../api";
 import { invalidateApi, useApiQuery } from "../query";
 import type { MediaDocument } from "../types";
@@ -27,6 +28,7 @@ export function DocumentsListPage() {
   const [dragging, setDragging] = useState(false);
   const { query, setQuery, q, page, setPage } = useListSearch();
   const toast = useToast();
+  const canEdit = useCan()(PERM.mediaEdit);
   const nav = useNavigate();
   useDocumentTitle("Documents");
 
@@ -98,65 +100,67 @@ export function DocumentsListPage() {
 
       {data && (
         <>
-          <Card className="mb-6">
-            <Card.Header>
-              <SectionTitle>Upload a document</SectionTitle>
-            </Card.Header>
-            <Card.Content>
-              <form onSubmit={upload} className="space-y-4">
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragging(true);
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragging(false);
-                    pickFile(e.dataTransfer.files?.[0] ?? null);
-                  }}
-                  className={`flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-8 text-center transition-colors ${
-                    dragging ? "border-accent bg-accent-soft" : "border-border bg-surface-secondary"
-                  }`}
-                >
-                  <span className="grid size-10 place-items-center rounded-full bg-surface text-muted">
-                    <UploadIcon className="size-5" />
-                  </span>
-                  <p className="text-sm">
-                    {file ? (
-                      <>
-                        <span className="font-medium">{file.name}</span>{" "}
-                        <span className="text-muted">({fileSize(file.size)})</span>
-                      </>
-                    ) : (
-                      "Drag a file here, or choose a file"
-                    )}
-                  </p>
-                  <label htmlFor="document-file" className="cursor-pointer text-sm font-medium text-accent hover:underline">
-                    {file ? "Choose a different file" : "Browse files"}
-                  </label>
-                  <input
-                    id="document-file"
-                    type="file"
-                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf,.txt,.md,.csv,.zip"
-                    className="sr-only"
-                    onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
-                  />
-                  <MutedText>PDF, Word, Excel, PowerPoint, plain text or an archive.</MutedText>
-                </div>
+          <Allowed perm={PERM.mediaUpload}>
+            <Card className="mb-6">
+              <Card.Header>
+                <SectionTitle>Upload a document</SectionTitle>
+              </Card.Header>
+              <Card.Content>
+                <form onSubmit={upload} className="space-y-4">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragging(false);
+                      pickFile(e.dataTransfer.files?.[0] ?? null);
+                    }}
+                    className={`flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-8 text-center transition-colors ${
+                      dragging ? "border-accent bg-accent-soft" : "border-border bg-surface-secondary"
+                    }`}
+                  >
+                    <span className="grid size-10 place-items-center rounded-full bg-surface text-muted">
+                      <UploadIcon className="size-5" />
+                    </span>
+                    <p className="text-sm">
+                      {file ? (
+                        <>
+                          <span className="font-medium">{file.name}</span>{" "}
+                          <span className="text-muted">({fileSize(file.size)})</span>
+                        </>
+                      ) : (
+                        "Drag a file here, or choose a file"
+                      )}
+                    </p>
+                    <label htmlFor="document-file" className="cursor-pointer text-sm font-medium text-accent hover:underline">
+                      {file ? "Choose a different file" : "Browse files"}
+                    </label>
+                    <input
+                      id="document-file"
+                      type="file"
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf,.txt,.md,.csv,.zip"
+                      className="sr-only"
+                      onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                    />
+                    <MutedText>PDF, Word, Excel, PowerPoint, plain text or an archive.</MutedText>
+                  </div>
 
-                <div className="flex flex-wrap items-end gap-3">
-                  <TextField className="min-w-56 flex-1" value={title} onChange={setTitle}>
-                    <Label>Title</Label>
-                    <Input placeholder="How the document is listed in the library" />
-                  </TextField>
-                  <Button type="submit" variant="primary" isPending={busy}>
-                    Upload
-                  </Button>
-                </div>
-              </form>
-            </Card.Content>
-          </Card>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <TextField className="min-w-56 flex-1" value={title} onChange={setTitle}>
+                      <Label>Title</Label>
+                      <Input placeholder="How the document is listed in the library" />
+                    </TextField>
+                    <Button type="submit" variant="primary" isPending={busy}>
+                      Upload
+                    </Button>
+                  </div>
+                </form>
+              </Card.Content>
+            </Card>
+          </Allowed>
 
           {total === 0 && !q ? (
             <EmptyState
@@ -200,16 +204,20 @@ export function DocumentsListPage() {
                               </span>
                             </Table.Cell>
                             <Table.Cell>
-                              <input
-                                defaultValue={doc.title}
-                                aria-label={`Title for ${doc.title}`}
-                                onBlur={(e) => {
-                                  const v = e.target.value.trim();
-                                  if (v && v !== doc.title) void rename(doc.id, v);
-                                }}
-                                placeholder="Untitled"
-                                className="w-full min-w-48 rounded-md border border-border bg-field px-2 py-1 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-focus"
-                              />
+                              {canEdit ? (
+                                <input
+                                  defaultValue={doc.title}
+                                  aria-label={`Title for ${doc.title}`}
+                                  onBlur={(e) => {
+                                    const v = e.target.value.trim();
+                                    if (v && v !== doc.title) void rename(doc.id, v);
+                                  }}
+                                  placeholder="Untitled"
+                                  className="w-full min-w-48 rounded-md border border-border bg-field px-2 py-1 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-focus"
+                                />
+                              ) : (
+                                doc.title || <span className="text-muted">—</span>
+                              )}
                             </Table.Cell>
                             <Table.Cell className="text-muted">{doc.size_kb}</Table.Cell>
                             <Table.Cell style={{ textAlign: "right" }}>
@@ -221,18 +229,20 @@ export function DocumentsListPage() {
                                   onPress={() => nav(`/documents/${doc.id}`)}
                                 />
                                 <IconAction label={`Download ${doc.title}`} icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
-                                <ConfirmAction
-                                  title="Delete document"
-                                  body={
-                                    <>
-                                      <strong>{doc.title}</strong> will be removed from the library. Pages and blocks that reference it
-                                      will lose the link.
-                                    </>
-                                  }
-                                  label="Delete"
-                                  icon={<TrashIcon className="size-4" />}
-                                  action={() => del(doc.id)}
-                                />
+                                <Allowed perm={PERM.mediaDelete}>
+                                  <ConfirmAction
+                                    title="Delete document"
+                                    body={
+                                      <>
+                                        <strong>{doc.title}</strong> will be removed from the library. Pages and blocks that reference it
+                                        will lose the link.
+                                      </>
+                                    }
+                                    label="Delete"
+                                    icon={<TrashIcon className="size-4" />}
+                                    action={() => del(doc.id)}
+                                  />
+                                </Allowed>
                               </div>
                             </Table.Cell>
                           </Table.Row>
@@ -245,7 +255,7 @@ export function DocumentsListPage() {
 
               <Pager page={page} totalPages={Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE))} onPage={setPage} />
 
-              <MutedText className="mt-3">Rename a document by editing its title in place; changes save when you leave the field.</MutedText>
+              {canEdit && <MutedText className="mt-3">Rename a document by editing its title in place; changes save when you leave the field.</MutedText>}
             </>
           )}
         </>

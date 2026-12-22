@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Input, Label, ListBox, ScrollShadow, Select, TextField } from "@heroui/react";
+import { PERM, useCan } from "../auth";
 import { api, ApiError, uploadDocument, uploadMedia } from "../api";
 import { Field } from "../fields";
 import { useFormState } from "../formstate";
@@ -366,6 +367,7 @@ export function MediaChooser({
 }) {
   const isDoc = kind === "document";
   const noun = isDoc ? "document" : "image";
+  const canUpload = useCan()(PERM.mediaUpload);
   const [open, setOpen] = useState(false);
   const sel = useSelected<{ images?: MediaImage[]; documents?: MediaDocument[] }>(
     value ? (isDoc ? documentItemPath(value) : mediaItemPath(value)) : "",
@@ -412,15 +414,17 @@ export function MediaChooser({
           }),
         }}
         initialId={value}
-        inlineCreate={{
-          render: (onCreated) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} />,
-        }}
+        inlineCreate={
+          canUpload ? { render: (onCreated) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} /> } : undefined
+        }
         emptyHint={
           <span className="mt-1 block">
             {formats?.length ? `No ${noun}s of the types this block accepts yet. ` : ""}
-            <Link to={isDoc ? "/documents" : "/media"} className="text-accent hover:underline">
-              Upload from the {isDoc ? "Documents" : "Images"} section.
-            </Link>
+            {canUpload && (
+              <Link to={isDoc ? "/documents" : "/media"} className="text-accent hover:underline">
+                Upload from the {isDoc ? "Documents" : "Images"} section.
+              </Link>
+            )}
           </span>
         }
         onPick={(id) => onChange(id)}
@@ -453,6 +457,7 @@ export function SnippetChooser({
   ) as SnippetRow | null;
 
   const allTypes = useSnippetTypes();
+  const canAdd = useCan()(PERM.snippetCreate);
 
   const typesList = useMemo(
     () => (pinned ? allTypes.filter((t) => pinned.includes(t.table)) : allTypes),
@@ -508,7 +513,7 @@ export function SnippetChooser({
           ) : undefined
         }
         create={
-          type
+          type && canAdd
             ? {
                 label: "Add snippet",
                 render: (formId, onCreated) => <SnippetCreatePanel formId={formId} table={type} onCreated={onCreated} />,
@@ -531,6 +536,7 @@ export function SnippetPicker({ table, value, onChange }: { table: string; value
   ) as SnippetRow | null;
 
   const allTypes = useSnippetTypes();
+  const canAdd = useCan()(PERM.snippetCreate);
   const typeName = allTypes.find((t) => t.table === table)?.display_name ?? "";
 
   return (
@@ -552,10 +558,11 @@ export function SnippetPicker({ table, value, onChange }: { table: string; value
           items: snippetChoices,
         }}
         initialId={value}
-        create={{
-          label: "Add snippet",
-          render: (formId, onCreated) => <SnippetCreatePanel formId={formId} table={table} onCreated={onCreated} />,
-        }}
+        create={
+          canAdd
+            ? { label: "Add snippet", render: (formId, onCreated) => <SnippetCreatePanel formId={formId} table={table} onCreated={onCreated} /> }
+            : undefined
+        }
         emptyHint={<span className="mt-1 block">No snippets of this type yet.</span>}
         onPick={(id) => onChange(id)}
       />

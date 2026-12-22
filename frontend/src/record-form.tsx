@@ -1,0 +1,221 @@
+// What the screens with the form of one record share.
+import { useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import { Button, Card, Chip } from "@heroui/react";
+import { api } from "./api";
+import { useCan } from "./auth";
+import { FormActions, ScopedForm } from "./extension-actions";
+import type { ActionResource } from "./extensions";
+import { Field, fieldSections } from "./fields";
+import { useFormState } from "./formstate";
+import { useDocumentTitle, useFailure, useSaveShortcut, useUnsavedChanges } from "./hooks";
+import { TrashIcon } from "./icons";
+import { invalidateApi, useApiQuery } from "./query";
+import { useToast } from "./toast";
+import type { Crumb, FieldView } from "./types";
+import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "./ui";
+
+type Body = Record<string, string>;
+
+export const SEE_ONLY = "Your group can see this, but not change it.";
+
+export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
+  base,
+  id,
+  query = "",
+  noun,
+  perm,
+  whyReadOnly,
+  isEdited,
+  whyNotReady,
+  body = (typed) => typed,
+  saved,
+  invalidates,
+  leave,
+}: {
+  base: string;
+  id?: string;
+  query?: string;
+  noun: string;
+  perm?: string;
+  whyReadOnly?: (data: D) => string;
+  isEdited?: (data: D) => boolean;
+  whyNotReady?: (typed: Body) => string;
+  body?: (typed: Body, data: D) => unknown;
+  saved: (answer: A, typed: Body) => string;
+  invalidates: string[];
+  // Opens the next screen after a save. Without it the form stays open.
+  leave?: (answer: A) => void;
+}) {
+  const path = id ? `${base}/${id}` : `${base}/new${query}`;
+  const can = useCan();
+  const { data, error } = useApiQuery<D>(path);
+  const failure = useFailure(error, `Failed to load the ${noun}`);
+  const readOnly = !id || !data ? "" : perm && !can(perm) ? SEE_ONLY : (whyReadOnly?.(data) ?? "");
+  const form = useFormState(data?.fields ?? [], { readOnly: readOnly !== "" });
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const otherEdits = !!data && !!isEdited?.(data);
+  const dirty = form.dirty || otherEdits;
+  const guard = useUnsavedChanges(dirty);
+
+  async function save() {
+    if (!data || busy || readOnly) return;
+    if (id && !otherEdits && !form.hasEdits()) {
+      toast("ok", "No changes to save");
+      return;
+    }
+    const missing = whyNotReady?.(form.data);
+    if (missing) {
+      failure.show(missing);
+      return;
+    }
+    setBusy(true);
+    failure.clear();
+    try {
+      const answer = await form.submit((typed) => (id ? api.put<A>(path, body(typed, data)) : api.post<A>(base, body(typed, data))));
+      toast("ok", saved(answer, form.data));
+      await invalidateApi(...invalidates);
+      if (leave) {
+        guard.allow();
+        leave(answer);
+      }
+    } catch (err) {
+      failure.show(err, `Failed to save the ${noun}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useSaveShortcut(save);
+
+  async function remove() {
+    await api.del(path);
+    toast("ok", `The ${noun} was deleted`);
+    await invalidateApi(...invalidates);
+    guard.allow();
+  }
+
+  return { id, noun, data, failure, form, busy, dirty, readOnly, guard, save, remove, closes: !!leave };
+}
+
+type Props = {
+  record: Omit<ReturnType<typeof useRecordForm>, "data"> & { data?: { fields: FieldView[] } };
+  title: string;
+  tabTitle?: string;
+  description?: ReactNode;
+  crumbs: Crumb[];
+  chips?: ReactNode;
+  target: { resource: ActionResource; label: string; type?: string; data?: Record<string, unknown> };
+  back: string;
+  heading: ReactNode;
+  saveLabel?: string;
+  intro?: ReactNode;
+  aside?: ReactNode;
+  note?: ReactNode;
+  children?: ReactNode;
+  links?: ReactNode;
+  deletionWarning?: ReactNode;
+};
+
+export function RecordScreen({
+  record, title, tabTitle = title, description, crumbs, chips, target, back, heading, saveLabel = "Save", intro, aside, note, children, links, deletionWarning,
+}: Props) {
+  const { id, data, failure, form, busy, dirty, readOnly, guard } = record;
+  const nav = useNavigate();
+  useDocumentTitle(tabTitle);
+
+  const sections = fieldSections(data?.fields ?? []);
+  const scope = {
+    resource: target.resource,
+    targets: [{ id: id || "new", label: target.label, type: target.type }],
+    data: target.data ?? form.data,
+    save: readOnly ? undefined : record.save,
+  };
+
+  const card = (
+    <Card className={aside ? "" : "max-w-3xl"}>
+      {!sections.some((s) => s.title) && (
+        <Card.Header>
+          <SectionTitle>{heading}</SectionTitle>
+        </Card.Header>
+      )}
+      <ScopedForm id="record-form" scope={scope} locked={busy && record.closes}>
+        <Card.Content>
+          {readOnly && <MutedText className="mb-5 block">{readOnly}</MutedText>}
+          {sections.map((s, i) => (
+            <FormSection key={i} title={s.title}>
+              {s.fields.map((f) => (
+                <Field key={f.name} field={f} form={form} />
+              ))}
+            </FormSection>
+          ))}
+          {note && <div className="mt-5 space-y-5">{note}</div>}
+        </Card.Content>
+      </ScopedForm>
+    </Card>
+  );
+
+  return (
+    <div>
+      <PageHeader title={title} description={description} crumbs={crumbs}>
+        {chips}
+        {dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
+      </PageHeader>
+
+      <FailureBanner failure={failure} />
+
+      {!data ? (
+        failure.message && <ActionButton to={back} variant="outline">Back</ActionButton>
+      ) : (
+        <>
+          {intro}
+          {aside ? (
+            <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
+              {aside}
+              {card}
+            </div>
+          ) : (
+            card
+          )}
+          {children}
+
+          <FormActionBar
+            hint={readOnly ? undefined : dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
+            secondary={
+              <>
+                <FormActions {...scope} />
+                {links}
+              </>
+            }
+            destructive={
+              id && deletionWarning ? (
+                <ConfirmAction
+                  title={`Delete this ${record.noun}?`}
+                  body={deletionWarning}
+                  label="Delete"
+                  confirmLabel={`Delete ${record.noun}`}
+                  icon={<TrashIcon className="size-4" />}
+                  action={async () => {
+                    await record.remove();
+                    nav(back);
+                  }}
+                />
+              ) : undefined
+            }
+          >
+            {!readOnly && (
+              <Button type="submit" form="record-form" isPending={busy}>
+                {saveLabel}
+              </Button>
+            )}
+            <ActionButton to={back} variant="outline">
+              {readOnly ? "Back" : "Cancel"}
+            </ActionButton>
+          </FormActionBar>
+        </>
+      )}
+
+      <UnsavedChangesDialog guard={guard} />
+    </div>
+  );
+}

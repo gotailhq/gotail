@@ -1,37 +1,22 @@
-import { useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Button, Card, Checkbox, Chip, Description } from "@heroui/react";
-import { api } from "../api";
-import { Field } from "../fields";
-import { useFormState } from "../formstate";
-import { invalidateApi, useApiQuery } from "../query";
-import type { PermissionGroupView, RoleForm } from "../types";
-import {
-  ActionButton,
-  FailureBanner,
-  FormActionBar,
-  MutedText,
-  PageHeader,
-  SectionTitle,
-  UnsavedChangesDialog,
-} from "../ui";
-import { FormActions, ScopedForm } from "../extension-actions";
-import type { FormScope } from "../extensions";
+import { Card, Checkbox, Chip, Description } from "@heroui/react";
+import { PERM } from "../auth";
 import { GroupsIcon } from "../icons";
-import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
+import { RecordScreen, useRecordForm } from "../record-form";
+import type { PermissionGroupView, RoleForm } from "../types";
+import { MutedText, SectionTitle } from "../ui";
 
 function PermissionSection({
   group,
   selected,
+  readOnly,
   onToggle,
-  onToggleSection,
 }: {
   group: PermissionGroupView;
   selected: string[];
-  onToggle: (key: string, on: boolean) => void;
-  onToggleSection: (keys: string[], on: boolean) => void;
+  readOnly: boolean;
+  onToggle: (keys: string[], on: boolean) => void;
 }) {
   const keys = group.permissions.filter((p) => !p.unavailable).map((p) => p.key);
   const chosen = keys.filter((k) => selected.includes(k));
@@ -46,7 +31,8 @@ function PermissionSection({
             <Checkbox
               isSelected={all}
               isIndeterminate={some}
-              onChange={(on: boolean) => onToggleSection(keys, on)}
+              isDisabled={readOnly}
+              onChange={(on: boolean) => onToggle(keys, on)}
             >
               <Checkbox.Content>
                 <Checkbox.Control>
@@ -67,8 +53,8 @@ function PermissionSection({
             <Checkbox
               key={p.key}
               isSelected={selected.includes(p.key)}
-              isDisabled={p.unavailable}
-              onChange={(on: boolean) => onToggle(p.key, on)}
+              isDisabled={p.unavailable || readOnly}
+              onChange={(on: boolean) => onToggle([p.key], on)}
             >
               <Checkbox.Content>
                 <Checkbox.Control>
@@ -94,152 +80,84 @@ function samePermissions(a: string[], b: string[]): boolean {
   return b.every((k) => have.has(k));
 }
 
-export function GroupFormPage({ mode }: { mode: "new" | "edit" }) {
+export function GroupFormPage() {
   const { name } = useParams();
-  const path = mode === "new" ? "/roles/new" : `/roles/${name}`;
-  const { data, error: loadError } = useApiQuery<RoleForm>(path);
-  const failure = useFailure(loadError, "Failed to load the group");
+  const nav = useNavigate();
   // The ticked boxes, or null until one is changed.
   const [ticked, setTicked] = useState<string[] | null>(null);
-  const loaded = data?.permissions.selected ?? [];
-  const selected = ticked ?? loaded;
-  const [busy, setBusy] = useState(false);
-  const form = useFormState(data?.fields ?? []);
-  const nav = useNavigate();
-  const toast = useToast();
-  const dirty = form.dirty || !samePermissions(selected, loaded);
-  const guard = useUnsavedChanges(dirty);
+  const record = useRecordForm<RoleForm, RoleForm>({
+    base: "/roles",
+    id: name,
+    noun: "group",
+    perm: PERM.settingsEdit,
+    isEdited: (group) => ticked !== null && !samePermissions(ticked, group.permissions.selected),
+    whyNotReady: (typed) => (typed["name"]?.trim() ? "" : "Name is required."),
+    body: (typed, group) => ({ ...typed, name: typed["name"].trim(), permissions: ticked ?? group.permissions.selected }),
+    saved: (group) => (name ? "Group saved" : `Group “${group.label || group.name}” created`),
+    invalidates: ["/roles", "/users"],
+    leave: () => nav("/settings/groups"),
+  });
+  const { data, form, readOnly } = record;
+  const stored = data?.permissions.selected ?? [];
+  const selected = ticked ?? stored;
 
-  useDocumentTitle(mode === "new" ? "Add group" : "Edit group");
-  useSaveShortcut(save);
-
-  function toggle(key: string, on: boolean) {
-    toggleSection([key], on);
+  function toggle(keys: string[], on: boolean) {
+    setTicked((now) => [...(now ?? stored).filter((k) => !keys.includes(k)), ...(on ? keys : [])]);
   }
 
-  function toggleSection(keys: string[], on: boolean) {
-    setTicked((now) => [...(now ?? loaded).filter((k) => !keys.includes(k)), ...(on ? keys : [])]);
-  }
-
-  async function save() {
-    if (!data || busy) return;
-    const groupName = (form.values["name"] ?? "").trim();
-    if (!groupName) {
-      failure.show("Name is required.");
-      return;
-    }
-    setBusy(true);
-    failure.clear();
-    try {
-      const saved = await form.submit((body) => {
-        const group = { ...body, name: groupName, permissions: selected };
-        return mode === "new" ? api.post<RoleForm>("/roles", group) : api.put<RoleForm>(`/roles/${name}`, group);
-      });
-      toast("ok", mode === "new" ? `Group “${saved.label || saved.name}” created` : "Group saved");
-      await invalidateApi("/roles", "/users");
-      flushSync(() => setTicked(null));
-      nav("/settings/groups");
-    } catch (err) {
-      failure.show(err, "Failed to save the group");
-      setBusy(false);
-    }
-  }
-
-  const title = mode === "new" ? "Add group" : data?.display_name || data?.name || "Edit group";
-  const fields = data?.fields ?? [];
-  const textFields = useMemo(() => fields.filter((f) => f.name !== "permissions"), [fields]);
-  const totalPermissions = (data?.permissions.groups ?? []).reduce((n, g) => n + g.permissions.length, 0);
-
-  const scope: FormScope = { resource: "groups", targets: [{ id: name || "new", label: form.values["name"] || name || "Group" }], data: { ...form.data, permissions: selected }, save };
-
+  const groups = data?.permissions.groups ?? [];
   return (
-    <div>
-      <PageHeader
-        title={title}
-        description="Tick everything this group may reach in the admin. Unticked sections are hidden from its accounts and refused by the API."
-        crumbs={[
-          { label: "Settings", url: "/settings" },
-          { label: "Groups", url: "/settings/groups" },
-          { label: mode === "new" ? "New group" : data?.label || data?.name || "…" },
-        ]}
-      >
-        {dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
-        {data?.is_built_in && (
-          <Chip color="default" variant="soft">Default group</Chip>
-        )}
-      </PageHeader>
+    <RecordScreen
+      record={record}
+      title={name ? data?.label || "Edit group" : "Add group"}
+      tabTitle={name ? "Edit group" : "Add group"}
+      description="Tick everything this group may reach in the admin. Unticked sections are hidden from its accounts and refused by the API."
+      crumbs={[
+        { label: "Settings", url: "/settings" },
+        { label: "Groups", url: "/settings/groups" },
+        { label: name ? data?.label || "…" : "New group" },
+      ]}
+      chips={data?.is_built_in && <Chip color="default" variant="soft">Default group</Chip>}
+      target={{ resource: "groups", label: form.values["name"] || name || "Group", data: { ...form.data, permissions: selected } }}
+      back="/settings/groups"
+      heading={
+        <span className="flex items-center gap-2">
+          <GroupsIcon className="size-4 text-muted" />
+          Group
+        </span>
+      }
+      saveLabel={name ? "Save group" : "Create group"}
+      note={data && <Notes group={data} />}
+    >
+      <div className="mt-6">
+        <h3 className="mb-1 text-base font-semibold">Permissions</h3>
+        <Description className="mb-4 block">
+          {selected.length} of {groups.reduce((n, g) => n + g.permissions.length, 0)} permissions selected.
+        </Description>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {groups.map((g) => (
+            <PermissionSection key={g.name} group={g} selected={selected} readOnly={readOnly !== ""} onToggle={toggle} />
+          ))}
+        </div>
+      </div>
+    </RecordScreen>
+  );
+}
 
-      <FailureBanner failure={failure} />
-
-      {data && (
-        <>
-          <Card className="max-w-3xl">
-            <Card.Header>
-              <SectionTitle>
-                <span className="flex items-center gap-2">
-                  <GroupsIcon className="size-4 text-muted" />
-                  Group
-                </span>
-              </SectionTitle>
-            </Card.Header>
-            <ScopedForm id="group-form" scope={scope} locked={busy}>
-              <Card.Content className="space-y-5">
-                {textFields.map((f) => (
-                  <Field key={f.name} field={f} form={form} />
-                ))}
-                {data.is_built_in ? (
-                  <MutedText>
-                    This group ships with GoTail as a default. Its permissions, its label and its name are yours to change,
-                    and a project that has no use for it can delete it — it will not be created again.
-                  </MutedText>
-                ) : (
-                  <MutedText>
-                    The name identifies the group in the database and in the accounts that hold it — renaming it carries those
-                    accounts over.
-                  </MutedText>
-                )}
-                {data.user_count > 0 && (
-                  <MutedText>
-                    {data.user_count} account{data.user_count === 1 ? "" : "s"} currently use this group; a saved change applies
-                    to them immediately.
-                  </MutedText>
-                )}
-              </Card.Content>
-            </ScopedForm>
-          </Card>
-
-          <div className="mt-6">
-            <h3 className="mb-1 text-base font-semibold">Permissions</h3>
-            <Description className="mb-4 block">
-              {selected.length} of {totalPermissions} permissions selected.
-            </Description>
-            <div className="grid gap-4 lg:grid-cols-2">
-              {data.permissions.groups.map((g) => (
-                <PermissionSection
-                  key={g.name}
-                  group={g}
-                  selected={selected}
-                  onToggle={toggle}
-                  onToggleSection={toggleSection}
-                />
-              ))}
-            </div>
-          </div>
-        </>
+function Notes({ group }: { group: RoleForm }) {
+  return (
+    <>
+      <MutedText>
+        {group.is_built_in
+          ? "This group ships with GoTail as a default. Its permissions, its label and its name are yours to change, and a project that has no use for it can delete it — it will not be created again."
+          : "The name identifies the group in the database and in the accounts that hold it — renaming it carries those accounts over."}
+      </MutedText>
+      {group.user_count > 0 && (
+        <MutedText>
+          {group.user_count} account{group.user_count === 1 ? "" : "s"} currently use this group; a saved change applies to them
+          immediately.
+        </MutedText>
       )}
-
-      {data && (
-        <FormActionBar secondary={<FormActions {...scope} />} hint={dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
-          <Button type="submit" form="group-form" isPending={busy}>
-            {mode === "new" ? "Create group" : "Save group"}
-          </Button>
-          <ActionButton to="/settings/groups" variant="outline">
-            Cancel
-          </ActionButton>
-        </FormActionBar>
-      )}
-
-      <UnsavedChangesDialog guard={guard} />
-    </div>
+    </>
   );
 }
