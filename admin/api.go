@@ -101,6 +101,9 @@ func (s *Server) apiOpen(method, pattern string, h http.HandlerFunc, perms ...rb
 
 func (s *Server) apiWith(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
 	handler := http.Handler(h)
+	if method != "GET" {
+		handler = finished(h)
+	}
 	for i := len(perms) - 1; i >= 0; i-- {
 		handler = s.requirePerm(perms[i])(handler)
 	}
@@ -108,6 +111,13 @@ func (s *Server) apiWith(method, pattern string, h http.HandlerFunc, perms ...rb
 	handler = s.auditMiddleware()(handler)
 	handler = s.requireAuthJSON()(handler)
 	s.routes.Handle(method+" "+pattern, handler)
+}
+
+// finished runs h to its end even if the browser leaves, or a save could stop halfway.
+func finished(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h(w, r.WithContext(context.WithoutCancel(r.Context())))
+	}
 }
 
 // registerRoutes registers the JSON API on mux.

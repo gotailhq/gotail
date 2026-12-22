@@ -77,7 +77,7 @@ func (s *Server) record(r *http.Request, e audit.Entry) {
 		return
 	}
 	e.IPAddress = clientIP(r)
-	if err := s.audit.Record(r.Context(), e); err != nil {
+	if err := s.audit.Record(context.WithoutCancel(r.Context()), e); err != nil {
 		s.logf("audit: %v", err)
 	}
 	if st := auditStateOf(r); st != nil {
@@ -85,8 +85,7 @@ func (s *Server) record(r *http.Request, e audit.Entry) {
 	}
 }
 
-// recordAction writes an entry on the spot, unless the request already has one. The
-// status is passed in because the response has not been written yet.
+// recordAction writes an entry on the spot, unless the request already has one.
 func (s *Server) recordAction(r *http.Request, userID *uint, action, objectType string, objectID *uint, status int, summary string) {
 	if st := auditStateOf(r); st != nil && st.recorded {
 		return
