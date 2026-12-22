@@ -681,17 +681,13 @@ func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error)
 	return img.URL(), img.AltText, nil
 }
 
-// resolveDocument returns a document's public URL and title. It falls back to images, for
-// content older than the documents table.
+// resolveDocument returns a document's public URL and title.
 func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, error) {
-	if doc, err := a.mediaStore.GetDocument(ctx, id); err == nil {
-		return doc.URL(), doc.Title, nil
-	}
-	img, err := a.mediaStore.GetImage(ctx, id)
+	doc, err := a.mediaStore.GetDocument(ctx, id)
 	if err != nil {
 		return "", "", err
 	}
-	return img.URL(), img.Title, nil
+	return doc.URL(), doc.Title, nil
 }
 
 // renderSnippet loads a snippet row and renders it as simple inline HTML.
@@ -716,16 +712,13 @@ func (a *App) resolvePageInfo(ctx context.Context, id uint) (string, bool, error
 	return base.ContentType, base.Live, nil
 }
 
-// resolveDocumentType returns a document's MIME type, falling back like resolveDocument.
+// resolveDocumentType returns a document's MIME type.
 func (a *App) resolveDocumentType(ctx context.Context, id uint) (string, error) {
-	if doc, err := a.mediaStore.GetDocument(ctx, id); err == nil {
-		return doc.MimeType, nil
-	}
-	img, err := a.mediaStore.GetImage(ctx, id)
+	doc, err := a.mediaStore.GetDocument(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	return img.MimeType, nil
+	return doc.MimeType, nil
 }
 
 // resolveImageType reports an image's MIME type.

@@ -1028,6 +1028,17 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	if _, err := render(9999); err == nil {
 		t.Error("a missing page should be reported")
 	}
+
+	img := &media.Image{Title: "Holiday", File: "holiday.png", MimeType: "image/png"}
+	if err := app.mediaStore.CreateImage(ctx, img); err != nil {
+		t.Fatal(err)
+	}
+	if got := media.DocumentRef(img.ID).HTML(); got != "" {
+		t.Errorf("a missing document shows the image with its id: %s", got)
+	}
+	if typ, err := streamfield.DocumentTypeResolverFrom(ctx)(ctx, img.ID); err == nil {
+		t.Errorf("a missing document has the type of the image with its id: %s", typ)
+	}
 }
 
 func TestPublicSiteErrorPages(t *testing.T) {
