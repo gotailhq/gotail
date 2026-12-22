@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/gotailhq/gotail/core/streamfield"
@@ -191,56 +192,43 @@ func canonicalItem(item map[string]interface{}) map[string]interface{} {
 
 // diffStreamBlocks reports added and removed blocks, else a changed order as one entry.
 func diffStreamBlocks(field string, oldItems, newItems []map[string]interface{}) []FieldDiff {
+	oldJSON, newJSON := itemsJSON(oldItems), itemsJSON(newItems)
 	var out []FieldDiff
-	oldKeys := make(map[string]int)
-	for i, it := range oldItems {
-		k, _ := canonicalJSON(it)
-		oldKeys[k] = i
+	for _, i := range unmatched(oldJSON, newJSON) {
+		out = append(out, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffRemoved, Old: oldJSON[i]})
 	}
-	newKeys := make(map[string]int)
-	for i, it := range newItems {
-		k, _ := canonicalJSON(it)
-		newKeys[k] = i
+	for _, i := range unmatched(newJSON, oldJSON) {
+		out = append(out, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffAdded, New: newJSON[i]})
 	}
+	if len(out) == 0 && !slices.Equal(oldJSON, newJSON) {
+		oldAll, _ := canonicalJSON(oldItems)
+		newAll, _ := canonicalJSON(newItems)
+		out = []FieldDiff{{Field: field, Status: DiffReordered, Old: oldAll, New: newAll}}
+	}
+	return out
+}
 
-	addedIdx := make([]int, 0)
-	for k, i := range newKeys {
-		if _, ok := oldKeys[k]; !ok {
-			addedIdx = append(addedIdx, i)
-		}
+func itemsJSON(items []map[string]interface{}) []string {
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i], _ = canonicalJSON(it)
 	}
-	sort.Ints(addedIdx)
-	removedIdx := make([]int, 0)
-	for k, i := range oldKeys {
-		if _, ok := newKeys[k]; !ok {
-			removedIdx = append(removedIdx, i)
-		}
-	}
-	sort.Ints(removedIdx)
+	return out
+}
 
-	var added, removed []FieldDiff
-	for _, i := range addedIdx {
-		outJSON, _ := canonicalJSON(newItems[i])
-		added = append(added, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffAdded, New: outJSON})
+// unmatched returns the indexes of the items that have no equal partner in others.
+func unmatched(items, others []string) []int {
+	left := map[string]int{}
+	for _, o := range others {
+		left[o]++
 	}
-	for _, i := range removedIdx {
-		outJSON, _ := canonicalJSON(oldItems[i])
-		removed = append(removed, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffRemoved, Old: outJSON})
-	}
-	if len(added) > 0 || len(removed) > 0 {
-		out = append(out, removed...)
-		out = append(out, added...)
-		return out
-	}
-	// Same set of blocks: check the order.
-	for i := range oldItems {
-		okJSON, _ := canonicalJSON(oldItems[i])
-		nwJSON, _ := canonicalJSON(newItems[i])
-		if okJSON != nwJSON {
-			oldAll, _ := canonicalJSON(oldItems)
-			newAll, _ := canonicalJSON(newItems)
-			return []FieldDiff{{Field: field, Status: DiffReordered, Old: oldAll, New: newAll}}
+	var out []int
+	for i, it := range items {
+		if left[it] > 0 {
+			left[it]--
+		} else {
+			out = append(out, i)
 		}
 	}
-	return nil
+	return out
 }

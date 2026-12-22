@@ -3,6 +3,7 @@ package versioning_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -155,6 +156,46 @@ func TestDiffRevisions(t *testing.T) {
 	}
 	if added != 1 || removed != 1 {
 		t.Errorf("stream add/remove = %d/%d (full: %+v)", added, removed, diffs)
+	}
+}
+
+func TestDiffRepeatedBlocks(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	page := func(texts ...string) map[string]interface{} {
+		var items []map[string]interface{}
+		for _, text := range texts {
+			items = append(items, map[string]interface{}{"type": "char", "value": text})
+		}
+		return map[string]interface{}{"body": streamBody(items...)}
+	}
+	for i, tc := range []struct {
+		old, new []string
+		want     string
+	}{
+		{[]string{"same", "same"}, []string{"same"}, "body[1] removed"},
+		{[]string{"same"}, []string{"same", "same", "same"}, "body[1] added, body[2] added"},
+		{[]string{"a", "b", "a"}, []string{"a", "a", "b"}, "body blocks_reordered"},
+		{[]string{"a", "b", "a"}, []string{"b", "c"}, "body[0] removed, body[2] removed, body[1] added"},
+	} {
+		id := uint(100 + i)
+		for _, texts := range [][]string{tc.old, tc.new} {
+			if err := s.CreateRevision(ctx, ct, id, page(texts...), 1, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		list, _ := s.ListRevisions(ctx, ct, id)
+		diffs, err := s.DiffRevisions(ctx, list[1].ID, list[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range diffs {
+			got = append(got, d.Field+" "+d.Status)
+		}
+		if strings.Join(got, ", ") != tc.want {
+			t.Errorf("%v to %v: got %v, want %s", tc.old, tc.new, got, tc.want)
+		}
 	}
 }
 
