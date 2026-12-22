@@ -20,8 +20,7 @@ import (
 	"github.com/gotailhq/gotail/site"
 )
 
-// testTemplatePath is the template file served by testPage; it is written to
-// a temp dir in TestMain.
+// testTemplatePath is the template file that TestMain writes.
 var testTemplatePath string
 
 func TestMain(m *testing.M) {
@@ -119,14 +118,12 @@ func TestServePageSeeded(t *testing.T) {
 		t.Errorf("page body = %s", body)
 	}
 
-	// The site root page (the homepage child of the abstract root) serves "/".
 	wRoot := httptest.NewRecorder()
 	r.ServeHTTP(wRoot, httptest.NewRequest("GET", "/", nil))
 	if wRoot.Code != http.StatusOK || !strings.Contains(wRoot.Body.String(), "<title>Home</title>") {
 		t.Errorf("root serve: status=%d body=%s", wRoot.Code, wRoot.Body.String())
 	}
 
-	// 404 for unknown path.
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, httptest.NewRequest("GET", "/nope", nil))
 	if w2.Code != http.StatusNotFound {
@@ -134,8 +131,6 @@ func TestServePageSeeded(t *testing.T) {
 	}
 }
 
-// TestServePageNoSite verifies that a host with no matching site and no
-// default site yields 404 (the site resolves which tree to serve).
 func TestServePageNoSite(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
 	if err := page.MigrateExtras(db); err != nil {
@@ -198,9 +193,7 @@ func TestServeMedia(t *testing.T) {
 	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
 		t.Errorf("content-type = %q", ct)
 	}
-	// Whatever was uploaded is served as untrusted content, so a file that can
-	// behave as a document — an SVG, or anything whose extension claims to be
-	// one — cannot run scripts or reach the session on this origin.
+	// Uploads are untrusted: an SVG must not run scripts on this origin.
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
 		t.Errorf("media response is not sandboxed: Content-Security-Policy = %q", csp)
 	}
@@ -261,7 +254,6 @@ func TestSitemapAndRobots(t *testing.T) {
 	if !strings.Contains(sm, "https://example.com/hello") || !strings.Contains(sm, "<urlset") {
 		t.Errorf("sitemap = %s", sm)
 	}
-	// The site root page appears as the "/" entry.
 	if !strings.Contains(sm, "https://example.com/") {
 		t.Errorf("sitemap missing root entry: %s", sm)
 	}
@@ -312,10 +304,7 @@ func TestServeStatic(t *testing.T) {
 		t.Fatalf("missing static status = %d", w2.Code)
 	}
 
-	// A traversal attempt never reaches the file handler: net/http's mux cleans
-	// the path before routing, answering with a redirect to the cleaned path
-	// (which lands on the site's page handler and 404s). Either way the file
-	// outside the static directory is not served.
+	// net/http cleans the path and redirects before the static handler sees it.
 	w3 := httptest.NewRecorder()
 	r.ServeHTTP(w3, httptest.NewRequest("GET", "/static/../secret.txt", nil))
 	switch {

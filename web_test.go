@@ -25,11 +25,9 @@ func (p webTestPage) ContentType() string          { return "webtest.WebTestPage
 func (p webTestPage) AllowedParentTypes() []string { return nil }
 func (p webTestPage) AllowedChildTypes() []string  { return nil }
 
-// TemplatePath points at a template file created by TestSPAServingAndSiteFallback.
 func (p webTestPage) TemplatePath() string { return "home.html" }
 
-// apiOnlyPage is the same page with no template: it is content the admin edits
-// and the project's own code reads, and no URL renders it.
+// apiOnlyPage is the same page with no template.
 type apiOnlyPage struct {
 	page.BasePage `gorm:"embedded"`
 	Body          string `json:"body"`
@@ -39,19 +37,12 @@ func (p apiOnlyPage) ContentType() string          { return "webtest.APIOnlyPage
 func (p apiOnlyPage) AllowedParentTypes() []string { return nil }
 func (p apiOnlyPage) AllowedChildTypes() []string  { return nil }
 
-// TemplatePath is empty: this type renders nothing, so a project that
-// registers only types like this one is API-only.
 func (p apiOnlyPage) TemplatePath() string { return "" }
 
-// TestSPAServingAndSiteFallback verifies the single-binary serving model:
-// /admin/* serves the embedded React SPA (index.html fallback for client
-// routes, real assets for hashed files), and every other unmatched path
-// falls through to public page serving.
 func TestSPAServingAndSiteFallback(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&webTestPage{})
 
-	// Public pages render from a template file relative to the working dir.
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "home.html"), []byte("<html><body>HOME-PAGE {{.Body}}</body></html>"), 0o644); err != nil {
 		t.Fatal(err)
@@ -80,7 +71,6 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		return w
 	}
 
-	// SPA shell: /admin and client-side routes all fall back to index.html.
 	for _, p := range []string{"/admin", "/admin/", "/admin/pages", "/admin/login"} {
 		w := doGet(p)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<div id="root">`) {
@@ -88,7 +78,6 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		}
 	}
 
-	// The shell points at a versioned build: its asset paths carry the id of the bundle.
 	shell := doGet("/admin")
 	const marker = "/admin/assets/"
 	at := strings.Index(shell.Body.String(), marker)
@@ -100,15 +89,11 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		t.Fatalf("the shell's asset path carries no build id: %s", shell.Body.String())
 	}
 
-	// The shell carries the site's name, because the sign-in screen is the one
-	// screen that needs it before anyone has a session.
 	if site := regexp.MustCompile(`name="gotail-site" content="([^"]*)"`).FindStringSubmatch(shell.Body.String()); site == nil || site[1] != "Web Test" {
 		t.Errorf("the shell does not carry the site name: %s", shell.Body.String())
 	}
 
-	// An asset is served directly with its MIME type. Asked for under the build
-	// id it is immutable; a chunk inherits the id from the entry that imports
-	// it, so nothing has to be revalidated on a second visit.
+	// Under the build id an asset is immutable.
 	entries, err := webFS.ReadDir("frontend/dist/assets")
 	if err != nil {
 		t.Fatalf("embedded dist missing: %v (run `npm run build` in frontend/)", err)
@@ -137,9 +122,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		t.Error("asset body is empty")
 	}
 
-	// The same file without the id is answered too — an image referenced by an
-	// absolute path, or a tab left open across a deploy — but only revalidated:
-	// that URL promises nothing about which build it means.
+	// Without the build id it is only revalidated.
 	w = doGet("/admin/assets/" + jsName)
 	if w.Code != http.StatusOK {
 		t.Fatalf("unversioned asset %s: %d", jsName, w.Code)
@@ -152,7 +135,6 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		t.Error("unversioned asset has no ETag")
 	}
 
-	// Revalidating with the ETag answers 304 and no body.
 	if etag != "" {
 		req := httptest.NewRequest("GET", "/admin/assets/"+jsName, nil)
 		req.Header.Set("If-None-Match", etag)
@@ -166,9 +148,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		}
 	}
 
-	// A build id that is no longer current still resolves: the file names are
-	// stable, so a stale tab is answered rather than broken, and without an
-	// immutability promise it cannot poison that URL for later.
+	// An older build id gets the shell, which must not be immutable at that URL.
 	w = doGet("/admin/assets/deadbeef00/" + jsName)
 	if w.Code != http.StatusOK {
 		t.Errorf("an old build id = %d, want the current file", w.Code)
@@ -177,34 +157,24 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 		t.Error("a stale build id was served as immutable")
 	}
 
-	// The shell itself is never cached: it is what points at the current build.
 	if cc := shell.Header().Get("Cache-Control"); cc != "no-cache" {
 		t.Errorf("shell cache-control = %q, want no-cache", cc)
 	}
 
-	// Unknown asset under /admin falls back to index.html (client routing).
 	w = doGet("/admin/assets/does-not-exist.js")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<div id="root">`) {
 		t.Fatalf("asset fallback: %d", w.Code)
 	}
 
-	// Public site: the homepage renders via the NoRoute delegation.
 	w = doGet("/")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "HOME-PAGE") {
 		t.Fatalf("public page: %d %q", w.Code, w.Body.String())
 	}
 }
 
-// TestAPIOnlyMode covers a project whose page types declare no template: no
-// URL serves a page, so the framework mounts nothing that would claim one and
-// the project's own routes answer instead. The admin, the stored files and the
-// page tree are unaffected — a page still knows the URL it would have had.
 func TestAPIOnlyMode(t *testing.T) {
 	page.ResetPageTypes()
-	// The page package caches the default site's root path for the whole process,
-	// tagged with the site version; a new app with a new database does not drop it.
-	// Without this reset the URL asserted below is computed against an earlier
-	// test's cached root and comes out empty.
+	// The default root path is cached process-wide: drop the one of an earlier test.
 	page.ResetDefaults()
 	page.RegisterPageType(&apiOnlyPage{})
 
@@ -229,8 +199,6 @@ func TestAPIOnlyMode(t *testing.T) {
 		t.Fatalf("APIOnly() = %v, HasPublicSite() = %v with no template anywhere", app.APIOnly(), app.HasPublicSite())
 	}
 
-	// The project's own route owns the root path: nothing of the framework's
-	// answers there, which is the whole point — no page catch-all, no sitemap.
 	mux := app.Mux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -253,8 +221,7 @@ func TestAPIOnlyMode(t *testing.T) {
 		}
 	}
 
-	// The homepage still exists, under the default site, with the URL it would
-	// have been served at — an API client that renders content itself needs it.
+	// The homepage still exists, with the URL it would have had.
 	store := page.NewStore(app.DB())
 	site, err := store.FindDefaultSite(context.Background())
 	if err != nil {
@@ -271,7 +238,6 @@ func TestAPIOnlyMode(t *testing.T) {
 		t.Errorf("homepage GetURL() = %q, want /", got)
 	}
 
-	// The admin is still the admin, and stored files are still served.
 	if w := doGet("/admin/"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<div id="root">`) {
 		t.Errorf("the admin SPA is not served in API-only mode: %d", w.Code)
 	}
@@ -280,8 +246,6 @@ func TestAPIOnlyMode(t *testing.T) {
 	}
 }
 
-// TestShellEscapesSiteName: the site's name is configuration and it lands in an
-// attribute, so a name that contains markup must not become markup.
 func TestShellEscapesSiteName(t *testing.T) {
 	page.ResetPageTypes()
 
@@ -303,10 +267,6 @@ func TestShellEscapesSiteName(t *testing.T) {
 	}
 }
 
-// TestTemplatePathlessServedPageIs404 covers the mixed case: a project that
-// serves pages from one type, and registers another type that renders nothing.
-// The site is mounted, and the template-less page is a plain 404 rather than
-// the 500 an empty template path used to produce.
 func TestTemplatePathlessServedPageIs404(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&webTestPage{})
@@ -346,8 +306,6 @@ func TestTemplatePathlessServedPageIs404(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The homepage was bootstrapped from the templated type, not from the
-	// template-less one it was registered after.
 	if home.ContentType != "webtest.WebTestPage" {
 		t.Errorf("homepage type = %q, want the templated type", home.ContentType)
 	}
@@ -367,7 +325,6 @@ func TestTemplatePathlessServedPageIs404(t *testing.T) {
 		t.Errorf("GET /headless = %d %q, want 404 (no template, not a server error)", w.Code, w.Body.String())
 	}
 
-	// A templated page under the same site still renders.
 	w = httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "HOME-PAGE") {
@@ -393,7 +350,6 @@ func adminExtrasApp(t *testing.T, cfg Config) *App {
 	return app
 }
 
-// serveAdmin answers one request through the app's handler.
 func serveAdmin(app *App, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
@@ -412,9 +368,6 @@ func adminStyleURL(name string, style []byte) string {
 	return "/admin/ext/" + name + "?v=" + hex.EncodeToString(sum[:8])
 }
 
-// TestAdminScriptIsServedAndLoaded: a script registered with the app is served
-// from a URL carrying its hash and loaded by the admin shell, once, after the
-// bootstrap that defines the API it registers against.
 func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 	app := adminExtrasApp(t, Config{})
 	script := []byte("window.gotailAdmin.ready(function () { document.title = 'charts'; });\n")
@@ -430,8 +383,7 @@ func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 	if i, j := strings.Index(shell, bootstrap), strings.Index(shell, url); i < 0 || j < 0 || i > j {
 		t.Errorf("the bootstrap is not the first script: bootstrap at %d, script at %d", i, j)
 	}
-	// The bundle's own tag is in the body, so everything the shell carries in
-	// its head — the bootstrap included — is defined before the bundle runs.
+	// The bootstrap has to be defined before the bundle runs.
 	if i, j := strings.Index(shell, bootstrap), strings.Index(shell, "/admin/assets/"); i < 0 || j < 0 || i > j {
 		t.Errorf("the bootstrap does not come before the bundle: bootstrap at %d, bundle at %d", i, j)
 	}
@@ -454,8 +406,6 @@ func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 	}
 }
 
-// TestAdminAssetsInDevelopment: with Debug the shell loads the names the assets were
-// registered with, and they are revalidated instead of versioned.
 func TestAdminAssetsInDevelopment(t *testing.T) {
 	app := adminExtrasApp(t, Config{Debug: true})
 	app.RegisterAdminScript("dashboard.js", []byte("window.gotailAdmin.ready(function () {});\n"))
@@ -477,9 +427,6 @@ func TestAdminAssetsInDevelopment(t *testing.T) {
 	}
 }
 
-// TestAdminStyleAndConfigURLs: style sheets are served and linked, the URLs
-// Config points at are loaded after the registered scripts, and an URL from
-// another origin is allowed by the admin's policy.
 func TestAdminStyleAndConfigURLs(t *testing.T) {
 	app := adminExtrasApp(t, Config{
 		AdminScripts: []string{"/my-admin/charts.js", "https://cdn.example.com/plot.js"},
@@ -511,8 +458,6 @@ func TestAdminStyleAndConfigURLs(t *testing.T) {
 	}
 }
 
-// TestAdminTagsPrecedeTheBundle: the tags go before the bundle's own script tag
-// even when something else mentions an asset path first.
 func TestAdminTagsPrecedeTheBundle(t *testing.T) {
 	x := newAdminExtras(false)
 	html := []byte(`<head><link rel="modulepreload" href="/admin/assets/index.js">` +
@@ -524,12 +469,8 @@ func TestAdminTagsPrecedeTheBundle(t *testing.T) {
 	}
 }
 
-// TestPublicFavicon: the icon a browser asks for on every site is answered from the
-// static directory or the admin's own, rather than falling through the page and
-// redirect lookups to a 404.
 func TestPublicFavicon(t *testing.T) {
 	page.ResetPageTypes()
-	// A type that renders nothing: the icon is served for an API-only project too.
 	page.RegisterPageType(&apiOnlyPage{})
 
 	staticDir := t.TempDir()

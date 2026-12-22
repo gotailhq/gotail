@@ -15,16 +15,13 @@ import (
 	"sync"
 )
 
-// webFS embeds the compiled React admin SPA. The bundle is produced by
-// `npm run build` in frontend/ (Vite output in frontend/dist) and committed
-// so that a plain `go build` yields the complete single-binary deployment:
-// Go server, JSON API, and admin UI in one executable.
+// webFS holds the built admin SPA. frontend/dist is committed, so a plain `go build`
+// includes it.
 //
 //go:embed all:frontend/dist
 var webFS embed.FS
 
-// adminFavicon is the admin's icon, which a site answers /favicon.ico with when the
-// project has none of its own: browsers ask for it on every site they visit.
+// adminFavicon is the admin's icon, for sites without a favicon.ico of their own.
 func adminFavicon() []byte {
 	icon, err := fs.ReadFile(webFS, "frontend/dist/favicon.ico")
 	if err != nil {
@@ -33,40 +30,27 @@ func adminFavicon() []byte {
 	return icon
 }
 
-// assetETags remembers the ETag of every embedded asset. The bytes cannot
-// change while the process runs, so each file is hashed once and the answer is
-// reused; a revalidation is then a header comparison rather than a body.
+// assetETags caches the ETag of each embedded file.
 var assetETags sync.Map // path -> `"…"`
 
-// The embedded admin build: the digest that versions its asset URLs, and index.html both
-// as built (development) and with that digest in its paths (deployment).
+// shellDev is index.html as built; shellBase has buildID in its asset paths.
 var (
 	bundleOnce sync.Once
 	buildID    string
 	shellDev   []byte
 	shellBase  []byte
-	shells     sync.Map // site name -> shell
+	shells     sync.Map // adminExtras.key -> shell
 )
 
-// shell is index.html as one app serves it, with the ETag of those exact bytes:
-// two apps in one process do not answer with each other's shell.
+// shell is index.html as one app serves it.
 type shell struct {
 	html []byte
 	etag string
 }
 
-// buildBundle derives the build id and the base shell that carries it. The id is
-// a digest of the embedded files, so it changes when the bundle does and only
-// then, and it is what makes an asset URL mean one set of bytes forever.
-//
-// It goes in the URL *path* rather than a query string, and that is the whole
-// trick: a chunk is imported relative to the module that imports it, so a
-// versioned entry (…/assets/<id>/index.js) pulls …/assets/<id>/pages-list.js
-// with it. Every asset of a build is therefore cacheable forever, while the
-// file names on disk stay what they are.
-//
-// Development is served the file as built, so its asset URLs are the names on disk and
-// are revalidated (see serveSPA).
+// buildBundle derives the build id from the embedded files and puts it in the shell's
+// asset paths. It goes in the path and not in a query string, so the chunks an entry
+// imports by relative path carry it too and can be cached forever.
 func buildBundle() {
 	sum := sha256.New()
 	_ = fs.WalkDir(webFS, "frontend/dist", func(path string, d fs.DirEntry, err error) error {
@@ -91,16 +75,11 @@ func buildBundle() {
 	shellBase = []byte(strings.ReplaceAll(string(html), `"/admin/assets/`, `"/admin/assets/`+buildID+`/`))
 }
 
-// The empty meta the site's name goes into (frontend/index.html). Replacing
-// exactly this keeps the injected name out of every other attribute's way.
+// siteMeta is the empty tag in frontend/index.html that the site's name goes into.
 const siteMeta = `name="gotail-site" content=""`
 
-// theShell returns index.html with this build's asset URLs in it, the build id
-// those URLs carry, and the ETag of the bytes it returns.
-//
-// The site's name goes in too. It is the one piece of site information the
-// client needs before it has a session — the sign-in screen says which site it
-// is signing into — and every API route that could answer is behind one.
+// theShell returns the build id, one app's index.html and its ETag. The site's name is in
+// it because the sign-in screen needs it before there is a session.
 func theShell(siteName string, extras *adminExtras) (string, []byte, string) {
 	bundleOnce.Do(buildBundle)
 	key := siteName
@@ -126,9 +105,6 @@ func theShell(siteName string, extras *adminExtras) (string, []byte, string) {
 	return buildID, s.html, s.etag
 }
 
-// setAdminCSP puts the admin's policy on the response: the default, plus the
-// origins of anything the app loads from elsewhere. The public site is sent none:
-// it renders a project's templates.
 func setAdminCSP(w http.ResponseWriter, extras *adminExtras) {
 	if extras == nil {
 		w.Header().Set("Content-Security-Policy", DefaultAdminCSP)
@@ -137,10 +113,8 @@ func setAdminCSP(w http.ResponseWriter, extras *adminExtras) {
 	w.Header().Set("Content-Security-Policy", extras.csp())
 }
 
-// serveSPA serves the embedded SPA for /admin/* paths. A request matching an
-// asset (JS, CSS, fonts, images) is served directly; anything else falls back
-// to index.html so the client-side router can handle it. siteName is the name
-// the shell carries for the sign-in screen.
+// serveSPA serves the admin's assets, and index.html for every other /admin path so that
+// the client-side router can handle it.
 func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *adminExtras) {
 	setAdminCSP(w, extras)
 	rel := ""
@@ -152,14 +126,11 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 	}
 	id, html, etag := theShell(siteName, extras)
 
-	// The app's own scripts and style sheets are served before the embedded
-	// bundle is looked in: they are content-addressed and live outside it.
 	if rest, ok := strings.CutPrefix(rel, "ext/"); ok {
 		if extras != nil && extras.serve(w, r, "ext/"+rest) {
 			return
 		}
-		// A file that was never registered, or a URL from an older build: a
-		// browser asking for a script cannot use the shell.
+		// Not the shell: the browser asked for a script or a style sheet.
 		http.NotFound(w, r)
 		return
 	}
@@ -182,14 +153,10 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 				return
 			}
 			if versioned {
-				// The URL names a build, so these bytes are what that URL means
-				// from now on: no revalidation, no expiry.
+				// The URL names this build, so its content never changes.
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			} else {
-				// A URL without the build id — an image referenced by an
-				// absolute path, or a tab left open across a deploy — may still
-				// be asked for and is answered from the current bundle, but it
-				// promises nothing, so it is revalidated.
+				// Without the build id the content can change, so it is revalidated.
 				if setETag(w, "frontend/dist/"+path, r) {
 					return
 				}
@@ -206,9 +173,7 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 		http.Error(w, "admin SPA not built: run `npm run build` in frontend/", http.StatusInternalServerError)
 		return
 	}
-	// The shell is the one file that must never be stale: it is what points at
-	// the current build. Its ETag is the digest of the bytes about to be sent,
-	// site name included, so a revalidation over it is honest.
+	// The shell points at the current build, so it is always revalidated.
 	w.Header().Set("ETag", etag)
 	if etagMatches(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
@@ -220,10 +185,7 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 	_, _ = w.Write(html)
 }
 
-// assetPath maps a requested path onto the embedded file. /admin/assets/<id>/x
-// is this build's x and is served immutable; anything else (an unversioned
-// path, or a build id that is no longer the current one) is the same file
-// without that promise — the names are stable, so the answer exists.
+// assetPath maps a request path to a file, and reports whether it names this build.
 func assetPath(rel, id string) (string, bool) {
 	rest, isAsset := strings.CutPrefix(rel, "assets/")
 	if !isAsset {
@@ -235,9 +197,7 @@ func assetPath(rel, id string) (string, bool) {
 	return "assets/" + rest, false
 }
 
-// setETag sets the ETag of an embedded file and reports whether it answered the
-// request with a 304; when it returns false the response is untouched and the
-// caller fills it in.
+// setETag sets the ETag of an embedded file and reports whether it answered with a 304.
 func setETag(w http.ResponseWriter, path string, r *http.Request) bool {
 	etag := assetETag(path)
 	if etag == "" {
@@ -251,9 +211,7 @@ func setETag(w http.ResponseWriter, path string, r *http.Request) bool {
 	return false
 }
 
-// assetETag returns the ETag of an embedded file, hashing it the first time it
-// is asked for. An unreadable path has no ETag, and the caller serves the file
-// without one.
+// assetETag returns the ETag of an embedded file, or "" when it cannot be read.
 func assetETag(path string) string {
 	if v, ok := assetETags.Load(path); ok {
 		return v.(string)
@@ -268,9 +226,7 @@ func assetETag(path string) string {
 	return etag
 }
 
-// etagMatches reports whether an If-None-Match header covers the ETag. The
-// client is our own bundle, so the header is the value we sent back; a list or
-// a wildcard is still honoured, because a proxy may rewrite it.
+// etagMatches reports whether an If-None-Match header covers the ETag.
 func etagMatches(header, etag string) bool {
 	if header == "" {
 		return false
@@ -284,8 +240,7 @@ func etagMatches(header, etag string) bool {
 	return false
 }
 
-// assetMime is the content type for an embedded asset by extension; empty for
-// an unknown extension, which is served by sniffing the bytes instead.
+// assetMime returns the content type for a file's extension, or "" for an unknown one.
 func assetMime(rel string) string {
 	switch strings.ToLower(filepath.Ext(rel)) {
 	case ".js", ".mjs":

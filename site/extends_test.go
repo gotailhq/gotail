@@ -14,9 +14,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// A layout, a partial it pulls in, and two pages that extend the layout. Each
-// level re-declares the block it changes, which both overrides its parent and
-// hands a slot to whatever extends it.
+// A layout, a partial it uses, and two pages that extend it.
 const extLayout = `<!doctype html>
 <html><head><title>{{block "title" .}}My Site{{end}}</title>
 {{template "meta.html" .}}</head>
@@ -45,7 +43,6 @@ const extSectionPageHTML = `{{define "title"}}{{.Title}} — Blog{{end}}
 {{define "content"}}<article><h2>{{.Title}}</h2>{{.Body}}</article>{{end}}
 {{template "section.html" .}}`
 
-// A page that extends the layout directly must not inherit the section's blocks.
 const extPlainHTML = `{{define "title"}}{{.Title}}{{end}}
 {{template "layout.html" .}}`
 
@@ -220,8 +217,7 @@ func TestTemplatesExtendEachOther(t *testing.T) {
 		t.Errorf("the home page changed after another page loaded:\n%s", homeAgain)
 	}
 
-	// Two levels: the page extends the section, which extends the layout. The
-	// page's blocks win, the section's fill the rest, the layout's defaults stand.
+	// Two levels: the page extends the section, which extends the layout.
 	sectionHTML := get("/section")
 	for _, want := range []string{
 		"<title>Section — Blog</title>",
@@ -237,8 +233,7 @@ func TestTemplatesExtendEachOther(t *testing.T) {
 		t.Errorf("the middle level's content was not overridden:\n%s", sectionHTML)
 	}
 
-	// A page extending the layout directly gets the layout's own defaults, not
-	// the section's: a sibling is not a parent.
+	// A page that extends the layout directly gets its defaults, not the section's.
 	plainHTML := get("/plain")
 	for _, want := range []string{
 		"<title>Plain</title>",
@@ -255,9 +250,6 @@ func TestTemplatesExtendEachOther(t *testing.T) {
 	}
 }
 
-// TestExtendsName covers what a file's parent is, which reading the text cannot
-// answer: a {{block}} is a slot the file renders itself, and a {{template}} inside
-// one is a partial rather than a page.
 func TestExtendsName(t *testing.T) {
 	for _, tc := range []struct {
 		what string
@@ -277,8 +269,6 @@ func TestExtendsName(t *testing.T) {
 	}
 }
 
-// TestTemplateExtendingItselfIsAnError: a chain that loops is reported, not
-// followed until the stack runs out.
 func TestTemplateExtendingItselfIsAnError(t *testing.T) {
 	dir := t.TempDir()
 	extDir = dir

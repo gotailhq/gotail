@@ -15,8 +15,7 @@ import (
 	"github.com/gotailhq/gotail/site"
 )
 
-// newServingEnv builds a site with one published page at /hello, and returns
-// the router, the redirect store, the database, the site and that page.
+// newServingEnv builds a site with one published page, at /hello.
 func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *redirect.Store, *gorm.DB, page.Site, *page.BasePage) {
 	t.Helper()
 	page.ResetPageTypes()
@@ -71,14 +70,10 @@ func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *redirect.
 	return mux, store, db, *defaultSite, hello.GetBasePage()
 }
 
-// TestRedirectServing covers what a visitor gets for a path that is no longer a
-// page: the redirect's own status and location, and the 404 when the redirect
-// cannot deliver what it promises.
 func TestRedirectServing(t *testing.T) {
 	mux, store, db, site, hello := newServingEnv(t, true)
 	ctx := context.Background()
 
-	// A permanent redirect to a page answers 301 and that page's URL.
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/hi", PageID: &hello.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +86,6 @@ func TestRedirectServing(t *testing.T) {
 		t.Errorf("GET /hi Location = %q, want /hello", loc)
 	}
 
-	// A temporary one answers 302, and a URL destination passes through exactly
-	// as it was written.
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/pricing", URL: "https://example.com/prices", Temporary: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,9 +98,7 @@ func TestRedirectServing(t *testing.T) {
 		t.Errorf("GET /pricing Location = %q", loc)
 	}
 
-	// A live page wins. The store refuses this row (a live page already serves
-	// the path), so it is written the way a hand-made row would arrive — which
-	// is the case worth pinning: the page is served regardless.
+	// A live page wins. The store refuses such a redirect, so it is inserted directly.
 	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/hello", URL: "/elsewhere"}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +108,7 @@ func TestRedirectServing(t *testing.T) {
 		t.Errorf("GET /hello = %d, want the page to win over a redirect", w.Code)
 	}
 
-	// A redirect to a page the site is not serving is refused at save time, so
-	// the API cannot produce one...
+	// The store refuses a redirect to a draft...
 	pages := page.NewStore(db)
 	draft := &testPage{}
 	draft.BasePage.Title, draft.BasePage.Slug = "Draft", "draft"
@@ -128,8 +118,7 @@ func TestRedirectServing(t *testing.T) {
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/soon", PageID: &draft.BasePage.ID}); err == nil {
 		t.Error("a redirect to a draft was stored")
 	}
-	// ...and one that exists anyway — written by hand, or left by an earlier
-	// version — serves nobody rather than sending a visitor into a draft.
+	// ...and one that exists anyway is a 404.
 	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/soon", PageID: &draft.BasePage.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +128,6 @@ func TestRedirectServing(t *testing.T) {
 		t.Errorf("GET /soon = %d, want 404 for a redirect to a draft", w.Code)
 	}
 
-	// A path with no redirect at all is still a 404.
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/never-existed", nil))
 	if w.Code != http.StatusNotFound {
@@ -147,9 +135,6 @@ func TestRedirectServing(t *testing.T) {
 	}
 }
 
-// TestRedirectsOffServesNothing covers the flag: a handler built without a
-// redirect store does not consult one, so an old path stays a 404 whatever the
-// table happens to hold.
 func TestRedirectsOffServesNothing(t *testing.T) {
 	mux, store, _, site, hello := newServingEnv(t, false)
 	if err := store.Create(context.Background(), &redirect.Redirect{SiteID: site.ID, OldPath: "/hi", PageID: &hello.ID}); err != nil {

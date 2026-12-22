@@ -38,7 +38,7 @@ a {
   color: var(--accent);
 }
 
-/* The top bar: the site's name, and a way to the source. */
+/* The top bar: the site's name and the GitHub link. */
 .topbar {
   align-items: center;
   border-bottom: 1px solid var(--line);
@@ -56,7 +56,7 @@ a {
 
 .topbar__github {
   display: flex;
-  /* White, as drawn: the top bar is dark in the project's theme. */
+  /* The mark is white, so the light theme below inverts it. */
 }
 
 @media (prefers-color-scheme: light) {
@@ -70,14 +70,13 @@ a {
   height: auto;
 }
 
-/* The landing screen: the welcome centered in what the top bar leaves. */
+/* The welcome page, centered below the top bar. */
 .landing {
   align-content: center;
   flex: 1;
   margin: 0 auto;
   max-width: 46rem;
-  /* The deeper bottom padding lifts the block, so the heading lands on the
-     middle of the screen rather than the mark above it. */
+  /* The extra bottom padding puts the heading, not the mark, in the middle. */
   padding: clamp(2rem, 6vw, 4rem) clamp(1rem, 5vw, 3rem) 16vh;
   text-align: center;
   width: 100%;
@@ -90,7 +89,7 @@ a {
   max-width: 100%;
 }
 
-/* The page you are already on is named, not linked: it is not somewhere to go. */
+/* The name of the current page. */
 .landing__here {
   color: var(--fg);
   font-style: italic;
@@ -109,7 +108,7 @@ a {
   max-width: 34rem;
 }
 
-/* A page of content, once the project has one. */
+/* For your own content pages. */
 .page-body {
   margin: 0 auto;
   max-width: var(--measure);

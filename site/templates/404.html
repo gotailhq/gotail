@@ -1,14 +1,7 @@
 <!doctype html>
 <!--
-  goTail's default 404 page (site/templates/404.html).
-
-  It is embedded in the binary and rendered for every project that does not
-  provide its own: a project overrides it by writing templates/404.html. Nothing
-  here is fetched, so it renders the same whether or not the project has a
-  stylesheet, a static directory or internet access.
-
-  Executed with site.ErrorData: the status and its wording, the requested path
-  and the site name.
+  GoTail's default 404 page, for projects without a templates/404.html. It gets a
+  site.ErrorData. Everything is inline, so it works without any static files.
 -->
 <html lang="en">
 <head>

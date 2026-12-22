@@ -1,7 +1,3 @@
-// Package gotail's own tests. They live in the package rather than in a gotail_test
-// one so that a single file can cover the whole application surface: the embed of
-// the admin bundle, the SPA serving, and the exported App API are all part of it,
-// and keeping them together is what makes one place to look.
 package gotail
 
 import (
@@ -41,8 +37,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// e2eTemplatePath is the template file served by e2ePage; it is written to
-// a temp dir in TestMain.
+// e2eTemplatePath is the template file that TestMain writes.
 var e2eTemplatePath string
 
 func TestMain(m *testing.M) {
@@ -88,7 +83,6 @@ func TestAppEndToEnd(t *testing.T) {
 
 	app.Setup()
 
-	// Public site serves the auto-created homepage (child of the hidden root).
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if w.Code != http.StatusOK {
@@ -98,8 +92,6 @@ func TestAppEndToEnd(t *testing.T) {
 		t.Errorf("root body = %s", w.Body.String())
 	}
 
-	// The admin SPA shell is served for /admin/* (client-side routing),
-	// including the login screen.
 	for _, p := range []string{"/admin/", "/admin/login"} {
 		w = httptest.NewRecorder()
 		app.Handler().ServeHTTP(w, httptest.NewRequest("GET", p, nil))
@@ -108,14 +100,12 @@ func TestAppEndToEnd(t *testing.T) {
 		}
 	}
 
-	// Unauthenticated API access gets a JSON 401 (the SPA redirects to /login).
 	w = httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/admin/api/dashboard", nil))
 	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error"`) {
 		t.Fatalf("unauth api: %d %s", w.Code, w.Body.String())
 	}
 
-	// Sitemap and robots.
 	w = httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/sitemap.xml", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<urlset") {
@@ -128,8 +118,6 @@ func TestAppEndToEnd(t *testing.T) {
 	}
 }
 
-// TestRevisionLimit checks the revision cap: the default keeps fifty versions of
-// an object, an explicit setting wins, and a negative one keeps everything.
 func TestRevisionLimit(t *testing.T) {
 	seed := func(t *testing.T, app *App, count int) {
 		t.Helper()
@@ -150,7 +138,6 @@ func TestRevisionLimit(t *testing.T) {
 		return n
 	}
 
-	// Unset: the default cap applies.
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +151,6 @@ func TestRevisionLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// An explicit cap.
 	app2, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, RevisionMaxPerObject: 5})
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +164,6 @@ func TestRevisionLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A negative cap keeps everything.
 	app3, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, RevisionMaxPerObject: -1})
 	if err != nil {
 		t.Fatal(err)
@@ -193,8 +178,6 @@ func TestRevisionLimit(t *testing.T) {
 	}
 }
 
-// TestAuditRetention checks the retention job: entries older than the window go,
-// recent ones stay, and a negative setting keeps everything.
 func TestAuditRetention(t *testing.T) {
 	const oldEntry = "old.action"
 	seed := func(t *testing.T, app *App) {
@@ -216,7 +199,6 @@ func TestAuditRetention(t *testing.T) {
 		return n
 	}
 
-	// The default window (0 â†’ DefaultAuditRetentionDays).
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +215,6 @@ func TestAuditRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// An explicit window.
 	app2, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, AuditRetentionDays: 30})
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +228,6 @@ func TestAuditRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Negative keeps everything.
 	app3, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, AuditRetentionDays: -1})
 	if err != nil {
 		t.Fatal(err)
@@ -262,11 +242,6 @@ func TestAuditRetention(t *testing.T) {
 	}
 }
 
-// TestDisableAuditConfig covers the wiring from Config to the admin server: with
-// DisableAudit set, nothing is recorded, Settings offers no audit section and
-// the audit API answers 404, while the rest of the admin keeps working. The
-// table is still migrated, so turning auditing back on later needs no migration
-// step (the admin-side switch itself is covered by admin's audit tests).
 func TestDisableAuditConfig(t *testing.T) {
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, SiteName: "Quiet", DisableAudit: true})
 	if err != nil {
@@ -279,8 +254,7 @@ func TestDisableAuditConfig(t *testing.T) {
 	}
 	app.Setup()
 
-	// Sign in, both to get a session and because a sign-in is one of the events
-	// recorded where it happens rather than by the middleware.
+	// A sign-in is recorded by its own handler, not by the middleware.
 	login := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/admin/api/login", strings.NewReader(`{"email":"admin@test.dev","password":"pw-admin-1"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -347,14 +321,7 @@ func TestCreateSuperuser(t *testing.T) {
 	}
 }
 
-// The app, the public site and the admin all cache the default site's root
-// page, because it is the same answer for every request. These two tests pin
-// down that a site edited in the admin is still picked up: a cache that
-// survived a change would serve the wrong tree, which is worse than the query
-// it saves.
-
-// newCacheEnv builds an app with the e2e page type and returns it with the page
-// the default site points at.
+// newCacheEnv returns an app, a store and the page the default site points at.
 func newCacheEnv(t *testing.T) (*App, *page.Store, *page.BasePage) {
 	t.Helper()
 	page.ResetPageTypes()
@@ -368,8 +335,6 @@ func newCacheEnv(t *testing.T) (*App, *page.Store, *page.BasePage) {
 	app.Setup()
 
 	store := page.NewStore(app.DB())
-	// The default site points at the auto-created homepage, not at the abstract
-	// root, so pages are created under that homepage for their URLs to resolve.
 	site, err := store.FindDefaultSite(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -381,9 +346,7 @@ func newCacheEnv(t *testing.T) (*App, *page.Store, *page.BasePage) {
 	return app, store, siteHome
 }
 
-// mkPage creates and publishes a page, then reads it back the way a handler
-// does: a page carries its URL base only once the Store has resolved the site
-// for it.
+// mkPage creates and publishes a page, then reads it back so that it knows its URL.
 func mkPage(t *testing.T, store *page.Store, parent *page.BasePage, title, slug string) *page.BasePage {
 	t.Helper()
 	p := &e2ePage{}
@@ -411,7 +374,6 @@ func TestPageURLReflectsSiteChange(t *testing.T) {
 		t.Fatalf("initial URL = %q, want /other", got)
 	}
 
-	// Point the default site at the new page.
 	site, err := store.FindDefaultSite(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -421,7 +383,6 @@ func TestPageURLReflectsSiteChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The site's root is now the page itself, so it serves "/".
 	reloaded, err := store.GetPage(ctx, other.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -449,9 +410,7 @@ func TestServingReflectsSiteChange(t *testing.T) {
 		t.Fatalf("GET /section = %d, want 200", code)
 	}
 
-	// Re-point the site at the section: it now serves "/", and /section is no
-	// longer a URL on this site, because the page is no longer under the site
-	// root's subtree.
+	// The section becomes the site's root: it serves "/" and no longer /section.
 	site, err := store.FindDefaultSite(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -469,9 +428,6 @@ func TestServingReflectsSiteChange(t *testing.T) {
 	}
 }
 
-// TestSecretKeyIsRequired: a project with no secret does not start. It is the one
-// configuration mistake that has to be loud, because an app that boots without a
-// signing secret would only fail later, at the first thing that signs.
 func TestSecretKeyIsRequired(t *testing.T) {
 	for _, key := range []string{"", "   ", "\t\n"} {
 		app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: key})
@@ -486,10 +442,6 @@ func TestSecretKeyIsRequired(t *testing.T) {
 	}
 }
 
-// TestSecretKeyShortIsWarnedNotRefused: a project already running with a short key
-// keeps running â€” turning a security nudge into an outage would be worse than the
-// short key. The warning goes through the logger the app is given, so it is caught
-// where it is emitted.
 func TestSecretKeyShortIsWarnedNotRefused(t *testing.T) {
 	var logged bytes.Buffer
 	restore := captureDefaultLog(&logged)
@@ -509,8 +461,6 @@ func TestSecretKeyShortIsWarnedNotRefused(t *testing.T) {
 	}
 }
 
-// TestSecretKeyLongIsQuiet: nothing is logged when the key is what it should be,
-// including at exactly the minimum â€” the boundary is the point of the check.
 func TestSecretKeyLongIsQuiet(t *testing.T) {
 	var logged bytes.Buffer
 	restore := captureDefaultLog(&logged)
@@ -539,19 +489,13 @@ func TestSecretKeyLongIsQuiet(t *testing.T) {
 	}
 }
 
-// captureDefaultLog points slog's default logger at buf, so a warning emitted
-// during New can be read. It returns the function that puts the previous
-// logger back.
+// captureDefaultLog points slog's default logger at buf and returns a func to undo that.
 func captureDefaultLog(buf *bytes.Buffer) func() {
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
 	return func() { slog.SetDefault(prev) }
 }
 
-// TestMaintenanceLogFollowsDebug: what a maintenance pass did is extra output, so
-// it is logged with Debug set and held back without it — the pass runs either
-// way. The audit purge is the one to check, because it runs on the way to
-// listening, before anything is served.
 func TestMaintenanceLogFollowsDebug(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -592,10 +536,6 @@ func TestMaintenanceLogFollowsDebug(t *testing.T) {
 	}
 }
 
-// TestSecurityHeaders: every response carries the headers that keep a browser
-// from guessing about content type, framing or referrers â€” including the routes a
-// project mounts itself, which is why they are applied to the handler rather than
-// per route.
 func TestSecurityHeaders(t *testing.T) {
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
@@ -604,7 +544,7 @@ func TestSecurityHeaders(t *testing.T) {
 	defer app.Close()
 	app.Setup()
 
-	// A route of the project's own, to prove the headers reach past goTail's.
+	// The headers must reach the project's own routes too.
 	app.Mux().HandleFunc("GET /custom", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -621,16 +561,12 @@ func TestSecurityHeaders(t *testing.T) {
 				t.Errorf("%s: %s = %q, want %q", path, header, got, want)
 			}
 		}
-		// HSTS is HTTPS-only, and this app has no base URL.
 		if hsts := w.Header().Get("Strict-Transport-Security"); hsts != "" {
 			t.Errorf("%s: sent HSTS without an HTTPS base URL: %q", path, hsts)
 		}
 	}
 }
 
-// TestAdminContentSecurityPolicy: the admin refuses inline script, and nothing
-// outside the admin is sent a policy — the public site renders a project's
-// templates, so only the project can say what belongs in one.
 func TestAdminContentSecurityPolicy(t *testing.T) {
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
@@ -639,8 +575,6 @@ func TestAdminContentSecurityPolicy(t *testing.T) {
 	defer app.Close()
 	app.Setup()
 
-	// The shell, a versioned asset, and a client-side route that falls back to
-	// the shell: all three come from serveSPA, and all three need the policy.
 	for _, path := range []string{"/admin/", "/admin/assets/index.js", "/admin/pages"} {
 		w := httptest.NewRecorder()
 		app.Handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
@@ -649,7 +583,6 @@ func TestAdminContentSecurityPolicy(t *testing.T) {
 			t.Errorf("%s: no content security policy", path)
 			continue
 		}
-		// The point of the policy: no source an injected <script> can use.
 		if !strings.Contains(csp, "script-src 'self'") {
 			t.Errorf("%s: script-src is not 'self': %q", path, csp)
 		}
@@ -670,9 +603,6 @@ func TestAdminContentSecurityPolicy(t *testing.T) {
 	}
 }
 
-// TestSecurityHeadersHSTSOverHTTPS: HSTS is sent when the site is served over
-// HTTPS, and only then â€” pinning a browser to a scheme the deployment is not
-// using would lock visitors out.
 func TestSecurityHeadersHSTSOverHTTPS(t *testing.T) {
 	app, err := New(Config{
 		DB:        testutil.NewMemoryDB(t),
@@ -692,14 +622,7 @@ func TestSecurityHeadersHSTSOverHTTPS(t *testing.T) {
 	}
 }
 
-// The admin's search box is only as good as the index behind it, and the index is
-// only as good as what keeps it current. These cover that wiring at the level it
-// lives at â€” the application, not the admin: pages are indexed by the page store's
-// own hooks, so a page saved anywhere at all is findable, and a start over content
-// that predates search fills the index in.
-
-// searchEnv is an app with an admin account signed in and the admin's API
-// reachable, plus the cookie that signs it in.
+// searchEnv is an app with a signed-in admin.
 type searchEnv struct {
 	app    *App
 	cookie string
@@ -789,10 +712,6 @@ func (e *searchEnv) has(t *testing.T, q, title string) bool {
 	return false
 }
 
-// TestPageSavesReachTheSearchIndex covers the write path end to end: create,
-// edit, unpublish and delete a page through the admin's API, and watch the index
-// follow each one â€” including an unpublished page, which is indexed and marked as
-// a draft rather than dropped.
 func TestPageSavesReachTheSearchIndex(t *testing.T) {
 	env := newSearchEnv(t)
 
@@ -802,7 +721,7 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 	}
 	id := strconv.FormatFloat(out["id"].(float64), 'f', -1, 64)
 
-	// Created and unpublished: findable, and it says it is a draft.
+	// An unpublished page is found, as a draft.
 	rows := env.search(t, "invoice")
 	if len(rows) != 1 || rows[0] != "Invoice notes" {
 		t.Fatalf("a newly created page is not findable: %v", rows)
@@ -815,7 +734,6 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 		t.Fatalf("an unpublished page hit = %+v, want a page that is not live", hits)
 	}
 
-	// A publish rewrites the row, so the result now says it is live.
 	if w, _ := env.do(t, "POST", "/admin/api/pages/"+id+"/publish", ""); w.Code != http.StatusOK {
 		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
 	}
@@ -827,7 +745,6 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 		t.Fatalf("after publishing, the hit = %+v, want live", hits)
 	}
 
-	// Editing the body replaces the indexed text rather than adding to it.
 	w, _ = env.do(t, "PUT", "/admin/api/pages/"+id, `{"title":"Invoice notes","slug":"invoice-notes","body":"a completely different subject"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body.String())
@@ -839,7 +756,6 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 		t.Error("an edited body was not indexed")
 	}
 
-	// Unpublishing keeps the page findable and marks it as a draft again.
 	if w, _ := env.do(t, "POST", "/admin/api/pages/"+id+"/unpublish", ""); w.Code != http.StatusOK {
 		t.Fatalf("unpublish: %d %s", w.Code, w.Body.String())
 	}
@@ -851,7 +767,6 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 		t.Fatalf("an unpublished page = %+v, want a non-live hit", hits)
 	}
 
-	// Deleting takes it out of the index.
 	if w, _ := env.do(t, "DELETE", "/admin/api/pages/"+id, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
 	}
@@ -860,10 +775,6 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 	}
 }
 
-// TestPagesSavedOutsideTheAdminAreIndexed covers the reason pages need no
-// indexing code in the admin: every page write goes through the page store, and
-// the store runs hooks, so content written by the project's own code is indexed
-// too â€” and a page taken offline is re-indexed as the draft it now is.
 func TestPagesSavedOutsideTheAdminAreIndexed(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
@@ -886,7 +797,6 @@ func TestPagesSavedOutsideTheAdminAreIndexed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A page created by the project's own code, with the admin never involved.
 	p := &e2ePage{}
 	p.Title = "Written by the project"
 	p.Slug = "by-code"
@@ -905,7 +815,6 @@ func TestPagesSavedOutsideTheAdminAreIndexed(t *testing.T) {
 		t.Fatalf("a page saved through the store was not indexed: %+v", hits)
 	}
 
-	// Taking it offline again is mirrored too.
 	obj, err := page.MaterializePage(ctx, app.DB(), p.GetBasePage())
 	if err != nil {
 		t.Fatal(err)
@@ -922,10 +831,6 @@ func TestPagesSavedOutsideTheAdminAreIndexed(t *testing.T) {
 	}
 }
 
-// TestChooserResolversAreInstalled covers the wiring behind a constrained
-// chooser: mounting the public site installs the resolvers that answer what a
-// reference points at, which is what lets the render check hold a stored id to
-// the block's own rule. Without them a constrained chooser renders on trust.
 func TestChooserResolversAreInstalled(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&webTestPage{}) // templated: the public site is mounted
@@ -958,7 +863,6 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The resolver answers from the database, not from the page's own fields.
 	contentType, live, err := info(ctx, home.ID)
 	if err != nil || contentType != home.ContentType || live != home.Live {
 		t.Errorf("page info = %q/%v (%v), want %q/%v", contentType, live, err, home.ContentType, home.Live)
@@ -993,7 +897,6 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	other.Title, other.Slug = "Other", "other"
 	otherPage := create(other, true)
 
-	// One chooser accepting one page type, registered once.
 	if _, ok := streamfield.LookupBlock("page_chooser.webtest"); !ok {
 		blocks.RegisterPageChooser("page_chooser.webtest", &webTestPage{})
 	}
@@ -1011,34 +914,25 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 		return string(out), err
 	}
 
-	// A published page of the accepted type renders its URL.
 	out, err := render(livePage.ID)
 	if err != nil || !strings.Contains(out, "href=") || !strings.Contains(out, "accepted") {
 		t.Errorf("an accepted live page rendered %q, %v", out, err)
 	}
 
-	// A draft of the accepted type renders nothing: the editor meant to show a
-	// page, and a draft shows nothing.
 	if out, err := render(draftPage.ID); err != nil || out != "" {
 		t.Errorf("a draft rendered %q, %v (want nothing, no error)", out, err)
 	}
 
-	// A published page of another type renders nothing either.
 	if out, err := render(otherPage.ID); err != nil || out != "" {
 		t.Errorf("a page of another type rendered %q, %v (want nothing, no error)", out, err)
 	}
 
-	// A reference that is not there at all is reported: the block refuses what
-	// it does not allow, but it does not hide a broken reference.
+	// A broken reference is reported, not hidden.
 	if _, err := render(9999); err == nil {
 		t.Error("a missing page should be reported")
 	}
 }
 
-// TestPublicSiteErrorPages covers the wiring behind styled 404/500 pages: the
-// conventional file in the project wins, the site handler renders it with the
-// site it resolved, and a project that has written none gets the page goTail
-// ships.
 func TestPublicSiteErrorPages(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&webTestPage{}) // templated: the public site is mounted
@@ -1055,8 +949,6 @@ func TestPublicSiteErrorPages(t *testing.T) {
 	}
 	write("templates/404.html", `<title>{{.Title}}</title><p>Nowhere: {{.Path}}</p>`)
 
-	// t.Chdir restores the working directory when the test ends, which a bare
-	// os.Chdir would only do on the paths that reach a deferred call.
 	t.Chdir(dir)
 
 	newApp := func(cfg Config) (*App, http.Handler) {
@@ -1081,7 +973,6 @@ func TestPublicSiteErrorPages(t *testing.T) {
 		return w
 	}
 
-	// The conventional file, with no configuration at all.
 	_, engine := newApp(Config{SecretKey: testutil.SecretKey, SiteName: "Error Test"})
 	w := get(engine, "/nowhere")
 	if w.Code != http.StatusNotFound {
@@ -1094,8 +985,7 @@ func TestPublicSiteErrorPages(t *testing.T) {
 		t.Errorf("404 body = %s", body)
 	}
 
-	// Nothing conventional anywhere: the page goTail ships, so a project without
-	// error templates is not left with a bare line.
+	// Without a template of its own the project gets the shipped page.
 	t.Chdir(t.TempDir())
 	_, engine = newApp(Config{SecretKey: testutil.SecretKey})
 	w = get(engine, "/nowhere")
@@ -1107,9 +997,7 @@ func TestPublicSiteErrorPages(t *testing.T) {
 	}
 }
 
-// fakeSearch is a search backend of a project's own: it records what it was asked
-// to do and answers from memory, so a test can tell whether the app used it rather
-// than the built-in one.
+// fakeSearch is a search backend that records what it was asked to do.
 type fakeSearch struct {
 	mu       sync.Mutex
 	indexed  map[string]string // "type/id" -> body
@@ -1156,9 +1044,7 @@ func (f *fakeSearch) indexedCount() int {
 	return len(f.indexed)
 }
 
-// fakeStorage is a storage backend of a project's own: files are held in memory,
-// and their public URLs point somewhere the backend decides rather than at the
-// site's own /media path.
+// fakeStorage is a storage backend in memory, with its own public URLs.
 type fakeStorage struct {
 	mu    sync.Mutex
 	files map[string][]byte
@@ -1213,8 +1099,6 @@ func (f *fakeStorage) savedCount() int {
 	return len(f.saved)
 }
 
-// TestCustomSearchBackendIsUsed: a project's own backend answers the search and
-// does the indexing, and the built-in one is not built at all.
 func TestCustomSearchBackendIsUsed(t *testing.T) {
 	fake := newFakeSearch(search.SearchResult{ContentType: "e2e.E2EPage", ID: 9, Title: "From the backend"})
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Search: fake})
@@ -1230,14 +1114,11 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 	if !fake.rebuilt {
 		t.Error("Setup did not rebuild through the configured backend")
 	}
-	// Setup indexes the content that already exists — the site's home page — so the
-	// backend is what the startup pass wrote to.
 	before := fake.indexedCount()
 	if before == 0 {
 		t.Error("Setup indexed nothing through the configured backend")
 	}
 
-	// Indexing goes to the backend, not to a table of its own.
 	if err := app.SearchIndexer().Index(context.Background(), search.Entry{
 		Type: "e2e.E2EPage", ID: 9, Title: "From a page", Body: "the body text",
 	}); err != nil {
@@ -1247,7 +1128,6 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 		t.Errorf("the backend holds %d entries (%v), want one more", fake.indexedCount(), fake.indexed)
 	}
 
-	// And a query reaches it.
 	hits, err := app.Search().Search(context.Background(), "anything", search.SearchOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -1257,9 +1137,6 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 	}
 }
 
-// TestCustomStorageBackendIsUsed: an upload is written through the configured
-// backend, and the URL a record reports comes from that backend rather than from
-// the site's own /media path.
 func TestCustomStorageBackendIsUsed(t *testing.T) {
 	storage := newFakeStorage()
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Storage: storage})
@@ -1268,8 +1145,7 @@ func TestCustomStorageBackendIsUsed(t *testing.T) {
 	}
 	defer func() {
 		app.Close()
-		// The installed backend is process-wide, like the page defaults: put the
-		// convention back for whatever runs next.
+		// The backend is process-wide: reset it for the next test.
 		media.UseDefaultStorage(nil)
 	}()
 	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
@@ -1277,7 +1153,6 @@ func TestCustomStorageBackendIsUsed(t *testing.T) {
 	}
 	app.Setup()
 
-	// A record on its own asks the installed backend for its URL.
 	if got := (media.Image{File: "images/original/pic.png"}).URL(); got != "https://files.example/images/original/pic.png" {
 		t.Errorf("image URL = %q, want the backend's", got)
 	}
@@ -1292,9 +1167,6 @@ func TestCustomStorageBackendIsUsed(t *testing.T) {
 	}
 }
 
-// TestMediaDirRootsTheDefaultStorage: with no Storage backend set, an upload is
-// written to disk under Config.MediaDir and keeps the /media URL prefix. The
-// custom-backend test above covers the other arm of Config.MediaStorage.
 func TestMediaDirRootsTheDefaultStorage(t *testing.T) {
 	dir := t.TempDir()
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: dir})
@@ -1303,7 +1175,7 @@ func TestMediaDirRootsTheDefaultStorage(t *testing.T) {
 	}
 	defer func() {
 		app.Close()
-		media.UseDefaultStorage(nil) // back to the convention for the next test
+		media.UseDefaultStorage(nil) // process-wide: reset it for the next test
 	}()
 	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
 		t.Fatal(err)
@@ -1316,8 +1188,6 @@ func TestMediaDirRootsTheDefaultStorage(t *testing.T) {
 		t.Fatalf("the upload's URL = %q, want the disk backend's /media URL", fileURL)
 	}
 
-	// The URL spells out the stored path after /media/, and that path is where
-	// the file has to be on disk: MediaDir plus it.
 	stored := filepath.FromSlash(strings.TrimPrefix(fileURL, "/media/"))
 	path := filepath.Join(dir, stored)
 	if info, err := os.Stat(path); err != nil {
@@ -1350,8 +1220,7 @@ func signIn(t *testing.T, app *App, email, password string) string {
 	return ""
 }
 
-// uploadImage posts a small PNG through the admin API and returns the row's
-// public URL.
+// uploadImage posts a small PNG through the admin API and returns its public URL.
 func uploadImage(t *testing.T, app *App, cookie string) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -1395,7 +1264,6 @@ func uploadImage(t *testing.T, app *App, cookie string) string {
 	return out.Image.FileURL
 }
 
-// itoa keeps the fake backends' keys simple without pulling in fmt.
 func itoa(id uint) string {
 	if id == 0 {
 		return "0"
@@ -1408,14 +1276,11 @@ func itoa(id uint) string {
 	return string(digits)
 }
 
-// str reads a string out of the data map the indexer hands a backend.
 func str(v any) string {
 	s, _ := v.(string)
 	return s
 }
 
-// TestDefaultDatabaseIsGotailDb: with no DB passed the app opens SQLite at
-// gotail.db in the working directory, migrates it, and closes it with the app.
 func TestDefaultDatabaseIsGotailDb(t *testing.T) {
 	t.Chdir(t.TempDir())
 
@@ -1434,9 +1299,6 @@ func TestDefaultDatabaseIsGotailDb(t *testing.T) {
 	}
 }
 
-// TestPassedDatabaseIsLeftOpen: the handle the project passes is migrated and used,
-// and stays open when the app closes: it is the project's, and may be shared with
-// models of its own.
 func TestPassedDatabaseIsLeftOpen(t *testing.T) {
 	db := testutil.NewMemoryDB(t)
 
@@ -1455,8 +1317,6 @@ func TestPassedDatabaseIsLeftOpen(t *testing.T) {
 	}
 }
 
-// TestSiteChangeReachesAnotherInstance: two apps on one database with one shared
-// cache. A site re-pointed through neither app's own store is served by both.
 func TestSiteChangeReachesAnotherInstance(t *testing.T) {
 	db := testutil.NewMemoryDB(t)
 	shared := cache.NewMemory()
@@ -1478,7 +1338,7 @@ func TestSiteChangeReachesAnotherInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The second instance resolves it too, so it holds an answer of its own.
+	// The second app now has its own cached answer.
 	if _, root, err := second.SiteRoot(ctx); err != nil || root.ID != home.ID {
 		t.Fatalf("second instance root err=%v, want page %d", err, home.ID)
 	}
@@ -1497,9 +1357,6 @@ func TestSiteChangeReachesAnotherInstance(t *testing.T) {
 	}
 }
 
-// TestRenderedPageIsCachedAcrossInstances: two apps on one database and one
-// shared cache. A page is rendered once and reused, and editing it makes the next
-// request render it again — through an instance that wrote nothing itself.
 func TestRenderedPageIsCachedAcrossInstances(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
@@ -1551,7 +1408,6 @@ func TestRenderedPageIsCachedAcrossInstances(t *testing.T) {
 		t.Errorf("the second request stored %d entries, want the %d already there", shared.Size(), rendered)
 	}
 
-	// The page changes, so its key does: the next request renders it again.
 	if err := db.Model(&page.BasePage{}).Where("id = ?", other.ID).Update("title", "Renamed").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -1574,9 +1430,6 @@ func failingLogin(t *testing.T, app *App, email string) (int, string) {
 	return w.Code, w.Body.String()
 }
 
-// TestDisableLoginRateLimitTurnedOff: the config flag reaches the admin server,
-// so a project that stops guessing in front of the application gets plain
-// failures instead of a wait. Without it, the same sequence is throttled.
 func TestDisableLoginRateLimitTurnedOff(t *testing.T) {
 	app, err := New(Config{
 		DB:                    testutil.NewMemoryDB(t),
@@ -1589,7 +1442,6 @@ func TestDisableLoginRateLimitTurnedOff(t *testing.T) {
 	defer app.Close()
 	app.Setup()
 
-	// Twenty failures on the same account: many more than the allowance.
 	for i := 0; i < 20; i++ {
 		code, body := failingLogin(t, app, "someone@test.dev")
 		if code == http.StatusTooManyRequests {
@@ -1601,8 +1453,6 @@ func TestDisableLoginRateLimitTurnedOff(t *testing.T) {
 	}
 }
 
-// TestFailedSignInsAreAuditedWithThrottlingOff: turning the delay off must not
-// turn the record of what was attempted off with it.
 func TestFailedSignInsAreAuditedWithThrottlingOff(t *testing.T) {
 	app, err := New(Config{
 		DB:                    testutil.NewMemoryDB(t),
@@ -1629,9 +1479,6 @@ func TestFailedSignInsAreAuditedWithThrottlingOff(t *testing.T) {
 	}
 }
 
-// TestDefaultLoginLimit: with LoginRateLimitMax unset, New resolves it to the
-// admin package's default, so Config() reports the number actually in force
-// rather than the zero value.
 func TestDefaultLoginLimit(t *testing.T) {
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
 	if err != nil {
@@ -1644,8 +1491,6 @@ func TestDefaultLoginLimit(t *testing.T) {
 	}
 }
 
-// TestConfigCarriesTheLoginLimit: the number the project sets is the number the
-// server uses.
 func TestConfigCarriesTheLoginLimit(t *testing.T) {
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, LoginRateLimitMax: 1})
 	if err != nil {
@@ -1657,9 +1502,7 @@ func TestConfigCarriesTheLoginLimit(t *testing.T) {
 	if got := app.Config().LoginRateLimitMax; got != 1 {
 		t.Errorf("Config().LoginRateLimitMax = %d, want 1", got)
 	}
-	// max is how many failures are free; the one that crosses it is still
-	// answered as a failure, and the throttle begins with the request after.
-	// With 1, that is: one free failure, then the crossing one, then the wait.
+	// One failure is free, and the next one starts the wait.
 	if code, body := failingLogin(t, app, "someone@test.dev"); code != http.StatusUnauthorized {
 		t.Fatalf("first failure: %d %s", code, body)
 	}
@@ -1671,8 +1514,6 @@ func TestConfigCarriesTheLoginLimit(t *testing.T) {
 	}
 }
 
-// TestAdminExtensionRoute: a route the project or a library registers before
-// Setup is mounted with the admin and answers behind its session check.
 func TestAdminExtensionRoute(t *testing.T) {
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: t.TempDir()})
 	if err != nil {

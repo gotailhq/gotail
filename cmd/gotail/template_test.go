@@ -11,8 +11,7 @@ import (
 	"testing"
 )
 
-// writeTemplate builds a small template on disk, in the shape a project would
-// keep one: a couple of files, one of them using the placeholders.
+// writeTemplate writes a small template that uses the placeholders.
 func writeTemplate(t *testing.T, dir string) {
 	t.Helper()
 	files := map[string]string{
@@ -31,8 +30,7 @@ func writeTemplate(t *testing.T, dir string) {
 	}
 }
 
-// zipTemplate packs a template directory into a zip, the way a shared template
-// would arrive.
+// zipTemplate packs a template directory into a zip file.
 func zipTemplate(t *testing.T, dir, zipPath string) {
 	t.Helper()
 	out, err := os.Create(zipPath)
@@ -68,8 +66,6 @@ func zipTemplate(t *testing.T, dir, zipPath string) {
 	}
 }
 
-// TestTemplateFromDirectory: a project's own template directory is walked and
-// written, with the placeholders filled in.
 func TestTemplateFromDirectory(t *testing.T) {
 	templateDir := filepath.Join(t.TempDir(), "house-style")
 	writeTemplate(t, templateDir)
@@ -96,16 +92,13 @@ func TestTemplateFromDirectory(t *testing.T) {
 	if !strings.Contains(string(page), "<h1>Acme</h1>") {
 		t.Errorf("the site's name did not reach the template: %s", page)
 	}
-	// Nothing from the built-in scaffold comes along: a template replaces it.
 	if _, err := os.Stat(filepath.Join(dest, "static", "style.css")); err == nil {
 		t.Error("the built-in scaffold's stylesheet came along with a custom template")
 	}
 }
 
-// placeholderLeftover is any unfilled marker, for tests that check a file.
 var placeholderLeftover = "[["
 
-// TestTemplateFromZip: the same template, arriving as an archive.
 func TestTemplateFromZip(t *testing.T) {
 	templateDir := filepath.Join(t.TempDir(), "house-style")
 	writeTemplate(t, templateDir)
@@ -125,9 +118,6 @@ func TestTemplateFromZip(t *testing.T) {
 	}
 }
 
-// TestClassifyTemplate: what kind of thing the --template value is. A GitHub
-// reference is recognised by shape, so a mistyped URL is reported as a URL
-// problem rather than as a missing file.
 func TestClassifyTemplate(t *testing.T) {
 	dir := t.TempDir()
 	zipPath := filepath.Join(t.TempDir(), "t.zip")
@@ -158,7 +148,6 @@ func TestClassifyTemplate(t *testing.T) {
 	}
 }
 
-// TestSplitRepoRef: the ref and subdirectory a browser URL carries.
 func TestSplitRepoRef(t *testing.T) {
 	for _, tc := range []struct{ ref, owner, repo, revision, sub string }{
 		{"acme/tpl", "acme", "tpl", "HEAD", ""},
@@ -175,8 +164,6 @@ func TestSplitRepoRef(t *testing.T) {
 	}
 }
 
-// TestArchiveEntriesCannotEscape: a template is untrusted input. An entry that
-// climbs out of the directory it is unpacked into is refused rather than written.
 func TestArchiveEntriesCannotEscape(t *testing.T) {
 	for _, name := range []string{
 		"../escape.txt",
@@ -201,8 +188,6 @@ func TestArchiveEntriesCannotEscape(t *testing.T) {
 	}
 }
 
-// TestExtractTarGz: a GitHub tarball is one pass of gzip and tar, with the
-// wrapper directory stripped so the template's paths start at its own root.
 func TestExtractTarGz(t *testing.T) {
 	var buf strings.Builder
 	gz := gzip.NewWriter(&countingWriter{&buf})
@@ -251,7 +236,6 @@ func TestExtractTarGz(t *testing.T) {
 	}
 }
 
-// countingWriter is a strings.Builder that satisfies io.Writer for the test.
 type countingWriter struct{ sb *strings.Builder }
 
 func (c *countingWriter) Write(p []byte) (int, error) { return c.sb.Write(p) }

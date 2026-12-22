@@ -12,13 +12,9 @@ import (
 	"sync"
 )
 
-// adminBootstrap is the first script the admin shell loads. It defines
-// window.gotailAdmin and the queue every later script registers into, so a
-// script can register whether it runs before or after the SPA bundle: the bundle
-// drains the queue when it mounts.
-//
-// The helpers the SPA provides are stubs here, so one called before the admin has
-// loaded says so rather than failing as undefined somewhere else.
+// adminBootstrap is the first script on an admin page. It defines window.gotailAdmin and
+// the queue that scripts register into until the SPA takes over. The SPA's helpers are
+// stubs here, so calling one too early gives a clear error.
 const adminBootstrap = `(function () {
   var g = (window.gotailAdmin = window.gotailAdmin || {});
   g.version = 5;
@@ -62,10 +58,8 @@ const adminBootstrap = `(function () {
 })();
 `
 
-// adminExtras is what one app adds to its admin: the scripts and style sheets it
-// serves itself, and the URLs Config points at. Each asset is served under the name it
-// was registered with, versioned by the hash of its bytes, so registering the same bytes
-// twice loads them once and an upgrade needs no version to bump.
+// adminExtras holds the scripts and style sheets one app adds to its admin. Assets are
+// versioned by their hash, and the same bytes are loaded once.
 type adminExtras struct {
 	mu      sync.Mutex
 	dev     bool                  // serve under the registered names, revalidated
@@ -83,34 +77,31 @@ type adminAsset struct {
 	sum  string // hash of the bytes, which is the version in the URL
 }
 
-// dev: serve under the registered names, revalidated instead of versioned
 func newAdminExtras(dev bool) *adminExtras {
 	x := &adminExtras{dev: dev, assets: map[string]adminAsset{}, sums: map[string]string{}}
 	x.registerScript("gotail-bootstrap.js", []byte(adminBootstrap))
 	return x
 }
 
-// Use the provided name as a filename.
+// RegisterAdminScript loads script on every admin page. name is its file name.
 func (a *App) RegisterAdminScript(name string, script []byte) {
 	a.extras.registerScript(name, script)
 }
 
-// RegisterAdminScript for a style sheet.
+// RegisterAdminStyle is RegisterAdminScript for a style sheet.
 func (a *App) RegisterAdminStyle(name string, style []byte) {
 	a.extras.registerStyle(name, style)
 }
 
-// registerScript adds a script and returns the path it is served at.
 func (x *adminExtras) registerScript(name string, body []byte) string {
 	return x.add(name, body, "text/javascript; charset=utf-8", ".js")
 }
 
-// registerStyle adds a style sheet and returns the path it is served at.
 func (x *adminExtras) registerStyle(name string, body []byte) string {
 	return x.add(name, body, "text/css; charset=utf-8", ".css")
 }
 
-// Store the asset under the sanitized name, keyed by the hash of its bytes.
+// add stores an asset under its sanitized name and returns the path it is served at.
 func (x *adminExtras) add(name string, body []byte, mime, ext string) string {
 	clean := strings.ReplaceAll(name, "\\", "/")
 	base := strings.TrimSuffix(path.Base(clean), path.Ext(path.Base(clean)))
@@ -126,7 +117,7 @@ func (x *adminExtras) add(name string, body []byte, mime, ext string) string {
 	defer x.mu.Unlock()
 	x.assets[p] = adminAsset{body: body, mime: mime, sum: sumHex}
 	if _, loaded := x.sums[sumHex]; loaded {
-		// Already loaded under another name: served here too, asked for once.
+		// The same bytes are already loaded under another name.
 		return p
 	}
 	x.sums[sumHex] = p
@@ -141,8 +132,7 @@ func (x *adminExtras) add(name string, body []byte, mime, ext string) string {
 	return p
 }
 
-// addURLs records the URLs Config points at. They are served elsewhere — the
-// project's own route, a CDN — so they are linked and not stored.
+// addURLs adds the URLs from Config, which are linked but not served from here.
 func (x *adminExtras) addURLs(scripts, styles []string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -159,9 +149,7 @@ func (x *adminExtras) addURLs(scripts, styles []string) {
 	x.rebuildLocked()
 }
 
-// rebuildLocked recomputes the shell's tags. Styles come first so the admin is
-// styled before the bundle paints; the scripts keep their order, which starts
-// with the bootstrap.
+// rebuildLocked rebuilds the shell's tags, style sheets first.
 func (x *adminExtras) rebuildLocked() {
 	var b strings.Builder
 	h := sha256.New()
@@ -179,7 +167,7 @@ func (x *adminExtras) rebuildLocked() {
 	x.digest = hex.EncodeToString(h.Sum(nil)[:6])
 }
 
-// The registered path, with the hash of its bytes as the version unless in dev.
+// assetURL returns the URL of an asset, versioned by its hash unless in dev.
 func (x *adminExtras) assetURL(s string) string {
 	if u, err := url.Parse(s); err == nil && (u.Host != "" || strings.HasPrefix(s, "/")) {
 		return s
@@ -190,9 +178,8 @@ func (x *adminExtras) assetURL(s string) string {
 	return "/admin/" + s
 }
 
-// inject puts the tags in the shell, before its closing head: the SPA bundle's
-// own tag is in the body, so the bootstrap is defined before anything the app or
-// a library registered runs.
+// inject puts the tags before the bundle's own script tag, so the bootstrap runs first. A
+// shell without that tag gets them at the end of the head.
 func (x *adminExtras) inject(html []byte) []byte {
 	x.mu.Lock()
 	tags := append([]byte(nil), x.tags...)
@@ -200,10 +187,6 @@ func (x *adminExtras) inject(html []byte) []byte {
 	if len(tags) == 0 {
 		return html
 	}
-	// Immediately before the bundle's own script tag, so the bootstrap and
-	// everything registered are defined — and, being module scripts, executed —
-	// before the bundle runs. A shell without that tag gets them at the end of
-	// the head.
 	if start := bundleScriptStart(html); start >= 0 {
 		out := make([]byte, 0, len(html)+len(tags))
 		out = append(out, html[:start]...)
@@ -213,10 +196,8 @@ func (x *adminExtras) inject(html []byte) []byte {
 	return bytes.Replace(html, []byte("</head>"), append(tags, []byte("</head>")...), 1)
 }
 
-// bundleScriptStart is where the SPA bundle's own script tag begins, or -1. The
-// tag is found by what it loads rather than by the first mention of an asset
-// path: a link that preloads one is not the script, and putting the tags after
-// the bundle would leave the bootstrap undefined when it runs.
+// bundleScriptStart returns where the SPA bundle's own script tag begins, or -1. A link
+// that preloads an asset does not count.
 func bundleScriptStart(html []byte) int {
 	for i := 0; i < len(html); {
 		j := bytes.Index(html[i:], []byte("<script"))
@@ -236,8 +217,7 @@ func bundleScriptStart(html []byte) int {
 	return -1
 }
 
-// serve answers a request for one of the app's own assets — path is what follows
-// /admin/ — and reports whether it was one.
+// serve answers a request for one of the app's assets, and reports whether there is one.
 func (x *adminExtras) serve(w http.ResponseWriter, r *http.Request, path string) bool {
 	x.mu.Lock()
 	a, ok := x.assets[path]
@@ -263,18 +243,14 @@ func (x *adminExtras) serve(w http.ResponseWriter, r *http.Request, path string)
 	return true
 }
 
-// key is what the shell cache is keyed by: the site's name and everything the
-// shell's bytes depend on, so two apps in one process do not answer with each
-// other's shell.
+// key is the shell's cache key. Apps in one process can have different shells.
 func (x *adminExtras) key(siteName string) string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	return siteName + "\x00" + x.digest
 }
 
-// csp is the admin's policy: the default, plus the origins of the scripts and
-// style sheets that are not served from here. A relative URL needs nothing —
-// 'self' already covers it.
+// csp is DefaultAdminCSP plus the origins of scripts and style sheets from elsewhere.
 func (x *adminExtras) csp() string {
 	x.mu.Lock()
 	scripts, styles := append([]string(nil), x.scripts...), append([]string(nil), x.styles...)

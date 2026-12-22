@@ -1,7 +1,4 @@
-// Package testutil provides shared test helpers (unit tests
-// for every core package). It uses a pure-Go SQLite driver so the full core
-// library is testable without PostgreSQL; PostgreSQL-specific features
-// (ltree operators, full-text search) are exercised separately.
+// Package testutil has shared test helpers, with SQLite databases that need no server.
 package testutil
 
 import (
@@ -17,17 +14,11 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// SecretKey is what tests hand gotail.Config.SecretKey. It lives here because the
-// root package's tests are split across two packages — the package itself and its
-// _test one — and both need a key now that an empty one is refused.
-//
-// It is a fixed string rather than a generated one on purpose: nothing signs with
-// it yet, and a test that cannot be repeated from the same bytes is a worse test.
+// SecretKey is a gotail.Config.SecretKey for tests.
 const SecretKey = "gotail-test-secret-key-that-is-long-enough"
 
-// NewTestDB opens a fresh SQLite database in a temp dir with the given models
-// migrated. The DB is closed when the test finishes. The schema is migrated once
-// per set of models and copied per test.
+// NewTestDB opens a fresh SQLite database with the given models migrated. The schema is
+// built once per set of models and copied per test.
 func NewTestDB(t *testing.T, models ...any) *gorm.DB {
 	t.Helper()
 	src, err := templateDB(models)
@@ -42,9 +33,7 @@ func NewTestDB(t *testing.T, models ...any) *gorm.DB {
 	return open(t, dsn)
 }
 
-// NewMemoryDB opens a fresh in-memory SQLite database, closed with the test. It
-// is for a test whose app migrates its own tables: there is nothing to copy, and
-// a file is slower than it needs to be.
+// NewMemoryDB opens an empty in-memory SQLite database, closed with the test.
 func NewMemoryDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return open(t, ":memory:")
@@ -68,14 +57,13 @@ func open(t *testing.T, dsn string) *gorm.DB {
 	return db
 }
 
-// templates holds one migrated file per set of models, for this run.
+// templates maps a set of models to its migrated database file.
 var (
 	templatesMu sync.Mutex
 	templates   = map[string]string{}
 )
 
-// templateDB returns a migrated database holding exactly these models, building
-// it on first use. Tests copy it, so one test's writes cannot reach another's.
+// templateDB returns the path of a migrated database, building it on first use.
 func templateDB(models []any) (string, error) {
 	if len(models) == 0 {
 		f, err := os.CreateTemp("", "gotail-empty-*.db")
@@ -109,8 +97,7 @@ func templateDB(models []any) (string, error) {
 		_ = closeDB(db)
 		return "", err
 	}
-	// Closed before copying: a live connection may not have written everything
-	// back yet, and the copy would be missing it.
+	// Closed before copying: an open connection may not have written everything back yet.
 	if err := closeDB(db); err != nil {
 		return "", err
 	}
@@ -126,7 +113,7 @@ func closeDB(db *gorm.DB) error {
 	return sqlDB.Close()
 }
 
-// modelsKey names a set of models, so the same list shares one template.
+// modelsKey names a set of models by their tables.
 func modelsKey(models []any) string {
 	parts := make([]string, 0, len(models))
 	for _, m := range models {

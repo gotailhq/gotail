@@ -1,9 +1,5 @@
-// Command gotail is the GoTail CLI. It scaffolds projects (init). The
-// development server is started and built with plain Go (`go run .` / `go
-// build .`) in the project directory; the first admin account is created
-// through the welcome page, whose one-time setup link is printed to stdout on
-// first start. Run it with `go run ./cmd/gotail` from the framework checkout —
-// no install step, no .exe.
+// Command gotail scaffolds new GoTail projects. Run it from the framework checkout with
+// `go run ./cmd/gotail`.
 package main
 
 import (
@@ -34,11 +30,9 @@ func die(err error) {
 	os.Exit(1)
 }
 
-// frameworkModule is the module path of the GoTail framework as published
-// (a future own-domain module would only change this constant).
+// frameworkModule is GoTail's module path.
 const frameworkModule = "github.com/gotailhq/gotail"
 
-// printUsage shows the top-level command summary.
 func printUsage(w *os.File) {
 	fmt.Fprint(w, `GoTail CMS command-line tool (no install needed: run with 'go run ./cmd/gotail')
 

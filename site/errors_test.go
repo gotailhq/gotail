@@ -19,8 +19,7 @@ import (
 	"github.com/gotailhq/gotail/site"
 )
 
-// errorEnv is a site handler serving a published homepage on a named site, so an
-// error page has a real site to describe.
+// errorEnv is a site handler with a published homepage on a named site.
 type errorEnv struct {
 	handler *site.Handler
 	mux     *http.ServeMux
@@ -56,7 +55,6 @@ func newErrorEnv(t *testing.T) *errorEnv {
 	if err := pages.EnsureDefaultSite(ctx, "example.com", home.ID); err != nil {
 		t.Fatal(err)
 	}
-	// A name, so the error page can prove it was given the site it is describing.
 	defaultSite, err := pages.FindDefaultSite(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -65,9 +63,7 @@ func newErrorEnv(t *testing.T) *errorEnv {
 	if err := pages.UpdateSite(ctx, *defaultSite); err != nil {
 		t.Fatal(err)
 	}
-	// Templates are read relative to the working directory, so the test runs in
-	// a directory of its own (the same way the framework resolves page
-	// templates).
+	// Error templates are found relative to the working directory.
 	dir := t.TempDir()
 	oldWd, err := os.Getwd()
 	if err != nil {
@@ -86,7 +82,6 @@ func newErrorEnv(t *testing.T) *errorEnv {
 	return &errorEnv{handler: handler, mux: mux, pages: pages, db: db, logs: logs, dir: dir}
 }
 
-// write puts a template file in the working directory (creating directories).
 func (e *errorEnv) write(t *testing.T, name, body string) string {
 	t.Helper()
 	full := filepath.Join(e.dir, filepath.FromSlash(name))
@@ -109,9 +104,6 @@ func (e *errorEnv) get(path, host string) *httptest.ResponseRecorder {
 	return w
 }
 
-// TestNotFoundErrorPage covers the 404 page: the conventional file is picked up
-// without configuration, and it is executed with the status, the path that was
-// asked for and the site name.
 func TestNotFoundErrorPage(t *testing.T) {
 	env := newErrorEnv(t)
 	env.write(t, "templates/404.html", `<!doctype html>
@@ -135,16 +127,13 @@ func TestNotFoundErrorPage(t *testing.T) {
 		}
 	}
 
-	// A host that resolves to no site still renders: the data is thinner, which
-	// is what the template's guards are for.
+	// An unknown host falls back to the default site.
 	w = env.get("/nope", "elsewhere.example")
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "404 Not Found") {
 		t.Errorf("unknown host: status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 
-// TestErrorPageDefaults: a project that writes no error page still gets a real
-// one — the page goTail ships — rather than a bare line.
 func TestErrorPageDefaults(t *testing.T) {
 	env := newErrorEnv(t)
 
@@ -166,13 +155,13 @@ func TestErrorPageDefaults(t *testing.T) {
 		}
 	}
 
-	// A missing static file is the same page: the site's 404, not a bare line.
+	// A missing static file gets the same page.
 	w = env.get("/static/missing.css", "")
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "This page could not be found") {
 		t.Errorf("static 404 = %d %q", w.Code, w.Body.String())
 	}
 
-	// And the shipped 500 page, reached through a real failure.
+	// Without a sites table, the sitemap is a server error.
 	if err := env.db.Migrator().DropTable(&page.Site{}); err != nil {
 		t.Fatal(err)
 	}
@@ -182,9 +171,6 @@ func TestErrorPageDefaults(t *testing.T) {
 	}
 }
 
-// TestErrorPageRenderingFailure: a project's template that breaks under a status
-// it cannot correct degrades to the shipped page, logged, rather than to a
-// half-written response.
 func TestErrorPageRenderingFailure(t *testing.T) {
 	env := newErrorEnv(t)
 	env.write(t, "templates/404.html", "<p>before</p>{{.NoSuchField}}")
@@ -201,14 +187,11 @@ func TestErrorPageRenderingFailure(t *testing.T) {
 	}
 }
 
-// TestServerErrorPage: the 500 page is routed the same way, with the cause
-// reported in the log — the one thing the visitor cannot be told.
 func TestServerErrorPage(t *testing.T) {
 	env := newErrorEnv(t)
 	env.write(t, "templates/500.html", `<title>{{.Title}}</title><p>{{.SiteName}} is having a moment.</p>`)
 
-	// A site table that is not there is a server error on the sitemap route: a
-	// real failure, not a page that does not exist.
+	// Without a sites table, the sitemap is a server error.
 	if err := env.db.Migrator().DropTable(&page.Site{}); err != nil {
 		t.Fatal(err)
 	}
@@ -224,8 +207,7 @@ func TestServerErrorPage(t *testing.T) {
 		t.Errorf("the cause was not logged: %s", env.logs.String())
 	}
 
-	// With the project's 500 page gone, the shipped one answers — still a 500,
-	// still a page.
+	// Without the project's page, the shipped one answers.
 	if err := os.Remove(filepath.Join(env.dir, "templates", "500.html")); err != nil {
 		t.Fatal(err)
 	}

@@ -17,17 +17,10 @@ import (
 	"time"
 )
 
-// maxTemplateBytes caps what a template may expand to. A template is a handful of
-// small files; anything past this is a mistake or a zip bomb, and either way the
-// command should say so rather than fill the disk.
+// maxTemplateBytes limits the download of a GitHub template.
 const maxTemplateBytes = 64 << 20
 
-// templateSource is where a project's template files come from. The built-in
-// scaffold is embedded in the binary; the other three let a project start from
-// its own, which is how a company keeps a house style or a set of conventions.
-//
-// A custom template replaces the built-in one entirely — it is the project's
-// template, not a patch over ours — and may use the same placeholders.
+// templateSource is where a project's template comes from.
 type templateSource int
 
 const (
@@ -37,13 +30,10 @@ const (
 	templateGitHub
 )
 
-// resolveTemplate answers the filesystem a scaffold is written from with no
-// --template given: the embedded scaffold, with its wrapper directory taken off so
-// its paths start where a project's own template's do.
+// resolveTemplate returns the built-in template.
 func resolveTemplate() (fs.FS, error) { return fs.Sub(scaffold, scaffoldRoot) }
 
-// resolveTemplateArg answers the filesystem for a --template value: a directory,
-// a zip file, or a GitHub repository.
+// resolveTemplateArg opens the template that --template names.
 func resolveTemplateArg(value string) (fs.FS, error) {
 	source, where := classifyTemplate(value)
 
@@ -59,9 +49,8 @@ func resolveTemplateArg(value string) (fs.FS, error) {
 	}
 }
 
-// classifyTemplate reads where the template is coming from. It looks at the shape
-// of the value rather than the filesystem first, so a mistyped URL is reported as
-// a URL problem instead of "no such file".
+// classifyTemplate tells what kind of template value names. A GitHub reference is
+// recognised by its shape, before looking at the disk.
 func classifyTemplate(value string) (templateSource, string) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -83,17 +72,14 @@ func classifyTemplate(value string) (templateSource, string) {
 	return templateDir, trimmed
 }
 
-// githubRef reads the GitHub forms a project might write and answers the
-// owner/repo part with any ref and subdirectory kept, for splitRepoRef:
+// githubRef reports whether value names a GitHub repository, and returns its owner/repo
+// part with any ref and subdirectory. It accepts:
 //
 //	owner/repo
 //	owner/repo@ref
 //	github.com/owner/repo
 //	https://github.com/owner/repo/tree/<ref>/<subdir>
 //	git@github.com:owner/repo.git
-//
-// A trailing .git and a trailing slash are accepted, since both are what people
-// copy out of a browser or a terminal.
 func githubRef(value string) (string, bool) {
 	trimmed := strings.TrimSuffix(strings.TrimSpace(value), "/")
 	trimmed = strings.TrimSuffix(trimmed, ".git")
@@ -111,7 +97,7 @@ func githubRef(value string) (string, bool) {
 	case strings.HasPrefix(trimmed, "github.com/"):
 		trimmed = strings.TrimPrefix(trimmed, "github.com/")
 	default:
-		// Bare owner/repo or owner/repo@ref: a short path, not a filesystem one.
+		// Bare owner/repo or owner/repo@ref.
 		parts := strings.Split(trimmed, "/")
 		if parts[0] == "" || parts[0] == "." || parts[0] == ".." {
 			return "", false
@@ -126,7 +112,6 @@ func githubRef(value string) (string, bool) {
 	return trimmed, true
 }
 
-// openTemplateDir opens a template from the filesystem.
 func openTemplateDir(dir string) (fs.FS, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -138,25 +123,17 @@ func openTemplateDir(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// openTemplateZip opens a template from a zip file: one the project keeps beside
-// itself, or one just downloaded.
 func openTemplateZip(file string) (fs.FS, error) {
 	reader, err := zip.OpenReader(file)
 	if err != nil {
 		return nil, fmt.Errorf("reading the template archive %q: %w", file, err)
 	}
-	// The archive stays open for as long as the template is read, so a caller that
-	// wants it gone has to say when to close it.
+	// The archive must stay open while the template is read.
 	return &closingFS{FS: reader, closers: []io.Closer{reader}}, nil
 }
 
-// fetchGitHubTemplate downloads a repository's tarball and returns it as a
-// filesystem, with a subdirectory already applied when the reference names one.
-//
-// GitHub serves a repository as a tarball, which is one request and needs no git
-// binary. The archive is unpacked into a temporary directory rather than read
-// through, because a tarball has no index to seek — it is one pass, and readers
-// would each have to start again.
+// fetchGitHubTemplate downloads a repository's tarball, which needs no git, and unpacks
+// it into a temporary directory.
 func fetchGitHubTemplate(repoRef string) (fs.FS, error) {
 	owner, repo, ref, sub := splitRepoRef(repoRef)
 	if owner == "" || repo == "" {
@@ -203,8 +180,7 @@ func fetchGitHubTemplate(repoRef string) (fs.FS, error) {
 	return &closingFS{FS: os.DirFS(root), closers: []io.Closer{removeAll{dir}}}, nil
 }
 
-// splitRepoRef reads "owner/repo" and the optional ref and subdirectory that a
-// browser URL carries: owner/repo, owner/repo@ref, owner/repo/tree/ref/sub/dir.
+// splitRepoRef reads owner/repo, owner/repo@ref and owner/repo/tree/ref/sub/dir.
 func splitRepoRef(ref string) (owner, repo, revision, sub string) {
 	parts := strings.Split(strings.Trim(ref, "/"), "/")
 	if len(parts) < 2 {
@@ -217,7 +193,6 @@ func splitRepoRef(ref string) (owner, repo, revision, sub string) {
 	if at := strings.Index(repo, "@"); at >= 0 {
 		repo, revision = repo[:at], repo[at+1:]
 	}
-	// /tree/<ref>/<sub...> is what a browser shows for a directory in a branch.
 	if len(rest) >= 2 && (rest[0] == "tree" || rest[0] == "blob") {
 		revision = rest[1]
 		rest = rest[2:]
@@ -276,12 +251,9 @@ func extractTarGz(r io.Reader, dir string) error {
 	}
 }
 
-// safeJoin resolves name inside dir, refusing anything that climbs out. A
-// downloaded archive is untrusted input, so this is checked rather than assumed.
-//
-// Absolute means either kind: on Windows a name starting with a separator is
-// rooted at the current drive, which filepath.IsAbs does not report but
-// filepath.Join would still honour.
+// safeJoin resolves name inside dir and refuses anything that climbs out, because the
+// archive is untrusted. On Windows a name that starts with a separator is rooted at the
+// current drive, which filepath.IsAbs does not report.
 func safeJoin(dir, name string) (string, error) {
 	slashed := filepath.ToSlash(name)
 	if strings.HasPrefix(slashed, "/") || filepath.IsAbs(name) || filepath.VolumeName(name) != "" {
@@ -294,8 +266,7 @@ func safeJoin(dir, name string) (string, error) {
 	return filepath.Join(dir, clean), nil
 }
 
-// stripArchiveRoot drops the single top-level directory a GitHub tarball wraps
-// its contents in (owner-repo-sha), so the template's own paths start at its root.
+// stripArchiveRoot returns the one directory that a GitHub tarball wraps its contents in.
 func stripArchiveRoot(dir string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -307,8 +278,7 @@ func stripArchiveRoot(dir string) (string, error) {
 	return dir, nil
 }
 
-// closingFS is a filesystem with something to release when the scaffold is
-// written: an open archive, or a temporary directory that was unpacked into.
+// closingFS is a filesystem to release once the scaffold is written.
 type closingFS struct {
 	fs.FS
 	closers []io.Closer
@@ -324,12 +294,11 @@ func (c *closingFS) Close() error {
 	return errors.Join(errs...)
 }
 
-// removeAll is an io.Closer for a directory that should not outlive the command.
+// removeAll is an io.Closer that deletes a temporary directory.
 type removeAll struct{ dir string }
 
 func (r removeAll) Close() error { return os.RemoveAll(r.dir) }
 
-// closeTemplate releases whatever a template was read from, if anything.
 func closeTemplate(files fs.FS) {
 	if closer, ok := files.(io.Closer); ok {
 		_ = closer.Close()
