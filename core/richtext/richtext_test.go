@@ -28,3 +28,22 @@ func TestHTMLReturnsSanitizedTemplateHTML(t *testing.T) {
 		t.Errorf("unexpected render: %v", got)
 	}
 }
+
+func TestSanitizeKeepsWhatTheEditorMakes(t *testing.T) {
+	for _, in := range []string{
+		`<a href="/about/">x</a>`,
+		`<a href="#team">x</a>`,
+		`<a href="mailto:a@example.com">x</a>`,
+		`<a href="tel:+123">x</a>`,
+		`<img src="/media/cat.jpg" alt="Cat">`,
+		`one<div>two</div>`,
+		`one<hr>two`,
+	} {
+		if out := Sanitize(in); out != in {
+			t.Errorf("%s became %s", in, out)
+		}
+	}
+	if out := Sanitize(`<img src="data:image/svg+xml;base64,PHN2Zz4=">`); strings.Contains(out, "data:") {
+		t.Errorf("a data URL survived: %s", out)
+	}
+}

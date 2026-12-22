@@ -1,10 +1,6 @@
 package blocks
 
-import (
-	"sort"
-
-	"github.com/gotailhq/gotail/core/streamfield"
-)
+import "github.com/gotailhq/gotail/core/streamfield"
 
 // metaView builds a BlockView from a block's metadata and its editor kind.
 func metaView(b streamfield.Block, kind string) streamfield.BlockView {
@@ -137,18 +133,10 @@ func (s *structInstance) Describe() streamfield.BlockView {
 
 func (s *streamInstance) Describe() streamfield.BlockView {
 	v := metaView(s, "stream")
-	ids := make([]string, 0, len(s.allowed))
-	for id := range s.allowed {
-		ids = append(ids, id)
+	v.Allowed = make([]streamfield.BlockView, 0, len(s.allowed))
+	for _, b := range s.allowed {
+		v.Allowed = append(v.Allowed, streamfield.DescribeBlock(b))
 	}
-	sort.Strings(ids)
-	allowed := make([]streamfield.BlockView, 0, len(ids))
-	for _, id := range ids {
-		if b, ok := streamfield.LookupBlock(id); ok {
-			allowed = append(allowed, streamfield.DescribeBlock(b))
-		}
-	}
-	v.Allowed = allowed
 	return v
 }
 

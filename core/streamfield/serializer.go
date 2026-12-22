@@ -33,14 +33,14 @@ func (s Schema[T]) canonicalItems() []TypedBlock {
 	out := make([]TypedBlock, len(s.Items))
 	copy(out, s.Items)
 	for i := range out {
-		if b, ok := s.blockFor(out[i].Type); ok {
+		if b, ok := blockOf(s.allowedBlocks(), out[i].Type); ok {
 			out[i].Value = FlatPayload(b, out[i].Value)
 		}
 	}
 	return out
 }
 
-// Scan loads a stored stream, rejecting block types the schema does not allow.
+// Scan loads a stored stream, with the blocks that are no longer allowed. Validate refuses those.
 func (s *Schema[T]) Scan(value any) error {
 	if value == nil {
 		s.Items = nil
@@ -65,14 +65,8 @@ func (s *Schema[T]) Scan(value any) error {
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return fmt.Errorf("streamfield: decoding items: %w", err)
 	}
-	for i, item := range wire.Items {
-		b, ok := s.blockFor(item.Type)
-		if !ok {
-			return fmt.Errorf("streamfield: item %d has disallowed block type %q", i, item.Type)
-		}
-		wire.Items[i].Value = FlatPayload(b, item.Value)
-	}
 	s.Items = wire.Items
+	s.Items = s.canonicalItems()
 	return nil
 }
 

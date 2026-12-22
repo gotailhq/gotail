@@ -17,14 +17,19 @@ var Policy = func() *bluemonday.Policy {
 	p := bluemonday.NewPolicy()
 	p.AllowElements("p", "br", "strong", "em", "u", "s", "a", "ul", "ol", "li",
 		"h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code",
-		"b", "i", // produced by contenteditable bold/italic commands
+		"b", "i", "div", "hr", "sub", "sup", // made by the editor or pasted into it
 		"img", "figure", "figcaption", "table", "thead", "tbody", "tr", "th", "td")
 	p.AllowAttrs("href", "title").OnElements("a")
 	p.AllowAttrs("src", "alt", "width", "height").OnElements("img")
-	// Only absolute http and https URLs are kept, which refuses javascript: and data:.
-	p.AllowURLSchemes("http", "https")
+	AllowURLs(p)
 	return p
 }()
+
+// AllowURLs lets p keep web, mail, phone and relative links. It refuses javascript: and data:.
+func AllowURLs(p *bluemonday.Policy) {
+	p.AllowURLSchemes("http", "https", "mailto", "tel")
+	p.AllowRelativeURLs(true)
+}
 
 // Sanitize returns the HTML with everything outside Policy stripped.
 func Sanitize(html string) string { return Policy.Sanitize(html) }

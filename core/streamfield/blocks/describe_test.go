@@ -81,7 +81,7 @@ func TestDescribeBlocks(t *testing.T) {
 	}
 
 	sv2 := streamfield.DescribeBlock(streamB)
-	if len(sv2.Allowed) != 2 || sv2.Allowed[0].Type != "char" || sv2.Allowed[1].Type != "image_chooser" {
+	if len(sv2.Allowed) != 2 || sv2.Allowed[0].Type != "image_chooser" || sv2.Allowed[1].Type != "char" {
 		t.Errorf("stream allowed = %+v", sv2.Allowed)
 	}
 

@@ -63,13 +63,31 @@ func decodeBlock(b Block, raw json.RawMessage) (Block, error) {
 	return b, nil
 }
 
-// resolveItem decodes an item into a copy of the prototype the schema declares, so a
-// declared blocks.CharBlock{MaxLength: 5} governs the field.
+// Decode reads a stored payload into a copy of declared, so that a declared
+// blocks.CharBlock{MaxLength: 5} keeps its limit.
+func Decode(declared Block, payload json.RawMessage) (Block, error) {
+	return decodeBlock(cloneBlock(declared), payload)
+}
+
 func (s Schema[T]) resolveItem(item TypedBlock) (Block, error) {
-	if proto, ok := s.blockFor(item.Type); ok {
-		return decodeBlock(cloneBlock(proto), item.Value)
+	return DecodeItem(s.allowedBlocks(), item)
+}
+
+// DecodeItem is Decode with the declared block of the item's type.
+func DecodeItem(declared []Block, item TypedBlock) (Block, error) {
+	if proto, ok := blockOf(declared, item.Type); ok {
+		return Decode(proto, item.Value)
 	}
 	return item.Resolved()
+}
+
+func blockOf(list []Block, blockType string) (Block, bool) {
+	for _, b := range list {
+		if b.Type() == blockType {
+			return b, true
+		}
+	}
+	return nil, false
 }
 
 // cloneBlock copies a prototype, so that decoding never writes into one that is
@@ -98,19 +116,9 @@ func (s *Schema[T]) allowedBlocks() []Block {
 // lets forms call it on fields that are not pointers.
 func (s Schema[T]) AllowedBlocks() []Block { return s.allowedBlocks() }
 
-// blockFor returns the schema's declared prototype for a block type.
-func (s Schema[T]) blockFor(blockType string) (Block, bool) {
-	for _, b := range s.allowedBlocks() {
-		if b.Type() == blockType {
-			return b, true
-		}
-	}
-	return nil, false
-}
-
 // Allowed reports whether blockType is one of the schema's allowed types.
 func (s Schema[T]) Allowed(blockType string) bool {
-	_, ok := s.blockFor(blockType)
+	_, ok := blockOf(s.allowedBlocks(), blockType)
 	return ok
 }
 

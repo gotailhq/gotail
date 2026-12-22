@@ -3,6 +3,7 @@ package streamfield_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"strings"
 	"testing"
@@ -94,7 +95,7 @@ func TestSchemaValueScanRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSchemaRejectsDisallowedType(t *testing.T) {
+func TestRemovedBlockTypeStillLoads(t *testing.T) {
 	setupRegistry(t)
 
 	s := streamfield.Schema[testSchema]{}
@@ -102,17 +103,18 @@ func TestSchemaRejectsDisallowedType(t *testing.T) {
 		t.Error("Allowed() check wrong")
 	}
 
-	raw := []byte(`{"items":[{"type":"image_chooser","value":{"image_id":1}}]}`)
-	var s2 streamfield.Schema[testSchema]
-	if err := s2.Scan(raw); err == nil {
-		t.Error("Scan should reject disallowed block type")
+	raw := `{"items":[{"type":"gone","value":{"a":1}},{"type":"char","value":"Hi"},{"type":"limited","value":{"text":"."}}]}`
+	if err := s.Scan(raw); err != nil {
+		t.Fatal(err)
 	}
-
-	s.Items = []streamfield.TypedBlock{{Type: "rich_text", Value: json.RawMessage(`{"html":"x"}`)}}
-	// rich_text IS allowed by testSchema; use a truly disallowed one.
-	s.Items = []streamfield.TypedBlock{{Type: "embed", Value: json.RawMessage(`{"url":"https://example.com"}`)}}
-	if err := s.Validate(); err == nil {
-		t.Error("Validate should reject disallowed block type")
+	if stored, _ := s.Value(); string(stored.([]byte)) != raw {
+		t.Errorf("the content changed: %s", stored)
+	}
+	if out := s.Content(); !strings.Contains(string(out), "Hi") {
+		t.Errorf("content: %q", out)
+	}
+	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "gone") {
+		t.Errorf("Validate: %v", err)
 	}
 }
 
@@ -257,5 +259,35 @@ func TestDeclaredPrototypeGovernsValidation(t *testing.T) {
 	s.Items = []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`"ok"`)}}
 	if err := s.Validate(); err != nil {
 		t.Errorf("value within the declared MaxLength rejected: %v", err)
+	}
+}
+
+type brokenBlock struct{ limitedBlock }
+
+func (brokenBlock) Type() string { return "broken" }
+func (brokenBlock) RenderPublic(context.Context) (template.HTML, error) {
+	return "", errors.New("no such image")
+}
+
+type brokenSchema struct{}
+
+func (brokenSchema) Blocks() []streamfield.Block {
+	return []streamfield.Block{limitedBlock{}, brokenBlock{}}
+}
+
+func TestOneFailingBlockLeavesTheRest(t *testing.T) {
+	setupRegistry(t)
+	item := func(blockType string) streamfield.TypedBlock {
+		return streamfield.TypedBlock{Type: blockType, Value: json.RawMessage(`{"text":"ok "}`)}
+	}
+	s := streamfield.Schema[brokenSchema]{Items: []streamfield.TypedBlock{
+		item("limited"), item("broken"), item("removed"), item("limited"),
+	}}
+	if got := s.Content(); got != "ok ok " {
+		t.Errorf("content: %q", got)
+	}
+	_, err := s.RenderPublic(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "no such image") || !strings.Contains(err.Error(), "removed") {
+		t.Errorf("error: %v", err)
 	}
 }

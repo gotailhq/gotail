@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -341,7 +342,7 @@ func (b TimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
 
-// DateTimeBlock is a timestamp stored as RFC 3339 or as "2006-01-02T15:04".
+// DateTimeBlock is a timestamp stored as RFC 3339, or without its zone and seconds.
 type DateTimeBlock struct {
 	Value string `json:"value"`
 }
@@ -355,7 +356,7 @@ func (b DateTimeBlock) Validate() error {
 	if b.Value == "" {
 		return nil
 	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04"} {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04"} {
 		if _, err := time.Parse(layout, b.Value); err == nil {
 			return nil
 		}
@@ -391,13 +392,12 @@ var rawHTMLPolicy = func() *bluemonday.Policy {
 	p.AllowElements("div", "span", "p", "br", "strong", "em", "a", "ul", "ol",
 		"li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code",
 		"img", "figure", "figcaption", "table", "thead", "tbody", "tr", "th",
-		"td", "section", "article", "header", "footer", "nav", "main", "aside")
+		"td", "hr", "section", "article", "header", "footer", "nav", "main", "aside")
 	p.AllowAttrs("href", "title", "class", "id").OnElements("a", "div", "span",
 		"section", "article", "header", "footer", "nav", "main", "aside", "p",
 		"table", "img")
 	p.AllowAttrs("src", "alt", "width", "height", "class").OnElements("img")
-	// Strip unsafe link schemes (javascript:, data:, ...).
-	p.AllowURLSchemes("http", "https")
+	richtext.AllowURLs(p)
 	return p
 }()
 
@@ -607,17 +607,8 @@ func checkStructDefaults(typeID string, fields []StructField) {
 		if err != nil {
 			panic(fmt.Sprintf("streamfield: block %q field %q Default does not marshal to JSON: %v", typeID, f.Name, err))
 		}
-		raw = streamfield.ObjectPayload(f.Block, raw)
-		fresh, found := streamfield.LookupBlock(f.Block.Type())
-		if !found {
-			// A package-level var can register a block before RegisterAll runs.
-			t := reflect.TypeOf(f.Block)
-			for t.Kind() == reflect.Pointer {
-				t = t.Elem()
-			}
-			fresh = reflect.New(t).Interface().(streamfield.Block)
-		}
-		if err := json.Unmarshal(raw, fresh); err != nil {
+		fresh, err := streamfield.Decode(f.Block, raw)
+		if err != nil {
 			panic(fmt.Sprintf("streamfield: block %q field %q Default %s does not fit %q: %v", typeID, f.Name, string(raw), f.Block.Type(), err))
 		}
 		if err := fresh.Validate(); err != nil {
@@ -699,11 +690,8 @@ func (s *structInstance) Validate() error {
 		if !ok || len(raw) == 0 || string(raw) == "null" {
 			continue
 		}
-		b, found := streamfield.LookupBlock(f.Block.Type())
-		if !found {
-			return fmt.Errorf("struct field %q: unknown block type %q", f.Name, f.Block.Type())
-		}
-		if err := json.Unmarshal(streamfield.ObjectPayload(b, raw), b); err != nil {
+		b, err := streamfield.Decode(f.Block, raw)
+		if err != nil {
 			return fmt.Errorf("struct field %q: %w", f.Name, err)
 		}
 		if err := b.Validate(); err != nil {
@@ -732,7 +720,7 @@ func RegisterStructBlock(typeID string, fields ...StructField) streamfield.Block
 // streamInstance is an ordered list of blocks from an allowed set.
 type streamInstance struct {
 	typeID  string
-	allowed map[string]bool
+	allowed []streamfield.Block
 	items   []streamfield.TypedBlock
 }
 
@@ -811,10 +799,10 @@ func (s *streamInstance) Meta() streamfield.BlockMeta {
 
 func (s *streamInstance) Validate() error {
 	for i, item := range s.items {
-		if !s.allowed[item.Type] {
+		if !slices.ContainsFunc(s.allowed, func(b streamfield.Block) bool { return b.Type() == item.Type }) {
 			return fmt.Errorf("stream item %d: block type %q not allowed", i, item.Type)
 		}
-		b, err := item.Resolved()
+		b, err := s.decode(item)
 		if err != nil {
 			return err
 		}
@@ -825,31 +813,19 @@ func (s *streamInstance) Validate() error {
 	return nil
 }
 
+func (s *streamInstance) decode(item streamfield.TypedBlock) (streamfield.Block, error) {
+	return streamfield.DecodeItem(s.allowed, item)
+}
+
 func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	var sb strings.Builder
-	for i := range s.items {
-		b, err := s.items[i].Resolved()
-		if err != nil {
-			return "", err
-		}
-		h, err := b.RenderPublic(ctx)
-		if err != nil {
-			return "", err
-		}
-		sb.WriteString(string(h))
-	}
-	return template.HTML(sb.String()), nil
+	return streamfield.RenderItems(ctx, s.items, s.decode)
 }
 
 // RegisterStreamBlock registers a nested list of the allowed blocks.
 func RegisterStreamBlock(typeID string, allowed ...streamfield.Block) streamfield.Block {
-	am := make(map[string]bool, len(allowed))
-	for _, b := range allowed {
-		am[b.Type()] = true
-	}
-	inst := &streamInstance{typeID: typeID, allowed: am}
+	inst := &streamInstance{typeID: typeID, allowed: allowed}
 	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &streamInstance{typeID: typeID, allowed: am}
+		return &streamInstance{typeID: typeID, allowed: allowed}
 	})
 	return inst
 }

@@ -558,3 +558,30 @@ func itoa(n uint) string {
 	}
 	return string(sb[i:])
 }
+
+func TestDateTimeBlockTakesWhatTheAdminSends(t *testing.T) {
+	for _, value := range []string{"2026-03-14T09:30:00", "2026-03-14T09:30", "2026-03-14T09:30:00Z"} {
+		if err := (blocks.DateTimeBlock{Value: value}).Validate(); err != nil {
+			t.Errorf("%s: %v", value, err)
+		}
+	}
+}
+
+func TestNestedBlocksKeepTheirSettings(t *testing.T) {
+	setup(t)
+	short := blocks.CharBlock{MaxLength: 3}
+	for typeID, c := range map[string]struct {
+		block          streamfield.Block
+		fits, tooLarge string
+	}{
+		"struct.short": {blocks.RegisterStructBlock("struct.short", blocks.StructField{Name: "code", Block: short}), `{"code":"abc"}`, `{"code":"abcd"}`},
+		"stream.short": {blocks.RegisterStreamBlock("stream.short", short), `{"items":[{"type":"char","value":"abc"}]}`, `{"items":[{"type":"char","value":"abcd"}]}`},
+	} {
+		if err := streamfield.ValidateValue(typeID, json.RawMessage(c.fits)); err != nil {
+			t.Errorf("%s: %v", typeID, err)
+		}
+		if err := streamfield.ValidateValue(typeID, json.RawMessage(c.tooLarge)); err == nil {
+			t.Errorf("%s: a text that is too long was accepted", typeID)
+		}
+	}
+}

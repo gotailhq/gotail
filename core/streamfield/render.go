@@ -2,32 +2,43 @@ package streamfield
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"html/template"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 )
 
-// RenderPublic renders all blocks sequentially.
+// RenderPublic renders the blocks in order. It leaves out those that fail and returns why.
 func (s Schema[T]) RenderPublic(ctx context.Context) (template.HTML, error) {
-	var sb strings.Builder
-	for i := range s.Items {
-		b, err := s.resolveItem(s.Items[i])
-		if err != nil {
-			return "", err
-		}
-		html, err := b.RenderPublic(ctx)
-		if err != nil {
-			return "", err
-		}
-		sb.WriteString(string(html))
-	}
-	return template.HTML(sb.String()), nil
+	return RenderItems(ctx, s.Items, s.resolveItem)
 }
 
-// Content renders the stream for templates ({{.Body.Content}}). If one block fails to
-// render, the result is empty.
+// RenderItems is RenderPublic for the items of any block that holds others.
+func RenderItems(ctx context.Context, items []TypedBlock, decode func(TypedBlock) (Block, error)) (template.HTML, error) {
+	var sb strings.Builder
+	var failed []error
+	for i, item := range items {
+		b, err := decode(item)
+		if err == nil {
+			var html template.HTML
+			html, err = b.RenderPublic(ctx)
+			sb.WriteString(string(html))
+		}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("item %d (%s): %w", i, item.Type, err))
+		}
+	}
+	return template.HTML(sb.String()), errors.Join(failed...)
+}
+
+// Content is RenderPublic for templates ({{.Body.Content}}). It logs the blocks that fail.
 func (s Schema[T]) Content() template.HTML {
-	out, _ := s.RenderPublic(context.Background())
+	out, err := s.RenderPublic(context.Background())
+	if err != nil {
+		slog.Error("gotail: streamfield: blocks left out", "error", err)
+	}
 	return out
 }
 
