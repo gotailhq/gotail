@@ -106,18 +106,6 @@ func authKey(secret string, userID uint, passwordHash string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// accountFor loads the account a session names.
-func (s *Store) accountFor(userID uint) (UserModel, bool) {
-	if s.users == nil {
-		return nil, false
-	}
-	u, err := s.users.ByID(context.Background(), userID)
-	if err != nil {
-		return nil, false
-	}
-	return u, true
-}
-
 // passwordStillMatches reports whether the account's password is still the one this
 // session was created under. An empty key was never tied to a password, and passes.
 func (s *Store) passwordStillMatches(user UserModel, stored string) bool {
@@ -214,8 +202,14 @@ func (s *Store) Get(token string) (*Session, bool) {
 		return nil, false
 	}
 
-	user, ok := s.accountFor(row.UserID)
-	if !ok || !user.Base().IsActive || !s.passwordStillMatches(user, row.AuthKey) {
+	if s.users == nil {
+		return nil, false
+	}
+	user, err := s.users.ByID(context.Background(), row.UserID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false // a passing failure, so the session stays
+	}
+	if err != nil || !user.Base().IsActive || !s.passwordStillMatches(user, row.AuthKey) {
 		s.db.Where("token_hash = ?", row.TokenHash).Delete(&sessionRow{})
 		return nil, false
 	}

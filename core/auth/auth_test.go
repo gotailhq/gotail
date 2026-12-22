@@ -170,6 +170,23 @@ func TestSessionStore(t *testing.T) {
 	}
 }
 
+func TestSessionSurvivesADatabaseError(t *testing.T) {
+	f := newAccountFixture(t, time.Minute)
+	token, err := f.store.Create(f.user.ID, f.user.Email, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{"ALTER TABLE users RENAME TO away", "ALTER TABLE away RENAME TO users"} {
+		if err := f.db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+		f.store.Get(token)
+	}
+	if _, ok := f.store.Get(token); !ok {
+		t.Error("a failed read of the account ended the session")
+	}
+}
+
 func TestSessionSurvivesRestart(t *testing.T) {
 	f := newAccountFixture(t, time.Hour)
 	before := f.store
