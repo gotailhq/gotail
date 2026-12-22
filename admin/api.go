@@ -73,11 +73,6 @@ func listFilter(raw string) map[string]bool {
 	return out
 }
 
-// matchesFilter reports whether a value is in the set. An empty set matches everything.
-func matchesFilter(set map[string]bool, value string) bool {
-	return len(set) == 0 || set[streamfield.CanonicalExt(value)]
-}
-
 // likePattern builds a LIKE substring pattern with wildcards escaped, for ESCAPE '\'.
 func likePattern(q string) string {
 	q = strings.ReplaceAll(q, `\`, `\\`)

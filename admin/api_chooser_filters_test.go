@@ -33,6 +33,7 @@ func TestChooserListFilters(t *testing.T) {
 		{"?formats=PNG", []string{"logo.png"}},
 		{"?formats=png,jpeg", []string{"logo.png", "photo.jpg"}},
 		{"?formats=svg", nil},
+		{"?formats=nonsense", nil},
 		{"?formats=jpeg&q=logo", nil},
 	} {
 		got, total := listTitles(t, env, "/admin/api/media"+c.query, "images")
@@ -53,6 +54,7 @@ func TestChooserListFilters(t *testing.T) {
 		// The stored type is "text/plain; charset=utf-8".
 		{"?formats=txt", []string{"meeting-notes.txt"}},
 		{"?formats=docx", nil},
+		{"?formats=nonsense", nil},
 	} {
 		got, total := listTitles(t, env, "/admin/api/documents"+c.query, "documents")
 		if fmt.Sprint(got) != fmt.Sprint(c.want) || total != len(c.want) {
@@ -94,11 +96,18 @@ func TestChooserListFilters(t *testing.T) {
 		{"&live_only=true", []string{"Alpha"}},
 		{"&types=test.TestPage&live_only=true", []string{"Alpha"}},
 		{"&types=test.StreamPage&live_only=true", nil},
+		{"&types=test.TestPage,test.ReqPage", []string{"Alpha", "Beta"}},
+		{"&types=nonsense,nothing", nil},
 	} {
-		got, _ := listTitles(t, env, "/admin/api/pages?flat=true"+c.params, "rows")
-		if fmt.Sprint(got) != fmt.Sprint(c.want) {
-			t.Errorf("pages?flat=true%s = %v, want %v", c.params, got, c.want)
+		got, total := listTitles(t, env, "/admin/api/pages?flat=true"+c.params, "rows")
+		if fmt.Sprint(got) != fmt.Sprint(c.want) || total != len(c.want) {
+			t.Errorf("pages?flat=true%s = %v (total %d), want %v", c.params, got, total, c.want)
 		}
+	}
+	newPage("Zeta", "test.TestPage")
+	got, total := listTitles(t, env, "/admin/api/pages?flat=true&types=test.TestPage,test.ReqPage&page=2&per_page=2", "rows")
+	if fmt.Sprint(got) != "[Zeta]" || total != 3 {
+		t.Errorf("page 2 of two types = %v (total %d), want [Zeta] of 3", got, total)
 	}
 }
 

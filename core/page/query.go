@@ -9,8 +9,9 @@ import (
 
 // PageQuery filters and pages PageList. The zero value lists the whole tree.
 type PageQuery struct {
-	ID   uint
-	Type string
+	ID uint
+	// Types keeps pages of these content types; nil keeps every one.
+	Types []string
 	// Live keeps published pages only.
 	Live bool
 	// Search keeps pages whose title contains it.
@@ -38,8 +39,8 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 		if q.ID != 0 {
 			tx = tx.Where("id = ?", q.ID)
 		}
-		if q.Type != "" {
-			tx = tx.Where("LOWER(content_type) = ?", strings.ToLower(q.Type))
+		if q.Types != nil {
+			tx = tx.Where("content_type IN ?", q.Types)
 		}
 		if q.Live {
 			tx = tx.Where("live = ?", true)

@@ -32,12 +32,10 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
 
 	if r.URL.Query().Get("flat") == "true" {
-		wanted := listFilter(r.URL.Query().Get("types"))
-		liveOnly := r.URL.Query().Get("live_only") == "true"
 		q := page.PageQuery{
 			ID:        p.ID,
 			Search:    p.Query,
-			Live:      liveOnly,
+			Live:      r.URL.Query().Get("live_only") == "true",
 			NoSubtree: p.Exclude,
 			Limit:     p.PerPage,
 			Offset:    (p.Page - 1) * p.PerPage,
@@ -49,11 +47,8 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 				q.NotIn = append(q.NotIn, root.ID)
 			}
 		}
-		// One type is filtered in SQL, several only after paging.
-		if len(wanted) == 1 {
-			for t := range wanted {
-				q.Type = t
-			}
+		if types := r.URL.Query().Get("types"); types != "" {
+			q.Types = strings.Split(types, ",")
 		}
 		pages, total, err := s.pages.PageList(ctx, q)
 		if err != nil {
@@ -62,11 +57,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		}
 		rows := make([]pageRow, 0, len(pages))
 		for i := range pages {
-			pg := &pages[i]
-			if !matchesFilter(wanted, pg.ContentType) {
-				continue
-			}
-			rows = append(rows, flatRow(pg))
+			rows = append(rows, flatRow(&pages[i]))
 		}
 		writeJSON(w, http.StatusOK, H{
 			"rows":     rows,

@@ -212,7 +212,7 @@ func (s *Store) Images(ctx context.Context, where string, args ...any) ([]Image,
 type ImageFilter struct {
 	// Query searches the title and the alt text.
 	Query string
-	// Mimes keeps only these MIME types; empty keeps every one.
+	// Mimes keeps only these MIME types; nil keeps every one.
 	Mimes []string
 	// Limit and Offset page the result; Limit 0 means every matching row.
 	Limit  int
@@ -227,7 +227,7 @@ func (s *Store) ImagesPage(ctx context.Context, f ImageFilter) ([]Image, int, er
 			like := "%" + strings.ToLower(escapeLike(f.Query)) + "%"
 			tx = tx.Where(`LOWER(title) LIKE ? ESCAPE '\' OR LOWER(alt_text) LIKE ? ESCAPE '\'`, like, like)
 		}
-		if len(f.Mimes) > 0 {
+		if f.Mimes != nil {
 			tx = tx.Where("mime_type IN ?", f.Mimes)
 		}
 		return tx
@@ -630,7 +630,7 @@ func (s *Store) Documents(ctx context.Context, where string, args ...any) ([]Doc
 type DocumentFilter struct {
 	// Query searches the title.
 	Query string
-	// Mimes keeps only these MIME types; empty keeps every one.
+	// Mimes keeps only these MIME types; nil keeps every one.
 	Mimes []string
 	// Limit and Offset page the result; Limit 0 means every matching row.
 	Limit  int
@@ -645,7 +645,7 @@ func (s *Store) DocumentsPage(ctx context.Context, f DocumentFilter) ([]Document
 			like := "%" + strings.ToLower(escapeLike(f.Query)) + "%"
 			tx = tx.Where(`LOWER(title) LIKE ? ESCAPE '\'`, like)
 		}
-		if len(f.Mimes) > 0 {
+		if f.Mimes != nil {
 			tx = tx.Where("mime_type IN ?", f.Mimes)
 		}
 		return tx
