@@ -111,26 +111,31 @@ func snapshotStrings(data map[string]interface{}) map[string]string {
 	return vals
 }
 
-// recordPageRevision stores the page's current content as its latest revision. Errors are
-// ignored: they must not fail the save or publish that triggered it.
-func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface, userID uint, comment, status string) {
+// recordRevision adds a revision by the signed-in account and applies the revision limit.
+// It only logs an error, because that must not fail the save that triggered it.
+func (s *Server) recordRevision(ctx context.Context, contentType string, id uint, data map[string]interface{}, comment, status string) *versioning.Revision {
+	rev, err := s.revisions.CreateRevision(ctx, contentType, id, data, accountID(ctx), comment, status)
+	if err == nil && s.revisionMax > 0 {
+		_, err = s.revisions.PruneObject(ctx, contentType, id, s.revisionMax)
+	}
+	if err != nil {
+		s.logf("revisions of %s %d: %v", contentType, id, err)
+	}
+	return rev
+}
+
+// recordPageRevision stores the page's current content as its latest revision.
+func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface, comment, status string) {
 	base := obj.GetBasePage()
 	if base == nil {
 		return
 	}
-	data := contentSnapshot(pageFormFields(obj))
-	if err := s.revisions.CreateRevision(ctx, base.ContentType, base.ID, data, userID, comment); err != nil {
+	rev := s.recordRevision(ctx, base.ContentType, base.ID, contentSnapshot(pageFormFields(obj)), comment, status)
+	if rev == nil {
 		return
 	}
-	list, err := s.revisions.ListRevisions(ctx, base.ContentType, base.ID)
-	if err != nil || len(list) == 0 {
-		return
-	}
-	id := list[0].ID
-	_ = s.db.WithContext(ctx).Model(&versioning.Revision{}).Where("id = ?", id).
-		Update("status", status).Error
 	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
-		Update("latest_revision_id", &id).Error
+		Update("latest_revision_id", rev.ID).Error
 }
 
 // markLatestRevisionPublished marks the newest revision as published, or records one when
@@ -140,15 +145,12 @@ func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageI
 	if base == nil {
 		return
 	}
-	list, err := s.revisions.ListRevisions(ctx, base.ContentType, base.ID)
-	if err != nil || len(list) == 0 {
-		s.recordPageRevision(ctx, obj, 0, "Published", "published")
+	latest, err := s.revisions.LatestRevision(ctx, base.ContentType, base.ID)
+	if err != nil {
+		s.recordPageRevision(ctx, obj, "Published", "published")
 		return
 	}
-	id := list[0].ID
-	_ = s.revisions.MarkPublished(ctx, id)
-	_ = s.db.WithContext(ctx).Model(&versioning.Revision{}).Where("id = ?", id).
-		Update("status", "published").Error
+	_ = s.revisions.MarkPublished(ctx, latest.ID)
 }
 
 // revisionRow is one row of the revisions list.
@@ -329,11 +331,11 @@ func (s *Server) apiPageRevisionRestore(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
-		apiError(w, http.StatusInternalServerError, "restore: "+err.Error())
+		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	if _, obj, err := s.findPage(ctx, base.ID); err == nil {
-		s.recordPageRevision(ctx, obj, sessionUserIDValue(w, r), fmt.Sprintf("Restored revision #%d", rev.ID), pageStatus(obj.GetBasePage()))
+		s.recordPageRevision(ctx, obj, fmt.Sprintf("Restored revision #%d", rev.ID), pageStatus(obj.GetBasePage()))
 	}
 	writeJSON(w, http.StatusOK, H{"message": "Revision restored as a draft"})
 }

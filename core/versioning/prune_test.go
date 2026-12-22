@@ -21,12 +21,12 @@ func TestPruneToMaxPerObject(t *testing.T) {
 	ctx := context.Background()
 
 	for i := 0; i < 4; i++ {
-		if err := store.CreateRevision(ctx, "test.Page", 1, map[string]any{"n": i}, 1, ""); err != nil {
+		if _, err := store.CreateRevision(ctx, "test.Page", 1, map[string]any{"n": i}, 1, "", "draft"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for i := 0; i < 3; i++ {
-		if err := store.CreateRevision(ctx, "snippet:authors", 2, map[string]any{"n": i}, 1, ""); err != nil {
+		if _, err := store.CreateRevision(ctx, "snippet:authors", 2, map[string]any{"n": i}, 1, "", "draft"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,10 +61,10 @@ func TestPruneObject(t *testing.T) {
 	ctx := context.Background()
 
 	for i := 0; i < 3; i++ {
-		if err := store.CreateRevision(ctx, "snippet:authors", 7, map[string]any{"n": i}, 1, ""); err != nil {
+		if _, err := store.CreateRevision(ctx, "snippet:authors", 7, map[string]any{"n": i}, 1, "", "draft"); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.CreateRevision(ctx, "snippet:authors", 8, map[string]any{"n": i}, 1, ""); err != nil {
+		if _, err := store.CreateRevision(ctx, "snippet:authors", 8, map[string]any{"n": i}, 1, "", "draft"); err != nil {
 			t.Fatal(err)
 		}
 	}

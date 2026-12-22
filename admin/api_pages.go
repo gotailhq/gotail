@@ -232,9 +232,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 		saveError(w, err, http.StatusBadRequest)
 		return
 	}
-	if sess := currentSession(r); sess != nil {
-		s.recordPageRevision(ctx, p, sess.UserID, "Created", pageStatus(base))
-	}
+	s.recordPageRevision(ctx, p, "Created", pageStatus(base))
 	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }
 
@@ -290,9 +288,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		saveError(w, err, http.StatusBadRequest)
 		return
 	}
-	if sess := currentSession(r); sess != nil {
-		s.recordPageRevision(r.Context(), obj, sess.UserID, "Draft saved", pageStatus(b))
-	}
+	s.recordPageRevision(r.Context(), obj, "Draft saved", pageStatus(b))
 	writeJSON(w, http.StatusOK, H{"message": "Draft saved"})
 }
 
@@ -319,6 +315,14 @@ func (s *Server) publish(ctx context.Context, obj page.PageInterface) error {
 		return err
 	}
 	s.markLatestRevisionPublished(ctx, obj)
+	return nil
+}
+
+func (s *Server) unpublish(ctx context.Context, obj page.PageInterface) error {
+	if err := s.pages.Unpublish(ctx, obj); err != nil {
+		return err
+	}
+	s.recordPageRevision(ctx, obj, "Unpublished", "unpublished")
 	return nil
 }
 
@@ -359,12 +363,9 @@ func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.pages.Unpublish(r.Context(), obj); err != nil {
+	if err := s.unpublish(r.Context(), obj); err != nil {
 		apiError(w, http.StatusInternalServerError, "unpublish: "+err.Error())
 		return
-	}
-	if sess := currentSession(r); sess != nil {
-		s.recordPageRevision(r.Context(), obj, sess.UserID, "Unpublished", "unpublished")
 	}
 	writeJSON(w, http.StatusOK, H{"message": "Page unpublished"})
 }

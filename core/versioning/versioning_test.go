@@ -41,10 +41,10 @@ func TestCreateListGetRevision(t *testing.T) {
 	}
 	data2 := map[string]interface{}{"title": "Hello v2", "body": streamBody()}
 
-	if err := s.CreateRevision(ctx, ct, 7, data1, 1, "first"); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 7, data1, 1, "first", "draft"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateRevision(ctx, ct, 7, data2, 2, "second"); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 7, data2, 2, "second", "draft"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -96,10 +96,10 @@ func TestDiffRevisions(t *testing.T) {
 		"author": "jane",
 	}
 
-	if err := s.CreateRevision(ctx, ct, 1, old, 1, ""); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 1, old, 1, "", "draft"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateRevision(ctx, ct, 1, new, 1, ""); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 1, new, 1, "", "draft"); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := s.ListRevisions(ctx, ct, 1)
@@ -135,7 +135,7 @@ func TestDiffRevisions(t *testing.T) {
 			map[string]interface{}{"type": "quote", "value": map[string]interface{}{"text": "hi"}},
 		),
 	}
-	if err := s.CreateRevision(ctx, ct, 1, new2, 1, ""); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 1, new2, 1, "", "draft"); err != nil {
 		t.Fatal(err)
 	}
 	list, _ = s.ListRevisions(ctx, ct, 1)
@@ -180,7 +180,7 @@ func TestDiffRepeatedBlocks(t *testing.T) {
 	} {
 		id := uint(100 + i)
 		for _, texts := range [][]string{tc.old, tc.new} {
-			if err := s.CreateRevision(ctx, ct, id, page(texts...), 1, ""); err != nil {
+			if _, err := s.CreateRevision(ctx, ct, id, page(texts...), 1, "", "draft"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -214,10 +214,10 @@ func TestDiffIgnoresPayloadShape(t *testing.T) {
 	bare := map[string]interface{}{
 		"body": streamBody(map[string]interface{}{"type": "char", "value": "one"}),
 	}
-	if err := s.CreateRevision(ctx, ct, 5, legacy, 1, ""); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 5, legacy, 1, "", "draft"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateRevision(ctx, ct, 5, bare, 1, ""); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 5, bare, 1, "", "draft"); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.ListRevisions(ctx, ct, 5)
@@ -248,7 +248,7 @@ func TestRestoreAndCompareWithLive(t *testing.T) {
 	})
 
 	snap := map[string]interface{}{"title": "Old title", "body": streamBody()}
-	if err := s.CreateRevision(ctx, ct, 5, snap, 1, ""); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 5, snap, 1, "", "draft"); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := s.ListRevisions(ctx, ct, 5)
@@ -285,7 +285,7 @@ func TestRestoreAndCompareWithLive(t *testing.T) {
 func TestRestoreWithoutWriter(t *testing.T) {
 	s, _ := setup(t)
 	ctx := context.Background()
-	if err := s.CreateRevision(ctx, ct, 1, map[string]interface{}{"a": 1}, 1, ""); err != nil {
+	if _, err := s.CreateRevision(ctx, ct, 1, map[string]interface{}{"a": 1}, 1, "", "draft"); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := s.ListRevisions(ctx, ct, 1)

@@ -81,10 +81,10 @@ func (s *Store) SetLiveReader(fn LiveReader) { s.liveReader = fn }
 func (s *Store) SetLiveWriter(fn LiveWriter) { s.liveWriter = fn }
 
 // CreateRevision stores data as a new JSON revision of the object.
-func (s *Store) CreateRevision(ctx context.Context, contentType string, objectID uint, data interface{}, userID uint, comment string) error {
+func (s *Store) CreateRevision(ctx context.Context, contentType string, objectID uint, data interface{}, userID uint, comment, status string) (*Revision, error) {
 	raw, err := json.Marshal(data)
 	if err != nil {
-		return fmt.Errorf("versioning: serializing snapshot: %w", err)
+		return nil, fmt.Errorf("versioning: serializing snapshot: %w", err)
 	}
 	rev := &Revision{
 		ContentType: contentType,
@@ -93,11 +93,12 @@ func (s *Store) CreateRevision(ctx context.Context, contentType string, objectID
 		Comment:     comment,
 		CreatedBy:   userID,
 		CreatedAt:   time.Now().UTC(),
+		Status:      status,
 	}
 	if err := s.db.WithContext(ctx).Create(rev).Error; err != nil {
-		return fmt.Errorf("versioning: creating revision: %w", err)
+		return nil, fmt.Errorf("versioning: creating revision: %w", err)
 	}
-	return nil
+	return rev, nil
 }
 
 // ListRevisions returns revisions for (contentType, objectID), newest first.
@@ -113,6 +114,19 @@ func (s *Store) ListRevisions(ctx context.Context, contentType string, objectID 
 	return out, nil
 }
 
+// LatestRevision returns the newest revision, or gorm.ErrRecordNotFound.
+func (s *Store) LatestRevision(ctx context.Context, contentType string, objectID uint) (*Revision, error) {
+	var rev Revision
+	err := s.db.WithContext(ctx).
+		Where("content_type = ? AND object_id = ?", contentType, objectID).
+		Order("created_at DESC, id DESC").
+		Take(&rev).Error
+	if err != nil {
+		return nil, err
+	}
+	return &rev, nil
+}
+
 // GetRevision loads a revision by ID.
 func (s *Store) GetRevision(ctx context.Context, revisionID uint) (*Revision, error) {
 	var rev Revision
@@ -125,5 +139,5 @@ func (s *Store) GetRevision(ctx context.Context, revisionID uint) (*Revision, er
 // MarkPublished marks a revision as published.
 func (s *Store) MarkPublished(ctx context.Context, revisionID uint) error {
 	return s.db.WithContext(ctx).Model(&Revision{}).Where("id = ?", revisionID).
-		Update("is_published", true).Error
+		Updates(map[string]any{"is_published": true, "status": "published"}).Error
 }

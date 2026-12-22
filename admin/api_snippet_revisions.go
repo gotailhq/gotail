@@ -8,14 +8,15 @@ import (
 	"reflect"
 	"strconv"
 
+	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/versioning"
 )
 
-// sessionUserIDValue is the signed-in account's id, or 0 when there is no session.
-func sessionUserIDValue(w http.ResponseWriter, r *http.Request) uint {
-	if id := sessionUserID(r); id != nil {
-		return *id
+// accountID is the signed-in account's id, or 0 when there is no session.
+func accountID(ctx context.Context) uint {
+	if sess := auth.SessionFrom(ctx); sess != nil {
+		return sess.UserID
 	}
 	return 0
 }
@@ -41,7 +42,7 @@ func (s *Server) snippetLiveReader(ctx context.Context, table string, id uint) (
 	return contentSnapshot(snippetFormFields(reg, inst)), nil
 }
 
-// snippetRestoreWriter writes a revision back to the snippet's row.
+// snippetRestoreWriter saves a revision as the snippet's content.
 func (s *Server) snippetRestoreWriter(ctx context.Context, table string, id uint, data map[string]interface{}) error {
 	reg, ok := snippet.LookupSnippet(table)
 	if !ok {
@@ -54,18 +55,13 @@ func (s *Server) snippetRestoreWriter(ctx context.Context, table string, id uint
 	if err := setFields(inst, snapshotStrings(data), nil); err != nil {
 		return err
 	}
-	return s.db.WithContext(ctx).Save(inst.Interface()).Error
+	return s.saveSnippet(ctx, reg, inst)
 }
 
 // recordSnippetRevision stores a snippet's current content as a revision, unless the
-// latest one is identical. Errors are ignored: they must not fail the save. The status is
-// always "published", because a snippet has no draft.
-func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registration, inst reflect.Value, userID uint, comment string) {
-	idVal := inst.Elem().FieldByName("ID")
-	if !idVal.IsValid() {
-		return
-	}
-	id := uint(idVal.Uint())
+// latest one is identical. The status is always "published": a snippet has no draft.
+func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registration, inst reflect.Value, comment string) {
+	id := snippetID(inst)
 	if id == 0 {
 		return
 	}
@@ -74,44 +70,22 @@ func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registr
 	if s.revisionMatchesLatest(ctx, contentType, id, data) {
 		return
 	}
-	if err := s.revisions.CreateRevision(ctx, contentType, id, data, userID, comment); err != nil {
-		return
-	}
-	s.stampLatestRevision(ctx, contentType, id, "published")
-	s.trimRevisions(ctx, contentType, id)
+	s.recordRevision(ctx, contentType, id, data, comment, "published")
 }
 
 // revisionMatchesLatest reports whether the newest revision already holds this content.
 func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, id uint, data map[string]interface{}) bool {
-	list, err := s.revisions.ListRevisions(ctx, contentType, id)
-	if err != nil || len(list) == 0 {
+	latest, err := s.revisions.LatestRevision(ctx, contentType, id)
+	if err != nil {
 		return false
 	}
 	var stored map[string]interface{}
-	if err := json.Unmarshal(list[0].Data, &stored); err != nil {
+	if err := json.Unmarshal(latest.Data, &stored); err != nil {
 		return false
 	}
 	a, errA := json.Marshal(stored)
 	b, errB := json.Marshal(data)
 	return errA == nil && errB == nil && string(a) == string(b)
-}
-
-// stampLatestRevision records the status of an object's newest revision.
-func (s *Server) stampLatestRevision(ctx context.Context, contentType string, id uint, status string) {
-	list, err := s.revisions.ListRevisions(ctx, contentType, id)
-	if err != nil || len(list) == 0 {
-		return
-	}
-	_ = s.db.WithContext(ctx).Model(&versioning.Revision{}).Where("id = ?", list[0].ID).
-		Update("status", status).Error
-}
-
-// trimRevisions applies the revision limit to one object.
-func (s *Server) trimRevisions(ctx context.Context, contentType string, id uint) {
-	if s.revisionMax <= 0 {
-		return
-	}
-	_, _ = s.revisions.PruneObject(ctx, contentType, id, s.revisionMax)
 }
 
 // loadSnippetTarget resolves the route's snippet type and id, or answers with an error.
@@ -259,11 +233,11 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
-		apiError(w, http.StatusInternalServerError, "restore: "+err.Error())
+		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
 	if inst, err := s.snippetInstance(ctx, reg, id); err == nil {
-		s.recordSnippetRevision(ctx, reg, inst, sessionUserIDValue(w, r), fmt.Sprintf("Restored revision #%d", rev.ID))
+		s.recordSnippetRevision(ctx, reg, inst, fmt.Sprintf("Restored revision #%d", rev.ID))
 	}
 	Audit(r, fmt.Sprintf("Restored revision #%d of %s #%d", rev.ID, reg.Proto.TableName(), id))
 	writeJSON(w, http.StatusOK, H{"message": "Revision restored"})

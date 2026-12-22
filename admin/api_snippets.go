@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -213,23 +214,32 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		formError(w, err)
 		return
 	}
-	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
+	if err := s.saveSnippet(r.Context(), reg, inst); err != nil {
 		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
-	if err := s.db.WithContext(r.Context()).Create(inst.Interface()).Error; err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
-		return
+	s.recordSnippetRevision(r.Context(), reg, inst, "Created")
+	writeJSON(w, http.StatusCreated, H{"id": snippetID(inst)})
+}
+
+// saveSnippet stores a snippet, tells the hooks and updates the search index.
+func (s *Server) saveSnippet(ctx context.Context, reg *snippet.Registration, inst reflect.Value) error {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
+		return err
 	}
-	idVal := inst.Elem().FieldByName("ID")
-	var id uint
-	if idVal.IsValid() {
-		id = uint(idVal.Uint())
+	if err := s.db.WithContext(ctx).Save(inst.Interface()).Error; err != nil {
+		return err
 	}
-	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "Created")
-	hooks.Fire(r.Context(), hooks.HookAfterSave, inst.Interface())
-	s.searchSnippet(r.Context(), reg.Proto.TableName(), id)
-	writeJSON(w, http.StatusCreated, H{"id": id})
+	s.searchSnippet(ctx, reg.Proto.TableName(), snippetID(inst))
+	hooks.Fire(ctx, hooks.HookAfterSave, inst.Interface())
+	return nil
+}
+
+func snippetID(inst reflect.Value) uint {
+	if id := inst.Elem().FieldByName("ID"); id.IsValid() {
+		return uint(id.Uint())
+	}
+	return 0
 }
 
 func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
@@ -255,17 +265,11 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		formError(w, err)
 		return
 	}
-	if err := hooks.Fire(r.Context(), hooks.HookBeforeSave, inst.Interface()); err != nil {
+	if err := s.saveSnippet(r.Context(), reg, inst); err != nil {
 		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
-	if err := s.db.WithContext(r.Context()).Save(inst.Interface()).Error; err != nil {
-		apiError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.recordSnippetRevision(r.Context(), reg, inst, sessionUserIDValue(w, r), "")
-	s.searchSnippet(r.Context(), reg.Proto.TableName(), uint(id))
-	hooks.Fire(r.Context(), hooks.HookAfterSave, inst.Interface())
+	s.recordSnippetRevision(r.Context(), reg, inst, "")
 	writeJSON(w, http.StatusOK, H{"message": "Snippet saved"})
 }
 

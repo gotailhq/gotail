@@ -127,7 +127,7 @@ func publishPage(s *Server, ctx context.Context, obj page.PageInterface, _ *page
 }
 
 func unpublishPage(s *Server, ctx context.Context, obj page.PageInterface, _ *page.BasePage) (string, error) {
-	if err := s.pages.Unpublish(ctx, obj); err != nil {
+	if err := s.unpublish(ctx, obj); err != nil {
 		return "", err
 	}
 	return "unpublished", nil

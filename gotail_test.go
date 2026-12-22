@@ -127,7 +127,7 @@ func TestRevisionLimit(t *testing.T) {
 		store := versioning.NewStore(app.DB())
 		ctx := context.Background()
 		for i := 0; i < count; i++ {
-			if err := store.CreateRevision(ctx, "test.Page", 1, map[string]any{"n": i}, 1, ""); err != nil {
+			if _, err := store.CreateRevision(ctx, "test.Page", 1, map[string]any{"n": i}, 1, "", "draft"); err != nil {
 				t.Fatal(err)
 			}
 		}
