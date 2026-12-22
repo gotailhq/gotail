@@ -100,7 +100,7 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
-	if err := s.db.WithContext(ctx).Save(inst.Interface()).Error; err != nil {
+	if err := s.saveForm(ctx, inst.Interface()); err != nil {
 		apiError(w, http.StatusInternalServerError, "saving setting: "+err.Error())
 		return
 	}

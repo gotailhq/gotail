@@ -44,6 +44,7 @@ type fieldSettings struct {
 	Ends    *time.Time `json:"ends"`
 	Labels  []string   `json:"labels" gorm:"serializer:json"`
 	Scratch string     `json:"scratch" gorm:"-"`
+	Listed  bool       `json:"listed" gorm:"default:true"`
 }
 
 func (fieldSettings) TableName() string         { return "field_settings" }

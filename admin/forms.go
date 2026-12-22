@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/richtext"
@@ -431,4 +434,28 @@ func modelExtraFields(model any, reserved map[string]bool) []FieldView {
 		}
 	}
 	return out
+}
+
+// saveForm stores a model that was filled from a form.
+func (s *Server) saveForm(ctx context.Context, item any) error {
+	return s.keepZeros(ctx, item, func() error { return s.db.WithContext(ctx).Save(item).Error })
+}
+
+// keepZeros runs store and then writes the zero values of item again. For a new row GORM
+// replaces them with the column's default, so an unticked box would be stored as ticked.
+func (s *Server) keepZeros(ctx context.Context, item any, store func() error) error {
+	stmt := &gorm.Statement{DB: s.db}
+	if err := stmt.Parse(item); err != nil {
+		return err
+	}
+	zeros := map[string]any{}
+	for _, f := range stmt.Schema.Fields {
+		if _, zero := f.ValueOf(ctx, reflect.ValueOf(item).Elem()); zero && f.DefaultValueInterface != nil {
+			zeros[f.DBName] = reflect.Zero(f.FieldType).Interface()
+		}
+	}
+	if err := store(); err != nil || len(zeros) == 0 {
+		return err
+	}
+	return s.db.WithContext(ctx).Model(item).UpdateColumns(zeros).Error
 }

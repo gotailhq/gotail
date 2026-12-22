@@ -244,7 +244,7 @@ func (s *Server) saveSnippet(ctx context.Context, reg *snippet.Registration, ins
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Save(inst.Interface()).Error; err != nil {
+	if err := s.saveForm(ctx, inst.Interface()); err != nil {
 		return err
 	}
 	s.searchSnippet(ctx, reg.Proto.TableName(), snippetID(inst))
