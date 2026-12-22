@@ -33,6 +33,7 @@ func wrongPassword(t *testing.T, env *testEnv, email string) int {
 
 func TestRepeatedFailedSignInsAreThrottled(t *testing.T) {
 	env := newEnv(t)
+	env.server.StopLoginClock()
 	max := admin.LoginRateLimitMax
 
 	for i := 1; i <= max; i++ {
@@ -61,6 +62,7 @@ func TestRepeatedFailedSignInsAreThrottled(t *testing.T) {
 
 func TestThrottlingIsClearedByASuccessfulSignIn(t *testing.T) {
 	env := newEnv(t)
+	env.server.StopLoginClock()
 
 	for i := 1; i < admin.LoginRateLimitMax; i++ {
 		if code := wrongPassword(t, env, "admin@test.dev"); code != http.StatusUnauthorized {
@@ -84,6 +86,7 @@ func TestThrottlingIsClearedByASuccessfulSignIn(t *testing.T) {
 // A limit per address would let an attacker lock out everyone behind the same one.
 func TestThrottlingFollowsTheAttemptedAccount(t *testing.T) {
 	env := newEnv(t)
+	env.server.StopLoginClock()
 
 	for i := 1; i <= admin.LoginRateLimitMax+1; i++ {
 		wrongPassword(t, env, "editor@test.dev")
@@ -102,6 +105,7 @@ func TestThrottlingFollowsTheAttemptedAccount(t *testing.T) {
 // One password tried on many accounts has to be limited in front of the application.
 func TestSpreadingGuessesIsOutOfScope(t *testing.T) {
 	env := newEnv(t)
+	env.server.StopLoginClock()
 
 	for i := 0; i < admin.LoginRateLimitMax+3; i++ {
 		if code := wrongPassword(t, env, fmt.Sprintf("spray-%d@test.dev", i)); code != http.StatusUnauthorized {
@@ -113,6 +117,7 @@ func TestSpreadingGuessesIsOutOfScope(t *testing.T) {
 // The limiter is in memory, so the audit log is the only lasting record.
 func TestThrottledAttemptsAreAudited(t *testing.T) {
 	env := newEnv(t)
+	env.server.StopLoginClock()
 
 	// One failure starts the wait, and one more attempt is refused.
 	for i := 0; i < admin.LoginRateLimitMax+2; i++ {

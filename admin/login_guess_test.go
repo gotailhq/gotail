@@ -25,6 +25,7 @@ func tryLogin(env *testEnv, email, password string, cookies []*http.Cookie) *htt
 
 func TestGuessesSentAtOnceAreAllCounted(t *testing.T) {
 	env := newEnv(t)
+	env.server.StopLoginClock()
 	var checked atomic.Int32
 	var wg sync.WaitGroup
 	for range 40 {
@@ -43,6 +44,7 @@ func TestGuessesSentAtOnceAreAllCounted(t *testing.T) {
 
 func TestStrangersCannotKeepTheOwnerWaiting(t *testing.T) {
 	env := newEnv(t)
+	env.server.StopLoginClock()
 	w := tryLogin(env, "editor@test.dev", "pw-editor", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("sign in: %d", w.Code)
