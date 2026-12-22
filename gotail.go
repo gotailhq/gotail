@@ -42,6 +42,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/core/versioning"
+	_ "github.com/gotailhq/gotail/internal/sqlitelower"
 	"github.com/gotailhq/gotail/site"
 )
 
