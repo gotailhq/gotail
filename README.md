@@ -513,21 +513,11 @@ npm run build   # tsc --noEmit && vite build
 
 Then compile the server again (`go build`, or restart `go run .`) so the new bundle is embedded.
 
-`frontend/tests/admin.mjs` checks the admin in a real browser. It starts a small site and a headless Chrome by itself, so it needs only Go, Node and Chrome:
-
-```sh
-node frontend/tests/admin.mjs            # everything
-node frontend/tests/admin.mjs "chooser"  # the checks with this in their name
-```
-
-The other checks there run against a server that is already up. The ones that drive a browser need Chrome listening on `:9333`; the others only need the server:
+The admin has tests of its own, next to the code in `src/` and, for the ones that need a real browser, in `e2e/`. The browser tests build and start a small site by themselves, so they need only Go, Node and Chrome:
 
 ```sh
 cd frontend
-node tests/dayrange.test.mjs     # the date filter's presets, with the clock pinned
-node tests/ui-smoke.mjs          # the admin screens, over CDP
-node tests/ui-permissions.mjs    # what an account's group may see, over CDP
-node tests/ui-audit.mjs          # the audit log's date filter, over CDP
-./tests/verify-pages.ps1         # the SPA and the JSON API, by request
-./tests/rev-e2e.ps1              # revisions end to end, by request
+npm test                                # the React code
+npm run test:browser                    # the admin in a real browser
+npm run test:browser -- -g "chooser"    # the browser tests with this in their name
 ```

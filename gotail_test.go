@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/gotailhq/gotail/core/cache"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -100,10 +101,12 @@ func TestAppEndToEnd(t *testing.T) {
 		}
 	}
 
-	w = httptest.NewRecorder()
-	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/admin/api/dashboard", nil))
-	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error"`) {
-		t.Fatalf("unauth api: %d %s", w.Code, w.Body.String())
+	for _, p := range []string{"/admin/api/me", "/admin/api/dashboard"} {
+		w = httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, httptest.NewRequest("GET", p, nil))
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error"`) {
+			t.Fatalf("%s without a session: %d %s", p, w.Code, w.Body.String())
+		}
 	}
 
 	w = httptest.NewRecorder()
@@ -628,10 +631,13 @@ type searchEnv struct {
 	cookie string
 }
 
-func newSearchEnv(t *testing.T) *searchEnv {
+func newSearchEnv(t *testing.T, more ...page.PageInterface) *searchEnv {
 	t.Helper()
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
+	for _, p := range more {
+		page.RegisterPageType(p)
+	}
 
 	app, err := New(Config{DB: testutil.NewMemoryDB(t), SiteName: "Search", SecretKey: testutil.SecretKey})
 	if err != nil {
@@ -710,6 +716,88 @@ func (e *searchEnv) has(t *testing.T, q, title string) bool {
 		}
 	}
 	return false
+}
+
+func TestNewProjectHasADefaultSite(t *testing.T) {
+	env := newSearchEnv(t)
+	w, out := env.do(t, "GET", "/admin/api/sites", "")
+	sites, _ := out["sites"].([]any)
+	if w.Code != http.StatusOK || len(sites) != 1 || sites[0].(map[string]any)["is_default_site"] != true {
+		t.Errorf("sites of a new project: %d %s", w.Code, w.Body.String())
+	}
+}
+
+type blocksBody struct{}
+
+func (blocksBody) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.BlockQuoteBlock{}}
+}
+
+type blocksPage struct {
+	page.BasePage `gorm:"embedded"`
+	Body          streamfield.Schema[blocksBody] `json:"body"`
+}
+
+func (blocksPage) ContentType() string          { return "e2e.BlocksPage" }
+func (blocksPage) AllowedParentTypes() []string { return nil }
+func (blocksPage) AllowedChildTypes() []string  { return nil }
+func (blocksPage) TemplatePath() string         { return blocksTemplatePath }
+
+var blocksTemplatePath string
+
+func TestSavedBlocksReachThePublicPage(t *testing.T) {
+	blocksTemplatePath = filepath.Join(t.TempDir(), "blocks.html")
+	if err := os.WriteFile(blocksTemplatePath, []byte(`<main>{{.Body.Content}}</main>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := newSearchEnv(t, &blocksPage{})
+	_, home, err := env.app.SiteRoot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, out := env.do(t, "POST", "/admin/api/pages",
+		fmt.Sprintf(`{"parent":"%d","content_type":"e2e.BlocksPage","title":"Blocks","slug":"blocks"}`, home.ID))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	api := fmt.Sprint("/admin/api/pages/", out["id"])
+
+	_, out = env.do(t, "GET", api, "")
+	offered := ""
+	for _, raw := range out["fields"].([]any) {
+		if f := raw.(map[string]any); f["name"] == "body" {
+			offered = toString(f["kind"])
+			for _, b := range f["allowed_blocks"].([]any) {
+				offered += " " + toString(b.(map[string]any)["type"])
+			}
+		}
+	}
+	if offered != "stream rich_text block_quote" {
+		t.Errorf("the body is offered as %q", offered)
+	}
+
+	save := func(items string) (*httptest.ResponseRecorder, map[string]any) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"title": "Blocks", "slug": "blocks", "body": `{"items":[` + items + `]}`})
+		return env.do(t, "PUT", api, string(body))
+	}
+	if w, _ := save(`{"type":"block_quote","value":{"content":"A quote","citation":"Ada"}},{"type":"rich_text","value":{"html":"<p>Some <b>bold</b> text</p>"}}`); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
+	}
+	for _, blockType := range []string{"no_such_block", "char"} {
+		if w, out := save(`{"type":"` + blockType + `","value":{"value":"x"}}`); w.Code != http.StatusBadRequest || fmt.Sprint(out["fields"]) != "[body]" {
+			t.Errorf("a %s block: %d %s, want 400 blaming body", blockType, w.Code, w.Body.String())
+		}
+	}
+	if w, _ := env.do(t, "POST", api+"/publish", ""); w.Code != http.StatusOK {
+		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	env.app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/blocks", nil))
+	quote, text, _ := strings.Cut(w.Body.String(), "Some <b>bold</b> text")
+	if w.Code != http.StatusOK || !strings.Contains(quote, "A quote") || text == "" {
+		t.Errorf("a visitor gets %d %q, want the quote and then the text", w.Code, w.Body.String())
+	}
 }
 
 func TestPageSavesReachTheSearchIndex(t *testing.T) {

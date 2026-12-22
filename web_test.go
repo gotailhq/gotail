@@ -172,6 +172,26 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 	}
 }
 
+func TestAdminAssetsHaveTheirType(t *testing.T) {
+	app := adminExtrasApp(t, Config{})
+	shell := serveAdmin(app, "/admin").Body.String()
+	script := regexp.MustCompile(`src="(/admin/assets/[0-9a-f]+/)index\.js"`).FindStringSubmatch(shell)
+	if script == nil || !strings.Contains(shell, `href="`+script[1]+`index.css"`) {
+		t.Fatalf("the shell does not load the script and the styles of one build:\n%s", shell)
+	}
+	for name, want := range map[string]string{
+		"index.js":           "text/javascript",
+		"shared-controls.js": "text/javascript", // loaded by the date and number fields
+		"index.css":          "text/css",
+		"gotail-mark.svg":    "image/svg+xml",
+	} {
+		w := serveAdmin(app, script[1]+name)
+		if ct := w.Header().Get("Content-Type"); w.Code != http.StatusOK || !strings.HasPrefix(ct, want) {
+			t.Errorf("%s: %d, type %q, want %s", name, w.Code, ct, want)
+		}
+	}
+}
+
 func TestAPIOnlyMode(t *testing.T) {
 	page.ResetPageTypes()
 	// The default root path is cached process-wide: drop the one of an earlier test.

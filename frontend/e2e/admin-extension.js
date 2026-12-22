@@ -49,7 +49,6 @@ gotailAdmin.ready(function (extras) {
   gotailAdmin.registerDashboardCard({
     title: "Works",
     render: function (el) {
-      el.className = "works";
       el.textContent = [extras.hasPerm("page:view"), signedIn].join(" ");
     },
   });

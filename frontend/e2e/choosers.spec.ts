@@ -1,0 +1,49 @@
+import { expect, parts, test, type CMS } from "./site";
+
+const count = async (cms: CMS, table: string, q: string) => (await cms.send("GET", `/snippets/${table}?q=${q}`)).total;
+
+test("a snippet made two choosers deep is the one that is saved", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "movies", snippet_id: 0 } }) })}`);
+  const dialog = page.getByRole("dialog").last();
+  const add = dialog.getByRole("button", { name: "Add snippet" });
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await add.click();
+  await dialog.getByLabel("Name").fill("Outer movie");
+  await dialog.getByRole("button", { name: "Choose snippet" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(2);
+  await add.click();
+  await dialog.getByLabel("Name").fill("Inner author");
+  await add.click();
+  await expect(dialog.getByRole("listbox").getByText("Inner author")).toBeVisible();
+  expect([await count(cms, "authors", "Inner"), await count(cms, "movies", "Outer")]).toEqual([1, 0]);
+});
+
+test("a snippet made in a chooser does not send the form behind it", async ({ page, cms }) => {
+  await page.goto("./snippets/movies/new");
+  const dialog = page.getByRole("dialog");
+  await page.getByLabel("Name").fill("Half done");
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  await dialog.getByLabel("Name").fill("Ann");
+  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  await expect(dialog.getByRole("listbox").getByText("Ann")).toBeVisible();
+  await dialog.getByRole("button", { name: "Select snippet" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Ann", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Name")).toHaveValue("Half done");
+  expect(await count(cms, "movies", "Half")).toBe(0);
+});
+
+test("cancelling a chooser keeps the choice", async ({ page, cms }) => {
+  const id = Number((await cms.snippet("authors", { Name: "Kept" })).split("/").pop());
+  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: id } }) })}`);
+  await page.getByRole("button", { name: "Change snippet" }).click();
+  const dialog = page.getByRole("dialog", { name: "Choose snippet" });
+  await dialog.getByRole("button", { name: "Authors" }).click();
+  await page.getByRole("option", { name: "Movies" }).click();
+  await expect(dialog.getByRole("button", { name: "Movies" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Kept", { exact: true })).toBeVisible();
+  await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
+});

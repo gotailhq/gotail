@@ -409,10 +409,12 @@ func TestLoginAndDashboard(t *testing.T) {
 	if fmt.Sprint(row["title"]) != "Rev Feed Page" || fmt.Sprint(row["page_id"]) == "" {
 		t.Errorf("revision row = %v", row)
 	}
-	if _, has := row["content_type"]; has {
-		t.Errorf("revision row still exposes content_type: %v", row)
+	for _, key := range []string{"content_type", "comment"} {
+		if _, has := row[key]; has {
+			t.Errorf("revision row exposes %s: %v", key, row)
+		}
 	}
-	if fmt.Sprint(row["created_at"]) == "" {
+	if at, _ := row["created_at"].(string); at == "" {
 		t.Errorf("revision row missing created_at: %v", row)
 	}
 	if fmt.Sprint(row["created_by"]) != "Admin User" {
@@ -420,6 +422,13 @@ func TestLoginAndDashboard(t *testing.T) {
 	}
 	if fmt.Sprint(row["status"]) != "draft" {
 		t.Errorf("revision row status = %v, want draft (never published): %v", row["status"], row)
+	}
+	if w, _ = doJSON(t, env, "POST", fmt.Sprintf("/admin/api/pages/%v/publish", row["page_id"]), tok, nil); w.Code != http.StatusOK {
+		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
+	}
+	_, out = doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil)
+	if row = out["revisions"].([]any)[0].(map[string]any); row["status"] != "published" {
+		t.Errorf("revision row status after publishing = %v", row["status"])
 	}
 }
 

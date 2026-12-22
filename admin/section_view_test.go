@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gotailhq/gotail/core/rbac"
@@ -59,6 +60,25 @@ func TestSectionReadsNeedTheViewPermission(t *testing.T) {
 	// The new form needs snippet:create, not snippet:view.
 	if w, _ := doJSON(t, env, "GET", "/admin/api/snippets/test_authors/new", tok, nil); w.Code != http.StatusOK {
 		t.Errorf("snippet:create could not open the new form: %d", w.Code)
+	}
+}
+
+func TestSeeingTheMediaIsNotChangingIt(t *testing.T) {
+	env := newEnv(t)
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermMediaView)
+	for request, want := range map[string]int{
+		"GET /admin/api/media":              http.StatusOK,
+		"GET /admin/api/documents":          http.StatusOK,
+		"POST /admin/api/media/upload":      http.StatusForbidden,
+		"POST /admin/api/documents/upload":  http.StatusForbidden,
+		"PUT /admin/api/media/99999":        http.StatusForbidden,
+		"DELETE /admin/api/media/99999":     http.StatusForbidden,
+		"DELETE /admin/api/documents/99999": http.StatusForbidden,
+	} {
+		method, path, _ := strings.Cut(request, " ")
+		if w, _ := doJSON(t, env, method, path, env.editor, nil); w.Code != want {
+			t.Errorf("%s = %d, want %d", request, w.Code, want)
+		}
 	}
 }
 

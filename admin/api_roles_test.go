@@ -31,17 +31,17 @@ func permField(t *testing.T, out map[string]any) map[string]any {
 
 func checkedPerms(t *testing.T, out map[string]any) []string {
 	t.Helper()
-	groups, _ := permField(t, out)["groups"].([]any)
+	matrix := permField(t, out)
+	offered := 0
+	for _, g := range matrix["groups"].([]any) {
+		offered += len(g.(map[string]any)["permissions"].([]any))
+	}
+	if want := len(rbac.AllPermissions()); offered != want {
+		t.Errorf("the form offers %d permissions, want %d", offered, want)
+	}
 	var keys []string
-	for _, g := range groups {
-		gm, _ := g.(map[string]any)
-		perms, _ := gm["permissions"].([]any)
-		for _, p := range perms {
-			pm, _ := p.(map[string]any)
-			if pm["checked"] == true {
-				keys = append(keys, fmt.Sprint(pm["key"]))
-			}
-		}
+	for _, key := range matrix["selected"].([]any) {
+		keys = append(keys, fmt.Sprint(key))
 	}
 	return keys
 }
@@ -333,6 +333,9 @@ func TestSettingsListsGroups(t *testing.T) {
 	}
 	if out["show_groups"] != true || out["show_sites"] != true {
 		t.Errorf("settings does not offer both sections: %v", out)
+	}
+	if out["locales"] != "en" {
+		t.Errorf("locales = %v, want the ones of the catalog", out["locales"])
 	}
 	items, _ := out["items"].([]any)
 	var keys []string

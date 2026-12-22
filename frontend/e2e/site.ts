@@ -10,7 +10,7 @@ export { expect };
 // siteFlags are the flags of internal/uitest.
 export type SiteOptions = { siteFlags: string[] };
 
-type Session = NonNullable<BrowserContextOptions["storageState"]>;
+type Session = Exclude<BrowserContextOptions["storageState"], string | undefined>;
 type Site = { url: string; signIn: (email: string, password?: string) => Promise<Session> };
 
 export const SIGNED_OUT = { cookies: [], origins: [] };
@@ -47,7 +47,6 @@ export const test = base.extend<Fixtures, SiteOptions & { site: Site; admin: Ses
   baseURL: async ({ site }, use) => use(`${site.url}/admin/`),
   storageState: async ({ admin }, use) => use(admin),
 
-  // A test that expects an error in the page empties the list.
   pageErrors: [
     async ({ page }, use) => {
       const errors: string[] = [];
@@ -100,6 +99,13 @@ export class CMS {
 export const parts = (...items: { type: string; value: unknown }[]) => JSON.stringify({ items });
 
 export const saveKey = (page: Page) => page.keyboard.press("Control+s");
+
+export async function saveDraft(page: Page) {
+  await saveKey(page);
+  await expect(page.getByText("Draft saved")).toBeVisible();
+}
+
+export const editor = (page: Page) => page.locator(".editor-surface");
 
 // holdSaves keeps the answers to PUT requests back until release is called.
 export async function holdSaves(page: Page) {
