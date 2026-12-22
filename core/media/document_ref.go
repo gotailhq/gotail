@@ -10,13 +10,10 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// DocumentRef is a first-class document field: it stores only the document ID
-// in a plain integer column and resolves to a download link at render time.
+// DocumentRef is a document field: it stores the ID and renders as a download link.
 type DocumentRef uint
 
-// HTML renders the referenced document as a download link for public
-// templates; the zero value or a failed resolution renders nothing. The link
-// text is the document's title, falling back to "Download document".
+// HTML renders the document as a download link, or nothing when it cannot be resolved.
 func (r DocumentRef) HTML() template.HTML {
 	if r == 0 {
 		return ""

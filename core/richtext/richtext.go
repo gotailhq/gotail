@@ -9,14 +9,10 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 )
 
-// RichText is HTML produced by the admin rich text editor. It behaves like a
-// string everywhere (storage, forms, diffs); rendering goes through Sanitize.
+// RichText is HTML produced by the admin rich text editor. HTML() sanitizes it.
 type RichText string
 
-// Policy is the shared bluemonday policy for editor-produced rich text:
-// standard formatting elements plus links and media, with only http/https
-// link schemes allowed. The rich_text stream block renders with the same
-// rules, so field content and block content sanitize identically.
+// Policy is the sanitizing policy of RichText fields and the rich_text stream block.
 var Policy = func() *bluemonday.Policy {
 	p := bluemonday.NewPolicy()
 	p.AllowElements("p", "br", "strong", "em", "u", "s", "a", "ul", "ol", "li",
@@ -25,7 +21,7 @@ var Policy = func() *bluemonday.Policy {
 		"img", "figure", "figcaption", "table", "thead", "tbody", "tr", "th", "td")
 	p.AllowAttrs("href", "title").OnElements("a")
 	p.AllowAttrs("src", "alt", "width", "height").OnElements("img")
-	// Strip unsafe link schemes (javascript:, data:, ...).
+	// Only absolute http and https URLs are kept, which refuses javascript: and data:.
 	p.AllowURLSchemes("http", "https")
 	return p
 }()
@@ -36,14 +32,11 @@ func Sanitize(html string) string { return Policy.Sanitize(html) }
 // HTML returns sanitized HTML safe for template rendering.
 func (r RichText) HTML() template.HTML { return template.HTML(Sanitize(string(r))) }
 
-// Text returns the words the HTML shows, with the markup removed. It is what
-// search indexing stores: matching a stored body on "<p>" or a class name would
-// turn markup into a search hit. Sanitizing first is not needed — the tags are
-// dropped either way — but the entity handling is the same as the renderer's,
-// so "&amp;" and "&" match each other.
+// Text returns the words the HTML shows, for search indexing. Sanitizing drops the
+// contents of script and style elements.
 func (r RichText) Text() string { return stripTags(Sanitize(string(r))) }
 
-// stripTags removes tags and decodes the entities that survive sanitizing.
+// stripTags removes tags and decodes common entities.
 func stripTags(s string) string {
 	var b strings.Builder
 	inTag := false

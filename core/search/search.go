@@ -1,6 +1,5 @@
-// Package search provides full-text search over content.
-// The simple backend works on any GORM dialector (SQLite in tests); the
-// Postgres FTS backend is isolated for production use.
+// Package search provides full-text search over content. SimpleBackend works on SQLite
+// and PostgreSQL; PostgresFTSBackend needs PostgreSQL.
 package search
 
 import "context"
@@ -21,18 +20,14 @@ type SearchOptions struct {
 	Fuzzy        bool
 }
 
-// SearchResult is one hit from the search backend. It carries what a result
-// list shows and what a click needs, and nothing else: the caller resolves the
-// object itself when it needs more.
+// SearchResult is one hit from the search backend.
 type SearchResult struct {
 	ContentType string
 	ID          uint
 	Title       string
 	Snippet     string // excerpt of the body around the match
 	Score       float64
-	// URL is the object's public URL, for the types that have one. It is not
-	// the admin's own link to the object; the admin builds that from the type
-	// and the id.
+	// URL is the object's public URL, for the types that have one.
 	URL string
 	// TypeLabel names the content type for a reader: "Page", "Snippet: Authors".
 	TypeLabel string

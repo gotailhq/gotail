@@ -20,8 +20,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// idxBodySchema is a StreamField schema with one text-carrying block and one
-// chooser, so the walker's choices are visible: prose is indexed, an id is not.
+// idxBodySchema has one text block, which is indexed, and one chooser, which is not.
 type idxBodySchema struct{}
 
 func (idxBodySchema) Blocks() []streamfield.Block {
@@ -71,9 +70,6 @@ func (idxSettings) Meta() setting.SettingMeta { return setting.SettingMeta{} }
 
 func (idxSettings) Defaults() map[string]any { return nil }
 
-// TestIndexerIndexesEveryKind covers the write side: a page (with a StreamField
-// body), a snippet, a setting, an image and a document all become findable, and
-// an object that is removed stops being.
 func TestIndexerIndexesEveryKind(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&idxPage{})
@@ -168,8 +164,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 		return search.SearchResult{}
 	}
 
-	// Title, a plain extra field, rich text (with its markup stripped) and a
-	// StreamField body are all searchable.
+	// Title, plain field, rich text and StreamField body.
 	found(t, "quarterly", "idx.IndexedPage", "Quarterly report")
 	found(t, "spring", "idx.IndexedPage", "Quarterly report")
 	found(t, "entity", "idx.IndexedPage", "Quarterly report")
@@ -181,8 +176,6 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 		t.Errorf("a live page hit = page %v, live %v", bodyHit.Page, bodyHit.Live)
 	}
 
-	// Markup and ids are not words: a chooser's image id must not be findable,
-	// and neither must a tag name.
 	for _, q := range []string{"4242", "strong", "p>"} {
 		hits, err := backend.Search(ctx, q, search.SearchOptions{Limit: 10})
 		if err != nil {
@@ -195,7 +188,6 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 		}
 	}
 
-	// Snippets, settings and the media library.
 	authorHit := found(t, "wrote", search.SnippetKey("idx_authors"), "Ada")
 	if authorHit.TypeLabel != "Snippet: Authors" {
 		t.Errorf("snippet label = %q", authorHit.TypeLabel)
@@ -208,7 +200,6 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 		t.Errorf("document label = %q", hit.TypeLabel)
 	}
 
-	// A removed object stops matching.
 	if err := indexer.Remove(ctx, search.SnippetKey("idx_authors"), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -221,10 +212,6 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	}
 }
 
-// TestIndexerIsIdempotentAndRebuilds covers the two properties the indexer has
-// to have for saves and startups to be safe: indexing the same object twice
-// replaces its row rather than adding one, and a rebuild arrives at the same
-// place from an empty table.
 func TestIndexerIsIdempotentAndRebuilds(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&idxPage{})
@@ -268,8 +255,7 @@ func TestIndexerIsIdempotentAndRebuilds(t *testing.T) {
 		t.Errorf("the replaced text still matches: %+v", stale)
 	}
 
-	// The row's own text is replaced, not duplicated, and a rebuild arrives at
-	// the same place from the content rather than from the index.
+	// The rebuild below reads this row.
 	if err := db.Create(&idxAuthor{Name: "Ada", Bio: strPtr("second")}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +263,7 @@ func TestIndexerIsIdempotentAndRebuilds(t *testing.T) {
 		t.Errorf("the stored row is not indexed: %+v", hits)
 	}
 
-	// A row that nothing owns any more goes on rebuild; a row that does stays.
+	// A rebuild drops an index row that has no object.
 	if err := db.Create(&search.ContentIndex{ContentType: "ghost.Type", ObjectID: 9, Title: "Orphan"}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -300,8 +286,7 @@ func TestIndexerIsIdempotentAndRebuilds(t *testing.T) {
 
 func strPtr(s string) *string { return &s }
 
-// makeJPEG returns a tiny real JPEG: the media store sniffs the bytes, so an
-// upload has to be an image rather than a placeholder.
+// makeJPEG returns a real JPEG, because an upload is checked by its bytes.
 func makeJPEG(t *testing.T) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
@@ -317,9 +302,6 @@ func makeJPEG(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// TestTextFlattening pins the shapes the walker has to get right on its own:
-// rich text loses its markup, a reference contributes nothing, a pointer field
-// is followed, and a nested struct's text is included.
 func TestTextFlattening(t *testing.T) {
 	type nested struct {
 		Heading string
@@ -355,8 +337,6 @@ func TestTextFlattening(t *testing.T) {
 	}
 }
 
-// TestSettingEntrySkipsEmptyRows covers the singleton case: a setting that was
-// never edited has no row, and a row with nothing in it has nothing to find.
 func TestSettingEntrySkipsEmptyRows(t *testing.T) {
 	setting.ResetSettings()
 	setting.RegisterSetting(&idxSettings{})

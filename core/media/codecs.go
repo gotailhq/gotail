@@ -30,9 +30,7 @@ func jpegEncode(buf *bytes.Buffer, img image.Image, quality int) error {
 	return jpeg.Encode(buf, img, &jpeg.Options{Quality: quality})
 }
 
-// flatten composites img onto white, dropping the alpha channel. A format
-// without transparency needs something where the transparency was, and the page
-// an image is placed on is usually light.
+// flatten composites img onto white, for a format without an alpha channel.
 func flatten(img image.Image) image.Image {
 	b := img.Bounds()
 	out := image.NewRGBA(b)

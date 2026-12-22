@@ -6,31 +6,18 @@ import (
 	"strings"
 )
 
-// Text turns a value into the words it holds, walking its exported fields.
-//
-// This is how a project's own fields become searchable without the project
-// saying anything: the same reflection the admin's form builder uses to render
-// them is what collects them here. Three shapes need more than a field read, and
-// each handles itself:
-//
-//   - a field with a Text() method — StreamField, which knows how to read the
-//     blocks it stored as JSON;
-//   - rich text, which is HTML and is stripped to the words it shows;
-//   - a reference to another object (an image id, a snippet ref), which
-//     contributes nothing: the number is not a word, and the object it points at
-//     is indexed in its own right.
+// Text returns the words in a value's exported fields. A field with a Text method
+// supplies its own; a reference to another object is only an id and adds nothing.
 func Text(v any) string {
 	var parts []string
 	walkText(reflect.ValueOf(v), &parts, 0)
 	return strings.Join(parts, " ")
 }
 
-// textValue is implemented by a field that knows its own searchable text.
-// StreamField is the one in the framework; a project may give its own types one.
+// textValue is a field that knows its own searchable text, such as a StreamField.
 type textValue interface{ Text() string }
 
-// maxTextDepth bounds the walk. A model cannot be self-referential by accident,
-// but a pointer cycle would otherwise spin forever inside a save.
+// maxTextDepth stops a pointer cycle from being walked forever.
 const maxTextDepth = 8
 
 func walkText(v reflect.Value, parts *[]string, depth int) {
@@ -79,9 +66,7 @@ func walkText(v reflect.Value, parts *[]string, depth int) {
 	}
 }
 
-// ownText returns the value's own Text() if it has one, on the value or on its
-// address (rich text and StreamField are used both ways, depending on whether
-// the field is stored by value or behind a pointer).
+// ownText returns the value's own Text(), which may be defined on its address.
 func ownText(v reflect.Value) string {
 	if t, ok := v.Interface().(textValue); ok {
 		return cleanText(t.Text())
@@ -94,9 +79,7 @@ func ownText(v reflect.Value) string {
 	return ""
 }
 
-// namedFields flattens a model into the two things a result needs: a heading
-// and the text below it. The heading is the first Title or Name field, which is
-// how every model in the framework spells one.
+// namedFields returns a model's heading and the rest of its text.
 func namedFields(model any) (title, body string) {
 	rv := reflect.ValueOf(model)
 	for rv.Kind() == reflect.Pointer {
@@ -112,8 +95,7 @@ func namedFields(model any) (title, body string) {
 	walkText(rv, &parts, 0)
 	body = strings.Join(parts, " ")
 	if head := titleField(rv); head != "" {
-		// The heading is already in the collected text; a body that starts with
-		// it would make every hit read like a title hit.
+		// Do not repeat the heading at the start of the body.
 		if rest, ok := strings.CutPrefix(body, head); ok {
 			body = rest
 		}
@@ -122,8 +104,6 @@ func namedFields(model any) (title, body string) {
 	return "", strings.TrimSpace(body)
 }
 
-// titleField returns the value of the first Title or Name field, in that order:
-// every framework model carries its heading in one of the two.
 func titleField(rv reflect.Value) string {
 	t := rv.Type()
 	for _, want := range []string{"Title", "Name", "DisplayName"} {
@@ -138,11 +118,7 @@ func titleField(rv reflect.Value) string {
 	return ""
 }
 
-// isBookkeeping reports whether a field carries no searchable text: an id, a
-// timestamp, a flag, a path, or an embedded framework struct whose own fields
-// are already covered elsewhere. Facts and figures are left out on purpose —
-// matching "42" or "true" is noise in a result list, and nothing searches for it
-// except by accident.
+// isBookkeeping reports whether a field with this name is left out of the index.
 func isBookkeeping(name string) bool {
 	switch name {
 	case "ID", "BaseID", "ObjectID", "IsSuperuser", "IsActive", "PasswordHash",
@@ -160,20 +136,13 @@ func isBookkeeping(name string) bool {
 }
 
 var (
-	// htmlTags matches one tag; elementContent matches a script or style
-	// element whole, because their insides are not words anyone searches for.
+	// elementContent matches a script or style element whole: its contents are not shown.
 	htmlTags       = regexp.MustCompile(`(?s)<[^>]*>`)
 	elementContent = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>.*?</(script|style)>`)
 	spaceRuns      = regexp.MustCompile(`\s+`)
 )
 
-// cleanText collapses whitespace and turns HTML into the words it shows. The
-// strip is deliberately crude: the index is a bag of words, so the only thing
-// that matters is that every word a reader sees survives and none of the markup
-// does.
-//
-// It runs on every string the walker collects, which is what keeps a rich text
-// body from matching on "<p>" and a template path from matching on "html".
+// cleanText collapses whitespace and strips HTML, so that markup is not searchable.
 func cleanText(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {

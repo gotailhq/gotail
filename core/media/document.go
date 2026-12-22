@@ -3,14 +3,7 @@ package media
 import "time"
 
 // Document is a non-image file in the media library (PDF, DOCX, XLSX, ...).
-// Unlike Image it carries no dimensions or renditions: documents are served
-// as downloads.
-//
-// DownloadFilename is the name a download is saved under, and it is editable —
-// "team-photo-9f8a1c.pdf" is not what anyone wants in their downloads folder, and
-// renaming the record should be able to fix that. The stored file's own name is
-// the content address and never changes; this is the name shown to whoever
-// receives the file.
+// DownloadFilename is what a download is saved as; the stored file keeps its own name.
 type Document struct {
 	ID               uint   `gorm:"primarykey"`
 	Title            string `gorm:"size:255;not null"`
@@ -26,6 +19,5 @@ type Document struct {
 // TableName pins the table name.
 func (Document) TableName() string { return "documents" }
 
-// Base returns the document record itself, promoted into a project's own
-// document model the same way Image.Base is (see model.go).
+// Base returns the document record itself, promoted into a project's own model.
 func (d *Document) Base() *Document { return d }

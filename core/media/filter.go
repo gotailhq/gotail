@@ -88,7 +88,6 @@ func ParseFilter(spec string) ([]Filter, error) {
 	return out, nil
 }
 
-// decodeImage decodes an image from bytes by MIME type.
 func decodeImage(mimeType string, data []byte) (image.Image, error) {
 	switch mimeType {
 	case "image/jpeg":
@@ -120,7 +119,6 @@ func decodeImage(mimeType string, data []byte) (image.Image, error) {
 	}
 }
 
-// mimeToFormat maps a MIME type to its short encoder name.
 func mimeToFormat(mime string) string {
 	switch mime {
 	case "image/jpeg":
@@ -136,8 +134,6 @@ func mimeToFormat(mime string) string {
 	}
 }
 
-// encodeImage encodes an image in the requested format (default: source
-// format). quality 0 uses DefaultQuality.
 func encodeImage(img image.Image, srcFormat, wantFormat string, quality int) ([]byte, error) {
 	if quality == 0 {
 		quality = DefaultQuality
@@ -153,9 +149,6 @@ func encodeImage(img image.Image, srcFormat, wantFormat string, quality int) ([]
 			return nil, fmt.Errorf("media: encoding webp: %w", err)
 		}
 	case "jpeg":
-		// jpeg has no alpha channel, so transparency would come out as whatever
-		// the encoder leaves behind. Compositing onto white first is what makes
-		// a transparent png converted to jpeg look like the png.
 		if err := jpegEncode(&buf, flatten(img), quality); err != nil {
 			return nil, fmt.Errorf("media: encoding jpeg: %w", err)
 		}
@@ -169,7 +162,6 @@ func encodeImage(img image.Image, srcFormat, wantFormat string, quality int) ([]
 	return buf.Bytes(), nil
 }
 
-// applyFilters runs a filter chain over the decoded source image.
 func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image.Image, error) {
 	img := src
 	b := src.Bounds()
@@ -215,7 +207,7 @@ func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image
 			}
 			img = scale(img, sw, sh)
 			b = img.Bounds()
-			// Crop to exactly WxH centered on the focal point (or center).
+			// Crop to exactly WxH.
 			cx, cy := b.Dx()/2, b.Dy()/2
 			if focalX != nil {
 				cx = *focalX

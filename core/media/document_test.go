@@ -52,7 +52,6 @@ func TestStoreDocumentUpload(t *testing.T) {
 		t.Errorf("rejection = %q", err)
 	}
 
-	// Title update.
 	if err := s.UpdateDocument(ctx, doc.ID, "Annual Report 2025"); err != nil {
 		t.Fatal(err)
 	}

@@ -8,15 +8,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// PostgresFTSBackend is the production full-text backend using Postgres
-// tsvector/tsquery. It is isolated here so core packages stay portable; it
-// only works against a Postgres dialector at runtime.
+// PostgresFTSBackend is a full-text backend using tsvector. It only works on PostgreSQL.
 type PostgresFTSBackend struct {
 	db *gorm.DB
 }
 
-// NewPostgresFTSBackend builds the Postgres FTS backend over db and ensures
-// its schema exists.
+// NewPostgresFTSBackend builds the backend over db and creates its table and index.
 func NewPostgresFTSBackend(db *gorm.DB) (*PostgresFTSBackend, error) {
 	b := &PostgresFTSBackend{db: db}
 	if err := b.ensureSchema(context.Background()); err != nil {
@@ -25,7 +22,6 @@ func NewPostgresFTSBackend(db *gorm.DB) (*PostgresFTSBackend, error) {
 	return b, nil
 }
 
-// ensureSchema creates the FTS table with a stored tsvector and GIN index.
 func (b *PostgresFTSBackend) ensureSchema(ctx context.Context) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS search_fts (
@@ -71,9 +67,7 @@ func (b *PostgresFTSBackend) Remove(ctx context.Context, contentType string, id 
 	return nil
 }
 
-// Search runs a tsquery search ranked by ts_rank, with the highlighted excerpt
-// computed in the same statement. Fuzzy mode turns each term into a prefix query
-// (word:*).
+// Search ranks matches with ts_rank. Fuzzy mode matches the start of a word.
 func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -131,9 +125,8 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 	return out, nil
 }
 
-// tsqueryFrom turns a search box's text into a tsquery: every term is reduced to
-// letters and digits, so punctuation cannot be read as query syntax, and the
-// terms are ANDed. An empty answer matches nothing.
+// tsqueryFrom ANDs the query's terms. It keeps only ASCII letters and digits, so that no
+// input can be read as query syntax.
 func tsqueryFrom(query string, fuzzy bool) string {
 	parts := make([]string, 0, 4)
 	for _, term := range terms(query, fuzzy) {
@@ -155,7 +148,7 @@ func tsqueryFrom(query string, fuzzy bool) string {
 	return strings.Join(parts, " & ")
 }
 
-// RebuildIndex recreates the FTS table from the portable content index.
+// RebuildIndex copies the content index into the FTS table.
 func (b *PostgresFTSBackend) RebuildIndex(ctx context.Context) error {
 	res := b.db.WithContext(ctx).Exec(
 		`INSERT INTO search_fts (content_type, object_id, title, body_text, url)

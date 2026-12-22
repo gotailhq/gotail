@@ -11,8 +11,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// recordingStorage counts every write, so a test can see how many times bytes
-// reach storage rather than only what the rows claim.
+// recordingStorage records the path of every write.
 type recordingStorage struct {
 	media.StorageBackend
 	paths []string
@@ -30,10 +29,8 @@ func newProbeStore(t *testing.T) (*media.Store, *recordingStorage) {
 	return media.NewStore(db, rec), rec
 }
 
-// TestStoredPathsAreTheContentHashWithNoDate: the name is the hash of the
-// contents in all three trees, with no date anywhere. A date would make the same
-// bytes land at a different path next month, so the file would be stored twice
-// and its URL would change.
+// TestStoredPathsAreTheContentHashWithNoDate checks each kind's directory, and that no
+// path carries a date.
 func TestStoredPathsAreTheContentHashWithNoDate(t *testing.T) {
 	store, _ := newProbeStore(t)
 	ctx := context.Background()
@@ -63,9 +60,8 @@ func TestStoredPathsAreTheContentHashWithNoDate(t *testing.T) {
 	}
 }
 
-// TestIdenticalUploadsShareOneFile covers both libraries: identical bytes resolve
-// to one path whenever they arrive, so the file is stored once. The records stay
-// separate, because a title belongs to the record and not to the bytes.
+// TestIdenticalUploadsShareOneFile: the same name and bytes share one file, while the
+// records stay separate.
 func TestIdenticalUploadsShareOneFile(t *testing.T) {
 	store, rec := newProbeStore(t)
 	ctx := context.Background()
@@ -85,8 +81,7 @@ func TestIdenticalUploadsShareOneFile(t *testing.T) {
 	if first.ID == second.ID {
 		t.Error("the two uploads should still be two records")
 	}
-	// The originals are what dedup is about: the thumbnail is made per record,
-	// so it is not part of this count.
+	// Thumbnails are written too, so count only the originals.
 	var originals int
 	for _, p := range rec.paths {
 		if strings.HasPrefix(p, "images/original/") {
@@ -97,8 +92,6 @@ func TestIdenticalUploadsShareOneFile(t *testing.T) {
 		t.Errorf("wrote %d originals for two identical image uploads, want 1: %v", originals, rec.paths)
 	}
 
-	// The same for the document library. The name is part of the stored path now,
-	// so it is the same name over the same bytes that shares a file.
 	d1, err := store.UploadDocument(ctx, "a", "report.txt", strings.NewReader("same"), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -112,8 +105,6 @@ func TestIdenticalUploadsShareOneFile(t *testing.T) {
 	}
 }
 
-// TestRenditionsAreSeparateFromOriginals: the two are different things with
-// different lifetimes and must not be mixed in one directory.
 func TestRenditionsAreSeparateFromOriginals(t *testing.T) {
 	store, _ := newProbeStore(t)
 	ctx := context.Background()
@@ -135,10 +126,6 @@ func TestRenditionsAreSeparateFromOriginals(t *testing.T) {
 	}
 }
 
-// TestRenditionNameCarriesTheSpec: a rendition is named after the image it came
-// from and the spec it was made for, in the shape Wagtail uses. Nothing resolves
-// a rendition by its name — the row holds the path — so the name is there to be
-// read.
 func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	store, _ := newProbeStore(t)
 	ctx := context.Background()
@@ -161,7 +148,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 		}
 	}
 
-	// An image uploaded without a filename still gets a Name.
+	// An image uploaded without a filename still gets a name.
 	plain, err := store.Upload(ctx, "no name", bytes.NewReader(makeJPEG(t, 100, 100)), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -174,9 +161,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 		t.Errorf("nameless image stored at %q", rd.File)
 	}
 
-	// Two images whose names and specs match get one file each, numbered rather
-	// than one replacing the other: a rendition belongs to its image. Different
-	// bytes, or the two would legitimately share a file.
+	// Two images with the same filename but different bytes get a rendition file each.
 	first, err := store.UploadNamed(ctx, "a", "Roman_Popov.jpg", bytes.NewReader(makeJPEG(t, 400, 400)), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -199,8 +184,6 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	if ra.File != "images/renditions/roman-popov.width-100.jpg" {
 		t.Errorf("first stored at %q", ra.File)
 	}
-	// The second gets a random suffix, not a count: one lookup, and no name it
-	// could reuse if another is deleted.
 	if !hasPrefix(rb.File, "images/renditions/roman-popov.width-100_") {
 		t.Errorf("second stored at %q, want the name suffixed", rb.File)
 	}
@@ -212,8 +195,6 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	}
 }
 
-// TestManyUploadsOfOneNameStayApart: the suffix is random rather than counted,
-// so each upload of the same filename is one lookup and every file is its own.
 func TestManyUploadsOfOneNameStayApart(t *testing.T) {
 	store, storage := newProbeStore(t)
 	ctx := context.Background()
@@ -241,9 +222,6 @@ func TestManyUploadsOfOneNameStayApart(t *testing.T) {
 	}
 }
 
-// TestDeletingOneOfTwoRowsSharingAFileKeepsTheFile: two records can share one
-// stored file, so deleting one must not remove the file the other still points
-// at — and the last reference must still clean it up. Both libraries.
 func TestDeletingOneOfTwoRowsSharingAFileKeepsTheFile(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
 	storage := media.NewLocalBackend(t.TempDir())

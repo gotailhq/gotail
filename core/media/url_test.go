@@ -17,9 +17,8 @@ func newURLStore(t *testing.T) (*media.Store, media.StorageBackend) {
 	return media.NewStore(db, storage), storage
 }
 
-// TestURLCarriesTheFilename: the stored name — and therefore the URL — is the title the
-// editor gave, or the name the file arrived under when there is no title, reduced to
-// something a path can hold.
+// TestURLCarriesTheFilename: an image is named after its title, or after its filename
+// when it has none.
 func TestURLCarriesTheFilename(t *testing.T) {
 	store, storage := newURLStore(t)
 	ctx := context.Background()
@@ -32,7 +31,6 @@ func TestURLCarriesTheFilename(t *testing.T) {
 		t.Errorf("stored path = %q, want the slug of the title and the sniffed type", img.File)
 	}
 
-	// Without a title there is nothing to name it after but the file itself.
 	untitled, err := store.UploadNamed(ctx, "", "Team Photo (final).JPG", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -40,8 +38,6 @@ func TestURLCarriesTheFilename(t *testing.T) {
 	if untitled.File != "images/original/team-photo-final.jpg" {
 		t.Errorf("stored path = %q, want the slug of the filename", untitled.File)
 	}
-	// The URL is the stored path with the media prefix, and it resolves to the
-	// file: no second name, no rule that could disagree with the first.
 	if want := "/media/" + img.File; img.URL() != want {
 		t.Errorf("URL = %q, want %q", img.URL(), want)
 	}
@@ -61,9 +57,6 @@ func TestURLCarriesTheFilename(t *testing.T) {
 	}
 }
 
-// TestUploadWithoutAFilenameGetsAGenericName: a caller with no filename to offer
-// still gets a name rather than an empty stem, which would leave a file called
-// ".jpg" and read as hidden.
 func TestUploadWithoutAFilenameGetsAGenericName(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
@@ -77,9 +70,6 @@ func TestUploadWithoutAFilenameGetsAGenericName(t *testing.T) {
 	}
 }
 
-// TestPathUnsafeFilenamesAreReducedToASlug: whatever a client sends as a filename
-// becomes a slug before it can reach a path, so nothing it contains can survive as
-// a path element.
 func TestPathUnsafeFilenamesAreReducedToASlug(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
@@ -113,9 +103,6 @@ func TestPathUnsafeFilenamesAreReducedToASlug(t *testing.T) {
 	}
 }
 
-// TestIdenticalUploadsWithTheSameNameShareOneFile: the name and the content both
-// match, so there is one file. A different name over the same bytes is a separate
-// file, which is the trade this scheme makes for having the name in the path.
 func TestIdenticalUploadsWithTheSameNameShareOneFile(t *testing.T) {
 	store, rec := newURLStore(t)
 	ctx := context.Background()
@@ -146,9 +133,6 @@ func TestIdenticalUploadsWithTheSameNameShareOneFile(t *testing.T) {
 	_ = rec
 }
 
-// TestDocumentFileNameFollowsTheRecord: a document's download name is the record's
-// to change, which is the reason it is a column rather than being read back out of
-// the stored path.
 func TestDocumentFileNameFollowsTheRecord(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
@@ -179,8 +163,6 @@ func TestDocumentFileNameFollowsTheRecord(t *testing.T) {
 	}
 }
 
-// TestDownloadNameFallsBackToTheTitle covers a record that has no download name of
-// its own, so a download is never named by the hash.
 func TestDownloadNameFallsBackToTheTitle(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()

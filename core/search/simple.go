@@ -11,18 +11,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// ContentIndex is the flat, searchable content table maintained by the
-// backends. Portable SQL only (LIKE-based), so it runs on SQLite and Postgres.
-//
-// It carries the words and, beside them, the little the admin needs to render a
-// result: what type the object is, and whether a page is live. Those are context
-// rather than text, which is why they are their own columns instead of part of
-// the body.
+// ContentIndex is the table of searchable text, with one row per object.
 type ContentIndex struct {
-	ID uint `gorm:"primarykey"`
-	// The pair is unique: one object, one row. The indexer upserts on it, so a
-	// second save replaces the row instead of adding one, and search relies on
-	// it to scan an object once.
+	ID          uint   `gorm:"primarykey"`
 	ContentType string `gorm:"size:100;uniqueIndex:idx_content_index_object;not null"`
 	ObjectID    uint   `gorm:"uniqueIndex:idx_content_index_object;not null"`
 	Title       string `gorm:"size:500"`
@@ -32,7 +23,7 @@ type ContentIndex struct {
 	TypeLabel string `gorm:"size:120"`
 	// Page marks a page, the only type whose result says whether it is live.
 	Page bool
-	// Live is a page's publish state, refreshed on every save.
+	// Live is a page's publish state.
 	Live      bool
 	UpdatedAt time.Time
 }
@@ -40,7 +31,7 @@ type ContentIndex struct {
 // TableName pins the table name.
 func (ContentIndex) TableName() string { return "content_index" }
 
-// SimpleBackend is a LIKE-based search backend that works on any dialector.
+// SimpleBackend is a LIKE-based search backend for SQLite and PostgreSQL.
 type SimpleBackend struct {
 	db *gorm.DB
 }
@@ -52,11 +43,6 @@ func NewSimpleBackend(db *gorm.DB) *SimpleBackend {
 
 // Index upserts the searchable representation of an object. data may contain
 // "title", "body_text" (plain text), "url", "type_label", "page" and "live".
-//
-// The upsert is on (content_type, object_id), so indexing an object again
-// replaces its row rather than adding a second one — which is what makes it
-// safe to call from a save, twice, or from a rebuild that runs over content
-// already indexed.
 func (b *SimpleBackend) Index(ctx context.Context, contentType string, id uint, data map[string]interface{}) error {
 	row := ContentIndex{
 		ContentType: contentType,
@@ -93,10 +79,8 @@ func (b *SimpleBackend) Remove(ctx context.Context, contentType string, id uint)
 	return nil
 }
 
-// Search runs a case-insensitive LIKE search over title and body. The match runs
-// in SQL, so a query reads back the rows that matched rather than the whole
-// index; the ranking then runs over those. Title hits score higher than body
-// hits. Fuzzy mode widens each term with a wildcard.
+// Search matches any term in the title or body, ignoring case; title hits score higher.
+// Fuzzy mode only matches the start of a word.
 func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -108,14 +92,7 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}
-	// A row matches when any term appears in its title or its body. Searching the
-	// two columns as one string costs one pass per term instead of two, and a
-	// term never holds a space, so the test is exactly the two-column one.
-	//
-	// The match only moves into SQL for terms SQL folds the way Go does: LOWER in
-	// SQLite folds ASCII and nothing else, so a term holding another letter
-	// ("über") could match here and miss there. Those rows are read and matched
-	// below instead — slower, and always right.
+	// LOWER in SQLite folds only ASCII, so other terms ("über") are matched in Go below.
 	if asciiTerms(queryTerms) {
 		conds := make([]string, 0, len(queryTerms))
 		args := make([]any, 0, len(queryTerms))
@@ -192,8 +169,7 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	return out, nil
 }
 
-// RebuildIndex is a no-op for the simple backend (the index table is the
-// source of truth); it verifies the table exists.
+// RebuildIndex only migrates the table: this backend searches it directly.
 func (b *SimpleBackend) RebuildIndex(ctx context.Context) error {
 	if err := b.db.WithContext(ctx).AutoMigrate(&ContentIndex{}); err != nil {
 		return fmt.Errorf("search: rebuilding index: %w", err)
@@ -201,7 +177,6 @@ func (b *SimpleBackend) RebuildIndex(ctx context.Context) error {
 	return nil
 }
 
-// terms splits a query into lowercase search terms.
 func terms(query string, _ bool) []string {
 	var out []string
 	for _, t := range strings.Fields(strings.ToLower(query)) {
@@ -210,8 +185,7 @@ func terms(query string, _ bool) []string {
 	return out
 }
 
-// matchText reports whether text contains term; in fuzzy mode a word starting
-// with the term counts as a match (prefix semantics).
+// matchText reports whether text contains term; in fuzzy mode, at the start of a word.
 func matchText(textL, term string, fuzzy bool) bool {
 	if !fuzzy {
 		return strings.Contains(textL, term)
@@ -225,16 +199,13 @@ func matchText(textL, term string, fuzzy bool) bool {
 	return false
 }
 
-// likeEscape escapes the wildcards of a LIKE pattern, so a search for "50%" asks
-// for the text and not for everything.
+// likeEscape escapes LIKE wildcards, so a search for "50%" looks for that text.
 func likeEscape(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `%`, `\%`)
 	return strings.ReplaceAll(s, `_`, `\_`)
 }
 
-// asciiTerms reports whether every term is ASCII, which is when SQL's LOWER and
-// Go's agree on what the lowercase of a string is.
 func asciiTerms(terms []string) bool {
 	for _, term := range terms {
 		for i := 0; i < len(term); i++ {

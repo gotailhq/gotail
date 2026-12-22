@@ -48,9 +48,8 @@ func SitemapXML(urls []SitemapURL) ([]byte, error) {
 	return out, nil
 }
 
-// SitemapFromPages builds the sitemap URL list from live pages. baseURL is
-// the public origin (e.g. "https://example.com"). Pages with NoIndex set are
-// skipped (no_index field).
+// SitemapFromPages builds the sitemap URL list, skipping pages marked NoIndex. baseURL is
+// the public origin (e.g. "https://example.com").
 func SitemapFromPages(baseURL string, entries []SitemapEntry) []SitemapURL {
 	out := make([]SitemapURL, 0, len(entries))
 	for _, e := range entries {

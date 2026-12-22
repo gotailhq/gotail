@@ -22,35 +22,18 @@ import (
 	"gorm.io/gorm"
 )
 
-// The two halves of the images tree. An uploaded image and the renditions made
-// from it are different things with different lifetimes — a rendition is
-// disposable and can be regenerated from the original — so they live in separate
-// directories rather than side by side. Documents, being a separate library with
-// different rules, have a tree of their own.
-//
-// There is no date in these paths, and deliberately so. The name is the hash of
-// the contents, so a path *is* its contents: the same file uploaded at any time
-// resolves to the same path, which means it is stored once and its URL never
-// changes. A date directory would defeat both — the same bytes next month would
-// land somewhere new and be stored again. Date-based trees are for files whose
-// names are not already unique; these are.
+// Renditions can be made again from the original, so they are kept apart from it.
 const (
 	originalDir   = "images/original"
 	renditionsDir = "images/renditions"
 	documentsDir  = "documents"
 )
 
-// DefaultMaxUploadSize is the largest file an upload may carry when
-// SetMaxUploadSize is not told otherwise: 32 MiB. An upload is read into memory
-// before it is stored (the bytes are sniffed for a type and hashed), so the
-// ceiling is what keeps a single request from deciding how much memory the
-// process needs.
+// DefaultMaxUploadSize is the upload limit unless SetMaxUploadSize changes it. The whole
+// upload is read into memory.
 const DefaultMaxUploadSize = 32 << 20
 
-// TooLargeError is what an upload returns when the file is bigger than the
-// store's ceiling. The limit and the byte count are both carried so the caller
-// can say which one it hit — the admin turns this into a 413 rather than a
-// generic 400, since the request was well formed and only too big.
+// TooLargeError is returned for an upload over the store's limit.
 type TooLargeError struct {
 	Limit int64
 	Size  int64
@@ -60,9 +43,6 @@ func (e *TooLargeError) Error() string {
 	return fmt.Sprintf("media: file is larger than the %s limit (%s)", humanBytes(e.Limit), humanBytes(e.Size))
 }
 
-// humanBytes writes a byte count the way a person would say it. Only the two
-// sizes this package produces appear in it: a limit (a round number) and the
-// size of a file that exceeded it.
 func humanBytes(n int64) string {
 	const unit = 1 << 20
 	if n < unit {
@@ -76,16 +56,10 @@ func humanBytes(n int64) string {
 type Store struct {
 	db      *gorm.DB
 	storage StorageBackend
-	// maxUploadSize caps how many bytes an upload may carry. Zero or negative
-	// means no limit, which is why NewStore sets the default explicitly rather
-	// than leaving the zero value to mean one.
+	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
-	// hashLen is how many hex characters of the content hash go into a stored
-	// name. It is a field so a test can force a collision with an artificially
-	// short name and check what happens; production always uses shortHashLen.
-	hashLen int
-	// logger reports failures that do not fail the call they came from, such as
-	// a thumbnail that could not be made. Nil logs to the standard logger.
+	hashLen       int
+	// logger may be nil, which logs to the default slog logger.
 	logger *slog.Logger
 }
 
@@ -96,7 +70,6 @@ func (s *Store) SetLogger(l *slog.Logger) {
 	}
 }
 
-// logf logs an internal failure. It never fails the call it came from.
 func (s *Store) logf(format string, args ...any) {
 	if s.logger == nil {
 		slog.Error("gotail media: "+format, args...)
@@ -110,11 +83,9 @@ func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hashLen: shortHashLen}
 }
 
-// storeKey carries a store in a context.
 type storeKey struct{}
 
-// WithStore puts the store in ctx, so a record can make its own renditions
-// (Image.Rendition). The app installs its store on every request it serves.
+// WithStore puts the store in ctx for Image.Rendition. The app does this per request.
 func WithStore(ctx context.Context, s *Store) context.Context {
 	return context.WithValue(ctx, storeKey{}, s)
 }
@@ -125,24 +96,14 @@ func StoreFrom(ctx context.Context) *Store {
 	return s
 }
 
-// SetMaxUploadSize sets the ceiling for a single upload, in bytes. A zero or
-// negative value removes the limit. Upload and UploadDocument read a whole file
-// into memory before storing it, so this is the knob that decides how large a
-// file the process will hold; the admin also caps the request body itself, which
-// is what stops an oversized upload before it is read at all.
+// SetMaxUploadSize limits a single upload, in bytes; zero or negative means no limit.
 func (s *Store) SetMaxUploadSize(n int64) { s.maxUploadSize = n }
 
-// MaxUploadSize is the ceiling SetMaxUploadSize set. It exists so a caller that
-// has to apply the same limit somewhere else — the admin caps the request body
-// too, which is what refuses an oversized upload before it is read — does not
-// keep a second copy of the number.
+// MaxUploadSize returns the upload limit in bytes.
 func (s *Store) MaxUploadSize() int64 { return s.maxUploadSize }
 
-// readUpload reads an upload in full, refusing anything past the ceiling.
-// It reads one byte more than the limit so that a file of exactly the limit is
-// accepted and a file one byte over is refused — a plain io.LimitReader would
-// silently truncate instead, storing a corrupt file under a hash that claims
-// otherwise.
+// readUpload reads one byte past the limit, so that an upload that is too large is
+// refused instead of silently truncated.
 func (s *Store) readUpload(r io.Reader) ([]byte, error) {
 	if s.maxUploadSize <= 0 {
 		data, err := io.ReadAll(r)
@@ -153,9 +114,7 @@ func (s *Store) readUpload(r io.Reader) ([]byte, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(r, s.maxUploadSize+1))
 	if err != nil {
-		// The caller may have capped the body itself (http.MaxBytesReader, which
-		// the admin uses); that arrives here as a read error, and is the same
-		// fact as exceeding the ceiling.
+		// The caller may have capped r with http.MaxBytesReader.
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			return nil, &TooLargeError{Limit: s.maxUploadSize, Size: maxErr.Limit}
@@ -199,27 +158,16 @@ func webpDecodeHeader(data []byte) (image.Image, error) {
 	return img, nil
 }
 
-// Upload stores a new image and records it in the media library. The file is
-// stored under images/original/<hash>.<ext> — the storage root decides where that
-// lands, and the site serves it at /media/images/original/... . The original is
-// kept apart from the renditions made from it (images/renditions/…), since a
-// rendition is disposable and can be regenerated while the original is the record.
-// The row is allocated from the registered image model (see model.go), so a
-// project that brought its own gets its row — with the fields it added left at
-// their zero values, to be filled in on the edit screen.
+// Upload stores a new image and records it as a row of the registered image model.
 func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedBy uint) (*Image, error) {
 	return s.upload(ctx, title, "", r, uploadedBy)
 }
 
-// UploadNamed is Upload for a caller that knows the name the file arrived under,
-// which is what puts a readable name in the public URL (see url.go). The name is
-// decoration: it never reaches the storage path.
+// UploadNamed is Upload for a caller that knows the name the file arrived under.
 func (s *Store) UploadNamed(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Image, error) {
 	return s.upload(ctx, title, filename, r, uploadedBy)
 }
 
-// upload does the work; filename is the name the file arrived under, whose slug
-// becomes part of the stored name (see url.go).
 func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Image, error) {
 	data, err := s.readUpload(r)
 	if err != nil {
@@ -231,8 +179,6 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	}
 	ext := extForMime(mime)
 	sum := md5.Sum(data)
-	// The title names the stored file when there is one: it is what an editor will look
-	// for. An upload without a title is named after the file it arrived as.
 	name := filename
 	if strings.TrimSpace(title) != "" {
 		name = title
@@ -264,9 +210,7 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 		_ = s.storage.Delete(ctx, path) // roll back the file
 		return nil, fmt.Errorf("media: recording image: %w", err)
 	}
-	// Made here, where the image is newest and nobody is waiting on a list. A
-	// failure is logged, not returned: the image is usable, and the next screen
-	// that needs the thumbnail asks for it again.
+	// The image is usable without a thumbnail, so a failure is only logged.
 	if s.hasRenditionsTable() {
 		if _, err := s.Thumbnail(ctx, img.ID); err != nil {
 			s.logf("thumbnail for image %d: %v", img.ID, err)
@@ -275,9 +219,7 @@ func (s *Store) upload(ctx context.Context, title, filename string, r io.Reader,
 	return img, nil
 }
 
-// hasRenditionsTable reports whether the renditions table exists. A store can be
-// built without it — a test that only uploads, a project whose model declares no
-// renditions — and a thumbnail is not worth a failed upload there.
+// hasRenditionsTable lets a store without that table, as in some tests, still upload.
 func (s *Store) hasRenditionsTable() bool {
 	return s.db.Migrator().HasTable(Rendition{})
 }
@@ -300,9 +242,8 @@ func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
 	return nil
 }
 
-// Images lists image records, newest first, matching where (empty lists every
-// image). The rows are the registered model's base records; a project that needs
-// its own fields reads them with ImageByID.
+// Images lists images matching where, newest first; an empty where matches all.
+// A project's own fields come from ImageByID.
 func (s *Store) Images(ctx context.Context, where string, args ...any) ([]Image, error) {
 	q := s.db.WithContext(ctx).Model(NewImage()).Order("id DESC")
 	if where != "" {
@@ -319,17 +260,14 @@ func (s *Store) Images(ctx context.Context, where string, args ...any) ([]Image,
 type ImageFilter struct {
 	// Query searches the title and the alt text.
 	Query string
-	// Mimes keeps these MIME types, for a chooser that accepts only some
-	// formats. Empty keeps every one.
+	// Mimes keeps only these MIME types; empty keeps every one.
 	Mimes []string
 	// Limit and Offset page the result; Limit 0 means every matching row.
 	Limit  int
 	Offset int
 }
 
-// ImagesPage returns one page of the library, newest first, and how many images
-// match in total. Both the count and the page are narrowed in the database, so a
-// large library answers a listing without reading past the rows it returns.
+// ImagesPage returns one page of images, newest first, and how many match in total.
 func (s *Store) ImagesPage(ctx context.Context, f ImageFilter) ([]Image, int, error) {
 	build := func() *gorm.DB {
 		tx := s.db.WithContext(ctx).Model(NewImage())
@@ -358,15 +296,13 @@ func (s *Store) ImagesPage(ctx context.Context, f ImageFilter) ([]Image, int, er
 	return out, int(total), nil
 }
 
-// escapeLike escapes the wildcards of a LIKE pattern.
 func escapeLike(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `%`, `\%`)
 	return strings.ReplaceAll(s, `_`, `\_`)
 }
 
-// ImageByID loads an image of the registered model — the whole row, so a
-// project's own fields come with it.
+// ImageByID loads an image of the registered model, with a project's own fields.
 func (s *Store) ImageByID(ctx context.Context, id uint) (ImageModel, error) {
 	m := NewImage()
 	if err := s.db.WithContext(ctx).First(m, id).Error; err != nil {
@@ -395,9 +331,8 @@ func (s *Store) UpdateImage(ctx context.Context, id uint, title, altText string)
 	return s.SaveImage(ctx, m)
 }
 
-// Rendition returns the rendition for spec, generating and caching it on
-// first use. The returned rendition's File is a storage path; use
-// Store.FileURL to get its public URL.
+// Rendition returns the rendition for spec, generating it on first use. Its File is a
+// storage path; FileURL turns it into a URL.
 func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rendition, error) {
 	filters, err := ParseFilter(spec)
 	if err != nil {
@@ -481,15 +416,10 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 	return &rd, nil
 }
 
-// thumbSpec is the rendition the admin's list previews are made at: 128px for a
-// 2x display of a 40px thumbnail, and a `max`, so a smaller image is copied
-// rather than enlarged.
+// thumbSpec is the rendition the admin's lists show.
 const thumbSpec = "max-128x128|format-webp"
 
-// Migrate adds the constraint that makes a rendition's identity its spec:
-// one row per (image, spec). AutoMigrate cannot add an index to a table that
-// already exists, and the creation below is guarded, so this runs on every
-// start and does nothing after the first.
+// Migrate creates the unique index on (image_id, filter_spec) if it is missing.
 func Migrate(db *gorm.DB) error {
 	err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_renditions_image_spec
 		ON renditions (image_id, filter_spec)`).Error
@@ -499,15 +429,13 @@ func Migrate(db *gorm.DB) error {
 	return nil
 }
 
-// Thumbnail returns the small copy of an image that lists show, making it if it
-// does not exist yet.
+// Thumbnail returns the small copy of an image that lists show, making it if needed.
 func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*Rendition, error) {
 	return s.Rendition(ctx, imageID, thumbSpec)
 }
 
-// Thumbnails returns the small copies of several images in one query, keyed by
-// image id. An image with no thumbnail yet is absent from the map: the caller
-// makes that one on its own.
+// Thumbnails returns the stored thumbnails of several images, keyed by image id. An
+// image without one is absent from the map.
 func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Rendition, error) {
 	out := make(map[uint]*Rendition, len(imageIDs))
 	if len(imageIDs) == 0 {
@@ -525,34 +453,24 @@ func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Rend
 	return out, nil
 }
 
-// renditionFilename is a rendition's name: the image's own filename, the spec,
-// and the conversion's extension — "Roman_Popov.format-webp.webp". The spec's
-// "|" becomes a dot, so "fill-300x150|format-jpeg|quality-60" reads as
-// "Roman_Popov.fill-300x150.format-jpeg.quality-60.jpg".
-//
-// The original filename is recorded at upload for this. Nothing resolves a
-// rendition by its name; the row holds the path.
+// renditionFilename joins the image's filename, the spec and the extension:
+// "roman-popov.fill-300x150.format-jpeg.quality-60.jpg".
 func renditionFilename(img *Image, spec, ext, wantFormat string) string {
 	name := img.OriginalFilename
 	if name == "" {
-		// Stored before the name was recorded: the stored path has it.
 		name = nameFromPath(img.File)
 	}
-	// Reduced to something a path can hold, the way an original's name is: a name
-	// that arrives with spaces, a NUL or a separator cannot become a path.
+	// The filename comes from the client, so it is slugged before it goes into a path.
 	stem := slugStem(strings.TrimSuffix(name, filepath.Ext(name)), "")
 	if stem == "" {
 		stem = "file"
 	}
-	// The extension follows the conversion; without one it follows the source,
-	// and the stored path is what the bytes actually are.
 	if wantFormat == "" {
 		if ext = filepath.Ext(name); ext == "" {
 			ext = filepath.Ext(img.File)
 		}
 	}
 	filters := strings.ReplaceAll(spec, "|", ".")
-	// A name is not the place for a 255-character spec.
 	if room := maxStoredName - len(filters) - len(ext) - 1; len(stem) > room {
 		stem = strings.Trim(stem[:max(room, 1)], "-.")
 		if stem == "" {
@@ -562,14 +480,12 @@ func renditionFilename(img *Image, spec, ext, wantFormat string) string {
 	return stem + "." + filters + ext
 }
 
-// nameFromPath reads an image's original filename out of a stored path, dropping
-// the content hash and extension:
-// "images/original/team-photo-1a2b3c4d.jpg" -> "team-photo.jpg".
+// nameFromPath returns the filename in a stored path, without the content hash that older
+// names end in: "images/original/team-photo-1a2b3c4d.jpg" -> "team-photo.jpg".
 func nameFromPath(path string) string {
 	base := filepath.Base(path)
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
-	// The hash sits between the last dash and the end.
 	if i := strings.LastIndex(stem, "-"); i > 0 && isHex(stem[i+1:]) {
 		if trimmed := strings.Trim(stem[:i], "-."); trimmed != "" {
 			stem = trimmed
@@ -578,8 +494,6 @@ func nameFromPath(path string) string {
 	return stem + ext
 }
 
-// isHex reports whether s is a non-empty run of hex characters, which is what a
-// content hash looks like in a stored name.
 func isHex(s string) bool {
 	if s == "" {
 		return false
@@ -594,7 +508,7 @@ func isHex(s string) bool {
 	return true
 }
 
-// Delete removes an image record, its renditions, and all stored files.
+// Delete removes an image, its renditions, and its file unless another record uses it.
 func (s *Store) Delete(ctx context.Context, id uint) error {
 	record, err := s.ImageByID(ctx, id)
 	img := record.Base()
@@ -612,8 +526,6 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	if err := s.db.WithContext(ctx).Delete(&Rendition{}, "image_id = ?", id).Error; err != nil {
 		return err
 	}
-	// Deleting through a fresh instance of the registered model keeps the
-	// condition explicit: the row address is the one the caller asked for.
 	if err := s.db.WithContext(ctx).Where("id = ?", id).Delete(NewImage()).Error; err != nil {
 		return err
 	}
@@ -621,23 +533,13 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-// deleteFileIfUnreferenced removes a stored file, but only once no other record
-// points at it. Rows can share a file: the stored name is the content hash, so
-// the same bytes uploaded twice in the same month give two images one file.
-// Deleting the file for the row that was asked about would leave the other row
-// pointing at nothing, so the file outlives the row that introduced it and goes
-// when the last reference does.
-//
-// A checkout that finds no other reference because the other rows were deleted
-// first leaves the file in place; a later delete of one of those rows has
-// already run and will not run again. Storage that keeps an orphan is a smaller
-// problem than a live row whose file is gone.
+// deleteFileIfUnreferenced removes a stored file unless another record uses it: uploads
+// with the same name and bytes share one. When the check fails, the file stays.
 func (s *Store) deleteFileIfUnreferenced(ctx context.Context, table, path string, exceptID uint) {
 	if path == "" {
 		return
 	}
-	// Resolving the model keeps the table name out of the query builder's hands:
-	// the registered model may name its own table.
+	// The registered model may name its own table.
 	var model any
 	switch table {
 	case "images":
@@ -648,8 +550,6 @@ func (s *Store) deleteFileIfUnreferenced(ctx context.Context, table, path string
 		return
 	}
 	var n int64
-	// Excluding the row being deleted is what keeps the count honest on the last
-	// reference: without it every file would look referenced by its own row.
 	q := s.db.WithContext(ctx).Model(model).Where("file = ?", path)
 	if exceptID != 0 {
 		q = q.Where("id <> ?", exceptID)
@@ -660,9 +560,6 @@ func (s *Store) deleteFileIfUnreferenced(ctx context.Context, table, path string
 	_ = s.storage.Delete(ctx, path)
 }
 
-// deleteRenditionFile removes a rendition's file. A rendition belongs to the
-// image it was made from and holds a name of its own, so no other row points at
-// this path and there is nothing to check.
 func (s *Store) deleteRenditionFile(ctx context.Context, path string) {
 	if path == "" {
 		return
@@ -670,31 +567,13 @@ func (s *Store) deleteRenditionFile(ctx context.Context, path string) {
 	_ = s.storage.Delete(ctx, path)
 }
 
-// shortHashLen is how many hex characters of the content hash go into a stored
-// path: 8, which is 32 bits. That is short enough to stay out of the way in a URL
-// and long enough that a collision is not a practical concern at any realistic
-// number of files — but it is not long enough to be *impossible*, so
-// contentPath checks rather than assumes, and lengthens the name if it ever has
-// to. Names are not a security boundary here; the path is built by this package
-// from a validated hash, and a collision would only mean one file shadowing
-// another that the same uploader put there.
 const shortHashLen = 8
 
-// maxStoredName is the longest filename a stored path may carry. A name longer
-// than this is refused rather than handed to a filesystem.
+// maxStoredName is the longest filename a stored path may carry.
 const maxStoredName = 255
 
-// uniquePath returns the given name, or that name with a random suffix if a row
-// already claims it for other bytes: "photo.jpg", then "photo_k3h9xq2p.jpg".
-//
-// A random suffix rather than a count, the way Django's storage does it: asking
-// for the nth free name would mean n lookups for the nth clash, and a count is
-// not stable — delete the first of three and the next upload reuses its name
-// while the file that had it is gone. One random name is one lookup, and a clash
-// with an existing one is not worth a second thought.
-//
-// The bytes still decide whether a name can be shared: two uploads of one file
-// are one file, two different files that share a name are two.
+// uniquePath returns dir/name, with a random suffix when a row already uses that name for
+// other bytes. The same name and bytes share one file.
 func (s *Store) uniquePath(ctx context.Context, dir, name string, sum []byte) (string, error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
@@ -719,20 +598,16 @@ func (s *Store) uniquePath(ctx context.Context, dir, name string, sum []byte) (s
 	}
 }
 
-// suffixLen is how many random characters keep one stored name apart from
-// another, the same seven Django uses.
 const suffixLen = 7
 
 const suffixAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 
-// randomSuffix returns n random characters from suffixAlphabet.
 func randomSuffix(n int) string {
 	b := make([]byte, n)
 	for i := range b {
 		v, err := rand.Int(rand.Reader, big.NewInt(int64(len(suffixAlphabet))))
 		if err != nil {
-			// The system source of randomness is gone; a name that is merely
-			// unlikely to repeat still beats failing the upload.
+			// A predictable suffix still beats failing the upload.
 			v = big.NewInt(int64(time.Now().UnixNano() % int64(len(suffixAlphabet))))
 		}
 		b[i] = suffixAlphabet[v.Int64()]
@@ -740,12 +615,7 @@ func randomSuffix(n int) string {
 	return string(b)
 }
 
-// pathHoldsHash reports whether the bytes stored at path hash to full.
-//
-// This is the authoritative collision test, and the only one that can be: it
-// compares content rather than trusting the name. It costs one read of an
-// existing file, and only when the name is already taken — so never on the
-// ordinary path of a file that has not been uploaded before.
+// pathHoldsHash reports whether the bytes stored at path hash to full, a hex MD5.
 func (s *Store) pathHoldsHash(ctx context.Context, path, full string) bool {
 	rc, err := s.storage.Get(ctx, path)
 	if err != nil {
@@ -759,27 +629,19 @@ func (s *Store) pathHoldsHash(ctx context.Context, path, full string) bool {
 	return hex.EncodeToString(h.Sum(nil)) == full
 }
 
-// mediaTableKey maps a storage directory to the table whose rows name files in
-// it, for the collision check in freePath.
+// mediaTableKey maps a storage directory to the table whose rows name files in it.
 func mediaTableKey(dir string) string {
 	switch dir {
 	case documentsDir:
 		return NewDocument().TableName()
 	case renditionsDir:
-		// Renditions have their own table: asking the images table about a
-		// renditions path finds nothing, and every name would look free.
 		return Rendition{}.TableName()
 	default:
 		return NewImage().TableName()
 	}
 }
 
-// saveContent writes data to path unless the bytes are already there.
-//
-// Two things can be at path: nothing, or the very same content. contentPath has
-// already established that — a name owned by a row holds bytes whose full hash it
-// checked — so an existing file is this file, and rewriting it would only redo
-// work that is done.
+// saveContent writes data to path unless a file is already there.
 func (s *Store) saveContent(ctx context.Context, path string, data []byte) error {
 	if exists, err := s.storage.Exists(ctx, path); err == nil && exists {
 		return nil
@@ -790,10 +652,6 @@ func (s *Store) saveContent(ctx context.Context, path string, data []byte) error
 	return nil
 }
 
-// documentMimes maps the file extensions accepted by UploadDocument to their
-// MIME types. Anything else is sniffed: image bytes are rejected (they belong
-// to the Images library), and other unknown types are stored as
-// application/octet-stream.
 var documentMimes = map[string]string{
 	".pdf":  "application/pdf",
 	".doc":  "application/msword",
@@ -811,20 +669,13 @@ var documentMimes = map[string]string{
 	".gz":   "application/gzip",
 }
 
-// UploadDocument stores a new non-image file in the media library. The file is
-// stored under documents/<hash>.<ext>, where ext comes from the original filename
-// — images and documents are kept in separate trees, since they are separate
-// libraries with different rules. Like an image's original, the name is the hash
-// of the contents, so the same file is stored once and its URL never changes.
-// Image files are rejected: they belong to the Images library, which provides
-// renditions and alt text.
+// UploadDocument stores a new non-image file in the media library. Image bytes are
+// refused whatever the file is named: they belong to the Images library.
 func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Document, error) {
 	data, err := s.readUpload(r)
 	if err != nil {
 		return nil, err
 	}
-	// Image bytes are rejected no matter what the file is named: they belong
-	// to the Images library, which provides renditions and alt text.
 	if _, _, _, err := sniffImage(data); err == nil {
 		return nil, errors.New("media: image files belong to the Images library")
 	}
@@ -857,8 +708,6 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	base.FileSize = int64(len(data))
 	base.MimeType = mime
 	base.UploadedBy = uploadedBy
-	// What a download is saved as, which the record can change: the stored name
-	// is the upload's name and stays as it is.
 	base.DownloadFilename = filepath.Base(strings.TrimSpace(filename))
 	if err := s.CreateDocument(ctx, doc); err != nil {
 		_ = s.storage.Delete(ctx, path) // roll back the file
@@ -876,8 +725,7 @@ func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
 	return nil
 }
 
-// SaveDocument writes a document record back, base fields and a project's own
-// alike.
+// SaveDocument writes a document record back, a project's own fields included.
 func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
 	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
 		return fmt.Errorf("media: saving document: %w", err)
@@ -886,8 +734,7 @@ func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
 	return nil
 }
 
-// Documents lists document records, newest first, matching where (empty lists
-// every document).
+// Documents lists documents matching where, newest first; an empty where matches all.
 func (s *Store) Documents(ctx context.Context, where string, args ...any) ([]Document, error) {
 	q := s.db.WithContext(ctx).Model(NewDocument()).Order("id DESC")
 	if where != "" {
@@ -904,16 +751,14 @@ func (s *Store) Documents(ctx context.Context, where string, args ...any) ([]Doc
 type DocumentFilter struct {
 	// Query searches the title.
 	Query string
-	// Mimes keeps these MIME types, for a chooser that accepts only some file
-	// types. Empty keeps every one.
+	// Mimes keeps only these MIME types; empty keeps every one.
 	Mimes []string
 	// Limit and Offset page the result; Limit 0 means every matching row.
 	Limit  int
 	Offset int
 }
 
-// DocumentsPage returns one page of the document library, newest first, and how
-// many documents match in total — both narrowed in the database.
+// DocumentsPage returns one page of documents, newest first, and how many match in total.
 func (s *Store) DocumentsPage(ctx context.Context, f DocumentFilter) ([]Document, int, error) {
 	build := func() *gorm.DB {
 		tx := s.db.WithContext(ctx).Model(NewDocument())
@@ -942,8 +787,7 @@ func (s *Store) DocumentsPage(ctx context.Context, f DocumentFilter) ([]Document
 	return out, int(total), nil
 }
 
-// DocumentByID loads a document of the registered model — the whole row, so a
-// project's own fields come with it.
+// DocumentByID loads a document of the registered model, with a project's own fields.
 func (s *Store) DocumentByID(ctx context.Context, id uint) (DocumentModel, error) {
 	m := NewDocument()
 	if err := s.db.WithContext(ctx).First(m, id).Error; err != nil {
@@ -971,7 +815,7 @@ func (s *Store) UpdateDocument(ctx context.Context, id uint, title string) error
 	return s.SaveDocument(ctx, m)
 }
 
-// DeleteDocument removes a document record and its stored file.
+// DeleteDocument removes a document, and its file unless another record uses it.
 func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 	doc, err := s.GetDocument(ctx, id)
 	if err != nil {
@@ -995,14 +839,8 @@ func (s *Store) TitleForFile(ctx context.Context, path string) string {
 	return ""
 }
 
-// DownloadNameForFile returns the name a download of the file at path should be
-// saved under.
-//
-// For a document that is DownloadFilename, which the record owns and an editor
-// can change: the stored name is a content address, and "team-photo-9f8a1c.pdf"
-// is not what anyone wants in their downloads folder. A document that has never
-// been given one falls back to its title, and an image to its title too, so a
-// download is never named by the hash alone.
+// DownloadNameForFile returns the name a download of the file at path should be saved
+// under: a document's DownloadFilename, or else the record's title.
 func (s *Store) DownloadNameForFile(ctx context.Context, path string) string {
 	doc := NewDocument()
 	if err := s.db.WithContext(ctx).Where("file = ?", path).First(doc).Error; err == nil {

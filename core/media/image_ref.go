@@ -9,13 +9,10 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// ImageRef is a first-class image field: it stores only the media record ID
-// in a plain integer column and resolves to <img> markup at render time.
-// The alt text comes from the media record, like the image_chooser block.
+// ImageRef is an image field: it stores the image's ID and renders as an <img>.
 type ImageRef uint
 
-// HTML renders the referenced image for public templates; the zero value or
-// a failed resolution renders nothing instead of failing the page.
+// HTML renders the image as an <img>, or nothing when it cannot be resolved.
 func (r ImageRef) HTML() template.HTML {
 	if r == 0 {
 		return ""

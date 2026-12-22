@@ -13,21 +13,7 @@ import (
 	"github.com/gotailhq/gotail/core/snippet"
 )
 
-// The index behind Search: what goes into it, and what keeps it current.
-//
-// Search reads ContentIndex, so something has to write it, and the answer is
-// "at save time, not at query time". Flattening a page into text means reading
-// its extras row and turning a StreamField body — JSON — and rich text — HTML —
-// into words; the same work either way, but paid once per edit here instead of
-// once per keystroke. It also gives the Postgres backend something to rebuild
-// itself from.
-//
-// Rebuild is the safety net: it runs once at startup, so a project that had
-// content before search existed, or that changed a page type, or whose content
-// was written by plain SQL, is corrected without anyone running a command.
-
-// Indexer keeps the content index in step with the content. It is the writer
-// half of the package: the backend reads, the indexer writes.
+// Indexer keeps the content index in step with the content.
 type Indexer struct {
 	db         *gorm.DB
 	backend    SearchBackend
@@ -35,9 +21,7 @@ type Indexer struct {
 	mediaStore *media.Store
 }
 
-// NewIndexer builds an indexer over db that feeds backend. The stores it needs
-// are built here rather than taken from the caller, so the indexer works the
-// same for the app's rebuild pass and for one admin save.
+// NewIndexer builds an indexer over db that feeds backend.
 func NewIndexer(db *gorm.DB, backend SearchBackend) *Indexer {
 	return &Indexer{
 		db:         db,
@@ -47,52 +31,38 @@ func NewIndexer(db *gorm.DB, backend SearchBackend) *Indexer {
 	}
 }
 
-// DB exposes the database, for the admin's own queries next to the index.
+// DB returns the database.
 func (x *Indexer) DB() *gorm.DB { return x.db }
 
-// Backend exposes the reader half, so a caller holding the indexer can also
-// query what it writes.
+// Backend returns the backend the indexer writes to.
 func (x *Indexer) Backend() SearchBackend { return x.backend }
 
-// Entry is one searchable object: the text the index stores, plus the context
-// the admin shows next to it.
+// Entry is one searchable object: its text, and what the admin shows next to it.
 type Entry struct {
-	// Type keys the object: a page content type ("models.HomePage"),
-	// "snippet:authors", "media:image", "media:document" or
-	// "setting:site_settings". It is what a result is grouped and routed by.
-	Type string
-	// ID is the object's row id. A setting is a singleton, so its id is
-	// whatever its row carries.
+	// Type keys the object: a page content type ("models.HomePage"), "snippet:authors",
+	// "media:image", "media:document" or "setting:site_settings".
+	Type  string
 	ID    uint
 	Title string
-	// Body is the object's own text, flattened: every searchable field but the
-	// title. See Text.
+	// Body is the object's searchable text without its title.
 	Body string
-	// Path is the object's public URL, for the types that have one. A result's
-	// admin URL is not this; the admin builds that from Type and ID.
+	// Path is the object's public URL, for the types that have one.
 	Path string
 	// TypeLabel names the type for a reader, e.g. "Page".
 	TypeLabel string
-	// Page marks that this is a page, which is the only type whose result
-	// carries the published/draft distinction.
+	// Page marks a page, the only type that can be live or a draft.
 	Page bool
-	// Live marks a published object. Only pages have the concept, and storing it
-	// is what lets a result say "draft" without a second query — it is rewritten
-	// on every save.
+	// Live is a page's publish state.
 	Live bool
-	// HasLive says that Live is meaningful for this object, so a reader can tell
-	// an unpublished page from an image (whose Live is always false).
+	// HasLive says that Live is meaningful for this object.
 	HasLive bool
 }
 
-// Index writes one object into the index, replacing whatever was there for it.
-// It is safe for an object that was never indexed, and safe to call twice.
+// Index writes one object into the index. An entry with no text is skipped.
 func (x *Indexer) Index(ctx context.Context, e Entry) error {
 	if x.backend == nil {
 		return nil
 	}
-	// An entry with no words is not searchable; storing it would only make the
-	// index bigger and every scan slower.
 	if strings.TrimSpace(e.Title) == "" && strings.TrimSpace(e.Body) == "" {
 		return nil
 	}
@@ -110,8 +80,7 @@ func (x *Indexer) Index(ctx context.Context, e Entry) error {
 	return nil
 }
 
-// Remove drops an object from the index: a deleted row, or one that has stopped
-// being searchable.
+// Remove drops an object from the index.
 func (x *Indexer) Remove(ctx context.Context, contentType string, id uint) error {
 	if x.backend == nil {
 		return nil
@@ -119,10 +88,7 @@ func (x *Indexer) Remove(ctx context.Context, contentType string, id uint) error
 	return x.backend.Remove(ctx, contentType, id)
 }
 
-// Rebuild reindexes everything: every page of every registered type, every
-// registered snippet and setting, and the media library. It is a full pass, not
-// a diff, so it also drops what no longer exists — which is why it clears the
-// table first.
+// Rebuild empties the content index and indexes the content again.
 func (x *Indexer) Rebuild(ctx context.Context) error {
 	if x.backend == nil {
 		return nil
@@ -144,14 +110,11 @@ func (x *Indexer) Rebuild(ctx context.Context) error {
 			return fmt.Errorf("search: rebuilding %s: %w", pass.name, err)
 		}
 	}
-	// The backend's own rebuild goes last: a backend that keeps a derived index
-	// (Postgres full-text, built from this one) has to read the finished table,
-	// not the empty one.
+	// Goes last: PostgresFTSBackend copies from content_index.
 	return x.backend.RebuildIndex(ctx)
 }
 
-// IndexPage indexes one page, reading whatever it needs itself. It is the entry
-// point for the page hooks and for code that has just saved a page.
+// IndexPage indexes one page, loading its type's own fields.
 func (x *Indexer) IndexPage(ctx context.Context, base *page.BasePage) error {
 	if base == nil || base.ID == 0 {
 		return nil
@@ -186,8 +149,7 @@ func (x *Indexer) IndexSnippet(ctx context.Context, table string, id uint) error
 	}
 	entry, ok := SnippetEntry(reg, inst)
 	if !ok {
-		// The row has been emptied of every searchable field, so it should stop
-		// matching rather than keep matching whatever it said before.
+		// The row may have been indexed before it was emptied.
 		return x.Remove(ctx, snippetKey(table), id)
 	}
 	return x.Index(ctx, entry)
@@ -202,8 +164,7 @@ func (x *Indexer) IndexSetting(ctx context.Context, table string) error {
 	inst := reg.New()
 	if err := x.db.WithContext(ctx).First(inst).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
-			// A setting with no row has nothing to find; one that had a row
-			// and lost it (a project clearing its settings) stops matching.
+			// The row may have been indexed before it was deleted.
 			return x.Remove(ctx, settingKey(table), 1)
 		}
 		return fmt.Errorf("search: reading setting %s: %w", table, err)
@@ -239,10 +200,7 @@ func (x *Indexer) IndexDocument(ctx context.Context, id uint) error {
 	return x.Index(ctx, DocumentEntry(m))
 }
 
-// indexPages indexes every page of every registered type that has extra fields
-// of its own. A type without them is described entirely by its `pages` row and
-// is reached through the view of whichever type does have them — every page row
-// belongs to exactly one type, so every page is visited once.
+// indexPages indexes the pages of every type that has fields of its own.
 func (x *Indexer) indexPages(ctx context.Context) error {
 	for _, contentType := range page.AllPageTypes() {
 		if contentType == page.RootPageContentType {
@@ -269,7 +227,6 @@ func (x *Indexer) indexPages(ctx context.Context) error {
 	return nil
 }
 
-// indexSnippets indexes every row of every registered snippet type.
 func (x *Indexer) indexSnippets(ctx context.Context) error {
 	for _, reg := range snippet.AllSnippets() {
 		var ids []uint
@@ -286,8 +243,6 @@ func (x *Indexer) indexSnippets(ctx context.Context) error {
 	return nil
 }
 
-// indexSettings indexes the row of every registered setting type, when it has
-// one.
 func (x *Indexer) indexSettings(ctx context.Context) error {
 	for _, reg := range setting.AllSettings() {
 		if err := x.IndexSetting(ctx, reg.Proto.TableName()); err != nil {
@@ -297,9 +252,6 @@ func (x *Indexer) indexSettings(ctx context.Context) error {
 	return nil
 }
 
-// indexMedia indexes the image and document libraries: their titles, an image's
-// alt text, and whatever fields a project added to its own models. Never a
-// file's contents — this searches the records, not what the files hold.
 func (x *Indexer) indexMedia(ctx context.Context) error {
 	images, err := x.mediaStore.Images(ctx, "")
 	if err != nil {
@@ -322,7 +274,6 @@ func (x *Indexer) indexMedia(ctx context.Context) error {
 	return nil
 }
 
-// viewIDs lists the ids a page view holds.
 func (x *Indexer) viewIDs(ctx context.Context, view string) ([]uint, error) {
 	var ids []uint
 	sql := fmt.Sprintf("SELECT id FROM %s", quoteIdent(x.db, view))
@@ -332,9 +283,7 @@ func (x *Indexer) viewIDs(ctx context.Context, view string) ([]uint, error) {
 	return ids, nil
 }
 
-// quoteIdent quotes a table or view name for the dialect in use. The names come
-// from the page registry rather than from a request, but an unquoted identifier
-// would still break on a name that happens to be a SQL keyword.
+// quoteIdent quotes a name without escaping it: use registry names, never request data.
 func quoteIdent(db *gorm.DB, name string) string {
 	if db != nil && db.Dialector.Name() == "postgres" {
 		return `"` + name + `"`

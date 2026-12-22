@@ -9,21 +9,13 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// TestShortHashCollisionLengthensTheName forces the collision path with an
-// artificially short hash, because at production length it is unreachable: it
-// would take about four billion files before two shared eight hex characters.
-//
-// What it pins is that a collision lengthens the name instead of overwriting the
-// file already there. Silent replacement would be the worst outcome — one
-// uploader's file disappearing because another's happened to hash the same.
+// TestShortHashCollisionLengthensTheName checks that two documents keep their own bytes.
 func TestShortHashCollisionLengthensTheName(t *testing.T) {
 	db := testutil.NewTestDB(t, &Image{}, &Rendition{}, &Document{})
 	store := NewStore(db, NewLocalBackend(t.TempDir()))
-	// One character: collisions are certain among a handful of files.
 	store.hashLen = 1
 	ctx := context.Background()
 
-	// Two sets of bytes that differ but need not collide at one character yet.
 	first := []byte("the first document, long enough to be its own file")
 	second := []byte("a different document that is also long enough")
 
@@ -36,8 +28,6 @@ func TestShortHashCollisionLengthensTheName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Whether or not these two collided at one character, each must be readable
-	// and must hold its own bytes: a collision must never have cost a file.
 	for _, tc := range []struct {
 		path string
 		want []byte
@@ -54,8 +44,7 @@ func TestShortHashCollisionLengthensTheName(t *testing.T) {
 		}
 	}
 
-	// The same bytes again must reuse the file rather than lengthen the name:
-	// deduplication is the point of addressing by content.
+	// The same name and bytes again must reuse the file.
 	again, err := store.UploadDocument(ctx, "first again", "first.txt", bytes.NewReader(first), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -65,14 +54,8 @@ func TestShortHashCollisionLengthensTheName(t *testing.T) {
 	}
 }
 
-// TestShortHashCollisionIsResolvedNotGuessed checks the lengthening directly: with
-// a one-character hash, several distinct files want the same name, and the later
-// arrivals must get names of their own rather than replacing what is there.
-//
-// The names it produces are deliberately shorter than a real hash, so they are
-// not valid media URLs — minHashLen exists to refuse exactly that. What is
-// checked here is that no two files share a name, and that every file still holds
-// its own bytes.
+// TestShortHashCollisionIsResolvedNotGuessed uploads different files under one name: each
+// must get its own path and keep its own bytes.
 func TestShortHashCollisionIsResolvedNotGuessed(t *testing.T) {
 	db := testutil.NewTestDB(t, &Image{}, &Rendition{}, &Document{})
 	store := NewStore(db, NewLocalBackend(t.TempDir()))
@@ -95,7 +78,6 @@ func TestShortHashCollisionIsResolvedNotGuessed(t *testing.T) {
 			lengthened++
 		}
 
-		// Whatever the name, it holds this upload's own bytes.
 		rc, err := store.Storage().Get(ctx, d.File)
 		if err != nil {
 			t.Fatalf("reading %s: %v", d.File, err)

@@ -7,9 +7,7 @@ import (
 	"time"
 )
 
-// Image is the media library image model. AltText carries the author's
-// description of the picture; it is rendered as the alt attribute wherever
-// the image appears (for example in stream field chooser blocks).
+// Image is an image in the media library. AltText becomes the alt attribute.
 type Image struct {
 	ID       uint   `gorm:"primarykey"`
 	Title    string `gorm:"size:255;not null"`
@@ -31,18 +29,12 @@ type Image struct {
 // TableName pins the table name.
 func (Image) TableName() string { return "images" }
 
-// Base returns the image record itself. A project's own image model embeds
-// Image, which promotes this method: that is what lets such a model satisfy
-// ImageModel without writing a line (see model.go).
+// Base returns the image record itself; a project's model gets it by embedding Image.
 func (i *Image) Base() *Image { return i }
 
-// Rendition returns the public URL of this image at a given size, making the
-// rendition if it does not exist yet. The spec is a filter chain (see
-// ParseFilter): "width-800", "fill-300x200|format-webp".
-//
-// The store comes from the context (see WithStore), which is how the app hands
-// its own store to whatever is rendering: a record carries none, and a
-// process-wide one would be whichever store happened to be built last.
+// Rendition returns the public URL of this image at a given size, making the rendition on
+// first use. The spec is a filter chain (see ParseFilter): "fill-300x200|format-webp".
+// ctx must carry a store (see WithStore).
 func (i *Image) Rendition(ctx context.Context, spec string) (string, error) {
 	s := StoreFrom(ctx)
 	if s == nil {
@@ -55,9 +47,7 @@ func (i *Image) Rendition(ctx context.Context, spec string) (string, error) {
 	return s.FileURL(rd.File), nil
 }
 
-// Renditions returns the public URLs for several sizes at once, in the order
-// asked for. Sizes already stored come from one query, so asking for a set that
-// exists is one round trip rather than one per size; the rest are made in turn.
+// Renditions returns the public URLs for several sizes, in the order asked for.
 //
 //	urls, err := img.Renditions(ctx, "width-400", "width-800", "width-1600")
 func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, error) {
@@ -66,8 +56,6 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, erro
 		return nil, errors.New("media: no store in context (see media.WithStore)")
 	}
 
-	// A repeated spec would otherwise be made twice: two rows, two copies of
-	// the same work.
 	wanted := make([]string, 0, len(specs))
 	seen := make(map[string]bool, len(specs))
 	for _, spec := range specs {
@@ -108,9 +96,7 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, erro
 
 // Rendition is a derived image variant for a filter spec.
 type Rendition struct {
-	ID uint `gorm:"primarykey"`
-	// One row per size: the spec is what a rendition is, so two rows for the
-	// same spec would be two answers to one question.
+	ID         uint   `gorm:"primarykey"`
 	ImageID    uint   `gorm:"uniqueIndex:idx_renditions_image_spec;not null"`
 	FilterSpec string `gorm:"uniqueIndex:idx_renditions_image_spec;size:255;not null"`
 	File       string `gorm:"size:500;not null"`

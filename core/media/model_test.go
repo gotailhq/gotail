@@ -9,10 +9,7 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// projectImage and projectDocument are a project's own media models: the
-// framework's fields plus the ones the project adds. Base() is promoted from the
-// embedded struct, so no method beyond TableName is needed to satisfy
-// media.ImageModel / media.DocumentModel.
+// projectImage and projectDocument are a project's own media models.
 type projectImage struct {
 	media.Image
 	Credit *string `json:"credit"`
@@ -59,7 +56,6 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 		t.Fatalf("uploaded image = %+v", img)
 	}
 
-	// The project writes and reads its own fields through the model it registered.
 	m, err := store.ImageByID(ctx, img.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -84,8 +80,7 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 		t.Errorf("base fields = %+v", again.Base())
 	}
 
-	// Renditions need no declaration: they stay the framework's table, keyed by
-	// the image id, and generate against the project's row.
+	// Renditions stay in the framework's own table.
 	rd, err := store.Rendition(ctx, img.ID, "width-8")
 	if err != nil {
 		t.Fatalf("Rendition: %v", err)
@@ -93,12 +88,10 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	if rd.ImageID != img.ID || rd.Width != 8 || rd.File == "" {
 		t.Errorf("rendition = %+v", rd)
 	}
-	// Cached on the second call, from the same table.
 	if cached, err := store.Rendition(ctx, img.ID, "width-8"); err != nil || cached.ID != rd.ID {
 		t.Errorf("cached rendition = %+v, %v", cached, err)
 	}
 
-	// Listing and the file lookup follow the registered table too.
 	imgs, err := store.Images(ctx, "title LIKE ?", "Sq%")
 	if err != nil || len(imgs) != 1 || imgs[0].ID != img.ID {
 		t.Fatalf("Images = %+v, %v", imgs, err)
@@ -110,7 +103,6 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 		t.Errorf("TitleForFile = %q", title)
 	}
 
-	// Deleting takes the row and the stored files with it.
 	if err := store.Delete(ctx, img.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +113,6 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 		t.Errorf("Images after delete = %+v, %v", left, err)
 	}
 
-	// Documents are the same arrangement.
 	doc, err := store.UploadDocument(ctx, "Handout", "handout.txt", bytes.NewReader([]byte("hello")), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +141,6 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The built-in tables are never migrated once a project registers models.
 	if db.Migrator().HasTable("images") || db.Migrator().HasTable("documents") {
 		t.Error("the built-in media tables were migrated alongside the project's models")
 	}
@@ -159,8 +149,6 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 func TestMediaModelRegistrationGuards(t *testing.T) {
 	defer media.ResetModels()
 
-	// The built-in tables are taken: two models sharing one would split the same
-	// rows between them.
 	if !panics(func() { media.RegisterImageModel(&sharedImageModel{}) }) {
 		t.Error("registering an image model on the built-in table did not panic")
 	}
@@ -174,7 +162,7 @@ func TestMediaModelRegistrationGuards(t *testing.T) {
 		t.Error("registering a nil document model did not panic")
 	}
 
-	// Registering the built-in models is fine, and leaves the framework as it was.
+	// Registering the built-in models is fine.
 	media.RegisterImageModel(&media.Image{})
 	media.RegisterDocumentModel(&media.Document{})
 	if media.ImageTable() != "images" || media.DocumentTable() != "documents" {
@@ -187,7 +175,6 @@ type sharedImageModel struct{ media.Image }
 
 type sharedDocumentModel struct{ media.Document }
 
-// panics reports whether fn panicked.
 func panics(fn func()) (panicked bool) {
 	defer func() { panicked = recover() != nil }()
 	fn()

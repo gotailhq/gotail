@@ -42,7 +42,6 @@ func TestSimpleSearch(t *testing.T) {
 		t.Errorf("top result = %q (want title-hit first)", res[0].Title)
 	}
 
-	// Type filter.
 	res, err = b.Search(ctx, "tips", search.SearchOptions{ContentTypes: []string{"snippet.Author"}})
 	if err != nil || len(res) != 0 {
 		t.Errorf("filtered results = %+v, %v", res, err)
@@ -54,13 +53,11 @@ func TestSimpleSearch(t *testing.T) {
 		t.Errorf("fuzzy results = %+v, %v", res, err)
 	}
 
-	// Offset/Limit.
 	res, err = b.Search(ctx, "tips", search.SearchOptions{Limit: 1, Offset: 1})
 	if err != nil || len(res) != 1 {
 		t.Errorf("paged results = %+v, %v", res, err)
 	}
 
-	// Snippet excerpt contains the match.
 	res, err = b.Search(ctx, "gotail", search.SearchOptions{})
 	if err != nil || len(res) != 1 {
 		t.Fatalf("snippet search = %+v, %v", res, err)
@@ -69,7 +66,6 @@ func TestSimpleSearch(t *testing.T) {
 		t.Errorf("snippet = %q", res[0].Snippet)
 	}
 
-	// Remove.
 	if err := b.Remove(ctx, "blog.BlogPage", 1); err != nil {
 		t.Fatal(err)
 	}
@@ -78,15 +74,11 @@ func TestSimpleSearch(t *testing.T) {
 		t.Errorf("after remove = %+v", res)
 	}
 
-	// Rebuild is a no-op success.
 	if err := b.RebuildIndex(ctx); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// TestSimpleSearchWildcardsAndLetters covers the two ways a query could stop
-// matching content that is there: a term holding a LIKE wildcard is text, not a
-// pattern, and a term with a letter SQL does not fold is matched in Go.
 func TestSimpleSearchWildcardsAndLetters(t *testing.T) {
 	b := setup(t)
 	ctx := context.Background()

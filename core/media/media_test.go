@@ -35,8 +35,7 @@ func makeJPEG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
-// differentJPEG returns w×h of blue, for the cases that need two images of the
-// same size whose pixels differ.
+// differentJPEG returns a solid blue w×h JPEG.
 func differentJPEG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -86,8 +85,6 @@ func TestParseFilter(t *testing.T) {
 		}
 	}
 
-	// "original" is gone: it named the source, which is what asking for no
-	// rendition already gets, and a rendition of it was a re-encode.
 	for _, bad := range []string{"", "bogus", "width-x", "fill-300", "format-gif", "format-jpg", "quality-150", "original"} {
 		if _, err := media.ParseFilter(bad); err == nil {
 			t.Errorf("ParseFilter(%q) should fail", bad)
@@ -130,22 +127,18 @@ func TestLocalBackend(t *testing.T) {
 		t.Error("file still exists after delete")
 	}
 
-	// Path traversal is rejected.
 	if err := s.Save(ctx, "../../evil.txt", bytes.NewReader([]byte("x"))); err == nil {
 		t.Error("traversal save should fail")
 	}
 }
 
-// TestLocalBackendRejectsTraversalOnEveryOperation pins the guard that the
-// unauthenticated /media/* route depends on: serveMedia hands the URL's path
-// straight to Get, so a path that escapes the root would be an arbitrary file
-// read. Every operation goes through safePath, and each of these must fail.
+// The public /media/* route passes the URL's path to Get, so a path that escapes the root
+// would be an arbitrary file read.
 func TestLocalBackendRejectsTraversalOnEveryOperation(t *testing.T) {
 	root := t.TempDir()
 	s := media.NewLocalBackend(root)
 	ctx := context.Background()
 
-	// A file outside the root that must stay unreachable.
 	outside := filepath.Join(filepath.Dir(root), "secret.txt")
 	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
@@ -171,7 +164,6 @@ func TestLocalBackendRejectsTraversalOnEveryOperation(t *testing.T) {
 		}
 	}
 
-	// Nothing was written outside the root, and the outside file is untouched.
 	if data, err := os.ReadFile(outside); err != nil || string(data) != "secret" {
 		t.Errorf("file outside the root was affected: %q %v", data, err)
 	}
@@ -206,7 +198,6 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("rendition dims = %dx%d", rd.Width, rd.Height)
 	}
 
-	// Cached: second call returns the same file.
 	rd2, err := s.Rendition(ctx, img.ID, "width-50")
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +224,6 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("max dims = %dx%d", rd4.Width, rd4.Height)
 	}
 
-	// webp conversion.
 	rd5, err := s.Rendition(ctx, img.ID, "width-50|format-webp")
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +242,6 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("webp decode failed: %v", err)
 	}
 
-	// jpeg and png conversions.
 	rd6, err := s.Rendition(ctx, img.ID, "width-50|format-jpeg|quality-80")
 	if err != nil {
 		t.Fatal(err)
@@ -261,8 +250,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("jpeg file = %q", rd6.File)
 	}
 
-	// A transparent png converted to jpeg comes out on white, not on whatever
-	// the encoder leaves where the alpha was.
+	// A transparent PNG converted to JPEG comes out on white.
 	tr := image.NewRGBA(image.Rect(0, 0, 40, 20))
 	for y := 0; y < 20; y++ {
 		for x := 20; x < 40; x++ {
@@ -305,7 +293,6 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("png file = %q", rd8.File)
 	}
 
-	// Delete removes image, renditions, and files.
 	if err := s.Delete(ctx, img.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +305,6 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 	}
 }
 
-// TestOneRowPerSpec: a rendition is its spec, so the table refuses a second row
-// for the same (image, spec) rather than keeping two answers to one question.
 func TestOneRowPerSpec(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
 
@@ -381,13 +366,10 @@ func TestRenditionsInOneCall(t *testing.T) {
 			t.Errorf("urls[%d] (%s) is empty", i, spec)
 		}
 	}
-	// The same spec twice is the same URL, and the order is the order asked.
 	if urls[0] != urls[3] {
 		t.Errorf("width-50 twice gave %q and %q", urls[0], urls[3])
 	}
 
-	// Every spec has exactly one row: the duplicate was not generated twice.
-	// The upload's own thumbnail is a rendition too, so it is expected here.
 	var rows []media.Rendition
 	if err := db.Where("image_id = ?", img.ID).Find(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -406,7 +388,6 @@ func TestRenditionsInOneCall(t *testing.T) {
 		t.Errorf("%d distinct renditions, want 4: %v", len(seen), seen)
 	}
 
-	// Sizes are what was asked for.
 	dims := map[string][2]int{"width-50": {50, 38}, "height-25": {33, 25}, "fill-30x20": {30, 20}, "max-40x40": {40, 30}}
 	for _, r := range rows {
 		want, ok := dims[r.FilterSpec]
@@ -419,7 +400,6 @@ func TestRenditionsInOneCall(t *testing.T) {
 	}
 }
 
-// TestRenditionsManySpecs: a whole srcset in one call.
 func TestRenditionsManySpecs(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
 	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
