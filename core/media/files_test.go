@@ -3,11 +3,13 @@ package media_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/gif"
 	"image/png"
 	"io"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -450,6 +452,27 @@ func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
 	}
 	if ok, _ := storage.Exists(ctx, files[0]); !ok {
 		t.Errorf("the rendition's file %q is not stored", files[0])
+	}
+}
+
+type stuckStorage struct{ media.StorageBackend }
+
+func (stuckStorage) Delete(context.Context, string) error { return errors.New("disk is stuck") }
+
+func TestAFileThatCannotBeRemovedIsLogged(t *testing.T) {
+	db := testutil.NewTestDB(t, &media.Document{})
+	store := media.NewStore(db, stuckStorage{media.NewLocalBackend(t.TempDir())})
+	var log bytes.Buffer
+	store.SetLogger(slog.New(slog.NewTextHandler(&log, nil)))
+	doc, err := store.UploadDocument(context.Background(), "a", "a.txt", strings.NewReader("a"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteDocument(context.Background(), doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if want := "gotail media: removing documents/a.txt: disk is stuck"; !strings.Contains(log.String(), want) {
+		t.Errorf("log = %q, want %q in it", log.String(), want)
 	}
 }
 

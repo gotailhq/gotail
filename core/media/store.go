@@ -57,8 +57,7 @@ type Store struct {
 	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
 	busy          claims
-	// logger may be nil, which logs to the default slog logger.
-	logger *slog.Logger
+	logger        *slog.Logger
 }
 
 // SetLogger replaces the logger for internal failures that do not fail a call.
@@ -69,16 +68,12 @@ func (s *Store) SetLogger(l *slog.Logger) {
 }
 
 func (s *Store) logf(format string, args ...any) {
-	if s.logger == nil {
-		slog.Error("gotail media: "+format, args...)
-		return
-	}
-	s.logger.Error("gotail media: "+format, args...)
+	s.logger.Error("gotail media: " + fmt.Sprintf(format, args...))
 }
 
 // NewStore builds a media store over db with the given storage backend.
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
-	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize}
+	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, logger: slog.Default()}
 }
 
 type storeKey struct{}

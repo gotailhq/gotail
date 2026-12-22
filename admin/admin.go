@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -110,11 +111,11 @@ func (s *Server) SetLogger(l *slog.Logger) {
 }
 
 func (s *Server) logf(format string, args ...any) {
-	if s.logger == nil {
-		slog.Error("gotail admin: "+format, args...)
-		return
+	logger := s.logger
+	if logger == nil {
+		logger = slog.Default()
 	}
-	s.logger.Error("gotail admin: "+format, args...)
+	logger.Error("gotail admin: " + fmt.Sprintf(format, args...))
 }
 
 // AuditStore exposes the audit store.
