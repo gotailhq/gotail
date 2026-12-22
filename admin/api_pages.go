@@ -78,7 +78,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		}
 		var p page.BasePage
 		if err := lookup.First(s.db.WithContext(ctx), &p, id); err != nil {
-			apiError(w, http.StatusNotFound, "page not found")
+			s.loadError(w, r, err, "page")
 			return
 		}
 		section = &p

@@ -13,7 +13,6 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/internal/unique"
 )
 
 // userRow is one account in the users list.
@@ -327,11 +326,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 			return s.keepZeros(ctx, u, func() error { return s.users.Create(ctx, u) })
 		}
 	}
-	err := unique.Check(s.db.WithContext(ctx), u, "account")
-	if err == nil {
-		err = store(ctx, u)
-	}
-	if err != nil {
+	if err := store(ctx, u); err != nil {
 		s.saveError(w, r, err)
 		return false
 	}

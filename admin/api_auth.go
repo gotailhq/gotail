@@ -35,19 +35,25 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	user, err := auth.Authenticate(s.db, in.Email, in.Password)
-	if err != nil {
+	if errors.Is(err, auth.ErrInvalidCredentials) || errors.Is(err, auth.ErrInactiveUser) {
 		s.recordFailedLogin(w, r, email, err)
 		apiError(w, http.StatusUnauthorized, "Invalid credentials or inactive account.")
 		return
 	}
 	if limiter != nil {
 		limiter.Succeeded(key)
+	}
+	if err != nil {
+		s.unavailable(w, r, err)
+		return
+	}
+	if limiter != nil {
 		s.rememberDevice(w, r, email)
 	}
 	remember := in.Remember == "1" || in.Remember == "true"
 	token, err := s.sessions.Create(user.ID, remember)
 	if err != nil {
-		s.fail(w, r, "creating a session", err)
+		s.unavailable(w, r, err)
 		return
 	}
 	if remember {
@@ -122,7 +128,10 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	token, _ := r.Cookie(auth.SessionCookieName)
 	if token != nil {
-		s.sessions.Destroy(token.Value)
+		if err := s.sessions.Destroy(token.Value); err != nil {
+			s.unavailable(w, r, err)
+			return
+		}
 	}
 	auth.ClearSessionCookie(w, s.secureCookies)
 	w.WriteHeader(http.StatusNoContent)

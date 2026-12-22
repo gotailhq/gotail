@@ -3,7 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import { queryClient, useApiQuery } from "./query";
 
 export type User = {
@@ -26,13 +26,13 @@ function shellSiteName(): string {
   return document.querySelector('meta[name="gotail-site"]')?.getAttribute("content")?.trim() ?? "";
 }
 
-type AuthState = { user: User | null; siteName: string; loading: boolean };
+type AuthState = { user: User | null; siteName: string; loading: boolean; failure: Error | null };
 
 // refresh asks /me again. Without it RequireAuth would send a user who has just signed in
 // back to /login.
 type AuthValue = AuthState & { refresh: () => Promise<void> };
 
-const AuthContext = createContext<AuthValue>({ user: null, siteName: "", loading: true, refresh: async () => {} });
+const AuthContext = createContext<AuthValue>({ user: null, siteName: "", loading: true, failure: null, refresh: async () => {} });
 
 export function useAuth() {
   return useContext(AuthContext);
@@ -83,8 +83,7 @@ export const PERM = {
 } as const;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  // Any error counts as not signed in, so it is not retried.
-  const me = useApiQuery<Me>("/me", { retry: false, staleTime: 5 * 60_000 });
+  const me = useApiQuery<Me>("/me", { staleTime: 5 * 60_000 });
 
   const refresh = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ["api", "/me"] });
@@ -95,8 +94,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: me.data?.user ?? null,
       siteName: shellSiteName() || me.data?.site_name || "",
       loading: me.isPending,
+      failure: me.error instanceof ApiError && me.error.status === 401 ? null : me.error,
     }),
-    [me.data, me.isPending]
+    [me.data, me.isPending, me.error]
   );
 
   const value = useMemo<AuthValue>(() => ({ ...state, refresh }), [state, refresh]);
@@ -105,9 +105,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 // RequireAuth sends visitors without a session to /login, and back here afterwards.
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, failure } = useAuth();
   const loc = useLocation();
   if (loading) return null;
+  if (failure) throw failure;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   return children;
 }

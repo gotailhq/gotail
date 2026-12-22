@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"reflect"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/unique"
 )
 
 // UserModel is the account model. A project may bring its own: embed User, name the table
@@ -139,6 +141,9 @@ func (s *UserStore) List(ctx context.Context, order string) ([]UserModel, error)
 
 // Create stores a new account.
 func (s *UserStore) Create(ctx context.Context, u UserModel) error {
+	if err := unique.Check(s.db.WithContext(ctx), u, "account"); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Create(u).Error; err != nil {
 		return fmt.Errorf("auth: creating account: %w", err)
 	}
@@ -147,6 +152,9 @@ func (s *UserStore) Create(ctx context.Context, u UserModel) error {
 
 // Save writes an account's current values back.
 func (s *UserStore) Save(ctx context.Context, u UserModel) error {
+	if err := unique.Check(s.db.WithContext(ctx), u, "account"); err != nil {
+		return err
+	}
 	if err := s.db.WithContext(ctx).Save(u).Error; err != nil {
 		return fmt.Errorf("auth: saving account: %w", err)
 	}
@@ -182,9 +190,12 @@ func (s *UserStore) TouchLastLogin(ctx context.Context, id uint, at time.Time) e
 // does not reveal which addresses have accounts.
 func (s *UserStore) Authenticate(ctx context.Context, email, password string) (UserModel, error) {
 	u, err := s.ByEmail(ctx, email)
-	if err != nil {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		CheckPassword(absentPasswordHash(), password)
 		return nil, ErrInvalidCredentials
+	}
+	if err != nil {
+		return nil, fmt.Errorf("auth: reading the account: %w", err)
 	}
 	base := u.Base()
 	if !CheckPassword(base.PasswordHash, password) {

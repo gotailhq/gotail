@@ -6,7 +6,7 @@ import { router } from "../src/router";
 import { signedIn } from "./server";
 
 // openAdmin shows the whole admin at a path, to user or to a superuser.
-export async function openAdmin(path: string, user?: User | null) {
+export async function openAdmin(path: string, user?: User | null | "away") {
   signedIn(user);
   await act(() => router.navigate(path));
   render(<App />);

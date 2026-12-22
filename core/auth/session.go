@@ -140,30 +140,29 @@ func (s *Store) lifetime(remember bool) time.Duration {
 	return s.ttl
 }
 
+// ErrNoSession is returned for a token that belongs to no live session.
+var ErrNoSession = errors.New("auth: no such session")
+
 // Get returns the live session for token, and extends it when due. The account is read
 // every time, so that a new password, a deactivation or another group takes effect at
-// once. A database error counts as no session: this check must fail closed.
-func (s *Store) Get(token string) (*Session, bool) {
-	if token == "" {
-		return nil, false
-	}
+// once. Any error means that the request must not go on.
+func (s *Store) Get(token string) (*Session, error) {
 	var row sessionRow
-	if err := lookup.First(s.db.Where("token_hash = ?", tokenHash(token)), &row); err != nil {
-		return nil, false
+	err := lookup.First(s.db.Where("token_hash = ?", tokenHash(token)), &row)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNoSession
 	}
-	now := time.Now()
-	if !row.ExpiresAt.After(now) {
-		s.db.Where("token_hash = ?", row.TokenHash).Delete(&sessionRow{})
-		return nil, false
+	if err != nil {
+		return nil, fmt.Errorf("auth: reading the session: %w", err)
 	}
-
 	user, err := s.users.ByID(context.Background(), row.UserID)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, false // a passing failure, so the session stays
+		return nil, fmt.Errorf("auth: reading the account: %w", err)
 	}
-	if err != nil || !user.Base().IsActive || !hmac.Equal([]byte(row.AuthKey), []byte(s.authKey(user))) {
+	now := time.Now()
+	if err != nil || !row.ExpiresAt.After(now) || !user.Base().IsActive || !hmac.Equal([]byte(row.AuthKey), []byte(s.authKey(user))) {
 		s.db.Where("token_hash = ?", row.TokenHash).Delete(&sessionRow{})
-		return nil, false
+		return nil, ErrNoSession
 	}
 	base := user.Base()
 
@@ -181,15 +180,12 @@ func (s *Store) Get(token string) (*Session, bool) {
 			sess.ExpiresAt = extended
 		}
 	}
-	return sess, true
+	return sess, nil
 }
 
 // Destroy ends a session.
-func (s *Store) Destroy(token string) {
-	if token == "" {
-		return
-	}
-	s.db.Where("token_hash = ?", tokenHash(token)).Delete(&sessionRow{})
+func (s *Store) Destroy(token string) error {
+	return s.db.Where("token_hash = ?", tokenHash(token)).Delete(&sessionRow{}).Error
 }
 
 // UpdateAuthKey ties a session to the account's current password, so that the session

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gotailhq/gotail/core/audit"
@@ -22,9 +23,13 @@ func (s *Server) requireAuthJSON() middleware {
 				apiError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
-			sess, ok := s.sessions.Get(cookie.Value)
-			if !ok {
+			sess, err := s.sessions.Get(cookie.Value)
+			if errors.Is(err, auth.ErrNoSession) {
 				apiError(w, http.StatusUnauthorized, "authentication required")
+				return
+			}
+			if err != nil {
+				s.unavailable(w, r, err)
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(auth.WithSession(r.Context(), sess)))

@@ -45,7 +45,7 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	if p.ID != 0 {
 		doc, err := s.mediaStore.DocumentByID(r.Context(), p.ID)
 		if err != nil {
-			apiError(w, http.StatusNotFound, "document not found")
+			s.loadError(w, r, err, "document")
 			return
 		}
 		row := documentRowFrom(doc.Base())

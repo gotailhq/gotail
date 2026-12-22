@@ -26,7 +26,12 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
-	if !s.setupValid(in.Token) {
+	valid, err := s.setupValid(in.Token)
+	if err != nil {
+		s.unavailable(w, r, err)
+		return
+	}
+	if !valid {
 		apiError(w, http.StatusNotFound, "This setup link no longer works. Sign in if the first account exists, or use the newest link that the server printed.")
 		return
 	}
@@ -39,7 +44,7 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := auth.CreateSuperuser(s.db, in.Email, in.Password, in.FirstName, in.LastName); err != nil {
-		s.fail(w, r, "creating the first account", err)
+		s.saveError(w, r, err)
 		return
 	}
 	s.setupToken = ""
@@ -47,12 +52,12 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 // setupValid reports whether the token matches and no superuser exists yet.
-func (s *Server) setupValid(token string) bool {
+func (s *Server) setupValid(token string) (bool, error) {
 	if s.setupToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.setupToken)) != 1 {
-		return false
+		return false, nil
 	}
 	n, err := auth.CountSuperusers(context.Background(), s.db)
-	return err == nil && n == 0
+	return n == 0, err
 }
 
 // passwordProblem says why a password is refused, or "". bcrypt cannot take over 72 bytes.

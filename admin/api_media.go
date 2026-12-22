@@ -124,7 +124,7 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	if p.ID != 0 {
 		img, err := s.mediaStore.ImageByID(r.Context(), p.ID)
 		if err != nil {
-			apiError(w, http.StatusNotFound, "image not found")
+			s.loadError(w, r, err, "image")
 			return
 		}
 		row, err := s.mediaRowFrom(r.Context(), img.Base())

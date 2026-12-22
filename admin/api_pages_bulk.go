@@ -71,7 +71,7 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		} else {
 			parent, _, err := s.findPage(r.Context(), in.Parent)
 			if err != nil {
-				apiError(w, http.StatusBadRequest, "destination page not found")
+				s.loadError(w, r, err, "destination page")
 				return
 			}
 			dest = parent
@@ -81,14 +81,14 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 	results := make([]bulkPageResult, 0, len(in.IDs))
 	// Each page is loaded when its turn comes: moving a parent changes the paths below it.
 	for _, id := range dedupeIDs(in.IDs) {
-		result := bulkPageResult{ID: id, Error: "page not found"}
-		if base, obj, err := s.findPage(r.Context(), id); err == nil {
+		result := bulkPageResult{ID: id}
+		base, obj, err := s.findPage(r.Context(), id)
+		if err == nil {
 			result.Title = base.Title
 			result.Message, err = action(s, r.Context(), obj, dest)
-			result.OK, result.Error = err == nil, ""
-			if err != nil {
-				_, result.Error, _ = s.explain(r, in.Action+" page", err)
-			}
+		}
+		if result.OK = err == nil; !result.OK {
+			_, result.Error, _ = s.explain(r, in.Action+" page", err)
 		}
 		s.recordBulk(r, "page."+in.Action, result)
 		results = append(results, result)

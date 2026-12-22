@@ -1193,6 +1193,14 @@ func TestSetupFlow(t *testing.T) {
 		t.Fatalf("missing fields: %d (want 400)", w.Code)
 	}
 
+	if _, err := createAccount(db, "taken@test.dev", "pw-taken", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	w = post(`{"token":"tok-123","email":"taken@test.dev","password":"pw-admin"}`)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Email is already taken") {
+		t.Fatalf("setup with the email of an ordinary account: %d %s", w.Code, w.Body.String())
+	}
+
 	w = post(`{"token":"tok-123","email":"admin@test.dev","password":"pw-admin","first_name":"Admin","last_name":"User"}`)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("setup post: %d %s", w.Code, w.Body.String())

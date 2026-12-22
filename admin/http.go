@@ -49,6 +49,11 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, doing string, err 
 	apiError(w, http.StatusInternalServerError, serverFailure)
 }
 
+func (s *Server) unavailable(w http.ResponseWriter, r *http.Request, err error) {
+	s.logFailure(r, "checking the account", err)
+	apiError(w, http.StatusServiceUnavailable, "The database does not answer. Try again in a moment.")
+}
+
 func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
 	status, text, field := s.explain(r, "saving", err)
 	if field != "" {

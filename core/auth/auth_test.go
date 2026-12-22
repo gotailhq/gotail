@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -144,24 +145,24 @@ func TestSessionStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sess, ok := store.Get(token)
-	if !ok || sess.UserID != f.user.ID {
-		t.Fatalf("session = %+v, %v", sess, ok)
+	sess, err := store.Get(token)
+	if err != nil || sess.UserID != f.user.ID {
+		t.Fatalf("session = %+v, %v", sess, err)
 	}
 
-	if _, ok := store.Get("bogus"); ok {
+	if _, err := store.Get("bogus"); !errors.Is(err, auth.ErrNoSession) {
 		t.Error("unknown token should not resolve")
 	}
 
 	store.Destroy(token)
-	if _, ok := store.Get(token); ok {
+	if _, err := store.Get(token); !errors.Is(err, auth.ErrNoSession) {
 		t.Error("destroyed session should not resolve")
 	}
 
 	short := auth.NewStore(f.db, testutil.SecretKey, time.Millisecond)
 	tok, _ := short.Create(f.user.ID, false)
 	time.Sleep(5 * time.Millisecond)
-	if _, ok := short.Get(tok); ok {
+	if _, err := short.Get(tok); !errors.Is(err, auth.ErrNoSession) {
 		t.Error("expired session should be evicted")
 	}
 }
@@ -172,14 +173,20 @@ func TestSessionSurvivesADatabaseError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sql := range []string{"ALTER TABLE users RENAME TO away", "ALTER TABLE away RENAME TO users"} {
-		if err := f.db.Exec(sql).Error; err != nil {
-			t.Fatal(err)
-		}
-		f.store.Get(token)
+	if err := f.db.Exec("ALTER TABLE users RENAME TO away").Error; err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := f.store.Get(token); !ok {
-		t.Error("a failed read of the account ended the session")
+	if _, err := f.store.Get(token); err == nil || errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("without the accounts, Get = %v, want the error of the database", err)
+	}
+	if _, err := auth.Authenticate(f.db, f.user.Email, "pw"); err == nil || errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("without the accounts, Authenticate = %v, want the error of the database", err)
+	}
+	if err := f.db.Exec("ALTER TABLE away RENAME TO users").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Get(token); err != nil {
+		t.Errorf("a failed read of the account ended the session: %v", err)
 	}
 }
 
@@ -193,8 +200,8 @@ func TestSessionSurvivesRestart(t *testing.T) {
 
 	// A second store over the same database stands in for the restart.
 	after := auth.NewStore(f.db, testutil.SecretKey, time.Hour)
-	sess, ok := after.Get(token)
-	if !ok {
+	sess, err := after.Get(token)
+	if err != nil {
 		t.Fatal("the session did not survive a new store over the same database")
 	}
 	if sess.UserID != f.user.ID || sess.Email != f.user.Email {
@@ -202,7 +209,7 @@ func TestSessionSurvivesRestart(t *testing.T) {
 	}
 
 	after.Destroy(token)
-	if _, ok := before.Get(token); ok {
+	if _, err := before.Get(token); !errors.Is(err, auth.ErrNoSession) {
 		t.Error("a session destroyed elsewhere still resolves")
 	}
 }
@@ -249,10 +256,10 @@ func TestSessionDestroyUser(t *testing.T) {
 	if n := f.store.DestroyUser(f.user.ID); n != 2 {
 		t.Errorf("DestroyUser removed %d sessions, want 2", n)
 	}
-	if _, ok := f.store.Get(first); ok {
+	if _, err := f.store.Get(first); !errors.Is(err, auth.ErrNoSession) {
 		t.Error("a destroyed account's session still resolves")
 	}
-	if _, ok := f.store.Get(unrelated); !ok {
+	if _, err := f.store.Get(unrelated); err != nil {
 		t.Error("another account's session was ended")
 	}
 }
@@ -271,16 +278,16 @@ func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shortLived, ok := store.Get(ordinary)
-	if !ok {
+	shortLived, err := store.Get(ordinary)
+	if err != nil {
 		t.Fatal("the ordinary session did not resolve")
 	}
 	if d := time.Until(shortLived.ExpiresAt); d < 11*time.Hour || d > 13*time.Hour {
 		t.Errorf("ordinary session lasts %v, want about 12h", d)
 	}
 
-	longLived, ok := store.Get(remembered)
-	if !ok {
+	longLived, err := store.Get(remembered)
+	if err != nil {
 		t.Fatal("the remembered session did not resolve")
 	}
 	if d := time.Until(longLived.ExpiresAt); d < 29*24*time.Hour {
@@ -292,8 +299,8 @@ func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 		Update("expires_at", time.Now().Add(time.Minute)).Error; err != nil {
 		t.Fatal(err)
 	}
-	slid, ok := store.Get(remembered)
-	if !ok {
+	slid, err := store.Get(remembered)
+	if err != nil {
 		t.Fatal("the near-expiry remembered session did not resolve")
 	}
 	if d := time.Until(slid.ExpiresAt); d < 29*24*time.Hour {
@@ -322,7 +329,7 @@ func TestSessionPruneExpired(t *testing.T) {
 	if n != 1 {
 		t.Errorf("pruned %d sessions, want 1", n)
 	}
-	if _, ok := f.store.Get(liveToken); !ok {
+	if _, err := f.store.Get(liveToken); err != nil {
 		t.Error("a live session was pruned")
 	}
 }

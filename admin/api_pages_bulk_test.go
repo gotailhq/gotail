@@ -175,9 +175,9 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 		t.Errorf("moving a page under its own child was reported as %+v", results)
 	}
 
-	// A destination that does not exist is a bad request, not one failure per page.
-	if code, _, _ := bulk(t, env, env.admin, "move", []uint{kid}, map[string]any{"parent": 999999}); code != http.StatusBadRequest {
-		t.Errorf("missing destination: %d, want 400", code)
+	// A destination that does not exist is refused once, and not for every page.
+	if code, _, _ := bulk(t, env, env.admin, "move", []uint{kid}, map[string]any{"parent": 999999}); code != http.StatusNotFound {
+		t.Errorf("missing destination: %d, want 404", code)
 	}
 
 	// No destination means the top level.
