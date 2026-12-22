@@ -148,7 +148,13 @@ func RegisterPageType(proto PageInterface) {
 		panic(fmt.Sprintf("page: content type %q already registered", ct))
 	}
 	checkPanels(proto)
-	pageTypes[ct] = pageTypeEntry{proto: proto, extras: deriveExtras(proto)}
+	extras := deriveExtras(proto)
+	for other, e := range pageTypes {
+		if extras != nil && e.extras != nil && e.extras.table == extras.table {
+			panic(fmt.Sprintf("page: content types %q and %q would share the table %s", other, ct, extras.table))
+		}
+	}
+	pageTypes[ct] = pageTypeEntry{proto: proto, extras: extras}
 	typeOrder = append(typeOrder, ct)
 	sort.Strings(typeOrder)
 	registrationOrder = append(registrationOrder, ct)

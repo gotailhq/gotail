@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 // extrasModel is the table of one page type's own fields. proto is BaseID (the page ID)
@@ -35,28 +36,17 @@ func deriveExtras(proto PageInterface) *extrasModel {
 		return nil
 	}
 
-	ct := proto.ContentType()
-	last := ct
-	if i := strings.LastIndex(ct, "."); i >= 0 {
-		last = ct[i+1:]
-	}
-	var sb []byte
-	for i, r := range last {
-		if r >= 'A' && r <= 'Z' {
-			if i > 0 {
-				sb = append(sb, '_')
-			}
-			sb = append(sb, byte(r-'A'+'a'))
-		} else {
-			sb = append(sb, byte(r))
-		}
-	}
-	table := string(sb)
-	if !strings.HasSuffix(table, "s") {
-		table += "s"
-	}
+	return &extrasModel{proto: reflect.StructOf(fields), table: extrasTable(proto.ContentType())}
+}
 
-	return &extrasModel{proto: reflect.StructOf(fields), table: table}
+// extrasTable names the table of a content type, "blog_article_page" for
+// "blog.ArticlePage". The package keeps it apart from other types and GoTail's own tables.
+func extrasTable(contentType string) string {
+	parts := strings.Split(contentType, ".")
+	for i, part := range parts {
+		parts[i] = schema.NamingStrategy{}.ColumnName("", part)
+	}
+	return strings.Join(parts, "_")
 }
 
 func lookupExtras(contentType string) (*extrasModel, bool) {

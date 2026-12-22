@@ -12,11 +12,11 @@ func blogView() string { return page.ViewName("blog.BlogPostPage") }
 
 func TestViewNaming(t *testing.T) {
 	registerTestTypes(t)
-	if got := blogView(); got != "page_blog_post_pages" {
-		t.Errorf("blog view = %q, want page_blog_post_pages", got)
+	if got := blogView(); got != "page_blog_blog_post_page" {
+		t.Errorf("blog view = %q, want page_blog_blog_post_page", got)
 	}
-	if got := page.ViewName("section.SectionPage"); got != "page_section_pages" {
-		t.Errorf("section view = %q, want page_section_pages", got)
+	if got := page.ViewName("section.SectionPage"); got != "page_section_section_page" {
+		t.Errorf("section view = %q, want page_section_section_page", got)
 	}
 	if got := page.ViewName("root.RootPage"); got != "" {
 		t.Errorf("a type with no extra fields must have no view, got %q", got)
@@ -241,4 +241,60 @@ func TestViewWithReservedColumnNames(t *testing.T) {
 	if len(got) != 1 || got[0].Order != 3 || got[0].From != "Kyiv" || got[0].Title != "Trip" {
 		t.Errorf("view rows = %+v", got)
 	}
+}
+
+func TestCreateViewsLeavesOtherViewsAlone(t *testing.T) {
+	store, _ := seedBlogPost(t)
+	db := store.DB()
+	if err := db.Exec("CREATE VIEW page_stats AS SELECT live, COUNT(*) AS n FROM pages p GROUP BY live").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE pages ADD COLUMN gone text").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE VIEW page_old AS SELECT p.gone FROM pages p JOIN section_section_page x ON x.base_id = p.id").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := page.CreateViews(db); err != nil {
+		t.Fatal(err)
+	}
+	if !db.Migrator().HasTable("page_stats") && db.Exec("SELECT * FROM page_stats").Error != nil {
+		t.Error("the project's own view is gone")
+	}
+	if db.Exec("SELECT * FROM page_old").Error == nil {
+		t.Error("the view of a type that is gone was kept")
+	}
+}
+
+type twinPage struct {
+	page.BasePage
+	Body string
+	ct   string
+}
+
+func (p twinPage) ContentType() string        { return p.ct }
+func (twinPage) AllowedParentTypes() []string { return nil }
+func (twinPage) AllowedChildTypes() []string  { return nil }
+func (twinPage) TemplatePath() string         { return "" }
+
+func TestPageTypesDoNotShareATable(t *testing.T) {
+	page.ResetPageTypes()
+	t.Cleanup(page.ResetPageTypes)
+	for ct, table := range map[string]string{
+		"blog.ArticlePage": "blog_article_page",
+		"news.ArticlePage": "news_article_page",
+		"models.HTMLPage":  "models_html_page",
+		"models.Page":      "models_page",
+	} {
+		page.RegisterPageType(&twinPage{ct: ct})
+		if got := page.ExtrasTableName(ct); got != table {
+			t.Errorf("%s is stored in %q, want %q", ct, got, table)
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("two types with one table were accepted")
+		}
+	}()
+	page.RegisterPageType(&twinPage{ct: "blog_article.Page"})
 }

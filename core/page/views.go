@@ -10,10 +10,12 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// viewPrefix marks generated views. CreateViews drops every view that starts with it.
-const viewPrefix = "page_"
+const (
+	viewPrefix = "page_"
+	viewJoin   = "x.base_id = p.id"
+)
 
-// ViewName returns the read view of contentType, e.g. "page_article_pages", or "" when
+// ViewName returns the read view of contentType, e.g. "page_blog_article_page", or "" when
 // the type has no extra fields.
 func ViewName(contentType string) string {
 	m, ok := lookupExtras(contentType)
@@ -55,27 +57,24 @@ func CreateViews(db *gorm.DB) error {
 	return nil
 }
 
-// dropManagedViews drops every view named with viewPrefix, so no stale view survives.
+// dropManagedViews drops every view with viewJoin in it, so no stale view survives.
 func dropManagedViews(ctx context.Context, db *gorm.DB) error {
 	var names []string
 	switch db.Dialector.Name() {
 	case "postgres":
 		if err := db.WithContext(ctx).
-			Raw("SELECT viewname FROM pg_views WHERE schemaname = current_schema()").
+			Raw("SELECT viewname FROM pg_views WHERE schemaname = current_schema() AND definition LIKE ?", "%"+viewJoin+"%").
 			Scan(&names).Error; err != nil {
 			return fmt.Errorf("page: listing views: %w", err)
 		}
 	default: // sqlite
 		if err := db.WithContext(ctx).
-			Raw("SELECT name FROM sqlite_master WHERE type = 'view'").
+			Raw("SELECT name FROM sqlite_master WHERE type = 'view' AND sql LIKE ?", "%"+viewJoin+"%").
 			Scan(&names).Error; err != nil {
 			return fmt.Errorf("page: listing views: %w", err)
 		}
 	}
 	for _, name := range names {
-		if !strings.HasPrefix(name, viewPrefix) {
-			continue
-		}
 		if err := db.WithContext(ctx).Exec("DROP VIEW IF EXISTS " + db.Statement.Quote(name)).Error; err != nil {
 			return fmt.Errorf("page: dropping view %s: %w", name, err)
 		}
@@ -108,7 +107,7 @@ func viewDDL(db *gorm.DB, contentType string) (string, error) {
 	}
 
 	return fmt.Sprintf(
-		"CREATE VIEW %s AS SELECT %s FROM pages p JOIN %s x ON x.base_id = p.id",
+		"CREATE VIEW %s AS SELECT %s FROM pages p JOIN %s x ON "+viewJoin,
 		db.Statement.Quote(view), strings.Join(selects, ", "), db.Statement.Quote(table),
 	), nil
 }
