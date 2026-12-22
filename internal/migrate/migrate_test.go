@@ -1,8 +1,13 @@
 package migrate_test
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/gotailhq/gotail/internal/migrate"
 	"github.com/gotailhq/gotail/internal/testutil"
@@ -37,5 +42,56 @@ func TestDatesAndTimesOfDayStayAsTyped(t *testing.T) {
 	}
 	if !got.Seen.Equal(now) {
 		t.Errorf("another time moved from %v to %v", now, got.Seen)
+	}
+}
+
+type sized struct {
+	ID       uint
+	Decimal  float64                 `gorm:"type:decimal(8,2);not null;default:0"`
+	Numeric  float64                 `gorm:"type:numeric(8, 2)"`
+	Whole    float64                 `gorm:"type:numeric(8)"`
+	Precise  float64                 `gorm:"precision:10;scale:2"`
+	Country  string                  `gorm:"type:char(2)"`
+	Name     string                  `gorm:"type:varchar(50);default:none"`
+	Doors    int                     `gorm:"size:16;default:4"`
+	Sold     bool                    `gorm:"not null;default:false"`
+	Unique   string                  `gorm:"uniqueIndex"`
+	Embedded struct{ Price float64 } `gorm:"embedded"`
+}
+
+type changes struct {
+	logger.Interface
+	made []string
+}
+
+func (c *changes) LogMode(logger.LogLevel) logger.Interface { return c }
+
+func (c *changes) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
+	if sql, _ := fc(); strings.HasPrefix(sql, "ALTER") || strings.HasPrefix(sql, "CREATE") {
+		c.made = append(c.made, sql)
+	}
+}
+
+func TestTablesAreLeftAloneTheSecondTime(t *testing.T) {
+	db := testutil.NewMemoryDB(t)
+	if err := migrate.Tables(db, &sized{}); err != nil {
+		t.Fatal(err)
+	}
+	seen := &changes{Interface: logger.Discard}
+	for _, again := range []*gorm.DB{db.Session(&gorm.Session{Logger: seen}), db.Session(&gorm.Session{Logger: seen}).Table("sizeds")} {
+		if err := migrate.Tables(again, &sized{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(seen.made) > 0 {
+		t.Errorf("the second time ran %q", seen.made)
+	}
+	want := sized{Decimal: 1.25, Numeric: 2.5, Whole: 3, Precise: 4.75, Country: "UA", Unique: "x"}
+	if err := db.Create(&want).Error; err != nil {
+		t.Fatal(err)
+	}
+	var got sized
+	if err := db.First(&got).Error; err != nil || got.Decimal != 1.25 || got.Precise != 4.75 || got.Country != "UA" || got.Name != "none" || got.Doors != 4 {
+		t.Errorf("read back %+v, %v", got, err)
 	}
 }
