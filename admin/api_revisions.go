@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -257,21 +256,20 @@ func (s *Server) apiPageRevisionDiff(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fromID, err1 := strconv.Atoi(r.URL.Query().Get("from"))
-	toID, err2 := strconv.Atoi(r.URL.Query().Get("to"))
-	if err1 != nil || err2 != nil || fromID == 0 || toID == 0 {
+	fromID, toID := parseID(r.URL.Query().Get("from")), parseID(r.URL.Query().Get("to"))
+	if fromID == 0 || toID == 0 {
 		apiError(w, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
 		return
 	}
 	ctx := r.Context()
-	for _, id := range []uint{uint(fromID), uint(toID)} {
+	for _, id := range []uint{fromID, toID} {
 		rev, err := s.revisions.GetRevision(ctx, id)
 		if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
 			apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
 			return
 		}
 	}
-	diffs, err := s.revisions.DiffRevisions(ctx, uint(fromID), uint(toID))
+	diffs, err := s.revisions.DiffRevisions(ctx, fromID, toID)
 	if err != nil {
 		s.fail(w, r, "comparing revisions", err)
 		return
@@ -285,18 +283,18 @@ func (s *Server) apiPageRevisionCompare(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	revID, err := strconv.Atoi(r.PathValue("revId"))
-	if err != nil || revID == 0 {
+	revID, ok := pathID(r, "revId")
+	if !ok {
 		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
 	ctx := r.Context()
-	rev, err := s.revisions.GetRevision(ctx, uint(revID))
+	rev, err := s.revisions.GetRevision(ctx, revID)
 	if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
 		apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
 		return
 	}
-	res, err := s.revisions.CompareWithLive(ctx, uint(revID))
+	res, err := s.revisions.CompareWithLive(ctx, revID)
 	if err != nil {
 		s.fail(w, r, "comparing revisions", err)
 		return
@@ -311,18 +309,18 @@ func (s *Server) apiPageRevisionRestore(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	revID, err := strconv.Atoi(r.PathValue("revId"))
-	if err != nil || revID == 0 {
+	revID, ok := pathID(r, "revId")
+	if !ok {
 		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
 	ctx := r.Context()
-	rev, err := s.revisions.GetRevision(ctx, uint(revID))
+	rev, err := s.revisions.GetRevision(ctx, revID)
 	if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
 		apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
 		return
 	}
-	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
+	if err := s.revisions.RestoreRevision(ctx, revID); err != nil {
 		s.saveError(w, r, err)
 		return
 	}

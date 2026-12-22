@@ -351,7 +351,7 @@ func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 		}
 		v.SetInt(i)
 	default:
-		u, err := strconv.ParseUint(text, 10, 64)
+		u, err := strconv.ParseUint(text, 10, 63)
 		if err != nil {
 			return errNotWhole
 		}
@@ -367,7 +367,7 @@ func numberRange(v reflect.Value) (low, high float64) {
 	case v.CanInt():
 		return -math.Ldexp(1, bits-1), math.Ldexp(1, bits-1) - 1
 	case v.CanUint():
-		return 0, math.Ldexp(1, bits) - 1
+		return 0, math.Ldexp(1, min(bits, 63)) - 1
 	case bits == 32:
 		return -math.MaxFloat32, math.MaxFloat32
 	}

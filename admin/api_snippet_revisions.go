@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"strconv"
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/snippet"
@@ -90,8 +89,8 @@ func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, 
 
 // snippetRevision loads a revision and checks that it belongs to this snippet. Without
 // the check any revision could be read or restored through this route.
-func (s *Server) snippetRevision(w http.ResponseWriter, r *http.Request, contentType string, id uint, revID int) (*versioning.Revision, bool) {
-	rev, err := s.revisions.GetRevision(r.Context(), uint(revID))
+func (s *Server) snippetRevision(w http.ResponseWriter, r *http.Request, contentType string, id uint, revID uint) (*versioning.Revision, bool) {
+	rev, err := s.revisions.GetRevision(r.Context(), revID)
 	if err != nil || rev.ContentType != contentType || rev.ObjectID != id {
 		apiError(w, http.StatusBadRequest, "Revision does not belong to this snippet.")
 		return nil, false
@@ -139,20 +138,19 @@ func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	fromID, err1 := strconv.Atoi(r.URL.Query().Get("from"))
-	toID, err2 := strconv.Atoi(r.URL.Query().Get("to"))
-	if err1 != nil || err2 != nil || fromID == 0 || toID == 0 {
+	fromID, toID := parseID(r.URL.Query().Get("from")), parseID(r.URL.Query().Get("to"))
+	if fromID == 0 || toID == 0 {
 		apiError(w, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
 		return
 	}
 	ctx := r.Context()
 	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
-	for _, rid := range []int{fromID, toID} {
+	for _, rid := range []uint{fromID, toID} {
 		if _, ok := s.snippetRevision(w, r, contentType, id, rid); !ok {
 			return
 		}
 	}
-	diffs, err := s.revisions.DiffRevisions(ctx, uint(fromID), uint(toID))
+	diffs, err := s.revisions.DiffRevisions(ctx, fromID, toID)
 	if err != nil {
 		s.fail(w, r, "comparing revisions", err)
 		return
@@ -166,8 +164,8 @@ func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	revID, err := strconv.Atoi(r.PathValue("revId"))
-	if err != nil || revID == 0 {
+	revID, ok := pathID(r, "revId")
+	if !ok {
 		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
@@ -175,7 +173,7 @@ func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Reques
 	if _, ok := s.snippetRevision(w, r, contentType, id, revID); !ok {
 		return
 	}
-	res, err := s.revisions.CompareWithLive(r.Context(), uint(revID))
+	res, err := s.revisions.CompareWithLive(r.Context(), revID)
 	if err != nil {
 		s.fail(w, r, "comparing revisions", err)
 		return
@@ -189,8 +187,8 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	revID, err := strconv.Atoi(r.PathValue("revId"))
-	if err != nil || revID == 0 {
+	revID, ok := pathID(r, "revId")
+	if !ok {
 		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
@@ -200,7 +198,7 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if err := s.revisions.RestoreRevision(ctx, uint(revID)); err != nil {
+	if err := s.revisions.RestoreRevision(ctx, revID); err != nil {
 		s.saveError(w, r, err)
 		return
 	}

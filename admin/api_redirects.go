@@ -204,8 +204,8 @@ func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	siteID, err := strconv.ParseUint(strings.TrimSpace(vals["site"]), 10, 64)
-	if err != nil || siteID == 0 {
+	siteID := parseID(vals["site"])
+	if siteID == 0 {
 		apiError(w, http.StatusBadRequest, "A site is required.")
 		return
 	}
@@ -264,13 +264,10 @@ func redirectFromValues(w http.ResponseWriter, vals map[string]string) (*redirec
 		Temporary: boolValue(vals["temporary"]),
 	}
 	if raw := strings.TrimSpace(vals["page"]); raw != "" {
-		id, err := strconv.ParseUint(raw, 10, 64)
-		if err != nil || id == 0 {
+		if rd.PageID = optionalID(raw); rd.PageID == nil {
 			apiError(w, http.StatusBadRequest, "invalid page")
 			return nil, false
 		}
-		pageID := uint(id)
-		rd.PageID = &pageID
 	}
 	return &rd, true
 }

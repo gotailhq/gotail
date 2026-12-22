@@ -33,12 +33,12 @@ func parseListPaging(r *http.Request) listPaging {
 	p := listPaging{Query: strings.TrimSpace(q.Get("q")), Page: 1}
 	if v := q.Get("page"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			p.Page = n
+			p.Page = min(n, 1<<31)
 		}
 	}
 	if v := q.Get("per_page"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			p.PerPage = n
+			p.PerPage = min(n, 1<<31)
 		} else {
 			p.PerPage = defaultPerPage
 		}
@@ -46,14 +46,10 @@ func parseListPaging(r *http.Request) listPaging {
 	if (p.Page > 1 || p.PerPage > 0) && p.PerPage == 0 {
 		p.PerPage = defaultPerPage
 	}
-	if v := q.Get("id"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			p.ID = uint(n)
-		}
-	}
+	p.ID = parseID(q.Get("id"))
 	for _, part := range strings.Split(q.Get("exclude"), ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(part)); err == nil && n > 0 {
-			p.Exclude = append(p.Exclude, uint(n))
+		if id := parseID(part); id != 0 {
+			p.Exclude = append(p.Exclude, id)
 		}
 	}
 	return p
@@ -416,14 +412,11 @@ func applyBaseFields(b *page.BasePage, vals map[string]string) {
 	}
 }
 
-// optionalID parses a row id from a form value, or returns nil when there is none.
 func optionalID(value string) *uint {
-	n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
-	if err != nil || n == 0 {
-		return nil
+	if id := parseID(value); id != 0 {
+		return &id
 	}
-	id := uint(n)
-	return &id
+	return nil
 }
 
 // loadPage loads the page in the route and its concrete type, or answers with an error.

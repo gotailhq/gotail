@@ -188,11 +188,18 @@ func humanBytes(n int64) string {
 
 // pathID reads a numeric path parameter.
 func pathID(r *http.Request, name string) (uint, bool) {
-	n, err := strconv.ParseUint(r.PathValue(name), 10, 64)
-	if err != nil || n == 0 {
-		return 0, false
+	id := parseID(r.PathValue(name))
+	return id, id != 0
+}
+
+// parseID reads the id of a row, or returns 0. SQLite would store one of more than 63 bits
+// as a fraction, and then fail to read the whole table.
+func parseID(text string) uint {
+	n, err := strconv.ParseUint(strings.TrimSpace(text), 10, 63)
+	if err != nil {
+		return 0
 	}
-	return uint(n), true
+	return uint(n)
 }
 
 // routeID is pathID for the {id} of an object, or answers with an error.
@@ -204,7 +211,6 @@ func routeID(w http.ResponseWriter, r *http.Request, what string) (uint, bool) {
 	return id, ok
 }
 
-// loadError reports an object that could not be loaded.
 func (s *Server) loadError(w http.ResponseWriter, r *http.Request, err error, what string) {
 	if notFound(err) {
 		apiError(w, http.StatusNotFound, what+" not found")

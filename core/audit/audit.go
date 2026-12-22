@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -100,6 +101,9 @@ func (s *Store) Record(ctx context.Context, e Entry) error {
 	}
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = time.Now().UTC()
+	}
+	if e.ObjectID != nil && *e.ObjectID > math.MaxInt64 {
+		e.ObjectID = nil // one such number, and SQLite cannot read the log any more
 	}
 	// A second line of defence: anyone with audit:view can read the log.
 	e.Details = scrub(e)

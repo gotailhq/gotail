@@ -184,8 +184,8 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site
 	if !hostname.MatchString(host) && net.ParseIP(host) == nil {
 		return refuse("Hostname must be a name such as example.com, without https:// or a path.")
 	}
-	rootID, err := strconv.ParseUint(in.RootPage, 10, 64)
-	if err != nil || rootID == 0 {
+	rootID := parseID(in.RootPage)
+	if rootID == 0 {
 		return refuse("Root page is required.")
 	}
 	var root page.BasePage

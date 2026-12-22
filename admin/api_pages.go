@@ -70,8 +70,8 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 
 	var section *page.BasePage
 	if q := r.URL.Query().Get("parent_id"); q != "" {
-		id, err := strconv.ParseUint(q, 10, 64)
-		if err != nil || id == 0 {
+		id := parseID(q)
+		if id == 0 {
 			apiError(w, http.StatusBadRequest, "invalid parent_id")
 			return
 		}
@@ -197,8 +197,8 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Title = strings.TrimSpace(in.Title)
 	in.Slug = strings.TrimSpace(in.Slug)
-	parentID, err := strconv.Atoi(in.Parent)
-	if err != nil || in.ContentType == "" || in.Title == "" || in.Slug == "" {
+	parentID := parseID(in.Parent)
+	if parentID == 0 && in.Parent != "0" || in.ContentType == "" || in.Title == "" || in.Slug == "" {
 		apiError(w, http.StatusBadRequest, "Parent, page type, title and slug are required.")
 		return
 	}

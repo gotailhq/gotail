@@ -188,11 +188,7 @@ func (s *Server) auditFilter(w http.ResponseWriter, r *http.Request) (audit.Filt
 		Page:       paging.Page,
 		PerPage:    paging.PerPage,
 	}
-	if id := r.URL.Query().Get("user_id"); id != "" {
-		if n, err := strconv.Atoi(id); err == nil && n > 0 {
-			filter.UserID = uint(n)
-		}
-	}
+	filter.UserID = parseID(r.URL.Query().Get("user_id"))
 
 	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
 		from, err := parseAuditTime(raw, false)
