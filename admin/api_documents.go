@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/gotailhq/gotail/core/media"
@@ -110,20 +109,29 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		uploadStoreError(w, err)
 		return
 	}
+	auditObject(r, "document", doc.ID, doc.Title)
 	s.searchDocument(r.Context(), doc.ID)
 	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(doc)})
 }
 
+func (s *Server) loadDocument(w http.ResponseWriter, r *http.Request) (media.DocumentModel, bool) {
+	id, ok := routeID(w, r, "document")
+	if !ok {
+		return nil, false
+	}
+	m, err := s.mediaStore.DocumentByID(r.Context(), id)
+	if err != nil {
+		loadError(w, err, "document")
+		return nil, false
+	}
+	auditObject(r, "document", id, m.Base().Title)
+	return m, true
+}
+
 // apiDocumentGet returns one document and its edit form.
 func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid document id")
-		return
-	}
-	m, err := s.mediaStore.DocumentByID(r.Context(), uint(id))
-	if err != nil {
-		apiError(w, http.StatusNotFound, "document not found")
+	m, ok := s.loadDocument(w, r)
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, H{
@@ -134,18 +142,12 @@ func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {
 
 // apiDocumentUpdate edits a document. A field missing from the body is left alone.
 func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid document id")
+	m, ok := s.loadDocument(w, r)
+	if !ok {
 		return
 	}
 	var in map[string]string
 	if !readJSON(w, r, &in) {
-		return
-	}
-	m, err := s.mediaStore.DocumentByID(r.Context(), uint(id))
-	if err != nil {
-		apiError(w, http.StatusNotFound, "document not found")
 		return
 	}
 	if title, carried := in["title"]; carried {
@@ -170,15 +172,15 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 
 // apiDocumentDelete removes a document record and its file.
 func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid document id")
+	m, ok := s.loadDocument(w, r)
+	if !ok {
 		return
 	}
-	if err := s.mediaStore.DeleteDocument(r.Context(), uint(id)); err != nil {
+	id := m.Base().ID
+	if err := s.mediaStore.DeleteDocument(r.Context(), id); err != nil {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
-	s.searchDocumentRemoved(r.Context(), uint(id))
+	s.searchDocumentRemoved(r.Context(), id)
 	w.WriteHeader(http.StatusNoContent)
 }

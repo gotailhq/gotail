@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"strconv"
 	"strings"
 	"time"
 
@@ -182,21 +181,11 @@ func (s *Server) apiSnippetNewForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
-	reg, ok := s.snippetReg(w, r)
+	reg, inst, ok := s.loadSnippet(w, r)
 	if !ok {
 		return
 	}
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid snippet id")
-		return
-	}
-	inst := freshInstance(reg)
-	if err := s.db.WithContext(r.Context()).First(inst.Interface(), id).Error; err != nil {
-		apiError(w, http.StatusNotFound, "snippet not found")
-		return
-	}
-	writeJSON(w, http.StatusOK, H{"id": id, "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
+	writeJSON(w, http.StatusOK, H{"id": snippetID(inst), "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
 func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
@@ -218,8 +207,36 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		saveError(w, err, http.StatusInternalServerError)
 		return
 	}
+	auditObject(r, "snippet", snippetID(inst), snippetName(reg, inst))
 	s.recordSnippetRevision(r.Context(), reg, inst, "Created")
 	writeJSON(w, http.StatusCreated, H{"id": snippetID(inst)})
+}
+
+func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.Registration, reflect.Value, bool) {
+	reg, ok := s.snippetReg(w, r)
+	if !ok {
+		return nil, reflect.Value{}, false
+	}
+	id, ok := routeID(w, r, "snippet")
+	if !ok {
+		return nil, reflect.Value{}, false
+	}
+	inst, err := s.snippetInstance(r.Context(), reg, id)
+	if err != nil {
+		loadError(w, err, "snippet")
+		return nil, reflect.Value{}, false
+	}
+	auditObject(r, "snippet", id, snippetName(reg, inst))
+	return reg, inst, true
+}
+
+// snippetName is the type and what the first column of its list shows.
+func snippetName(reg *snippet.Registration, inst reflect.Value) string {
+	if names := reg.Proto.ListFields(); len(names) > 0 {
+		f, _ := formfield.FindAny(inst.Elem().Type(), names[0])
+		return reg.DisplayName + ": " + cellText(f, inst.Elem().FieldByIndex(f.Index))
+	}
+	return reg.DisplayName
 }
 
 // saveSnippet stores a snippet, tells the hooks and updates the search index.
@@ -243,18 +260,8 @@ func snippetID(inst reflect.Value) uint {
 }
 
 func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
-	reg, ok := s.snippetReg(w, r)
+	reg, inst, ok := s.loadSnippet(w, r)
 	if !ok {
-		return
-	}
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid snippet id")
-		return
-	}
-	inst := freshInstance(reg)
-	if err := s.db.WithContext(r.Context()).First(inst.Interface(), id).Error; err != nil {
-		apiError(w, http.StatusNotFound, "snippet not found")
 		return
 	}
 	var vals map[string]string
@@ -274,24 +281,16 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
-	reg, ok := s.snippetReg(w, r)
+	reg, inst, ok := s.loadSnippet(w, r)
 	if !ok {
 		return
 	}
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid snippet id")
-		return
-	}
-	inst := freshInstance(reg)
-	// Read first, so that the hook can be told what the deleted row held.
-	_ = s.db.WithContext(r.Context()).First(inst.Interface(), id).Error
-	if err := s.db.WithContext(r.Context()).Delete(inst.Interface(), id).Error; err != nil {
+	if err := s.db.WithContext(r.Context()).Delete(inst.Interface()).Error; err != nil {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, inst.Interface())
-	s.searchSnippetRemoved(r.Context(), reg.Proto.TableName(), uint(id))
+	s.searchSnippetRemoved(r.Context(), reg.Proto.TableName(), snippetID(inst))
 	w.WriteHeader(http.StatusNoContent)
 }
 

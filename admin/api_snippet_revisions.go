@@ -61,11 +61,10 @@ func (s *Server) snippetRestoreWriter(ctx context.Context, table string, id uint
 // recordSnippetRevision stores a snippet's current content as a revision, unless the
 // latest one is identical. The status is always "published": a snippet has no draft.
 func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registration, inst reflect.Value, comment string) {
-	id := snippetID(inst)
+	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
 	if id == 0 {
 		return
 	}
-	contentType := snippetContentType(reg.Proto.TableName())
 	data := contentSnapshot(snippetFormFields(reg, inst))
 	if s.revisionMatchesLatest(ctx, contentType, id, data) {
 		return
@@ -88,30 +87,6 @@ func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, 
 	return errA == nil && errB == nil && string(a) == string(b)
 }
 
-// loadSnippetTarget resolves the route's snippet type and id, or answers with an error.
-func (s *Server) loadSnippetTarget(w http.ResponseWriter, r *http.Request) (*snippet.Registration, uint, bool) {
-	reg, ok := s.snippetReg(w, r)
-	if !ok {
-		return nil, 0, false
-	}
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid snippet id")
-		return nil, 0, false
-	}
-	var found int64
-	err = s.db.WithContext(r.Context()).Model(reg.Proto).Where("id = ?", id).Count(&found).Error
-	if err != nil {
-		apiError(w, http.StatusInternalServerError, "looking up snippet: "+err.Error())
-		return nil, 0, false
-	}
-	if found == 0 {
-		apiError(w, http.StatusNotFound, "snippet not found")
-		return nil, 0, false
-	}
-	return reg, uint(id), true
-}
-
 // snippetRevision loads a revision and checks that it belongs to this snippet. Without
 // the check any revision could be read or restored through this route.
 func (s *Server) snippetRevision(w http.ResponseWriter, r *http.Request, contentType string, id uint, revID int) (*versioning.Revision, bool) {
@@ -125,12 +100,12 @@ func (s *Server) snippetRevision(w http.ResponseWriter, r *http.Request, content
 
 // apiSnippetRevisions lists a snippet's revisions, newest first.
 func (s *Server) apiSnippetRevisions(w http.ResponseWriter, r *http.Request) {
-	reg, id, ok := s.loadSnippetTarget(w, r)
+	reg, inst, ok := s.loadSnippet(w, r)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
-	contentType := snippetContentType(reg.Proto.TableName())
+	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
 	revs, err := s.revisions.ListRevisions(ctx, contentType, id)
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, "listing revisions: "+err.Error())
@@ -159,7 +134,7 @@ func (s *Server) apiSnippetRevisions(w http.ResponseWriter, r *http.Request) {
 
 // apiSnippetRevisionDiff diffs two revisions of the same snippet.
 func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) {
-	reg, id, ok := s.loadSnippetTarget(w, r)
+	reg, inst, ok := s.loadSnippet(w, r)
 	if !ok {
 		return
 	}
@@ -170,7 +145,7 @@ func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ctx := r.Context()
-	contentType := snippetContentType(reg.Proto.TableName())
+	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
 	for _, rid := range []int{fromID, toID} {
 		if _, ok := s.snippetRevision(w, r, contentType, id, rid); !ok {
 			return
@@ -190,7 +165,7 @@ func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) 
 
 // apiSnippetRevisionCompare diffs one revision against the snippet's current content.
 func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Request) {
-	reg, id, ok := s.loadSnippetTarget(w, r)
+	reg, inst, ok := s.loadSnippet(w, r)
 	if !ok {
 		return
 	}
@@ -199,7 +174,7 @@ func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Reques
 		apiError(w, http.StatusBadRequest, "invalid revision id")
 		return
 	}
-	contentType := snippetContentType(reg.Proto.TableName())
+	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
 	if _, ok := s.snippetRevision(w, r, contentType, id, revID); !ok {
 		return
 	}
@@ -217,7 +192,7 @@ func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Reques
 
 // apiSnippetRevisionRestore makes a revision the snippet's content again.
 func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Request) {
-	reg, id, ok := s.loadSnippetTarget(w, r)
+	reg, inst, ok := s.loadSnippet(w, r)
 	if !ok {
 		return
 	}
@@ -227,7 +202,7 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ctx := r.Context()
-	contentType := snippetContentType(reg.Proto.TableName())
+	contentType, id := snippetContentType(reg.Proto.TableName()), snippetID(inst)
 	rev, ok := s.snippetRevision(w, r, contentType, id, revID)
 	if !ok {
 		return
@@ -239,6 +214,5 @@ func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Reques
 	if inst, err := s.snippetInstance(ctx, reg, id); err == nil {
 		s.recordSnippetRevision(ctx, reg, inst, fmt.Sprintf("Restored revision #%d", rev.ID))
 	}
-	Audit(r, fmt.Sprintf("Restored revision #%d of %s #%d", rev.ID, reg.Proto.TableName(), id))
 	writeJSON(w, http.StatusOK, H{"message": "Revision restored"})
 }

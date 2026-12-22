@@ -14,7 +14,6 @@ import (
 // apiLogin checks the credentials and sets the session cookie. A failed sign-in has no
 // session to attribute it to, so the attempted email is recorded instead.
 func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
-	skipped(r) // recorded below
 	var in struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
@@ -66,7 +65,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		ObjectType: "user",
 		ObjectID:   userIDPtr(user.ID),
 		Status:     http.StatusOK,
-		Details:    jsonDetails("Signed in", ""),
+		Details:    audit.Details("Signed in", nil),
 	})
 	writeJSON(w, http.StatusOK, H{"user": H{
 		"id":           user.ID,
@@ -85,7 +84,7 @@ func (s *Server) recordFailedLogin(w http.ResponseWriter, r *http.Request, email
 		Action:     audit.ActionLoginFailed,
 		ObjectType: "user",
 		Status:     http.StatusUnauthorized,
-		Details:    jsonDetails("Failed sign-in for "+email, `{"email":`+strconv.Quote(email)+`,"reason":`+strconv.Quote(reason)+`}`),
+		Details:    audit.Details("Failed sign-in for "+email, map[string]any{"email": email, "reason": reason}),
 	})
 }
 
@@ -95,9 +94,8 @@ func (s *Server) recordRateLimitedLogin(w http.ResponseWriter, r *http.Request, 
 		Action:     audit.ActionLoginFailed,
 		ObjectType: "user",
 		Status:     http.StatusTooManyRequests,
-		Details: jsonDetails("Throttled sign-in for "+email,
-			`{"email":`+strconv.Quote(email)+`,"reason":"too many failed attempts","retry_after_seconds":`+
-				strconv.Itoa(retryAfterSeconds(wait))+`}`),
+		Details: audit.Details("Throttled sign-in for "+email,
+			map[string]any{"email": email, "reason": "too many failed attempts", "retry_after_seconds": retryAfterSeconds(wait)}),
 	})
 }
 
@@ -115,7 +113,6 @@ func waitText(d time.Duration) string {
 
 // apiLogout ends the session and clears the cookie.
 func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
-	skipped(r)
 	if sess := currentSession(r); sess != nil {
 		id := sess.UserID
 		s.record(r, audit.Entry{
@@ -124,7 +121,7 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 			ObjectType: "user",
 			ObjectID:   &id,
 			Status:     http.StatusNoContent,
-			Details:    jsonDetails("Signed out", ""),
+			Details:    audit.Details("Signed out", nil),
 		})
 	}
 	token, _ := r.Cookie(auth.SessionCookieName)

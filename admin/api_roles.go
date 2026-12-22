@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"gorm.io/gorm"
-
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
@@ -244,6 +242,7 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	auditObject(r, "group", 0, form.Label)
 	writeJSON(w, http.StatusCreated, form)
 }
 
@@ -339,13 +338,10 @@ func (s *Server) loadRole(w http.ResponseWriter, r *http.Request) (*rbac.Role, b
 	}
 	role, err := s.roles.Role(name)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			apiError(w, http.StatusNotFound, "group not found")
-			return nil, false
-		}
-		apiError(w, http.StatusInternalServerError, err.Error())
+		loadError(w, err, "group")
 		return nil, false
 	}
+	auditObject(r, "group", 0, role.Label())
 	return role, true
 }
 

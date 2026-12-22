@@ -10,7 +10,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"gorm.io/gorm"
+
 	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
 )
 
 // H is a JSON object, the shape the API answers with.
@@ -103,6 +106,24 @@ func pathID(r *http.Request, name string) (uint, bool) {
 		return 0, false
 	}
 	return uint(n), true
+}
+
+// routeID is pathID for the {id} of an object, or answers with an error.
+func routeID(w http.ResponseWriter, r *http.Request, what string) (uint, bool) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		apiError(w, http.StatusBadRequest, "invalid "+what+" id")
+	}
+	return id, ok
+}
+
+// loadError reports an object that could not be loaded.
+func loadError(w http.ResponseWriter, err error, what string) {
+	if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, page.ErrNotFound) {
+		apiError(w, http.StatusNotFound, what+" not found")
+		return
+	}
+	apiError(w, http.StatusInternalServerError, "loading "+what+": "+err.Error())
 }
 
 type middleware = func(http.Handler) http.Handler

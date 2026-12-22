@@ -246,6 +246,9 @@ func TestBulkActionNeedsItsOwnPermission(t *testing.T) {
 	if code, _, _ := bulk(t, env, mover, "delete", []uint{id}, nil); code != http.StatusForbidden {
 		t.Errorf("delete without page:delete: %d, want 403", code)
 	}
+	if _, total := auditRows(t, env, env.admin, "action=access.denied"); total != 2 {
+		t.Errorf("the two refusals have %d audit entries, want 2", total)
+	}
 	if code, results, body := bulk(t, env, mover, "move", []uint{id}, map[string]any{"parent": home}); code != http.StatusOK || len(results) != 1 || !results[0].OK {
 		t.Errorf("move with page:move: %d %+v %v", code, results, body)
 	}

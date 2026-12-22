@@ -88,14 +88,23 @@ func (s *Server) apiSiteNewForm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"fields": fields})
 }
 
-func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.idParam(w, r)
+func (s *Server) loadSite(w http.ResponseWriter, r *http.Request) (*page.Site, bool) {
+	id, ok := routeID(w, r, "site")
 	if !ok {
-		return
+		return nil, false
 	}
 	site, err := s.pages.GetSite(r.Context(), id)
 	if err != nil {
-		apiError(w, http.StatusNotFound, "site not found")
+		loadError(w, err, "site")
+		return nil, false
+	}
+	auditObject(r, "site", id, site.Hostname)
+	return site, true
+}
+
+func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.loadSite(w, r)
+	if !ok {
 		return
 	}
 	fields, err := s.siteFormFields(r.Context(), site, site.Hostname, site.SiteName, site.IsDefaultSite, strconv.FormatUint(uint64(site.RootPageID), 10))
@@ -103,7 +112,7 @@ func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"id": id, "fields": fields})
+	writeJSON(w, http.StatusOK, H{"id": site.ID, "fields": fields})
 }
 
 func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
@@ -115,24 +124,20 @@ func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	auditObject(r, "site", site.ID, site.Hostname)
 	writeJSON(w, http.StatusCreated, H{"id": site.ID})
 }
 
 func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.idParam(w, r)
+	existing, ok := s.loadSite(w, r)
 	if !ok {
-		return
-	}
-	existing, err := s.pages.GetSite(r.Context(), id)
-	if err != nil {
-		apiError(w, http.StatusNotFound, "site not found")
 		return
 	}
 	site, ok := s.siteFromBody(w, r)
 	if !ok {
 		return
 	}
-	site.ID = id
+	site.ID = existing.ID
 	site.Port = existing.Port // port is not edited in the form
 	if err := s.pages.UpdateSite(r.Context(), site); err != nil {
 		apiError(w, http.StatusBadRequest, err.Error())
@@ -142,12 +147,12 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.idParam(w, r)
+	site, ok := s.loadSite(w, r)
 	if !ok {
 		return
 	}
-	if err := s.pages.DeleteSite(r.Context(), id); err != nil {
-		apiError(w, http.StatusNotFound, "site not found")
+	if err := s.pages.DeleteSite(r.Context(), site.ID); err != nil {
+		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -188,15 +193,6 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site
 		RootPageID:    uint(rootID),
 		IsDefaultSite: in.IsDefaultSite,
 	}, true
-}
-
-func (s *Server) idParam(w http.ResponseWriter, r *http.Request) (uint, bool) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid site id")
-		return 0, false
-	}
-	return uint(id), true
 }
 
 // apiSettings returns the overview that the Settings page is built from.

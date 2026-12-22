@@ -64,10 +64,13 @@ func (s *Server) requirePerm(perm rbac.Perm) middleware {
 				next.ServeHTTP(w, r)
 				return
 			}
-			id := sess.UserID
-			s.recordAction(r, &id, audit.ActionViewForbidden, "permission", nil, http.StatusForbidden,
-				"Refused "+perm.Key()+" on "+r.Method+" "+routePattern(r))
-			apiError(w, http.StatusForbidden, "permission denied")
+			s.refusePerm(w, r, perm)
 		})
 	}
+}
+
+func (s *Server) refusePerm(w http.ResponseWriter, r *http.Request, perm rbac.Perm) {
+	s.recordAction(r, sessionUserID(r), audit.ActionViewForbidden, "permission", nil, http.StatusForbidden,
+		"Refused "+perm.Key()+" on "+r.Method+" "+routePattern(r))
+	apiError(w, http.StatusForbidden, "permission denied")
 }

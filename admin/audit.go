@@ -2,8 +2,8 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/gotailhq/gotail/core/audit"
@@ -14,10 +14,11 @@ import (
 
 // auditState carries what a handler says about its request to the audit middleware.
 type auditState struct {
-	summary  string
-	details  string
-	recorded bool // a row was already written where the event happened
-	skip     bool
+	kind, name string // the object, such as "page" and its title
+	objectID   uint
+	summary    string
+	details    map[string]any
+	recorded   bool // a row was already written where the event happened
 }
 
 // auditStateOf returns the request's audit state, or nil when it is not being audited.
@@ -26,11 +27,11 @@ func auditStateOf(r *http.Request) *auditState {
 	return st
 }
 
-// Audit adds a summary, and optionally extra JSON, to the request's audit entry. The
+// Audit adds a summary, and optionally names and values, to the request's audit entry. The
 // action, the account and the outcome are recorded either way.
 //
-//	admin.Audit(r, "Deleted the author", `{"name":"Anna"}`)
-func Audit(r *http.Request, summary string, details ...string) {
+//	admin.Audit(r, "Sent the report", "to", "anna@example.com")
+func Audit(r *http.Request, summary string, details ...any) {
 	if r == nil {
 		return
 	}
@@ -38,17 +39,36 @@ func Audit(r *http.Request, summary string, details ...string) {
 	if st == nil {
 		return
 	}
-	st.summary = summary
-	if len(details) > 0 {
-		st.details = strings.Join(details, " ")
+	st.summary, st.details = summary, map[string]any{}
+	for i := 0; i+1 < len(details); i += 2 {
+		st.details[fmt.Sprint(details[i])] = details[i+1]
 	}
 }
 
-// skipped marks a request as recorded by its handler, so the middleware adds no entry.
-func skipped(r *http.Request) {
+// auditObject names the object of a request for its audit entry. kind is what a person
+// would call it. An id of 0 leaves the one in the route.
+func auditObject(r *http.Request, kind string, id uint, name string) {
 	if st := auditStateOf(r); st != nil {
-		st.skip = true
+		st.kind, st.objectID, st.name = kind, id, name
 	}
+}
+
+var auditVerbs = map[string]string{
+	"create": "Created", "update": "Changed", "delete": "Deleted", "upload": "Uploaded",
+	"publish": "Published", "unpublish": "Unpublished", "move": "Moved",
+	"restore": "Restored an earlier version of",
+}
+
+// auditSummary words an action on an object, such as "Published page “Home”".
+func auditSummary(action, kind, name string, failed bool) string {
+	verb, object := action[strings.LastIndex(action, ".")+1:], kind
+	if name != "" {
+		object += " “" + name + "”"
+	}
+	if failed {
+		return "Could not " + verb + " " + object
+	}
+	return auditVerbs[verb] + " " + object
 }
 
 // record writes one audit entry. A failure is only logged: it must never fail the action.
@@ -81,22 +101,8 @@ func (s *Server) recordAction(r *http.Request, userID *uint, action, objectType 
 		ObjectID:   objectID,
 		Status:     status,
 	}
-	if summary != "" {
-		entry.Details = jsonDetails(summary, "")
-	}
+	entry.Details = audit.Details(summary, nil)
 	s.record(r, entry)
-}
-
-// jsonDetails builds the Details column: a summary plus optional extra JSON.
-func jsonDetails(summary, extra string) string {
-	switch {
-	case summary == "":
-		return extra
-	case extra == "":
-		return `{"summary":` + strconv.Quote(summary) + `}`
-	default:
-		return `{"summary":` + strconv.Quote(summary) + `,` + strings.TrimPrefix(strings.TrimSpace(extra), "{")
-	}
 }
 
 // auditMiddleware records state-changing requests once the handler has finished, so that
@@ -113,7 +119,7 @@ func (s *Server) auditMiddleware() middleware {
 			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 				return // reads are not audited
 			}
-			if st.skip || st.recorded {
+			if st.recorded {
 				return
 			}
 			sess := currentSession(r)
@@ -121,10 +127,9 @@ func (s *Server) auditMiddleware() middleware {
 				return // unauthenticated: nothing to attribute
 			}
 			info := routeInfoFor(r)
-			if info.Action == "" {
-				return
+			if st.objectID != 0 {
+				info.ObjectID = &st.objectID
 			}
-
 			id := sess.UserID
 			status := wrapped.status
 			if status == 0 {
@@ -137,9 +142,10 @@ func (s *Server) auditMiddleware() middleware {
 				ObjectID:   info.ObjectID,
 				Status:     status,
 			}
-			if st.summary != "" || st.details != "" {
-				entry.Details = jsonDetails(st.summary, st.details)
+			if st.summary == "" && st.name != "" {
+				st.summary = auditSummary(info.Action, st.kind, st.name, status >= 400)
 			}
+			entry.Details = audit.Details(st.summary, st.details)
 			s.record(r, entry)
 		})
 	}
@@ -153,9 +159,10 @@ type routeInfo struct {
 }
 
 // routeAction maps a route pattern, without its method, to its audit action and object
-// type. deriveAction names the routes that are missing here.
+// type. Extension routes are named after the extension.
 var routeAction = map[string]routeInfo{
 	"/admin/api/pages":                                           {Action: "page.create", ObjectType: "page"},
+	"/admin/api/pages/bulk":                                      {Action: "page.bulk", ObjectType: "page"},
 	"/admin/api/pages/{id}":                                      {Action: "page.update", ObjectType: "page"},
 	"/admin/api/pages/{id}/publish":                              {Action: "page.publish", ObjectType: "page"},
 	"/admin/api/pages/{id}/unpublish":                            {Action: "page.unpublish", ObjectType: "page"},
@@ -163,10 +170,8 @@ var routeAction = map[string]routeInfo{
 	"/admin/api/snippets/{table}":                                {Action: "snippet.create", ObjectType: "snippet"},
 	"/admin/api/snippets/{table}/{id}":                           {Action: "snippet.update", ObjectType: "snippet"},
 	"/admin/api/snippets/{table}/{id}/revisions/{revId}/restore": {Action: "snippet.revision.restore", ObjectType: "snippet"},
-	"/admin/api/media":                                           {Action: "media.create", ObjectType: "media"},
 	"/admin/api/media/upload":                                    {Action: "media.upload", ObjectType: "media"},
 	"/admin/api/media/{id}":                                      {Action: "media.update", ObjectType: "media"},
-	"/admin/api/documents":                                       {Action: "document.create", ObjectType: "document"},
 	"/admin/api/documents/upload":                                {Action: "document.upload", ObjectType: "document"},
 	"/admin/api/documents/{id}":                                  {Action: "document.update", ObjectType: "document"},
 	"/admin/api/users":                                           {Action: "user.create", ObjectType: "user"},
@@ -176,6 +181,8 @@ var routeAction = map[string]routeInfo{
 	"/admin/api/settings/{table}":                                {Action: "setting.update", ObjectType: "setting"},
 	"/admin/api/sites":                                           {Action: "site.create", ObjectType: "site"},
 	"/admin/api/sites/{id}":                                      {Action: "site.update", ObjectType: "site"},
+	"/admin/api/redirects":                                       {Action: "redirect.create", ObjectType: "redirect"},
+	"/admin/api/redirects/{id}":                                  {Action: "redirect.update", ObjectType: "redirect"},
 }
 
 // deleteAction gives a deletion its own verb, since it shares a route with the update.
@@ -187,9 +194,6 @@ func deleteAction(info routeInfo) routeInfo {
 	info.Action = verb
 	return info
 }
-
-// objectBodyKeys are the form fields that may name the object when the path has no id.
-var objectBodyKeys = []string{"parent", "page_id", "user_id", "id"}
 
 // routePattern is the matched route without its method.
 func routePattern(r *http.Request) string {
@@ -204,77 +208,26 @@ func routeInfoFor(r *http.Request) routeInfo {
 	full := routePattern(r)
 	info, known := routeAction[full]
 	if !known {
-		info = deriveAction(full, r.Method)
+		info = extensionInfo(full, r.Method)
 	}
 	if r.Method == http.MethodDelete {
 		info = deleteAction(info)
 	}
 
-	if info.ObjectType != "" {
-		if id, ok := firstEntityID(r); ok {
-			info.ObjectID = &id
-		} else if id := bodyEntityID(r); id != 0 {
-			info.ObjectID = &id
-		}
+	if id, ok := pathID(r, "id"); ok {
+		info.ObjectID = &id
 	}
 	return info
 }
 
-// deriveAction names a route that is not in routeAction.
-func deriveAction(fullPath, method string) routeInfo {
+// extensionInfo names a request to an extension, such as "ext.charts.create".
+func extensionInfo(pattern, method string) routeInfo {
+	name, _, _ := strings.Cut(strings.TrimPrefix(pattern, "/admin/api/ext/"), "/")
 	verb := "create"
-	switch method {
-	case http.MethodPut, http.MethodPatch:
+	if method == http.MethodPut || method == http.MethodPatch {
 		verb = "update"
-	case http.MethodDelete:
-		verb = "delete"
 	}
-	segments := strings.Split(strings.TrimPrefix(fullPath, "/admin/api/"), "/")
-	if len(segments) == 0 || segments[0] == "" {
-		return routeInfo{}
-	}
-	object := segments[0]
-	action := object + "." + verb
-	// A literal sub-resource names the action: /pages/{id}/revisions is pages.revisions.
-	params := 0
-	for _, seg := range segments[1:] {
-		if strings.HasPrefix(seg, "{") {
-			params++
-			continue
-		}
-		action = object + "." + seg
-	}
-	if params > 1 && len(segments) > 1 {
-		action = object + "." + verb
-	}
-	return routeInfo{Action: action, ObjectType: object}
-}
-
-// firstEntityID returns the {id} path parameter. A revision's own id is {revId}.
-func firstEntityID(r *http.Request) (uint, bool) {
-	v := r.PathValue("id")
-	if v == "" {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(v, 10, 64)
-	if err != nil || n == 0 {
-		return 0, false
-	}
-	return uint(n), true
-}
-
-// bodyEntityID reads the object id from a form body. It does not look into a JSON body.
-func bodyEntityID(r *http.Request) uint {
-	for _, key := range objectBodyKeys {
-		v := r.PostFormValue(key)
-		if v == "" {
-			continue
-		}
-		if n, err := strconv.ParseUint(v, 10, 64); err == nil && n > 0 {
-			return uint(n)
-		}
-	}
-	return 0
+	return routeInfo{Action: "ext." + name + "." + verb, ObjectType: name}
 }
 
 func userIDPtr(id uint) *uint { return &id }

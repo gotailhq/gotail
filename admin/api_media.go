@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/gotailhq/gotail/core/media"
@@ -209,6 +208,7 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 		uploadStoreError(w, err)
 		return
 	}
+	auditObject(r, "image", img.ID, img.Title)
 	s.searchImage(r.Context(), img.ID)
 	row, err := s.mediaRowFrom(r.Context(), img)
 	if err != nil {
@@ -217,16 +217,24 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"image": row})
 }
 
+func (s *Server) loadImage(w http.ResponseWriter, r *http.Request) (media.ImageModel, bool) {
+	id, ok := routeID(w, r, "image")
+	if !ok {
+		return nil, false
+	}
+	m, err := s.mediaStore.ImageByID(r.Context(), id)
+	if err != nil {
+		loadError(w, err, "image")
+		return nil, false
+	}
+	auditObject(r, "image", id, m.Base().Title)
+	return m, true
+}
+
 // apiMediaGet returns one image and its edit form.
 func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid image id")
-		return
-	}
-	m, err := s.mediaStore.ImageByID(r.Context(), uint(id))
-	if err != nil {
-		apiError(w, http.StatusNotFound, "image not found")
+	m, ok := s.loadImage(w, r)
+	if !ok {
 		return
 	}
 	row, err := s.mediaRowFrom(r.Context(), m.Base())
@@ -242,18 +250,12 @@ func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
 // apiMediaUpdate edits an image. A field missing from the body is left alone, because the
 // media list sends the alt text alone.
 func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid image id")
+	m, ok := s.loadImage(w, r)
+	if !ok {
 		return
 	}
 	var in map[string]string
 	if !readJSON(w, r, &in) {
-		return
-	}
-	m, err := s.mediaStore.ImageByID(r.Context(), uint(id))
-	if err != nil {
-		apiError(w, http.StatusNotFound, "image not found")
 		return
 	}
 	img := m.Base()
@@ -286,15 +288,15 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 
 // apiMediaDelete removes an image record and its files.
 func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid image id")
+	m, ok := s.loadImage(w, r)
+	if !ok {
 		return
 	}
-	if err := s.mediaStore.Delete(r.Context(), uint(id)); err != nil {
+	id := m.Base().ID
+	if err := s.mediaStore.Delete(r.Context(), id); err != nil {
 		apiError(w, http.StatusInternalServerError, "delete: "+err.Error())
 		return
 	}
-	s.searchImageRemoved(r.Context(), uint(id))
+	s.searchImageRemoved(r.Context(), id)
 	w.WriteHeader(http.StatusNoContent)
 }

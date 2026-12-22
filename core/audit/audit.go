@@ -3,7 +3,9 @@
 package audit
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -20,7 +22,7 @@ type Entry struct {
 	Action     string `gorm:"size:100;not null;index" json:"action"`
 	ObjectType string `gorm:"size:100;index" json:"object_type,omitempty"`
 	ObjectID   *uint  `json:"object_id,omitempty"`
-	// Details is a small JSON object. It must not hold secrets.
+	// Details is a small JSON object, as Details builds it. It must not hold secrets.
 	Details string `gorm:"type:text" json:"details,omitempty"`
 	// IPAddress is text, so that the column works on SQLite and PostgreSQL alike.
 	IPAddress string `gorm:"size:64" json:"ip_address,omitempty"`
@@ -31,6 +33,34 @@ type Entry struct {
 
 // TableName pins the table name.
 func (Entry) TableName() string { return "audit_log" }
+
+// Details returns an entry's details: a summary, and whatever else is worth keeping.
+func Details(summary string, fields map[string]any) string {
+	all := map[string]any{}
+	for name, value := range fields {
+		all[name] = value
+	}
+	if summary != "" {
+		all["summary"] = summary
+	}
+	if len(all) == 0 {
+		return ""
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false) // or a search for "Q&A" finds nothing
+	if err := enc.Encode(all); err != nil {
+		return Details(summary, nil)
+	}
+	return strings.TrimSpace(out.String())
+}
+
+// Summary returns the summary in the entry's details.
+func (e Entry) Summary() string {
+	var d struct{ Summary string }
+	_ = json.Unmarshal([]byte(e.Details), &d)
+	return d.Summary
+}
 
 // Actions the admin records by hand. It derives the others from the route.
 const (
@@ -69,7 +99,7 @@ func (s *Store) Record(ctx context.Context, e Entry) error {
 		e.CreatedAt = time.Now().UTC()
 	}
 	// A second line of defence: anyone with audit:view can read the log.
-	e.Details = scrub(e.Details)
+	e.Details = scrub(e)
 	if err := s.db.WithContext(ctx).Create(&e).Error; err != nil {
 		return fmt.Errorf("audit: recording %q: %w", e.Action, err)
 	}
@@ -80,22 +110,19 @@ func (s *Store) Record(ctx context.Context, e Entry) error {
 var secretKeys = []string{`"password"`, `"password_hash"`, `"passwordhash"`, `"token"`, `"secret"`, `"session"`}
 
 // scrub replaces details that hold a secret, and cuts long ones.
-func scrub(json string) string {
-	if strings.TrimSpace(json) == "" {
-		return ""
-	}
-	lower := strings.ToLower(json)
+func scrub(e Entry) string {
+	lower := strings.ToLower(e.Details)
 	for _, key := range secretKeys {
 		if strings.Contains(lower, key) {
 			return `{"redacted":"entry contained a secret and was not stored"}`
 		}
 	}
-	// Keep the column bounded: details are a summary, not a payload.
-	const maxLen = 2000
-	if len(json) > maxLen {
-		return json[:maxLen]
+	const maxLen, maxSummary = 2000, 400
+	if len(e.Details) <= maxLen {
+		return e.Details
 	}
-	return json
+	summary := []rune(e.Summary())
+	return Details(string(summary[:min(len(summary), maxSummary)]), map[string]any{"shortened": true})
 }
 
 // Filter selects entries. Zero values mean "no filter".
@@ -147,7 +174,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Entry, int64, error) {
 		// Every word must match somewhere, in any order and in any column.
 		for _, word := range QueryWords(f.Query) {
 			pattern := likePattern(word)
-			cond := `(action LIKE ? ESCAPE '\' OR object_type LIKE ? ESCAPE '\' OR details LIKE ? ESCAPE '\' OR ip_address LIKE ? ESCAPE '\'`
+			cond := `(LOWER(action) LIKE ? ESCAPE '\' OR LOWER(object_type) LIKE ? ESCAPE '\' OR LOWER(details) LIKE ? ESCAPE '\' OR ip_address LIKE ? ESCAPE '\'`
 			args := []any{pattern, pattern, pattern, pattern}
 			if ids := f.ActorsByWord[word]; len(ids) > 0 {
 				cond += " OR user_id IN ?"

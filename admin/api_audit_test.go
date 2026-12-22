@@ -254,8 +254,8 @@ func TestAuditAPIFiltersAndPermission(t *testing.T) {
 	if _, total := auditRows(t, env, env.admin, "object_type=page"); total != 1 {
 		t.Errorf("object filter matched %d rows, want 1", total)
 	}
-	if _, total := auditRows(t, env, env.admin, "q=One"); total != 0 {
-		t.Errorf("search matched %d rows: the title is not part of the entry", total)
+	if _, total := auditRows(t, env, env.admin, "q=One"); total != 1 {
+		t.Errorf("search by title matched %d rows, want 1", total)
 	}
 	if _, total := auditRows(t, env, env.admin, "q=page.create"); total != 1 {
 		t.Errorf("search by action matched %d rows, want 1", total)

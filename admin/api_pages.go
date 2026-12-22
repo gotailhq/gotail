@@ -232,6 +232,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 		saveError(w, err, http.StatusBadRequest)
 		return
 	}
+	auditObject(r, "page", base.ID, base.Title)
 	s.recordPageRevision(ctx, p, "Created", pageStatus(base))
 	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }

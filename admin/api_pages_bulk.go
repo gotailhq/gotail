@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 )
@@ -53,8 +54,8 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Four actions share this route, so the permission is checked here.
-	if !s.can(r, bulkPagePerms[in.Action]) {
-		apiError(w, http.StatusForbidden, "permission denied")
+	if perm := bulkPagePerms[in.Action]; !s.can(r, perm) {
+		s.refusePerm(w, r, perm)
 		return
 	}
 	// Resolved once, before anything moves. No parent means the top level.
@@ -78,45 +79,33 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 	}
 
 	results := make([]bulkPageResult, 0, len(in.IDs))
-	ids := dedupeIDs(in.IDs)
-	if in.Action == "move" {
-		writeJSON(w, http.StatusOK, H{"results": movePages(s, r.Context(), ids, dest)})
-		return
-	}
-	for _, id := range ids {
-		base, obj, err := s.findPage(r.Context(), id)
-		if err != nil {
-			results = append(results, bulkPageResult{ID: id, Error: "page not found"})
-			continue
+	// Each page is loaded when its turn comes: moving a parent changes the paths below it.
+	for _, id := range dedupeIDs(in.IDs) {
+		result := bulkPageResult{ID: id, Error: "page not found"}
+		if base, obj, err := s.findPage(r.Context(), id); err == nil {
+			result.Title = base.Title
+			result.Message, err = action(s, r.Context(), obj, dest)
+			result.OK, result.Error = err == nil, ""
+			if err != nil {
+				result.Error = err.Error()
+			}
 		}
-		message, err := action(s, r.Context(), obj, dest)
-		if err != nil {
-			results = append(results, bulkPageResult{ID: id, Title: base.Title, Error: err.Error()})
-			continue
-		}
-		results = append(results, bulkPageResult{ID: id, Title: base.Title, OK: true, Message: message})
+		s.recordBulk(r, "page."+in.Action, result)
+		results = append(results, result)
 	}
 	writeJSON(w, http.StatusOK, H{"results": results})
 }
 
-// movePages moves the pages under one destination. Each is loaded when its turn comes,
-// because moving a parent changes the paths below it.
-func movePages(s *Server, ctx context.Context, ids []uint, dest *page.BasePage) []bulkPageResult {
-	results := make([]bulkPageResult, 0, len(ids))
-	for _, id := range ids {
-		base, obj, err := s.findPage(ctx, id)
-		if err != nil {
-			results = append(results, bulkPageResult{ID: id, Error: "page not found"})
-			continue
-		}
-		message, err := movePage(s, ctx, obj, dest)
-		if err != nil {
-			results = append(results, bulkPageResult{ID: id, Title: base.Title, Error: err.Error()})
-			continue
-		}
-		results = append(results, bulkPageResult{ID: id, Title: base.Title, OK: true, Message: message})
+// recordBulk writes the audit entry of one page of a bulk action.
+func (s *Server) recordBulk(r *http.Request, action string, result bulkPageResult) {
+	entry := audit.Entry{UserID: sessionUserID(r), Action: action, ObjectType: "page", ObjectID: &result.ID, Status: http.StatusOK}
+	if result.OK {
+		entry.Details = audit.Details(auditSummary(action, "page", result.Title, false), map[string]any{"result": result.Message})
+	} else {
+		entry.Status = http.StatusUnprocessableEntity
+		entry.Details = audit.Details(auditSummary(action, "page", result.Title, true), map[string]any{"error": result.Error})
 	}
-	return results
+	s.record(r, entry)
 }
 
 func publishPage(s *Server, ctx context.Context, obj page.PageInterface, _ *page.BasePage) (string, error) {

@@ -150,17 +150,11 @@ func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 // apiRedirectEditForm returns a redirect and the form for its destination. The path and
 // the site cannot change.
 func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	rd, ok := s.loadRedirect(w, r)
 	if !ok {
-		apiError(w, http.StatusBadRequest, "invalid redirect id")
 		return
 	}
 	ctx := r.Context()
-	rd, err := s.redirects.Get(ctx, id)
-	if err != nil {
-		apiError(w, http.StatusNotFound, "redirect not found")
-		return
-	}
 	fields, err := s.redirectDestinationFields(ctx, rd)
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
@@ -170,6 +164,20 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 	var site page.Site
 	_ = s.db.WithContext(ctx).First(&site, rd.SiteID).Error
 	writeJSON(w, http.StatusOK, H{"redirect": s.redirectRow(ctx, site, *rd), "fields": fields})
+}
+
+func (s *Server) loadRedirect(w http.ResponseWriter, r *http.Request) (*redirect.Redirect, bool) {
+	id, ok := routeID(w, r, "redirect")
+	if !ok {
+		return nil, false
+	}
+	rd, err := s.redirects.Get(r.Context(), id)
+	if err != nil {
+		loadError(w, err, "redirect")
+		return nil, false
+	}
+	auditObject(r, "redirect", id, rd.OldPath)
+	return rd, true
 }
 
 // apiRedirectCreate stores a redirect from raw form values.
@@ -192,18 +200,14 @@ func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, redirectStatus(err), err.Error())
 		return
 	}
+	auditObject(r, "redirect", rd.ID, rd.OldPath)
 	writeJSON(w, http.StatusCreated, H{"id": rd.ID})
 }
 
 // apiRedirectUpdate changes where a redirect goes.
 func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	existing, ok := s.loadRedirect(w, r)
 	if !ok {
-		apiError(w, http.StatusBadRequest, "invalid redirect id")
-		return
-	}
-	if _, err := s.redirects.Get(r.Context(), id); err != nil {
-		apiError(w, http.StatusNotFound, "redirect not found")
 		return
 	}
 	vals, ok := decodeForm(w, r)
@@ -214,7 +218,7 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rd.ID = id
+	rd.ID = existing.ID
 	if err := s.redirects.Update(r.Context(), rd); err != nil {
 		apiError(w, redirectStatus(err), err.Error())
 		return
@@ -223,12 +227,11 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiRedirectDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	rd, ok := s.loadRedirect(w, r)
 	if !ok {
-		apiError(w, http.StatusBadRequest, "invalid redirect id")
 		return
 	}
-	if err := s.redirects.Delete(r.Context(), id); err != nil {
+	if err := s.redirects.Delete(r.Context(), rd.ID); err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

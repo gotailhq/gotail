@@ -150,18 +150,25 @@ func csvRow(e audit.Entry, emails map[uint]string) []string {
 	if e.Status >= 400 {
 		result = "failed"
 	}
-	return []string{
+	row := []string{
 		e.CreatedAt.UTC().Format(time.RFC3339),
 		user,
 		e.Action,
 		e.ObjectType,
 		objectID,
-		summaryOf(e.Details),
+		e.Summary(),
 		e.Details,
 		strconv.Itoa(e.Status),
 		result,
 		e.IPAddress,
 	}
+	for i, cell := range row {
+		// A spreadsheet would run it as a formula.
+		if cell != "" && strings.ContainsRune("=+-@\t\r", rune(cell[0])) {
+			row[i] = "'" + cell
+		}
+	}
+	return row
 }
 
 func auditFileName() string {
@@ -272,6 +279,7 @@ func auditRowOf(e audit.Entry, emails map[uint]string) auditRow {
 		Status:     e.Status,
 		Failed:     e.Status >= 400,
 		CreatedAt:  e.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		Summary:    e.Summary(),
 		Details:    e.Details,
 	}
 	if e.UserID != nil {
@@ -281,7 +289,6 @@ func auditRowOf(e audit.Entry, emails map[uint]string) auditRow {
 	if e.ObjectID != nil {
 		row.ObjectID = *e.ObjectID
 	}
-	row.Summary = summaryOf(e.Details)
 	return row
 }
 
@@ -324,29 +331,4 @@ func auditUser(emails map[uint]string, id uint) string {
 		return email
 	}
 	return "#" + strconv.FormatUint(uint64(id), 10)
-}
-
-// summaryOf pulls the "summary" field out of an entry's details JSON.
-func summaryOf(details string) string {
-	const key = `"summary":"`
-	i := strings.Index(details, key)
-	if i < 0 {
-		return ""
-	}
-	rest := details[i+len(key):]
-	var out strings.Builder
-	for j := 0; j < len(rest); j++ {
-		switch rest[j] {
-		case '\\':
-			if j+1 < len(rest) {
-				j++
-				out.WriteByte(rest[j])
-			}
-		case '"':
-			return out.String()
-		default:
-			out.WriteByte(rest[j])
-		}
-	}
-	return out.String()
 }

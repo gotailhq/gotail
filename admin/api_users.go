@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
-	"strconv"
 	"strings"
 	"time"
 
@@ -220,6 +219,7 @@ func (s *Server) apiUserNewForm(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
 	u := auth.NewUser()
 	if s.saveAccount(w, r, u) {
+		auditObject(r, "account", u.Base().ID, u.Base().Email)
 		writeJSON(w, http.StatusCreated, H{"id": u.Base().ID})
 	}
 }
@@ -384,15 +384,16 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 
 // loadUser resolves :id, answering 404 when the account does not exist.
 func (s *Server) loadUser(w http.ResponseWriter, r *http.Request) (auth.UserModel, bool) {
-	id, ok := userParamID(w, r)
+	id, ok := routeID(w, r, "user")
 	if !ok {
 		return nil, false
 	}
 	u, err := s.users.ByID(r.Context(), id)
 	if err != nil {
-		apiError(w, http.StatusNotFound, "user not found")
+		loadError(w, err, "user")
 		return nil, false
 	}
+	auditObject(r, "account", id, u.Base().Email)
 	return u, true
 }
 
@@ -430,13 +431,4 @@ func (s *Server) isLastActiveSuperuser(ctx context.Context, u auth.UserModel) bo
 	}
 	others, err := s.users.Count(ctx, "is_superuser = ? AND is_active = ? AND id <> ?", true, true, b.ID)
 	return err != nil || others == 0
-}
-
-func userParamID(w http.ResponseWriter, r *http.Request) (uint, bool) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil || id == 0 {
-		apiError(w, http.StatusBadRequest, "invalid user id")
-		return 0, false
-	}
-	return uint(id), true
 }

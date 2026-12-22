@@ -81,6 +81,7 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	auditObject(r, "settings", 0, reg.Proto.DisplayName())
 	var vals map[string]string
 	if !readJSON(w, r, &vals) {
 		return

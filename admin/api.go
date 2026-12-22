@@ -426,9 +426,8 @@ func optionalID(value string) *uint {
 
 // loadPage loads the page in the route and its concrete type, or answers with an error.
 func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePage, page.PageInterface, bool) {
-	id, ok := pathID(r, "id")
+	id, ok := routeID(w, r, "page")
 	if !ok {
-		apiError(w, http.StatusBadRequest, "invalid page id")
 		return nil, nil, false
 	}
 	base, obj, err := s.findPage(r.Context(), id)
@@ -436,6 +435,7 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePag
 		apiError(w, http.StatusNotFound, "page not found")
 		return nil, nil, false
 	}
+	auditObject(r, "page", id, base.Title)
 	return base, obj, true
 }
 
