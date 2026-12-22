@@ -7,17 +7,14 @@ import (
 	"golang.org/x/text/language"
 )
 
-// Variant describes a locale variant of a content page. The design keeps
-// variants as first-class data so future phases can persist them without
-// changing the core page model: a variant references its base object and
-// carries its own locale and URL segment.
+// Variant describes a locale variant of a content page.
 type Variant struct {
 	BaseID  uint   // ID of the base (locale-neutral) object
 	Locale  string // BCP-47 tag, e.g. "fr", "en-US"
 	Segment string // Locale-specific slug/path segment
 }
 
-// NewVariant builds a variant, normalizing the locale tag.
+// NewVariant builds a variant and checks that the locale tag is valid.
 func NewVariant(baseID uint, locale, segment string) (Variant, error) {
 	tag := strings.TrimSpace(locale)
 	if tag == "" {
@@ -30,9 +27,7 @@ func NewVariant(baseID uint, locale, segment string) (Variant, error) {
 	return Variant{BaseID: baseID, Locale: tag, Segment: segment}, nil
 }
 
-// URLSegment returns the path fragment contributed by this variant. The
-// default (base) locale contributes nothing; others contribute
-// "/<locale>/<segment>".
+// URLSegment returns the variant's path, "/<locale>/<segment>".
 func (v Variant) URLSegment() string {
 	if v.Segment == "" {
 		return "/" + v.Locale

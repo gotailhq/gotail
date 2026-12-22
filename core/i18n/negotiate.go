@@ -7,10 +7,8 @@ import (
 	"golang.org/x/text/language"
 )
 
-// NegotiateLanguage picks the admin UI language by precedence:
-// explicit user preference, then the browser Accept-Language
-// header, then the default locale. Only locales present in available are
-// considered; an unmatched preference falls through to the next source.
+// NegotiateLanguage picks one of the available locales: the user's preference, then
+// the Accept-Language header, then def.
 func NegotiateLanguage(userPref, acceptHeader string, available []string, def string) string {
 	avail := make(map[string]bool, len(available))
 	for _, l := range available {
@@ -40,8 +38,8 @@ func NegotiateLanguage(userPref, acceptHeader string, available []string, def st
 	return def
 }
 
-// matchLocale finds the best available locale for a language tag, matching
-// by full tag first, then by base language (e.g. "en-US" matches "en").
+// matchLocale finds an available locale equal to the tag or to its base language, so
+// "en-US" matches "en".
 func matchLocale(tag string, avail map[string]bool) (string, bool) {
 	tag = strings.TrimSpace(strings.ToLower(tag))
 	if tag == "" {

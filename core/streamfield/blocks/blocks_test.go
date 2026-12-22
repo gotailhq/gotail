@@ -12,8 +12,6 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
 
-// authorTestSnippet is the smallest snippet model for RegisterSnippetChooser
-// tests.
 type authorTestSnippet struct {
 	ID uint `json:"id"`
 }
@@ -32,10 +30,8 @@ func setup(t *testing.T) {
 	blocks.RegisterAll()
 }
 
-// TestDecimalBlockAcceptsNumberAndString covers the shape a decimal arrives in:
-// what is stored is a string (exact decimals, no float rounding), while the
-// admin's number control submits a JSON number. Both have to decode, and a
-// number keeps its digits rather than going through a float.
+// TestDecimalBlockAcceptsNumberAndString: the admin submits a JSON number, whose
+// digits must not go through a float.
 func TestDecimalBlockAcceptsNumberAndString(t *testing.T) {
 	cases := []struct {
 		stored string
@@ -64,7 +60,6 @@ func TestDecimalBlockAcceptsNumberAndString(t *testing.T) {
 		}
 	}
 
-	// What is not a number is still refused.
 	var b blocks.DecimalBlock
 	if err := json.Unmarshal([]byte(`{"value":"12.5.7"}`), &b); err != nil {
 		t.Fatalf("string value: %v", err)
@@ -74,8 +69,6 @@ func TestDecimalBlockAcceptsNumberAndString(t *testing.T) {
 	}
 }
 
-// TestNumberBlockDecimalAcceptsNumber is the same for a registered decimal number
-// block (the configurable kind behind RegisterNumberBlock).
 func TestNumberBlockDecimalAcceptsNumber(t *testing.T) {
 	setup(t)
 	proto := blocks.RegisterNumberBlock("number.price", blocks.NumberDecimal, blocks.NumberParams{Min: blocks.F64(0)})
@@ -278,15 +271,13 @@ func TestStructBlock(t *testing.T) {
 		t.Errorf("struct should render empty, got %q, %v", out, err)
 	}
 
-	// Invalid inner field.
 	bad, _ := streamfield.LookupBlock("blog_card")
 	_ = json.Unmarshal([]byte(`{"title":{"value":"x"},"published":{"value":"nope"}}`), bad)
 	if err := bad.Validate(); err == nil {
 		t.Error("invalid datetime inside struct should fail")
 	}
 
-	// Round-trip serialization (json.Marshal invokes the block's MarshalJSON):
-	// a field holding a single-value block is emitted bare.
+	// A field holding a single-value block is emitted bare.
 	b, err := json.Marshal(proto)
 	if err != nil {
 		t.Fatal(err)
@@ -319,15 +310,13 @@ func TestStreamBlock(t *testing.T) {
 		t.Errorf("stream render = %s", out)
 	}
 
-	// Disallowed type inside stream.
 	bad, _ := streamfield.LookupBlock("body")
 	_ = json.Unmarshal([]byte(`{"items":[{"type":"image","value":{"image_id":1}}]}`), bad)
 	if err := bad.Validate(); err == nil {
 		t.Error("disallowed block in stream should fail validation")
 	}
 
-	// Items are emitted with bare payloads: the object shape above is read, the
-	// bare shape is written.
+	// The object shape above is read, the bare shape is written.
 	b, err := json.Marshal(proto)
 	if err != nil {
 		t.Fatal(err)
@@ -337,8 +326,6 @@ func TestStreamBlock(t *testing.T) {
 	}
 }
 
-// TestNestedPayloadsAreCanonical covers the payloads inside a composite block:
-// they follow the same shape as a top-level one, at any depth.
 func TestNestedPayloadsAreCanonical(t *testing.T) {
 	setup(t)
 
@@ -359,7 +346,6 @@ func TestNestedPayloadsAreCanonical(t *testing.T) {
 		t.Errorf("stream payload = %s, want %s", got, want)
 	}
 
-	// A struct nested in a struct is canonicalised all the way down.
 	outer := blocks.RegisterStructBlock("wrapper",
 		blocks.StructField{Name: "card", Block: structBlock},
 	)
@@ -374,7 +360,6 @@ func TestChooserBlocks(t *testing.T) {
 	setup(t)
 	ctx := context.Background()
 
-	// Without resolvers: error.
 	p := blocks.PageChooserBlock{PageID: 7}
 	if _, err := p.RenderPublic(ctx); err == nil {
 		t.Error("page chooser without resolver should fail")
@@ -397,7 +382,6 @@ func TestChooserBlocks(t *testing.T) {
 		t.Errorf("document chooser render = %q, %v", out2, err)
 	}
 
-	// Empty title falls back to the generic label.
 	docCtx2 := streamfield.WithDocumentResolver(ctx, func(_ context.Context, id uint) (string, string, error) {
 		return "/media/doc.pdf", "", nil
 	})
@@ -415,8 +399,6 @@ func TestChooserBlocks(t *testing.T) {
 		t.Errorf("image chooser render = %q, %v", out3, err)
 	}
 
-	// Snippet ref blocks are registered per type: the table is pinned, the ID
-	// is required, and the view carries the single allowed table.
 	ref := blocks.RegisterSnippetChooser("snippet_ref.author", authorTestSnippet{})
 	v := streamfield.DescribeBlock(ref)
 	if v.Kind != "snippet_chooser" || len(v.SnippetTypes) != 1 || v.SnippetTypes[0] != "author_snippets" {
@@ -546,8 +528,7 @@ func TestNumberBlockBounds(t *testing.T) {
 func TestNumberBlockDescribe(t *testing.T) {
 	setup(t)
 	blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(0), Max: blocks.F64(5)})
-	// A fresh instance from the factory carries the registered params, so
-	// describing it (as the form API does) exposes min/max/step.
+	// A fresh instance has to carry the registered params.
 	nb, ok := streamfield.LookupBlock("number.rating")
 	if !ok {
 		t.Fatal("number.rating not registered")

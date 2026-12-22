@@ -7,16 +7,12 @@ import (
 	"sync"
 )
 
-// Model is a model an event can be reported about: a page type, a snippet, a
-// setting, an image, a document, an account. It is any on purpose — this package
-// imports none of them — and naming a model a handler could never be handed is
-// refused while the app starts. A handler declaring its receiver as any or as an
-// interface may name models of different kinds; one declaring a concrete page,
-// snippet or record type may only name models that type can hold.
+// Model is a model an event can be about: a page type, a snippet, a setting, an
+// image, a document or an account. It is any because this package imports none of
+// them.
 type Model = any
 
-// entry is one typed handler, reduced to the two things the registry needs:
-// whether an event's arguments are meant for it, and how to call it.
+// entry is one typed handler: whether an event is meant for it, and how to call it.
 type entry struct {
 	match func(args []any) bool
 	call  func(ctx context.Context, args []any) error
@@ -27,8 +23,8 @@ var (
 	typed   = map[HookType][]entry{}
 )
 
-// file records one handler under a hook type, installing the fan-out that the
-// registry calls the first time a hook type is used.
+// file records one handler under a hook type, and installs the fan-out the first
+// time that type is used.
 func file(hookType HookType, e entry) {
 	typedMu.Lock()
 	defer typedMu.Unlock()
@@ -57,22 +53,17 @@ func fanOut(ctx context.Context, hookType HookType, args []any) error {
 		if refusable(hookType) {
 			return err
 		}
-		// The write this hook reports has already happened, so a handler that fails
-		// cannot undo it: report the failure rather than pass it on as a refusal it
-		// is not.
+		// The write has already happened, so the error cannot refuse it.
 		log.Printf("hooks: %s: %v", hookType, err)
 	}
 	return nil
 }
 
-// refusable reports whether an error from hookType stops the operation it belongs
-// to: only the hook that runs before a write can.
+// refusable reports whether an error from hookType stops the operation.
 func refusable(hookType HookType) bool { return hookType == HookBeforeSave }
 
-// contentTyper and tableNamer are the two shapes the framework's models come in: a
-// page answers with its content type, everything else names its table. Declaring
-// them here is what lets this package recognise a model without importing the
-// packages that declare them.
+// contentTyper and tableNamer recognise GoTail's models without importing their
+// packages: a page has a content type, everything else a table name.
 type contentTyper interface{ ContentType() string }
 type tableNamer interface{ TableName() string }
 
@@ -81,8 +72,7 @@ var (
 	tableNamerType   = reflect.TypeOf((*tableNamer)(nil)).Elem()
 )
 
-// identify answers what a model is: the content type of a page, the table of
-// anything else. Handlers are narrowed with it, and so is a handler's own argument.
+// identify returns the content type of a page, or the table of anything else.
 func identify(v any) string {
 	switch m := v.(type) {
 	case contentTyper:
@@ -96,11 +86,9 @@ func identify(v any) string {
 // subjectType answers the type of a handler's subject argument.
 func subjectType(fn any) reflect.Type { return reflect.TypeOf(fn).In(1) }
 
-// subjectArgument pulls an event's subject out of its arguments as the handler
-// declared it. A handler that asked for the base page receives it: the page it was
-// called about is of a type the handler never named, and the base page is what every
-// page has in common. The method is called by name, because this package does not
-// import the one that declares the types.
+// subjectArgument returns an event's subject as the type the handler declared, or its
+// base page if the handler asked for that. GetBasePage is called by name because
+// core/page imports this package.
 func subjectArgument[T any](subject any) (T, bool) {
 	var zero T
 	if v, ok := subject.(T); ok {
@@ -119,9 +107,8 @@ func subjectArgument[T any](subject any) (T, bool) {
 	return zero, false
 }
 
-// requireModel refuses a handler that could never be called: it has to be able to
-// receive one of the framework's models. A receiver declared any is the one that
-// holds all of them — it is how an application listens to every family at once.
+// requireModel panics if a handler's argument is not one of GoTail's models. A
+// receiver declared any accepts them all.
 func requireModel(name string, arg reflect.Type) {
 	if arg.Kind() == reflect.Interface && arg.NumMethod() == 0 {
 		return
@@ -144,9 +131,8 @@ func hasField(t reflect.Type, name string) bool {
 	return ok
 }
 
-// typeIdentity answers what a handler's argument type stands for, and "" when it
-// stands for everything the event can hand over: an interface, or the base page,
-// which names no single page type.
+// typeIdentity returns what a handler's argument type stands for, or "" if it is an
+// interface or the base page, which stand for more than one type.
 func typeIdentity(arg reflect.Type) string {
 	if arg.Kind() == reflect.Interface {
 		return ""
@@ -157,9 +143,8 @@ func typeIdentity(arg reflect.Type) string {
 	} else {
 		v = reflect.Zero(arg).Interface()
 	}
-	// A page type answers with its own content type. The base page has the field
-	// every page shares rather than an answer, so it stands for every page type —
-	// which is why the field is checked before the table name.
+	// The base page has a ContentType field, not a method. Check the field before the
+	// table name, or a base page handler would be narrowed to the table.
 	if ct, ok := v.(contentTyper); ok {
 		return ct.ContentType()
 	}
@@ -172,9 +157,8 @@ func typeIdentity(arg reflect.Type) string {
 	return ""
 }
 
-// narrow decides which models reach a handler: the ones it names, or the single
-// type its argument declares, or everything the event reports. A handler that could
-// never be called as written is refused here, while the app is starting.
+// narrow returns which models reach a handler: the ones it names, the single type its
+// argument declares, or all of them. It panics if the two exclude each other.
 func narrow(name string, arg reflect.Type, models []Model) func(any) bool {
 	wanted := map[string]bool{}
 	for _, m := range models {
@@ -197,14 +181,8 @@ func narrow(name string, arg reflect.Type, models []Model) func(any) bool {
 	return func(subject any) bool { return wanted[identify(subject)] }
 }
 
-// refuseUnholdable refuses a named model the handler's argument cannot hold: a
-// handler typed to a page type carries no snippet, and naming one is a registration
-// that would never run.
-//
-// It only judges a receiver that can hold one kind of thing. An argument declared
-// any — or as any interface, which is the same promise — is taken at its word: the
-// model names then decide what the handler hears, which is how an application
-// deliberately listens to several families at once.
+// refuseUnholdable panics if the handler's argument cannot hold a model it names. An
+// interface argument is not checked, so that one handler can take several kinds.
 func refuseUnholdable(name string, arg reflect.Type, model Model, id string) {
 	if arg.Kind() == reflect.Interface || holdable(arg, model) {
 		return
@@ -213,15 +191,13 @@ func refuseUnholdable(name string, arg reflect.Type, model Model, id string) {
 		", which cannot hold the model it names: " + id)
 }
 
-// holdable reports whether a handler declaring arg can receive model: directly, or
-// as the shared base page every page type answers with.
+// holdable reports whether a handler declaring arg can receive model, directly or as
+// its base page.
 func holdable(arg reflect.Type, model Model) bool {
 	t := reflect.TypeOf(model)
 	if t == nil || t.AssignableTo(arg) {
 		return t != nil
 	}
-	// A handler typed to the base page holds any page type: GetBasePage is what it
-	// asks for, and a snippet has none.
 	base, ok := t.MethodByName("GetBasePage")
 	return ok && base.Type.NumIn() == 1 && base.Type.NumOut() == 1 &&
 		base.Type.Out(0).AssignableTo(arg)

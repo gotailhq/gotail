@@ -1,22 +1,8 @@
 // Package blocks provides the built-in StreamField block types.
-// The set is organized as follows:
 //
-//   - Field primitives: CharBlock, TextBlock, EmailBlock, IntegerBlock,
-//     FloatBlock, DecimalBlock, RegexBlock, URLBlock, BooleanBlock, DateBlock,
-//     TimeBlock, DateTimeBlock, RichTextBlock, RawHTMLBlock, BlockQuoteBlock.
-//   - Chooser blocks: PageChooserBlock, DocumentChooserBlock,
-//     ImageChooserBlock, EmbedBlock. One that accepts only certain targets is
-//     registered by name against the set it accepts
-//     (RegisterPageChooser, RegisterDocumentChooser, RegisterImageChooser,
-//     RegisterSnippetChooser).
-//   - Composition blocks (registered by name): StructBlock and StreamBlock.
-//   - Configurable choice blocks (registered by name): ChoiceBlock and
-//     MultipleChoiceBlock.
-//   - Configurable number blocks (registered by name): RegisterNumberBlock.
-//
-// Self-describing blocks are registered with RegisterAll; configurable blocks
-// carry per-instance configuration (fields, allowed types, choices) that is
-// captured at registration time and not serialized.
+// RegisterAll registers those that need no configuration. The others are registered
+// by name, with functions such as RegisterStructBlock, RegisterStreamBlock,
+// RegisterChoiceBlock and RegisterPageChooser.
 package blocks
 
 import (
@@ -42,12 +28,8 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// RegisterAll registers every built-in self-describing block type with the
-// global registry. It is idempotent: types already registered (for example
-// when gotail.New runs more than once in a process) are left untouched.
-// Configurable blocks (struct, stream, choice, multiple_choice) must be
-// registered by name — see RegisterStructBlock, RegisterStreamBlock,
-// RegisterChoiceBlock, RegisterMultipleChoiceBlock.
+// RegisterAll registers every built-in block that needs no configuration. It skips
+// types already registered, so it can run more than once in a process.
 func RegisterAll() {
 	for _, b := range []streamfield.Block{
 		CharBlock{}, TextBlock{}, EmailBlock{}, IntegerBlock{}, FloatBlock{},
@@ -62,7 +44,7 @@ func RegisterAll() {
 	}
 }
 
-// humanize turns a type ID like "struct.blog_card" into "Blog Card".
+// humanize turns a type ID like "struct.blog_card" into "Blog card".
 func humanize(typeID string) string {
 	s := typeID
 	if i := strings.LastIndexByte(s, '.'); i >= 0 {
@@ -90,8 +72,7 @@ func upperRune(r rune) rune {
 
 const defaultCharMaxLength = 200
 
-// CharBlock is a short string field. MaxLength 0 means
-// the default of 200 characters.
+// CharBlock is a short string field. MaxLength 0 means the default of 200 characters.
 type CharBlock struct {
 	Value     string `json:"value"`
 	MaxLength int    `json:"max_length,omitempty"`
@@ -188,10 +169,8 @@ func (b FloatBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 
 var decimalRe = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
 
-// decimalFromJSON reads an exact decimal from a stored value. It arrives either
-// as a JSON string — how a decimal is stored, so no float rounding can creep in —
-// or as a JSON number, which is what the admin's number control submits. A
-// number keeps the digits as written (19.990 stays 19.990).
+// decimalFromJSON reads a decimal from a JSON string or from the JSON number the
+// admin submits. A number keeps its digits as written, without float rounding.
 func decimalFromJSON(raw json.RawMessage) (string, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", nil
@@ -207,15 +186,12 @@ func decimalFromJSON(raw json.RawMessage) (string, error) {
 	return n.String(), nil
 }
 
-// DecimalBlock is an exact decimal number stored as a string.
-// String storage avoids binary float rounding.
+// DecimalBlock is an exact decimal number, held as a string to avoid float rounding.
 type DecimalBlock struct {
 	Value string `json:"value"`
 }
 
-// UnmarshalJSON takes the value as a string or as a number. Both shapes reach
-// this: stored values are strings, and the admin's number control sends a number
-// for whatever the editor typed.
+// UnmarshalJSON takes the value as a string or as a number.
 func (b *DecimalBlock) UnmarshalJSON(data []byte) error {
 	var wire struct {
 		Value json.RawMessage `json:"value"`
@@ -250,7 +226,6 @@ func (b DecimalBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 }
 
 // RegexBlock is a string validated against a regular expression.
-// The pattern must full-match the value.
 type RegexBlock struct {
 	Pattern string `json:"pattern"`
 	Value   string `json:"value"`
@@ -277,7 +252,7 @@ func (b RegexBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
 
-// URLBlock is a validated URL (absolute http(s) or relative path).
+// URLBlock is an http(s) URL or a path that starts with "/".
 type URLBlock struct {
 	Value string `json:"value"`
 }
@@ -366,7 +341,7 @@ func (b TimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
 
-// DateTimeBlock is a full timestamp stored as RFC 3339.
+// DateTimeBlock is a timestamp stored as RFC 3339 or as "2006-01-02T15:04".
 type DateTimeBlock struct {
 	Value string `json:"value"`
 }
@@ -380,8 +355,6 @@ func (b DateTimeBlock) Validate() error {
 	if b.Value == "" {
 		return nil
 	}
-	// Accept full RFC 3339 or the seconds-less shape the SPA date controls
-	// submit (same lenient parsing as model datetime fields).
 	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04"} {
 		if _, err := time.Parse(layout, b.Value); err == nil {
 			return nil
@@ -397,8 +370,7 @@ func (b DateTimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 // Rich text and raw HTML
 // ---------------------------------------------------------------------------
 
-// RichTextBlock stores editor-produced HTML, sanitized on render with the
-// shared richtext.Policy (same rules as richtext.RichText fields).
+// RichTextBlock stores editor HTML, sanitized on render like a richtext.RichText.
 type RichTextBlock struct {
 	HTML string `json:"html"`
 }
@@ -415,9 +387,7 @@ func (b RichTextBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 
 var rawHTMLPolicy = func() *bluemonday.Policy {
 	p := bluemonday.NewPolicy()
-	// Allow a broad set of structural elements, but never scripts or inline
-	// event handlers (bluemonday strips those by default). Flagged as
-	// dangerous in the admin UI; still sanitized on render.
+	// Whatever is not listed is stripped. Never allow scripts or event handlers.
 	p.AllowElements("div", "span", "p", "br", "strong", "em", "a", "ul", "ol",
 		"li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code",
 		"img", "figure", "figcaption", "table", "thead", "tbody", "tr", "th",
@@ -431,8 +401,7 @@ var rawHTMLPolicy = func() *bluemonday.Policy {
 	return p
 }()
 
-// RawHTMLBlock stores author HTML. It is admin-only and flagged as dangerous;
-// rendering always passes through bluemonday sanitization.
+// RawHTMLBlock stores author HTML, which is sanitized on render.
 type RawHTMLBlock struct {
 	HTML string `json:"html"`
 }
@@ -447,12 +416,7 @@ func (b RawHTMLBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(rawHTMLPolicy.Sanitize(b.HTML)), nil
 }
 
-// ---------------------------------------------------------------------------
-// Block quote
-// ---------------------------------------------------------------------------
-
-// BlockQuoteBlock renders a blockquote with optional citation (content +
-// citation).
+// BlockQuoteBlock renders a quote with an optional citation.
 type BlockQuoteBlock struct {
 	Content  string `json:"content"`
 	Citation string `json:"citation"`
@@ -517,9 +481,7 @@ func (c *choiceInstance) RenderPublic(_ context.Context) (template.HTML, error) 
 	return "", nil
 }
 
-// RegisterChoiceBlock registers a named ChoiceBlock
-// under typeID with the given options. The returned block is the registered
-// prototype.
+// RegisterChoiceBlock registers a single choice block with the given options.
 func RegisterChoiceBlock(typeID string, options ...ChoiceOption) streamfield.Block {
 	inst := &choiceInstance{TypeID: typeID, Options: options}
 	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
@@ -563,8 +525,7 @@ func (c *multiChoiceInstance) RenderPublic(_ context.Context) (template.HTML, er
 	return template.HTML(strings.Join(labels, ", ")), nil
 }
 
-// RegisterMultipleChoiceBlock registers a named MultipleChoiceBlock
-// under typeID with the given options.
+// RegisterMultipleChoiceBlock registers a multiple choice block with the given options.
 func RegisterMultipleChoiceBlock(typeID string, options ...ChoiceOption) streamfield.Block {
 	inst := &multiChoiceInstance{TypeID: typeID, Options: options}
 	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
@@ -581,17 +542,14 @@ func RegisterMultipleChoiceBlock(typeID string, options ...ChoiceOption) streamf
 type StructField struct {
 	// Name is the JSON key of this field in the stored value.
 	Name string
-	// Block is the prototype defining the field's type and validation.
+	// Block sets the type of this field.
 	Block streamfield.Block
-	// Default pre-fills this field when a new block is added: a literal value
-	// or a func() any that computes one (like snippet/setting Defaults); nil
-	// means no default. Once saved, stored values always win.
+	// Default pre-fills this field when a new block is added: a literal value, or a
+	// func() any that computes one.
 	Default any
 }
 
-// resolveDefault returns the concrete default for d, or (nil, false) when d
-// is absent. A func() any is called once per form description, so defaults
-// can be computed (time.Now(), etc.) rather than fixed at registration.
+// resolveDefault returns the concrete default for d, calling it if it is a func() any.
 func resolveDefault(d any) (any, bool) {
 	if d == nil {
 		return nil, false
@@ -606,9 +564,8 @@ func resolveDefault(d any) (any, bool) {
 	return d, true
 }
 
-// isChooserType reports whether a block stores a reference to another record.
-// Defaults must not point at records: a pre-filled chooser ID would silently
-// select real data the author never chose.
+// isChooserType reports whether a block references another record. Such a block takes
+// no default, which would select real data the author never chose.
 func isChooserType(b streamfield.Block) bool {
 	switch b.Type() {
 	case "page_chooser", "document_chooser", "image_chooser":
@@ -620,11 +577,8 @@ func isChooserType(b streamfield.Block) bool {
 	return strings.HasPrefix(b.Type(), "snippet_ref.")
 }
 
-// defaultPayload converts a resolved default to the block's stored JSON shape:
-// map values are already payloads and pass through, a single-value block stores
-// the bare value (Default: true stays true), and a block that declares a
-// DefaultKey (the snippet ref) wraps it under that key. Blocks with neither must
-// be given their full stored shape, which is what the map form is for.
+// defaultPayload converts a resolved default to the block's stored JSON shape. A map
+// is taken to be in that shape already.
 func defaultPayload(b streamfield.Block, val any) any {
 	if _, isPayload := val.(map[string]any); isPayload {
 		return val
@@ -638,10 +592,7 @@ func defaultPayload(b streamfield.Block, val any) any {
 	return val
 }
 
-// checkStructDefaults validates declared field defaults so a wrong value or
-// shape fails fast at registration. Each default is marshaled to JSON and
-// unmarshaled into a fresh instance of the field's block, then validated —
-// the same check the admin runs on save.
+// checkStructDefaults panics if a declared default does not fit its field's block.
 func checkStructDefaults(typeID string, fields []StructField) {
 	for _, f := range fields {
 		val, ok := resolveDefault(f.Default)
@@ -656,13 +607,10 @@ func checkStructDefaults(typeID string, fields []StructField) {
 		if err != nil {
 			panic(fmt.Sprintf("streamfield: block %q field %q Default does not marshal to JSON: %v", typeID, f.Name, err))
 		}
-		// A stored payload is read through the block's object form, and a
-		// default is checked the same way.
 		raw = streamfield.ObjectPayload(f.Block, raw)
 		fresh, found := streamfield.LookupBlock(f.Block.Type())
 		if !found {
-			// Built-in blocks may be registered before RegisterAll runs (e.g.
-			// package-level vars); allocate from the prototype's concrete type.
+			// A package-level var can register a block before RegisterAll runs.
 			t := reflect.TypeOf(f.Block)
 			for t.Kind() == reflect.Pointer {
 				t = t.Elem()
@@ -693,7 +641,6 @@ func (s *structInstance) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// fieldBlock returns the block declared for a field name, if any.
 func (s *structInstance) fieldBlock(name string) streamfield.Block {
 	for _, f := range s.fields {
 		if f.Name == name {
@@ -703,9 +650,7 @@ func (s *structInstance) fieldBlock(name string) streamfield.Block {
 	return nil
 }
 
-// CanonicaliseNested brings every declared field's payload into its canonical
-// shape, so a field holding a single-value block is stored bare like a
-// top-level block. Undeclared keys are left as they are.
+// CanonicaliseNested canonicalises the declared fields and leaves other keys alone.
 func (s *structInstance) CanonicaliseNested(raw json.RawMessage, canonicalise streamfield.CanonicaliseFunc) json.RawMessage {
 	var vals map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &vals); err != nil {
@@ -746,9 +691,8 @@ func (s *structInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(s.typeID), Icon: "braces", Description: "Named group of fields", Category: "Structure"}
 }
 
-// Validate checks each present field against its prototype's validation.
-// Absent fields are treated as empty (optional); unknown keys are ignored for
-// forward compatibility.
+// Validate checks each present field. Absent fields are optional, and unknown keys
+// are ignored for forward compatibility.
 func (s *structInstance) Validate() error {
 	for _, f := range s.fields {
 		raw, ok := s.vals[f.Name]
@@ -769,18 +713,13 @@ func (s *structInstance) Validate() error {
 	return nil
 }
 
-// RenderPublic renders nothing: struct blocks are data holders with no
-// default renderer. Use them for structured content that
-// templates or application code consume directly.
+// RenderPublic renders nothing: a struct block only holds data.
 func (s *structInstance) RenderPublic(_ context.Context) (template.HTML, error) {
 	return "", nil
 }
 
-// RegisterStructBlock registers a named StructBlock
-// under typeID with the given fields. The field definitions are captured by
-// the registration closure; only the field values are serialized. Declared
-// field defaults are validated here, so a wrong value fails fast at
-// registration.
+// RegisterStructBlock registers a named group of fields. It panics if a field's
+// default does not fit its block.
 func RegisterStructBlock(typeID string, fields ...StructField) streamfield.Block {
 	inst := &structInstance{typeID: typeID, fields: fields}
 	checkStructDefaults(typeID, fields)
@@ -790,17 +729,14 @@ func RegisterStructBlock(typeID string, fields ...StructField) streamfield.Block
 	return inst
 }
 
-// StreamBlock is an ordered list of blocks drawn from an allowed set.
-// It is the recursive composition primitive: a stream block can
-// contain other stream blocks.
+// streamInstance is an ordered list of blocks from an allowed set.
 type streamInstance struct {
 	typeID  string
 	allowed map[string]bool
 	items   []streamfield.TypedBlock
 }
 
-// itemsFromWire parses a stream block's payload: {"items":[...]}, or a bare
-// array, which is tolerated.
+// itemsFromWire parses {"items":[...]} or a bare array.
 func itemsFromWire(data []byte) ([]streamfield.TypedBlock, error) {
 	var wire struct {
 		Items []streamfield.TypedBlock `json:"items"`
@@ -815,8 +751,7 @@ func itemsFromWire(data []byte) ([]streamfield.TypedBlock, error) {
 	return wire.Items, nil
 }
 
-// canonicalItems brings every nested item payload into its canonical shape,
-// reporting whether anything changed.
+// canonicalItems canonicalises every nested payload and reports whether any changed.
 func canonicalItems(items []streamfield.TypedBlock, canonicalise streamfield.CanonicaliseFunc) ([]streamfield.TypedBlock, bool) {
 	changed := false
 	for i := range items {
@@ -842,8 +777,6 @@ func (s *streamInstance) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// CanonicaliseNested brings every nested item payload into its canonical shape,
-// so a stream block's items are stored and emitted like top-level ones.
 func (s *streamInstance) CanonicaliseNested(raw json.RawMessage, canonicalise streamfield.CanonicaliseFunc) json.RawMessage {
 	items, err := itemsFromWire(raw)
 	if err != nil {
@@ -876,8 +809,6 @@ func (s *streamInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(s.typeID), Icon: "list-tree", Description: "Nested list of blocks", Category: "Structure"}
 }
 
-// Validate checks that every item is an allowed type and passes its block's
-// validation.
 func (s *streamInstance) Validate() error {
 	for i, item := range s.items {
 		if !s.allowed[item.Type] {
@@ -894,7 +825,6 @@ func (s *streamInstance) Validate() error {
 	return nil
 }
 
-// RenderPublic renders all items sequentially.
 func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
 	var sb strings.Builder
 	for i := range s.items {
@@ -911,9 +841,7 @@ func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error
 	return template.HTML(sb.String()), nil
 }
 
-// RegisterStreamBlock registers a named StreamBlock
-// under typeID allowing the given block prototypes. The allowed set is
-// captured by the registration closure; only the items are serialized.
+// RegisterStreamBlock registers a nested list of the allowed blocks.
 func RegisterStreamBlock(typeID string, allowed ...streamfield.Block) streamfield.Block {
 	am := make(map[string]bool, len(allowed))
 	for _, b := range allowed {
@@ -930,9 +858,7 @@ func RegisterStreamBlock(typeID string, allowed ...streamfield.Block) streamfiel
 // Chooser blocks
 // ---------------------------------------------------------------------------
 
-// PageChooserBlock references a page by ID. The
-// public URL is resolved through the context PageResolver installed by the
-// serving layer.
+// PageChooserBlock references a page by ID.
 type PageChooserBlock struct {
 	PageID uint `json:"page_id"`
 }
@@ -959,8 +885,6 @@ func (b PageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, erro
 }
 
 // DocumentChooserBlock references a media library document by ID.
-// The public URL is resolved through the context
-// DocumentResolver.
 type DocumentChooserBlock struct {
 	DocumentID uint `json:"document_id"`
 }
@@ -991,8 +915,6 @@ func (b DocumentChooserBlock) RenderPublic(ctx context.Context) (template.HTML, 
 }
 
 // ImageChooserBlock references a media library image by ID.
-// The public URL is resolved through the context
-// MediaResolver.
 type ImageChooserBlock struct {
 	ImageID uint `json:"image_id"`
 }
@@ -1018,13 +940,7 @@ func (b ImageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, err
 	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s">`, html.EscapeString(src), html.EscapeString(alt))), nil
 }
 
-// The snippet chooser (RegisterSnippetChooser) references exactly one snippet
-// type: the table is fixed at registration time, the same way snippet.Ref[T]
-// fixes it at compile time.
-// The stored value keeps the {snippet_type, snippet_id} shape so public
-// rendering and existing streams are unaffected; validation pins the type to
-// the registered table and requires a non-zero ID. Public rendering delegates
-// to the context SnippetRenderer.
+// snippetRefInstance references one snippet of a type fixed at registration.
 type snippetRefInstance struct {
 	TypeID      string `json:"-"`
 	Table       string `json:"-"`
@@ -1054,15 +970,8 @@ func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, e
 	return renderer(ctx, c.SnippetType, c.SnippetID)
 }
 
-// RegisterSnippetChooser registers a named snippet reference block pinned to
-// one snippet type (the block-level equivalent of snippet.Ref[T]). The table
-// comes from the proto model's TableName(); the returned block is the
-// registered prototype.
-//
-// The type ID keeps its historical "snippet_ref.<table>" spelling: it is what
-// stored streams were saved under, so renaming it would orphan existing
-// content. The name of the function and the name of the stored type are
-// separate things — the first is read by a developer, the second by a renderer.
+// RegisterSnippetChooser registers a reference to one snippet of proto's type. The
+// type ID is saved with the content, so renaming it orphans existing blocks.
 func RegisterSnippetChooser(typeID string, proto snippet.SnippetInterface) streamfield.Block {
 	table := proto.TableName()
 	inst := &snippetRefInstance{TypeID: typeID, Table: table}
@@ -1072,9 +981,7 @@ func RegisterSnippetChooser(typeID string, proto snippet.SnippetInterface) strea
 	return inst
 }
 
-// EmbedBlock embeds third-party media by URL. Known
-// embeddable hosts (YouTube, Vimeo) render as iframes; everything else
-// renders as a plain link.
+// EmbedBlock embeds media by URL: YouTube and Vimeo in a player, the rest as a link.
 type EmbedBlock struct {
 	URL string `json:"url"`
 }
@@ -1136,10 +1043,6 @@ func (b EmbedBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	}
 	return template.HTML(fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(b.URL), html.EscapeString(b.URL))), nil
 }
-
-// ---------------------------------------------------------------------------
-// shared validation helper
-// ---------------------------------------------------------------------------
 
 func validURL(u string) bool {
 	if u == "" {

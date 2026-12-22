@@ -6,14 +6,11 @@ import (
 	"fmt"
 )
 
-// GormDataType declares the column type for Schema fields. The jsonb payload
-// is portable: it is plain JSON, so SQLite tests and Postgres production both
-// work without dialect-specific SQL.
+// GormDataType declares the column type. SQLite accepts jsonb as well as Postgres.
 func (s Schema[T]) GormDataType() string { return "jsonb" }
 
-// Value serializes the stream as {"items":[...]} for storage, with every payload
-// in its canonical shape — so a row written before the bare shape existed is
-// rewritten canonical the next time it is saved.
+// Value serializes the stream as {"items":[...]}, with every payload in its canonical
+// shape.
 func (s Schema[T]) Value() (driver.Value, error) {
 	wire := struct {
 		Items []TypedBlock `json:"items"`
@@ -28,8 +25,7 @@ func (s Schema[T]) Value() (driver.Value, error) {
 	return b, nil
 }
 
-// canonicalItems returns the schema's items with every payload in its canonical
-// shape, leaving the schema itself untouched.
+// canonicalItems returns a copy of the items with their payloads in canonical shape.
 func (s Schema[T]) canonicalItems() []TypedBlock {
 	if s.Items == nil {
 		return nil
@@ -44,9 +40,7 @@ func (s Schema[T]) canonicalItems() []TypedBlock {
 	return out
 }
 
-// Scan deserializes a stored payload into the schema's items, in canonical
-// shape. Disallowed block types are rejected immediately (allowed types are
-// enforced at storage boundaries too).
+// Scan loads a stored stream, rejecting block types the schema does not allow.
 func (s *Schema[T]) Scan(value any) error {
 	if value == nil {
 		s.Items = nil
@@ -82,7 +76,7 @@ func (s *Schema[T]) Scan(value any) error {
 	return nil
 }
 
-// MarshalJSON serializes the schema for embedding in page extras JSON.
+// MarshalJSON encodes the schema in its stored form.
 func (s Schema[T]) MarshalJSON() ([]byte, error) {
 	v, err := s.Value()
 	if err != nil {
@@ -95,7 +89,7 @@ func (s Schema[T]) MarshalJSON() ([]byte, error) {
 	return b, nil
 }
 
-// UnmarshalJSON deserializes the schema from embedded page extras JSON.
+// UnmarshalJSON decodes the schema from its stored form.
 func (s *Schema[T]) UnmarshalJSON(data []byte) error {
 	if len(data) == 0 || string(data) == "null" {
 		s.Items = nil

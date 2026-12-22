@@ -6,8 +6,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// metaView builds a BlockView from a block's admin metadata plus the editor
-// kind that renders it.
+// metaView builds a BlockView from a block's metadata and its editor kind.
 func metaView(b streamfield.Block, kind string) streamfield.BlockView {
 	m := b.Meta()
 	return streamfield.BlockView{
@@ -80,8 +79,6 @@ func (b RawHTMLBlock) Describe() streamfield.BlockView {
 	return metaView(b, "raw_html")
 }
 
-// BlockQuoteBlock stores plain strings, so its fields are simple kinds rather
-// than nested block payloads.
 func (b BlockQuoteBlock) Describe() streamfield.BlockView {
 	v := metaView(b, "struct")
 	v.Fields = []streamfield.BlockField{
@@ -128,11 +125,7 @@ func (s *structInstance) Describe() streamfield.BlockView {
 			Label: humanize(f.Name),
 			Block: streamfield.DescribeBlock(f.Block),
 		}
-		// Defaults are resolved per form description, so a func() any is
-		// re-evaluated on every request — the same dynamic semantics as
-		// snippet/setting Defaults(). The SPA receives the stored shape: a
-		// single-value block is served its bare value, a composite block its
-		// object.
+		// A func() any default is called again for every form.
 		if d, ok := resolveDefault(f.Default); ok {
 			bf.Default = defaultPayload(f.Block, d)
 		}
@@ -175,10 +168,6 @@ func (b ImageChooserBlock) Describe() streamfield.BlockView {
 	return metaView(b, "image_chooser")
 }
 
-// A registered chooser describes its restriction on top of its kind, so the
-// admin's picker offers only what the block accepts. An empty list is left out
-// of the response (omitempty): "no list" is "anything", not "nothing".
-
 func (p *pageChooserInstance) Describe() streamfield.BlockView {
 	v := metaView(p, "page_chooser")
 	v.PageTypes = p.allowed.PageTypes
@@ -198,8 +187,6 @@ func (i *imageChooserInstance) Describe() streamfield.BlockView {
 	return v
 }
 
-// snippetRefInstance describes itself with the single registered table, so
-// the SPA modal offers only that type's snippets.
 func (c *snippetRefInstance) Describe() streamfield.BlockView {
 	v := metaView(c, "snippet_chooser")
 	v.SnippetTypes = []string{c.Table}

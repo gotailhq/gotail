@@ -12,8 +12,6 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
 
-// The page types a registered chooser is pinned to. Nothing registers them as
-// page types: a chooser only needs a prototype to read ContentType from.
 type productPage struct{ page.BasePage }
 
 func (productPage) ContentType() string          { return "shop.ProductPage" }
@@ -28,9 +26,7 @@ func (variantPage) AllowedParentTypes() []string { return nil }
 func (variantPage) AllowedChildTypes() []string  { return nil }
 func (variantPage) TemplatePath() string         { return "" }
 
-// decode reads a stored chooser payload into a fresh registered instance, the
-// way the engine does: the value in a stream is the bare id, which the block
-// reads through its object form.
+// decode reads a stored chooser payload into a fresh registered instance.
 func decode(t *testing.T, typeID, payload string) streamfield.Block {
 	t.Helper()
 	b, ok := streamfield.LookupBlock(typeID)
@@ -43,9 +39,6 @@ func decode(t *testing.T, typeID, payload string) streamfield.Block {
 	return b
 }
 
-// TestRegisterPageChooserCarriesItsTypes: the allowed types are captured at
-// registration, reachable from the admin's description and from every stored
-// block of that type.
 func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 	setup(t)
 
@@ -71,7 +64,6 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 		t.Errorf("stored constraints = %+v, %v", got, ok)
 	}
 
-	// And it renders through the same resolver as the plain chooser.
 	ctx := streamfield.WithPageResolver(context.Background(), func(_ context.Context, id uint) (string, error) {
 		return "/shop/product-" + itoa(id), nil
 	})
@@ -83,8 +75,7 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 		t.Errorf("render = %q, %v", out, err)
 	}
 
-	// Without prototypes it accepts anything, drafts included: the plain
-	// page_chooser under a name of its own.
+	// Without prototypes it accepts any page, drafts included.
 	anyInst := blocks.RegisterPageChooser("page_chooser.any")
 	av := streamfield.DescribeBlock(anyInst)
 	if len(av.PageTypes) != 0 || av.LiveOnly {
@@ -95,9 +86,6 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 	}
 }
 
-// TestPageChooserRefusesWhatItDoesNotAllow: the render check. A reference
-// outside the declared types, or a draft, renders nothing — and the page around
-// it still renders.
 func TestPageChooserRefusesWhatItDoesNotAllow(t *testing.T) {
 	setup(t)
 	blocks.RegisterPageChooser("page_chooser.product", &productPage{})
@@ -128,22 +116,17 @@ func TestPageChooserRefusesWhatItDoesNotAllow(t *testing.T) {
 		t.Errorf("a draft rendered %q, %v (want nothing, no error)", out, err)
 	}
 
-	// Without a page-info resolver there is nothing to check against, and a
-	// block does not refuse on ignorance: the application installed none.
+	// Without a page-info resolver there is nothing to check against.
 	out, err = b.RenderPublic(link)
 	if err != nil || !strings.Contains(string(out), `href="/shop/product-5"`) {
 		t.Errorf("with no resolver installed the block rendered %q, %v", out, err)
 	}
 
-	// An empty reference is not a refusal, it is an empty block.
 	if out, err := decode(t, "page_chooser.product", "0").RenderPublic(withInfo("news.NewsPage", true)); err != nil || out != "" {
 		t.Errorf("an empty chooser rendered %q, %v", out, err)
 	}
 }
 
-// TestConstrainedDocumentAndImageChoosers covers the same rule for the media
-// choosers, where the constraint is a file type compared through the stored
-// MIME type.
 func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 	setup(t)
 
@@ -169,8 +152,7 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		t.Errorf("a document outside the list rendered %q, %v", out, err)
 	}
 
-	// "JPG" and "jpeg" are one format: a project writes either and matches the
-	// MIME type the media library stored.
+	// "JPG" and "jpeg" are one format.
 	imgInst := blocks.RegisterImageChooser("image_chooser.portrait", "JPG", "PNG")
 	iv := streamfield.DescribeBlock(imgInst)
 	if got := strings.Join(iv.ImageTypes, ","); got != "jpeg,png" {
@@ -193,8 +175,6 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		t.Errorf("an image outside the list rendered %q, %v", out, err)
 	}
 
-	// A reference that cannot be read at all is the caller's problem, not a
-	// silent empty block: the media row it points at is gone.
 	broken := streamfield.WithImageTypeResolver(context.Background(), func(_ context.Context, _ uint) (string, error) {
 		return "", errors.New("no such image")
 	})
@@ -205,8 +185,6 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 	}
 }
 
-// TestRegisterChooserRefusesBadRegistration: a name covers one constraint, so
-// registering it twice is a mistake that must not be silent.
 func TestRegisterChooserRefusesBadRegistration(t *testing.T) {
 	setup(t)
 
@@ -229,8 +207,6 @@ func TestRegisterChooserRefusesBadRegistration(t *testing.T) {
 		blocks.RegisterPageChooser("page_chooser.nil", nil)
 	})
 
-	// A chooser points at a record, so a struct field default must not
-	// pre-fill one — an id nobody chose.
 	t.Run("default", func(t *testing.T) {
 		ch := blocks.RegisterPageChooser("page_chooser.defaulted", &productPage{})
 		defer func() {

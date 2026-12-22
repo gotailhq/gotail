@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Scopes name the rows a cached value can be derived from.
+// Scopes of cached values. GoTail bumps only ScopeSites and ScopePolicy.
 const (
 	ScopePages    = "pages"
 	ScopeSites    = "sites"
@@ -23,9 +23,8 @@ const (
 // Cache stores values under keys with an expiry, and counters under keys. An
 // implementation must be safe for concurrent use.
 type Cache interface {
-	// Get returns the value at key. A missing or expired key is ok=false with no
-	// error; an error means the cache could not be read. Either way the caller
-	// rebuilds. The returned slice is read-only.
+	// Get returns the value at key. A missing or expired key is ok=false; an error
+	// means the cache could not be read. The returned slice is read-only.
 	Get(ctx context.Context, key string) ([]byte, bool, error)
 	// Set stores value at key for ttl. A ttl of zero means no expiry.
 	Set(ctx context.Context, key string, value []byte, ttl time.Duration) error
@@ -45,11 +44,8 @@ type Generations struct {
 // stamp at zero.
 func NewGenerations(c Cache) *Generations { return &Generations{c: c} }
 
-// Stamp returns the counters of scopes as a dotted string, for the key of a
-// value derived from them. A scope nothing has bumped reads as zero.
-//
-// A counter that cannot be read gives a stamp no cached entry can match, so the
-// caller rebuilds rather than reusing a value that may be stale.
+// Stamp returns the counters of scopes as a dotted string, for use in a cache key. If
+// a counter cannot be read, the stamp matches no entry, so nothing stale is reused.
 func (g *Generations) Stamp(ctx context.Context, scopes ...string) string {
 	if g == nil || g.c == nil {
 		return "0"
@@ -91,5 +87,4 @@ func (g *Generations) current(ctx context.Context, scope string) (int64, bool) {
 	return n, true
 }
 
-// counterKey is the cache key holding a scope's counter.
 func counterKey(scope string) string { return "gen:" + scope }

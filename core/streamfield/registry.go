@@ -17,7 +17,6 @@ var (
 	blockReg = map[string]blockEntry{}
 )
 
-// concreteType derives the concrete Go type of a block value.
 func concreteType(b Block) reflect.Type {
 	v := reflect.ValueOf(b)
 	if v.Kind() == reflect.Pointer {
@@ -26,9 +25,8 @@ func concreteType(b Block) reflect.Type {
 	return v.Type()
 }
 
-// RegisterBlock registers a plain block prototype under its Type()
-// identifier. Fresh instances are allocated on demand via reflection, so this
-// works for self-describing blocks (field primitives and choosers).
+// RegisterBlock registers a block under its Type(). New instances are zero values of
+// its Go type: settings on b are not kept.
 func RegisterBlock(b Block) {
 	if b == nil {
 		panic("streamfield: cannot register nil block")
@@ -41,11 +39,8 @@ func RegisterBlock(b Block) {
 	RegisterNamed(t, b, func() Block { return reflect.New(typ).Interface().(Block) })
 }
 
-// RegisterNamed registers a block under an explicit type ID with a custom
-// factory. This is how configurable blocks (StructBlock, StreamBlock,
-// ChoiceBlock, MultipleChoiceBlock) are registered: their per-instance
-// configuration (fields, allowed types, choices) is captured by the factory
-// closure and is not part of the serialized value.
+// RegisterNamed registers a block under an explicit type ID. The factory carries the
+// block's configuration, which is not part of the stored value.
 func RegisterNamed(typeID string, proto Block, factory func() Block) {
 	if typeID == "" {
 		panic("streamfield: cannot register block with empty type ID")
@@ -61,8 +56,7 @@ func RegisterNamed(typeID string, proto Block, factory func() Block) {
 	blockReg[typeID] = blockEntry{proto: proto, new: factory}
 }
 
-// LookupBlock returns a fresh instance of the registered block type. The
-// caller unmarshals JSON into it.
+// LookupBlock returns a fresh instance of the registered block type.
 func LookupBlock(blockType string) (Block, bool) {
 	regMu.RLock()
 	e, ok := blockReg[blockType]

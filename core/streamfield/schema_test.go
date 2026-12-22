@@ -11,7 +11,6 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
 
-// testSchema declares the allowed blocks for the schema under test.
 type testSchema struct{}
 
 func (testSchema) Blocks() []streamfield.Block {
@@ -21,15 +20,12 @@ func (testSchema) Blocks() []streamfield.Block {
 	}
 }
 
-// limitedSchema declares a schema where limitedBlock has MinCount/MaxCount.
 type limitedSchema struct{}
 
 func (limitedSchema) Blocks() []streamfield.Block {
 	return []streamfield.Block{limitedBlock{}, blocks.BooleanBlock{}}
 }
 
-// limitedCharSchema declares a configured CharBlock, which is where a block's
-// own settings (MaxLength) live now that a payload holds nothing but its value.
 type limitedCharSchema struct{}
 
 func (limitedCharSchema) Blocks() []streamfield.Block {
@@ -123,14 +119,12 @@ func TestSchemaRejectsDisallowedType(t *testing.T) {
 func TestSchemaBlockLevelValidation(t *testing.T) {
 	setupRegistry(t)
 
-	// Char over max length.
 	s := streamfield.Schema[testSchema]{}
 	s.Items = []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`{"value":"aaaaaaaaaa","max_length":5}`)}}
 	if err := s.Validate(); err == nil {
 		t.Error("Validate should reject char over max_length")
 	}
 
-	// Invalid email.
 	var s2 streamfield.Schema[testSchema]
 	s2.Items = []streamfield.TypedBlock{{Type: "email", Value: json.RawMessage(`{"value":"not-an-email"}`)}}
 	if err := s2.Validate(); err == nil {
@@ -176,7 +170,6 @@ func TestSchemaAppendAndContent(t *testing.T) {
 		t.Fatalf("items = %+v", s.Items)
 	}
 
-	// Disallowed block types are rejected without mutating the stream.
 	if err := s.Append(blocks.URLBlock{}); err == nil {
 		t.Error("Append should reject disallowed block type")
 	}
@@ -210,10 +203,8 @@ func TestAllowedBlockTypes(t *testing.T) {
 	}
 }
 
-// TestPayloadShapes covers the canonical stored shape: a block that holds a
-// single value is stored bare, a block that holds several keeps its object, and
-// a custom block is left alone. Payloads in the object shape — what rows held
-// before the bare shape existed — are read and rewritten canonical.
+// TestPayloadShapes: a single value is stored bare, anything else keeps its object,
+// and older rows that hold objects are still read.
 func TestPayloadShapes(t *testing.T) {
 	setupRegistry(t)
 
@@ -239,8 +230,6 @@ func TestPayloadShapes(t *testing.T) {
 		}
 	}
 
-	// The bare shape decodes and renders, and the schema's own items are left
-	// as they were: canonicalising happens on the way out.
 	var bare streamfield.Schema[testSchema]
 	if err := bare.Scan([]byte(`{"items":[{"type":"char","value":"Hello"}]}`)); err != nil {
 		t.Fatal(err)
@@ -256,9 +245,6 @@ func TestPayloadShapes(t *testing.T) {
 	}
 }
 
-// TestDeclaredPrototypeGovernsValidation covers the configuration that lives on
-// the block instance the marker type declares: the payload carries the value, not
-// the block's own settings.
 func TestDeclaredPrototypeGovernsValidation(t *testing.T) {
 	setupRegistry(t)
 

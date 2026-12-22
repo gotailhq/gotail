@@ -5,22 +5,16 @@ import (
 	"encoding/json"
 )
 
-// Payloads have two shapes: bare for a block that stores one value (ScalarBlock)
-// and the block's own JSON object for everything else. FlatPayload is the shape
-// payloads are stored and emitted in, ObjectPayload the shape a block's own
-// UnmarshalJSON expects; both accept either input shape, so a stored payload
-// written before the bare shape existed still decodes and turns canonical on
-// its next save.
+// A payload is stored bare for a ScalarBlock and as a JSON object otherwise. Both
+// shapes are accepted on read, because older rows hold only objects.
 
 // CanonicaliseFunc returns one block payload in its canonical shape.
 type CanonicaliseFunc func(b Block, payload json.RawMessage) json.RawMessage
 
-// NestedCanonicaliser is implemented by composite blocks (struct, stream) that
-// know the blocks nested inside their own payload, so a nested payload is
-// stored in the same shape as a top-level one.
+// NestedCanonicaliser is implemented by composite blocks, so that the payloads nested
+// inside them are stored in the canonical shape too.
 type NestedCanonicaliser interface {
-	// CanonicaliseNested returns raw with every nested payload canonicalised by
-	// the given function, unchanged when there is nothing to canonicalise.
+	// CanonicaliseNested returns raw with every nested payload canonicalised.
 	CanonicaliseNested(raw json.RawMessage, canonicalise CanonicaliseFunc) json.RawMessage
 }
 
@@ -33,9 +27,8 @@ func scalarKey(b Block) (string, bool) {
 	return s.ScalarKey(), true
 }
 
-// FlatPayload returns a block payload in its canonical shape: the bare value for
-// a block that stores one, the payload's own JSON object otherwise. A payload
-// already in the bare or object shape is returned as it is.
+// FlatPayload returns a payload in its canonical shape: the bare value for a
+// ScalarBlock, the block's JSON object otherwise.
 func FlatPayload(b Block, raw json.RawMessage) json.RawMessage {
 	if b == nil || len(raw) == 0 {
 		return raw
@@ -58,9 +51,7 @@ func FlatPayload(b Block, raw json.RawMessage) json.RawMessage {
 	return trimmed
 }
 
-// ObjectPayload returns a payload in the object form the block's own
-// UnmarshalJSON expects: a bare value is wrapped under the block's ScalarKey.
-// Object payloads, and blocks that store an object, come back unchanged.
+// ObjectPayload returns a payload in the object form a block's UnmarshalJSON expects.
 func ObjectPayload(b Block, raw json.RawMessage) json.RawMessage {
 	if b == nil || len(raw) == 0 {
 		return raw

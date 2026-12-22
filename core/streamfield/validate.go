@@ -5,9 +5,8 @@ import (
 	"fmt"
 )
 
-// Validate checks the whole stream: every item must be an allowed block type,
-// each concrete block must pass its own Validate(), and per-type MinCount /
-// MaxCount limits from the marker type's block metadata are enforced.
+// Validate checks that every item is an allowed type and valid, and that each type
+// respects its MinCount and MaxCount.
 func (s Schema[T]) Validate() error {
 	counts := map[string]int{}
 	for i, item := range s.Items {
@@ -58,9 +57,7 @@ func (s Schema[T]) ValidateItem(i int) error {
 	return b.Validate()
 }
 
-// ValidateValue validates a raw JSON payload for one concrete block (used by
-// the admin form when editing a single item before saving the whole stream).
-// The payload may be in either shape: bare or the block's object form.
+// ValidateValue validates a JSON payload, in either shape, for a registered block.
 func ValidateValue(blockType string, raw json.RawMessage) error {
 	b, ok := LookupBlock(blockType)
 	if !ok {

@@ -133,13 +133,11 @@ func runContract(t *testing.T, newCache func() cache.Cache) {
 	})
 }
 
-// TestMemoryContract runs the shared suite against the in-process cache.
 func TestMemoryContract(t *testing.T) {
 	runContract(t, func() cache.Cache { return cache.NewMemory() })
 }
 
-// TestMemoryTTLFollowsTheClock ages a ttl past its expiry, and checks that the
-// expired entry is dropped by the read that finds it.
+// TestMemoryTTLFollowsTheClock also checks that reading an expired entry drops it.
 func TestMemoryTTLFollowsTheClock(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
@@ -161,8 +159,6 @@ func TestMemoryTTLFollowsTheClock(t *testing.T) {
 	}
 }
 
-// TestMemoryCullsLeastRecentlyUsed: at the limit, the entry nothing has read
-// since is the one culled.
 func TestMemoryCullsLeastRecentlyUsed(t *testing.T) {
 	ctx := context.Background()
 	m := cache.NewMemory().SetMaxValues(2)
@@ -191,7 +187,6 @@ func TestMemoryCullsLeastRecentlyUsed(t *testing.T) {
 	}
 }
 
-// TestMemoryCountersSurviveCulling: culling leaves counters alone.
 func TestMemoryCountersSurviveCulling(t *testing.T) {
 	ctx := context.Background()
 	m := cache.NewMemory().SetMaxValues(1)
@@ -211,8 +206,7 @@ func TestMemoryCountersSurviveCulling(t *testing.T) {
 	}
 }
 
-// TestMemorySetCopiesTheValue: a caller reusing its buffer does not change what
-// the cache holds.
+// TestMemorySetCopiesTheValue: a caller may reuse its buffer.
 func TestMemorySetCopiesTheValue(t *testing.T) {
 	ctx := context.Background()
 	m := cache.NewMemory()
@@ -227,7 +221,6 @@ func TestMemorySetCopiesTheValue(t *testing.T) {
 	}
 }
 
-// TestGenerationsStamp: the stamp carries one counter per scope.
 func TestGenerationsStamp(t *testing.T) {
 	ctx := context.Background()
 	gens := cache.NewGenerations(cache.NewMemory())
@@ -249,8 +242,7 @@ func TestGenerationsStamp(t *testing.T) {
 	}
 }
 
-// TestGenerationsWithoutACache: a caller given no cache keeps working and never
-// invalidates anything.
+// TestGenerationsWithoutACache: a caller given no cache keeps working.
 func TestGenerationsWithoutACache(t *testing.T) {
 	ctx := context.Background()
 	gens := cache.NewGenerations(nil)

@@ -11,8 +11,6 @@ import (
 	"github.com/gotailhq/gotail/core/snippet"
 )
 
-// articlePage is one page type of the test's own, so that a handler can be typed
-// to it and be narrowed to it.
 type articlePage struct {
 	page.BasePage `gorm:"embedded"`
 	Summary       string `json:"summary"`
@@ -23,7 +21,6 @@ func (articlePage) TemplatePath() string         { return "" }
 func (articlePage) AllowedParentTypes() []string { return nil }
 func (articlePage) AllowedChildTypes() []string  { return nil }
 
-// authorSnippet is a snippet type, for the families narrowed by table.
 type authorSnippet struct {
 	ID   uint   `json:"id"`
 	Name string `json:"name"`
@@ -82,7 +79,6 @@ func TestSavingRefusesAndPublishingReports(t *testing.T) {
 	p := &articlePage{}
 	p.BasePage.Title = "Article"
 
-	// A Saving hook's error is the caller's: it refuses the write.
 	hooks.BeforeSave(func(ctx context.Context, p *articlePage) error {
 		return errors.New("no summary")
 	})
@@ -90,8 +86,6 @@ func TestSavingRefusesAndPublishingReports(t *testing.T) {
 		t.Error("a refusing BeforeSave hook must return its error")
 	}
 
-	// A published page has already been published: the error is reported, not
-	// handed back as a refusal it cannot be.
 	hooks.AfterPublish(func(ctx context.Context, p *articlePage) error {
 		return errors.New("webhook down")
 	})
@@ -121,9 +115,6 @@ func TestSnippetHooksAreNarrowedByTable(t *testing.T) {
 	}
 }
 
-// TestNamingModelsOfAnotherKindIsRefused: a handler typed to a page cannot hold a
-// snippet, so naming one is a registration that would never run — refused while the
-// app starts rather than left dead.
 func TestNamingModelsOfAnotherKindIsRefused(t *testing.T) {
 	defer hooks.Reset()
 
@@ -149,9 +140,7 @@ func TestNamingModelsOfAnotherKindIsRefused(t *testing.T) {
 	})
 }
 
-// TestNamingModelsOfAnyKindIsAllowed: declaring the receiver as any is asking to
-// hear about several families at once, so the names are the whole narrowing and
-// every one of them reaches the handler.
+// TestNamingModelsOfAnyKindIsAllowed: a handler taking any hears every model it names.
 func TestNamingModelsOfAnyKindIsAllowed(t *testing.T) {
 	defer hooks.Reset()
 	ctx := context.Background()
@@ -178,8 +167,8 @@ func TestNamingModelsOfAnyKindIsAllowed(t *testing.T) {
 	}
 }
 
-// TestRegistrationAfterResetHears: clearing the registry has to clear the typed
-// handlers with it, or the next registration is filed against nothing.
+// TestRegistrationAfterResetHears: Reset has to clear the typed handlers too, or the
+// next registration is never called.
 func TestRegistrationAfterResetHears(t *testing.T) {
 	defer hooks.Reset()
 	ctx := context.Background()

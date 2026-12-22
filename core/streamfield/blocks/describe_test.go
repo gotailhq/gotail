@@ -67,13 +67,11 @@ func TestDescribeBlocks(t *testing.T) {
 		}
 	}
 
-	// block_quote has simple (non-nested) fields.
 	q := streamfield.DescribeBlock(BlockQuoteBlock{})
 	if len(q.Fields) != 2 || q.Fields[0].Kind != "textarea" || q.Fields[1].Kind != "text" {
 		t.Errorf("block_quote fields = %+v", q.Fields)
 	}
 
-	// struct block fields carry nested block descriptions.
 	sv := streamfield.DescribeBlock(structB)
 	if len(sv.Fields) != 2 {
 		t.Fatalf("struct fields = %+v", sv.Fields)
@@ -82,19 +80,16 @@ func TestDescribeBlocks(t *testing.T) {
 		t.Errorf("struct nested blocks = %+v", sv.Fields)
 	}
 
-	// stream block lists its allowed types (sorted by type id).
 	sv2 := streamfield.DescribeBlock(streamB)
 	if len(sv2.Allowed) != 2 || sv2.Allowed[0].Type != "char" || sv2.Allowed[1].Type != "image_chooser" {
 		t.Errorf("stream allowed = %+v", sv2.Allowed)
 	}
 
-	// choice block carries its options.
 	cv := streamfield.DescribeBlock(choiceB)
 	if len(cv.Options) != 2 || cv.Options[0].Value != "draft" {
 		t.Errorf("choice options = %+v", cv.Options)
 	}
 
-	// Blocks without a Describer fall back to raw_json.
 	fallback := streamfield.DescribeBlock(customBlock{Value: "x"})
 	if fallback.Kind != "raw_json" || fallback.Type != "custom" {
 		t.Errorf("fallback view = %+v", fallback)
@@ -106,8 +101,6 @@ func TestStructFieldDefaults(t *testing.T) {
 	RegisterAll()
 	defer streamfield.ResetBlocks()
 
-	// A single-value block stores the bare value, so that is what a bare
-	// Default: true is served as.
 	sv := RegisterStructBlock("struct.defaults",
 		StructField{Name: "title", Block: CharBlock{}, Default: "Hello"},
 		StructField{Name: "featured", Block: BooleanBlock{}, Default: true},
@@ -123,8 +116,7 @@ func TestStructFieldDefaults(t *testing.T) {
 		t.Errorf("featured default = %v", v.Fields[1].Default)
 	}
 
-	// Blocks that store an object take defaults in their full stored JSON
-	// shape (the map form passes through unchanged).
+	// A block that stores an object takes its default in the full stored shape.
 	sv2 := RegisterStructBlock("struct.payload",
 		StructField{Name: "quote", Block: BlockQuoteBlock{}, Default: map[string]any{"content": "Hello", "citation": "World"}},
 	)
@@ -133,9 +125,7 @@ func TestStructFieldDefaults(t *testing.T) {
 		t.Errorf("payload default = %v", v2p.Fields[0].Default)
 	}
 
-	// func() any defaults are resolved per description (dynamic): each
-	// DescribeBlock re-evaluates the function. (Registration also evaluates
-	// once for validation, so only relative growth is asserted.)
+	// Registering calls the function too, so only the growth is checked.
 	calls := 0
 	fn := RegisterStructBlock("struct.fn",
 		StructField{Name: "count", Block: IntegerBlock{}, Default: func() any { calls++; return int64(calls) }},
@@ -149,8 +139,6 @@ func TestStructFieldDefaults(t *testing.T) {
 	}
 }
 
-// TestStructFieldBadDefaultsPanics ensures a misconfigured default fails fast
-// at registration: wrong type, invalid value, and chooser fields.
 func TestStructFieldBadDefaultsPanics(t *testing.T) {
 	streamfield.ResetBlocks()
 	RegisterAll()
@@ -159,11 +147,8 @@ func TestStructFieldBadDefaultsPanics(t *testing.T) {
 		name  string
 		field StructField
 	}{
-		// A bare value of the wrong Go type fails the shape check.
 		{"wrong type", StructField{Name: "flag", Block: BooleanBlock{}, Default: "yes"}},
-		// Right type, but the value fails the block's own validation.
 		{"invalid value", StructField{Name: "when", Block: DateBlock{}, Default: "not-a-date"}},
-		// Chooser fields must not take defaults at all.
 		{"chooser default", StructField{Name: "img", Block: ImageChooserBlock{}, Default: 7}},
 	}
 	for _, c := range cases {

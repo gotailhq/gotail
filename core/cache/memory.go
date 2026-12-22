@@ -18,7 +18,7 @@ type Memory struct {
 	now    func() time.Time // replaceable, so a test can age a ttl
 }
 
-// maxValues is how many entries one process holds before culling.
+// maxValues is the default limit of a Memory.
 const maxValues = 512
 
 type memEntry struct {
@@ -87,7 +87,6 @@ func (m *Memory) Delete(_ context.Context, key string) error {
 	return nil
 }
 
-// storeLocked writes an entry and culls when the cache is over its limit.
 func (m *Memory) storeLocked(key string, value []byte, ttl time.Duration, counter bool) {
 	var expires time.Time
 	if ttl > 0 {
@@ -102,8 +101,7 @@ func (m *Memory) storeLocked(key string, value []byte, ttl time.Duration, counte
 	m.cullLocked()
 }
 
-// cullLocked drops least recently used values until the cache is within its
-// limit. Counters are left alone.
+// cullLocked drops the least recently used values, never counters, down to the limit.
 func (m *Memory) cullLocked() {
 	for e := m.order.Front(); e != nil && len(m.values) > m.max; {
 		key := e.Value.(string)
@@ -116,7 +114,6 @@ func (m *Memory) cullLocked() {
 	}
 }
 
-// removeLocked drops one entry and its place in the order.
 func (m *Memory) removeLocked(key string, e *memEntry) {
 	delete(m.values, key)
 	if e.elem != nil {
@@ -154,5 +151,4 @@ func (m *Memory) Size() int {
 	return len(m.values)
 }
 
-// Memory is a Cache.
 var _ Cache = (*Memory)(nil)

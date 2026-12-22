@@ -13,40 +13,20 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// Configured choosers: a page, document or image chooser that accepts only
-// certain targets.
-//
-// The plain choosers (PageChooserBlock and friends) accept anything, which is
-// what a schema usually wants. These are for where that is not enough: a product
-// card that must point at a product page, a "download the brochure" block that
-// must hold a PDF, a portrait slot that must hold a raster image.
-//
-// Each is registered by name like every other configurable block, and one name
-// covers one set of allowed types. That is not a formality: a stored block holds
-// the target id and the type id, nothing else, so the constraint is recovered
-// from the registry when the block is read back. Two schemas wanting different
-// sets need different names —
+// Configured choosers accept only certain pages, documents or images. Each set of
+// allowed targets needs a name of its own, because a stored block holds only its type
+// and the target's id:
 //
 //	blocks.RegisterPageChooser("page_chooser.product", &models.ProductPage{})
 //	blocks.RegisterPageChooser("page_chooser.shop",
 //		&models.ProductPage{}, &models.VariantPage{})
 //
-// — and one schema wanting the same set in two places should register it once,
-// in a package-level var both use. Registering a name twice panics, so a
-// constraint can never be silently replaced by another one.
-//
-// The check is enforced in two places, and they ask the same question: the
-// admin's picker, which is told what the block allows and offers nothing else,
-// and the renderer, which refuses a stored reference the block no longer allows
-// (rendering nothing, and logging why) rather than failing the page.
+// The admin's picker filters by the constraint. A stored reference that is no longer
+// allowed renders nothing and is logged.
 
-// pageChooserInstance is a registered page chooser with its allowed types.
-//
-// Config and payload share one type: the fields carrying the configuration are
-// unexported, so json.Unmarshal writes the stored payload ({"page_id": 12}) into
-// PageID and leaves the constraint alone.
+// pageChooserInstance is a registered page chooser. Its configuration is unexported,
+// so json.Unmarshal cannot overwrite it from a stored payload.
 type pageChooserInstance struct {
-	// PageID is the decoded payload.
 	PageID uint `json:"page_id"`
 
 	typeID  string
@@ -66,11 +46,8 @@ func (p *pageChooserInstance) Meta() streamfield.BlockMeta {
 	}
 }
 
-// Validate has nothing to check: whether the reference is allowed depends on
-// the referenced row, and a validator has no database and no context. The rule
-// is enforced where the answer exists — by the picker, which is told what the
-// block allows, and by the render path, which refuses a reference the block no
-// longer allows (see check).
+// Validate checks nothing, because it has no database to look the page up in. The
+// picker and the render path enforce the constraint.
 func (p *pageChooserInstance) Validate() error { return nil }
 
 func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
@@ -78,7 +55,7 @@ func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, 
 		return "", nil
 	}
 	if err := p.check(ctx); err != nil {
-		return "", refusal(err) // a refused reference is content; anything else is a failure
+		return "", refusal(err)
 	}
 	resolver := streamfield.PageResolverFrom(ctx)
 	if resolver == nil {
@@ -91,10 +68,8 @@ func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, 
 	return template.HTML(fmt.Sprintf(`<a class="page-link" href="%s">View page</a>`, html.EscapeString(href))), nil
 }
 
-// check verifies the reference against the allowed types and the publish rule.
-// A missing resolver means the application installed none: the block then
-// renders what it has, because the picker is still the guard and refusing on
-// ignorance would break projects that never configured the extra resolvers.
+// check verifies the reference against the allowed types and the publish rule. It
+// allows everything if the application installed no resolver.
 func (p *pageChooserInstance) check(ctx context.Context) error {
 	info := streamfield.PageInfoResolverFrom(ctx)
 	if info == nil {
@@ -102,7 +77,7 @@ func (p *pageChooserInstance) check(ctx context.Context) error {
 	}
 	contentType, live, err := info(ctx, p.PageID)
 	if err != nil {
-		return err // a reference that cannot be read at all is the caller's problem
+		return err
 	}
 	if p.allowed.LiveOnly && !live {
 		logRefusal(p.typeID, fmt.Sprintf("page #%d, which is not published", p.PageID))
@@ -116,8 +91,7 @@ func (p *pageChooserInstance) check(ctx context.Context) error {
 	return nil
 }
 
-// documentChooserInstance is a registered document chooser restricted to a set
-// of file extensions.
+// documentChooserInstance is a document chooser restricted to some file extensions.
 type documentChooserInstance struct {
 	DocumentID uint `json:"document_id"`
 
@@ -182,8 +156,7 @@ func (d *documentChooserInstance) check(ctx context.Context) error {
 	return nil
 }
 
-// imageChooserInstance is a registered image chooser restricted to a set of
-// image formats.
+// imageChooserInstance is an image chooser restricted to some image formats.
 type imageChooserInstance struct {
 	ImageID uint `json:"image_id"`
 
@@ -244,14 +217,8 @@ func (i *imageChooserInstance) check(ctx context.Context) error {
 	return nil
 }
 
-// RegisterPageChooser registers a page chooser that accepts only pages of
-// the given types, under a name of its own. With no prototypes it accepts any
-// page, which is what the built-in "page_chooser" is — including drafts, so
-// existing content keeps working.
-//
-// With types, the reference is also held to published pages: an editor fills a
-// product card in to show a product, and a draft shows nothing. The picker
-// reflects that by not offering drafts.
+// RegisterPageChooser registers a page chooser that accepts only published pages of
+// the given types. With no types it accepts any page, drafts included.
 func RegisterPageChooser(typeID string, protos ...page.PageInterface) streamfield.Block {
 	types := make([]string, 0, len(protos))
 	for _, proto := range protos {
@@ -271,9 +238,8 @@ func RegisterPageChooser(typeID string, protos ...page.PageInterface) streamfiel
 	return inst
 }
 
-// RegisterDocumentChooser registers a document chooser restricted to the
-// given extensions ("pdf", "docx"), under a name of its own. With no extensions
-// it accepts any document.
+// RegisterDocumentChooser registers a document chooser restricted to the given
+// extensions, such as "pdf". With no extensions it accepts any document.
 func RegisterDocumentChooser(typeID string, extensions ...string) streamfield.Block {
 	exts := normalizeList(extensions)
 	inst := &documentChooserInstance{
@@ -287,9 +253,8 @@ func RegisterDocumentChooser(typeID string, extensions ...string) streamfield.Bl
 	return inst
 }
 
-// RegisterImageChooser registers an image chooser restricted to the given
-// formats ("jpeg", "png", "webp", "svg"), under a name of its own. With no
-// formats it accepts any image.
+// RegisterImageChooser registers an image chooser restricted to the given formats,
+// such as "jpeg". With no formats it accepts any image.
 func RegisterImageChooser(typeID string, formats ...string) streamfield.Block {
 	exts := normalizeList(formats)
 	inst := &imageChooserInstance{
@@ -303,9 +268,7 @@ func RegisterImageChooser(typeID string, formats ...string) streamfield.Block {
 	return inst
 }
 
-// normalizeList spells extensions the way constraints compare them (see
-// streamfield.CanonicalExt), so a registered list has one spelling however it
-// was written.
+// normalizeList returns the extensions in canonical spelling, without empty ones.
 func normalizeList(in []string) []string {
 	out := make([]string, 0, len(in))
 	for _, s := range in {
@@ -317,8 +280,7 @@ func normalizeList(in []string) []string {
 	return out
 }
 
-// describeTypes renders an allowed set for the block picker: "PDF", "JPEG or
-// PNG". Empty means "anything", which the caller's wording already covers.
+// describeTypes renders an allowed set for the block picker: "PDF", "JPEG or PNG".
 func describeTypes(items []string) string {
 	if len(items) == 0 {
 		return ""
@@ -333,9 +295,7 @@ func describeTypes(items []string) string {
 	return strings.Join(labels[:len(labels)-1], ", ") + " or " + labels[len(labels)-1]
 }
 
-// readableType spells one constraint for a reader: a format is upper-cased
-// ("pdf" -> "PDF"), a content type keeps its last segment
-// ("shop.ProductPage" -> "ProductPage").
+// readableType spells one constraint for a reader: "PDF", "ProductPage".
 func readableType(s string) string {
 	if i := strings.LastIndexByte(s, '.'); i >= 0 {
 		return s[i+1:]
@@ -343,8 +303,6 @@ func readableType(s string) string {
 	return strings.ToUpper(s)
 }
 
-// chooserLabel names a chooser in the block picker, with its restriction when it
-// has one.
 func chooserLabel(base, restriction string) string {
 	if restriction == "" {
 		return base
@@ -352,7 +310,6 @@ func chooserLabel(base, restriction string) string {
 	return base + " (" + restriction + ")"
 }
 
-// chooserDescription states what a chooser accepts.
 func chooserDescription(base, restriction string) string {
 	if restriction == "" {
 		return base
@@ -360,23 +317,14 @@ func chooserDescription(base, restriction string) string {
 	return base + " — only " + restriction
 }
 
-// logRefusal reports a reference that its block no longer allows. Rendering
-// nothing is deliberate: the constraint is editorial, so a stale reference is a
-// content problem rather than a reason to fail a whole page. The log is what
-// makes it findable.
+// logRefusal logs a reference its block no longer allows.
 func logRefusal(typeID, detail string) {
 	slog.Error("gotail: streamfield: nothing rendered", "block", typeID, "reason", detail)
 }
 
-// errRefused is what a render check returns when a reference is outside its
-// block's constraints. It never reaches a caller: the block that asked has
-// already logged and renders nothing.
 var errRefused = errors.New("block reference is outside the block's constraints")
 
-// refusal turns a failed check into what the render call should report: nothing
-// at all for a reference the block refuses — that is a content problem, and
-// failing the whole page over it would be worse than the missing link — and the
-// error itself for anything else, which the plain choosers report too.
+// refusal drops errRefused, so that one stale reference does not fail the whole page.
 func refusal(err error) error {
 	if errors.Is(err, errRefused) {
 		return nil
