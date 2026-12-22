@@ -53,7 +53,8 @@ func NewMemoryDB(t *testing.T) *gorm.DB {
 func open(t *testing.T, dsn string) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
+		Logger:      logger.Default.LogMode(logger.Silent),
+		QueryFields: true, // as in gotail.New
 	})
 	if err != nil {
 		t.Fatalf("opening test db: %v", err)

@@ -147,6 +147,37 @@ func TestSecondStartChangesNoTable(t *testing.T) {
 	}
 }
 
+func TestANewerServerAddsColumns(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	app := start(t, db, &e2ePage{})
+	u, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := app.sessions.Create(u.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visit := func(when string) {
+		for _, path := range []string{"/", "/admin/api/me", "/admin/api/pages/2", "/admin/api/pages", "/admin/api/users", "/admin/api/sites", "/admin/api/roles"} {
+			req := httptest.NewRequest("GET", path, nil)
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+			w := httptest.NewRecorder()
+			app.Handler().ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Errorf("%s, GET %s: %d %.200s", when, path, w.Code, w.Body)
+			}
+		}
+	}
+	visit("before")
+	for _, table := range []string{"pages", page.ExtrasTableName("e2e.E2EPage"), "users", "sites", "sessions", "roles"} {
+		if err := db.Exec("ALTER TABLE " + table + " ADD COLUMN added_later text").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	visit("after")
+}
+
 func TestFullTextSearchInTheAdmin(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	if db.Dialector.Name() != "postgres" {

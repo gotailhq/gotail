@@ -204,16 +204,18 @@ func New(cfg Config) (*App, error) {
 		media.ResetModels()
 	}
 
-	db, err := cfg.database()
-	if err != nil {
+	ownsDB := cfg.DB == nil
+	var err error
+	if cfg.DB, err = cfg.database(); err != nil {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
+	// PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
+	db := cfg.DB.Session(&gorm.Session{QueryFields: true})
 
 	if err := migrate.OneAtATime(db, func() error { return migrateCore(db) }); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 
-	// A session is tied to its account's password, so changing it ends other sessions.
 	sessions := auth.NewStore(db, cfg.SecretKey, 0)
 	enforcer := rbac.NewEnforcer()
 	appCache := cfg.Cache
@@ -241,7 +243,7 @@ func New(cfg Config) (*App, error) {
 
 	app := &App{
 		cfg:        cfg,
-		ownsDB:     cfg.DB == nil,
+		ownsDB:     ownsDB,
 		db:         db,
 		mux:        http.NewServeMux(),
 		sessions:   sessions,
@@ -420,7 +422,7 @@ func (a *App) pruneSessions() {
 }
 
 // DB returns the app's database.
-func (a *App) DB() *gorm.DB { return a.db }
+func (a *App) DB() *gorm.DB { return a.cfg.DB }
 
 // Mux returns the app's router, for the project's own routes:
 //

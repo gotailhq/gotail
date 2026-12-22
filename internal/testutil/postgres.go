@@ -46,7 +46,7 @@ func newPostgres(t *testing.T, server string, models []any) *gorm.DB {
 
 func openPostgres(t *testing.T, dsn string) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent), QueryFields: true})
 	if err != nil {
 		t.Fatalf("opening the test server: %v", err)
 	}
