@@ -55,7 +55,6 @@ type permissionGroupView struct {
 type permissionView struct {
 	Key         string `json:"key"`
 	Label       string `json:"label"`
-	Checked     bool   `json:"checked"`
 	Unavailable bool   `json:"unavailable,omitempty"`
 }
 
@@ -98,7 +97,6 @@ func (s *Server) rolePermissionMatrix(r *http.Request, selected []rbac.Perm) rol
 			perms = append(perms, permissionView{
 				Key:         p.Key,
 				Label:       p.Label,
-				Checked:     held[p.Key],
 				Unavailable: !held[p.Key] && !s.can(r, rbac.Perm(p.Key)),
 			})
 		}

@@ -138,7 +138,6 @@ export type RoleRow = {
 export type PermissionView = {
   key: string;
   label: string;
-  checked: boolean;
   unavailable?: boolean;
 };
 

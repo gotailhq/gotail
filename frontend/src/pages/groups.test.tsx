@@ -9,7 +9,7 @@ const group = (name: string, more: Partial<RoleRow> = {}): RoleRow => {
   return { name, display_name: label, label, description: "", is_built_in: true, user_count: 0, permission_count: 2, section_count: 2, sections: ["Pages", "Media"], ...more };
 };
 
-const permission = (key: string, label: string, more = {}) => ({ key, label, checked: false, ...more });
+const permission = (key: string, label: string, more = {}) => ({ key, label, ...more });
 
 const form = (more = {}) => ({
   name: "writers",
@@ -28,7 +28,7 @@ const form = (more = {}) => ({
       {
         name: "Pages",
         description: "The page tree.",
-        permissions: [permission("page:view", "See the page tree and open pages.", { checked: true }), permission("page:approve", "Approve pages.")],
+        permissions: [permission("page:view", "See the page tree and open pages."), permission("page:approve", "Approve pages.")],
       },
       {
         name: "Users",
