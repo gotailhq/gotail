@@ -119,6 +119,7 @@ export type UserRow = {
 export type UserDetail = UserRow & {
   // True for the signed-in account.
   is_self: boolean;
+  can_edit: boolean;
 };
 
 export type RoleRow = {

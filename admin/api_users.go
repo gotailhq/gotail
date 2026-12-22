@@ -2,11 +2,14 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/hooks"
@@ -29,7 +32,8 @@ type userRow struct {
 // userDetail is the account on the edit screen. IsSelf marks the signed-in account.
 type userDetail struct {
 	userRow
-	IsSelf bool `json:"is_self"`
+	IsSelf  bool `json:"is_self"`
+	CanEdit bool `json:"can_edit"`
 }
 
 func displayName(u *auth.User) string { return strings.TrimSpace(u.FirstName + " " + u.LastName) }
@@ -77,40 +81,38 @@ func roleOptionLabel(label, description string) string {
 	return label + " — " + description
 }
 
-// roleOptions lists the groups for the picker.
-func (s *Server) roleOptions(selected string) []Option {
+// roleOptions lists the groups that the caller may assign, and the selected one.
+func (s *Server) roleOptions(r *http.Request, selected string) []Option {
 	out := []Option{{Value: "", Label: "— No group —", Selected: selected == ""}}
 	roles, err := s.roles.Roles()
 	if err != nil {
 		return out
 	}
-	for _, r := range roles {
+	for _, role := range roles {
+		if role.Name != selected && len(s.beyondCaller(r, role.Permissions)) > 0 {
+			continue
+		}
 		out = append(out, Option{
-			Value:    r.Name,
-			Label:    roleOptionLabel(r.Label(), r.Description),
-			Selected: r.Name == selected,
+			Value:    role.Name,
+			Label:    roleOptionLabel(role.Label(), role.Description),
+			Selected: role.Name == selected,
 		})
 	}
 	return out
 }
 
 // defaultRole is the group preselected when an account is created.
-func (s *Server) defaultRole() string {
-	roles, err := s.roles.Roles()
-	if err != nil {
-		return ""
-	}
-	for _, r := range roles {
-		if r.Name == rbac.RoleEditor {
-			return r.Name
+func (s *Server) defaultRole(r *http.Request) string {
+	first := ""
+	for _, o := range s.roleOptions(r, "") {
+		if o.Value == rbac.RoleEditor {
+			return o.Value
+		}
+		if first == "" && o.Value != rbac.RoleAdmin {
+			first = o.Value
 		}
 	}
-	for _, r := range roles {
-		if r.Name != rbac.RoleAdmin {
-			return r.Name
-		}
-	}
-	return ""
+	return first
 }
 
 // accountFormFields is the whole account form, with the fields of Config.AuthUserModel.
@@ -140,7 +142,7 @@ func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldVie
 			Name:     "role",
 			Label:    "Group",
 			Kind:     "select",
-			Options:  s.roleOptions(u.Role),
+			Options:  s.roleOptions(r, u.Role),
 			HelpText: "What this account may do, as defined under Settings → Groups. A superuser bypasses the group entirely.",
 		}, FieldView{
 			Name:     "is_active",
@@ -170,7 +172,19 @@ func (s *Server) isSuperuserCaller(r *http.Request) bool {
 	return sess != nil && sess.Superuser
 }
 
-// roleLabels maps group names to their labels.
+// mayEdit is true for one's own account and, with user:manage, for all but superusers.
+func (s *Server) mayEdit(r *http.Request, u *auth.User) bool {
+	return s.isSelf(r, u.ID) || s.isSuperuserCaller(r) || (!u.IsSuperuser && s.can(r, rbac.PermUserManage))
+}
+
+func (s *Server) refuseEdit(w http.ResponseWriter, r *http.Request) {
+	reason := "permission denied"
+	if s.can(r, rbac.PermUserManage) {
+		reason = "Only a superuser can change a superuser's account."
+	}
+	apiError(w, http.StatusForbidden, reason)
+}
+
 func (s *Server) roleLabels() map[string]string {
 	out := map[string]string{}
 	roles, err := s.roles.Roles()
@@ -183,7 +197,6 @@ func (s *Server) roleLabels() map[string]string {
 	return out
 }
 
-// apiUsersList returns all users ordered by email.
 func (s *Server) apiUsersList(w http.ResponseWriter, r *http.Request) {
 	users, err := s.users.List(r.Context(), "email ASC")
 	if err != nil {
@@ -200,7 +213,7 @@ func (s *Server) apiUsersList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiUserNewForm(w http.ResponseWriter, r *http.Request) {
 	u := auth.NewUser()
-	u.Base().Role = s.defaultRole()
+	u.Base().Role = s.defaultRole(r)
 	writeJSON(w, http.StatusOK, H{"fields": s.accountFormFields(r, u)})
 }
 
@@ -222,10 +235,12 @@ func (s *Server) apiUserGet(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusForbidden, "permission denied")
 		return
 	}
-	writeJSON(w, http.StatusOK, H{
-		"user":   userDetail{userRow: userRowOf(u.Base(), s.roleLabels()), IsSelf: self},
-		"fields": s.accountFormFields(r, u),
-	})
+	detail := userDetail{userRow: userRowOf(u.Base(), s.roleLabels()), IsSelf: self, CanEdit: s.mayEdit(r, u.Base())}
+	fields := []FieldView{}
+	if detail.CanEdit {
+		fields = s.accountFormFields(r, u)
+	}
+	writeJSON(w, http.StatusOK, H{"user": detail, "fields": fields})
 }
 
 // apiUserUpdate saves an account. Without user:manage only your own profile is editable.
@@ -234,8 +249,8 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.isSelf(r, u.Base().ID) && !s.can(r, rbac.PermUserManage) {
-		apiError(w, http.StatusForbidden, "permission denied")
+	if !s.mayEdit(r, u.Base()) {
+		s.refuseEdit(w, r)
 		return
 	}
 	if s.saveAccount(w, r, u) {
@@ -294,7 +309,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	case !(superuser && active) && s.isLastActiveSuperuser(ctx, u):
 		return refuse(http.StatusBadRequest, "At least one active superuser must remain.")
 	}
-	if role != b.Role && !s.validRole(w, role) {
+	if role != b.Role && !s.mayAssign(w, r, role) {
 		return false
 	}
 
@@ -344,6 +359,10 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "You cannot delete your own account.")
 		return
 	}
+	if !s.mayEdit(r, b) {
+		s.refuseEdit(w, r)
+		return
+	}
 	if s.isLastActiveSuperuser(r.Context(), u) {
 		apiError(w, http.StatusBadRequest, "At least one active superuser must remain.")
 		return
@@ -376,20 +395,25 @@ func (s *Server) isSelf(r *http.Request, id uint) bool {
 	return sess != nil && sess.UserID == id
 }
 
-// validRole checks that the submitted group exists. An empty value means no group.
-func (s *Server) validRole(w http.ResponseWriter, role string) bool {
-	if role == "" {
+// mayAssign checks that the group exists and grants nothing the caller does not hold.
+func (s *Server) mayAssign(w http.ResponseWriter, r *http.Request, name string) bool {
+	if name == "" {
 		return true
 	}
-	exists, err := s.roles.RoleExists(role)
+	role, err := s.roles.Role(name)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		apiError(w, http.StatusBadRequest, "Unknown group: "+name)
+		return false
+	}
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return false
 	}
-	if !exists {
-		apiError(w, http.StatusBadRequest, "Unknown group: "+role)
+	if len(s.beyondCaller(r, role.Permissions)) > 0 {
+		apiError(w, http.StatusForbidden, "You can only assign a group whose permissions you hold yourself.")
+		return false
 	}
-	return exists
+	return true
 }
 
 // isLastActiveSuperuser reports whether u is the only active superuser left.

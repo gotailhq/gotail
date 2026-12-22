@@ -38,6 +38,17 @@ func (s *Server) can(r *http.Request, perm rbac.Perm) bool {
 	return sess != nil && (sess.Superuser || s.enforcer.HasPerm(sess.Role, perm))
 }
 
+// beyondCaller returns the permissions that the caller does not hold and so may not grant.
+func (s *Server) beyondCaller(r *http.Request, perms []rbac.Perm) []rbac.Perm {
+	var out []rbac.Perm
+	for _, p := range perms {
+		if rbac.IsPermission(p.Key()) && !s.can(r, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // requirePerm lets superusers and holders of perm through. Refusals are audited.
 func (s *Server) requirePerm(perm rbac.Perm) middleware {
 	return func(next http.Handler) http.Handler {

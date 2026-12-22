@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -84,8 +85,9 @@ func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 	}
 }
 
-// rolePermissionMatrix builds the checkbox matrix with the selected permissions ticked.
-func rolePermissionMatrix(selected []rbac.Perm) rolePermissionsView {
+// rolePermissionMatrix builds the checkbox matrix with the selected permissions ticked. A
+// permission that the caller may not grant is greyed out, unless the group has it.
+func (s *Server) rolePermissionMatrix(r *http.Request, selected []rbac.Perm) rolePermissionsView {
 	held := make(map[string]bool, len(selected))
 	for _, p := range selected {
 		held[p.Key()] = true
@@ -96,9 +98,10 @@ func rolePermissionMatrix(selected []rbac.Perm) rolePermissionsView {
 		perms := make([]permissionView, 0, len(g.Permissions))
 		for _, p := range g.Permissions {
 			perms = append(perms, permissionView{
-				Key:     p.Key,
-				Label:   p.Label,
-				Checked: held[p.Key],
+				Key:         p.Key,
+				Label:       p.Label,
+				Checked:     held[p.Key],
+				Unavailable: !held[p.Key] && !s.can(r, rbac.Perm(p.Key)),
 			})
 		}
 		views = append(views, permissionGroupView{Slug: g.Slug, Name: g.Label, Description: g.Description, Permissions: perms})
@@ -115,7 +118,7 @@ func rolePermissionMatrix(selected []rbac.Perm) rolePermissionsView {
 	}
 }
 
-func (s *Server) roleFormOf(role rbac.Role) (roleForm, error) {
+func (s *Server) roleFormOf(r *http.Request, role rbac.Role) (roleForm, error) {
 	users, err := s.roles.CountUsers(role.Name)
 	if err != nil {
 		return roleForm{}, err
@@ -152,7 +155,7 @@ func (s *Server) roleFormOf(role rbac.Role) (roleForm, error) {
 		IsBuiltIn:   role.IsBuiltIn,
 		UserCount:   users,
 		Fields:      fields,
-		Permissions: rolePermissionMatrix(role.Permissions),
+		Permissions: s.rolePermissionMatrix(r, role.Permissions),
 	}, nil
 }
 
@@ -199,17 +202,16 @@ func (s *Server) apiRoleNewForm(w http.ResponseWriter, r *http.Request) {
 				HelpText: "Shown next to the group wherever an account picks one.",
 			},
 		},
-		Permissions: rolePermissionMatrix(nil),
+		Permissions: s.rolePermissionMatrix(r, nil),
 	})
 }
 
-// apiRoleGet returns one group's form.
 func (s *Server) apiRoleGet(w http.ResponseWriter, r *http.Request) {
 	role, ok := s.loadRole(w, r)
 	if !ok {
 		return
 	}
-	form, err := s.roleFormOf(*role)
+	form, err := s.roleFormOf(r, *role)
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -227,7 +229,7 @@ type roleInput struct {
 
 func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 	in, ok := bindRoleInput(w, r)
-	if !ok {
+	if !ok || !s.mayGrant(w, r, rbac.Role{}, in) {
 		return
 	}
 	if err := s.roles.CreateRole(rbac.Role{
@@ -249,11 +251,12 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 // moves the accounts that hold the group along.
 func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if _, ok := s.loadRole(w, r); !ok {
+	role, ok := s.loadRole(w, r)
+	if !ok {
 		return
 	}
 	in, ok := bindRoleInput(w, r)
-	if !ok {
+	if !ok || !s.mayGrant(w, r, *role, in) {
 		return
 	}
 	if err := s.roles.UpdateRole(name, rbac.Role{
@@ -271,6 +274,21 @@ func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, form)
 }
 
+// mayGrant refuses permissions that neither the group nor the caller holds.
+func (s *Server) mayGrant(w http.ResponseWriter, r *http.Request, role rbac.Role, in roleInput) bool {
+	var labels []string
+	for _, p := range s.beyondCaller(r, rbac.Perms(in.Permissions)) {
+		if !slices.Contains(role.Permissions, p) {
+			labels = append(labels, rbac.PermissionLabel(p.Key()))
+		}
+	}
+	if len(labels) == 0 {
+		return true
+	}
+	apiError(w, http.StatusForbidden, "You can only grant permissions you hold yourself. Not yours: "+strings.Join(labels, ", ")+".")
+	return false
+}
+
 // roleFormAfterWrite returns the form of a group that was just written.
 func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name string) (roleForm, bool) {
 	role, err := s.roles.Role(rbac.NormalizeRoleName(name))
@@ -278,7 +296,7 @@ func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return roleForm{}, false
 	}
-	form, err := s.roleFormOf(*role)
+	form, err := s.roleFormOf(r, *role)
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return roleForm{}, false
@@ -313,7 +331,6 @@ func (s *Server) apiPermissions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"groups": out})
 }
 
-// loadRole resolves the :name route parameter.
 func (s *Server) loadRole(w http.ResponseWriter, r *http.Request) (*rbac.Role, bool) {
 	name := rbac.NormalizeRoleName(r.PathValue("name"))
 	if name == "" {

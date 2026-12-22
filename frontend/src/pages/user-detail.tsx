@@ -88,6 +88,7 @@ export function UserDetailPage() {
   const { user, fields } = data;
   // The API sends the role field only to accounts that may assign groups.
   const canManage = fields.some((f) => f.name === "role");
+  const readOnly = !user.can_edit;
 
   return (
     <div>
@@ -127,6 +128,7 @@ export function UserDetailPage() {
           }}
         >
           <Card.Content className="space-y-5">
+            {readOnly && <MutedText>This account is a superuser. Only another superuser can change it.</MutedText>}
             {fields.map((f) => (
               <Field key={f.name} field={f} form={form} />
             ))}
@@ -140,10 +142,10 @@ export function UserDetailPage() {
       </Card>
 
       <FormActionBar
-        hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
+        hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
         destructive={
           // The API refuses to delete your own account.
-          !user.is_self ? (
+          !user.is_self && !readOnly ? (
             <ConfirmAction
               title="Delete this account?"
               body={
@@ -160,11 +162,13 @@ export function UserDetailPage() {
           ) : undefined
         }
       >
-        <Button type="submit" form="user-detail-form" isPending={busy}>
-          Save
-        </Button>
+        {!readOnly && (
+          <Button type="submit" form="user-detail-form" isPending={busy}>
+            Save
+          </Button>
+        )}
         <ActionButton to="/users" variant="outline">
-          Cancel
+          {readOnly ? "Back to users" : "Cancel"}
         </ActionButton>
       </FormActionBar>
 
