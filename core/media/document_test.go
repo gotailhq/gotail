@@ -18,7 +18,7 @@ func TestStoreDocumentUpload(t *testing.T) {
 
 	// A PDF with a known extension gets its MIME from the name.
 	pdf := []byte("%PDF-1.4 fake document bytes")
-	doc, err := s.UploadDocument(ctx, "Annual Report", "annual-report.pdf", bytes.NewReader(pdf), 1)
+	doc, err := s.UploadDocument(ctx, media.Document{Title: "Annual Report", DownloadFilename: "annual-report.pdf", UploadedBy: 1}, bytes.NewReader(pdf))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestStoreDocumentUpload(t *testing.T) {
 	}
 
 	// Unknown extension but not image bytes: stored as octet-stream.
-	bin, err := s.UploadDocument(ctx, "Archive", "archive.bin", bytes.NewReader([]byte("PK\x03\x04zip-ish")), 1)
+	bin, err := s.UploadDocument(ctx, media.Document{Title: "Archive", DownloadFilename: "archive.bin", UploadedBy: 1}, bytes.NewReader([]byte("PK\x03\x04zip-ish")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestStoreDocumentUpload(t *testing.T) {
 	}
 
 	// Image bytes are rejected even with a non-image extension.
-	img, err := s.UploadDocument(ctx, "Sneaky", "sneaky.pdf", bytes.NewReader(makeJPEG(t, 10, 10)), 1)
+	img, err := s.UploadDocument(ctx, media.Document{Title: "Sneaky", DownloadFilename: "sneaky.pdf", UploadedBy: 1}, bytes.NewReader(makeJPEG(t, 10, 10)))
 	if err == nil {
 		t.Fatalf("image upload should be rejected, got %+v", img)
 	}
@@ -64,7 +64,7 @@ func TestStoreDocumentUpload(t *testing.T) {
 	if title := s.TitleForFile(ctx, doc.File); title != "Annual Report 2025" {
 		t.Errorf("TitleForFile(document) = %q", title)
 	}
-	imgRec, err := s.Upload(ctx, "Pic", bytes.NewReader(makeJPEG(t, 10, 10)), 1)
+	imgRec, err := s.UploadImage(ctx, media.Image{Title: "Pic", UploadedBy: 1}, bytes.NewReader(makeJPEG(t, 10, 10)))
 	if err != nil {
 		t.Fatal(err)
 	}

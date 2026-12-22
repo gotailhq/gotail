@@ -176,7 +176,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 	ctx := context.Background()
 
 	data := makeJPEG(t, 100, 50)
-	img, err := s.Upload(ctx, "Test Image", bytes.NewReader(data), 1)
+	img, err := s.UploadImage(ctx, media.Image{Title: "Test Image", UploadedBy: 1}, bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 	if err := png.Encode(&pngBuf, tr); err != nil {
 		t.Fatal(err)
 	}
-	trImg, err := s.UploadNamed(ctx, "Transparent", "t.png", bytes.NewReader(pngBuf.Bytes()), 0)
+	trImg, err := s.UploadImage(ctx, media.Image{Title: "Transparent", OriginalFilename: "t.png"}, bytes.NewReader(pngBuf.Bytes()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestRenditionsInOneCall(t *testing.T) {
 	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	ctx := media.WithStore(context.Background(), s)
 
-	img, err := s.Upload(ctx, "Photo", bytes.NewReader(makeJPEG(t, 400, 300)), 1)
+	img, err := s.UploadImage(ctx, media.Image{Title: "Photo", UploadedBy: 1}, bytes.NewReader(makeJPEG(t, 400, 300)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestRenditionsManySpecs(t *testing.T) {
 	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	ctx := media.WithStore(context.Background(), s)
 
-	img, err := s.Upload(ctx, "Photo", bytes.NewReader(makeJPEG(t, 200, 200)), 1)
+	img, err := s.UploadImage(ctx, media.Image{Title: "Photo", UploadedBy: 1}, bytes.NewReader(makeJPEG(t, 200, 200)))
 	if err != nil {
 		t.Fatal(err)
 	}

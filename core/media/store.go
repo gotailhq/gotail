@@ -120,16 +120,6 @@ func (s *Store) readUpload(r io.Reader) ([]byte, error) {
 	return data, nil
 }
 
-// Upload stores a new image and records it as a row of the registered image model.
-func (s *Store) Upload(ctx context.Context, title string, r io.Reader, uploadedBy uint) (*Image, error) {
-	return s.UploadNamed(ctx, title, "", r, uploadedBy)
-}
-
-// UploadNamed is Upload for a caller that knows the name the file arrived under.
-func (s *Store) UploadNamed(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Image, error) {
-	return s.UploadImage(ctx, Image{Title: title, OriginalFilename: filename, UploadedBy: uploadedBy}, r)
-}
-
 // UploadImage stores a new image with the title, alt text, uploader and file name of info.
 func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Image, error) {
 	data, err := s.readUpload(r)
@@ -208,20 +198,6 @@ func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, m)
 	return nil
-}
-
-// Images lists images matching where, newest first; an empty where matches all.
-// A project's own fields come from ImageByID.
-func (s *Store) Images(ctx context.Context, where string, args ...any) ([]Image, error) {
-	q := s.db.WithContext(ctx).Model(NewImage()).Order("id DESC")
-	if where != "" {
-		q = q.Where(where, args...)
-	}
-	var out []Image
-	if err := q.Find(&out).Error; err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // ImageFilter narrows the image library for a picker or a list screen.
@@ -543,9 +519,9 @@ var documentMimes = map[string]string{
 	".gz":   "application/gzip",
 }
 
-// UploadDocument stores a new non-image file in the media library. Image bytes are
-// refused whatever the file is named: they belong to the Images library.
-func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io.Reader, uploadedBy uint) (*Document, error) {
+// UploadDocument stores a new file with the title, uploader and file name of info. It
+// refuses an image, whatever its name: those belong to the Images library.
+func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) (*Document, error) {
 	data, err := s.readUpload(r)
 	if err != nil {
 		return nil, err
@@ -553,7 +529,7 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	if _, _, _, err := imageHeader(data); err == nil {
 		return nil, refusal.New("This file is an image. Upload it under Images.")
 	}
-	title, filename = storable(title), baseName(strings.TrimSpace(storable(filename)))
+	title, filename := storable(info.Title), baseName(strings.TrimSpace(storable(info.DownloadFilename)))
 	ext := strings.ToLower(filepath.Ext(filename))
 	if !safeExt(ext) {
 		ext = ".bin"
@@ -574,7 +550,7 @@ func (s *Store) UploadDocument(ctx context.Context, title, filename string, r io
 	base.File = path
 	base.FileSize = int64(len(data))
 	base.MimeType = mime
-	base.UploadedBy = uploadedBy
+	base.UploadedBy = info.UploadedBy
 	base.DownloadFilename = filename
 	if err := s.CreateDocument(ctx, doc); err != nil {
 		s.deleteFile(ctx, documentsDir, path)
@@ -605,19 +581,6 @@ func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, m)
 	return nil
-}
-
-// Documents lists documents matching where, newest first; an empty where matches all.
-func (s *Store) Documents(ctx context.Context, where string, args ...any) ([]Document, error) {
-	q := s.db.WithContext(ctx).Model(NewDocument()).Order("id DESC")
-	if where != "" {
-		q = q.Where(where, args...)
-	}
-	var out []Document
-	if err := q.Find(&out).Error; err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // DocumentFilter narrows the document library for a picker or a list screen.

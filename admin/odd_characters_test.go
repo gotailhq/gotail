@@ -48,7 +48,7 @@ func TestOddUploadNames(t *testing.T) {
 	if img.Title != "ab" || img.AltText != "" || img.OriginalFilename != "c.jpg" {
 		t.Errorf("image %q, %q, %q", img.Title, img.AltText, img.OriginalFilename)
 	}
-	doc, err := env.media.UploadDocument(ctx, "a\x00\xff", "b\x00.txt", strings.NewReader("text"), 0)
+	doc, err := env.media.UploadDocument(ctx, media.Document{Title: "a\x00\xff", DownloadFilename: "b\x00.txt"}, strings.NewReader("text"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -91,7 +91,7 @@ func TestStoreRefusesAnOversizedUploadWithoutHTTP(t *testing.T) {
 	env := newEnv(t)
 	env.setMaxUploadSize(64)
 
-	_, err := env.media.Upload(t.Context(), "big.jpg", strings.NewReader(strings.Repeat("x", 100)), 0)
+	_, err := env.media.UploadImage(t.Context(), media.Image{Title: "big.jpg"}, strings.NewReader(strings.Repeat("x", 100)))
 	if err == nil {
 		t.Fatal("store accepted an upload over its ceiling")
 	}

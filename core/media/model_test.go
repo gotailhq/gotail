@@ -48,7 +48,7 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	}
 
 	// Uploading records the project's row, with the base fields filled in.
-	img, err := store.Upload(ctx, "Square", bytes.NewReader(makeJPEG(t, 16, 16)), 7)
+	img, err := store.UploadImage(ctx, media.Image{Title: "Square", UploadedBy: 7}, bytes.NewReader(makeJPEG(t, 16, 16)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,12 +92,12 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 		t.Errorf("cached rendition = %+v, %v", cached, err)
 	}
 
-	imgs, err := store.Images(ctx, "title LIKE ?", "Sq%")
+	imgs, _, err := store.ImagesPage(ctx, media.ImageFilter{Query: "sq"})
 	if err != nil || len(imgs) != 1 || imgs[0].ID != img.ID {
-		t.Fatalf("Images = %+v, %v", imgs, err)
+		t.Fatalf("ImagesPage = %+v, %v", imgs, err)
 	}
-	if other, err := store.Images(ctx, "title = ?", "Nope"); err != nil || len(other) != 0 {
-		t.Errorf("Images(title = Nope) = %+v, %v", other, err)
+	if other, _, err := store.ImagesPage(ctx, media.ImageFilter{Query: "nope"}); err != nil || len(other) != 0 {
+		t.Errorf("ImagesPage(nope) = %+v, %v", other, err)
 	}
 	if title := store.TitleForFile(ctx, img.File); title != "Square" {
 		t.Errorf("TitleForFile = %q", title)
@@ -109,11 +109,11 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	if _, err := store.GetImage(ctx, img.ID); err == nil {
 		t.Error("deleted image still readable")
 	}
-	if left, err := store.Images(ctx, ""); err != nil || len(left) != 0 {
-		t.Errorf("Images after delete = %+v, %v", left, err)
+	if left, _, err := store.ImagesPage(ctx, media.ImageFilter{}); err != nil || len(left) != 0 {
+		t.Errorf("images after delete = %+v, %v", left, err)
 	}
 
-	doc, err := store.UploadDocument(ctx, "Handout", "handout.txt", bytes.NewReader([]byte("hello")), 0)
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "Handout", DownloadFilename: "handout.txt"}, bytes.NewReader([]byte("hello")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,9 +130,9 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	if got := (func() *string { m, _ := store.DocumentByID(ctx, doc.ID); return m.(*projectDocument).Category })(); got == nil || *got != "Handouts" {
 		t.Errorf("category = %v", got)
 	}
-	docs, err := store.Documents(ctx, "title = ?", "Handout")
+	docs, _, err := store.DocumentsPage(ctx, media.DocumentFilter{Query: "handout"})
 	if err != nil || len(docs) != 1 || docs[0].ID != doc.ID {
-		t.Fatalf("Documents = %+v, %v", docs, err)
+		t.Fatalf("DocumentsPage = %+v, %v", docs, err)
 	}
 	if title := store.TitleForFile(ctx, doc.File); title != "Handout" {
 		t.Errorf("TitleForFile(document) = %q", title)

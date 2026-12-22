@@ -104,7 +104,7 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 	if sess := currentSession(r); sess != nil {
 		userID = sess.UserID
 	}
-	doc, err := s.mediaStore.UploadDocument(r.Context(), title, header.Filename, file, userID)
+	doc, err := s.mediaStore.UploadDocument(r.Context(), media.Document{Title: title, DownloadFilename: header.Filename, UploadedBy: userID}, file)
 	if err != nil {
 		s.uploadStoreError(w, r, err)
 		return

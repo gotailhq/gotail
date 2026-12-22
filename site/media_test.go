@@ -38,7 +38,7 @@ func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
 	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
 	ctx := context.Background()
 
-	img, err := store.Upload(ctx, "pic", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "pic"}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := makeJPEG(t, 16, 16)
-	again, err := store.Upload(ctx, "pic", bytes.NewReader(other), 0)
+	again, err := store.UploadImage(ctx, media.Image{Title: "pic"}, bytes.NewReader(other))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
 
 func TestMediaAnswersARange(t *testing.T) {
 	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
-	doc, err := store.UploadDocument(context.Background(), "a", "a.txt", strings.NewReader("0123456789"), 0)
+	doc, err := store.UploadDocument(context.Background(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("0123456789"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestMediaAnswersARange(t *testing.T) {
 
 func TestAMediaDirectoryIsNotAFile(t *testing.T) {
 	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
-	if _, err := store.UploadDocument(context.Background(), "a", "a.txt", strings.NewReader("a"), 0); err != nil {
+	if _, err := store.UploadDocument(context.Background(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a")); err != nil {
 		t.Fatal(err)
 	}
 	if w := get("documents"); w.Code != http.StatusNotFound {
@@ -96,7 +96,7 @@ func TestDownloadNames(t *testing.T) {
 		{"Звіт", "Звіт 2025.pdf", "Звіт 2025.pdf"},
 		{"Say \"hi\"", "", "Say \"hi\".bin"},
 	} {
-		doc, err := store.UploadDocument(ctx, tc.title, tc.filename, strings.NewReader("x"), 0)
+		doc, err := store.UploadDocument(ctx, media.Document{Title: tc.title, DownloadFilename: tc.filename}, strings.NewReader("x"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func (s streamStorage) Get(ctx context.Context, path string) (io.ReadCloser, err
 
 func TestMediaFromABackendThatOnlyStreams(t *testing.T) {
 	store, get := newMediaEnv(t, streamStorage{media.NewLocalBackend(t.TempDir())})
-	doc, err := store.UploadDocument(context.Background(), "a", "a.txt", strings.NewReader("streamed"), 0)
+	doc, err := store.UploadDocument(context.Background(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("streamed"))
 	if err != nil {
 		t.Fatal(err)
 	}

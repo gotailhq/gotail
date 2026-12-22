@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+
+	"github.com/gotailhq/gotail/core/media"
 )
 
 // rampPNG is an image whose red value is each pixel's share of the way across.
@@ -31,7 +33,7 @@ func rowOf(t *testing.T, w, h int, focalX *int, spec string) (left, right int) {
 	t.Helper()
 	store, storage := newURLStore(t)
 	ctx := context.Background()
-	img, err := store.Upload(ctx, "ramp", bytes.NewReader(rampPNG(t, w, h)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "ramp"}, bytes.NewReader(rampPNG(t, w, h)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +89,7 @@ func TestVeryWideAndTallImagesGetAThumbnail(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
 	for _, size := range [][2]int{{1000, 2}, {2, 1000}} {
-		img, err := store.Upload(ctx, "thin", bytes.NewReader(rampPNG(t, size[0], size[1])), 0)
+		img, err := store.UploadImage(ctx, media.Image{Title: "thin"}, bytes.NewReader(rampPNG(t, size[0], size[1])))
 		if err != nil {
 			t.Fatal(err)
 		}

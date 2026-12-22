@@ -131,7 +131,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	}
 
 	imgStore := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	img, err := imgStore.Upload(ctx, "Blue square", bytes.NewReader(makeJPEG(t)), 0)
+	img, err := imgStore.UploadImage(ctx, media.Image{Title: "Blue square"}, bytes.NewReader(makeJPEG(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	if err := indexer.IndexImage(ctx, img.ID); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := imgStore.UploadDocument(ctx, "Annual accounts", "accounts.txt", strings.NewReader("hello"), 0)
+	doc, err := imgStore.UploadDocument(ctx, media.Document{Title: "Annual accounts", DownloadFilename: "accounts.txt"}, strings.NewReader("hello"))
 	if err != nil {
 		t.Fatal(err)
 	}

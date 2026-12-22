@@ -248,7 +248,7 @@ func (x *Indexer) indexSettings(ctx context.Context) error {
 }
 
 func (x *Indexer) indexMedia(ctx context.Context) error {
-	images, err := x.mediaStore.Images(ctx, "")
+	images, _, err := x.mediaStore.ImagesPage(ctx, media.ImageFilter{})
 	if err != nil {
 		return fmt.Errorf("reading images: %w", err)
 	}
@@ -257,7 +257,7 @@ func (x *Indexer) indexMedia(ctx context.Context) error {
 			return err
 		}
 	}
-	docs, err := x.mediaStore.Documents(ctx, "")
+	docs, _, err := x.mediaStore.DocumentsPage(ctx, media.DocumentFilter{})
 	if err != nil {
 		return fmt.Errorf("reading documents: %w", err)
 	}

@@ -10,6 +10,8 @@ import (
 	"image/jpeg"
 	"strings"
 	"testing"
+
+	"github.com/gotailhq/gotail/core/media"
 )
 
 // turnedJPEG is a 40x20 JPEG, red in its stored top left quarter, that asks to be shown in
@@ -64,7 +66,7 @@ func TestRenditionsOfATurnedPhotoStandUpright(t *testing.T) {
 		if o%2 == 0 {
 			order = binary.LittleEndian
 		}
-		img, err := store.Upload(ctx, "photo", bytes.NewReader(turnedJPEG(t, order, o)), 0)
+		img, err := store.UploadImage(ctx, media.Image{Title: "photo"}, bytes.NewReader(turnedJPEG(t, order, o)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +106,7 @@ func TestDamagedExifIsIgnored(t *testing.T) {
 			data := bytes.Clone(whole)
 			data[i] = b
 			// Either answer will do, as long as it is an answer.
-			_, _ = store.Upload(context.Background(), "damaged", bytes.NewReader(data), 0)
+			_, _ = store.UploadImage(context.Background(), media.Image{Title: "damaged"}, bytes.NewReader(data))
 		}
 	}
 }
@@ -116,7 +118,7 @@ func TestAnImageWithTooManyPixelsIsRefused(t *testing.T) {
 	binary.BigEndian.PutUint32(data[16:], 40000)
 	binary.BigEndian.PutUint32(data[20:], 40000)
 	binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
-	_, err := store.Upload(context.Background(), "bomb", bytes.NewReader(data), 0)
+	_, err := store.UploadImage(context.Background(), media.Image{Title: "bomb"}, bytes.NewReader(data))
 	if err == nil || !strings.Contains(err.Error(), "40000x40000") {
 		t.Errorf("error = %v, want one that names the size", err)
 	}
@@ -125,7 +127,7 @@ func TestAnImageWithTooManyPixelsIsRefused(t *testing.T) {
 func TestALowerUploadLimitDoesNotTouchStoredImages(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
-	img, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 100, 100)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 100, 100)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -173,7 +173,7 @@ func TestServeMedia(t *testing.T) {
 
 	ctx := context.Background()
 	jpegData := makeJPEG(t, 8, 8)
-	img, err := ms.Upload(ctx, "pic", bytes.NewReader(jpegData), 0)
+	img, err := ms.UploadImage(ctx, media.Image{Title: "pic"}, bytes.NewReader(jpegData))
 	if err != nil {
 		t.Fatal(err)
 	}

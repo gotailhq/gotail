@@ -42,7 +42,7 @@ func TestStoredPathsCarryNoDate(t *testing.T) {
 	store, _ := newProbeStore(t)
 	ctx := context.Background()
 
-	img, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestStoredPathsCarryNoDate(t *testing.T) {
 		t.Errorf("original at %q, want it under images/original/", img.File)
 	}
 
-	doc, err := store.UploadDocument(ctx, "notes", "notes.txt", strings.NewReader("hello"), 0)
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "notes", DownloadFilename: "notes.txt"}, strings.NewReader("hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestRenditionsAreSeparateFromOriginals(t *testing.T) {
 	store, _ := newProbeStore(t)
 	ctx := context.Background()
 
-	img, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 40, 40)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 40, 40)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	store, _ := newProbeStore(t)
 	ctx := context.Background()
 
-	img, err := store.UploadNamed(ctx, "photo", "Team Photo (final).jpg", bytes.NewReader(makeJPEG(t, 800, 600)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "photo", OriginalFilename: "Team Photo (final).jpg"}, bytes.NewReader(makeJPEG(t, 800, 600)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 		}
 	}
 
-	plain, err := store.Upload(ctx, "no name", bytes.NewReader(makeJPEG(t, 100, 100)), 0)
+	plain, err := store.UploadImage(ctx, media.Image{Title: "no name"}, bytes.NewReader(makeJPEG(t, 100, 100)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,11 +123,11 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	}
 
 	// Two images with the same filename but different bytes get a rendition file each.
-	first, err := store.UploadNamed(ctx, "a", "Roman_Popov.jpg", bytes.NewReader(makeJPEG(t, 400, 400)), 0)
+	first, err := store.UploadImage(ctx, media.Image{Title: "a", OriginalFilename: "Roman_Popov.jpg"}, bytes.NewReader(makeJPEG(t, 400, 400)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.UploadNamed(ctx, "b", "Roman_Popov.jpg", bytes.NewReader(differentJPEG(t, 400, 400)), 0)
+	second, err := store.UploadImage(ctx, media.Image{Title: "b", OriginalFilename: "Roman_Popov.jpg"}, bytes.NewReader(differentJPEG(t, 400, 400)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestARenditionHasTheExtensionOfItsFormat(t *testing.T) {
 	store, storage := newProbeStore(t)
 	ctx := context.Background()
 
-	img, err := store.UploadNamed(ctx, "", "photo.html", bytes.NewReader(makeJPEG(t, 80, 80)), 0)
+	img, err := store.UploadImage(ctx, media.Image{OriginalFilename: "photo.html"}, bytes.NewReader(makeJPEG(t, 80, 80)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestARenditionHasTheExtensionOfItsFormat(t *testing.T) {
 	if err := gif.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 80, 80)), nil); err != nil {
 		t.Fatal(err)
 	}
-	if img, err = store.UploadNamed(ctx, "", "anim.gif", &buf, 0); err != nil {
+	if img, err = store.UploadImage(ctx, media.Image{OriginalFilename: "anim.gif"}, &buf); err != nil {
 		t.Fatal(err)
 	}
 	if rd, err = store.Rendition(ctx, img.ID, "width-50"); err != nil {
@@ -197,7 +197,7 @@ func TestManyUploadsOfOneNameStayApart(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 25; i++ {
 		body := makeJPEG(t, 10+i, 10)
-		img, err := store.UploadNamed(ctx, "same", "photo.jpg", bytes.NewReader(body), 0)
+		img, err := store.UploadImage(ctx, media.Image{Title: "same", OriginalFilename: "photo.jpg"}, bytes.NewReader(body))
 		if err != nil {
 			t.Fatalf("upload %d: %v", i, err)
 		}
@@ -236,11 +236,11 @@ func TestDeletingOneOfTwoIdenticalImagesKeepsTheOther(t *testing.T) {
 	ctx := context.Background()
 
 	body := makeJPEG(t, 200, 200)
-	first, err := store.UploadNamed(ctx, "Photo", "photo.jpg", bytes.NewReader(body), 0)
+	first, err := store.UploadImage(ctx, media.Image{Title: "Photo", OriginalFilename: "photo.jpg"}, bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.UploadNamed(ctx, "Photo", "photo.jpg", bytes.NewReader(body), 0)
+	second, err := store.UploadImage(ctx, media.Image{Title: "Photo", OriginalFilename: "photo.jpg"}, bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,11 +274,11 @@ func TestDeletingOneOfTwoIdenticalDocumentsKeepsTheOther(t *testing.T) {
 	store, storage := newURLStore(t)
 	ctx := context.Background()
 
-	first, err := store.UploadDocument(ctx, "a", "report.txt", strings.NewReader("same"), 0)
+	first, err := store.UploadDocument(ctx, media.Document{Title: "a", DownloadFilename: "report.txt"}, strings.NewReader("same"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.UploadDocument(ctx, "b", "report.txt", strings.NewReader("same"), 0)
+	second, err := store.UploadDocument(ctx, media.Document{Title: "b", DownloadFilename: "report.txt"}, strings.NewReader("same"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestDeletingARecordKeepsAFileAnotherRecordNames(t *testing.T) {
 	store, storage := newURLStore(t)
 	ctx := context.Background()
 
-	first, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	first, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,11 +342,11 @@ func TestAFailedUploadLeavesNoFileAndHurtsNoOther(t *testing.T) {
 	ctx := context.Background()
 
 	body := makeJPEG(t, 8, 8)
-	img, err := store.Upload(ctx, "one", bytes.NewReader(body), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := store.UploadDocument(ctx, "one", "one.txt", strings.NewReader("doc"), 0)
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "one", DownloadFilename: "one.txt"}, strings.NewReader("doc"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,10 +355,10 @@ func TestAFailedUploadLeavesNoFileAndHurtsNoOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := len(storage.paths)
-	if _, err := store.Upload(ctx, "one", bytes.NewReader(body), 0); err == nil {
+	if _, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(body)); err == nil {
 		t.Fatal("the refused image was accepted")
 	}
-	if _, err := store.UploadDocument(ctx, "one", "one.txt", strings.NewReader("doc"), 0); err == nil {
+	if _, err := store.UploadDocument(ctx, media.Document{Title: "one", DownloadFilename: "one.txt"}, strings.NewReader("doc")); err == nil {
 		t.Fatal("the refused document was accepted")
 	}
 	for _, path := range []string{img.File, doc.File} {
@@ -380,7 +380,7 @@ func TestAnUploadNeverTakesTheNameOfAFileAlreadyStored(t *testing.T) {
 	if err := storage.Save(ctx, "documents/notes.txt", strings.NewReader("old")); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := store.UploadDocument(ctx, "notes", "notes.txt", strings.NewReader("new"), 0)
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "notes", DownloadFilename: "notes.txt"}, strings.NewReader("new"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestConcurrentUploadsOfOneNameKeepTheirOwnBytes(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range docs {
 		wg.Go(func() {
-			doc, err := store.UploadDocument(ctx, "notes", "notes.txt", strings.NewReader(fmt.Sprint("body ", i)), 0)
+			doc, err := store.UploadDocument(ctx, media.Document{Title: "notes", DownloadFilename: "notes.txt"}, strings.NewReader(fmt.Sprint("body ", i)))
 			if err != nil {
 				t.Errorf("upload %d: %v", i, err)
 				return
@@ -426,7 +426,7 @@ func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
 	stores := []*media.Store{media.NewStore(db, storage), media.NewStore(db, storage)}
 	ctx := context.Background()
 
-	img, err := stores[0].Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 300, 300)), 0)
+	img, err := stores[0].UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 300, 300)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +462,7 @@ func TestImagesDeletedAtTheSameMoment(t *testing.T) {
 	var images []uint
 	var files []string
 	for i := range 8 {
-		img, err := store.Upload(ctx, fmt.Sprint("image ", i), bytes.NewReader(makeJPEG(t, 60, 60)), 0)
+		img, err := store.UploadImage(ctx, media.Image{Title: fmt.Sprint("image ", i)}, bytes.NewReader(makeJPEG(t, 60, 60)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -502,7 +502,7 @@ func TestAFileThatCannotBeRemovedIsLogged(t *testing.T) {
 	store := media.NewStore(db, stuckStorage{media.NewLocalBackend(t.TempDir())})
 	var log bytes.Buffer
 	store.SetLogger(slog.New(slog.NewTextHandler(&log, nil)))
-	doc, err := store.UploadDocument(context.Background(), "a", "a.txt", strings.NewReader("a"), 0)
+	doc, err := store.UploadDocument(context.Background(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
 	if err != nil {
 		t.Fatal(err)
 	}

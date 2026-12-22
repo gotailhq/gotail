@@ -23,7 +23,7 @@ func TestURLCarriesTheFilename(t *testing.T) {
 	store, storage := newURLStore(t)
 	ctx := context.Background()
 
-	img, err := store.UploadNamed(ctx, "Team photo", "Team Photo (final).JPG", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "Team photo", OriginalFilename: "Team Photo (final).JPG"}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestURLCarriesTheFilename(t *testing.T) {
 		t.Errorf("stored path = %q, want the slug of the title and the sniffed type", img.File)
 	}
 
-	untitled, err := store.UploadNamed(ctx, "", "Team Photo (final).JPG", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	untitled, err := store.UploadImage(ctx, media.Image{OriginalFilename: "Team Photo (final).JPG"}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestURLCarriesTheFilename(t *testing.T) {
 		t.Errorf("the URL names a file that is not stored: %q", img.URL())
 	}
 
-	doc, err := store.UploadDocument(ctx, "Report", "Annual Report 2025.pdf", strings.NewReader("pdf"), 0)
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "Report", DownloadFilename: "Annual Report 2025.pdf"}, strings.NewReader("pdf"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestUploadWithoutAFilenameGetsAGenericName(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
 
-	img, err := store.Upload(ctx, "", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	img, err := store.UploadImage(ctx, media.Image{}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestStoredNames(t *testing.T) {
 		{"Київ", "kyiv-at-night.jpg", "kyiv-at-night.jpg"},
 		{"Київ", "Київ.jpg", "file.jpg"},
 	} {
-		img, err := store.UploadNamed(ctx, tc.title, tc.filename, bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+		img, err := store.UploadImage(ctx, media.Image{Title: tc.title, OriginalFilename: tc.filename}, bytes.NewReader(makeJPEG(t, 8, 8)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestStoredNames(t *testing.T) {
 		}
 	}
 
-	doc, err := store.UploadDocument(ctx, "odd", "data.x y;z", strings.NewReader("x"), 0)
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "odd", DownloadFilename: "data.x y;z"}, strings.NewReader("x"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,11 +102,11 @@ func TestStoredNames(t *testing.T) {
 func TestARecordWithoutAFilenameHasNone(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
-	img, err := store.Upload(ctx, "one", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := store.UploadDocument(ctx, "one", "", strings.NewReader("x"), 0)
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "one"}, strings.NewReader("x"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestPathUnsafeFilenamesAreReducedToASlug(t *testing.T) {
 		"name with \x00 a nul",
 		"UPPER Case Spaces!.JPG",
 	} {
-		img, err := store.UploadNamed(ctx, "", name, bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+		img, err := store.UploadImage(ctx, media.Image{OriginalFilename: name}, bytes.NewReader(makeJPEG(t, 8, 8)))
 		if err != nil {
 			t.Fatalf("upload %q: %v", name, err)
 		}
@@ -152,7 +152,7 @@ func TestDocumentFileNameFollowsTheRecord(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
 
-	doc, err := store.UploadDocument(ctx, "Q3 draft", "draft-v2-final.pdf", strings.NewReader("pdf"), 0)
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "Q3 draft", DownloadFilename: "draft-v2-final.pdf"}, strings.NewReader("pdf"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestDownloadNameFallsBackToTheTitle(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
 
-	img, err := store.UploadNamed(ctx, "Team photo", "team.jpg", bytes.NewReader(makeJPEG(t, 8, 8)), 0)
+	img, err := store.UploadImage(ctx, media.Image{Title: "Team photo", OriginalFilename: "team.jpg"}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
 		t.Fatal(err)
 	}
