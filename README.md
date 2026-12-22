@@ -33,7 +33,7 @@
 - **Pages**: where your content lives, tree-structured, with a revision history and publishing workflow.
 - **Snippets**: reusable content, something that appears in more than one place. Authors, books, movies, and everything in between.
 - **Settings**: site-wide values, like contact details, footer text, and feature flags. Things you would otherwise hardcode.
-- **Media library**: images and documents, with a file pickers & drag-and-drop uploads. Resize, crop and convert images on the fly, without storing a dozen copies (Renditions). No more URL pasting from shady file hosts.
+- **Media library**: images and documents, with file pickers & drag-and-drop uploads. Resize, crop and convert images on the fly, without storing a dozen copies (Renditions). No more URL pasting from shady file hosts.
 - **Accounts and groups**: sign-in, user management, and permissions.
 - **Audit log**: every change in the admin is recorded — content, accounts, groups, sites, settings — with who, when, from where, and whether it succeeded. Sign-ins, failed sign-ins and refused attempts ("tried to publish, was not allowed") are in there too. Passwords are never written. Can be disabled.
 - **Signals**: run your own code whenever something changes in the admin: pages get published, snippets created, etc.
@@ -43,7 +43,7 @@
 
 ## ⚙️Installation
 
-Install the CLI, which starts new projects. Go 1.26 or newer is required:
+Install the CLI, which starts new projects. Go 1.26 or newer is required, and a C compiler (gcc or clang) for WebP images:
 
 ```sh
 go install github.com/gotailhq/gotail/cmd/gotail@latest
@@ -58,7 +58,7 @@ go mod tidy
 go run .
 ```
 
-The first start gives you a one-shot setup link. Open it, and create a superuser account, then use it to login into the admin at [http://localhost:8080/admin/](http://localhost:8080/admin/).
+The first start gives you a one-shot setup link. Open it, and create a superuser account, then use it to log in to the admin at [http://localhost:8080/admin/](http://localhost:8080/admin/).
 
 ## Usage
 
@@ -286,7 +286,7 @@ func audit(ctx context.Context, m any) error {
 
 | hook | what it does |
 | --- | --- |
-| `BeforeSave` | runs before a model is written. Returning an error refuses the save, and the editor is shown your message. |
+| `BeforeSave` | runs before a page, a snippet or a setting is written. Returning an error refuses the save, and the editor is shown your message. |
 | `AfterSave` | runs after a model has been written: a page draft, a snippet, a setting, an image, a document, an account. Creating and updating are the same event. |
 | `AfterDelete` | runs after a model has been deleted, with it as it was just before it went. |
 | `AfterPublish` | runs after a page goes live. |
@@ -401,8 +401,11 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
 | `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
 | `Cache` | `cache.Cache`, for site lookups and rendered pages | `cache.Memory` |
-| `AdminScripts` | URLs the admin loads on every page, after its own code | — |
+| `AdminScripts` | URLs the admin loads on every page | — |
 | `AdminStyles` | Style sheet URLs the admin loads | — |
+| `MaxUploadSize` | Largest file that can be uploaded, in bytes | 32 MiB (`-1` for no limit) |
+| `LoginRateLimitMax` | Failed sign-ins before an account has to wait | `5` |
+| `DisableLoginRateLimit` | Never makes an account wait | `false` |
 | `SiteName` | Name shown across the admin | `GoTail` |
 | `MediaDir` | Upload directory on disk | `media` |
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
@@ -420,33 +423,33 @@ Everything is explicit, in your code — the framework reads no environment vari
 
 ## Admin extensions
 
-The admin loads scripts you give it, after its own code, so a project — or a library the project imports — can add to the admin without rebuilding it.
+The admin loads scripts you give it, so a project — or a library the project imports — can add to the admin without rebuilding it.
 
 A project points at files it serves in static folder:
 
 ```go
 gotail.Config{
-	AdminScripts: []string{"/charts.js"},
-	AdminStyles:  []string{"/charts.css"},
+	AdminScripts: []string{"/static/charts.js"},
+	AdminStyles:  []string{"/static/charts.css"},
 }
 ```
 
 Or pass bytes directly with:
 
 ```go
-app.RegisterAdminScript(chartsJS)
-app.RegisterAdminStyle(chartsCSS)
+app.RegisterAdminScript("charts.js", chartsJS)
+app.RegisterAdminStyle("charts.css", chartsCSS)
 ```
 
-Either way the script registers and you get have access to `gotailAdmin.` in your JS:
+Either way the script registers and you have access to `gotailAdmin.` in your JS:
 
 ```js
 gotailAdmin.registerNavItem({ label: "Reports", to: "/reports", perm: "page:view", render: (el, { api }) => { … } });
 gotailAdmin.registerDashboardCard({ title: "Sales", render: (el, { api }) => { … } });
 gotailAdmin.registerBlockEditor("struct.chart", { render: (el, { value, onChange }) => { … } });
-gotailAdmin.registerFieldEditor("myapp.rating", { render: (el, { value, onChange, view }) => { … } });
+gotailAdmin.registerFieldEditor("number", { render: (el, { value, onChange, view }) => { … } });
 gotailAdmin.registerSlot("page.header", (el, { pageId, type, api }) => { … });
-gotailAdmin.on("save", ({ id, type, data }) => { … });
+gotailAdmin.on("screen", ({ path }) => { … });
 
 gotailAdmin.ready(({ api, hasPerm, navigate, toast, ui }) => { … });
 ```
@@ -464,7 +467,7 @@ gotailAdmin.registerPageAction({
   perm: "page:view",
   types: ["models.ArticlePage"],
   why: ({ pages }) => "",                // disables the action if any message returned
-  when: ({ pages }) => pages.some((p) => p.live),  // hiddes it completely unless live page is selected
+  when: ({ pages }) => pages.some((p) => p.live),  // hides it completely unless a live page is selected
   confirm: ({ pages }) => `Export ${pages.length} page(s)?`,
   run: async ({ pages, api, toast, refresh, data, save }) => {
     if (save) await save();              // the form's own save, the one Publish uses
