@@ -2,9 +2,11 @@
 package testutil
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -121,18 +123,17 @@ func closeDB(db *gorm.DB) error {
 	return sqlDB.Close()
 }
 
-// modelsKey names a set of models by their tables.
+// modelsKey names a set of models by their Go types and tables.
 func modelsKey(models []any) string {
-	parts := make([]string, 0, len(models))
+	var key strings.Builder
 	for _, m := range models {
-		switch v := m.(type) {
-		case interface{ TableName() string }:
-			parts = append(parts, v.TableName())
-		default:
-			parts = append(parts, "?")
+		fmt.Fprintf(&key, "%p", reflect.TypeOf(m))
+		if named, ok := m.(interface{ TableName() string }); ok {
+			key.WriteString(named.TableName())
 		}
+		key.WriteByte(',')
 	}
-	return strings.Join(parts, ",")
+	return key.String()
 }
 
 func copyFile(src, dst string) error {
