@@ -134,7 +134,6 @@ func TestSiteCRUD(t *testing.T) {
 	}
 
 	got.SiteName = "A2"
-	got.IsDefaultSite = true
 	if err := s.UpdateSite(ctx, *got); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +141,27 @@ func TestSiteCRUD(t *testing.T) {
 	if err != nil || fresh.SiteName != "A2" || !fresh.IsDefaultSite {
 		t.Errorf("after update = %+v, err=%v", fresh, err)
 	}
+	fresh.IsDefaultSite = false
+	if err := s.UpdateSite(ctx, *fresh); err == nil {
+		t.Error("the last default site can stop being one")
+	}
+	if err := s.DeleteSite(ctx, got.ID); err == nil {
+		t.Error("the default site can be deleted")
+	}
 
+	second := page.Site{Hostname: "b.example", RootPageID: root.ID, IsDefaultSite: true}
+	if err := s.CreateSite(ctx, &second); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := s.FindDefaultSite(ctx); err != nil || d.ID != second.ID {
+		t.Errorf("the default is %+v, %v", d, err)
+	}
+	if first, err := s.GetSite(ctx, got.ID); err != nil || first.IsDefaultSite {
+		t.Errorf("there are two default sites: %+v, %v", first, err)
+	}
+	if err := s.UpdateSite(ctx, page.Site{ID: 99, Hostname: "c.example"}); !errors.Is(err, page.ErrNotFound) {
+		t.Errorf("updating a site that is gone: %v", err)
+	}
 	if err := s.DeleteSite(ctx, got.ID); err != nil {
 		t.Fatal(err)
 	}

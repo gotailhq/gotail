@@ -27,10 +27,7 @@ func loadSites(ctx context.Context, db *gorm.DB, stamp string) (*siteTable, erro
 	t := &siteTable{stamp: stamp}
 	var sites []Site
 	if err := db.WithContext(ctx).Order("id").Find(&sites).Error; err != nil {
-		if db.Migrator().HasTable(&Site{}) {
-			return nil, err
-		}
-		return t, nil
+		return nil, err
 	}
 	if len(sites) == 0 {
 		return t, nil

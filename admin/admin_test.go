@@ -221,6 +221,7 @@ func newEnv(t *testing.T) *testEnv {
 	sessions.Configure(auth.NewUserStore(db), testutil.SecretKey)
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
+	pages.SetBaseURL("https://main.test")
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	srv := admin.NewServer(db, sessions, enforcer, pages, ms, "Test Site",
@@ -652,14 +653,19 @@ func TestSitesManagement(t *testing.T) {
 		t.Errorf("site root page title = %v", sites[0])
 	}
 
+	w, _ = doJSON(t, env, "POST", "/admin/api/sites", env.admin,
+		map[string]any{"hostname": "shop.example.com", "root_page": homeID, "is_default_site": true})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("a second site: %d %s", w.Code, w.Body.String())
+	}
 	w, _ = doJSON(t, env, "DELETE", "/admin/api/sites/"+siteID, env.admin, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("site delete: %d %s", w.Code, w.Body.String())
 	}
-	var count int64
-	_ = env.db.Model(&page.Site{}).Count(&count).Error
-	if count != 0 {
-		t.Error("site still present after delete")
+	var left []page.Site
+	env.db.Find(&left)
+	if len(left) != 1 || left[0].Hostname != "shop.example.com" || !left[0].IsDefaultSite {
+		t.Errorf("after the delete there are %+v", left)
 	}
 }
 

@@ -110,3 +110,18 @@ func TestChangesToADeletedPage(t *testing.T) {
 		}
 	}
 }
+
+func TestThePageASiteStartsAtStays(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	above := mustCreate(t, s, root, "above")
+	home := mustCreate(t, s, above.GetBasePage(), "home")
+	if err := s.CreateSite(ctx, &page.Site{Hostname: "a.example", RootPageID: home.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []*SectionPage{home, above} {
+		if err := s.DeletePage(ctx, p.GetBasePage(), true); err == nil {
+			t.Errorf("%s was deleted, and the site a.example starts there", p.Title)
+		}
+	}
+}

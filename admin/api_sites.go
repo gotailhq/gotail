@@ -119,8 +119,17 @@ func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
-	site, ok := s.siteFromBody(w, r)
+	site, ok := s.siteFromBody(w, r, page.Site{})
 	if !ok {
+		return
+	}
+	sites, err := s.pages.ListSites(r.Context())
+	if err != nil {
+		s.fail(w, r, "reading the sites", err)
+		return
+	}
+	if len(sites) > 0 && s.pages.BaseURL() == "" {
+		apiError(w, http.StatusBadRequest, "The project has to set BaseURL in its gotail.Config first. With several sites, links need the address of the main one.")
 		return
 	}
 	if err := s.pages.CreateSite(r.Context(), &site); err != nil {
@@ -137,12 +146,10 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	site, ok := s.siteFromBody(w, r)
+	site, ok := s.siteFromBody(w, r, *existing)
 	if !ok {
 		return
 	}
-	site.ID = existing.ID
-	site.Port = existing.Port // port is not edited in the form
 	if err := s.pages.UpdateSite(r.Context(), site); err != nil {
 		s.saveError(w, r, err)
 		return
@@ -166,7 +173,8 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 
 var hostname = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9_.-]{0,251}[a-z0-9])?$`)
 
-func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site, bool) {
+// siteFromBody reads a site. One that is not sent as the default or not stays as it is.
+func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request, stored page.Site) (page.Site, bool) {
 	refuse := func(reason string) (page.Site, bool) {
 		apiError(w, http.StatusBadRequest, reason)
 		return page.Site{}, false
@@ -175,7 +183,7 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site
 		Hostname      string `json:"hostname"`
 		SiteName      string `json:"site_name"`
 		RootPage      string `json:"root_page"`
-		IsDefaultSite bool   `json:"is_default_site"`
+		IsDefaultSite *bool  `json:"is_default_site"`
 	}
 	if !readJSON(w, r, &in) {
 		return page.Site{}, false
@@ -195,12 +203,11 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request) (page.Site
 	if page.IsRoot(&root) {
 		return refuse("The root page cannot be a site root.")
 	}
-	return page.Site{
-		Hostname:      host,
-		SiteName:      strings.TrimSpace(in.SiteName),
-		RootPageID:    uint(rootID),
-		IsDefaultSite: in.IsDefaultSite,
-	}, true
+	stored.Hostname, stored.SiteName, stored.RootPageID = host, strings.TrimSpace(in.SiteName), rootID
+	if in.IsDefaultSite != nil {
+		stored.IsDefaultSite = *in.IsDefaultSite
+	}
+	return stored, true
 }
 
 // apiSettings returns the overview that the Settings page is built from.

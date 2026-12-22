@@ -152,6 +152,10 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	obj, err := page.MaterializePage(ctx, h.db, base)
+	if errors.Is(err, page.ErrUnknownType) {
+		h.notFound(w, r)
+		return
+	}
 	if err != nil {
 		h.serverError(w, r, err)
 		return

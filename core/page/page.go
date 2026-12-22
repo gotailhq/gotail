@@ -232,6 +232,14 @@ func NewPageInstance(contentType string) (PageInterface, error) {
 	return v.Interface().(PageInterface), nil
 }
 
+// OrphanPage stands in for a page whose type the project no longer has.
+type OrphanPage struct{ BasePage }
+
+func (p OrphanPage) ContentType() string        { return p.BasePage.ContentType }
+func (OrphanPage) AllowedParentTypes() []string { return nil }
+func (OrphanPage) AllowedChildTypes() []string  { return nil }
+func (OrphanPage) TemplatePath() string         { return "" }
+
 // ResetPageTypes clears the registry. Intended for tests.
 func ResetPageTypes() {
 	typeMu.Lock()

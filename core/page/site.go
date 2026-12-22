@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -138,66 +139,76 @@ func (s *Store) GetSite(ctx context.Context, id uint) (*Site, error) {
 	return &out, nil
 }
 
-// CreateSite inserts a site. The hostname must be unique.
+// CreateSite inserts a site. The hostname must be unique, and the first one is the default.
 func (s *Store) CreateSite(ctx context.Context, site *Site) error {
-	if strings.TrimSpace(site.Hostname) == "" {
-		return refusal.New("A hostname is required.")
-	}
-	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
-	var dup Site
-	err := lookup.First(s.db.WithContext(ctx).Where("hostname = ?", site.Hostname), &dup)
-	if err == nil {
-		return refusal.New("Another site already uses the hostname %s.", site.Hostname)
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
-	if site.Port == 0 {
-		site.Port = 80
-	}
-	if err := s.db.WithContext(ctx).Create(site).Error; err != nil {
-		return err
-	}
-	s.siteChanged(ctx)
-	return nil
+	return s.saveSite(ctx, site, func(tx *gorm.DB, others int64) error {
+		site.IsDefaultSite = site.IsDefaultSite || others == 0
+		if site.Port == 0 {
+			site.Port = 80
+		}
+		return tx.Create(site).Error
+	})
 }
 
 // UpdateSite persists the given site's fields (hostname stays unique).
 func (s *Store) UpdateSite(ctx context.Context, site Site) error {
-	if strings.TrimSpace(site.Hostname) == "" {
+	return s.saveSite(ctx, &site, func(tx *gorm.DB, _ int64) error {
+		var stored Site
+		if err := lookup.First(tx, &stored, site.ID); errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if stored.IsDefaultSite && !site.IsDefaultSite {
+			return refusal.New("One site has to be the default. Make another one the default instead.")
+		}
+		return tx.Model(&stored).Updates(map[string]any{
+			"hostname":        site.Hostname,
+			"port":            site.Port,
+			"site_name":       site.SiteName,
+			"root_page_id":    site.RootPageID,
+			"is_default_site": site.IsDefaultSite,
+		}).Error
+	})
+}
+
+// saveSite runs save, which gets the number of other sites, and leaves one default site.
+func (s *Store) saveSite(ctx context.Context, site *Site, save func(tx *gorm.DB, others int64) error) error {
+	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
+	if site.Hostname == "" {
 		return refusal.New("A hostname is required.")
 	}
-	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
-	var dup Site
-	err := lookup.First(s.db.WithContext(ctx).Where("hostname = ? AND id <> ?", site.Hostname, site.ID), &dup)
-	if err == nil {
-		return refusal.New("Another site already uses the hostname %s.", site.Hostname)
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
-	updates := map[string]any{
-		"hostname":        site.Hostname,
-		"port":            site.Port,
-		"site_name":       site.SiteName,
-		"root_page_id":    site.RootPageID,
-		"is_default_site": site.IsDefaultSite,
-	}
-	if err := s.db.WithContext(ctx).Model(&Site{}).Where("id = ?", site.ID).Updates(updates).Error; err != nil {
+	err := s.change(ctx, func(tx *gorm.DB) error {
+		var others []Site
+		if err := tx.Where("id <> ?", site.ID).Find(&others).Error; err != nil {
+			return err
+		}
+		if slices.ContainsFunc(others, func(o Site) bool { return o.Hostname == site.Hostname }) {
+			return refusal.New("Another site already uses the hostname %s.", site.Hostname)
+		}
+		if err := save(tx, int64(len(others))); err != nil || !site.IsDefaultSite {
+			return err
+		}
+		return tx.Model(&Site{}).Where("id <> ?", site.ID).Update("is_default_site", false).Error
+	})
+	if err != nil {
 		return err
 	}
 	s.siteChanged(ctx)
 	return nil
 }
 
-// DeleteSite removes a site by ID.
+// DeleteSite removes a site by ID, but not the default one.
 func (s *Store) DeleteSite(ctx context.Context, id uint) error {
-	res := s.db.WithContext(ctx).Delete(&Site{}, id)
-	if res.Error != nil {
-		return res.Error
+	site, err := s.GetSite(ctx, id)
+	if err != nil {
+		return err
 	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
+	if site.IsDefaultSite {
+		return refusal.New("%s is the default site. Make another one the default first.", site.Hostname)
+	}
+	if err := s.db.WithContext(ctx).Delete(site).Error; err != nil {
+		return err
 	}
 	s.siteChanged(ctx)
 	return nil

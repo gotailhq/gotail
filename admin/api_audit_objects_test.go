@@ -57,7 +57,9 @@ func TestAuditEntriesNameTheirObject(t *testing.T) {
 	send("POST", "sites", map[string]any{"hostname": "b.test", "root_page": fmt.Sprint(home)}, "site.create site #1: Created site “b.test”")
 	send("POST", "redirects", form("site", "1", "old_path", "/old", "url", "/new"), "redirect.create redirect #1: Created redirect “/old”")
 	send("DELETE", "redirects/1", nil, "redirect.delete redirect #1: Deleted redirect “/old”")
-	send("DELETE", "sites/1", nil, "site.delete site #1: Deleted site “b.test”")
+	send("DELETE", "sites/1", nil, "site.delete site #1: Could not delete site “b.test”")
+	send("POST", "sites", map[string]any{"hostname": "c.test", "root_page": fmt.Sprint(home)}, "site.create site #2: Created site “c.test”")
+	send("DELETE", "sites/2", nil, "site.delete site #2: Deleted site “c.test”")
 }
 
 func TestAuditNamesEveryPageOfABulkAction(t *testing.T) {

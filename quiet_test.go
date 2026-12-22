@@ -29,7 +29,7 @@ func TestNothingIsLoggedWhenAllIsWell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := New(Config{DB: db, SecretKey: testutil.SecretKey})
+	app, err := New(Config{DB: db, SecretKey: testutil.SecretKey, BaseURL: "https://main.test"})
 	if err != nil {
 		t.Fatal(err)
 	}

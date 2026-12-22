@@ -9,6 +9,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/refusal"
 )
 
 // pageRow is one row of the pages list.
@@ -307,6 +308,9 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 
 // publish refuses a page that its own form would refuse, such as one just created.
 func (s *Server) publish(ctx context.Context, obj page.PageInterface) error {
+	if _, orphan := obj.(*page.OrphanPage); orphan {
+		return refusal.New("The project no longer has the page type %s. This page can only be moved or deleted.", obj.ContentType())
+	}
 	vals := snapshotStrings(contentSnapshot(pageFormFields(obj)))
 	if err := bindForm(reflect.New(reflectValueOf(obj).Type()), vals, nil, true); err != nil {
 		return err
@@ -364,7 +368,6 @@ func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// subtreeIDs lists the ids of a page's descendants.
 func (s *Server) subtreeIDs(ctx context.Context, obj page.PageInterface) []uint {
 	descendants, err := s.pages.GetDescendants(ctx, obj.GetBasePage())
 	if err != nil {

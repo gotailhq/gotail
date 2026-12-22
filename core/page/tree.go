@@ -2,6 +2,7 @@ package page
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -79,6 +80,8 @@ func withoutSubtreesWhere(q *gorm.DB, paths []string) *gorm.DB {
 
 // SetBaseURL sets the public base URL, e.g. "https://example.com".
 func (s *Store) SetBaseURL(baseURL string) { s.baseURL = strings.TrimRight(baseURL, "/") }
+
+func (s *Store) BaseURL() string { return s.baseURL }
 
 func (s *Store) stampURLBases(ctx context.Context, pages ...*BasePage) {
 	if len(pages) == 0 {
@@ -184,13 +187,17 @@ func childAllowsParentType(p PageInterface, parentCT string) bool {
 // change runs fn in a transaction that is the only one changing the pages. It starts with a
 // write: SQLite refuses one that reads first, when another has saved since.
 func (s *Store) change(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	var opts []*sql.TxOptions
+	if s.db.Dialector.Name() == "postgres" { // waiting for the root needs this level
+		opts = append(opts, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		root := tx.Model(&BasePage{}).Where("path = ?", RootPath)
 		if err := root.UpdateColumn("sort_order", gorm.Expr("sort_order")).Error; err != nil {
 			return err
 		}
 		return fn(tx)
-	})
+	}, opts...)
 }
 
 // GetPage loads a BasePage by ID.
@@ -645,6 +652,13 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		ids := make([]uint, len(pages))
 		for i := range pages {
 			ids[i] = pages[i].ID
+		}
+		var sites []Site
+		if err := tx.Where("root_page_id IN ?", ids).Limit(1).Find(&sites).Error; err != nil {
+			return err
+		}
+		if len(sites) > 0 {
+			return refusal.New("The site %s starts at this page or at one below it. Give the site another root page first.", sites[0].Hostname)
 		}
 		if err := deleteExtras(ctx, tx, ids); err != nil {
 			return err

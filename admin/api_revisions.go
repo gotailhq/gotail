@@ -134,25 +134,24 @@ func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface,
 		return
 	}
 	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
-		Update("latest_revision_id", rev.ID).Error
+		UpdateColumn("latest_revision_id", rev.ID).Error // the live page did not change
 }
 
 // markLatestRevisionPublished marks the newest revision as published, or records one when
-// the page has none.
+// there is none or it tells of going offline.
 func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageInterface) {
 	base := obj.GetBasePage()
 	if base == nil {
 		return
 	}
 	latest, err := s.revisions.LatestRevision(ctx, base.ContentType, base.ID)
-	if err != nil {
+	if err != nil || latest.Status == "unpublished" {
 		s.recordPageRevision(ctx, obj, "Published", "published")
 		return
 	}
 	_ = s.revisions.MarkPublished(ctx, latest.ID)
 }
 
-// revisionRow is one row of the revisions list.
 type revisionRow struct {
 	ID        uint   `json:"id"`
 	CreatedBy string `json:"created_by"`

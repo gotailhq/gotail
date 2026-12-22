@@ -134,6 +134,7 @@ type App struct {
 	indexer        *search.Indexer
 	fallbacksWired atomic.Bool
 	setupDone      atomic.Bool
+	closed         atomic.Bool
 	publicSite     atomic.Bool
 }
 
@@ -590,30 +591,29 @@ func (a *App) searchIndexer() *search.Indexer {
 // watchContentForSearch indexes pages through the page hooks, so a page saved by any code
 // is indexed. The admin's handlers index the other content types themselves.
 func (a *App) watchContentForSearch() {
-	index := func(ctx context.Context, p *page.BasePage) error {
-		if err := a.searchIndexer().IndexPage(ctx, p); err != nil {
-			a.logger.Error("gotail: indexing a page for search", "error", err)
+	do := func(what string, work func() error) error {
+		if a.closed.Load() {
+			return nil // the hooks are process-wide, and outlive the app
+		}
+		if err := work(); err != nil {
+			a.logger.Error("gotail: "+what, "error", err)
 		}
 		return nil
 	}
+	index := func(ctx context.Context, p *page.BasePage) error {
+		return do("indexing a page for search", func() error { return a.searchIndexer().IndexPage(ctx, p) })
+	}
 	hooks.AfterSave(index)
 	hooks.AfterPublish(index)
-	// The index also records whether a page is live.
 	hooks.AfterUnpublish(index)
 	hooks.AfterMove(func(ctx context.Context, p *page.BasePage, _, _ string) error {
-		if err := a.searchIndexer().AddressesChanged(ctx, p); err != nil {
-			a.logger.Error("gotail: indexing the pages below a moved page", "error", err)
-		}
-		return index(ctx, p)
+		return do("indexing the pages below a moved page", func() error { return a.searchIndexer().AddressesChanged(ctx, p) })
 	})
 	hooks.AfterDelete(func(ctx context.Context, p *page.BasePage) error {
 		if p.ContentType == "" || p.ID == 0 {
 			return nil
 		}
-		if err := a.searchIndexer().Remove(ctx, p.ContentType, p.ID); err != nil {
-			a.logger.Error("gotail: dropping a page from the search index", "error", err)
-		}
-		return nil
+		return do("dropping a page from the search index", func() error { return a.searchIndexer().Remove(ctx, p.ContentType, p.ID) })
 	})
 }
 
@@ -974,6 +974,7 @@ func setupToken() string {
 
 // Close stops background jobs and closes the database, unless the project passed it in.
 func (a *App) Close() error {
+	a.closed.Store(true)
 	if a.stopAudit != nil {
 		close(a.stopAudit)
 		a.stopAudit = nil

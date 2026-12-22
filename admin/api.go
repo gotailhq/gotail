@@ -427,7 +427,7 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePag
 	}
 	base, obj, err := s.findPage(r.Context(), id)
 	if err != nil {
-		apiError(w, http.StatusNotFound, "page not found")
+		s.loadError(w, r, err, "page")
 		return nil, nil, false
 	}
 	auditObject(r, "page", id, base.Title)
@@ -441,16 +441,17 @@ func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.Pa
 		return nil, nil, err
 	}
 	if page.IsRoot(&base) {
-		return nil, nil, errRootPage
+		return nil, nil, page.ErrNotFound
 	}
 	obj, err := s.pages.GetDraft(ctx, id)
+	if errors.Is(err, page.ErrUnknownType) {
+		return &base, &page.OrphanPage{BasePage: base}, nil
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	return &base, obj, nil
 }
-
-var errRootPage = errors.New("page: the root page is not addressable")
 
 // reflectValueOf returns the struct behind a page.
 func reflectValueOf(p page.PageInterface) reflect.Value {
