@@ -19,8 +19,8 @@ func TestSitemapXML(t *testing.T) {
 	for _, want := range []string{
 		`<?xml version="1.0" encoding="UTF-8"?>`,
 		`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`,
-		"<loc>https://example.com/about</loc>",
-		"<lastmod>2024-01-15</lastmod>",
+		"<url><loc>https://example.com/about</loc><lastmod>2024-01-15T10:00:00Z</lastmod></url>",
+		"<url><loc>https://example.com/</loc></url>",
 		"</urlset>",
 	} {
 		if !strings.Contains(s, want) {
@@ -36,7 +36,7 @@ func TestSitemapFromPagesSkipsNoIndex(t *testing.T) {
 		{URLPath: "hidden"}, // no lastmod
 		{URLPath: "secret", NoIndex: true},
 	}
-	got := SitemapFromPages("https://example.com", entries)
+	got := SitemapFromPages("https://example.com/", entries)
 	if len(got) != 2 {
 		t.Fatalf("got %d urls, want 2", len(got))
 	}
