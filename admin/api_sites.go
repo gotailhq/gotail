@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
@@ -286,104 +288,103 @@ func (s *Server) apiSettingsTypes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
-// apiDashboard returns the counts and the five most recent page revisions.
+// apiDashboard returns the counts and the recent page revisions that the account may see.
 func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-
-	// Subqueries, so that the counts cost one statement.
-	var counts struct {
-		LivePages int64
-		Images    int64
-		Documents int64
+	out := H{}
+	var parts []string
+	var args []any
+	count := func(name string, q *gorm.DB) {
+		parts = append(parts, "SELECT ? AS name, (?) AS total")
+		args = append(args, name, q.WithContext(ctx).Select("count(*)"))
 	}
-	livePages := s.db.WithContext(ctx).Model(&page.BasePage{}).Where("live = ?", true).Select("count(*)")
-	images := s.db.WithContext(ctx).Model(media.NewImage()).Select("count(*)")
-	documents := s.db.WithContext(ctx).Model(media.NewDocument()).Select("count(*)")
-	if err := s.db.WithContext(ctx).
-		Raw("SELECT (?) AS live_pages, (?) AS images, (?) AS documents", livePages, images, documents).
-		Scan(&counts).Error; err != nil {
-		s.logf("dashboard counts: %v", err)
+	if s.can(r, rbac.PermPageView) {
+		count("live_pages", s.db.Model(&page.BasePage{}).Where("live = ?", true))
+		out["revisions"] = s.recentPageRevisions(ctx)
 	}
-
+	if s.can(r, rbac.PermMediaView) {
+		count("images", s.db.Model(media.NewImage()))
+		count("documents", s.db.Model(media.NewDocument()))
+	}
 	type snippetRow struct {
 		Name  string `json:"name"`
 		Count int64  `json:"count"`
 	}
-	rows := []snippetRow{} // non-nil so the JSON is [] when no snippets exist
-	type snippetType struct {
-		Table string `gorm:"column:table_name"`
-		Total int64  `gorm:"column:total"`
-	}
-	var counted []snippetType
-	parts := []string{}
-	args := []any{}
-	for _, reg := range snippet.AllSnippets() {
-		if reg.Meta.Direct {
-			continue // has its own sidebar entry; not part of the snippets directory
+	var snippets []*snippet.Registration
+	if s.can(r, rbac.PermSnippetView) {
+		for _, reg := range snippet.AllSnippets() {
+			if !reg.Meta.Direct { // those have their own sidebar entry
+				snippets = append(snippets, reg)
+				count("snippet:"+reg.Proto.TableName(), s.db.Model(reg.Proto))
+			}
 		}
-		parts = append(parts, "SELECT ? AS table_name, (?) AS total")
-		args = append(args, reg.Proto.TableName(), s.db.WithContext(ctx).Model(reg.Proto).Select("count(*)"))
 	}
+
 	totals := map[string]int64{}
 	if len(parts) > 0 {
-		if err := s.db.WithContext(ctx).
-			Raw(strings.Join(parts, " UNION ALL "), args...).
-			Scan(&counted).Error; err != nil {
-			s.logf("dashboard snippet counts: %v", err)
+		var counted []struct {
+			Name  string
+			Total int64
+		}
+		if err := s.db.WithContext(ctx).Raw(strings.Join(parts, " UNION ALL "), args...).Scan(&counted).Error; err != nil {
+			s.logf("dashboard counts: %v", err)
 		}
 		for _, c := range counted {
-			totals[c.Table] = c.Total
-		}
-	}
-	for _, reg := range snippet.AllSnippets() {
-		if reg.Meta.Direct {
-			continue
-		}
-		if n, ok := totals[reg.Proto.TableName()]; ok {
-			rows = append(rows, snippetRow{Name: reg.DisplayName, Count: n})
-		}
-	}
-
-	type revisionRow struct {
-		PageID    uint   `json:"page_id"`
-		Title     string `json:"title"`
-		Path      string `json:"path,omitempty"`
-		CreatedBy string `json:"created_by"`
-		Status    string `json:"status"`
-		CreatedAt string `json:"created_at"`
-	}
-	var revs []versioning.Revision
-	revRows := []revisionRow{} // non-nil so the JSON is [] when no revisions exist
-	// Snippets share the revisions table, but this feed is about pages.
-	err := s.db.WithContext(ctx).Where("content_type NOT LIKE ?", "snippet:%").
-		Order("created_at DESC, id DESC").Limit(5).Find(&revs).Error
-	if err == nil {
-		ids := make([]uint, 0, len(revs))
-		for _, r := range revs {
-			ids = append(ids, r.ObjectID)
-		}
-		titles, terr := s.pages.GetPages(ctx, ids)
-		if terr != nil {
-			titles = nil
-		}
-		authors := s.revisionAuthorNames(ctx, revisionAuthorIDs(revs))
-		for _, r := range revs {
-			row := revisionRow{PageID: r.ObjectID, CreatedBy: authors[r.CreatedBy], Status: s.revisionDisplayStatus(r), CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")}
-			if p, ok := titles[r.ObjectID]; ok {
-				row.Title = p.Title
-				row.Path = string(p.Path)
-			} else {
-				row.Title = r.ContentType // object no longer resolvable (e.g. deleted page)
+			totals[c.Name] = c.Total
+			if !strings.HasPrefix(c.Name, "snippet:") {
+				out[c.Name] = c.Total
 			}
-			revRows = append(revRows, row)
 		}
 	}
+	if s.can(r, rbac.PermSnippetView) {
+		rows := make([]snippetRow, 0, len(snippets))
+		for _, reg := range snippets {
+			rows = append(rows, snippetRow{Name: reg.DisplayName, Count: totals["snippet:"+reg.Proto.TableName()]})
+		}
+		out["snippets"] = rows
+	}
+	writeJSON(w, http.StatusOK, out)
+}
 
-	writeJSON(w, http.StatusOK, H{
-		"live_pages": counts.LivePages,
-		"images":     counts.Images,
-		"documents":  counts.Documents,
-		"snippets":   rows,
-		"revisions":  revRows,
-	})
+type recentRevision struct {
+	PageID    uint   `json:"page_id"`
+	Title     string `json:"title"`
+	Path      string `json:"path,omitempty"`
+	CreatedBy string `json:"created_by"`
+	Status    string `json:"status"`
+	CreatedAt string `json:"created_at"`
+}
+
+// recentPageRevisions returns the five latest. Snippets share the table and are left out.
+func (s *Server) recentPageRevisions(ctx context.Context) []recentRevision {
+	rows := []recentRevision{}
+	var revs []versioning.Revision
+	if err := s.db.WithContext(ctx).Where("content_type NOT LIKE ?", "snippet:%").
+		Order("created_at DESC, id DESC").Limit(5).Find(&revs).Error; err != nil {
+		s.logf("dashboard revisions: %v", err)
+		return rows
+	}
+	ids := make([]uint, 0, len(revs))
+	for _, rev := range revs {
+		ids = append(ids, rev.ObjectID)
+	}
+	pages, err := s.pages.GetPages(ctx, ids)
+	if err != nil {
+		s.logf("dashboard pages: %v", err)
+	}
+	authors := s.revisionAuthorNames(ctx, revisionAuthorIDs(revs))
+	for _, rev := range revs {
+		row := recentRevision{
+			PageID:    rev.ObjectID,
+			Title:     rev.ContentType, // for a page that is gone
+			CreatedBy: authors[rev.CreatedBy],
+			Status:    s.revisionDisplayStatus(rev),
+			CreatedAt: fmtTime(&rev.CreatedAt),
+		}
+		if p, ok := pages[rev.ObjectID]; ok {
+			row.Title, row.Path = p.Title, string(p.Path)
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }

@@ -10,12 +10,13 @@ import { useDocumentTitle } from "../hooks";
 import { parseServerTime, humanizeContentType, timeAgo } from "../format";
 import { useSnippetTypes } from "../blocks/chooserdata";
 
+// The API leaves out what the account may not see.
 type Dash = {
-  live_pages: number;
-  images: number;
-  documents: number;
-  snippets: { name: string; count: number }[];
-  revisions: { page_id: number; title: string; path?: string; created_by: string; status: string; created_at: string }[];
+  live_pages?: number;
+  images?: number;
+  documents?: number;
+  snippets?: { name: string; count: number }[];
+  revisions?: { page_id: number; title: string; path?: string; created_by: string; status: string; created_at: string }[];
 };
 
 export function DashboardPage() {
@@ -39,7 +40,7 @@ export function DashboardPage() {
     { label: data.live_pages === 1 ? "Live page" : "Live pages", value: data.live_pages, to: "/pages", icon: <PagesIcon className="size-6" /> },
     { label: data.images === 1 ? "Image" : "Images", value: data.images, to: "/media", icon: <ImageIcon className="size-6" /> },
     { label: data.documents === 1 ? "Document" : "Documents", value: data.documents, to: "/documents", icon: <FileIcon className="size-6" /> },
-  ];
+  ].flatMap((s) => (s.value === undefined ? [] : [{ ...s, value: s.value }]));
 
   return (
     <div>
@@ -48,17 +49,19 @@ export function DashboardPage() {
         description={`Welcome back${siteName ? ` to ${siteName}` : ""}${user ? ` — signed in as ${user.email}` : ""}.`}
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        {stats.map((s) => (
-          <StatCard key={s.label} label={s.label} value={s.value} to={s.to} icon={s.icon} />
-        ))}
-      </div>
+      {stats.length > 0 && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          {stats.map((s) => (
+            <StatCard key={s.label} label={s.label} value={s.value} to={s.to} icon={s.icon} />
+          ))}
+        </div>
+      )}
 
       <Slot name="dashboard.afterStats" />
 
       <ExtensionCards />
 
-      {data.snippets.length > 0 && (
+      {data.snippets && data.snippets.length > 0 && (
         <div className="mb-8">
           <SectionTitle
             action={
@@ -112,53 +115,55 @@ export function DashboardPage() {
         </div>
       )}
 
-      <div>
-        <SectionTitle>Recent activity</SectionTitle>
-        {data.revisions.length === 0 ? (
-          <EmptyState
-            icon={<HistoryIcon className="size-5" />}
-            title="Nothing has been edited yet"
-            description="Every save and publish is recorded here, so you can always see who changed what and roll back."
-            action={<ActionButton to="/pages" variant="outline">Go to pages</ActionButton>}
-          />
-        ) : (
-          <>
-            <TableSurface>
-              <Table variant="secondary">
-                <Table.ScrollContainer>
-                  <Table.Content aria-label="Recent revisions">
-                    <Table.Header>
-                      <Table.Column isRowHeader style={{ minWidth: "200px" }}>Page</Table.Column>
-                      <Table.Column style={{ minWidth: "150px" }}>Author</Table.Column>
-                      <Table.Column>Status</Table.Column>
-                      <Table.Column>When</Table.Column>
-                    </Table.Header>
-                    <Table.Body>
-                      {data.revisions.map((r, i) => (
-                        <Table.Row key={i}>
-                          <Table.Cell>
-                            <Link to={"/pages/" + r.page_id} className="font-medium text-accent hover:underline">
-                              {revisionTitle(r)}
-                            </Link>
-                          </Table.Cell>
-                          <Table.Cell className="text-muted">{r.created_by || "—"}</Table.Cell>
-                          <Table.Cell>
-                            <RevisionStatus status={r.status} />
-                          </Table.Cell>
-                          <Table.Cell className="text-muted">
-                            <span title={r.created_at}>{timeAgo(parseServerTime(r.created_at))}</span>
-                          </Table.Cell>
-                        </Table.Row>
-                      ))}
-                    </Table.Body>
-                  </Table.Content>
-                </Table.ScrollContainer>
-              </Table>
-            </TableSurface>
-            <MutedText className="mt-3">The five most recent edits across the site.</MutedText>
-          </>
-        )}
-      </div>
+      {data.revisions && (
+        <div>
+          <SectionTitle>Recent activity</SectionTitle>
+          {data.revisions.length === 0 ? (
+            <EmptyState
+              icon={<HistoryIcon className="size-5" />}
+              title="Nothing has been edited yet"
+              description="Every save and publish is recorded here, so you can always see who changed what and roll back."
+              action={<ActionButton to="/pages" variant="outline">Go to pages</ActionButton>}
+            />
+          ) : (
+            <>
+              <TableSurface>
+                <Table variant="secondary">
+                  <Table.ScrollContainer>
+                    <Table.Content aria-label="Recent revisions">
+                      <Table.Header>
+                        <Table.Column isRowHeader style={{ minWidth: "200px" }}>Page</Table.Column>
+                        <Table.Column style={{ minWidth: "150px" }}>Author</Table.Column>
+                        <Table.Column>Status</Table.Column>
+                        <Table.Column>When</Table.Column>
+                      </Table.Header>
+                      <Table.Body>
+                        {data.revisions.map((r, i) => (
+                          <Table.Row key={i}>
+                            <Table.Cell>
+                              <Link to={"/pages/" + r.page_id} className="font-medium text-accent hover:underline">
+                                {revisionTitle(r)}
+                              </Link>
+                            </Table.Cell>
+                            <Table.Cell className="text-muted">{r.created_by || "—"}</Table.Cell>
+                            <Table.Cell>
+                              <RevisionStatus status={r.status} />
+                            </Table.Cell>
+                            <Table.Cell className="text-muted">
+                              <span title={r.created_at}>{timeAgo(parseServerTime(r.created_at))}</span>
+                            </Table.Cell>
+                          </Table.Row>
+                        ))}
+                      </Table.Body>
+                    </Table.Content>
+                  </Table.ScrollContainer>
+                </Table>
+              </TableSurface>
+              <MutedText className="mt-3">The five most recent edits across the site.</MutedText>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
