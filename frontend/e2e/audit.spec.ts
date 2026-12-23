@@ -11,7 +11,7 @@ test("the search finds an action by the words that a person would use", async ({
   await cms.send("POST", `${await cms.page()}/publish`);
   await page.goto("./settings");
   await page.getByRole("link", { name: /^Audit log/ }).click();
-  await expect(entries(page).filter({ hasText: "page.create" }).first()).toBeVisible();
+  await expect(entries(page).filter({ hasText: "Page: create" }).first()).toBeVisible();
   await page.getByRole("searchbox").fill("publish page");
 
   const { rows } = await cms.send("GET", "/audit?q=publish+page&page=1&per_page=25");
@@ -19,7 +19,7 @@ test("the search finds an action by the words that a person would use", async ({
   await expect(entries(page)).toHaveCount(rows.length);
   for (const [i, { action, summary }] of rows.entries()) {
     expect(action).toContain("publish");
-    await expect(entries(page).nth(i).getByRole("gridcell")).toContainText([action, summary || action]);
+    await expect(entries(page).nth(i).getByRole("rowheader")).toContainText(summary);
   }
 });
 
@@ -30,8 +30,9 @@ test("the dates and the CSV work with the real log", async ({ page, cms }) => {
   const today = page.waitForResponse((r) => r.url().includes("/audit?") && r.url().includes("from="));
   await page.getByRole("dialog").getByRole("button", { name: "Today", exact: true }).click();
   expect((await today).status()).toBe(200);
-  await page.getByLabel("Filter by action").selectOption("page.create");
-  await expect(entries(page).filter({ hasNotText: "page.create" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Every action/ }).click();
+  await page.getByRole("option", { name: "Page: create" }).click();
+  await expect(entries(page).filter({ hasNotText: "Page: create" })).toHaveCount(0);
   await expect(entries(page).first()).toBeVisible();
 
   const download = page.waitForEvent("download");

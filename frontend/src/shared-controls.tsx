@@ -212,11 +212,9 @@ function parseDay(day?: string): CalendarDate | null {
 export function DateRangeControl({
   value,
   onChange,
-  onClear,
 }: {
   value: DayRange;
   onChange: (range: DayRange) => void;
-  onClear: () => void;
 }) {
   const selection = matchesPreset(value) ?? (value.start || value.end ? "custom" : null);
   // The calendar's last day is inclusive, the range's end is not.
@@ -248,10 +246,7 @@ export function DateRangeControl({
           <Button
             size="sm"
             variant={selection === null ? "primary" : "ghost"}
-            onPress={() => {
-              onClear();
-              setOpen(false);
-            }}
+            onPress={() => apply({})}
           >
             Any dates
           </Button>

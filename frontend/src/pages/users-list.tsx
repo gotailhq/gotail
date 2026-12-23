@@ -33,6 +33,7 @@ export function UsersListPage() {
       <ListTable
         label="Users"
         rows={data?.users}
+        error={list.error}
         id={(u) => u.id}
         nothing={q ? `Nobody matches “${q}”.` : undefined}
         columns={[

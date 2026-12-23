@@ -33,7 +33,7 @@ function PagesLevel({ section }: { section: string }) {
     placeholderData: keepPreviousData,
   });
   const failure = useFailure(error, "Failed to load pages");
-  const list = { ...search, total: data?.total ?? 0 };
+  const list = { ...search, total: data?.total };
 
   // A search sends neither, so the last answer for the section is kept.
   const level = useRef<ListData>(undefined);
@@ -70,7 +70,7 @@ function PagesLevel({ section }: { section: string }) {
       ) : (
         <>
           <ListSearch list={list} placeholder="Search all pages by title" noun="page" />
-          <PagesTable rows={data?.rows} nothing={q ? `No page matches “${q}”.` : undefined} />
+          <PagesTable rows={data?.rows} error={error} nothing={q ? `No page matches “${q}”.` : undefined} />
           <ListPager list={list} />
         </>
       )}
@@ -112,7 +112,7 @@ const Tick = () => (
   </Checkbox.Content>
 );
 
-function PagesTable({ rows: loaded, nothing }: { rows?: PageRow[]; nothing?: string }) {
+function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error: Error | null; nothing?: string }) {
   const rows = loaded ?? [];
   const toast = useToast();
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -240,6 +240,7 @@ function PagesTable({ rows: loaded, nothing }: { rows?: PageRow[]; nothing?: str
       <ListTable
         label="Pages"
         rows={loaded}
+        error={error}
         id={(r) => r.id}
         nothing={nothing}
         columns={[

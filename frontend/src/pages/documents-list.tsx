@@ -38,6 +38,7 @@ export function DocumentsListPage() {
           <ListTable
             label="Documents"
             rows={data?.documents}
+            error={list.error}
             id={(doc) => doc.id}
             nothing={q ? `No document matches “${q}”.` : undefined}
             columns={[

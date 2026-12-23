@@ -64,13 +64,7 @@ func (s *Server) apiAuditList(w http.ResponseWriter, r *http.Request) {
 	for _, e := range entries {
 		rows = append(rows, auditRowOf(e, emails))
 	}
-	writeJSON(w, http.StatusOK, H{
-		"rows":        rows,
-		"total":       total,
-		"page":        filter.Page,
-		"per_page":    filter.PerPage,
-		"search_help": auditSearchHelp,
-	})
+	writeJSON(w, http.StatusOK, H{"rows": rows, "total": total, "page": filter.Page, "per_page": filter.PerPage})
 }
 
 // apiAuditActions lists the distinct actions recorded, for the filter dropdown.
@@ -245,9 +239,6 @@ func (s *Server) actorIDsMatching(r *http.Request, word string) []uint {
 	}
 	return ids
 }
-
-// auditSearchHelp says what the search box looks at, for the UI.
-const auditSearchHelp = "action, object, details, address or who did it"
 
 var auditDateLayouts = []string{time.RFC3339, "2006-01-02"}
 

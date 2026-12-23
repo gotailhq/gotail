@@ -45,6 +45,7 @@ export function DashboardPage() {
             <ListTable
               label="Recently edited pages"
               rows={data?.edited}
+              error={error}
               id={(p) => p.id}
               columns={[
                 {

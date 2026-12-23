@@ -60,6 +60,7 @@ export function GroupsListPage() {
         <ListTable
           label="Groups"
           rows={data?.roles}
+          error={error}
           id={(r) => r.name}
           columns={[
             {

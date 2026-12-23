@@ -42,6 +42,7 @@ export function SitesListPage() {
           <ListTable
             label="Sites"
             rows={data?.sites}
+            error={error}
             id={(s) => s.id}
             columns={[
               {

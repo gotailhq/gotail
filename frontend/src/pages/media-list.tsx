@@ -50,6 +50,7 @@ export function MediaListPage() {
           <ListTable
             label="Images"
             rows={data?.images}
+            error={list.error}
             id={(img) => img.id}
             nothing={q ? `No image matches “${q}”.` : undefined}
             columns={[

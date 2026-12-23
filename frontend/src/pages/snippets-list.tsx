@@ -61,6 +61,7 @@ export function SnippetsListPage() {
             key={table}
             label={name}
             rows={data?.rows}
+            error={list.error}
             id={(r) => r.id}
             nothing={q ? `No match for “${q}”.` : undefined}
             columns={(data?.headers ?? ["Name"]).map((title, i) => ({

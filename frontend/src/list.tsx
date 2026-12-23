@@ -20,15 +20,18 @@ export type Column<T> = {
   names?: boolean;
 };
 
-export function ListTable<T>({ label, columns, rows, id, actions, nothing }: {
+export function ListTable<T>({ label, columns, rows, error, id, actions, nothing }: {
   label: string;
   columns: Column<T>[];
+  // Grey bars take their place while they load, and nothing after an error.
   rows?: T[];
+  error: Error | null;
   id: (row: T) => string | number;
   actions?: (row: T) => ReactNode;
   // Stands in for the rows when there are none.
   nothing?: string;
 }) {
+  if (!rows && error) return null;
   const naming = Math.max(0, columns.findIndex((c) => c.names));
   return (
     <TableSurface>
@@ -87,28 +90,35 @@ export function ListTable<T>({ label, columns, rows, id, actions, nothing }: {
   );
 }
 
-export function useSearchList<D extends { total: number }>(path: string, what: string) {
+// filters are sent along with the search.
+export function useSearchList<D extends { total: number }>(path: string, what: string, opts: { filters?: Record<string, string>; staleTime?: number } = {}) {
   const search = useListSearch();
-  const { data, error, refetch } = useApiQuery<D>(`${path}?${listParams(search.q, search.page)}`, { placeholderData: keepPreviousData });
-  return { ...search, data, total: data?.total ?? 0, failure: useFailure(error, `Failed to load ${what}`), refetch };
+  const { data, error, refetch } = useApiQuery<D>(`${path}?${listParams(search.q, search.page, opts.filters)}`, {
+    placeholderData: keepPreviousData,
+    ...(opts.staleTime !== undefined && { staleTime: opts.staleTime }),
+  });
+  return { ...search, data, total: data?.total, error, failure: useFailure(error, `Failed to load ${what}`), refetch };
 }
 
-type SearchList = ReturnType<typeof useListSearch> & { total: number };
+type SearchList = ReturnType<typeof useListSearch> & { total?: number };
 
-export function ListSearch({ list, placeholder, noun, nouns }: { list: SearchList; placeholder: string; noun: string; nouns?: string }) {
+export function ListSearch({ list, placeholder, noun, nouns, children }: { list: SearchList; placeholder: string; noun: string; nouns?: string; children?: ReactNode }) {
   return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div className="w-full sm:max-w-md">
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className={`w-full ${children ? "sm:max-w-xs" : "sm:max-w-md"}`}>
         <SearchInput value={list.query} onChange={list.setQuery} placeholder={placeholder} />
       </div>
-      <MutedText>
-        {count(list.total, noun, nouns)}
-        {list.q && " found"}
-      </MutedText>
+      {children}
+      {list.total !== undefined && (
+        <MutedText className="ml-auto">
+          {count(list.total, noun, nouns)}
+          {list.q && " found"}
+        </MutedText>
+      )}
     </div>
   );
 }
 
 export function ListPager({ list }: { list: SearchList }) {
-  return <Pager page={list.page} totalPages={Math.ceil(list.total / CHOOSER_PER_PAGE)} onPage={list.setPage} />;
+  return <Pager page={list.page} totalPages={Math.ceil((list.total ?? 0) / CHOOSER_PER_PAGE)} onPage={list.setPage} />;
 }

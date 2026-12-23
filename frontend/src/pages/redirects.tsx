@@ -46,7 +46,7 @@ export function RedirectsPage() {
   const showSite = new Set(all.map((r) => r.hostname ?? "")).size > 1;
   const { q, page } = search;
   const found = all.filter((r) => [r.old_path, r.to, r.to_url, r.hostname].some((t) => t?.toLowerCase().includes(q.toLowerCase())));
-  const list = { ...search, total: found.length };
+  const list = { ...search, total: data && found.length };
 
   const newRedirect = (
     <Allowed perm={PERM.settingsEdit}>
@@ -78,6 +78,7 @@ export function RedirectsPage() {
           <ListTable
             label="Redirects"
             rows={data && found.slice((page - 1) * CHOOSER_PER_PAGE, page * CHOOSER_PER_PAGE)}
+            error={error}
             id={(r) => r.id}
             nothing={q ? `No redirect matches “${q}”.` : undefined}
             columns={[

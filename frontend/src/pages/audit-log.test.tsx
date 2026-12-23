@@ -24,10 +24,10 @@ async function openLog() {
   answer("get", "/snippet-types", { types: [] });
   answer("get", "/settings-types", { types: [] });
   const user = await openAdmin("/audit");
-  await log();
+  await screen.findByText("Published Home");
   const lastAsked = () => {
     const { per_page, ...params } = Object.fromEntries(new URLSearchParams(asked.at(-1)!.query));
-    return params;
+    return Object.fromEntries(Object.entries(params).filter(([, value]) => value));
   };
   return { user, lastAsked };
 }
@@ -47,10 +47,17 @@ async function expectClosed(label: string) {
   expect(within(await log()).getByText("Published Home")).toBeVisible();
 }
 
-it("shows the action itself when an entry has no sentence", async () => {
+it("names the action in words, also when an entry has no sentence", async () => {
   await openLog();
-  const cells = screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("gridcell").slice(1, 3).map((c) => c.textContent));
-  expect(cells).toEqual([["page.publish", "Published Home"], ["page.update", "page.update"]]);
+  expect(screen.getAllByRole("rowheader").map((c) => c.textContent)).toEqual(["Published HomePage: publish", "Page: update"]);
+});
+
+it("shows one action, and only what failed", async () => {
+  const { user, lastAsked } = await openLog();
+  await user.click(screen.getByRole("button", { name: /Every action/ }));
+  await user.click(await screen.findByRole("option", { name: "Page: publish" }));
+  await user.click(screen.getByRole("switch", { name: "Only what failed" }));
+  await waitFor(() => expect(lastAsked()).toEqual({ page: "1", action: "page.publish", failed: "1" }));
 });
 
 describe("the date filter", () => {
