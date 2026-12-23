@@ -84,3 +84,33 @@ func TestPruneObject(t *testing.T) {
 		t.Errorf("object 8 kept %d revisions, want 3 (untouched)", len(list))
 	}
 }
+
+func TestThePublishedVersionIsNeverDropped(t *testing.T) {
+	store, _ := pruneStore(t)
+	ctx := context.Background()
+	for id := range uint(2) {
+		for n, status := range []string{"published", "draft", "published", "draft", "draft", "draft"} {
+			if _, err := store.CreateRevision(ctx, "test.Page", id+1, map[string]any{"n": n}, 1, "", status); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	kept := func(id uint) string {
+		t.Helper()
+		list, _, err := store.ListRevisions(ctx, "test.Page", id, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, rev := range list {
+			out = append(out, rev.Status)
+		}
+		return strings.Join(out, " ")
+	}
+	if gone, err := store.PruneObject(ctx, "test.Page", 1, 2); err != nil || gone != 3 || kept(1) != "draft draft published" {
+		t.Errorf("trimming one page removes %d (%v) and leaves %s", gone, err, kept(1))
+	}
+	if gone, err := store.PruneToMaxPerObject(ctx, 2); err != nil || gone != 3 || kept(2) != "draft draft published" {
+		t.Errorf("trimming all removes %d (%v) and leaves %s", gone, err, kept(2))
+	}
+}

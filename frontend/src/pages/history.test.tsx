@@ -53,6 +53,13 @@ it("says how many versions it keeps, and compares the last one of a page with th
   expect(rowOf(12).getByRole("button", { name: "Changes" })).toBeInTheDocument();
 });
 
+it("does not compare the last save that is kept with the published version", async () => {
+  serve({ limit: 2 });
+  await openAdmin("/pages/5/revisions");
+  await screen.findByText("Current");
+  expect([14, 13, 12].map((day) => !!rowOf(day).queryByRole("button", { name: "Changes" }))).toEqual([true, false, false]);
+});
+
 it("compares two ticked versions, the older one first", async () => {
   const asked = serve();
   const user = await openAdmin("/pages/5/revisions");
@@ -78,6 +85,40 @@ it("shows what a restore changes before it does it, and opens the page after it"
   await waitFor(() => expect(currentPath()).toBe("/pages/5"));
   expect(sent).toHaveLength(1);
   expect(screen.getByText("Version restored as the draft")).toBeInTheDocument();
+});
+
+it("cuts a long unchanged text between two words", async () => {
+  serve();
+  const long = "Zwölf Boxkämpfer 👨‍👩‍👧 jagen Viktor ".repeat(40);
+  answer("get", "/pages/5/revisions/diff", { changes: [{ label: "Body", status: "changed", old: `${long}old`, new: `${long}new` }] });
+  const user = await openAdmin("/pages/5/revisions");
+  await screen.findByText("Current");
+  await user.click(rowOf(14).getByRole("button", { name: "Changes" }));
+  const text = (await screen.findByRole("list", { name: "Changes" })).textContent!;
+  expect(text.length).toBeLessThan(300);
+  for (const word of text.replace(/^Body/, "").trim().split(/\s+/)) expect(["…", "Zwölf", "Boxkämpfer", "👨‍👩‍👧", "jagen", "Viktor", "oldnew"]).toContain(word);
+});
+
+it("does not show an old comparison while a new one loads", async () => {
+  serve();
+  let text = "Frist draft";
+  let wait = Promise.resolve();
+  answer("get", "/pages/5/revisions/diff", async () => (await wait, Response.json({ changes: [{ label: "Title", status: "added", new: text }] })));
+  const user = await openAdmin("/pages/5/revisions");
+  await screen.findByText("Current");
+  const open = () => user.click(rowOf(14).getByRole("button", { name: "Changes" }));
+  await open();
+  await screen.findByText("Frist draft");
+  await user.click(screen.getAllByRole("button", { name: "Close" })[0]);
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  let go = () => {};
+  wait = new Promise<void>((done) => (go = done));
+  text = "First draft";
+  await open();
+  await screen.findByRole("dialog");
+  expect(screen.queryByText("Frist draft")).not.toBeInTheDocument();
+  go();
+  expect(await screen.findByText("First draft")).toBeInTheDocument();
 });
 
 it("only compares for somebody who may not edit", async () => {

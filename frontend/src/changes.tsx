@@ -7,14 +7,19 @@ import { api } from "./api";
 import { apiKey } from "./query";
 import type { Change } from "./types";
 import { ErrorBanner, MutedText } from "./ui";
-import { wordDiff, type Part } from "./worddiff";
+import { wordDiff, wordsOf, type Part } from "./worddiff";
 
 const KEEP = 90;
 
-// A long unchanged text is cut to what is next to a change.
+// A long unchanged text is cut to the words next to a change.
 function short(text: string, isFirst: boolean, isLast: boolean): string {
   if (text.length <= 3 * KEEP) return text;
-  return `${isFirst ? "" : text.slice(0, KEEP)} … ${isLast ? "" : text.slice(-KEEP)}`;
+  const words = wordsOf(text);
+  const upTo = (list: string[]) => {
+    let length = 0;
+    return list.slice(0, list.findIndex((word) => (length += word.length) > KEEP));
+  };
+  return `${isFirst ? "" : upTo(words).join("").trimEnd()} … ${isLast ? "" : upTo(words.reverse()).reverse().join("").trimStart()}`;
 }
 
 function DiffText({ parts }: { parts: Part[] }) {
@@ -63,7 +68,7 @@ export function ChangesDialog({ path, since, title, note, same, onClose, actions
   onClose: () => void;
   actions?: (changes?: Change[]) => ReactNode;
 }) {
-  const { data, error } = useQuery<{ changes: Change[] }>({ queryKey: [...apiKey(path), since], queryFn: () => (since ? api.post(path, since) : api.get(path)), staleTime: 0 });
+  const { data, error } = useQuery<{ changes: Change[] }>({ queryKey: [...apiKey(path), since], queryFn: () => (since ? api.post(path, since) : api.get(path)), staleTime: 0, gcTime: 0 });
   const changes = data?.changes;
   return (
     <Modal isOpen onOpenChange={onClose}>

@@ -2,23 +2,37 @@ export type Part = { kind: "same" | "old" | "new"; text: string };
 
 const MAX_CELLS = 4_000_000;
 
-const wordsOf = (text: string) => text.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? [];
+const segments = new Intl.Segmenter(undefined, { granularity: "word" });
 
-// wordDiff marks the words that went and the ones that came.
+export const wordsOf = (text: string) => Array.from(segments.segment(text), (s) => s.segment);
+const linesOf = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+
+// wordDiff looks only into the lines that changed, so that a long text does not reach MAX_CELLS.
 export function wordDiff(before: string, after: string): Part[] {
-  const a = wordsOf(before);
-  const b = wordsOf(after);
+  const out: Part[] = [];
+  let [old, now] = ["", ""];
+  for (const part of [...compare(linesOf(before), linesOf(after)), { kind: "same", text: "" } as Part]) {
+    if (part.kind === "old") old += part.text;
+    else if (part.kind === "new") now += part.text;
+    else {
+      out.push(...compare(wordsOf(old), wordsOf(now)), part);
+      [old, now] = ["", ""];
+    }
+  }
+  return tidy(out);
+}
+
+function compare(a: string[], b: string[]): Part[] {
   let start = 0;
   while (start < a.length && a[start] === b[start]) start++;
   let end = 0;
   while (end < Math.min(a.length, b.length) - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
   const old = a.slice(start, a.length - end);
   const now = b.slice(start, b.length - end);
-  return tidy([{ kind: "same", text: a.slice(0, start).join("") }, ...middle(old, now), { kind: "same", text: end ? a.slice(-end).join("") : "" }]);
+  return [{ kind: "same", text: a.slice(0, start).join("") }, ...alongLongestCommon(old, now), { kind: "same", text: end ? a.slice(-end).join("") : "" }];
 }
 
-// middle walks the longest common sequence of the words.
-function middle(a: string[], b: string[]): Part[] {
+function alongLongestCommon(a: string[], b: string[]): Part[] {
   const width = b.length + 1;
   if ((a.length + 1) * width > MAX_CELLS) return [{ kind: "old", text: a.join("") }, { kind: "new", text: b.join("") }];
   const common = new Uint32Array((a.length + 1) * width);

@@ -15,8 +15,22 @@ it.each([
   ["One\nTwo", "One\nNew\nTwo", "One\n[+New\n+]Two"],
   ["Стара назва", "Нова назва", "[-Стара-][+Нова+] назва"],
   ["same same", "same", "same[- same-]"],
+  ["It isn't 12.50 €", "It isn't 14.50 €", "It isn't [-12.50-][+14.50+] €"],
+  ["Our 👨‍👩‍👧 day 🇺🇦", "Our 👨‍👩‍👦 day 🇺🇸", "Our [-👨‍👩‍👧-][+👨‍👩‍👦+] day [-🇺🇦-][+🇺🇸+]"],
+  ["हिन्दी में", "हिन्दू में", "[-हिन्दी-][+हिन्दू+] में"],
+  ["ภาษาไทยง่าย", "ภาษาไทยยาก", "ภาษา​ไทย[-ง่าย-][+ยาก+]".replace("​", "")],
 ])("%j to %j", (before, after, want) => {
   expect(show(before, after)).toBe(want);
+});
+
+it("marks only what changed in a long text", () => {
+  const paragraphs = (first: string, last: string) => [first, ...Array.from({ length: 60 }, (_, i) => `Paragraph ${i} ${"with quite a few words ".repeat(20)}`), last].join("\n");
+  expect(wordDiff(paragraphs("One old start", "The old end"), paragraphs("One new start", "The new end")).filter((p) => p.kind !== "same")).toEqual([
+    { kind: "old", text: "old" },
+    { kind: "new", text: "new" },
+    { kind: "old", text: "old" },
+    { kind: "new", text: "new" },
+  ]);
 });
 
 it("does not take long for two long texts without a word in common", () => {

@@ -43,7 +43,9 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
   useDocumentTitle(data && `History of ${data.title}`);
 
   const newest = data?.page === 1 ? data.rows[0]?.id : undefined;
-  const oldest = data && data.page * data.per_page >= data.total ? data.rows.at(-1)?.id : undefined;
+  // The version before is gone at the limit as well, beyond which only the published one is kept.
+  const rankOf = (v: Version) => (data ? (data.page - 1) * data.per_page + data.rows.indexOf(v) + 1 : 0);
+  const hasBefore = (v: Version) => rankOf(v) !== data?.total && rankOf(v) !== data?.limit;
 
   async function restore(id: number) {
     setBusy(true);
@@ -152,7 +154,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
             ]}
             actions={(v) => (
               <>
-                {v.id !== oldest && (
+                {hasBefore(v) && (
                   <Button size="sm" variant="ghost" onPress={() => setCompared({ from: "previous", to: v.id, title: `What changed on ${when(v)}` })}>
                     Changes
                   </Button>
