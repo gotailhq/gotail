@@ -108,6 +108,14 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   const narrow = collapsed && !navOpen; // on a phone it opens over the page, in full
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
 
+  // The bar covers the end of the page: messages and what is scrolled to stay clear of it.
+  useEffect(() => {
+    if (!barSlot) return;
+    const watch = new ResizeObserver(() => document.documentElement.style.setProperty("--action-bar", `${barSlot.offsetHeight}px`));
+    watch.observe(barSlot);
+    return () => watch.disconnect();
+  }, [barSlot]);
+
   // When a request fails, its entries are just left out.
   const snippetTypes = useSnippetTypes();
   const settingTypes = useSettingTypes();

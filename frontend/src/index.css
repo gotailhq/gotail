@@ -17,6 +17,11 @@
 /* Keeps the layout from shifting sideways when a scrollbar appears. */
 html {
   scrollbar-gutter: stable;
+  scroll-padding-block: 4.5rem calc(var(--action-bar, 0px) + 1rem);
+}
+
+.toast-region--bottom {
+  bottom: calc(var(--action-bar, 0px) + 1rem);
 }
 
 body {

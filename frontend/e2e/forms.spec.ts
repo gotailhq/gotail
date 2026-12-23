@@ -200,9 +200,24 @@ test("a dismissed error comes back when it happens again", async ({ page, cms })
     await title(page).fill(text);
     await saveKey(page);
     await expect(error).toBeVisible();
-    await page.getByRole("button", { name: "Dismiss error" }).click();
+    await page.getByRole("button", { name: "Dismiss" }).click();
     await expect(error).toBeHidden();
   }
+});
+
+test("at the end of a long form the reason of a refusal is in view, and messages do not cover the buttons", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(`.${await cms.page()}`);
+  await title(page).fill(" ");
+  await page.mouse.wheel(0, 5000);
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await expect(title(page)).toBeFocused();
+  await expect(title(page)).toBeInViewport({ ratio: 1 });
+  await title(page).fill("Better");
+  await saveDraft(page);
+  const [message, bar] = [await page.getByText("Draft saved").boundingBox(), await page.locator(".action-bar").boundingBox()];
+  expect(message!.y + message!.height).toBeLessThan(bar!.y);
 });
 
 for (const [name, label, typed] of [

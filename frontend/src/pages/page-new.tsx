@@ -12,7 +12,7 @@ import { useDocumentTitle, useFailure, useSaveShortcut, useUnsavedChanges } from
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
 import type { Crumb, FieldView } from "../types";
-import { ActionButton, FailureBanner, FormActionBar, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ActionButton, FormActionBar, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
 
 type Form = { fields: FieldView[]; crumbs: Crumb[]; parent_url: string };
 
@@ -74,7 +74,6 @@ export function PageNewPage() {
   return (
     <div>
       <PageHeader title="New page" crumbs={[...crumbs, { label: "New page" }]} />
-      <FailureBanner failure={failure} />
 
       {!data ? (
         error ? <LoadFailure error={error} noun="parent page" back="/pages" retry={refetch} /> : <FormSkeleton />
@@ -112,7 +111,7 @@ export function PageNewPage() {
             </ScopedForm>
           </Card>
 
-          <FormActionBar hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
+          <FormActionBar failure={failure} hint={form.dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}>
             <Button type="submit" form="page-new-form" isPending={busy} isDisabled={!ready}>
               Create page
             </Button>

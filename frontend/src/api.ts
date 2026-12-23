@@ -15,6 +15,9 @@ export class ApiError extends Error {
   }
 }
 
+// Said when the answer is not from the API, but for example the error page of a proxy.
+const noAnswer = (status: number) => (status === 413 ? "This is too large for the server." : `The server did not answer properly (${status}). Try again in a moment.`);
+
 function parse(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -34,7 +37,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   }
   const body = parse(await res.text()) as { error?: unknown; fields?: unknown } | null;
   const fields = Array.isArray(body?.fields) ? body.fields.map(String) : [];
-  throw new ApiError(res.status, String(body?.error ?? res.statusText), fields);
+  throw new ApiError(res.status, String(body?.error || noAnswer(res.status)), fields);
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

@@ -129,5 +129,6 @@ export function ListSearch({ list, placeholder, noun, nouns, children }: { list:
 }
 
 export function ListPager({ list }: { list: SearchList }) {
-  return <Pager page={list.page} totalPages={Math.ceil((list.total ?? 0) / CHOOSER_PER_PAGE)} onPage={list.setPage} />;
+  if (list.total === undefined) return null; // the pager would go back to the first page
+  return <Pager page={list.page} totalPages={Math.ceil(list.total / CHOOSER_PER_PAGE)} onPage={list.setPage} />;
 }

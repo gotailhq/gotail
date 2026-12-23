@@ -29,7 +29,8 @@ export function useDocumentTitle(title?: string) {
 
 export type Failure = {
   message: string;
-  // Shows why an action failed: what the API said, or else the fallback.
+  isLoad: boolean; // loading failed, and not an action
+  // Shows why an action failed, what the API said or else the fallback, and focuses the refused field.
   show: (err: unknown, fallback?: string) => void;
   clear: () => void;
   dismiss: () => void;
@@ -38,14 +39,19 @@ export type Failure = {
 const reasonOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
 export function useFailure(loadError: Error | null, fallback: string): Failure {
-  const [action, setAction] = useState("");
+  const [action, setAction] = useState({ text: "", field: "" });
   const [dismissed, setDismissed] = useState<Error | null>(null);
+  useEffect(() => {
+    if (action.field) document.getElementsByName(action.field)[0]?.focus();
+  }, [action]);
+  const clear = () => setAction({ text: "", field: "" });
   return {
-    message: action || (loadError && loadError !== dismissed ? reasonOf(loadError, fallback) : ""),
-    show: (err, text = "") => setAction(typeof err === "string" ? err : reasonOf(err, text)),
-    clear: () => setAction(""),
+    message: action.text || (loadError && loadError !== dismissed ? reasonOf(loadError, fallback) : ""),
+    isLoad: !action.text,
+    show: (err, text = "") => setAction({ text: typeof err === "string" ? err : reasonOf(err, text), field: err instanceof ApiError ? (err.fields[0] ?? "") : "" }),
+    clear,
     dismiss: () => {
-      setAction("");
+      clear();
       setDismissed(loadError);
     },
   };

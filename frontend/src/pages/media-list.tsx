@@ -30,6 +30,7 @@ export function MediaListPage() {
 
   async function saveAlt(image: MediaImage, alt: string) {
     if (alt === (image.alt_text ?? "")) return;
+    failure.clear();
     try {
       await api.put(`/media/${image.id}`, { alt_text: alt });
       toast("ok", "Alt text saved");

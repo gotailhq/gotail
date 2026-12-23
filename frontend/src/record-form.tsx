@@ -13,7 +13,7 @@ import { Asked, OthersNotice, useShared } from "./parallel";
 import { forgetApi, invalidateApi } from "./query";
 import { useToast } from "./toast";
 import type { Crumb, FieldView } from "./types";
-import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "./ui";
+import { ActionButton, ConfirmAction, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "./ui";
 
 type Body = Record<string, string>;
 
@@ -166,8 +166,6 @@ export function RecordScreen({
         {dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
-      <FailureBanner failure={failure} />
-
       {!data ? (
         error ? <LoadFailure error={error} noun={record.noun} back={back} retry={record.refetch} /> : <FormSkeleton />
       ) : (
@@ -184,6 +182,7 @@ export function RecordScreen({
           {children}
 
           <FormActionBar
+            failure={failure}
             notice={<OthersNotice others={record.others} />}
             hint={readOnly ? undefined : dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
             secondary={

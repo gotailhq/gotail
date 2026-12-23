@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { Button, Modal, Spinner, Table } from "@heroui/react";
 import { count } from "../format";
+import { useFailure } from "../hooks";
 import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { invalidateApi, useApiQuery } from "../query";
-import { MutedText, PageStatus, Pager, SearchInput, TableSurface } from "../ui";
+import { FailureBanner, MutedText, PageStatus, Pager, SearchInput, TableSurface } from "../ui";
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
@@ -274,7 +275,6 @@ export function ChooseModal<T>({
   create?: { label: string; render: (formId: string, onCreated: (id: number) => void, onCancel: () => void) => ReactNode };
   // A creation area that is always visible above the search box, such as the upload panel.
   inlineCreate?: { render: (onCreated: (id: number) => void) => ReactNode };
-  // Shown when the list is empty.
   emptyHint?: ReactNode;
   heading?: string;
   actionLabel?: string;
@@ -316,19 +316,20 @@ export function ChooseModal<T>({
     return () => clearTimeout(t);
   }, [query]);
 
-  const { data: level, isPending: levelPending } = useApiQuery<any>(browse && browsing ? browse.path(current, page) : "", {
+  const { data: level, isPending: levelPending, error: levelError, refetch: loadLevel } = useApiQuery<any>(browse && browsing ? browse.path(current, page) : "", {
     enabled: open && browsing,
   });
 
   // The previous page stays on screen while the next one loads.
   const path = list.path(q, page);
-  const { data, isPending } = useApiQuery<T>(path, {
+  const { data, isPending, error: listError, refetch: loadList } = useApiQuery<T>(path, {
     enabled: open && !browsing && path !== "",
     placeholderData: (rows, from) => (resourcePath(String(from?.queryKey[1])) === resource ? rows : undefined),
   });
   const loaded: FetchResult =
     browsing && browse && level ? browse.items(level) : !browsing && data ? list.items(data) : { items: [], total: 0 };
   const { items } = loaded;
+  const failure = useFailure(browsing ? levelError : listError, `The ${noun}s could not be loaded.`);
   const total = Number.isFinite(loaded.total) ? loaded.total : items.length;
   const loading = open && (browsing ? levelPending : path !== "" && isPending);
   const greyed = browsing && items.some((i) => i.selectable === false);
@@ -409,6 +410,8 @@ export function ChooseModal<T>({
                     <Spinner size="sm" />
                     <span className="text-sm">Loading…</span>
                   </div>
+                ) : failure.message ? (
+                  <FailureBanner failure={failure} retry={browsing ? loadLevel : loadList} />
                 ) : items.length === 0 && !topLevelShown ? (
                   <div className="py-8 text-center text-sm text-muted">
                     {browsing

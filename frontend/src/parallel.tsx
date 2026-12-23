@@ -9,10 +9,10 @@ import type { FormState } from "./fields";
 import { parseServerTime, timeAgo } from "./format";
 import { useFormState } from "./formstate";
 import { usePoll } from "./hooks";
-import { WarningIcon } from "./icons";
 import { useApiQuery } from "./query";
 import { useToast } from "./toast";
 import type { FieldView } from "./types";
+import { BarNotice } from "./ui";
 
 type Shared = { fields: FieldView[]; version?: string; changed?: { by: string; at: string; own: boolean } | null };
 
@@ -108,23 +108,18 @@ export function OthersNotice({ others }: { others: Others }) {
   if (!newer && !gone) return null;
   const both = newer ? form.clashes(newer.fields).map((f) => f.label) : [];
   return (
-    <div role="status" className="border-b border-border bg-warning-soft text-warning-soft-foreground">
-      <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-sm sm:px-6 lg:px-8">
-        <WarningIcon className="size-4 shrink-0" />
-        {newer ? (
-          <>
-            <span className="min-w-0 flex-1">
-              {news(newer, noun)}
-              {newer.changed && ` ${timeAgo(parseServerTime(newer.changed.at))}`}.
-            </span>
+    <>
+      <BarNotice
+        action={
+          newer && (
             <Button size="sm" variant="outline" onPress={() => ask(true)}>
               See what changed
             </Button>
-          </>
-        ) : (
-          `This ${noun} has been deleted, so your edits cannot be saved.`
-        )}
-      </div>
+          )
+        }
+      >
+        {newer ? `${news(newer, noun)}${newer.changed ? ` ${timeAgo(parseServerTime(newer.changed.at))}` : ""}.` : `This ${noun} has been deleted, so your edits cannot be saved.`}
+      </BarNotice>
       {newer && isAsking && (
         <ChangesDialog
           path={`${path}/changes`}
@@ -154,6 +149,6 @@ export function OthersNotice({ others }: { others: Others }) {
           )}
         />
       )}
-    </div>
+    </>
   );
 }

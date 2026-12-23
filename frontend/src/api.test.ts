@@ -5,7 +5,7 @@ import { api, download, uploadDocument, uploadMedia } from "./api";
 
 afterEach(() => void vi.unstubAllGlobals());
 
-const badGateway = () => new Response("<h1>Bad gateway</h1>", { status: 502, statusText: "Bad Gateway" });
+const badGateway = () => new Response("<h1>Bad gateway</h1>", { status: 502 });
 
 describe("a request", () => {
   it("sends JSON and gives back the answer", async () => {
@@ -26,7 +26,9 @@ describe("a request", () => {
 
   it("says what went wrong when the answer is not JSON", async () => {
     answer("get", "/pages", badGateway);
-    await expect(api.get("/pages")).rejects.toMatchObject({ status: 502, message: "Bad Gateway", fields: [] });
+    await expect(api.get("/pages")).rejects.toMatchObject({ status: 502, message: "The server did not answer properly (502). Try again in a moment.", fields: [] });
+    answer("get", "/pages", () => new Response("<h1>no</h1>", { status: 413 }));
+    await expect(api.get("/pages")).rejects.toMatchObject({ message: "This is too large for the server." });
   });
 });
 
@@ -81,7 +83,7 @@ describe("a download", () => {
 
   it.each([
     ["the reason", () => HttpResponse.json({ error: "Not allowed." }, { status: 403 }), 403, "Not allowed."],
-    ["the status when there is no reason", badGateway, 502, "Bad Gateway"],
+    ["the status when there is no reason", badGateway, 502, "The server did not answer properly (502). Try again in a moment."],
   ])("that is refused says %s and saves nothing", async (_, reply, status, message) => {
     answer("get", "/file", reply);
     await expect(download("/file")).rejects.toMatchObject({ status, message });
@@ -116,7 +118,7 @@ describe("an upload", () => {
 
   it.each([
     ["the reason", () => HttpResponse.json({ error: "Too large.", fields: ["file"] }, { status: 413 }), 413, "Too large.", ["file"]],
-    ["the status when there is no reason", badGateway, 502, "Bad Gateway", []],
+    ["the status when there is no reason", badGateway, 502, "The server did not answer properly (502). Try again in a moment.", []],
   ])("that is refused says %s", async (_, reply, status, message, fields) => {
     receive(reply);
     await expect(uploadMedia(file, "")).rejects.toMatchObject({ status, message, fields });

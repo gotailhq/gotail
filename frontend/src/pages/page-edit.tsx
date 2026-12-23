@@ -9,7 +9,7 @@ import { forgetApi, invalidateApi } from "../query";
 import { Field, fieldSections } from "../fields";
 import { NoteDialog, ReviewBanner } from "../review";
 import type { Crumb, FieldView, PageRow, Review } from "../types";
-import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, UnsavedChangesDialog } from "../ui";
+import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, UnsavedChangesDialog } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
@@ -210,7 +210,6 @@ export function PageEditPage() {
         <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
 
-      <FailureBanner failure={failure} />
       {review && (
         <ReviewBanner
           review={review}
@@ -262,6 +261,7 @@ export function PageEditPage() {
       </Tabs>
 
       <FormActionBar
+        failure={failure}
         notice={<OthersNotice others={others} />}
         hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
         secondary={

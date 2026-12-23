@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Spinner } from "@heroui/react";
 import { ApiError, uploadDocument, uploadMedia } from "./api";
 import { count, fileSize } from "./format";
@@ -58,7 +58,7 @@ const KINDS = {
   document: { path: "/documents", accept: undefined, types: "PDF, Word, Excel, PowerPoint, text, ZIP and others", send: (f: File) => uploadDocument(f, titleOf(f)) },
 };
 
-type Upload = { file: File; why?: string };
+type Upload = { file: File; refused?: string };
 
 // UploadPanel names each upload after its file, and keeps the refused ones with the reason.
 export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
@@ -66,6 +66,11 @@ export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
   const toast = useToast();
   const queue = useRef<Upload[]>([]);
   const running = useRef(false);
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => void (isOpen.current = false);
+  }, []);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const show = (next: Upload[]) => setUploads((queue.current = next));
 
@@ -74,25 +79,27 @@ export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
     if (running.current) return;
     running.current = true;
     let done = 0;
-    for (let next; (next = queue.current.find((u) => !u.why)); ) {
+    for (let next; (next = queue.current.find((u) => u.refused === undefined)); ) {
       const upload = next;
       try {
         await send(upload.file);
         done++;
         show(queue.current.filter((u) => u !== upload));
       } catch (err) {
-        const why = err instanceof ApiError ? err.message : "The upload did not get through.";
-        show(queue.current.map((u) => (u === upload ? { ...u, why } : u)));
+        const refused = err instanceof ApiError ? err.message : "The upload did not get through.";
+        show(queue.current.map((u) => (u === upload ? { ...u, refused } : u)));
       }
     }
     running.current = false;
+    const [first, ...more] = queue.current;
+    if (first && !isOpen.current) toast("err", more.length === 0 ? `${first.file.name} was not uploaded: ${first.refused}` : `${more.length + 1} files were not uploaded: ${queue.current.map((u) => u.file.name).join(", ")}`);
     if (done > 0) {
       toast("ok", `${count(done, kind)} uploaded`);
       await invalidateApi(path);
     }
   }
 
-  const sending = uploads.find((u) => !u.why);
+  const sending = uploads.find((u) => u.refused === undefined);
   return (
     <div className="mb-6">
       <DropZone accept={accept} multiple onFiles={(files) => void add(files)} choose="choose files">
@@ -103,13 +110,13 @@ export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
         <ul aria-label="Uploads" aria-live="polite" className="mt-2 divide-y divide-separator rounded-xl border border-border bg-surface text-sm">
           {uploads.map((u, i) => (
             <li key={i} className="flex items-center gap-3 px-4 py-2">
-              {u.why ? <WarningIcon className="size-4 shrink-0 text-danger" /> : u === sending ? <Spinner size="sm" /> : <span className="size-4" />}
+              {u.refused ? <WarningIcon className="size-4 shrink-0 text-danger" /> : u === sending ? <Spinner size="sm" /> : <span className="size-4" />}
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{u.file.name}</span>
-                {u.why && <span className="block text-xs text-danger">{u.why}</span>}
+                {u.refused && <span className="block text-xs text-danger">{u.refused}</span>}
               </span>
               <span className="shrink-0 text-xs text-muted">{fileSize(u.file.size)}</span>
-              {u.why && (
+              {u.refused && (
                 <IconAction label={`Dismiss ${u.file.name}`} icon={<CloseIcon className="size-4" />} onPress={() => show(queue.current.filter((x) => x !== u))} />
               )}
             </li>

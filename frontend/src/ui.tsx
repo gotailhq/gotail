@@ -34,12 +34,25 @@ export function FailureBanner({ failure, retry }: { failure: Failure; retry?: ()
   return (
     <ErrorBanner onDismiss={failure.dismiss}>
       {failure.message}
-      {retry && (
+      {retry && failure.isLoad && (
         <button type="button" onClick={() => void retry()} className="ml-2 cursor-pointer underline">
           Retry
         </button>
       )}
     </ErrorBanner>
+  );
+}
+
+// BarNotice is a line above the buttons of a form, in view wherever the form is scrolled to.
+export function BarNotice({ isError = false, children, action }: { isError?: boolean; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div role={isError ? "alert" : "status"} className={`border-b border-border ${isError ? "bg-danger-soft text-danger-soft-foreground" : "bg-warning-soft text-warning-soft-foreground"}`}>
+      <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] items-center gap-3 px-4 py-2 text-sm sm:px-6 lg:px-8">
+        <WarningIcon className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">{children}</span>
+        {action}
+      </div>
+    </div>
   );
 }
 
@@ -473,7 +486,6 @@ export function ConfirmDialog({
   );
 }
 
-// Convenience wrapper: own button + confirmation dialog.
 export function ConfirmAction({
   title,
   body,
@@ -513,7 +525,6 @@ export function ConfirmAction({
     />  );
 }
 
-// DeleteAction is the delete button of a row in a list.
 export function DeleteAction({ title, body, label = "Delete", action }: { title: string; body: ReactNode; label?: string; action: () => Promise<void> }) {
   return (
     <ConfirmDialog
@@ -647,18 +658,30 @@ export function useActionBarSlot() {
 // edge. Without a shell it renders in place.
 export function FormActionBar({
   children,
+  failure,
   notice,
   hint,
   secondary,
   destructive,
 }: {
   children: ReactNode;
+  failure?: Failure;
   notice?: ReactNode;
   hint?: ReactNode;
   secondary?: ReactNode;
   destructive?: ReactNode;
 }) {
   const slot = useActionBarSlot();
+  const notices = (
+    <>
+      {failure?.message && (
+        <BarNotice isError action={<IconAction label="Dismiss" icon={<CloseIcon className="size-4" />} onPress={failure.dismiss} />}>
+          {failure.message}
+        </BarNotice>
+      )}
+      {notice}
+    </>
+  );
   const row = (
     <>
       <span className="flex shrink-0 flex-wrap items-center gap-2">{children}</span>
@@ -685,14 +708,14 @@ export function FormActionBar({
   if (!slot) {
     return (
       <div className="action-bar mt-6 border-t border-border">
-        {notice}
+        {notices}
         <div className="flex w-full flex-wrap items-center gap-2 py-3">{row}</div>
       </div>
     );
   }
   return createPortal(
     <div className="action-bar border-t border-border">
-      {notice}
+      {notices}
       <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-2 px-4 py-3 sm:px-6 lg:px-8">
         {row}
       </div>
