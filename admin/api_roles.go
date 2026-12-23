@@ -39,10 +39,8 @@ type rolePermissionsView struct {
 	Selected []string              `json:"selected"`
 }
 
-// permissionGroupView is one admin section with its permissions.
 type permissionGroupView struct {
-	// Slug identifies the section ("pages"); Name is its label.
-	Slug        string           `json:"slug"`
+	Slug        string           `json:"slug"` // "pages"
 	Name        string           `json:"name"`
 	Description string           `json:"description"`
 	Permissions []permissionView `json:"permissions"`
@@ -141,7 +139,7 @@ func roleFields(role rbac.Role) []FieldView {
 	return []FieldView{
 		{Name: "display_name", Label: "Name", Kind: "text", Value: role.Label(), Required: true},
 		{Name: "description", Label: "Description", Kind: "textarea", Value: role.Description, HelpText: "Shown where a group is chosen for an account."},
-		{Name: "name", Label: "Identifier", Kind: "text", Value: role.Name, HelpText: "What the project's code calls the group: lowercase letters, digits, dashes and underscores.", Required: true},
+		{Name: "name", Label: "Identifier", Kind: "text", Value: role.Name, HelpText: "What the project's code calls the group: a letter, then lowercase letters, digits, dashes and underscores.", Required: true},
 	}
 }
 
@@ -182,7 +180,7 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
 		Description: in.Description,
-	}, rbac.Perms(in.Permissions)); err != nil {
+	}, rbac.Perms(withViews(in.Permissions))); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -210,7 +208,7 @@ func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
 		Description: in.Description,
-	}, rbac.Perms(in.Permissions)); err != nil {
+	}, rbac.Perms(withViews(in.Permissions))); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -236,7 +234,6 @@ func (s *Server) mayGrant(w http.ResponseWriter, r *http.Request, role rbac.Role
 	return false
 }
 
-// roleFormAfterWrite returns the form of a group that was just written.
 func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name string) (roleForm, bool) {
 	role, err := s.roles.Role(rbac.NormalizeRoleName(name))
 	if err != nil {
@@ -301,7 +298,6 @@ func bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
 	in.Name = rbac.NormalizeRoleName(in.Name)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	in.Description = strings.TrimSpace(in.Description)
-	in.Permissions = withViews(in.Permissions)
 	return in, true
 }
 

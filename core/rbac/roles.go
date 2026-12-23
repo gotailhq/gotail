@@ -29,7 +29,7 @@ const (
 )
 
 // ErrRoleExists is returned when a group name is already taken.
-var ErrRoleExists = refusal.Taken("name", "Another group already uses that name.")
+var ErrRoleExists = refusal.Taken("name", "Another group already uses that identifier.")
 
 // Role is a group: a named set of permissions that accounts can be assigned to.
 type Role struct {
@@ -100,13 +100,13 @@ func NormalizeRoleName(name string) string { return strings.ToLower(strings.Trim
 func ValidateRoleName(name string) string {
 	switch {
 	case name == "":
-		return "Name is required."
+		return "Identifier is required."
 	case len(name) > MaxRoleNameLength:
-		return fmt.Sprintf("Name must be at most %d characters.", MaxRoleNameLength)
+		return fmt.Sprintf("The identifier must be at most %d characters.", MaxRoleNameLength)
 	case !roleNamePattern.MatchString(name):
-		return "Name must start with a letter and may contain lowercase letters, digits, dashes and underscores."
+		return "The identifier must start with a letter and may contain lowercase letters, digits, dashes and underscores."
 	case name == "new": // the address of the form for a new group
-		return "The name “new” is reserved."
+		return "The identifier “new” is reserved."
 	}
 	return ""
 }
@@ -366,7 +366,7 @@ func (s *Store) CountUsers(name string) (int64, error) {
 func (s *Store) CreateRole(role Role, perms []Perm) error {
 	role.Name = NormalizeRoleName(role.Name)
 	if msg := ValidateRoleName(role.Name); msg != "" {
-		return refusal.New("%s", msg)
+		return refusal.On("name", "%s", msg)
 	}
 	exists, err := s.RoleExists(role.Name)
 	if err != nil {
@@ -400,7 +400,7 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 	}
 	newName := NormalizeRoleName(role.Name)
 	if msg := ValidateRoleName(newName); msg != "" {
-		return refusal.New("%s", msg)
+		return refusal.On("name", "%s", msg)
 	}
 	if newName != existing.Name {
 		exists, err := s.RoleExists(newName)

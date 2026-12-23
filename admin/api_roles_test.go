@@ -3,6 +3,7 @@ package admin_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -401,5 +402,28 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 	}
 	if !auth.CheckPassword(u.PasswordHash, "pw-reader-2") {
 		t.Error("profile edit did not save the password")
+	}
+}
+
+func TestAGroupWithoutItsViewPermission(t *testing.T) {
+	env := newEnv(t)
+	perms := []rbac.Perm{rbac.PermAdminAccess, rbac.PermPageEdit}
+	if err := rbac.NewStore(env.db, env.enforcer).CreateRole(rbac.Role{Name: "writers"}, perms); err != nil {
+		t.Fatal(err)
+	}
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermSettingsView, rbac.PermSettingsEdit)
+	w, out := doJSON(t, env, "PUT", "/admin/api/roles/writers", env.editor, map[string]any{"name": "writers", "description": "New", "permissions": rbac.Keys(perms)})
+	if w.Code != http.StatusOK {
+		t.Errorf("changing only the description: %d %v", w.Code, out)
+	}
+}
+
+func TestWrongIdentifiersOfGroups(t *testing.T) {
+	env := newEnv(t)
+	for _, name := range []string{"", "2nd-line", "new", "editor", strings.Repeat("a", 51)} {
+		w, out := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{"name": name, "display_name": "Writers"})
+		if w.Code < 400 || !strings.Contains(strings.ToLower(fmt.Sprint(out["error"])), "identifier") || fmt.Sprint(out["fields"]) != "[name]" {
+			t.Errorf("%q: %d %v", name, w.Code, out)
+		}
 	}
 }
