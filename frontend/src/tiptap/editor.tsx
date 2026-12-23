@@ -1,0 +1,395 @@
+// The built-in rich text editor: Tiptap, with the admin's buttons.
+
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { Button, Dropdown, Label, Toolbar as ToolbarRoot } from "@heroui/react";
+import type { ChainedCommands, Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
+import type { RichTextContext, RichTextEditorSpec } from "../extensions";
+import { count } from "../format";
+import {
+  BoldIcon, ChevronsRightIcon, CodeIcon, EraserIcon, ExternalLinkIcon, ImageIcon, ItalicIcon, LinkIcon, ListIcon, NumberedListIcon, PencilIcon,
+  QuoteIcon, RedoIcon, RuleIcon, StrikeIcon, TableIcon, TrashIcon, UnderlineIcon, UndoIcon,
+} from "../icons";
+import { IconAction } from "../ui";
+import "./editor.css";
+import { Text } from "./text";
+
+export const editor: RichTextEditorSpec = {
+  render(el, ctx) {
+    const text = new Text(ctx);
+    const unmount = ctx.extras.ui.mount(el, <Frame text={text} />);
+    return {
+      setValue: (value) => text.show(value),
+      selection: () => text.selection(),
+      insert: (piece) => text.insert(piece),
+      destroy: () => {
+        unmount();
+        text.editor.destroy();
+      },
+    };
+  },
+};
+
+type Tool = {
+  label: string;
+  icon: ReactNode;
+  run: (editor: Editor, ctx: RichTextContext) => unknown;
+  isOn?: (editor: Editor) => boolean;
+  can?: (editor: Editor) => boolean;
+};
+
+function tool(label: string, icon: ReactNode, step: (chain: ChainedCommands) => ChainedCommands, name?: string, attributes?: object): Tool {
+  return {
+    label,
+    icon,
+    run: (editor) => step(editor.chain().focus()).run(),
+    can: (editor) => step(editor.can().chain()).run(),
+    ...(name && { isOn: (editor: Editor) => editor.isActive(name, attributes) }),
+  };
+}
+
+async function link(editor: Editor, { chooseLink }: RichTextContext) {
+  const now = editor.getAttributes("link").href as string | undefined;
+  const chosen = await chooseLink(now);
+  if (!chosen) return;
+  const { href } = chosen;
+  if (now || !editor.state.selection.empty) editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
+  else editor.chain().focus().insertContent({ type: "text", text: chosen.title || href, marks: [{ type: "link", attrs: { href } }] }).run();
+}
+
+async function image(editor: Editor, { chooseImage }: RichTextContext) {
+  const { src: now, alt } = editor.getAttributes("image");
+  const chosen = await chooseImage(now);
+  if (chosen) editor.chain().focus().insertContent({ type: "image", attrs: { src: chosen.src, alt: now ? alt : null } }).run();
+}
+
+const clear = (chain: ChainedCommands) =>
+  chain
+    .command(({ tr }) => {
+      const { empty, from, to, $from } = tr.selection;
+      tr.removeMark(empty ? $from.start() : from, empty ? $from.end() : to);
+      return true;
+    })
+    .clearNodes();
+
+const bold = tool("Bold", <BoldIcon />, (c) => c.toggleBold(), "bold");
+const italic = tool("Italic", <ItalicIcon />, (c) => c.toggleItalic(), "italic");
+const [h2, h3, h4] = ([2, 3, 4] as const).map((level) =>
+  tool(`Heading ${level}`, <b className="w-4 text-center text-xs">H{level}</b>, (c) => c.toggleHeading({ level }), "heading", { level })
+);
+const linkTool: Tool = { label: "Link", icon: <LinkIcon />, run: link, isOn: (editor) => editor.isActive("link"), can: (editor) => editor.can().setLink({ href: "/" }) };
+
+// The most used come first: a narrow field shows only those that fit.
+const TOOLS: Tool[][] = [
+  [tool("Undo", <UndoIcon />, (c) => c.undo()), tool("Redo", <RedoIcon />, (c) => c.redo())],
+  [h2, h3, h4],
+  [bold, italic, linkTool],
+  [
+    tool("Bulleted list", <ListIcon />, (c) => c.toggleBulletList(), "bulletList"),
+    tool("Numbered list", <NumberedListIcon />, (c) => c.toggleOrderedList(), "orderedList"),
+    tool("Quote", <QuoteIcon />, (c) => c.toggleBlockquote(), "blockquote"),
+  ],
+  [
+    { label: "Image", icon: <ImageIcon />, run: image },
+    tool("Table", <TableIcon />, (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })),
+    tool("Horizontal line", <RuleIcon />, (c) => c.setHorizontalRule()),
+  ],
+  [
+    tool("Underline", <UnderlineIcon />, (c) => c.toggleUnderline(), "underline"),
+    tool("Strikethrough", <StrikeIcon />, (c) => c.toggleStrike(), "strike"),
+    tool("Code", <CodeIcon />, (c) => c.toggleCode(), "code"),
+  ],
+  [tool("Clear formatting", <EraserIcon />, clear)],
+];
+
+const TABLE_TOOLS: [string, string, (chain: ChainedCommands) => ChainedCommands][] = [
+  ["+ Row", "Add a row below", (c) => c.addRowAfter()],
+  ["+ Column", "Add a column on the right", (c) => c.addColumnAfter()],
+  ["− Row", "Delete this row", (c) => c.deleteRow()],
+  ["− Column", "Delete this column", (c) => c.deleteColumn()],
+  ["Delete table", "Delete the whole table", (c) => c.deleteTable()],
+];
+
+const useText = <T extends string | boolean | null>(text: Text, read: () => T) => useSyncExternalStore(text.subscribe, read);
+
+const keepSelection = (e: MouseEvent) => e.preventDefault();
+
+// useStates says whether a tool is on ("1"), off ("0") or of no use at the caret ("x").
+function useStates(text: Text, groups: Tool[][]) {
+  const { editor } = text;
+  const all = groups.flat();
+  const states = useText(text, () => all.map((t) => (t.isOn?.(editor) ? "1" : t.can && !t.can(editor) ? "x" : "0")).join(""));
+  return (t: Tool) => states[all.indexOf(t)];
+}
+
+function Tools({ text, groups, fitting = Infinity, isDisabled = false }: { text: Text; groups: Tool[][]; fitting?: number; isDisabled?: boolean }) {
+  const stateOf = useStates(text, groups);
+  return groups.flat().map((t, i) => (
+    <span key={t.label} className={`inline-flex shrink-0 items-center ${i < fitting ? "" : "invisible"}`}>
+      {i > 0 && groups.some(([first]) => first === t) && <span className="mr-[5px] ml-[3px] h-5 w-px bg-separator" />}
+      <IconAction
+        label={t.label}
+        icon={t.icon}
+        active={t.isOn && stateOf(t) === "1"}
+        isDisabled={isDisabled || stateOf(t) === "x"}
+        onMouseDown={keepSelection}
+        onPress={() => void t.run(text.editor, text.ctx)}
+      />
+    </span>
+  ));
+}
+
+function MoreTools({ text, groups }: { text: Text; groups: Tool[][] }) {
+  const stateOf = useStates(text, groups);
+  return (
+    <Dropdown.Menu aria-label="More tools">
+      {groups.map((tools) => (
+        <Dropdown.Section
+          key={tools[0].label}
+          aria-label={tools[0].label}
+          selectionMode={tools[0].isOn ? "multiple" : "none"}
+          selectedKeys={tools.filter((t) => stateOf(t) === "1").map((t) => t.label)}
+          shouldCloseOnSelect
+        >
+          {tools.map((t) => (
+            <Dropdown.Item
+              key={t.label}
+              id={t.label}
+              textValue={t.label}
+              isDisabled={stateOf(t) === "x"}
+              onAction={() => void t.run(text.editor, text.ctx)}
+              className="data-[selected=true]:bg-accent-soft"
+            >
+              {t.icon}
+              <Label>{t.label}</Label>
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Section>
+      ))}
+    </Dropdown.Menu>
+  );
+}
+
+const ARROW = 34;
+
+// Toolbar stays on one line. What does not fit is in a menu, but a phone scrolls the line.
+function Toolbar({ text, isDisabled }: { text: Text; isDisabled: boolean }) {
+  const { ctx } = text;
+  const line = useRef<HTMLDivElement>(null);
+  const actions = useRef<HTMLSpanElement>(null);
+  const [fitting, setFitting] = useState(Infinity);
+  useLayoutEffect(() => {
+    actions.current!.append(ctx.actions);
+    const box = line.current!;
+    const look = () => {
+      const ends = ([...box.children] as HTMLElement[]).slice(0, TOOLS.flat().length).map((button) => button.offsetLeft + button.offsetWidth);
+      const fit = (room: number) => ends.filter((end) => end <= room).length;
+      setFitting(fit(box.clientWidth) === ends.length ? Infinity : fit(box.clientWidth - ARROW));
+    };
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
+  const rest = TOOLS.map((tools) => tools.filter((t) => TOOLS.flat().indexOf(t) >= fitting)).filter((tools) => tools.length > 0);
+  return (
+    <ToolbarRoot
+      aria-label={`Formatting of ${ctx.label}`}
+      className="rich-text-toolbar sticky top-14 z-10 flex w-full items-center gap-0.5 rounded-2xl bg-field p-2 max-sm:overflow-x-auto lg:top-0"
+    >
+      <div ref={line} className="relative flex gap-0.5 sm:-my-1 sm:min-w-0 sm:flex-1 sm:overflow-hidden sm:py-1">
+        <Tools text={text} groups={TOOLS} fitting={fitting} isDisabled={isDisabled} />
+        {rest.length > 0 && (
+          <span title="More tools" className="absolute right-0 inline-flex">
+            <Dropdown>
+              <Button size="sm" variant="ghost" className="size-8 min-w-8 rounded-full p-0" aria-label="More tools" isDisabled={isDisabled}>
+                <ChevronsRightIcon />
+              </Button>
+              <Dropdown.Popover placement="bottom end">
+                <MoreTools text={text} groups={rest} />
+              </Dropdown.Popover>
+            </Dropdown>
+          </span>
+        )}
+      </div>
+      <span ref={actions} className="contents" />
+    </ToolbarRoot>
+  );
+}
+
+function Frame({ text }: { text: Text }) {
+  const { ctx, element } = text;
+  const source = useText(text, () => text.source);
+  const holder = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => holder.current!.append(element), []);
+  return (
+    <div className="rich-text-frame relative rounded-2xl border bg-field">
+      {!ctx.readOnly && <Toolbar text={text} isDisabled={source !== null} />}
+      <div ref={holder} hidden={source !== null} />
+      {source !== null && (
+        <textarea
+          ref={(area) => {
+            text.area = area;
+            area?.setSelectionRange(area.value.length, area.value.length);
+          }}
+          aria-label={ctx.label}
+          spellCheck={false}
+          className="block min-h-48 w-full resize-y bg-transparent px-4 pb-4 font-mono text-base text-foreground outline-none sm:text-xs"
+          value={source}
+          onChange={(e) => text.editSource(e.target.value)}
+        />
+      )}
+      {!ctx.readOnly && source === null && <Bubble text={text} />}
+      {!ctx.readOnly && <Footer text={text} />}
+    </div>
+  );
+}
+
+const segments = new Intl.Segmenter(undefined, { granularity: "word" });
+
+function Footer({ text }: { text: Text }) {
+  const { editor } = text;
+  const isSource = useText(text, () => text.source !== null);
+  const inTable = useText(text, () => editor.isActive("table")) && !isSource;
+  const [words, setWords] = useState(0);
+  const { doc } = useSyncExternalStore(text.subscribe, () => editor.state);
+  useEffect(() => {
+    const t = setTimeout(() => setWords([...segments.segment(doc.textBetween(0, doc.content.size, " "))].filter((s) => s.isWordLike).length), 200);
+    return () => clearTimeout(t);
+  }, [doc]);
+  return (
+    <div className="flex min-h-9 flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-muted">
+      {inTable && TABLE_TOOLS.map(([label, title, step]) => <SmallButton key={label} label={label} title={title} onClick={() => step(editor.chain().focus()).run()} />)}
+      <span className="ml-auto">{count(words, "word")}</span>
+      <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} onClick={() => text.toggleSource()} />
+    </div>
+  );
+}
+
+function SmallButton({ label, title, isOn, onClick }: { label: string; title: string; isOn?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      aria-pressed={isOn}
+      onMouseDown={keepSelection}
+      onClick={onClick}
+      className={`cursor-pointer rounded-full px-2.5 py-1 font-medium focus-visible:outline-2 focus-visible:outline-focus ${isOn ? "bg-accent-soft text-accent-soft-foreground" : "text-foreground hover:bg-surface-secondary"}`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function whatIsThere(editor: Editor): "" | "text" | "link" | "image" {
+  const { selection } = editor.state;
+  if (selection instanceof NodeSelection) return selection.node.type.name === "image" ? "image" : "";
+  if (!selection.empty) return editor.isActive("codeBlock") || matchMedia("(pointer: coarse)").matches ? "" : "text";
+  return editor.isActive("link") ? "link" : "";
+}
+
+const GAP = 8;
+
+function Bubble({ text }: { text: Text }) {
+  const { editor, element } = text;
+  const box = useRef<HTMLDivElement>(null);
+  const [isPressed, setPressed] = useState(false);
+  const [isActive, setActive] = useState(false);
+  const what = useText(text, () => whatIsThere(editor));
+  const place = useText(text, () => `${editor.state.selection.from}-${editor.state.selection.to}`);
+
+  useEffect(() => {
+    // A phone keeps its own menu for a selected text. While the mouse selects, a bubble would be in the way.
+    const press = () => setPressed(true);
+    const release = () => setPressed(false);
+    const look = () => setTimeout(() => setActive(editor.isFocused || !!box.current?.contains(document.activeElement)));
+    element.addEventListener("pointerdown", press);
+    window.addEventListener("pointerup", release);
+    document.addEventListener("focusin", look);
+    document.addEventListener("focusout", look);
+    return () => {
+      element.removeEventListener("pointerdown", press);
+      window.removeEventListener("pointerup", release);
+      document.removeEventListener("focusin", look);
+      document.removeEventListener("focusout", look);
+    };
+  }, []);
+
+  const isShown = isActive && !isPressed && what !== "";
+  useLayoutEffect(() => {
+    if (!isShown || !box.current) return;
+    const { view, state } = editor;
+    const { from, to } = state.selection;
+    const [start, end] = what === "image" ? Array(2).fill((view.nodeDOM(from) as Element).getBoundingClientRect()) : [view.coordsAtPos(from), view.coordsAtPos(to)];
+    const parent = box.current.offsetParent!;
+    const frame = parent.getBoundingClientRect();
+    const toolbar = parent.querySelector(".rich-text-toolbar")!.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = box.current;
+    const middle = (start.top === end.top ? (start.left + end.right) / 2 : (frame.left + frame.right) / 2) - frame.left;
+    const fitsAbove = start.top - height - GAP >= toolbar.bottom;
+    const fitsBelow = end.bottom + height + GAP <= window.innerHeight - 72;
+    const isAbove = what === "text" ? fitsAbove : fitsAbove && !fitsBelow;
+    box.current.style.left = `${Math.max(GAP, Math.min(middle - width / 2, frame.width - width - GAP))}px`;
+    box.current.style.top = `${(isAbove ? start.top - height - GAP : end.bottom + GAP) - frame.top}px`;
+  }, [isShown, what, place]);
+
+  if (!isShown) return null;
+  return (
+    <div ref={box} className="rich-text-bubble absolute z-20 flex max-w-[calc(100%-1rem)] items-center gap-0.5 rounded-2xl border border-border bg-overlay p-1 text-sm shadow-overlay">
+      {what === "text" && <Tools text={text} groups={[[bold, italic], [h2, h3], [linkTool]]} />}
+      {what === "link" && <LinkInfo text={text} />}
+      {what === "image" && <ImageInfo text={text} />}
+    </div>
+  );
+}
+
+function useFound(text: Text, address: string) {
+  const [found, setFound] = useState<Awaited<ReturnType<RichTextContext["lookUp"]>>>();
+  useEffect(() => {
+    let isOld = false;
+    void text.ctx.lookUp(address).then((now) => isOld || setFound(now));
+    return () => void (isOld = true);
+  }, [address]);
+  return found;
+}
+
+const kindOf = (address: string) => /^(page|document|image):\d/.exec(address)?.[1];
+
+function LinkInfo({ text }: { text: Text }) {
+  const { editor, ctx } = text;
+  const href = useText(text, () => String(editor.getAttributes("link").href ?? ""));
+  const found = useFound(text, href);
+  const kind = kindOf(href);
+  return (
+    <>
+      <span className={`min-w-0 truncate pr-1 pl-2.5 ${found === null ? "text-danger-soft-foreground" : ""}`}>
+        {found === null ? `This ${kind} was deleted` : (found?.title ?? "…")}
+        {found && kind && <span className="ml-1.5 text-xs text-muted">{kind}</span>}
+      </span>
+      {found?.url && <IconAction label="Open in a new tab" icon={<ExternalLinkIcon />} href={found.url} />}
+      <IconAction label="Change link" icon={<PencilIcon />} onMouseDown={keepSelection} onPress={() => void link(editor, ctx)} />
+      <IconAction label="Remove link" icon={<TrashIcon />} onMouseDown={keepSelection} onPress={() => editor.chain().focus().extendMarkRange("link").unsetLink().run()} />
+    </>
+  );
+}
+
+function ImageInfo({ text }: { text: Text }) {
+  const { editor, ctx } = text;
+  const src = useText(text, () => String(editor.getAttributes("image").src ?? ""));
+  const alt = useText(text, () => String(editor.getAttributes("image").alt ?? ""));
+  const found = useFound(text, src);
+  return (
+    <>
+      <input
+        aria-label="Alt text"
+        value={alt}
+        placeholder={found === null ? "This image was deleted" : found?.alt ? `Alt text: ${found.alt}` : "Alt text: what does it show?"}
+        onChange={(e) => editor.commands.updateAttributes("image", { alt: e.target.value || null })}
+        className="w-72 min-w-0 bg-transparent px-2.5 py-1 outline-none"
+      />
+      <IconAction label="Change image" icon={<PencilIcon />} onMouseDown={keepSelection} onPress={() => void image(editor, ctx)} />
+      <IconAction label="Remove image" icon={<TrashIcon />} onMouseDown={keepSelection} onPress={() => editor.chain().focus().deleteSelection().run()} />
+    </>
+  );
+}

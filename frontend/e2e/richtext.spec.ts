@@ -1,14 +1,87 @@
-import { editor, expect, saveDraft, test } from "./site";
+import type { Locator, Page } from "@playwright/test";
+import { editor, expect, PNG, saveDraft, test } from "./site";
 
-test("lines typed in the rich text editor stay apart", async ({ page, cms }) => {
+const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
+const linkDialog = (page: Page) => page.getByRole("dialog", { name: /link$/ });
+const isDirty = (page: Page) => page.getByText("Unsaved edits", { exact: true });
+
+async function paste(page: Page, html: string) {
+  await editor(page).evaluate((el, html) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/html", html);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, html);
+}
+
+test("what is written with the buttons and the keyboard is stored as plain HTML", async ({ page, cms }) => {
   const path = await cms.page({ body: "<br>" });
   await page.goto(`.${path}`);
   await editor(page).click();
-  await page.keyboard.type("a\nb");
-  await page.getByRole("button", { name: "Bulleted list" }).click();
-  await page.keyboard.type("c");
+  await button(page, "Heading 2").click();
+  await page.keyboard.type("Hours\nWe are ");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type("open");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type(" on\n- Monday\nTuesday\n\nand **sometimes** more");
+  await expect(page.getByText("10 words")).toBeVisible();
   await saveDraft(page);
-  expect(await cms.field(path, "body")).toBe("<p>a</p><ul><li>bc</li></ul>");
+  expect(await cms.field(path, "body")).toBe("<h2>Hours</h2><p>We are <strong>open</strong> on</p><ul><li>Monday</li><li>Tuesday</li></ul><p>and <strong>sometimes</strong> more</p>");
+});
+
+const toolbar = (page: Page) => page.getByRole("toolbar", { name: "Formatting of Body" });
+
+test("the toolbar is one line, and a menu has the tools that do not fit", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const more = button(toolbar(page), "More tools");
+  const height = async () => (await toolbar(page).boundingBox())!.height;
+  const oneLine = await height();
+  await expect(button(toolbar(page), "Table")).toBeVisible();
+  await page.setViewportSize({ width: 660, height: 900 });
+  await expect(button(toolbar(page), "Table")).toBeHidden();
+  expect(await height()).toBe(oneLine);
+
+  await editor(page).getByText("Text").selectText();
+  await more.click();
+  await page.getByRole("menuitemcheckbox", { name: "Strikethrough" }).click();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type("ing");
+  await more.click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Strikethrough", checked: true })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Clear formatting" }).click();
+  await button(toolbar(page), "Bold").click();
+  await page.keyboard.type("!");
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe("<p>Texting<strong>!</strong></p>");
+});
+
+test("a phone scrolls the toolbar", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  await expect(button(toolbar(page), "More tools")).toHaveCount(0);
+  await expect(button(toolbar(page), "Code")).not.toBeInViewport();
+  await toolbar(page).hover();
+  await page.mouse.wheel(1000, 0);
+  await expect(button(toolbar(page), "Code")).toBeInViewport({ ratio: 1 });
+  await editor(page).getByText("Text").selectText();
+  await button(toolbar(page), "Code").click();
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe("<p><code>Text</code></p>");
+});
+
+test("a text that somebody has written by hand is not touched by opening it", async ({ page, cms }) => {
+  const html = `<div class="intro">One <b>two</b></div>\n<h1>Three</h1>`;
+  const path = await cms.page({ body: html });
+  await page.goto(`.${path}`);
+  await editor(page).getByText("Three").click();
+  await page.keyboard.press("ArrowLeft");
+  await expect(isDirty(page)).toHaveCount(0);
+  await page.keyboard.type("x");
+  await page.keyboard.press("Backspace");
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe("<p>One <strong>two</strong></p><h2>Three</h2>");
 });
 
 for (const [typed, link] of [
@@ -16,26 +89,166 @@ for (const [typed, link] of [
   ["/about/", "/about/"],
   ["a@example.com", "mailto:a@example.com"],
   ["https://b.example", "https://b.example"],
+  ["#prices", "#prices"],
 ]) {
   test(`a link typed as ${typed} leads to ${link}`, async ({ page, cms }) => {
     const path = await cms.page();
     await page.goto(`.${path}`);
     await editor(page).getByText("Text").selectText();
-    page.on("dialog", (dialog) => dialog.accept(typed));
-    await page.getByRole("button", { name: "Insert link" }).click();
+    await button(page.getByRole("toolbar"), "Link").click();
+    await linkDialog(page).getByRole("radio", { name: "Address" }).click();
+    await linkDialog(page).getByLabel("Address", { exact: true }).last().fill(typed);
+    await page.keyboard.press("Enter");
     await saveDraft(page);
     expect(await cms.field(path, "body")).toBe(`<p><a href="${link}">Text</a></p>`);
   });
 }
 
-test("formatting buttons are off in the source view, which keeps its text", async ({ page, cms }) => {
+test("a link leads to a page and not to its address, and can be changed and removed", async ({ page, cms }) => {
+  const [first, second] = [await cms.page(), await cms.page()];
+  const [firstTitle, secondTitle] = [await cms.field(first, "title"), await cms.field(second, "title")];
+  const path = await cms.page({ body: "<p>See </p>" });
+  await page.goto(`.${path}`);
+  const choose = async (title: string, action: string) => {
+    await linkDialog(page).getByRole("searchbox").fill(title);
+    await linkDialog(page).getByRole("button", { name: title, exact: true }).click();
+    await linkDialog(page).getByRole("button", { name: action }).click();
+    await expect(linkDialog(page)).toHaveCount(0);
+  };
+  await editor(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" ");
+  await button(page.getByRole("toolbar"), "Link").click();
+  await choose(firstTitle, "Insert link");
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type(" and more");
+  await saveDraft(page);
+  const id = (path: string) => path.split("/").at(-1);
+  expect(await cms.field(path, "body")).toBe(`<p>See <a href="page:${id(first)}">${firstTitle}</a> and more</p>`);
+
+  await editor(page).getByRole("link").click();
+  await button(page, "Change link").click();
+  await choose(secondTitle, "Change link");
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe(`<p>See <a href="page:${id(second)}">${firstTitle}</a> and more</p>`);
+
+  await cms.send("DELETE", second);
+  await page.reload();
+  await editor(page).getByText(firstTitle).click();
+  await expect(page.getByText("This page was deleted")).toBeVisible();
+  await button(page, "Remove link").click();
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe(`<p>See ${firstTitle} and more</p>`);
+});
+
+test("an image comes from the library, and gets its own alt text", async ({ page, cms }) => {
+  await page.goto("./media");
+  await page.getByLabel("choose files").setInputFiles({ name: "crane.png", mimeType: "image/png", buffer: PNG });
+  await expect(page.getByText("1 image uploaded")).toBeVisible();
+  const { id } = (await cms.send("GET", "/media")).images[0];
   const path = await cms.page();
   await page.goto(`.${path}`);
-  await page.getByRole("button", { name: "View source" }).click();
-  await page.getByRole("textbox", { name: "Body" }).fill("<p>From the source</p>");
-  for (const name of ["Bold", "Italic", "Heading", "Bulleted list", "Insert link", "Clear formatting"]) {
-    await expect(page.getByRole("button", { name, exact: true })).toBeDisabled();
-  }
+  await editor(page).click();
+  await page.keyboard.press("Control+End");
+  await button(page.getByRole("toolbar"), "Image").click();
+  const dialog = page.getByRole("dialog", { name: "Insert image" });
+  await dialog.getByText("crane", { exact: true }).click();
+  await dialog.getByRole("button", { name: "Insert image" }).click();
+  const image = editor(page).locator("img[title=crane]");
+  await expect(image).toHaveJSProperty("complete", true);
+  expect(await image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
+  await image.click();
+  await page.getByRole("textbox", { name: "Alt text" }).fill("A crane at dawn");
   await saveDraft(page);
-  expect(await cms.field(path, "body")).toBe("<p>From the source</p>");
+  expect(await cms.field(path, "body")).toBe(`<p>Text<img src="image:${id}" alt="A crane at dawn"></p>`);
+});
+
+test("an image that is gone, or that the account may not see, still has a place in the text", async ({ page, cms }) => {
+  const path = await cms.page({ body: `<p>Text <img src="image:99999"></p>` });
+  await page.goto(`.${path}`);
+  const image = editor(page).locator("img.is-gone");
+  await expect(image).toHaveAttribute("title", "This image was deleted");
+  expect((await image.boundingBox())!.width).toBeGreaterThan(50);
+  await page.route("**/admin/api/media?**", (route) => route.fulfill({ status: 403, json: { error: "forbidden" } }));
+  await page.reload();
+  await expect(editor(page).locator("img:not(.is-gone)[title='image #99999']")).toBeVisible();
+});
+
+test("a table is filled with the Tab key, and grows and shrinks", async ({ page, cms }) => {
+  const path = await cms.page({ body: "<br>" });
+  await page.goto(`.${path}`);
+  await editor(page).click();
+  await button(page.getByRole("toolbar"), "Table").click();
+  for (const text of ["Day", "Hours"]) {
+    await page.keyboard.type(text);
+    await page.keyboard.press("Tab");
+  }
+  await button(page, "Delete this column").click();
+  await editor(page).locator("tr").nth(1).locator("td").first().click();
+  await page.keyboard.type("Monday\t9–17");
+  await button(page, "Delete this row").click();
+  await editor(page).locator("td").first().click();
+  await page.keyboard.type("Sunday");
+  await button(page, "Add a row below").click();
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe(
+    "<table><thead><tr><th>Day</th><th>Hours</th></tr></thead><tbody><tr><td>Sunday</td><td></td></tr><tr><td></td><td></td></tr></tbody></table>"
+  );
+});
+
+const WORD = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{margin:0}</style></head><body><!--StartFragment-->
+<h1>Times<o:p></o:p></h1><p class=MsoNormal><b>Every</b> <span style='color:red'>hour</span><o:p></o:p></p>
+<p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>·<span>&nbsp; </span></span>Coat<o:p></o:p></p>
+<p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>·<span>&nbsp; </span></span>Hat<o:p></o:p></p><!--EndFragment--></body></html>`;
+const GOOGLE = `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-1"><h2 dir="ltr"><span style="font-size:16pt;font-weight:400;">Times</span></h2><p dir="ltr"><span style="font-weight:700;">Every</span><span style="font-weight:400;"> hour, </span><a href="https://example.com/x" style="text-decoration:none;"><span style="text-decoration:underline;">see</span></a></p><ul><li dir="ltr"><p dir="ltr" role="presentation"><span>Coat</span></p></li></ul></b>`;
+
+for (const [from, html, want] of [
+  ["Word", WORD, "<h2>Times</h2><p><strong>Every</strong> hour</p><ul><li>Coat</li><li>Hat</li></ul>"],
+  ["Google Docs", GOOGLE, `<h2>Times</h2><p><strong>Every</strong> hour, <a href="https://example.com/x">see</a></p><ul><li>Coat</li></ul>`],
+  ["a web page", `<div class="a" style="color:red"><h3>Times</h3><div>Every hour<img src="x" onerror="alert(1)"></div><script>x</script></div><a href="javascript:x()">no</a>`, `<h3>Times</h3><p>Every hour<img src="x"></p><p>no</p>`],
+]) {
+  test(`a text pasted from ${from} brings only its structure`, async ({ page, cms }) => {
+    const path = await cms.page({ body: "<br>" });
+    await page.goto(`.${path}`);
+    await editor(page).click();
+    await paste(page, html);
+    await expect(editor(page)).toContainText("Every hour");
+    await saveDraft(page);
+    expect(await cms.field(path, "body")).toBe(want);
+  });
+}
+
+test("the HTML can be edited, and is stored the way it is shown afterwards", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  await button(page, "Edit the HTML").click();
+  for (const name of ["Bold", "Heading 2", "Bulleted list", "Link"]) await expect(button(page.getByRole("toolbar"), name)).toBeDisabled();
+  await editor(page).fill(`<h1 class="x">From the source</h1>`);
+  await button(page, "Edit the HTML").click();
+  await expect(editor(page).getByRole("heading", { level: 2 })).toHaveText("From the source");
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe("<h2>From the source</h2>");
+});
+
+test("the bubble at a selected text formats it, and goes when the text loses the focus", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ body: "<p>One two</p>" })}`);
+  await editor(page).getByText("One two").dblclick();
+  const bubble = page.locator(".rich-text-bubble");
+  await bubble.getByRole("button", { name: "Bold" }).click();
+  await expect(editor(page).locator("strong")).toHaveCount(1);
+  await expect(bubble).toBeInViewport({ ratio: 1 });
+  await page.getByRole("textbox", { name: "Title" }).click();
+  await expect(bubble).toHaveCount(0);
+});
+
+test("a dropped file does not take the browser away from the unsaved text", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  const isHandled = await editor(page).evaluate((el) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["x"], "a.png", { type: "image/png" }));
+    const { left, top } = el.getBoundingClientRect();
+    return !el.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true, clientX: left + 30, clientY: top + 20 }));
+  });
+  expect(isHandled).toBe(true);
+  await expect(page.getByText("Files cannot be put here. Use the image or the link button.")).toBeVisible();
 });

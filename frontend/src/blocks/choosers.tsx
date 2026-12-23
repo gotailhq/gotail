@@ -1,7 +1,7 @@
 // The page, image, document and snippet choosers: a card with the current choice, and a
 // button that opens the modal.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { Link } from "react-router-dom";
 import { Button, Input, Label, ListBox, ScrollShadow, Select, TextField } from "@heroui/react";
 import { PERM, useCan } from "../auth";
@@ -26,6 +26,7 @@ import {
   snippetRowsPath,
   useSnippetTypes,
   type PageChoice,
+  type PageLimits,
   type SnippetRow,
 } from "./chooserdata";
 import { useApiQuery } from "../query";
@@ -100,7 +101,6 @@ function fileAccept(formats: string[]): string | undefined {
   return out.join(",");
 }
 
-// useSelected loads the chosen record for the card. An empty path loads nothing.
 function useSelected<T, R>(path: string, perm: string, pick: (data: T) => R | null): { sel: R | null; isGone: boolean } {
   const enabled = useCan()(perm) && path !== "";
   const { data } = useApiQuery<T>(path, { enabled, staleTime: 5 * 60_000 });
@@ -108,7 +108,6 @@ function useSelected<T, R>(path: string, perm: string, pick: (data: T) => R | nu
   return { sel, isGone: enabled && !!data && !sel };
 }
 
-// MediaUploadPanel uploads a file from inside a chooser. Empty formats accept any file.
 function MediaUploadPanel({
   kind,
   formats = [],
@@ -232,7 +231,6 @@ function MediaUploadPanel({
   );
 }
 
-// SnippetCreatePanel is the form for a new snippet. The modal's footer submits it by id.
 function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; table: string; onCreated: (id: number) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -318,35 +316,30 @@ export function PageChooser({
         onOpen={() => setOpen(true)}
         onClear={value && !asParent ? () => onChange(0) : undefined}
       />
-      <ChooseModal
-        open={open}
-        onOpenChange={setOpen}
-        noun="page"
-        list={{
-          path: (q, page) => pagesPath(q, page, { types, liveOnly }),
-          items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { excludeId, parentOf: asParent ? "page" : undefined }),
-          table: true,
-          browse: {
-            path: pagesBrowsePath,
-            items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { types, liveOnly, excludeId, parentOf: asParent ? "page" : undefined }),
-            rootLabel: "All pages",
-          },
-        }}
-        topLevel={topLevel}
-        initialId={value}
-        emptyHint={
-          <span className="mt-1 block">
-            {types?.length ? "No pages of the types this block accepts yet. " : ""}
-            <Link to="/pages" className="text-accent-soft-foreground hover:underline">
-              Add a page from the Pages section.
-            </Link>
-          </span>
-        }
-        onPick={(id) => onChange(id)}
-      />
+      <ChooseModal open={open} onOpenChange={setOpen} topLevel={topLevel} initialId={value} onPick={onChange} {...pagesToChoose({ excludeId, types, liveOnly, parentOf: topLevel && "page" })} />
     </div>
   );
 }
+
+type Choices = Pick<ComponentProps<typeof ChooseModal>, "noun" | "list" | "inlineCreate" | "emptyHint">;
+
+export const pagesToChoose = (limits: PageLimits): Choices => ({
+  noun: "page",
+  list: {
+    path: (q, page) => pagesPath(q, page, limits),
+    items: (d: any) => pageChoices(d, { excludeId: limits.excludeId, parentOf: limits.parentOf }),
+    table: true,
+    browse: { path: pagesBrowsePath, items: (d) => pageChoices(d, limits), rootLabel: "All pages" },
+  },
+  emptyHint: (
+    <span className="mt-1 block">
+      {limits.types?.length ? "No pages of the types this block accepts yet. " : ""}
+      <Link to="/pages" className="text-accent-soft-foreground hover:underline">
+        Add a page from the Pages section.
+      </Link>
+    </span>
+  ),
+});
 
 type MediaChoice = { id: number; title: string; file_url: string; thumb_url?: string; width?: number; height?: number; size: number };
 
@@ -363,21 +356,13 @@ export function MediaChooser({
   formats?: string[];
 }) {
   const isDoc = kind === "document";
-  const noun = isDoc ? "document" : "image";
-  const canUpload = useCan()(PERM.mediaUpload);
+  const noun = kind;
   const [open, setOpen] = useState(false);
   const { sel, isGone } = useSelected(
     value ? (isDoc ? documentItemPath(value) : mediaItemPath(value)) : "",
     PERM.mediaView,
     (d: { images?: MediaImage[]; documents?: MediaDocument[] }): MediaChoice | null => d.documents?.[0] ?? d.images?.[0] ?? null
   );
-
-  const toItem = (i: MediaImage | MediaDocument) => ({
-    id: i.id,
-    title: i.title || `${noun} #${i.id}`,
-    subtitle: isDoc ? `${extOf(i.file_url)} · ${fileSize(i.size)}` : "width" in i && i.width ? `${i.width}×${i.height} · ${fileSize(i.size)}` : fileSize(i.size),
-    thumbnail: isDoc ? undefined : thumbURL(i),
-  });
 
   return (
     <div>
@@ -401,35 +386,38 @@ export function MediaChooser({
         onOpen={() => setOpen(true)}
         onClear={value ? () => onChange(0) : undefined}
       />
-      <ChooseModal
-        open={open}
-        onOpenChange={setOpen}
-        noun={noun}
-        list={{
-          path: (q, page) => (isDoc ? documentsPath(q, page, formats) : mediaPath(q, page, formats)),
-          items: (d: { images?: MediaImage[]; documents?: MediaDocument[]; total: number }) => ({
-            items: (d.documents ?? d.images ?? []).map(toItem),
-            total: d.total,
-          }),
-        }}
-        initialId={value}
-        inlineCreate={
-          canUpload ? { render: (onCreated) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} /> } : undefined
-        }
-        emptyHint={
-          <span className="mt-1 block">
-            {formats?.length ? `No ${noun}s of the types this block accepts yet. ` : ""}
-            {canUpload && (
-              <Link to={isDoc ? "/documents" : "/media"} className="text-accent-soft-foreground hover:underline">
-                Upload from the {isDoc ? "Documents" : "Images"} section.
-              </Link>
-            )}
-          </span>
-        }
-        onPick={(id) => onChange(id)}
-      />
+      <ChooseModal open={open} onOpenChange={setOpen} initialId={value} onPick={onChange} {...useMediaToChoose(kind, formats)} />
     </div>
   );
+}
+
+export function useMediaToChoose(kind: "image" | "document", formats?: string[]): Choices {
+  const isDoc = kind === "document";
+  const canUpload = useCan()(PERM.mediaUpload);
+  const toItem = (i: MediaImage | MediaDocument) => ({
+    id: i.id,
+    title: i.title || `${kind} #${i.id}`,
+    subtitle: isDoc ? `${extOf(i.file_url)} · ${fileSize(i.size)}` : "width" in i && i.width ? `${i.width}×${i.height} · ${fileSize(i.size)}` : fileSize(i.size),
+    thumbnail: isDoc ? undefined : thumbURL(i),
+  });
+  return {
+    noun: kind,
+    list: {
+      path: (q, page) => (isDoc ? documentsPath(q, page, formats) : mediaPath(q, page, formats)),
+      items: (d: any) => ({ items: (d.documents ?? d.images ?? []).map(toItem), total: d.total }),
+    },
+    inlineCreate: canUpload ? { render: (onCreated) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} /> } : undefined,
+    emptyHint: (
+      <span className="mt-1 block">
+        {formats?.length ? `No ${kind}s of the types this block accepts yet. ` : ""}
+        {canUpload && (
+          <Link to={isDoc ? "/documents" : "/media"} className="text-accent-soft-foreground hover:underline">
+            Upload from the {isDoc ? "Documents" : "Images"} section.
+          </Link>
+        )}
+      </span>
+    ),
+  };
 }
 
 export function SnippetChooser({
@@ -523,7 +511,6 @@ export function SnippetChooser({
   );
 }
 
-// SnippetPicker is the chooser for a form field that refers to one snippet type.
 export function SnippetPicker({ table, value, onChange }: { table: string; value: number; onChange: (id: number) => void }) {
   const [open, setOpen] = useState(false);
   const { sel, isGone } = useSelected(value ? snippetItemPath(table, value) : "", PERM.snippetView, snippetChoice);

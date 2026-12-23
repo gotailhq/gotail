@@ -157,7 +157,6 @@ export function MutedText({ children, className = "" }: { children: ReactNode; c
   );
 }
 
-// LengthHint says how much room is left once a text gets near its limit.
 export function LengthHint({ text, max = 0 }: { text: string; max?: number }) {
   const left = max - [...text].length;
   if (!max || left > max / 5) return null;
@@ -207,7 +206,6 @@ export function ExternalLink({
   );
 }
 
-// BarLabel hides the text of a button with an icon on narrow screens.
 function BarLabel({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   if (!icon || typeof children !== "string") {
     return (
@@ -293,9 +291,9 @@ export function IconAction({
       <Button
         size="sm"
         variant={active ? "secondary" : variant}
-        className="size-8 min-w-8 rounded-full p-0"
+        className={`size-8 min-w-8 rounded-full p-0 ${active ? "bg-accent-soft" : ""}`}
         aria-label={label}
-        aria-pressed={active || undefined}
+        aria-pressed={active}
         isDisabled={isDisabled}
         onMouseDown={onMouseDown}
         onPress={() => {
@@ -643,7 +641,6 @@ export function PasswordField({
   );
 }
 
-// The layout of the sign-in and first-run screens.
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background-secondary px-4 py-10">

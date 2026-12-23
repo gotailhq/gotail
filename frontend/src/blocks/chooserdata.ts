@@ -110,7 +110,7 @@ export function useSettingTypes(): TypeEntry[] {
 }
 
 // parentOf is what goes below the chosen page: "page", or a type.
-type PageLimits = { types?: string[]; liveOnly?: boolean; excludeId?: number; parentOf?: string };
+export type PageLimits = { types?: string[]; liveOnly?: boolean; excludeId?: number; parentOf?: string };
 
 // pageChoices turns pages into rows. One that cannot be chosen stays, because the pages
 // below it may be.

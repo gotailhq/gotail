@@ -40,7 +40,6 @@ type ActionItem = {
 
 type Press = { question: string; run: () => void };
 
-// DEFAULT_LIMIT is how many actions are shown as buttons before a menu takes over.
 const DEFAULT_LIMIT = 3;
 
 export function ActionControls({
@@ -53,7 +52,6 @@ export function ActionControls({
   groupDisabled = false,
 }: {
   actions: ActionItem[];
-  // The buttons are icons in "row" and carry their label in "buttons".
   layout: "row" | "buttons";
   variant?: "tertiary" | "secondary";
   limit?: number;
@@ -298,9 +296,16 @@ export function RichTextActions({ build }: { build: () => RichText }) {
   // The selection is not React state, and a when or why may depend on it.
   const [, setTick] = useState(0);
   useEffect(() => {
-    const bump = () => setTick((n) => n + 1);
-    document.addEventListener("selectionchange", bump);
-    return () => document.removeEventListener("selectionchange", bump);
+    let frame = 0;
+    const look = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setTick((n) => n + 1)); // by then the editor knows it too
+    };
+    document.addEventListener("selectionchange", look);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("selectionchange", look);
+    };
   }, []);
   const items = useActionItems(useRichTextActions(build()), () => scopeContext(scope, { richText: build() }));
   if (items.length === 0) return null;

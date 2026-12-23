@@ -75,33 +75,6 @@ body {
   border-radius: 0;
 }
 
-/* The rich text editor is not a HeroUI field, so it gets the look of one here. */
-.editor-surface {
-  background-color: var(--field-background);
-  color: var(--field-foreground);
-}
-
-.editor-surface :is(h2, h3) {
-  font-size: 1.05rem;
-  font-weight: 600;
-  margin-block: 0.5rem 0.25rem;
-}
-
-.editor-surface :is(ul, ol) {
-  list-style: revert;
-  padding-inline-start: 1.25rem;
-}
-
-.editor-surface a {
-  color: var(--accent);
-  text-decoration: underline;
-}
-
-.editor-surface:empty::before {
-  content: attr(data-placeholder);
-  color: var(--field-placeholder);
-}
-
 /* The page editor keeps unselected tabs mounted. React Aria makes them inert but leaves
    them visible. */
 .tabs__panel[inert] {
@@ -222,12 +195,7 @@ body {
 
 /* Larger toolbar buttons for fingers. */
 @media (max-width: 639px) {
-  .editor-toolbar.editor-toolbar {
-    gap: 0.25rem;
-    padding-inline: 0.375rem;
-  }
-
-  .editor-toolbar button {
+  .rich-text-toolbar button {
     width: 2.25rem;
     min-width: 2.25rem;
     height: 2.25rem;

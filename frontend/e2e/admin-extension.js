@@ -12,16 +12,29 @@ gotailAdmin.ready(function (extras) {
       el.appendChild(area);
     },
   });
-  gotailAdmin.registerRichTextAction({ key: "sign", label: "Add a signature", run: function (ctx) { ctx.richText.insert("Yours"); } });
+  // One of these two is there: the first without, the second with a selected text.
+  gotailAdmin.registerRichTextAction({
+    key: "sign",
+    label: "Add a signature",
+    when: function (ctx) { return ctx.richText.selection === ""; },
+    run: function (ctx) { ctx.richText.insert("<p>Yours, Tom &amp; Jerry</p>"); },
+  });
+  gotailAdmin.registerRichTextAction({
+    key: "shout",
+    label: "Shout",
+    when: function (ctx) { return ctx.richText.selection !== ""; },
+    run: function (ctx) { ctx.richText.insert(ctx.richText.selection.toUpperCase()); },
+  });
   gotailAdmin.registerRichTextAction({
     key: "quote",
-    label: "Quote",
-    confirm: function () { return "Quote it?"; },
+    label: "Bracket",
+    confirm: function () { return "Put it in brackets?"; },
     run: function (ctx) { ctx.richText.insert("[" + ctx.richText.selection + "]"); },
   });
   gotailAdmin.registerRichTextAction({
     key: "finish",
     label: "Finish",
+    why: function (ctx) { return ctx.richText.html.indexOf("AB") < 0 ? "" : "It is finished already."; },
     run: function (ctx) {
       ctx.richText.insert("A");
       ctx.richText.insert("B");

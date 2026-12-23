@@ -24,7 +24,7 @@ const adminBootstrap = `(function () {
     "registerPageAction", "registerMediaAction", "registerDocumentAction",
     "registerSnippetAction", "registerRedirectAction", "registerSiteAction",
     "registerGroupAction", "registerUserAction", "registerSettingAction",
-    "registerBlockAction", "registerRichTextAction",
+    "registerBlockAction", "registerRichTextAction", "registerRichTextEditor",
     "on", "ready",
   ].forEach(function (name) {
     g[name] = function () { g.queue.push([name, Array.from(arguments)]); };

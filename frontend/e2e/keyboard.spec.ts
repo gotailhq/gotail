@@ -34,6 +34,7 @@ test("Ctrl+K opens the search from inside a list, and the arrows keep the chosen
 test("Ctrl+S saves the alt text that is being typed in the list of images", async ({ page, cms }) => {
   await page.goto("./media");
   await page.getByLabel("choose files").setInputFiles({ name: "crane.png", mimeType: "image/png", buffer: PNG });
+  await expect(page.getByText("1 image uploaded")).toBeVisible();
   await page.getByRole("button", { name: "List" }).click();
   await page.getByRole("textbox", { name: /alt text/i }).first().fill("A crane");
   await page.keyboard.press("Control+s");

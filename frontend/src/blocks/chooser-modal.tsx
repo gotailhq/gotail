@@ -224,6 +224,7 @@ export function ChooseModal<T>({
   list,
   initialId = 0,
   toolbar,
+  form,
   create,
   inlineCreate,
   emptyHint,
@@ -241,6 +242,8 @@ export function ChooseModal<T>({
   initialId?: number;
   // A row above the search box, such as the snippet type selector.
   toolbar?: ReactNode;
+  // A form in place of the list, which the footer submits like that of create.
+  form?: { label: string; render: (formId: string) => ReactNode };
   // A button that replaces the list with a form for a new record. The dialog's footer
   // submits that form by formId, so the panel must not have a submit button of its own.
   create?: { label: string; render: (formId: string, onCreated: (id: number) => void, onCancel: () => void) => ReactNode };
@@ -250,7 +253,6 @@ export function ChooseModal<T>({
   heading?: string;
   actionLabel?: string;
   actionPending?: boolean;
-  // The top of the tree as a pick above the list.
   topLevel?: { value: number; label: string; hint?: string };
   // The dialog stays open when this answers false.
   onPick: (id: number) => void | Promise<boolean>;
@@ -346,6 +348,7 @@ export function ChooseModal<T>({
 
             <Modal.Body className="flex flex-col gap-3 p-4">
               {toolbar}
+              {form?.render(formId)}
               {create && !creating && (
                 <div>
                   <Button size="sm" variant="secondary" onPress={() => setCreating(true)}>
@@ -360,7 +363,7 @@ export function ChooseModal<T>({
                 <div className="rounded-lg border border-border bg-surface-secondary p-3">
                   {create.render(formId, handleCreated, () => setCreating(false))}
                 </div>
-              ) : (
+              ) : form ? null : (
                 <>
                 <SearchInput value={query} onChange={setQuery} placeholder={`Search ${noun}s`} />
 
@@ -445,16 +448,22 @@ export function ChooseModal<T>({
                   <Button variant="ghost" onPress={() => onOpenChange(false)}>
                     Cancel
                   </Button>
-                  <Button
-                    variant="primary"
-                    isPending={actionPending}
-                    isDisabled={selected === null}
-                    onPress={async () => {
-                      if (selected === null || (await onPick(selected)) !== false) onOpenChange(false);
-                    }}
-                  >
-                    {actionLabel ?? `Select ${noun}`}
-                  </Button>
+                  {form ? (
+                    <Button type="submit" form={formId}>
+                      {form.label}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      isPending={actionPending}
+                      isDisabled={selected === null}
+                      onPress={async () => {
+                        if (selected === null || (await onPick(selected)) !== false) onOpenChange(false);
+                      }}
+                    >
+                      {actionLabel ?? `Select ${noun}`}
+                    </Button>
+                  )}
                 </>
               )}
             </Modal.Footer>

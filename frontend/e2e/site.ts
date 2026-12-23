@@ -103,8 +103,10 @@ export const parts = (...items: { type: string; value: unknown }[]) => JSON.stri
 export const saveKey = (page: Page) => page.keyboard.press("Control+s");
 
 export async function saveDraft(page: Page) {
+  const saved = page.waitForResponse((r) => r.request().method() === "PUT"); // an older message may still be there
   await saveKey(page);
-  await expect(page.getByText("Draft saved")).toBeVisible();
+  expect((await saved).ok()).toBe(true);
+  await expect(page.getByText("Draft saved").first()).toBeVisible();
 }
 
 export const editor = (page: Page) => page.getByRole("textbox", { name: "Body" });

@@ -33,7 +33,7 @@ import (
 type articleParts struct{}
 
 func (articleParts) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.CharBlock{}, anySnippet{}, card}
+	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, anySnippet{}, card}
 }
 
 var card = blocks.RegisterStructBlock("struct.card",

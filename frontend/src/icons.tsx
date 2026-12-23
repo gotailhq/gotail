@@ -101,6 +101,12 @@ export const ChevronRightIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const ChevronsRightIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 6l6 6-6 6M13 6l6 6-6 6" />
+  </Svg>
+);
+
 export const ChevronLeftIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M15 5l-7 7 7 7" />
@@ -279,11 +285,52 @@ export const ItalicIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const HeadingIcon = (p: IconProps) => (
+export const UnderlineIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M6 12h12" />
-    <path d="M6 20V4" />
-    <path d="M18 20V4" />
+    <path d="M6 4v6a6 6 0 0 0 12 0V4M4 20h16" />
+  </Svg>
+);
+
+export const StrikeIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M16 4H9a3 3 0 0 0-2.83 4M14 12a4 4 0 0 1 0 8H6M4 12h16" />
+  </Svg>
+);
+
+export const NumberedListIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M11 5h10M11 12h10M11 19h10M4 4h1v5M4 9h2M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02" />
+  </Svg>
+);
+
+export const QuoteIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M17 5H3M21 12H8M21 19H8M3 12v7" />
+  </Svg>
+);
+
+export const RuleIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 12h16" />
+  </Svg>
+);
+
+export const TableIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <path d="M3.5 10h17M3.5 14.5h17M12 10v9" />
+  </Svg>
+);
+
+export const UndoIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </Svg>
+);
+
+export const RedoIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
   </Svg>
 );
 

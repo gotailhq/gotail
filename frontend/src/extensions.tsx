@@ -39,8 +39,7 @@ export type NavSpec = {
   to: string;
   perm?: string;
   group?: "content" | "site";
-  // render fills the page the entry opens. Without it the entry links to an existing
-  // screen.
+  // render fills the page the entry opens. Without it the entry links to an existing screen.
   render?: (el: HTMLElement, extras: Extras) => Cleanup;
 };
 
@@ -63,13 +62,42 @@ export type FieldEditorSpec = {
   render: (el: HTMLElement, ctx: EditorContext & { view: unknown }) => Cleanup;
 };
 
+// RichTextEditorSpec draws every rich text field and block, in place of the built-in editor.
+export type RichTextEditorSpec = {
+  render: (el: HTMLElement, ctx: RichTextContext) => RichTextHandle;
+};
+
+export type RichTextContext = {
+  // value is what is stored. Config.RichText in Go turns it into HTML for the site.
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  readOnly: boolean;
+  // actions holds the buttons of registerRichTextAction. Put it into the toolbar.
+  actions: HTMLElement;
+  // The admin's own dialogs, which answer null when nothing was chosen. now is the present
+  // address. "page:7", "document:3" and "image:5" stay right when that gets another address.
+  chooseLink: (now?: string) => Promise<{ href: string; title: string } | null>;
+  chooseImage: (now?: string) => Promise<{ src: string; title: string } | null>;
+  // lookUp tells what such an address refers to, or null when that is gone.
+  lookUp: (address: string) => Promise<{ title: string; url: string; alt?: string } | null>;
+  extras: Extras;
+};
+
+export type RichTextHandle = {
+  // setValue shows a value that was changed elsewhere. It must not call onChange.
+  setValue: (value: string) => void;
+  // selection returns the selected text, and insert replaces it with a piece of a value.
+  selection: () => string;
+  insert: (value: string) => void;
+  destroy: () => void;
+};
+
 export type SlotSpec = (el: HTMLElement, ctx: Record<string, unknown> & Extras) => Cleanup;
 
-// LifecycleEvent names what gotailAdmin.on can listen for: a screen was opened, a page
-// draft was saved, or the signed-in account became known.
+// LifecycleEvent: a screen was opened, a page draft was saved, or the signed-in account became known.
 export type LifecycleEvent = "screen" | "save" | "signIn";
 
-// ActionResource names the screens an action can be registered for.
 export type ActionResource =
   | "pages"
   | "media"
@@ -85,8 +113,7 @@ export type ActionResource =
 // icons, or a form's action bar.
 export type ActionPlace = "toolbar" | "row" | "form";
 
-// ActionSpec is one action on one screen. The registration function names the screen:
-// registerPageAction, registerMediaAction and so on.
+// ActionSpec is an action on the screen that its function names, such as registerPageAction.
 export type ActionSpec = {
   key: string;
   label: string;
@@ -113,20 +140,15 @@ export type ActionSpec = {
 
 export type ActionSpecBase = Omit<ActionSpec, "place">;
 
-// BlockActionSpec is an action in a block's header. types limits it to these block types.
 export type BlockActionSpec = ActionSpecBase;
 
-// RichTextActionSpec is an action in every rich text field's toolbar.
 export type RichTextActionSpec = Omit<ActionSpecBase, "types" | "applies">;
 
-// RichText is the field a rich text action works on. The editor does not check what an
-// action writes.
 export type RichText = {
   // name is the form field's name, or "html" inside a block.
   name: string;
   // html is the field's value as it stands, unsaved edits included.
   html: string;
-  // selection is the selected text, or "".
   selection: string;
   // setHTML replaces the whole value. insert replaces the selection, or adds at the caret.
   setHTML: (html: string) => void;
@@ -189,6 +211,7 @@ export type Registry = {
   actions: RegisteredAction[];
   blockActions: BlockActionSpec[];
   richTextActions: RichTextActionSpec[];
+  richTextEditor?: RichTextEditorSpec;
   slots: Map<string, SlotSpec[]>;
   listeners: Map<string, ((ctx: Record<string, unknown>) => void)[]>;
 };
@@ -221,7 +244,7 @@ function snapshot() {
 }
 
 // guard runs a script's function. Its error must not stop the admin.
-function guard<T>(what: string, fn: () => T): T | undefined {
+export function guard<T>(what: string, fn: () => T): T | undefined {
   try {
     return fn();
   } catch (err) {
@@ -249,6 +272,7 @@ const register: Record<string, (...args: any[]) => unknown> = {
   registerFieldEditor: (kind, editor) => isText(kind) && isFunction(editor?.render) && registry.fieldEditors.set(kind, editor),
   registerBlockAction: (spec) => isAction(spec) && registry.blockActions.push(spec),
   registerRichTextAction: (spec) => isAction(spec) && registry.richTextActions.push(spec),
+  registerRichTextEditor: (spec) => isFunction(spec?.render) && (registry.richTextEditor = spec),
   registerSlot: (name, slot) => isText(name) && isFunction(slot) && add(registry.slots, name, slot),
   on: (event, fn) => isText(event) && isFunction(fn) && add(registry.listeners, event, fn),
   ready: (fn) => {
@@ -306,7 +330,6 @@ function mountReact(el: HTMLElement, node: React.ReactNode): () => void {
   return () => queueMicrotask(() => root.unmount()); // React may still be drawing
 }
 
-// useRegistry re-renders a screen when something registers.
 export function useRegistry(): Registry {
   return useSyncExternalStore(subscribe, snapshot);
 }
@@ -535,7 +558,7 @@ export function ExtensionFieldEditor({
   return <div ref={host} />;
 }
 
-function useLatest<T>(value: T) {
+export function useLatest<T>(value: T) {
   const ref = useRef(value);
   ref.current = value;
   return ref;
@@ -563,7 +586,6 @@ export function ExtensionNavItem({ item, active, onNavigate }: { item: NavSpec; 
   );
 }
 
-// ExtensionIcon marks what a script added.
 export function ExtensionIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className ?? "size-4"} aria-hidden="true">

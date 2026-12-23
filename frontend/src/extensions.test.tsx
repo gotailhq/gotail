@@ -392,6 +392,7 @@ it.each([
   ["registerMediaAction", { key: "a", label: "No run", place: "row" }],
   ["registerBlockAction", { label: "No key", run() {} }],
   ["registerRichTextAction", { key: "a", run() {} }],
+  ["registerRichTextEditor", {}],
   ["on", "screen"],
   ["ready"],
 ])("%s refuses a call that lacks something, and says so", (name, ...args) => {
