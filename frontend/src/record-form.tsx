@@ -7,7 +7,7 @@ import { useCan } from "./auth";
 import { FormActions, ScopedForm } from "./extension-actions";
 import type { ActionResource } from "./extensions";
 import { Field, fieldSections } from "./fields";
-import { useDocumentTitle, useFailure, useSaveShortcut, useUnsavedChanges } from "./hooks";
+import { useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "./hooks";
 import { TrashIcon } from "./icons";
 import { Asked, OthersNotice, useShared } from "./parallel";
 import { forgetApi, invalidateApi } from "./query";
@@ -32,6 +32,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   saved,
   invalidates,
   next,
+  moves = () => !id,
 }: {
   base: string;
   id?: string;
@@ -46,6 +47,8 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   invalidates: string[];
   // The address of the saved record, for a new one and for one that got another name.
   next?: (answer: A) => string;
+  // Whether a save will go there: the form is locked, as it opens anew.
+  moves?: (typed: Body) => boolean;
 }) {
   const path = id ? `${base}/${id}` : `${base}/new${query}`;
   const can = useCan();
@@ -56,6 +59,8 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   const nav = useNavigate();
   const loc = useLocation();
   const [busy, setBusy] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const isOpen = useIsOpen();
   const toast = useToast();
   const otherEdits = !!data && !!isEdited?.(data);
   const dirty = form.dirty || otherEdits;
@@ -73,13 +78,14 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
       return;
     }
     setBusy(true);
+    setLocked(moves(form.data));
     failure.clear();
     try {
       const answer = await submit((typed, version) => (id ? api.put<A>(path + version, body(typed, data)) : api.post<A>(base, body(typed, data))));
       toast("ok", saved(answer, form.data));
       await invalidateApi(...invalidates);
       const to = next?.(answer);
-      if (to && to !== loc.pathname) {
+      if (to && to !== loc.pathname && isOpen.current) {
         guard.allow();
         nav(to, { replace: true });
       }
@@ -87,6 +93,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
       if (!(err instanceof Asked)) failure.show(err, `Failed to save the ${noun}`);
     } finally {
       setBusy(false);
+      setLocked(false);
     }
   }
   useSaveShortcut(save);
@@ -99,7 +106,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
     void invalidateApi(...invalidates);
   }
 
-  return { id, noun, data, error, refetch, failure, form, busy, dirty, readOnly, guard, others, save, remove };
+  return { id, noun, data, error, refetch, failure, form, busy, locked, dirty, readOnly, guard, others, save, remove };
 }
 
 type Props = {
@@ -143,7 +150,7 @@ export function RecordScreen({
           <SectionTitle>{heading}</SectionTitle>
         </Card.Header>
       )}
-      <ScopedForm id="record-form" scope={scope} locked={busy && !id}>
+      <ScopedForm id="record-form" scope={scope}>
         <Card.Content>
           {readOnly && <MutedText className="mb-5 block">{readOnly}</MutedText>}
           {sections.map((s, i) => (
@@ -170,16 +177,18 @@ export function RecordScreen({
         error ? <LoadFailure error={error} noun={record.noun} back={back} retry={record.refetch} /> : <FormSkeleton />
       ) : (
         <>
-          {intro}
-          {aside ? (
-            <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
-              {aside}
-              {card}
-            </div>
-          ) : (
-            card
-          )}
-          {children}
+          <div inert={record.locked}>
+            {intro}
+            {aside ? (
+              <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
+                {aside}
+                {card}
+              </div>
+            ) : (
+              card
+            )}
+            {children}
+          </div>
 
           <FormActionBar
             failure={failure}

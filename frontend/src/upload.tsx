@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Spinner } from "@heroui/react";
 import { ApiError, uploadDocument, uploadMedia } from "./api";
 import { count, fileSize } from "./format";
+import { useIsOpen } from "./hooks";
 import { CloseIcon, UploadIcon, WarningIcon } from "./icons";
 import { invalidateApi } from "./query";
 import { useToast } from "./toast";
@@ -66,11 +67,7 @@ export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
   const toast = useToast();
   const queue = useRef<Upload[]>([]);
   const running = useRef(false);
-  const isOpen = useRef(false);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => void (isOpen.current = false);
-  }, []);
+  const isOpen = useIsOpen();
   const [uploads, setUploads] = useState<Upload[]>([]);
   const show = (next: Upload[]) => setUploads((queue.current = next));
 

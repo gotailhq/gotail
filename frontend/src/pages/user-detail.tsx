@@ -23,8 +23,8 @@ export function UserDetailPage() {
       return can(PERM.userManage) ? "This account is a superuser. Only another superuser can change it." : SEE_ONLY;
     },
     saved: () => "Account saved",
-    // The groups screen counts accounts, so it changes too.
-    invalidates: ["/users", "/roles"],
+    // The groups screen counts accounts, and the sidebar shows the own name.
+    invalidates: ["/users", "/roles", "/me"],
   });
   const { data, readOnly } = record;
   const user = data?.user;

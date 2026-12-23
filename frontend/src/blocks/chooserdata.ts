@@ -1,5 +1,6 @@
 // The API paths the choosers read, and what their answers mean.
 
+import { PERM, useCan } from "../auth";
 import type { PageRow, TypeEntry } from "../types";
 import { humanizeContentType } from "../format";
 import { useApiQuery } from "../query";
@@ -99,7 +100,7 @@ export function snippetItemPath(table: string, id: number): string {
 }
 
 export function useSnippetTypes(): TypeEntry[] {
-  const { data } = useApiQuery<{ types: TypeEntry[] }>("/snippet-types", { staleTime: 5 * 60_000 });
+  const { data } = useApiQuery<{ types: TypeEntry[] }>("/snippet-types", { enabled: useCan()(PERM.snippetView), staleTime: 5 * 60_000 });
   return data?.types ?? [];
 }
 

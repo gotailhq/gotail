@@ -73,7 +73,6 @@ function PermissionSection({
   );
 }
 
-// samePermissions compares two selections, ignoring their order.
 function samePermissions(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const have = new Set(a);
@@ -95,6 +94,7 @@ export function GroupFormPage() {
     saved: (group) => (name ? "Group saved" : `Group “${group.label || group.name}” created`),
     invalidates: ["/roles", "/users"],
     next: (group) => `/settings/groups/${group.name}`,
+    moves: (typed) => !name || typed["name"].trim() !== name,
   });
   const { data, form, readOnly } = record;
   const stored = data?.permissions.selected ?? [];

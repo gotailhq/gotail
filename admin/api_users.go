@@ -118,9 +118,11 @@ func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldVie
 		{Name: "email", Label: "Email", Kind: "email", Value: u.Email, Required: true},
 		{Name: "first_name", Label: "First name", Kind: "text", Value: u.FirstName},
 		{Name: "last_name", Label: "Last name", Kind: "text", Value: u.LastName},
-		password,
 	}
-	if s.can(r, rbac.PermUserManage) {
+	if creating || s.isSelf(r, u.ID) || s.isSuperuserCaller(r) {
+		fields = append(fields, password)
+	}
+	if s.can(r, rbac.PermUserManage) && !s.isSelf(r, u.ID) {
 		fields = append(fields, FieldView{
 			Name:     "role",
 			Label:    "Group",

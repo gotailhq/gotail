@@ -77,3 +77,49 @@ it("a new account needs an email and a password, and opens once it is made", asy
   await waitFor(() => expect(currentPath()).toBe("/users/9"));
   expect(sent.map((r) => r.body)).toEqual([{ email: "new@example.com", first_name: "", last_name: "", password: "long-enough" }]);
 });
+
+it("does not say that an inactive account can sign in", async () => {
+  answer("get", "/users/new", { fields: [...fields, { name: "is_active", label: "Account is active", kind: "checkbox", checked: true }] });
+  answer("get", "/users/9", { user: { ...bob, id: 9, is_self: false, can_edit: true }, fields });
+  answer("post", "/users", { id: 9 }, 201);
+  const user = await openAdmin("/users/new");
+  await user.type(await screen.findByLabelText(/^Email/), "new@example.com");
+  await user.type(screen.getByLabelText("Password"), "long-enough");
+  await user.click(screen.getByRole("switch", { name: "Account is active" }));
+  await user.click(screen.getByRole("button", { name: "Create user" }));
+  expect(await screen.findByText("new@example.com was created, and cannot sign in yet")).toBeInTheDocument();
+});
+
+it("the sidebar shows a new name of the own account at once", async () => {
+  let first_name = "Ada";
+  answer("get", "/users/1", () => ({ user: { ...ada, is_self: true, can_edit: true }, fields: [{ name: "first_name", label: "First name", kind: "text", value: first_name }] }));
+  answer("put", "/users/1", ({ body }) => {
+    first_name = body.first_name;
+    return {};
+  });
+  const user = await openAdmin("/users/1");
+  answer("get", "/me", () => ({ user: { ...ada, first_name, last_name: "Admin" }, site_name: "Test site" }));
+  const name = await screen.findByLabelText("First name");
+  await user.clear(name);
+  await user.type(name, "Grace");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Grace Admin")).toBeInTheDocument();
+});
+
+it("somebody who has left the form is not taken to the new record", async () => {
+  answer("get", "/users/new", { fields });
+  answer("get", "/documents", { documents: [], total: 0 });
+  let go = () => {};
+  const gate = new Promise<void>((open) => (go = open));
+  answer("post", "/users", async () => (await gate, Response.json({ id: 9 }, { status: 201 })));
+  const user = await openAdmin("/users/new");
+  await user.type(await screen.findByLabelText(/^Email/), "new@example.com");
+  await user.type(screen.getByLabelText("Password"), "long-enough");
+  await user.click(screen.getByRole("button", { name: "Create user" }));
+  await user.click(screen.getByRole("link", { name: "Documents" }));
+  await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+  await screen.findByText("No documents yet");
+  go();
+  expect(await screen.findByText("new@example.com can now sign in")).toBeInTheDocument();
+  expect(currentPath()).toBe("/documents");
+});

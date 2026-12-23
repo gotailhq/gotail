@@ -5,7 +5,7 @@ import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChangesDialog } from "../changes";
 import { formatDateTime, parseServerTime, timeAgo } from "../format";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useIsOpen } from "../hooks";
 import { HistoryIcon } from "../icons";
 import { ListPager, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
@@ -35,6 +35,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
   const { data, failure } = list;
   const mayRestore = useCan()(noun === "page" ? PERM.pageEdit : PERM.snippetEdit);
   const nav = useNavigate();
+  const isOpen = useIsOpen();
   const toast = useToast();
   const [picked, setPicked] = useState<Version[]>([]);
   const [compared, setCompared] = useState<Compared | null>(null);
@@ -51,7 +52,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
       await api.post(`${record}/revisions/${id}/restore`);
       await invalidateApi(stale);
       toast("ok", noun === "page" ? "Version restored as the draft" : "Version restored");
-      nav(record);
+      if (isOpen.current) nav(record);
     } catch (err) {
       failure.show(err, "The version could not be restored");
       setCompared(null);

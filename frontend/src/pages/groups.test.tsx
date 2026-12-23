@@ -164,3 +164,24 @@ describe("the group form", () => {
     expect(sent.map((r) => r.body)).toEqual([{ name: "team", display_name: "Team", permissions: ["user:manage"] }]);
   });
 });
+
+it("a save that changes the address of a group locks the form, and any other does not", async () => {
+  answer("get", "/roles/writers", form());
+  answer("get", "/roles/authors", form({ name: "authors" }));
+  let go = () => {};
+  answer("put", "/roles/writers", async ({ body }) => (await new Promise<void>((open) => (go = open)), Response.json(form({ name: body.name }))));
+  const user = await openAdmin("/settings/groups/writers");
+  await user.type(await screen.findByLabelText(/^Name/), "!");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(box("Approve pages.").closest("[inert]")).toBeNull();
+  go();
+  await screen.findByText("Group saved");
+
+  await user.type(screen.getByLabelText(/^Identifier/), "2");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(box("Approve pages.").closest("[inert]")).not.toBeNull());
+  expect(screen.getByLabelText(/^Name/).closest("[inert]")).not.toBeNull();
+  answer("get", "/roles/writers2", form({ name: "writers2" }));
+  go();
+  await waitFor(() => expect(currentPath()).toBe("/settings/groups/writers2"));
+});

@@ -3,6 +3,7 @@ package admin_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -103,5 +104,38 @@ func TestSuperuserCheckboxIsForSuperusers(t *testing.T) {
 	}
 	if !account(t, env, "editor@test.dev").IsSuperuser {
 		t.Error("the ticked checkbox did not make a superuser")
+	}
+}
+
+func TestTheAccountFormOffersOnlyWhatTheCallerMayChange(t *testing.T) {
+	env := newEnv(t)
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermUserView, rbac.PermUserManage)
+	addAccount(t, env, "colleague@test.dev", rbac.RoleViewer)
+	colleague := account(t, env, "colleague@test.dev").ID
+	offers := func(session string, id uint, field string) bool {
+		t.Helper()
+		w, out := doJSON(t, env, "GET", fmt.Sprintf("/admin/api/users/%v", id), session, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("account %v: %d", id, w.Code)
+		}
+		return slices.ContainsFunc(out["fields"].([]any), func(f any) bool { return f.(map[string]any)["name"] == field })
+	}
+	manager, boss := account(t, env, "editor@test.dev").ID, account(t, env, "admin@test.dev").ID
+	for _, tc := range []struct {
+		who, session string
+		id           uint
+		field        string
+		want         bool
+	}{
+		{"a manager, on a colleague", env.editor, colleague, "role", true},
+		{"a manager, on a colleague", env.editor, colleague, "password", false},
+		{"a manager, on the own account", env.editor, manager, "role", false},
+		{"a manager, on the own account", env.editor, manager, "password", true},
+		{"a superuser, on a colleague", env.admin, colleague, "password", true},
+		{"a superuser, on the own account", env.admin, boss, "role", false},
+	} {
+		if got := offers(tc.session, tc.id, tc.field); got != tc.want {
+			t.Errorf("%s: %s is offered: %v", tc.who, tc.field, got)
+		}
 	}
 }

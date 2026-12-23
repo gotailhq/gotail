@@ -8,7 +8,7 @@ import type { FormScope } from "../extensions";
 import { Field } from "../fields";
 import { joinPath, slugify } from "../format";
 import { useFormState } from "../formstate";
-import { useDocumentTitle, useFailure, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "../hooks";
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
 import type { Crumb, FieldView } from "../types";
@@ -28,6 +28,7 @@ export function PageNewPage() {
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
+  const isOpen = useIsOpen();
   // The slug follows the title until the editor edits it themselves.
   const slugEdited = useRef(false);
   useDocumentTitle("New page");
@@ -61,7 +62,7 @@ export function PageNewPage() {
       toast("ok", "Page created — add content and publish when ready");
       await invalidateApi("/pages");
       guard.allow();
-      nav("/pages/" + created.id, { replace: true });
+      if (isOpen.current) nav("/pages/" + created.id, { replace: true });
     } catch (err) {
       failure.show(err, "Could not create the page");
       setBusy(false);

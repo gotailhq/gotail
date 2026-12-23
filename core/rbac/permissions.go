@@ -90,7 +90,7 @@ var (
 	PermMediaDelete = SectionMedia.Add("media:delete", "Delete files.")
 
 	PermUserView   = SectionUsers.Add("user:view", "See the list of accounts.")
-	PermUserManage = SectionUsers.Add("user:manage", "Create accounts and change names, roles, passwords and access.")
+	PermUserManage = SectionUsers.Add("user:manage", "Create accounts, and change their names, groups and access.")
 
 	PermSettingsView = SectionSettings.Add("settings:view", "Open Settings, including groups and sites.")
 	PermSettingsEdit = SectionSettings.Add("settings:edit", "Change groups, sites and project settings.")

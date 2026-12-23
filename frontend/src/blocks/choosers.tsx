@@ -30,7 +30,7 @@ import {
 } from "./chooserdata";
 import { useApiQuery } from "../query";
 import { ChooseModal } from "./chooser-modal";
-import { CloseIcon, FileIcon, PagesIcon, SnippetIcon, UploadIcon } from "../icons";
+import { CloseIcon, FileIcon, PagesIcon, SnippetIcon, UploadIcon, WarningIcon } from "../icons";
 import { extOf, fileSize, titleFromFile } from "../format";
 import { IconAction, MutedText } from "../ui";
 
@@ -38,6 +38,7 @@ function ChooserCard({
   icon,
   thumbnail,
   title,
+  gone,
   subtitle,
   actionLabel,
   onOpen,
@@ -46,6 +47,7 @@ function ChooserCard({
   icon: React.ReactNode;
   thumbnail?: string;
   title: string;
+  gone?: string; // what was deleted, such as "image"
   subtitle?: string;
   actionLabel: string;
   onOpen: () => void;
@@ -56,10 +58,10 @@ function ChooserCard({
       {thumbnail ? (
         <img src={thumbnail} alt="" className="size-10 shrink-0 rounded-md object-cover" />
       ) : (
-        <span className="grid size-10 shrink-0 place-items-center rounded-md bg-surface text-muted">{icon}</span>
+        <span className={`grid size-10 shrink-0 place-items-center rounded-md bg-surface ${gone ? "text-danger" : "text-muted"}`}>{gone ? <WarningIcon className="size-5" /> : icon}</span>
       )}
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{title}</p>
+        <p className="truncate text-sm font-medium">{gone ? `This ${gone} was deleted` : title}</p>
         {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
       </div>
       <Button size="sm" variant="secondary" onPress={onOpen}>
@@ -99,9 +101,11 @@ function fileAccept(formats: string[]): string | undefined {
 }
 
 // useSelected loads the chosen record for the card. An empty path loads nothing.
-function useSelected<T>(path: string, pick: (data: T) => unknown): unknown {
-  const { data } = useApiQuery<T>(path, { enabled: path !== "", staleTime: 5 * 60_000 });
-  return data ? pick(data) : null;
+function useSelected<T, R>(path: string, perm: string, pick: (data: T) => R | null): { sel: R | null; isGone: boolean } {
+  const enabled = useCan()(perm) && path !== "";
+  const { data } = useApiQuery<T>(path, { enabled, staleTime: 5 * 60_000 });
+  const sel = enabled && data ? pick(data) : null;
+  return { sel, isGone: enabled && !!data && !sel };
 }
 
 // MediaUploadPanel uploads a file from inside a chooser. Empty formats accept any file.
@@ -299,9 +303,7 @@ export function PageChooser({
   asParent?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const sel = useSelected<{ rows: PageRow[] }>(value ? pageItemPath(value) : "", (d) => d.rows[0] ?? null) as
-    | PageChoice
-    | null;
+  const { sel, isGone } = useSelected(value ? pageItemPath(value) : "", PERM.pageView, (d: { rows: PageRow[] }): PageChoice | null => d.rows[0] ?? null);
   const topLevel = asParent ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined;
   const atTopLevel = !!topLevel && value === topLevel.value;
 
@@ -310,6 +312,7 @@ export function PageChooser({
       <ChooserCard
         icon={<PagesIcon className="size-5" />}
         title={atTopLevel ? topLevel.label : sel ? sel.title : value ? `Page #${value}` : "No page chosen"}
+        gone={isGone ? "page" : undefined}
         subtitle={atTopLevel ? topLevel.hint : sel?.url}
         actionLabel={atTopLevel || value ? "Change page" : "Choose page"}
         onOpen={() => setOpen(true)}
@@ -363,10 +366,11 @@ export function MediaChooser({
   const noun = isDoc ? "document" : "image";
   const canUpload = useCan()(PERM.mediaUpload);
   const [open, setOpen] = useState(false);
-  const sel = useSelected<{ images?: MediaImage[]; documents?: MediaDocument[] }>(
+  const { sel, isGone } = useSelected(
     value ? (isDoc ? documentItemPath(value) : mediaItemPath(value)) : "",
-    (d) => d.documents?.[0] ?? d.images?.[0] ?? null
-  ) as MediaChoice | null;
+    PERM.mediaView,
+    (d: { images?: MediaImage[]; documents?: MediaDocument[] }): MediaChoice | null => d.documents?.[0] ?? d.images?.[0] ?? null
+  );
 
   const toItem = (i: MediaImage | MediaDocument) => ({
     id: i.id,
@@ -381,6 +385,7 @@ export function MediaChooser({
         icon={<FileIcon className="size-5" />}
         thumbnail={isDoc || !sel ? undefined : thumbURL(sel)}
         title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()}${noun.slice(1)} #${value}` : `No ${noun} chosen`}
+        gone={isGone ? noun : undefined}
         subtitle={
           isDoc
             ? sel
@@ -439,16 +444,12 @@ export function SnippetChooser({
   // A block for one snippet type (Go: RegisterSnippetChooser) has no type picker.
   const pinned = types && types.length > 0 ? types : undefined;
   const [open, setOpen] = useState(false);
-  // The type picked in the modal, read from value again each time it opens.
   const [type, setType] = useState(pinned?.length === 1 ? pinned[0] : value.type);
   useEffect(() => {
     if (open) setType(pinned?.length === 1 ? pinned[0] : value.type);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const sel = useSelected<{ rows: { id: number; cells: string[] }[] }>(
-    value.id && value.type ? snippetItemPath(value.type, value.id) : "",
-    snippetChoice
-  ) as SnippetRow | null;
+  const { sel, isGone } = useSelected(value.id && value.type ? snippetItemPath(value.type, value.id) : "", PERM.snippetView, snippetChoice);
 
   const allTypes = useSnippetTypes();
   const canAdd = useCan()(PERM.snippetCreate);
@@ -468,6 +469,7 @@ export function SnippetChooser({
       <ChooserCard
         icon={<SnippetIcon className="size-5" />}
         title={sel?.label ?? (value.id ? `Snippet #${value.id}` : "No snippet chosen")}
+        gone={isGone ? "snippet" : undefined}
         subtitle={typeName}
         actionLabel={value.type && value.id ? "Change snippet" : "Choose snippet"}
         onOpen={() => setOpen(true)}
@@ -524,10 +526,7 @@ export function SnippetChooser({
 // SnippetPicker is the chooser for a form field that refers to one snippet type.
 export function SnippetPicker({ table, value, onChange }: { table: string; value: number; onChange: (id: number) => void }) {
   const [open, setOpen] = useState(false);
-  const sel = useSelected<{ rows: { id: number; cells: string[] }[] }>(
-    value ? snippetItemPath(table, value) : "",
-    snippetChoice
-  ) as SnippetRow | null;
+  const { sel, isGone } = useSelected(value ? snippetItemPath(table, value) : "", PERM.snippetView, snippetChoice);
 
   const allTypes = useSnippetTypes();
   const canAdd = useCan()(PERM.snippetCreate);
@@ -538,6 +537,7 @@ export function SnippetPicker({ table, value, onChange }: { table: string; value
       <ChooserCard
         icon={<SnippetIcon className="size-5" />}
         title={sel?.label ?? (value ? `Snippet #${value}` : "No snippet chosen")}
+        gone={isGone ? "snippet" : undefined}
         subtitle={typeName || undefined}
         actionLabel={value ? "Change snippet" : "Choose snippet"}
         onOpen={() => setOpen(true)}

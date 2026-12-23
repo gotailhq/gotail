@@ -103,6 +103,16 @@ export function useUnsavedChanges(dirty: boolean): UnsavedGuard {
   };
 }
 
+// useIsOpen tells, also after an await, whether the screen is still there.
+export function useIsOpen() {
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => void (isOpen.current = false);
+  }, []);
+  return isOpen;
+}
+
 let lastInput = Date.now();
 for (const kind of ["pointerdown", "pointermove", "keydown"]) window.addEventListener(kind, () => (lastInput = Date.now()), true);
 
