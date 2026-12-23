@@ -40,7 +40,7 @@ for (const [who, names, second] of [
     await expect(address).toHaveCSS("text-overflow", "ellipsis");
     expect(await address.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     expect((await box(address)).height).toBeLessThan(lineHeight * 1.5);
-    expect(await sidebar(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await account(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect((await box(sidebar(page))).width).toBe(before.width);
     await expect(account(page)).toBeInViewport({ ratio: 1 });
   });
@@ -71,6 +71,34 @@ test.describe("logging out", () => {
     await page.goto("./pages");
     await expect(page).toHaveURL(/\/admin\/login$/);
   });
+});
+
+test("the sidebar collapses to icons, and stays that way", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto("./pages");
+  const width = () => page.locator("#admin-sidebar").evaluate((bar) => bar.getBoundingClientRect().width);
+  const card = page.getByRole("link", { name: /admin@example.com/ });
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Collapse the sidebar" }).click();
+  await expect.poll(width).toBe(64);
+  await page.reload();
+  expect(await width()).toBe(64);
+  await expect(card).toBeInViewport({ ratio: 1 });
+  const images = page.getByRole("link", { name: "Images" });
+  await page.mouse.move(600, 200); // a pointer that comes from somewhere
+  await images.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Images");
+  await images.click();
+  await expect(page.getByRole("heading", { name: "Images" })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(page.getByRole("link", { name: "Documents" })).toHaveText("Documents");
+  await expect.poll(width).toBe(256);
+  await page.getByRole("button", { name: "Close navigation" }).click();
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.getByRole("button", { name: "Expand the sidebar" }).click();
+  await expect.poll(width).toBe(256);
 });
 
 test("the profile chooses between light and dark, and the choice stays", async ({ page }) => {

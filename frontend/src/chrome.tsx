@@ -10,8 +10,9 @@ import { mark, name as brandName } from "./brand";
 import { initials } from "./format";
 import { useSettingTypes, useSnippetTypes } from "./blocks/chooserdata";
 import { typeIcon } from "./cards";
-import { ActionBarSlotContext } from "./ui";
+import { ActionBarSlotContext, Named } from "./ui";
 import {
+  ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
   FileIcon,
@@ -29,55 +30,66 @@ type NavItem = { to: string; label: string; icon: ReactNode; perm?: string };
 
 const isActive = (pathname: string, to: string) => pathname === to || pathname.startsWith(to + "/");
 
-function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate: () => void }) {
+function NavLink({ item, active, narrow, onNavigate }: { item: NavItem; active: boolean; narrow: boolean; onNavigate: () => void }) {
   return (
-    <Link
-      to={item.to}
-      onClick={onNavigate}
-      aria-current={active ? "page" : undefined}
-      className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-        active ? "bg-accent font-medium text-accent-foreground" : "text-zinc-300 hover:bg-white/10 hover:text-white"
-      }`}
-    >
-      <span className={active ? "shrink-0" : "shrink-0 opacity-80"}>{item.icon}</span>
-      <span className="truncate">{item.label}</span>
-    </Link>
+    <Named name={item.label} narrow={narrow}>
+      <Link
+        to={item.to}
+        onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
+        className={`flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+          active ? "bg-accent font-medium text-accent-foreground" : "text-zinc-300 hover:bg-white/10 hover:text-white"
+        }`}
+      >
+        <span className={`grid min-w-4 place-items-center ${active ? "" : "opacity-80"}`}>{item.icon || (narrow && item.label.slice(0, 1))}</span>
+        <span className={narrow ? "sr-only" : "truncate"}>{item.label}</span>
+      </Link>
+    </Named>
   );
 }
 
-function NavGroup({ title, children }: { title?: string; children: ReactNode }) {
+function NavGroup({ title, narrow, children }: { title: string; narrow: boolean; children: ReactNode }) {
   return (
-    <div className="space-y-0.5">
-      {title && <p className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{title}</p>}
+    <div className={`space-y-0.5 ${narrow ? "mt-2 border-t border-white/10 pt-2" : ""}`}>
+      {!narrow && <p className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">{title}</p>}
       {children}
     </div>
   );
 }
 
-function AccountCard({ user, onNavigate }: { user: User; onNavigate: () => void }) {
+function AccountCard({ user, narrow, onNavigate }: { user: User; narrow: boolean; onNavigate: () => void }) {
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ");
   const group = user.role || (user.is_superuser ? "Superuser" : "No group");
   return (
-    <Link
-      to={`/users/${user.id}`}
-      onClick={onNavigate}
-      title={`Your profile (${user.email})`}
-      className="group flex items-center gap-2.5 rounded-xl bg-white/5 p-2.5 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-    >
-      <span
-        aria-hidden="true"
-        className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/15 ring-inset"
+    <Named name="Your profile" narrow={narrow}>
+      <Link
+        to={`/users/${user.id}`}
+        onClick={onNavigate}
+        aria-label={narrow ? `Your profile (${user.email})` : undefined}
+        title={narrow ? undefined : `Your profile (${user.email})`}
+        className={`group flex items-center gap-2.5 rounded-xl transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${narrow ? "p-0.5" : "bg-white/5 p-2.5"}`}
       >
-        {initials(name || user.email)}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-zinc-100">{name || user.email}</span>
-        <span className="block truncate text-xs text-zinc-400">{name ? user.email : group}</span>
-      </span>
-      <ChevronRightIcon className="size-4 shrink-0 text-zinc-500 transition-colors group-hover:text-zinc-200" />
-    </Link>
+        <span
+          aria-hidden="true"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/15 ring-inset"
+        >
+          {initials(name || user.email)}
+        </span>
+        {!narrow && (
+          <>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-zinc-100">{name || user.email}</span>
+              <span className="block truncate text-xs text-zinc-400">{name ? user.email : group}</span>
+            </span>
+            <ChevronRightIcon className="size-4 shrink-0 text-zinc-500 transition-colors group-hover:text-zinc-200" />
+          </>
+        )}
+      </Link>
+    </Named>
   );
 }
+
+const NARROW = "gotail.sidebar";
 
 // contentWidth becomes a CSS variable, because the action bar has to line up with it.
 export function Shell({ children, contentWidth = "72rem" }: { children: ReactNode; contentWidth?: string }) {
@@ -86,6 +98,8 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   useScreenWatch();
   const loc = useLocation();
   const [navOpen, setNavOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(NARROW) === "narrow");
+  const narrow = collapsed && !navOpen; // on a phone it opens over the page, in full
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
 
   // When a request fails, its entries are just left out.
@@ -171,12 +185,25 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   const sidebar = (
     <aside
       id="admin-sidebar"
-      className={`flex w-64 shrink-0 flex-col bg-zinc-900 p-4 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:overflow-y-auto max-lg:shadow-2xl lg:sticky lg:top-0 lg:h-screen ${
+      className={`flex shrink-0 flex-col bg-zinc-900 transition-[width] duration-200 motion-reduce:transition-none ${narrow ? "w-64 p-4 lg:w-16 lg:px-3" : "w-64 p-4"} max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:overflow-y-auto max-lg:shadow-2xl lg:sticky lg:top-0 lg:z-10 lg:h-screen ${
         // invisible also takes the closed sidebar out of the tab order.
         navOpen ? "max-lg:translate-x-0 max-lg:visible" : "max-lg:-translate-x-full max-lg:invisible"
       }`}
     >
-      <div className="flex items-center gap-2.5 px-1">
+      <button
+        type="button"
+        aria-label={narrow ? "Expand the sidebar" : "Collapse the sidebar"}
+        aria-expanded={!narrow}
+        title={narrow ? "Expand the sidebar" : "Collapse the sidebar"}
+        onClick={() => {
+          localStorage.setItem(NARROW, collapsed ? "wide" : "narrow");
+          setCollapsed(!collapsed);
+        }}
+        className="absolute top-9 -right-3.5 z-40 hidden size-6 cursor-pointer place-items-center rounded-full border border-white/15 bg-zinc-800 text-zinc-300 shadow transition-opacity hover:bg-zinc-700 hover:text-white focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent lg:grid"
+      >
+        <ChevronLeftIcon className={`size-3.5 ${narrow ? "rotate-180" : ""}`} />
+      </button>
+      <div className={`flex items-center gap-2.5 ${narrow ? "" : "px-1"}`}>
         <Link
           to="/"
           onClick={() => setNavOpen(false)}
@@ -184,8 +211,8 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
           title="Dashboard"
           className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
-          <img src={mark} alt="" width={56} height={56} className="size-14 shrink-0 object-contain" />
-          <span className="min-w-0 flex-1">
+          <img src={mark} alt="" width={56} height={56} className={`shrink-0 object-contain ${narrow ? "size-10" : "size-14"}`} />
+          <span className={narrow ? "sr-only" : "min-w-0 flex-1"}>
             <span className="block truncate text-xl leading-tight font-semibold tracking-tight text-white">{brandName}</span>
             {siteName && siteName !== brandName && (
               <span className="block truncate text-xs text-zinc-400" title={siteName}>
@@ -205,39 +232,40 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
         </Button>
       </div>
 
-      <nav className="mt-3 flex-1 space-y-1" aria-label="Admin sections">
-        <NavGroup>
-          {/* Not behind a permission: every account may search. */}
-          <SearchButton onOpen={() => setNavOpen(false)} />
-        </NavGroup>
+      {/* Not behind a permission: every account may search. */}
+      <SearchButton narrow={narrow} onOpen={() => setNavOpen(false)} />
+      <nav className="-mx-1 min-h-0 flex-1 space-y-1 overflow-y-auto px-1 [scrollbar-width:thin]" aria-label="Admin sections">
         {visibleContent.length > 0 && (
-          <NavGroup title="Content">
+          <NavGroup title="Content" narrow={narrow}>
             {visibleContent.map((item) => (
               <NavLink
                 key={item.to}
                 item={item}
                 active={item.to === active}
+                narrow={narrow}
                 onNavigate={() => setNavOpen(false)}
               />
             ))}
           </NavGroup>
         )}
         {showTeam && (
-          <NavGroup title="Team">
+          <NavGroup title="Team" narrow={narrow}>
             <NavLink
               item={{ to: "/users", label: "Users", icon: <UsersIcon className="size-4" /> }}
               active={active === "/users"}
+              narrow={narrow}
               onNavigate={() => setNavOpen(false)}
             />
           </NavGroup>
         )}
         {visibleSite.length > 0 && (
-          <NavGroup title="Site">
+          <NavGroup title="Site" narrow={narrow}>
             {visibleSite.map((item) => (
               <NavLink
                 key={item.to}
                 item={item}
                 active={item.to === active}
+                narrow={narrow}
                 onNavigate={() => setNavOpen(false)}
               />
             ))}
@@ -246,7 +274,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
       </nav>
 
       <div className="mt-4 border-t border-white/10 pt-3">
-        {user && <AccountCard user={user} onNavigate={() => setNavOpen(false)} />}
+        {user && <AccountCard user={user} narrow={narrow} onNavigate={() => setNavOpen(false)} />}
       </div>
     </aside>
   );

@@ -1,9 +1,9 @@
 // Shared UI components, built on HeroUI v3.
 
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useHref, useLinkClickHandler, useNavigate } from "react-router-dom";
-import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
+import { Alert, AlertDialog, Button, Card, Chip, Focusable, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, Tooltip, TypographyRoot } from "@heroui/react";
 import type { Failure } from "./hooks";
 import type { Crumb } from "./types";
 import { logo, mark, name as brandName } from "./brand";
@@ -237,6 +237,16 @@ export function ActionButton({
     >
       <BarLabel icon={icon}>{children}</BarLabel>
     </Button>
+  );
+}
+
+// Named shows what a strip of icons leaves out.
+export function Named({ name, narrow, children }: { name: string; narrow: boolean; children: ComponentProps<typeof Focusable>["children"] }) {
+  return (
+    <Tooltip delay={0} closeDelay={0} isDisabled={!narrow}>
+      <Focusable>{children}</Focusable>
+      <Tooltip.Content placement="right">{name}</Tooltip.Content>
+    </Tooltip>
   );
 }
 

@@ -1,12 +1,12 @@
 // Global search: a modal over /search, opened from the sidebar or with Ctrl/Cmd+K.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Button, Chip, Modal, Spinner } from "@heroui/react";
+import { Chip, Modal, Spinner } from "@heroui/react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "./api";
 import { useApiQuery } from "./query";
 import { SearchIcon } from "./icons";
-import { SearchInput } from "./ui";
+import { Named, SearchInput } from "./ui";
 
 // url is a router path, without the /admin prefix.
 type SearchResult = {
@@ -152,7 +152,7 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
 }
 
 // The sidebar's search button. onOpen runs just before the modal opens.
-export function SearchButton({ onOpen }: { onOpen?: () => void }) {
+export function SearchButton({ narrow = false, onOpen }: { narrow?: boolean; onOpen?: () => void }) {
   const [open, setOpen] = useState(false);
 
   // The listener is registered once, so it reads the latest callback through a ref.
@@ -180,20 +180,25 @@ export function SearchButton({ onOpen }: { onOpen?: () => void }) {
 
   return (
     <>
-      <Button
-        aria-label="Search all content"
-        variant="outline"
-        // The outline variant's colors are for a light surface, and the sidebar is dark.
-        className="mb-1 w-full justify-start rounded-xl border-white/15 font-light text-zinc-300 hover:border-white/25 hover:bg-white/10 hover:text-white"
-        onPress={show}
-      >
-        <SearchIcon className="size-4 shrink-0" />
-        <span>Search</span>
-        <span className="ms-auto inline-flex gap-0.5">
-          <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 font-sans text-xs">{mod}</kbd>
-          <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 font-sans text-xs">K</kbd>
-        </span>
-      </Button>
+      <Named name="Search" narrow={narrow}>
+        <button
+          type="button"
+          aria-label="Search all content"
+          onClick={show}
+          className={`mt-3 mb-1 flex h-9 w-full shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-white/15 text-sm text-zinc-300 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${narrow ? "justify-center" : "px-3"}`}
+        >
+          <SearchIcon className="size-4 shrink-0" />
+          {!narrow && (
+            <>
+              <span>Search</span>
+              <span className="ms-auto inline-flex gap-0.5">
+                <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 font-sans text-xs">{mod}</kbd>
+                <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 font-sans text-xs">K</kbd>
+              </span>
+            </>
+          )}
+        </button>
+      </Named>
       <SearchModal open={open} onOpenChange={setOpen} />
     </>
   );
