@@ -31,7 +31,6 @@ export function MediaDetailPage() {
       back="/media"
       heading="Details"
       aside={image && <Preview image={image} />}
-      note={<MutedText>Thumbnails and crops are generated from this file; editing these fields never touches it.</MutedText>}
       deletionWarning={
         can(PERM.mediaDelete) && (
           <>

@@ -43,7 +43,6 @@ export function DocumentDetailPage() {
           </div>
         )
       }
-      note={<MutedText>Editing these fields never touches the stored file.</MutedText>}
       deletionWarning={
         can(PERM.mediaDelete) && (
           <>

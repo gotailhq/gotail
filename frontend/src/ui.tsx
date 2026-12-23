@@ -6,7 +6,7 @@ import { Link, useHref, useLinkClickHandler, useNavigate } from "react-router-do
 import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
 import type { Failure } from "./hooks";
 import type { Crumb } from "./types";
-import { logo } from "./brand";
+import { logo, mark } from "./brand";
 import { ApiError } from "./api";
 import { count } from "./format";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon, TrashIcon, WarningIcon } from "./icons";
@@ -69,8 +69,8 @@ export function PageHeader({
     <>
       {crumbs && crumbs.length > 0 && <Crumbs crumbs={crumbs} />}
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <Heading level={2} className="truncate">
+        <div className="min-w-0 grow basis-64">
+          <Heading level={2} className="[overflow-wrap:anywhere]">
             {title}
           </Heading>
           {description && (
@@ -79,7 +79,7 @@ export function PageHeader({
             </TypographyRoot>
           )}
         </div>
-        {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+        {children && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{children}</div>}
       </div>
     </>
   );
@@ -207,7 +207,7 @@ function BarLabel({ icon, children }: { icon?: ReactNode; children: ReactNode })
   return (
     <>
       <span className="[&_svg]:size-3.5 sm:[&_svg]:size-4">{icon}</span>
-      <span className="hidden sm:inline">{children}</span>
+      <span className="bar-label hidden sm:inline">{children}</span>
     </>
   );
 }
@@ -349,7 +349,7 @@ export function PageStatus({ live, changed }: { live: boolean; changed?: boolean
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
     <nav aria-label="Breadcrumbs" className="breadcrumbs mb-3 -ml-1">
-      <ol className="breadcrumbs">
+      <ol className="breadcrumbs flex-wrap gap-y-1">
         {crumbs.map((c, i) => (
           <CrumbItem key={i} crumb={c} isLast={i === crumbs.length - 1} />
         ))}
@@ -360,13 +360,13 @@ export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
 
 function CrumbItem({ crumb, isLast }: { crumb: Crumb; isLast: boolean }) {
   return (
-    <li className="breadcrumbs__item" aria-current={isLast ? "page" : undefined}>
+    <li className="breadcrumbs__item max-w-full min-w-0 shrink" aria-current={isLast ? "page" : undefined}>
       {crumb.url && !isLast ? (
-        <Link to={crumb.url} className="breadcrumbs__link">
+        <Link to={crumb.url} className="breadcrumbs__link truncate">
           {crumb.label}
         </Link>
       ) : (
-        <span className="breadcrumbs__link" data-current="true">
+        <span className="breadcrumbs__link truncate" data-current="true">
           {crumb.label}
         </span>
       )}
@@ -606,7 +606,11 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
       />
       <Card className="relative w-full max-w-sm">
         <Card.Header className="items-center text-center">
-          <img src={logo} alt="GoTail" width={96} height={96} className="mx-auto size-24 object-contain" />
+          <img src={logo} alt="GoTail" width={96} height={96} className="mx-auto size-24 object-contain dark:hidden" />
+          <span className="hidden text-2xl font-semibold tracking-tight dark:block">
+            <img src={mark} alt="" width={72} height={72} className="mx-auto size-18 object-contain" />
+            GoTail
+          </span>
           <Card.Title className="mt-3">{title}</Card.Title>
           {subtitle && <Card.Description>{subtitle}</Card.Description>}
         </Card.Header>
@@ -703,7 +707,7 @@ export function EmptyState({
           </TypographyRoot>
         )}
       </div>
-      {action}
+      {action && <div className="[&_.bar-label]:inline">{action}</div>}
     </div>
   );
 }

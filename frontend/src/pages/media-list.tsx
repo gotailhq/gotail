@@ -126,8 +126,8 @@ export function MediaListPage() {
                     img.alt_text || <span className="text-muted">—</span>
                   ),
               },
-              { title: "Dimensions", className: "text-muted", cell: (img) => `${img.width}×${img.height}` },
-              { title: "Size", className: "text-muted", cell: (img) => fileSize(img.size) },
+              { title: "Dimensions", className: "whitespace-nowrap text-muted", cell: (img) => `${img.width}×${img.height}` },
+              { title: "Size", className: "whitespace-nowrap text-muted", cell: (img) => fileSize(img.size) },
             ]}
             actions={actions}
           />

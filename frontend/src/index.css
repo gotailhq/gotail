@@ -9,6 +9,11 @@
   --field-border: var(--border);
 }
 
+/* On a dark card the usual border is too faint for an empty box. */
+[data-theme="dark"] {
+  --field-border: oklch(42% 0.006 286);
+}
+
 /* Keeps the layout from shifting sideways when a scrollbar appears. */
 html {
   scrollbar-gutter: stable;

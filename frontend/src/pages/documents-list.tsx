@@ -52,7 +52,7 @@ export function DocumentsListPage() {
                 ),
               },
               { title: "Type", className: "text-muted", cell: (doc) => extOf(doc.file_url) || "File" },
-              { title: "Size", className: "text-muted", cell: (doc) => fileSize(doc.size) },
+              { title: "Size", className: "whitespace-nowrap text-muted", cell: (doc) => fileSize(doc.size) },
             ]}
             actions={(doc) => (
               <>
