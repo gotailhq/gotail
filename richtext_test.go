@@ -44,10 +44,10 @@ func TestALinkFollowsItsPage(t *testing.T) {
 	}
 }
 
-type loud struct{ richtext.StoredHTML }
+type loud struct{ richtext.HTMLBackend }
 
 func (l loud) HTML(ctx context.Context, stored string) (template.HTML, error) {
-	out, err := l.StoredHTML.HTML(ctx, stored)
+	out, err := l.HTMLBackend.HTML(ctx, stored)
 	return template.HTML(strings.ReplaceAll(string(out), "<p>", `<p class="loud">`)), err
 }
 
@@ -58,7 +58,7 @@ func TestAProjectDecidesHowRichTextIsShown(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = app.Close()
-		richtext.UseDefaultFormat(nil)
+		richtext.UseDefaultBackend(nil)
 	})
 	if got := richtext.RichText("<p>Hi</p><script>x</script>").HTML(); got != `<p class="loud">Hi</p>` {
 		t.Errorf("shown as %s", got)

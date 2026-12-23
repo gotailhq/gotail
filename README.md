@@ -403,7 +403,7 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
 | `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
 | `Cache` | `cache.Cache`, for site lookups and rendered pages | `cache.Memory` |
-| `RichText` | `richtext.Format`, which turns a stored rich text into HTML for the site | `richtext.StoredHTML` |
+| `RichText` | `richtext.Backend`, for turning a stored rich text into HTML | `richtext.HTMLBackend` |
 | `AdminScripts` | URLs the admin loads on every page | — |
 | `AdminStyles` | Style sheet URLs the admin loads | — |
 | `MaxUploadSize` | Largest file that can be uploaded, in bytes | 32 MiB (`-1` for no limit) |

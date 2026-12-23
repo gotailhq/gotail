@@ -119,9 +119,9 @@ func (shouting) HTML(_ context.Context, stored string) (template.HTML, error) {
 	return template.HTML("<p>" + strings.ToUpper(stored) + "</p>"), nil
 }
 
-func TestAProjectsOwnFormat(t *testing.T) {
-	UseDefaultFormat(shouting{})
-	t.Cleanup(func() { UseDefaultFormat(nil) })
+func TestAProjectsOwnBackend(t *testing.T) {
+	UseDefaultBackend(shouting{})
+	t.Cleanup(func() { UseDefaultBackend(nil) })
 	if got := RichText("hello").HTML(); got != "<p>HELLO</p>" {
 		t.Errorf("shown as %s", got)
 	}

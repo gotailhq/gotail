@@ -28,41 +28,41 @@ func (r RichText) HTML() template.HTML {
 // Text returns the words that are shown, for the search index.
 func (r RichText) Text() string { return Words(string(r)) }
 
-// Format turns what the editor in the admin stores into what the site shows. A project with
+// Backend turns what the editor in the admin stores into what the site shows. A project with
 // another editor (gotailAdmin.registerRichTextEditor) may store something else than HTML.
-type Format interface {
+type Backend interface {
 	// HTML has to return safe HTML: nothing checks it afterwards.
 	HTML(ctx context.Context, stored string) (template.HTML, error)
 }
 
-// StoredHTML is the format of the built-in editor: HTML that may refer to pages, documents
-// and images by id (see Resolve).
-type StoredHTML struct{}
+// HTMLBackend is for the built-in editor, which stores HTML that may refer to pages,
+// documents and images by id (see Resolve).
+type HTMLBackend struct{}
 
-func (StoredHTML) HTML(ctx context.Context, stored string) (template.HTML, error) {
+func (HTMLBackend) HTML(ctx context.Context, stored string) (template.HTML, error) {
 	return Resolve(ctx, Sanitize(stored)), nil
 }
 
-type formatHolder struct{ Format }
+type backendHolder struct{ Backend }
 
-var defaultFormat atomic.Value // formatHolder
+var defaultBackend atomic.Value // backendHolder
 
-// UseDefaultFormat sets the format for the whole process; nil restores StoredHTML.
-func UseDefaultFormat(f Format) {
-	if f == nil {
-		f = StoredHTML{}
+// UseDefaultBackend sets the backend for the whole process; nil restores HTMLBackend.
+func UseDefaultBackend(b Backend) {
+	if b == nil {
+		b = HTMLBackend{}
 	}
-	defaultFormat.Store(formatHolder{f})
+	defaultBackend.Store(backendHolder{b})
 }
 
-func init() { UseDefaultFormat(nil) }
+func init() { UseDefaultBackend(nil) }
 
 // HTML turns a stored text into what the site shows.
 func HTML(ctx context.Context, stored string) (template.HTML, error) {
 	if stored == "" {
 		return "", nil
 	}
-	return defaultFormat.Load().(formatHolder).HTML(ctx, stored)
+	return defaultBackend.Load().(backendHolder).HTML(ctx, stored)
 }
 
 // Words returns the words of a stored text, for the search index.

@@ -73,7 +73,7 @@ type Config struct {
 	Cache cache.Cache
 	// RichText turns what a project's own rich text editor stores into HTML. Unset is for
 	// the built-in editor.
-	RichText richtext.Format
+	RichText richtext.Backend
 	// AdminScripts and AdminStyles are URLs loaded on every admin page: a path this app
 	// serves, or an absolute URL.
 	AdminScripts []string
@@ -238,7 +238,7 @@ func New(cfg Config) (*App, error) {
 	page.UseDefaultCache(appCache)
 	rbac.UseDefaultCache(appCache)
 	page.SetDefaultBaseURL(cfg.BaseURL)
-	richtext.UseDefaultFormat(cfg.RichText)
+	richtext.UseDefaultBackend(cfg.RichText)
 	storage := cfg.MediaStorage()
 	media.UseDefaultStorage(storage)
 	mediaStore := media.NewStore(db, storage)
