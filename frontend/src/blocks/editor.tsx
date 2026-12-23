@@ -9,8 +9,8 @@ import { RichTextEditor } from "./richtext";
 import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
 import { RawJsonEditor } from "./rawjson";
 import { ExtensionBlockEditor, useBlockEditor } from "../extensions";
-import { useLatest } from "../hooks";
-import { defaultBlockValue, initialBlockValue, type StreamItem } from "./streamfield";
+import { afterPaint, useLatest } from "../hooks";
+import { defaultBlockValue, initialBlockValue, textOf, type StreamItem } from "./streamfield";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { originsOf } from "../mergeblocks";
 import { IconAction } from "../ui";
@@ -29,10 +29,12 @@ export function BlockEditor({
   onChange: (v: any) => void;
   excludePageId?: number;
 }) {
+  const v = value ?? {};
+  const newest = useLatest(v);
+  const setPart = (part: Record<string, any>) => onChange((newest.current = { ...newest.current, ...part }));
   const custom = useBlockEditor(view.type);
   if (custom) return <ExtensionBlockEditor spec={custom} value={value} onChange={onChange} />;
 
-  const v = value ?? {};
   switch (view.kind) {
     case "text":
     case "email":
@@ -133,7 +135,7 @@ export function BlockEditor({
       return (
         <SnippetChooser
           value={{ type: typeof v.snippet_type === "string" ? v.snippet_type : "", id: v.snippet_id ?? 0 }}
-          onChange={(type, id) => onChange({ ...v, snippet_type: type, snippet_id: id })}
+          onChange={(type, id) => setPart({ snippet_type: type, snippet_id: id })}
           types={view.snippet_types}
         />
       );
@@ -148,12 +150,12 @@ export function BlockEditor({
             <div key={f.name}>
               <Label className="block text-sm font-medium">{f.label}</Label>
               {f.kind ? (
-                <PrimitiveEditor kind={f.kind} value={fieldValues[i]} onChange={(nv) => onChange({ ...v, [f.name]: nv })} name={f.label} />
+                <PrimitiveEditor kind={f.kind} value={fieldValues[i]} onChange={(nv) => setPart({ [f.name]: nv })} name={f.label} />
               ) : f.block ? (
                 <BlockEditor
                   view={{ ...f.block, label: f.label }}
                   value={fieldValues[i]}
-                  onChange={(nv) => onChange({ ...v, [f.name]: nv })}
+                  onChange={(nv) => setPart({ [f.name]: nv })}
                   excludePageId={excludePageId}
                 />
               ) : null}
@@ -166,7 +168,7 @@ export function BlockEditor({
         <StreamEditor
           allowed={view.allowed ?? []}
           items={Array.isArray(v.items) ? v.items : []}
-          onChange={(items) => onChange({ ...v, items })}
+          onChange={(items) => setPart({ items })}
           nested
           excludePageId={excludePageId}
         />
@@ -332,26 +334,33 @@ export function StreamEditor({
   const placeholderEls = useRef(new Map<number, HTMLLIElement>());
   const places = useRef<Map<number, number>>(null); // of the cards, just before a change
   const shown = useRef<Set<number>>(null);
+  const list = useRef<HTMLOListElement>(null);
   const rememberPlaces = () => {
     places.current = new Map([...cardEls.current].map(([uid, el]) => [uid, topOf(el)]));
+    const { style } = list.current!;
+    style.overflowAnchor = "none"; // or the browser scrolls with the card that it wants to keep in view
+    afterPaint(() => (style.overflowAnchor = ""));
   };
+  // The order before the drag, which Esc restores.
+  const dragSnapshot = useRef<{ uids: number[]; items: StreamItem[] } | null>(null);
 
   // One id per item, in the same order as items. They are React keys that survive a
   // reorder, and are never saved.
   const uidCounter = useRef(0);
   const [known, setKnown] = useState<{ items: StreamItem[]; uids: number[] }>({ items: [], uids: [] });
   // Other items than the editor has sent come from outside, such as a newer version.
-  if (items !== known.items && JSON.stringify(items) !== JSON.stringify(known.items)) {
-    rememberPlaces();
+  if (items !== known.items && textOf(items) !== textOf(known.items)) {
+    dragSnapshot.current = null;
     setKnown({ items, uids: originsOf(known.items, items).map((i) => known.uids[i] ?? ++uidCounter.current) });
   }
   const { uids } = known;
   const itemsRef = useRef(items);
   const uidsRef = useRef(uids);
+  const change = useLatest(onChange); // a card leaves later than it is asked to
   const send = (items: StreamItem[], uids: number[]) => {
     [itemsRef.current, uidsRef.current] = [items, uids];
     setKnown({ items, uids });
-    onChange(items);
+    change.current(items);
   };
 
   // The grab point and the latest pointer position. They are refs, so that a pointermove
@@ -359,8 +368,6 @@ export function StreamEditor({
   const dragStart = useRef<{ uid: number; x: number; y: number; dx: number; dy: number; cy: number } | null>(null);
   const dragPos = useRef<{ x: number; y: number } | null>(null);
   const floatRef = useRef<HTMLLIElement | null>(null);
-  // The order before the drag, which Esc restores.
-  const dragSnapshot = useRef<{ uids: number[]; items: StreamItem[] } | null>(null);
 
   const toggleCollapsed = (uid: number) =>
     setCollapsed((prev) => {
@@ -373,8 +380,7 @@ export function StreamEditor({
     [itemsRef.current, uidsRef.current] = [known.items, uids];
   });
 
-  // After a change every card slides to its new place, and a new one fades in. In a hidden
-  // tab (display: none) they are all at 0.
+  // After a change of one's own the cards slide to their new places. A new one fades in. A hidden tab has them all at 0.
   useLayoutEffect(() => {
     const [from, before] = [places.current, shown.current];
     [places.current, shown.current] = [null, new Set(uids)];
@@ -438,10 +444,10 @@ export function StreamEditor({
     send(moved(known.items), moved(uids));
   };
 
-  const change = (uid: number, value: unknown) =>
+  const changeOne = (uid: number, value: unknown) =>
     send(itemsRef.current.map((item, i) => (uidsRef.current[i] === uid ? { type: item.type, value } : item)), uidsRef.current);
 
-  const act = useLatest<Card["act"]["current"]>({ itemOf: (uid) => known.items[uids.indexOf(uid)], add, move, remove: removeAt, toggle: toggleCollapsed, change });
+  const act = useLatest<Card["act"]["current"]>({ itemOf: (uid) => known.items[uids.indexOf(uid)], add, move, remove: removeAt, toggle: toggleCollapsed, change: changeOne });
 
   // Move the dragged card to the slot nearest its centre. It has to pass a neighbour's
   // middle by SNAP_MARGIN, or it would flicker between two slots there. The order is read
@@ -567,7 +573,7 @@ export function StreamEditor({
           No blocks yet — pick a block type below to add one.
         </div>
       )}
-      <ol className="space-y-3">
+      <ol ref={list} className="space-y-3">
         {known.items.map((item, i) => {
           const uid = uids[i];
           const view = allowed.find((b) => b.type === item.type);

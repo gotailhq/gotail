@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavigationType, useBlocker, useLocation, useNavigationType, useSearchParams, type Blocker } from "react-router-dom";
 import { ApiError } from "./api";
+import { textOf } from "./blocks/streamfield";
 import { tabTitle } from "./brand";
 
 export function useLatest<T>(value: T) {
@@ -161,10 +162,10 @@ export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
 
 // useOutside counts how often value has become something that the editor itself has not sent.
 export function useOutside(value: unknown): [number, (sent: unknown) => void] {
-  const text = JSON.stringify(value);
+  const text = textOf(value);
   const known = useRef({ text, changes: 0 }).current;
   if (text !== known.text) Object.assign(known, { text, changes: known.changes + 1 });
-  return [known.changes, (sent) => void (known.text = JSON.stringify(sent))];
+  return [known.changes, (sent) => void (known.text = textOf(sent))];
 }
 
 // useIsOpen tells, also after an await, whether the screen is still there.
@@ -182,10 +183,7 @@ for (const kind of ["pointerdown", "pointermove", "keydown"]) window.addEventLis
 
 // usePoll repeats run while somebody is at the screen: an open tab alone must not keep the session.
 export function usePoll(run: () => unknown, seconds: number) {
-  const latest = useRef(run);
-  useEffect(() => {
-    latest.current = run;
-  });
+  const latest = useLatest(run);
   useEffect(() => {
     const timer = setInterval(() => {
       if (!document.hidden && Date.now() - lastInput < 5 * 60_000) latest.current();
@@ -195,10 +193,7 @@ export function usePoll(run: () => unknown, seconds: number) {
 }
 
 export function useSaveShortcut(save: () => void | Promise<void>) {
-  const ref = useRef(save);
-  useEffect(() => {
-    ref.current = save;
-  });
+  const ref = useLatest(save);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

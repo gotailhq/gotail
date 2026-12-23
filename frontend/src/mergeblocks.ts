@@ -1,9 +1,4 @@
-import { parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks/streamfield";
-
-// The browser and the server write the keys of a block in different orders.
-const inOrder = (_: string, v: unknown) =>
-  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v;
-const textOf = (item: StreamItem) => JSON.stringify(item, inOrder);
+import { parseStreamValue, serializeStreamItems, textOf, type StreamItem } from "./blocks/streamfield";
 
 function matches(a: string[], b: string[]): [number, number][] {
   const best = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));

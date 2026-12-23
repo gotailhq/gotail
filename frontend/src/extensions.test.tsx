@@ -335,6 +335,19 @@ describe("a script's own editor", () => {
   });
 });
 
+it("two editors of one block may send in the same moment", async () => {
+  const sends: ((v: string) => void)[] = [];
+  register("registerBlockEditor", "fx.half", { render: (_: HTMLElement, { onChange }: any) => void sends.push(onChange) });
+  const half = { type: "fx.half", label: "Half", kind: "text" };
+  const pair = { type: "fx.pair", label: "Pair", kind: "struct", fields: [{ name: "left", label: "Left", block: half }, { name: "right", label: "Right", block: half }] };
+  const value = '{"items":[{"type":"fx.pair","value":{"left":"","right":""}}]}';
+  const { user, sent } = await openPage("fx.Paired", [{ name: "parts", label: "Parts", kind: "stream", value, allowed_blocks: [pair] }]);
+  act(() => sends.forEach((send, i) => send(`new ${i}`)));
+  await user.click(button("Save draft"));
+  await says("Draft saved");
+  expect(JSON.parse(sent[0].body.parts).items[0].value).toEqual({ left: "new 0", right: "new 1" });
+});
+
 it("a slot in the page header is told the page, and is not redrawn while somebody types", async () => {
   const slot = vi.fn((el: HTMLElement, { pageId, type }: any) => void (el.textContent = `Header of ${type} ${pageId}`));
   register("registerSlot", "page.header", slot);

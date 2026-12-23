@@ -294,47 +294,6 @@ test("a block whose type is gone can be removed", async ({ page, cms }) => {
   expect(await blocks(cms, path)).toEqual([{ type: "char", value: "Stays" }]);
 });
 
-test("blocks can be reordered with a finger", async ({ page, cms }) => {
-  const path = await cms.page({ parts: parts({ type: "char", value: "one" }, { type: "char", value: "two" }) });
-  await page.goto(`.${path}`);
-  await expect(number(page, "Price")).toBeVisible();
-  const grips = page.getByTitle("Drag to reorder");
-  await grips.first().evaluate((grip) => grip.scrollIntoView({ block: "center" }));
-  const [from, to] = await grips.evaluateAll((all) => all.map((grip) => grip.getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })));
-  const session = await page.context().newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: { x: number; y: number }[]) =>
-    session.send("Input.dispatchTouchEvent", { type, touchPoints });
-  const shown = () => page.getByRole("textbox", { name: "Char" }).evaluateAll((all) => all.map((input) => (input as HTMLInputElement).value));
-
-  await touch("touchStart", from);
-  for (let i = 1; i <= 10; i++) await touch("touchMove", { x: from.x, y: from.y + ((to.y - from.y + 60) * i) / 10 });
-  await expect.poll(shown).toEqual(["two", "one"]);
-  await touch("touchEnd");
-  await saveDraft(page);
-  expect((await blocks(cms, path)).map((b: { value: string }) => b.value)).toEqual(["two", "one"]);
-});
-
-test("the blocks below a text that grows do not twitch", async ({ page, cms }) => {
-  await page.goto(`.${await cms.page({ parts: parts({ type: "rich_text", value: "<p>One</p>" }, { type: "char", value: "two" }) })}`);
-  await page.getByText("One", { exact: true }).click();
-  const tops = await page.evaluateHandle(() => {
-    const seen: number[] = [];
-    const look = () => {
-      seen.push(document.querySelectorAll("[data-block-card]")[1].getBoundingClientRect().top + scrollY);
-      requestAnimationFrame(look);
-    };
-    look();
-    return seen;
-  });
-  for (let i = 0; i < 3; i++) {
-    await page.keyboard.press("Enter");
-    await page.keyboard.type("more");
-  }
-  const seen = await tops.jsonValue();
-  expect(seen.at(-1)).toBeGreaterThan(seen[0]);
-  expect(seen).toEqual([...seen].sort((a, b) => a - b));
-});
-
 test("when the session ends, unsaved edits survive signing in again", async ({ page, context, cms }) => {
   const path = await cms.page();
   await page.goto(`.${path}`);

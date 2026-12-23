@@ -73,6 +73,10 @@ export function parseStreamValue(raw: string | undefined): StreamItem[] {
   }
 }
 
-export function serializeStreamItems(items: StreamItem[]): string {
-  return JSON.stringify({ items });
-}
+const inOrder = (_: string, v: unknown) =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v;
+
+// textOf is the JSON of a value. The server has the keys of a block in order, and here a new block has not.
+export const textOf = (value: unknown): string => JSON.stringify(value, inOrder);
+
+export const serializeStreamItems = (items: StreamItem[]) => textOf({ items });

@@ -1,0 +1,121 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, parts, saveDraft, test, type CMS } from "./site";
+
+const char = (value: string) => ({ type: "char", value });
+const cards = (page: Page) => page.locator("[data-block-card]");
+const texts = (page: Page) => page.getByRole("textbox", { name: "Char" }).evaluateAll((all) => all.map((input) => (input as HTMLInputElement).value));
+const stored = async (cms: CMS, path: string) => JSON.parse(await cms.field(path, "parts")).items.map((b: { value: unknown }) => b.value);
+
+const toTheTop = (card: Locator) => card.evaluate((el) => scrollTo(0, el.getBoundingClientRect().top + scrollY - 120));
+
+const topsOnScreen = (card: Locator) =>
+  card.evaluateHandle((el) => {
+    const seen: number[] = [];
+    const look = () => {
+      seen.push(Math.round(el.getBoundingClientRect().top));
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
+
+// openShared opens a page that asks for a newer version all the time. changeAs saves one, as somebody else would.
+async function openShared(page: Page, cms: CMS, ...items: { type: string; value: unknown }[]) {
+  await page.addInitScript(() => {
+    const real = window.setInterval;
+    window.setInterval = ((run: () => void, ms: number) => real(run, ms === 20_000 ? 100 : ms)) as typeof window.setInterval;
+  });
+  const path = await cms.page({ parts: parts(...items) });
+  const { fields } = await cms.send("GET", path);
+  const values = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));
+  await page.goto(`.${path}`);
+  await expect(cards(page)).toHaveCount(items.length);
+  return { path, changeAs: (...next: { type: string; value: unknown }[]) => cms.send("PUT", path, { ...values, parts: parts(...next) }) };
+}
+
+test("blocks can be reordered with a finger", async ({ page, cms }) => {
+  const path = await cms.page({ parts: parts(char("one"), char("two")) });
+  await page.goto(`.${path}`);
+  await expect(page.getByRole("textbox", { name: "Price" })).toBeVisible();
+  const grips = page.getByTitle("Drag to reorder");
+  await grips.first().evaluate((grip) => grip.scrollIntoView({ block: "center" }));
+  const [from, to] = await grips.evaluateAll((all) => all.map((grip) => grip.getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })));
+  const session = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: { x: number; y: number }[]) =>
+    session.send("Input.dispatchTouchEvent", { type, touchPoints });
+  
+  await touch("touchStart", from);
+  for (let i = 1; i <= 10; i++) await touch("touchMove", { x: from.x, y: from.y + ((to.y - from.y + 60) * i) / 10 });
+  await expect.poll(() => texts(page)).toEqual(["two", "one"]);
+  await touch("touchEnd");
+  await saveDraft(page);
+  expect(await stored(cms, path)).toEqual(["two", "one"]);
+});
+
+test("the blocks below a text that grows do not twitch", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "rich_text", value: "<p>One</p>" }, char("two")) })}`);
+  await toTheTop(cards(page).first());
+  await page.getByText("One", { exact: true }).click();
+  const seen = await topsOnScreen(cards(page).last());
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("more");
+  }
+  const all = await seen.jsonValue();
+  expect(all.at(-1)).toBeGreaterThan(all[0]);
+  expect(all).toEqual([...all].sort((a, b) => a - b));
+});
+
+test("the view stays where it is when a block is moved", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts(...[..."abcdefghijkl"].map(char)) })}`);
+  await expect(cards(page)).toHaveCount(12);
+  await toTheTop(cards(page).nth(6));
+  const seen = await topsOnScreen(cards(page).nth(9));
+  await cards(page).nth(6).getByRole("button", { name: "Move up" }).click();
+  await expect.poll(() => texts(page)).toEqual([..."abcdegfhijkl"]);
+  await page.waitForTimeout(300); // the slide
+  expect(new Set(await seen.jsonValue()).size).toBe(1);
+});
+
+test("the view stays where it is when somebody else adds a block above it", async ({ page, cms }) => {
+  const items = [..."abcdefghijkl"].map(char);
+  const { changeAs } = await openShared(page, cms, ...items);
+  await toTheTop(cards(page).nth(6));
+  const seen = await topsOnScreen(cards(page).nth(9));
+  await changeAs(char("new"), ...items);
+  await expect(cards(page)).toHaveCount(13);
+  await page.waitForTimeout(300);
+  expect(new Set(await seen.jsonValue()).size).toBe(1);
+});
+
+test("Escape during a drag keeps what somebody else has changed meanwhile", async ({ page, cms }) => {
+  const { path, changeAs } = await openShared(page, cms, char("a"), char("b"), char("c"));
+  const grip = page.getByTitle("Drag to reorder").nth(1);
+  await expect(page.getByRole("textbox", { name: "Body" })).toBeVisible();
+  await grip.hover();
+  await page.mouse.down();
+  const { x, y } = (await grip.boundingBox())!;
+  await page.mouse.move(x + 20, y + 20, { steps: 3 });
+  await expect(cards(page).nth(1)).toHaveCSS("position", "fixed");
+  await changeAs(char("a, by Ines"), char("b"), char("c"), char("d, by Ines"));
+  await expect(cards(page)).toHaveCount(4);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.getByLabel("Headline").fill("Mine");
+  await saveDraft(page);
+  expect(await stored(cms, path)).toEqual(["a, by Ines", "b", "c", "d, by Ines"]);
+});
+
+test("what is typed while a block of an inner list goes is kept", async ({ page, cms }) => {
+  const path = await cms.page({ parts: parts({ type: "struct.box", value: { title: "Title", parts: { items: [char("one"), char("two")] } } }) });
+  await page.goto(`.${path}`);
+  const title = cards(page).first().getByRole("textbox", { name: "Title" });
+  await title.click();
+  await page.keyboard.press("End");
+  await page.getByRole("button", { name: "Remove block" }).nth(1).evaluate((el: HTMLElement) => el.click());
+  await page.keyboard.type("!");
+  await expect(cards(page)).toHaveCount(2);
+  await expect(title).toHaveValue("Title!");
+  await saveDraft(page);
+  expect(await stored(cms, path)).toEqual([{ title: "Title!", parts: { items: [char("two")] } }]);
+});

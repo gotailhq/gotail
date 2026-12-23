@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { serializeStreamItems } from "./blocks/streamfield";
 import { useFormState } from "./formstate";
 import type { FieldView } from "./types";
 
@@ -85,6 +86,15 @@ describe("unsaved edits", () => {
     f.edit("title", "Old");
     expect(f.form().dirty).toBe(true);
     f.tick("live", true);
+    expect(f.form().dirty).toBe(false);
+  });
+
+  it("are gone when a list of blocks is what it was, however the server writes it", () => {
+    const f = openForm({ name: "parts", label: "Parts", kind: "stream", value: '{"items": [{"type":"card","value":{"text":"\\u003cp\\u003eOne\\u003c/p\\u003e","title":"A"}}]}' });
+    const card = (title: string) => serializeStreamItems([{ type: "card", value: { title, text: "<p>One</p>" } }]);
+    f.edit("parts", card("B"));
+    expect(f.form().dirty).toBe(true);
+    f.edit("parts", card("A"));
     expect(f.form().dirty).toBe(false);
   });
 

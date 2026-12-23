@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { parseStreamValue, serializeStreamItems } from "./blocks/streamfield";
 import { afterPaint } from "./hooks";
 import type { FieldView } from "./types";
 import { mergeBlocks } from "./mergeblocks";
@@ -12,6 +13,7 @@ type State = { fields: FieldView[]; values: Values; saved: Values }; // saved is
 // A value is the text that is sent: "1" is a ticked box, and "" another one.
 function valueOf(f: FieldView): string {
   if (f.kind === "checkbox") return f.checked ? "1" : "";
+  if (f.kind === "stream") return serializeStreamItems(parseStreamValue(f.value)); // Go writes the same content differently
   return (f.kind === "select" ? f.options?.find((o) => o.selected)?.value : f.value) ?? "";
 }
 
