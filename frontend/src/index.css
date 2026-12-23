@@ -136,7 +136,7 @@ body {
     opacity 150ms var(--ease-out-quad);
 }
 
-/* The enter and exit keyframes come with HeroUI and read the --tw-* variables. */
+/* The keyframes come with HeroUI and read the --tw-* variables. */
 .block-enter {
   animation: enter 200ms var(--ease-out-quart) both;
   --tw-enter-opacity: 0;
@@ -144,19 +144,11 @@ body {
   --tw-enter-scale: 97%;
 }
 
-.block-exit {
-  animation: exit 150ms var(--ease-out-quart) both;
-  --tw-exit-opacity: 0;
-  --tw-exit-translate-y: -8px;
-  --tw-exit-scale: 97%;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .stream-card {
     transition: none;
   }
-  .block-enter,
-  .block-exit {
+  .block-enter {
     animation: none;
   }
   .form-section__body,

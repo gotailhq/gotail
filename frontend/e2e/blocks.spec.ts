@@ -4,7 +4,7 @@ import { expect, parts, saveDraft, test, type CMS } from "./site";
 const char = (value: string) => ({ type: "char", value });
 const cards = (page: Page) => page.locator("[data-block-card]");
 const texts = (page: Page) => page.getByRole("textbox", { name: "Char" }).evaluateAll((all) => all.map((input) => (input as HTMLInputElement).value));
-const stored = async (cms: CMS, path: string) => JSON.parse(await cms.field(path, "parts")).items.map((b: { value: unknown }) => b.value);
+const values = async (cms: CMS, path: string) => JSON.parse(await cms.field(path, "parts")).items.map((b: { value: unknown }) => b.value);
 
 const toTheTop = (card: Locator) => card.evaluate((el) => scrollTo(0, el.getBoundingClientRect().top + scrollY - 120));
 
@@ -49,7 +49,7 @@ test("blocks can be reordered with a finger", async ({ page, cms }) => {
   await expect.poll(() => texts(page)).toEqual(["two", "one"]);
   await touch("touchEnd");
   await saveDraft(page);
-  expect(await stored(cms, path)).toEqual(["two", "one"]);
+  expect(await values(cms, path)).toEqual(["two", "one"]);
 });
 
 test("the blocks below a text that grows do not twitch", async ({ page, cms }) => {
@@ -103,7 +103,7 @@ test("Escape during a drag keeps what somebody else has changed meanwhile", asyn
   await page.mouse.up();
   await page.getByLabel("Headline").fill("Mine");
   await saveDraft(page);
-  expect(await stored(cms, path)).toEqual(["a, by Ines", "b", "c", "d, by Ines"]);
+  expect(await values(cms, path)).toEqual(["a, by Ines", "b", "c", "d, by Ines"]);
 });
 
 test("what is typed while a block of an inner list goes is kept", async ({ page, cms }) => {
@@ -117,5 +117,14 @@ test("what is typed while a block of an inner list goes is kept", async ({ page,
   await expect(cards(page)).toHaveCount(2);
   await expect(title).toHaveValue("Title!");
   await saveDraft(page);
-  expect(await stored(cms, path)).toEqual([{ title: "Title!", parts: { items: [char("two")] } }]);
+  expect(await values(cms, path)).toEqual([{ title: "Title!", parts: { items: [char("two")] } }]);
+});
+
+test("a block is out of the form the moment it is removed", async ({ page, cms }) => {
+  const path = await cms.page({ parts: parts(char("one"), char("two")) });
+  await page.goto(`.${path}`);
+  await expect(cards(page)).toHaveCount(2);
+  await cards(page).first().getByRole("button", { name: "Remove block" }).evaluate((el: HTMLElement) => el.click());
+  await saveDraft(page);
+  expect(await values(cms, path)).toEqual(["two"]);
 });

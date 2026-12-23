@@ -1,6 +1,6 @@
 // The built-in rich text editor: Tiptap, with the admin's buttons.
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { Button, Dropdown, Label, Toolbar as ToolbarRoot } from "@heroui/react";
 import type { ChainedCommands, Editor } from "@tiptap/core";
 import type { Node as Doc } from "@tiptap/pm/model";
@@ -231,16 +231,17 @@ function Frame({ text }: { text: Text }) {
   const source = useText(text, () => text.source);
   const holder = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => holder.current!.append(element), []);
+  const open = useCallback((area: HTMLTextAreaElement | null) => {
+    text.area = area;
+    area?.setSelectionRange(area.value.length, area.value.length);
+  }, []); // a new function would be called again after every key
   return (
     <div className="rich-text-frame relative rounded-2xl border bg-field">
       {!ctx.readOnly && <Toolbar text={text} isDisabled={source !== null} />}
       <div ref={holder} hidden={source !== null} />
       {source !== null && (
         <textarea
-          ref={(area) => {
-            text.area = area;
-            area?.setSelectionRange(area.value.length, area.value.length);
-          }}
+          ref={open}
           aria-label={ctx.label}
           spellCheck={false}
           className="block min-h-48 w-full resize-y bg-transparent px-4 pb-4 font-mono text-base text-foreground outline-none sm:text-xs"

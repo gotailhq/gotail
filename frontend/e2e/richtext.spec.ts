@@ -255,7 +255,10 @@ test("the HTML can be edited, and is stored the way it is shown afterwards", asy
   await page.goto(`.${path}`);
   await button(page, "Edit the HTML").click();
   for (const name of ["Bold", "Heading 2", "Bulleted list", "Link"]) await expect(button(page.getByRole("toolbar"), name)).toBeDisabled();
-  await editor(page).fill(`<h1 class="x">From the source</h1>`);
+  await editor(page).fill(`<h1 class="x">From source</h1>`);
+  for (let i = 0; i < "source</h1>".length; i++) await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type("the ");
+  await expect(editor(page)).toHaveValue(`<h1 class="x">From the source</h1>`);
   await button(page, "Edit the HTML").click();
   await expect(editor(page).getByRole("heading", { level: 2 })).toHaveText("From the source");
   await saveDraft(page);

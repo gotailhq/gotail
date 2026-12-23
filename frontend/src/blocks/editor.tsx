@@ -196,6 +196,16 @@ function slide(el: Element, from: number) {
   if (Math.abs(by) > 0.5) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { id: "slide", duration: SLIDE_MS, easing: EASE });
 }
 
+function fadeOutCopyOf(card: HTMLElement) {
+  const { offsetLeft, offsetTop, offsetWidth, offsetParent } = card;
+  const copy = card.cloneNode(true) as HTMLElement;
+  copy.inert = true;
+  copy.removeAttribute("data-block-card");
+  copy.style.cssText = `position: absolute; left: ${offsetLeft}px; top: ${offsetTop}px; width: ${offsetWidth}px; margin: 0`;
+  offsetParent!.append(copy);
+  copy.animate([{}, { opacity: 0, transform: "translateY(-8px) scale(0.97)" }], { duration: EXIT_MS, easing: EASE }).onfinish = () => copy.remove();
+}
+
 type Card = {
   uid: number;
   item: StreamItem;
@@ -325,7 +335,6 @@ export function StreamEditor({
   // drag image cannot be styled and is unreliable.
   const [dragUid, setDragUid] = useState<number | null>(null);
   const [dragSize, setDragSize] = useState<{ w: number; h: number } | null>(null);
-  const [leaving, setLeaving] = useState<Set<number>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
 
   const editorRef = useRef<HTMLDivElement>(null);
@@ -356,11 +365,10 @@ export function StreamEditor({
   const { uids } = known;
   const itemsRef = useRef(items);
   const uidsRef = useRef(uids);
-  const change = useLatest(onChange); // a card leaves later than it is asked to
   const send = (items: StreamItem[], uids: number[]) => {
     [itemsRef.current, uidsRef.current] = [items, uids];
     setKnown({ items, uids });
-    change.current(items);
+    onChange(items);
   };
 
   // The grab point and the latest pointer position. They are refs, so that a pointermove
@@ -416,19 +424,9 @@ export function StreamEditor({
   };
 
   const removeAt = (uid: number) => {
-    if (leaving.has(uid)) return;
-    setLeaving((prev) => new Set(prev).add(uid));
-    window.setTimeout(() => {
-      setLeaving((prev) => {
-        const next = new Set(prev);
-        next.delete(uid);
-        return next;
-      });
-      const idx = uidsRef.current.indexOf(uid);
-      if (idx === -1) return; // removed externally meanwhile
-      rememberPlaces();
-      send(itemsRef.current.filter((_, j) => j !== idx), uidsRef.current.filter((x) => x !== uid));
-    }, reduceMotion ? 0 : EXIT_MS);
+    if (!reduceMotion) fadeOutCopyOf(cardEls.current.get(uid)!);
+    rememberPlaces();
+    send(itemsRef.current.filter((_, i) => uidsRef.current[i] !== uid), uidsRef.current.filter((x) => x !== uid));
   };
 
   const move = (uid: number, by: number) => {
@@ -567,7 +565,7 @@ export function StreamEditor({
   });
 
   return (
-    <div ref={editorRef} className={nested ? "" : "mt-1"}>
+    <div ref={editorRef} className={nested ? "relative" : "relative mt-1"}>
       {items.length === 0 && (
         <div className="block-enter rounded-xl border border-dashed border-border bg-surface-secondary p-4 text-sm text-muted">
           No blocks yet — pick a block type below to add one.
@@ -578,7 +576,6 @@ export function StreamEditor({
           const uid = uids[i];
           const view = allowed.find((b) => b.type === item.type);
           const isDragging = dragUid === uid;
-          const isLeaving = leaving.has(uid);
           const isCollapsed = collapsed.has(uid);
           const grab = dragStart.current;
           const pos = dragPos.current;
@@ -627,7 +624,7 @@ export function StreamEditor({
                   isDragging
                     ? "border-accent bg-surface shadow-xl"
                     : "border-border bg-surface shadow-sm"
-                } ${isLeaving ? "block-exit" : ""}`}
+                }`}
               >
                 <CardHeader
                   uid={uid}

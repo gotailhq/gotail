@@ -25,6 +25,8 @@ const isEdited = ({ values, saved }: State) => Object.keys(values).some((name) =
 const merge = (edited: Values, base: Values, next: Values): Values =>
   Object.fromEntries(Object.entries(next).map(([name, v]) => [name, edited[name] === base[name] ? v : edited[name]]));
 
+const isTypedIn = (name: string) => (document.activeElement as HTMLInputElement | null)?.name === name;
+
 // load takes a newer record and keeps what was edited. joins also merges lists of blocks.
 function load(s: State, fields: FieldView[], joins = false): State {
   const saved = valuesOf(fields);
@@ -34,6 +36,9 @@ function load(s: State, fields: FieldView[], joins = false): State {
   for (const f of fields) {
     if (f.kind === "select" && !f.options?.some((o) => o.value === values[f.name])) values[f.name] = saved[f.name];
     if (f.kind === "stream" && joins) values[f.name] = mergeBlocks(s.saved[f.name], s.values[f.name], saved[f.name]).value;
+    // The server cuts a space at the end, but somebody is about to type the next word behind it.
+    const typed = s.values[f.name];
+    if (isTypedIn(f.name) && values[f.name] !== typed && values[f.name] === typed.trim()) values[f.name] = saved[f.name] = typed;
   }
   return { fields, values, saved };
 }
@@ -98,7 +103,7 @@ export class FormState {
     const { values, saved } = this;
     const next = valuesOf(newer);
     return newer.filter(({ name, kind }) => {
-      const [base, mine, theirs] = [saved[name], values[name], next[name]];
+      const [base, mine, theirs] = [saved[name], values[name], next[name]].map((v) => v?.trim());
       if (kind === "stream") return mergeBlocks(base, mine, theirs).clash;
       return mine !== base && theirs !== base && mine !== theirs;
     });

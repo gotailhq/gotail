@@ -124,21 +124,31 @@ export type UnsavedGuard = {
   allow: () => void;
 };
 
-type Ask = { current: () => boolean };
-const forms = new Set<Ask>();
-export const hasUnsavedEdits = () => [...forms].some((ask) => ask.current());
+// A number field passes on what is typed only when it loses the focus.
+function passOn() {
+  const input = document.activeElement;
+  if (!(input instanceof HTMLInputElement)) return;
+  input.blur();
+  input.focus();
+}
+
+const forms = new Set<() => boolean>();
+export function hasUnsavedEdits() {
+  passOn();
+  return [...forms].some((hasEdits) => hasEdits());
+}
 window.addEventListener("beforeunload", (e) => hasUnsavedEdits() && e.preventDefault());
 
-// Guards unsaved edits: the browser's own prompt on reload or close, and blocked for a
-// dialog on router navigation. Both ask at that moment, not when the screen was last drawn.
+// Guards unsaved edits with the browser's own prompt on reload or close, and with a dialog on navigation.
 export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
   const allowRef = useRef(false);
   const ask = useLatest(hasEdits);
-  const blocker: Blocker = useBlocker(useCallback(() => ask.current() && !allowRef.current, []));
+  const blocker: Blocker = useBlocker(useCallback(() => !allowRef.current && hasUnsavedEdits(), []));
 
   useEffect(() => {
-    forms.add(ask);
-    return () => void forms.delete(ask);
+    const hasEdits = () => ask.current();
+    forms.add(hasEdits);
+    return () => void forms.delete(hasEdits);
   }, []);
 
   const allow = useCallback(() => {
@@ -199,12 +209,7 @@ export function useSaveShortcut(save: () => void | Promise<void>) {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
       e.preventDefault();
-      // A number field passes on what is typed when it loses the focus.
-      const input = document.activeElement;
-      if (input instanceof HTMLInputElement) {
-        input.blur();
-        input.focus();
-      }
+      passOn();
       setTimeout(() => void ref.current());
     };
     window.addEventListener("keydown", onKey, true);

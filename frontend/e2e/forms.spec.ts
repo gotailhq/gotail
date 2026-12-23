@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, holdSaves, parts, PNG, saveDraft, saveKey, test, type CMS } from "./site";
+import { expect, holdSaves, parts, PNG, saveDraft, saveKey, stored, test, type CMS } from "./site";
 
 const title = (page: Page) => page.getByRole("textbox", { name: /^Title/ });
 const number = (page: Page, name: string) => page.getByRole("textbox", { name });
@@ -53,7 +53,7 @@ test("a setting can be saved twice", async ({ page, cms }) => {
   const motto = page.getByLabel("Motto");
   for (const text of ["Second", "Third"]) {
     await motto.fill(text);
-    await saveKey(page);
+    await stored(page, () => saveKey(page));
     await expect(unsaved(page)).toBeHidden();
     await expect(save(page)).toBeEnabled();
     await expect(motto).toHaveValue(text);
@@ -81,7 +81,7 @@ test("every kind of record can be changed", async ({ page, cms, request }) => {
     await page.goto(`.${path}`);
     const field = page.getByRole("textbox", { name: new RegExp(`^${label}( \\(required\\))?$`) });
     await field.fill(text);
-    await save(page).click();
+    await stored(page, () => save(page).click());
     await expect(unsaved(page), path).toBeHidden();
     await page.reload();
     await expect(field, path).toHaveValue(text);
@@ -93,7 +93,7 @@ test("a value that the server corrects is shown", async ({ page, cms }) => {
   await page.goto(`./users/${id}`);
   const name = page.getByLabel("First name");
   await name.fill("Ann  ");
-  await saveKey(page);
+  await save(page).click();
   await expect(page.getByText("Account saved")).toBeVisible();
   await expect(name).toHaveValue("Ann");
 });
@@ -353,4 +353,33 @@ test("signing in again keeps what is typed in a dialog, and the kind of session"
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByText("Submitted for review")).toBeVisible();
   await cms.send("DELETE", path); // or it is counted as waiting in another test
+});
+
+test("the browser asks about a number that is still being typed", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto("./");
+  await page.evaluate((to) => (window as any).gotailAdmin.navigate(to), path);
+  await number(page, "Price").click();
+  await page.keyboard.type("42");
+  await page.goBack();
+  const question = page.getByRole("alertdialog", { name: "Unsaved changes" });
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(unsaved(page)).toBeVisible();
+  let asked = 0;
+  page.on("dialog", (dialog) => (asked++, void dialog.accept()));
+  await number(page, "Price").click();
+  await page.keyboard.type("1");
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toBe(1);
+});
+
+test("a save between two words keeps the space", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  await title(page).fill("The ferry ");
+  await saveDraft(page);
+  await page.keyboard.type("leaves at ten");
+  await expect(title(page)).toHaveValue("The ferry leaves at ten");
+  await saveDraft(page);
+  expect(await cms.field(path, "title")).toBe("The ferry leaves at ten");
 });
