@@ -10,6 +10,7 @@ import { mark, name as brandName } from "./brand";
 import { initials } from "./format";
 import { useSettingTypes, useSnippetTypes } from "./blocks/chooserdata";
 import { typeIcon } from "./cards";
+import { useReviews } from "./review";
 import { ActionBarSlotContext, Named } from "./ui";
 import {
   ChevronLeftIcon,
@@ -26,7 +27,7 @@ import {
 import { SearchButton } from "./search";
 
 // An item without perm is always shown.
-type NavItem = { to: string; label: string; icon: ReactNode; perm?: string };
+type NavItem = { to: string; label: string; icon: ReactNode; perm?: string; badge?: number };
 
 const isActive = (pathname: string, to: string) => pathname === to || pathname.startsWith(to + "/");
 
@@ -37,12 +38,17 @@ function NavLink({ item, active, narrow, onNavigate }: { item: NavItem; active: 
         to={item.to}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
-        className={`flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+        className={`relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
           active ? "bg-accent font-medium text-accent-foreground" : "text-zinc-300 hover:bg-white/10 hover:text-white"
         }`}
       >
         <span className={`grid min-w-4 place-items-center ${active ? "" : "opacity-80"}`}>{item.icon || (narrow && item.label.slice(0, 1))}</span>
         <span className={narrow ? "sr-only" : "truncate"}>{item.label}</span>
+        {!!item.badge && (
+          <span title="Pages that need you" className={`rounded-full bg-warning text-center text-[11px] leading-4 font-bold text-warning-foreground ${narrow ? "absolute top-0.5 right-0.5 min-w-4" : "ml-auto min-w-5 px-1.5 py-0.5"}`}>
+            {item.badge}
+          </span>
+        )}
       </Link>
     </Named>
   );
@@ -105,6 +111,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   // When a request fails, its entries are just left out.
   const snippetTypes = useSnippetTypes();
   const settingTypes = useSettingTypes();
+  const reviews = useReviews();
 
   useEffect(() => setNavOpen(false), [loc.pathname]);
   useEffect(() => {
@@ -134,7 +141,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   const can = useCan();
 
   const contentItems: NavItem[] = [
-    { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" />, perm: PERM.pageView },
+    { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" />, perm: PERM.pageView, badge: (reviews?.waiting.length ?? 0) + (reviews?.sent_back.length ?? 0) },
     { to: "/media", label: "Images", icon: <ImageIcon className="size-4" />, perm: PERM.mediaView },
     { to: "/documents", label: "Documents", icon: <FileIcon className="size-4" />, perm: PERM.mediaView },
   ];

@@ -67,6 +67,8 @@ export const PERM = {
   pageUnpublish: "page:unpublish",
   pageDelete: "page:delete",
   pageMove: "page:move",
+  pageApprove: "page:approve",
+  pageReject: "page:reject",
   snippetView: "snippet:view",
   snippetCreate: "snippet:create",
   snippetEdit: "snippet:edit",

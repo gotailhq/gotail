@@ -129,12 +129,11 @@ func builtInRoles() []Role {
 		{
 			Name:        RoleEditor,
 			DisplayName: "Editor",
-			Description: "Create, edit, publish and delete content; no user or site settings.",
+			Description: "Writes pages and submits them for a review. Looks after snippets, images and documents.",
 			IsBuiltIn:   true,
 			Permissions: []Perm{
 				PermAdminAccess,
-				PermPageView, PermPageCreate, PermPageEdit, PermPagePublish,
-				PermPageUnpublish, PermPageDelete, PermPageMove,
+				PermPageView, PermPageCreate, PermPageEdit, PermPageDelete, PermPageMove,
 				PermSnippetView, PermSnippetCreate, PermSnippetEdit, PermSnippetDelete,
 				PermMediaView, PermMediaUpload, PermMediaEdit, PermMediaDelete,
 			},
@@ -142,7 +141,7 @@ func builtInRoles() []Role {
 		{
 			Name:        RoleModerator,
 			DisplayName: "Moderator",
-			Description: "Everything an editor can do, plus approving or rejecting submitted content.",
+			Description: "Everything an Editor may do. Also reviews and publishes pages, and takes them offline.",
 			IsBuiltIn:   true,
 			Permissions: []Perm{
 				PermAdminAccess,

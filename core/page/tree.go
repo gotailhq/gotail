@@ -486,7 +486,9 @@ func (s *Store) rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix string, de
 }
 
 // Publish makes p's content the live version of the page. It replaces any draft.
-func (s *Store) Publish(ctx context.Context, p PageInterface) error {
+func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.PublishBy(ctx, p, 0) }
+
+func (s *Store) publish(ctx context.Context, p PageInterface, also func(tx *gorm.DB) error) error {
 	base := p.GetBasePage()
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
@@ -512,8 +514,10 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error {
 		if existing.FirstPublishedAt == nil {
 			updates["first_published_at"] = now
 		}
-		renamed, err = s.writePage(ctx, tx, existing, p, updates)
-		return err
+		if renamed, err = s.writePage(ctx, tx, existing, p, updates); err != nil {
+			return err
+		}
+		return also(tx)
 	})
 	if err != nil {
 		return err
@@ -664,6 +668,9 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 			return err
 		}
 		if err := deleteDrafts(tx, section); err != nil {
+			return err
+		}
+		if err := tx.Where("page_id IN (?)", section).Delete(&Review{}).Error; err != nil {
 			return err
 		}
 		if err := subtreeWhere(tx, stored.Path, true).Delete(&BasePage{}).Error; err != nil {

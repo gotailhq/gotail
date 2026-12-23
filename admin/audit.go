@@ -56,6 +56,7 @@ func auditObject(r *http.Request, kind string, id uint, name string) {
 var auditVerbs = map[string]string{
 	"create": "Created", "update": "Changed", "delete": "Deleted", "upload": "Uploaded",
 	"publish": "Published", "unpublish": "Unpublished", "move": "Moved",
+	"submit": "Asked for a review of", "withdraw": "Withdrew the review of", "approve": "Approved", "reject": "Sent back",
 	"restore": "Restored an earlier version of",
 }
 
@@ -165,6 +166,10 @@ var routeAction = map[string]routeInfo{
 	"/admin/api/pages/{id}":                                      {Action: "page.update", ObjectType: "page"},
 	"/admin/api/pages/{id}/publish":                              {Action: "page.publish", ObjectType: "page"},
 	"/admin/api/pages/{id}/unpublish":                            {Action: "page.unpublish", ObjectType: "page"},
+	"/admin/api/pages/{id}/submit":                               {Action: "page.submit", ObjectType: "page"},
+	"/admin/api/pages/{id}/withdraw":                             {Action: "page.withdraw", ObjectType: "page"},
+	"/admin/api/pages/{id}/approve":                              {Action: "page.approve", ObjectType: "page"},
+	"/admin/api/pages/{id}/send-back":                            {Action: "page.reject", ObjectType: "page"},
 	"/admin/api/pages/{id}/revisions/{revId}/restore":            {Action: "page.revision.restore", ObjectType: "page"},
 	"/admin/api/snippets/{table}":                                {Action: "snippet.create", ObjectType: "snippet"},
 	"/admin/api/snippets/{table}/{id}":                           {Action: "snippet.update", ObjectType: "snippet"},

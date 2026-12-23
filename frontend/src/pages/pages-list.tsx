@@ -309,7 +309,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
                 <span className="break-all">{r.url || "Not on any site"}</span>
               ),
           },
-          { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} /> },
+          { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} review={r.review} /> },
         ]}
         actions={(r) => (
           <>

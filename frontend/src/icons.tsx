@@ -298,6 +298,13 @@ export const ListIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const ReturnIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+  </Svg>
+);
+
 export const GridIcon = (p: IconProps) => (
   <Svg {...p}>
     <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />

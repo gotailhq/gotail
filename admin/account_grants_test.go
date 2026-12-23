@@ -61,19 +61,19 @@ func TestNobodyGrantsMoreThanTheyHold(t *testing.T) {
 		t.Fatalf("create the smaller group: %d", code)
 	}
 	staff := addAccount(t, env, "staff@test.dev", "staff")
-	publish := rbac.PermPagePublish.Key()
+	edit := rbac.PermPageEdit.Key()
 
-	if code := group(staff, "PUT", "/admin/api/roles/staff", "staff", append(slices.Clone(held), publish)...); code != http.StatusForbidden {
+	if code := group(staff, "PUT", "/admin/api/roles/staff", "staff", append(slices.Clone(held), edit)...); code != http.StatusForbidden {
 		t.Errorf("widening one's own group: %d, want 403", code)
 	}
-	if code := group(staff, "POST", "/admin/api/roles", "helpers", publish); code != http.StatusForbidden {
+	if code := group(staff, "POST", "/admin/api/roles", "helpers", edit); code != http.StatusForbidden {
 		t.Errorf("creating a group with a permission one lacks: %d, want 403", code)
 	}
 	if code := group(staff, "POST", "/admin/api/roles", "helpers", rbac.PermPageView.Key()); code != http.StatusCreated {
 		t.Errorf("creating a group within one's own permissions: %d, want 201", code)
 	}
 	// What the group already holds may stay, and may be taken away.
-	if code := group(staff, "PUT", "/admin/api/roles/editor", "editor", publish, rbac.PermPageView.Key()); code != http.StatusOK {
+	if code := group(staff, "PUT", "/admin/api/roles/editor", "editor", edit, rbac.PermPageView.Key()); code != http.StatusOK {
 		t.Errorf("trimming a group: %d, want 200", code)
 	}
 
@@ -121,7 +121,7 @@ func TestNobodyGrantsMoreThanTheyHold(t *testing.T) {
 			}
 		}
 	}
-	if unavailable[publish] || unavailable[rbac.PermPageView.Key()] || !unavailable[rbac.PermPageDelete.Key()] {
+	if unavailable[edit] || unavailable[rbac.PermPageView.Key()] || !unavailable[rbac.PermPageDelete.Key()] {
 		t.Errorf("greyed-out permissions = %v", unavailable)
 	}
 }

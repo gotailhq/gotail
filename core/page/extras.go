@@ -233,12 +233,12 @@ func Migrate(db *gorm.DB) error {
 	})
 }
 
-// MigrateExtras migrates the tables of the registered page types and of their drafts, and
+// MigrateExtras migrates the tables of the registered page types, drafts and reviews, and
 // their views. On PostgreSQL that is one step for the servers that are running already.
 func MigrateExtras(db *gorm.DB) error {
 	tables := func(db *gorm.DB) error {
-		if err := db.AutoMigrate(&pageDraft{}); err != nil {
-			return fmt.Errorf("page: migrating drafts: %w", err)
+		if err := migrate.Tables(db, &pageDraft{}, &Review{}); err != nil {
+			return fmt.Errorf("page: migrating drafts and reviews: %w", err)
 		}
 		for ct, model := range AllExtrasModels() {
 			if err := migrate.Tables(db.Table(ExtrasTableName(ct)), model); err != nil {

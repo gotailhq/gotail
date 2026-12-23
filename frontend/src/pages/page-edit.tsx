@@ -7,7 +7,8 @@ import { ChangesDialog } from "../changes";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
 import { useFormState } from "../formstate";
-import type { Crumb, FieldView, PageRow } from "../types";
+import { NoteDialog, ReviewBanner } from "../review";
+import type { Crumb, FieldView, PageRow, Review } from "../types";
 import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, UnsavedChangesDialog } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
@@ -16,7 +17,8 @@ import { publish as publishEvent, Slot, type FormScope } from "../extensions";
 import { FormActions, ScopedForm } from "../extension-actions";
 import { SEE_ONLY } from "../record-form";
 
-type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[] };
+// version names the content, so that an approval is about what the reviewer has seen.
+type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null };
 
 // tabsOf groups the fields by tab, in order. The open tab is not in the URL, because
 // unsaved edits block every navigation (useUnsavedChanges).
@@ -43,6 +45,7 @@ export function PageEditPage() {
   const readOnly = !can(PERM.pageEdit);
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [asking, setAsking] = useState<"submit" | "send-back" | null>(null);
   const [openTab, setOpenTab] = useState("");
   // The tab strip, and the scroll position before a tab switch.
   const strip = useRef<HTMLDivElement>(null);
@@ -112,39 +115,30 @@ export function PageEditPage() {
     }
   }
 
-  async function publish() {
+  // act changes the state of the stored draft, so unsaved edits are saved first.
+  async function act(path: string, done: string, body?: (version: string) => unknown) {
     if (!data) return;
     setBusy(true);
     failure.clear();
     try {
-      // Publish acts on the stored draft, so save unsaved edits first.
-      if (form.hasEdits()) await form.submit((body) => api.put(`/pages/${id}`, body));
-      await api.post(`/pages/${id}/publish`, undefined);
-      toast("ok", isLive ? "Changes published" : "Page published");
+      let version = data.version;
+      if (form.hasEdits()) ({ version } = await form.submit((edited) => api.put<{ version: string }>(`/pages/${id}`, edited)));
+      await api.post(`/pages/${id}/${path}`, body?.(version) ?? {});
+      toast("ok", done);
       setBlamedTab("");
-    } catch (err) {
-      failure.show(err, "Failed to publish");
-      if (err instanceof ApiError) openBlamedTab(err.fields);
     } finally {
-      await invalidateApi("/pages"); // also after a refusal: the draft may be saved
+      await invalidateApi("/pages", "/reviews"); // also after a refusal: the draft may be saved
       setBusy(false);
     }
   }
-
-  async function unpublish() {
-    if (!data) return;
-    setBusy(true);
-    failure.clear();
-    try {
-      await api.post(`/pages/${id}/unpublish`, undefined);
-      toast("ok", "Page unpublished");
-      await invalidateApi("/pages");
-    } catch (err) {
-      failure.show(err, "Failed to unpublish");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const refused = (fallback: string) => (err: unknown) => {
+    failure.show(err, fallback);
+    if (err instanceof ApiError) openBlamedTab(err.fields);
+  };
+  const publish = () => act("publish", isLive ? "Changes published" : "Page published").catch(refused("Failed to publish"));
+  const unpublish = () => act("unpublish", "Page unpublished").catch(refused("Failed to unpublish"));
+  const approve = () => act("approve", "Approved and published", (version) => ({ version })).catch(refused("Failed to approve"));
+  const withdraw = () => act("withdraw", "Review withdrawn").catch(refused("Failed to withdraw"));
 
   async function del() {
     if (!data) return;
@@ -164,10 +158,11 @@ export function PageEditPage() {
     );
   }
 
-  const { page, fields } = data;
+  const { page, fields, review } = data;
   const offersUnpublish = page.live && can(PERM.pageUnpublish);
   const upToDate = page.live && !page.has_unpublished_changes && !form.dirty;
   const publishLabel = page.live ? "Publish changes" : "Publish";
+  const maySubmit = !readOnly && review?.status !== "waiting" && !upToDate;
 
   const tabs = tabsOf(fields);
   const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
@@ -205,7 +200,7 @@ export function PageEditPage() {
           </span>
         }
       >
-        <PageStatus live={page.live} />
+        <PageStatus live={page.live} review={review?.status} />
         {page.has_unpublished_changes && (
           <button type="button" title="See what publishing would change" onClick={() => setComparing(true)} className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
             <Chip color="warning" variant="soft">
@@ -219,6 +214,13 @@ export function PageEditPage() {
       </PageHeader>
 
       <FailureBanner failure={failure} />
+      {review && (
+        <ReviewBanner
+          review={review}
+          busy={busy}
+          on={{ see: () => setComparing(true), submit: () => setAsking("submit"), withdraw, approve, sendBack: () => setAsking("send-back") }}
+        />
+      )}
 
       {/* The panels stay mounted while hidden, so that their editors keep their state.
           index.css hides them (.tabs__panel[inert]). */}
@@ -338,6 +340,12 @@ export function PageEditPage() {
                         <Description>Saves the draft and puts it on the site.</Description>
                       </Dropdown.Item>
                     ) : null}
+                    {maySubmit && can(PERM.pagePublish) ? (
+                      <Dropdown.Item id="submit" textValue="Submit for review" onAction={() => setAsking("submit")} className="flex flex-col items-start gap-1">
+                        <Label>Submit for review</Label>
+                        <Description>Somebody else looks at it before it is published.</Description>
+                      </Dropdown.Item>
+                    ) : null}
                     {offersUnpublish ? (
                       <Dropdown.Item
                         id="unpublish"
@@ -355,6 +363,11 @@ export function PageEditPage() {
             )}
           </ButtonGroup>
         )}
+        {maySubmit && !can(PERM.pagePublish) && (
+          <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => setAsking("submit")}>
+            Submit for review
+          </Button>
+        )}
         <ActionButton to={list} variant="outline">
           Back
         </ActionButton>
@@ -367,6 +380,27 @@ export function PageEditPage() {
           note={`This is what publishing would change on the site.${form.dirty ? " Your unsaved edits are not in it." : ""}`}
           same="The saved draft is the same as the published page."
           onClose={() => setComparing(false)}
+        />
+      )}
+      {asking === "submit" && (
+        <NoteDialog
+          title="Submit for review?"
+          text="A reviewer sees the page on the dashboard, and publishes it or sends it back. You can go on editing."
+          label="Note for the reviewer (optional)"
+          confirmLabel="Submit"
+          onClose={() => setAsking(null)}
+          action={(note) => act("submit", "Submitted for review", () => ({ note }))}
+        />
+      )}
+      {asking === "send-back" && (
+        <NoteDialog
+          title="Send it back?"
+          text={`${review?.submitted_by || "The author"} sees your comment on the page and can submit it again.`}
+          label="What has to change"
+          confirmLabel="Send back"
+          required
+          onClose={() => setAsking(null)}
+          action={(comment) => act("send-back", "Sent back", () => ({ comment }))}
         />
       )}
       <UnsavedChangesDialog guard={guard} />

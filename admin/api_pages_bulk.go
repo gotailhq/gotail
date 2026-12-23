@@ -85,7 +85,9 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		base, obj, err := s.findPage(r.Context(), id)
 		if err == nil {
 			result.Title = base.Title
-			result.Message, err = action(s, r.Context(), obj, dest)
+			if err = s.mayTouchLive(r, in.Action, base); err == nil {
+				result.Message, err = action(s, r.Context(), obj, dest)
+			}
 		}
 		if result.OK = err == nil; !result.OK {
 			_, result.Error, _ = s.explain(r, in.Action+" page", err)

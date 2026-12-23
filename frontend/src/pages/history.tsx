@@ -9,6 +9,7 @@ import { useDocumentTitle } from "../hooks";
 import { HistoryIcon } from "../icons";
 import { ListPager, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
+import { ReviewStory } from "../review";
 import { useToast } from "../toast";
 import type { Crumb, Version } from "../types";
 import { ActionButton, EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
@@ -80,6 +81,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
         <EmptyState icon={<HistoryIcon className="size-5" />} title="No versions yet" description={`The first one is kept when somebody saves this ${noun}.`} />
       ) : (
         <>
+          {noun === "page" && <ReviewStory pageId={record.replace("/pages/", "")} />}
           <div className="mb-3 flex min-h-9 flex-wrap items-center gap-2 text-sm">
             {picked.length === 0 ? (
               <MutedText>Tick two versions to compare them.</MutedText>

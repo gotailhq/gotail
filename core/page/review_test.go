@@ -1,0 +1,143 @@
+package page_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/gotailhq/gotail/core/hooks"
+	"github.com/gotailhq/gotail/core/page"
+)
+
+func TestReviewOfAPage(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	hooks.Reset()
+	defer hooks.Reset()
+	var heard []string
+	hear := func(what string) func(context.Context, *SectionPage, hooks.Review) error {
+		return func(_ context.Context, p *SectionPage, r hooks.Review) error {
+			heard = append(heard, fmt.Sprintf("%s %s %d %q %d %q", what, p.Title, r.SubmittedBy, r.Note, r.DecidedBy, r.Comment))
+			return nil
+		}
+	}
+	hooks.AfterSubmit(hear("submitted"))
+	hooks.AfterApprove(hear("approved"))
+	hooks.AfterSendBack(hear("sent back"))
+	const author, reviewer, other = 3, 4, 5
+	p := mustCreate(t, s, root, "news")
+	refused := func(err error, want string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want a refusal with %q", err, want)
+		}
+	}
+	accepted := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func() string {
+		t.Helper()
+		open, err := s.OpenReviews(ctx, []uint{p.ID, root.ID})
+		accepted(err)
+		stored, err := s.GetPage(ctx, p.ID)
+		accepted(err)
+		return fmt.Sprintf("%s, live %v", open[p.ID].Status, stored.Live)
+	}
+
+	refused(s.Approve(ctx, p, reviewer), "not waiting")
+	refused(s.SendBack(ctx, p, reviewer, "No"), "not waiting")
+	refused(s.Withdraw(ctx, p, author), "not waiting")
+	accepted(s.Submit(ctx, p, author, " Please look "))
+	refused(s.Submit(ctx, p, other, ""), "waiting for a review already")
+	refused(s.Approve(ctx, p, author), "Somebody else has to approve")
+	if got := state(); got != "waiting, live false" {
+		t.Errorf("after a refused approval: %s", got)
+	}
+	refused(s.SendBack(ctx, p, reviewer, "  "), "Say what has to change")
+	accepted(s.SendBack(ctx, p, reviewer, "A source, please"))
+	if got := state(); got != "rejected, live false" {
+		t.Errorf("after it was sent back: %s", got)
+	}
+	for account, want := range map[uint]string{author: "0 waiting, 1 sent back", reviewer: "0 waiting, 0 sent back"} {
+		waiting, back, err := s.ReviewsFor(ctx, account)
+		accepted(err)
+		if got := fmt.Sprintf("%d waiting, %d sent back", len(waiting), len(back)); got != want {
+			t.Errorf("account %d has %s, want %s", account, got, want)
+		}
+	}
+	accepted(s.Submit(ctx, p, author, "With a source"))
+	if waiting, back, err := s.ReviewsFor(ctx, author); err != nil || len(waiting)+len(back) != 0 {
+		t.Errorf("the author has %d to decide and %d sent back (error %v), want none", len(waiting), len(back), err)
+	}
+	accepted(s.Approve(ctx, p, reviewer))
+	if got := state(); got != ", live true" {
+		t.Errorf("after the approval: %s", got)
+	}
+	refused(s.Submit(ctx, p, author, ""), "nothing to review")
+
+	p.Title = "News two"
+	accepted(s.SavePage(ctx, p))
+	accepted(s.Submit(ctx, p, author, ""))
+	accepted(s.Withdraw(ctx, p, author))
+	accepted(s.Submit(ctx, p, author, ""))
+	accepted(s.Publish(ctx, p)) // by code
+	if got := state(); got != ", live true" {
+		t.Errorf("publishing leaves the request open: %s", got)
+	}
+
+	reviews, err := s.PageReviews(ctx, p.ID)
+	accepted(err)
+	var history []string
+	for _, r := range reviews {
+		history = append(history, fmt.Sprintf("%s by %d", r.Status, r.DecidedBy))
+	}
+	if got, want := strings.Join(history, ", "), "approved by 0, withdrawn by 3, approved by 4, withdrawn by 4"; got != want {
+		t.Errorf("history: %s, want %s", got, want)
+	}
+	want := []string{
+		`submitted news 3 "Please look" 0 ""`,
+		`sent back news 3 "Please look" 4 "A source, please"`,
+		`submitted news 3 "With a source" 0 ""`,
+		`approved news 3 "With a source" 4 ""`,
+		`submitted News two 3 "" 0 ""`,
+		`submitted News two 3 "" 0 ""`,
+	}
+	if got := strings.Join(heard, "\n"); got != strings.Join(want, "\n") {
+		t.Errorf("the hooks heard\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	}
+
+	accepted(s.Submit(ctx, mustCreate(t, s, p.GetBasePage(), "child"), author, ""))
+	accepted(s.DeletePage(ctx, p.GetBasePage(), true))
+	var left int64
+	if err := s.DB().Model(&page.Review{}).Count(&left).Error; err != nil || left != 0 {
+		t.Errorf("%d reviews are left of deleted pages (error %v)", left, err)
+	}
+}
+
+func TestOnlyOneDecisionCounts(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	for i := range 10 {
+		p := mustCreate(t, s, root, fmt.Sprint("page-", i))
+		if err := s.Submit(ctx, p, 1, ""); err != nil {
+			t.Fatal(err)
+		}
+		results := make([]error, 2)
+		var both sync.WaitGroup
+		both.Go(func() { results[0] = s.Approve(ctx, section(t, s.GetDraft, p.ID), 2) })
+		both.Go(func() { results[1] = s.SendBack(ctx, section(t, s.GetDraft, p.ID), 3, "No") })
+		both.Wait()
+		stored, err := s.GetPage(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (results[0] == nil) == (results[1] == nil) || stored.Live != (results[0] == nil) {
+			t.Fatalf("approve: %v, send back: %v, live %v", results[0], results[1], stored.Live)
+		}
+	}
+}

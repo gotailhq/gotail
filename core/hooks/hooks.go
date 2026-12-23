@@ -35,6 +35,9 @@ const (
 	HookAfterPublish   HookType = "after_publish"
 	HookAfterUnpublish HookType = "after_unpublish"
 	HookAfterMove      HookType = "after_move"
+	HookAfterSubmit    HookType = "after_submit"
+	HookAfterApprove   HookType = "after_approve"
+	HookAfterSendBack  HookType = "after_send_back"
 )
 
 // Refusal is the error of a BeforeSave handler. Its text goes to the editor.

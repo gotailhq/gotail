@@ -347,11 +347,13 @@ export function TableSurface({ children }: { children: ReactNode }) {
   return <div className="table-card">{children}</div>;
 }
 
-export function PageStatus({ live, changed }: { live: boolean; changed?: boolean }) {
+export function PageStatus({ live, changed, review }: { live: boolean; changed?: boolean; review?: string }) {
   return (
     <span className="inline-flex flex-wrap gap-1.5">
       {live ? <Chip color="success" variant="soft">Published</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
       {live && changed && <Chip color="warning" variant="soft">Unpublished changes</Chip>}
+      {review === "waiting" && <Chip color="accent" variant="soft">Waiting for review</Chip>}
+      {review === "rejected" && <Chip color="danger" variant="soft">Sent back</Chip>}
     </span>
   );
 }

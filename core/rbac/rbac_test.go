@@ -90,9 +90,8 @@ func TestAdminFullAccess(t *testing.T) {
 func TestEditorScope(t *testing.T) {
 	env := setup(t)
 	for _, want := range []rbac.Perm{
-		rbac.PermPageCreate, rbac.PermPageEdit, rbac.PermPagePublish,
-		rbac.PermPageUnpublish, rbac.PermPageDelete, rbac.PermSnippetCreate,
-		rbac.PermMediaUpload,
+		rbac.PermPageCreate, rbac.PermPageEdit, rbac.PermPageDelete,
+		rbac.PermSnippetCreate, rbac.PermMediaUpload,
 	} {
 		if !env.en.HasPerm(rbac.RoleEditor, want) {
 			t.Errorf("editor should have %q", want)
@@ -100,7 +99,7 @@ func TestEditorScope(t *testing.T) {
 	}
 	for _, denied := range []rbac.Perm{
 		rbac.PermUserManage, rbac.PermSettingsEdit, rbac.PermPageApprove,
-		rbac.PermAuditView,
+		rbac.PermPagePublish, rbac.PermPageUnpublish, rbac.PermAuditView,
 	} {
 		if env.en.HasPerm(rbac.RoleEditor, denied) {
 			t.Errorf("editor should NOT have %q", denied)
@@ -276,10 +275,10 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(editor.Permissions) != 16 || !editor.IsBuiltIn {
+	if len(editor.Permissions) != 14 || !editor.IsBuiltIn {
 		t.Errorf("editor after reopening = %+v", editor)
 	}
-	if !env.en.HasPerm(rbac.RoleEditor, rbac.PermPagePublish) {
+	if !env.en.HasPerm(rbac.RoleEditor, rbac.PermPageEdit) {
 		t.Error("policies were lost while reopening the store")
 	}
 

@@ -26,6 +26,7 @@ type pageRow struct {
 	TakesPages            bool   `json:"takes_pages"` // some type may be placed below it
 	// Location names the pages above it, set only in the flat listing.
 	Location string `json:"location,omitempty"`
+	Review   string `json:"review,omitempty"` // "waiting", or "rejected" when it was sent back
 }
 
 // apiPagesList lists one level of the page tree: the children of parent_id, or the top
@@ -72,6 +73,10 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	rows := make([]pageRow, len(pages))
 	for i := range pages {
 		rows[i] = rowOf(&pages[i])
+	}
+	if err := s.addReviews(ctx, rows); err != nil {
+		s.fail(w, r, "listing the reviews", err)
+		return
 	}
 	out := H{"rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
 	if flat {
@@ -235,7 +240,13 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "reading the pages above", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": pageFormFields(obj)})
+	review, err := s.openReview(r.Context(), draft.ID)
+	if err != nil {
+		s.fail(w, r, "reading the review", err)
+		return
+	}
+	fields := pageFormFields(obj)
+	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": fields, "version": versionOf(fields), "review": review})
 }
 
 // apiPageUpdate saves a page from raw form values keyed by field name.
@@ -272,7 +283,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordPageRevision(r.Context(), obj, "Draft saved", pageStatus(b))
-	writeJSON(w, http.StatusOK, H{"message": "Draft saved"})
+	writeJSON(w, http.StatusOK, H{"message": "Draft saved", "version": versionOf(pageFormFields(obj))})
 }
 
 // apiPagePublish publishes the current draft as live.
@@ -288,16 +299,20 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"message": "Page published"})
 }
 
-// publish refuses a page that its own form would refuse, such as one just created.
-func (s *Server) publish(ctx context.Context, obj page.PageInterface) error {
+// checkPublishable refuses a page that its own form would refuse, such as one just created.
+func checkPublishable(obj page.PageInterface) error {
 	if _, orphan := obj.(*page.OrphanPage); orphan {
 		return refusal.New("The project no longer has the page type %s. This page can only be moved or deleted.", obj.ContentType())
 	}
 	vals := snapshotStrings(contentSnapshot(pageFormFields(obj)))
-	if err := bindForm(reflect.New(reflectValueOf(obj).Type()), vals, nil, true); err != nil {
+	return bindForm(reflect.New(reflectValueOf(obj).Type()), vals, nil, true)
+}
+
+func (s *Server) publish(ctx context.Context, obj page.PageInterface) error {
+	if err := checkPublishable(obj); err != nil {
 		return err
 	}
-	if err := s.pages.Publish(ctx, obj); err != nil {
+	if err := s.pages.PublishBy(ctx, obj, accountID(ctx)); err != nil {
 		return err
 	}
 	s.markLatestRevisionPublished(ctx, obj)
@@ -343,7 +358,11 @@ func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := deletePage(s, r.Context(), obj, nil); err != nil {
+	err := s.mayTouchLive(r, "delete", obj.GetBasePage())
+	if err == nil {
+		_, err = deletePage(s, r.Context(), obj, nil)
+	}
+	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}

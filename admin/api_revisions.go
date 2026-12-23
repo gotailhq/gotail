@@ -117,12 +117,16 @@ func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageI
 	_ = s.revisions.MarkPublished(ctx, latest.ID)
 }
 
-// revisionAuthors returns the names of the accounts that saved revs, by id.
 func (s *Server) revisionAuthors(ctx context.Context, revs []versioning.Revision) (map[uint]string, error) {
 	ids := make([]uint, len(revs))
 	for i, rev := range revs {
 		ids[i] = rev.CreatedBy
 	}
+	return s.accountNames(ctx, ids)
+}
+
+// accountNames returns the names of accounts by id, or the address of one without a name.
+func (s *Server) accountNames(ctx context.Context, ids []uint) (map[uint]string, error) {
 	var users []struct {
 		ID                         uint
 		FirstName, LastName, Email string

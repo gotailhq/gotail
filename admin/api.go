@@ -132,6 +132,13 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("POST", "/admin/api/pages/{id}/unpublish", s.apiPageUnpublish, rbac.PermPageUnpublish)
 	s.api("DELETE", "/admin/api/pages/{id}", s.apiPageDelete, rbac.PermPageDelete)
 
+	s.api("GET", "/admin/api/reviews", s.apiReviews, rbac.PermPageView)
+	s.api("GET", "/admin/api/pages/{id}/reviews", s.apiPageReviews, rbac.PermPageView)
+	s.api("POST", "/admin/api/pages/{id}/submit", s.apiPageSubmit, rbac.PermPageEdit)
+	s.api("POST", "/admin/api/pages/{id}/withdraw", s.apiPageWithdraw, rbac.PermPageEdit)
+	s.api("POST", "/admin/api/pages/{id}/approve", s.apiPageApprove, rbac.PermPageApprove)
+	s.api("POST", "/admin/api/pages/{id}/send-back", s.apiPageSendBack, rbac.PermPageReject)
+
 	// The permission depends on the action, so the handler checks it (see bulkPagePerms).
 	s.api("POST", "/admin/api/pages/bulk", s.apiPagesBulk)
 

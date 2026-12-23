@@ -71,6 +71,18 @@ export type PageRow = {
   takes_pages: boolean;
   // The titles of the pages above ("Home › Stories"), sent only by the flat listing.
   location?: string;
+  review?: "waiting" | "rejected";
+};
+
+export type Review = {
+  status: "waiting" | "approved" | "rejected" | "withdrawn";
+  submitted_by: string;
+  submitted_at: string;
+  note?: string;
+  decided_by?: string;
+  decided_at?: string;
+  comment?: string;
+  own: boolean; // submitted by the signed-in account
 };
 
 export type MediaImage = {

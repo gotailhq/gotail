@@ -51,6 +51,46 @@ func AfterMove[T any](fn func(ctx context.Context, p T, from, to string) error, 
 	})
 }
 
+// Review is what a handler hears about the review of a page. The accounts are ids.
+type Review struct {
+	SubmittedBy uint
+	Note        string
+	DecidedBy   uint
+	Comment     string // what has to change, when the page is sent back
+}
+
+// AfterSubmit runs when somebody asks for a review of a page.
+func AfterSubmit[T any](fn func(ctx context.Context, p T, r Review) error, models ...Model) {
+	reviewed("AfterSubmit", HookAfterSubmit, fn, models)
+}
+
+// AfterApprove runs when a reviewer has approved a page, after AfterPublish.
+func AfterApprove[T any](fn func(ctx context.Context, p T, r Review) error, models ...Model) {
+	reviewed("AfterApprove", HookAfterApprove, fn, models)
+}
+
+// AfterSendBack runs when a reviewer returns a page to its author.
+func AfterSendBack[T any](fn func(ctx context.Context, p T, r Review) error, models ...Model) {
+	reviewed("AfterSendBack", HookAfterSendBack, fn, models)
+}
+
+func reviewed[T any](name string, hookType HookType, fn func(context.Context, T, Review) error, models []Model) {
+	arg := subjectType(fn)
+	requireModel(name, arg)
+	narrowed := narrow(name, arg, models)
+	file(hookType, entry{
+		match: func(args []any) bool { return len(args) > 1 && narrowed(args[0]) },
+		call: func(ctx context.Context, args []any) error {
+			p, ok := subjectArgument[T](args[0])
+			review, known := args[1].(Review)
+			if !ok || !known {
+				return nil
+			}
+			return fn(ctx, p, review)
+		},
+	})
+}
+
 // generic files one handler for one event.
 func generic[T any](name string, hookType HookType, fn func(context.Context, T) error, models []Model) {
 	arg := subjectType(fn)

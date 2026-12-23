@@ -12,7 +12,7 @@ import (
 
 func ownTables() []string {
 	return []string{
-		"audit_log", "content_index", "pages", "pages_drafts", "redirects", "renditions", "revisions", "role_permissions",
+		"audit_log", "content_index", "pages", "pages_drafts", "page_reviews", "redirects", "renditions", "revisions", "role_permissions",
 		"role_seed_state", "roles", "sessions", "sites", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
 	}
 }
