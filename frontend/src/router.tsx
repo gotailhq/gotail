@@ -31,7 +31,6 @@ import { SnippetsListPage } from "./pages/snippets-list";
 import { UserDetailPage } from "./pages/user-detail";
 import { UserFormPage } from "./pages/user-form";
 import { UsersListPage } from "./pages/users-list";
-import { ScreenHolder } from "./query";
 
 // Screens are not loaded lazily: each is only a few kB.
 
@@ -67,7 +66,6 @@ export const router = createBrowserRouter(
       children: [
         {
           errorElement: <ScreenErrorPage />,
-          element: <ScreenHolder><Outlet /></ScreenHolder>,
           children: [
             { index: true, element: <DashboardPage /> },
             { path: "pages", element: gate(PERM.pageView, <PagesListPage />) },

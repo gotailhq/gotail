@@ -4,6 +4,7 @@ import { Alert, Toast } from "@heroui/react";
 
 import { AuthProvider, useAuth } from "./auth";
 import { accountChanged, install } from "./extensions";
+import { Start } from "./opening";
 import { QueryProvider } from "./query";
 import { router } from "./router";
 
@@ -49,10 +50,12 @@ export function App() {
     <ErrorBoundary>
       <Toast.Provider placement="bottom" />
       <QueryProvider>
-        <AuthProvider>
-          <Extensions />
-          <RouterProvider router={router} />
-        </AuthProvider>
+        <Start>
+          <AuthProvider>
+            <Extensions />
+            <RouterProvider router={router} />
+          </AuthProvider>
+        </Start>
       </QueryProvider>
     </ErrorBoundary>
   );

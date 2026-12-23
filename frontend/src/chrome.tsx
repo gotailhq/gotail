@@ -11,6 +11,7 @@ import { initials } from "./format";
 import { useLastList } from "./hooks";
 import { useSettingTypes, useSnippetTypes } from "./blocks/chooserdata";
 import { typeIcon } from "./cards";
+import { Opening } from "./opening";
 import { useReviews } from "./review";
 import { ActionBarSlotContext, Named } from "./ui";
 import {
@@ -118,6 +119,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
     return () => watch.disconnect();
   }, [barSlot]);
 
+  const can = useCan();
   // When a request fails, its entries are just left out.
   const snippetTypes = useSnippetTypes();
   const settingTypes = useSettingTypes();
@@ -148,8 +150,6 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   }, []);
 
   // Hiding an entry is a convenience: the API checks the permission itself.
-  const can = useCan();
-
   const contentItems: NavItem[] = [
     { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" />, perm: PERM.pageView, badge: (reviews?.waiting.length ?? 0) + (reviews?.sent_back.length ?? 0) },
     { to: "/media", label: "Images", icon: <ImageIcon className="size-4" />, perm: PERM.mediaView },
@@ -339,7 +339,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
         >
           <ActionBarSlotContext.Provider value={barSlot}>
             <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">
-              {children}
+              <Opening>{children}</Opening>
             </div>
             {/* FormActionBar fills this; it is hidden while empty. */}
             <div ref={setBarSlot} className="sticky bottom-0 z-20 empty:hidden" />

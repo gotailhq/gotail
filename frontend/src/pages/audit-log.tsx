@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import { Button, Chip, ListBox, Select, Switch } from "@heroui/react";
 import { download } from "../api";
 import { formatDateTime, parseServerTime } from "../format";
@@ -38,12 +38,11 @@ export function AuditLogPage() {
   const actions = useApiQuery<{ actions: string[] }>("/audit/actions").data?.actions ?? [];
   const filtered = !!q || Object.keys(filters).length > 0;
 
-  function narrow<T>(set: (value: T) => void) {
-    return (value: T) => {
+  const narrow = <T,>(set: (value: T) => void) => (value: T) =>
+    startTransition(() => {
       set(value);
       setPage(1);
-    };
-  }
+    });
 
   // The file holds what the filters let through, and not only this page.
   async function exportCSV() {

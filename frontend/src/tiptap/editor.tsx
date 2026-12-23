@@ -12,7 +12,6 @@ import {
   QuoteIcon, RedoIcon, RuleIcon, StrikeIcon, TableIcon, TrashIcon, UnderlineIcon, UndoIcon,
 } from "../icons";
 import { IconAction } from "../ui";
-import "./editor.css";
 import { Text } from "./text";
 
 export const editor: RichTextEditorSpec = {

@@ -12,7 +12,7 @@ import { andList, count } from "../format";
 import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
 import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable } from "../list";
-import { invalidateApi, useApiQuery, useScreenQuery } from "../query";
+import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
 import type { Crumb, PageRow } from "../types";
 import { ActionButton, ConfirmDialog, EmptyState, ExternalLink, FailureBanner, IconLink, LinkButton, MutedText, PageHeader, PageStatus } from "../ui";
@@ -29,7 +29,7 @@ export function PagesListPage() {
 function PagesLevel({ section }: { section: string }) {
   const search = useListSearch();
   const { q, page } = search;
-  const { data, error, refetch } = useScreenQuery<ListData>(q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page), {
+  const { data, error, refetch } = useApiQuery<ListData>(q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page), {
     placeholderData: keepPreviousData,
   });
   const failure = useFailure(error, "Failed to load pages");

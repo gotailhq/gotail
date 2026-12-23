@@ -1,9 +1,10 @@
 // The signed-in account. The session is a cookie of the Go server, and /admin/api/me
 // answers with the account and its permissions.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { ApiError, api, setMaxUpload } from "./api";
+import { waitForAnswers } from "./opening";
 import { queryClient, useApiQuery } from "./query";
 
 export type User = {
@@ -86,6 +87,9 @@ export const PERM = {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const me = useApiQuery<Me>("/me", { staleTime: 5 * 60_000 });
+  const isShown = useRef(false);
+  useEffect(() => void (isShown.current = true), []);
+  if (me.isPending && !isShown.current) waitForAnswers(Infinity); // nothing can be drawn without the account
 
   useEffect(() => setMaxUpload(me.data?.max_upload_size ?? 0), [me.data]);
 

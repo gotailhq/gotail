@@ -7,7 +7,7 @@ import { CHOOSER_PER_PAGE, listParams } from "./blocks/chooserdata";
 import { count } from "./format";
 import { useFailure, useListSearch } from "./hooks";
 import { EyeIcon, PencilIcon } from "./icons";
-import { useScreenQuery } from "./query";
+import { useApiQuery } from "./query";
 import { IconLink, MutedText, Pager, SearchInput } from "./ui";
 
 export type Column<T> = {
@@ -109,7 +109,7 @@ export function EditLink({ to, name, perm }: { to: string; name: string; perm: s
 // filters are sent along with the search.
 export function useSearchList<D extends { total: number }>(path: string, what: string, opts: { filters?: Record<string, string>; staleTime?: number } = {}) {
   const search = useListSearch();
-  const { data, error, refetch } = useScreenQuery<D>(`${path}?${listParams(search.q, search.page, opts.filters)}`, {
+  const { data, error, refetch } = useApiQuery<D>(`${path}?${listParams(search.q, search.page, opts.filters)}`, {
     placeholderData: keepPreviousData,
     ...(opts.staleTime !== undefined && { staleTime: opts.staleTime }),
   });

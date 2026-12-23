@@ -139,6 +139,7 @@ test("a new group gets its identifier from its name, and keeps its form open whe
   await expect(page.getByRole("checkbox", { name: "Sign in to the admin." })).toBeChecked();
   await page.getByRole("button", { name: "Create group" }).click();
   await expect(page).toHaveURL(/\/groups\/night-writers$/);
+  await expect(save(page)).toBeVisible();
   await identifier.fill("authors");
   await save(page).click();
   await expect(page).toHaveURL(/\/groups\/authors$/);

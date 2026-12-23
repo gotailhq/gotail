@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { RichTextActions } from "../extension-actions";
 import { extras, guard, ownTextEditor, useRegistry, type RichText, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
 import { useLatest } from "../hooks";
+import { useLoaded } from "../opening";
 import type { Features } from "../types";
 import { ErrorBanner } from "../ui";
 import { ImageDialog, LinkDialog, lookUp } from "./link-dialogs";
@@ -15,16 +16,6 @@ export const ReadOnly = createContext(false);
 let builtIn: RichTextEditorSpec | undefined;
 export const loadEditor = async () => ownTextEditor() ?? (builtIn ??= (await import("../tiptap/editor")).editor);
 
-function useSpec() {
-  const own = useRegistry().richTextEditor;
-  const [loaded, setLoaded] = useState(builtIn);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!own && !loaded) loadEditor().then(setLoaded, () => setFailed(true));
-  }, [own, loaded]);
-  return { spec: own ?? loaded, failed };
-}
-
 type Asked = { kind: "link" | "image"; now?: string; onClose: (chosen: any) => void };
 
 type Props = { html: string; onChange: (html: string) => void; label: string; name?: string; features?: Features };
@@ -32,7 +23,9 @@ type Props = { html: string; onChange: (html: string) => void; label: string; na
 export function RichTextEditor({ html, onChange, label, name = "", features }: Props) {
   const readOnly = useContext(ReadOnly);
   const allows = (feature: string) => (!features?.only || features.only.includes(feature)) && !features?.without?.includes(feature);
-  const { spec, failed } = useSpec();
+  const own = useRegistry().richTextEditor;
+  const { part, failed } = useLoaded("text editor", own ?? builtIn, loadEditor);
+  const spec = own ?? part;
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<RichTextHandle>(undefined);
   const value = useRef(html); // what the editor has

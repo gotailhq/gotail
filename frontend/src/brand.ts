@@ -1,5 +1,5 @@
 import logoUrl from "./assets/gotail-logo.svg";
-import markUrl from "./assets/gotail-mark.svg";
+import markUrl from "./assets/gotail-mark.svg?inline"; // a file would come later than the rest
 
 // Config.AdminName and Config.AdminLogo of the project, if it has them.
 const own = document.querySelector<HTMLMetaElement>('meta[name="gotail-brand"]');

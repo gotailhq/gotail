@@ -82,6 +82,7 @@ test("the sidebar collapses to icons, and stays that way", async ({ page }) => {
   await page.getByRole("button", { name: "Collapse the sidebar" }).click();
   await expect.poll(width).toBe(64);
   await page.reload();
+  await expect(page.locator("#picture")).toHaveCount(0);
   expect(await width()).toBe(64);
   await expect(card).toBeInViewport({ ratio: 1 });
   const images = page.getByRole("link", { name: "Images" });

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./index.css";
+import "./tiptap/editor.css";
 import { App } from "./app";
 import { loadEditor } from "./blocks/richtext";
 import { load } from "./lazy-controls";

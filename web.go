@@ -87,7 +87,7 @@ func (b brand) write(html []byte) []byte {
 	}
 	if b.logo != "" {
 		logo := template.HTMLEscapeString(b.logo)
-		fill = append(fill, `data-logo=""`, `data-logo="`+logo+`"`, `<link rel="icon" href="/admin/favicon.ico" />`, `<link rel="icon" href="`+logo+`" />`)
+		fill = append(fill, `data-logo=""`, `data-logo="`+logo+`"`, `<link rel="icon" href="/admin/favicon.ico" />`, `<link rel="preload" as="image" href="`+logo+`" /><link rel="icon" href="`+logo+`" />`)
 	}
 	return []byte(strings.NewReplacer(fill...).Replace(string(html)))
 }

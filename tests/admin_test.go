@@ -225,7 +225,7 @@ func TestAdminAssetsHaveTheirType(t *testing.T) {
 		"index.js":           "text/javascript",
 		"shared-controls.js": "text/javascript", // loaded by the date and number fields
 		"index.css":          "text/css",
-		"gotail-mark.svg":    "image/svg+xml",
+		"gotail-logo.svg":    "image/svg+xml",
 	} {
 		w := serveAdmin(app, script[1]+name)
 		if ct := w.Header().Get("Content-Type"); w.Code != http.StatusOK || !strings.HasPrefix(ct, want) {

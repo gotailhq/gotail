@@ -1,0 +1,68 @@
+import type { Page } from "@playwright/test";
+import { editor, expect, test } from "./site";
+
+async function holdAnswers(page: Page) {
+  let go = () => {};
+  const gate = new Promise<void>((open) => (go = open));
+  await page.route("**/admin/api/**", async (route) => {
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  return () => go();
+}
+
+test("a reload shows the screen from before until the new one is complete", async ({ page }) => {
+  await page.goto("./users");
+  await expect(page.getByRole("link", { name: "admin@example.com" }).first()).toBeVisible();
+  const go = await holdAnswers(page);
+  await page.reload();
+  const picture = page.locator("#picture");
+  await expect(picture.locator("tbody")).toContainText("admin@example.com");
+  await expect(picture).toHaveJSProperty("inert", true);
+  await expect(page).toHaveTitle(/^Users · /);
+  await expect(page.locator("#root")).toBeEmpty();
+  go();
+  await expect(picture).toHaveCount(0);
+  await expect(page.locator("#root tbody")).toContainText("admin@example.com");
+});
+
+test("a typed password is not kept for a reload", async ({ page }) => {
+  await page.goto("./users/new");
+  await page.getByRole("textbox", { name: /^Email/ }).fill("new@example.com");
+  await page.getByLabel(/^Password/).fill("a-secret-word");
+  await holdAnswers(page);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  const html = await page.locator("#picture").innerHTML();
+  expect(html).toContain("new@example.com");
+  expect(html).not.toContain("a-secret-word");
+});
+
+test("nothing of the admin is kept after signing out", async ({ page, context }) => {
+  await page.goto("./users");
+  await expect(page.locator("#root tbody")).toContainText("admin@example.com");
+  await context.clearCookies(); // as when it has expired
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.locator("#picture")).toHaveCount(0);
+  await page.reload();
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+});
+
+test("a screen that is opened for the first time appears in one piece", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  const gaps = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    const look = () => document.querySelectorAll("#root .animate-pulse").forEach((el) => seen.push(el.className));
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+    return seen;
+  });
+  await page.evaluate((to) => (window as any).gotailAdmin.navigate(to), path);
+  await expect(editor(page)).toHaveText("Text");
+  await expect(page.getByRole("textbox", { name: "Rating" })).toHaveValue("3");
+  await page.getByRole("link", { name: "Users" }).click();
+  await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
+  expect(await gaps.jsonValue()).toEqual([]);
+});
