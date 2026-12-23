@@ -477,7 +477,8 @@ function useHost(what: string, spec: unknown, draw: (el: HTMLElement) => Cleanup
 function useEditorHost(what: string, spec: BlockEditorSpec | FieldEditorSpec, value: unknown, onChange: (v: unknown) => void, view?: FieldView) {
   const [changes, sent] = useOutside(value);
   const send = useLatest((v: unknown) => {
-    const next = view?.kind === "checkbox" ? (v ? "1" : "") : view ? (v ?? "") : v; // as the form keeps it
+    const text = v === null || v === undefined || Number.isNaN(v) ? "" : String(v);
+    const next = view?.kind === "checkbox" ? (v ? "1" : "") : view ? text : v; // as the form keeps it
     sent(next);
     onChange(next);
   });
@@ -583,21 +584,6 @@ export function useScreenWatch() {
   useEffect(() => {
     publish("screen", { path: pathname });
   }, [pathname]);
-}
-
-export function ExtensionNavItem({ item, active, onNavigate }: { item: NavSpec; active: boolean; onNavigate: () => void }) {
-  return (
-    <Link
-      to={item.to}
-      onClick={onNavigate}
-      className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ${
-        active ? "bg-white/10 text-white" : "text-zinc-400 hover:bg-white/10 hover:text-white"
-      }`}
-    >
-      <ExtensionIcon />
-      <span className="truncate">{item.label}</span>
-    </Link>
-  );
 }
 
 export function ExtensionIcon({ className }: { className?: string }) {

@@ -1,5 +1,5 @@
 import { act, screen, waitFor } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { openAdmin } from "../../test/admin";
 import { answer } from "../../test/server";
 import type { RichText, RichTextEditorSpec } from "../extensions";
@@ -92,4 +92,38 @@ it.each([
   act(() => void document.dispatchEvent(new Event("selectionchange")));
   const names = ["Shout", "Replace all", "Later"];
   await waitFor(() => expect(names.filter((name) => screen.queryByRole("button", { name }))).toEqual(want));
+});
+
+it("the save event tells what was sent, also when the text changes right after", async () => {
+  const told = vi.fn();
+  act(() => gotail.on("save", told));
+  register("registerRichTextAction", {
+    key: "sign",
+    label: "Sign",
+    run: ({ richText, save }: { richText: RichText; save: () => Promise<void> }) => {
+      richText.setHTML("signed");
+      const saved = save();
+      richText.setHTML("signed twice");
+      return saved;
+    },
+  });
+  const { user } = await openPage({ only: ["sign"] });
+  const sent = answer("put", "/pages/7", {});
+  await user.click(screen.getByRole("button", { name: "Sign" }));
+  await screen.findByText("Draft saved");
+  expect(told).toHaveBeenCalledOnce();
+  expect(told.mock.calls[0][0].data).toEqual(sent[0].body);
+});
+
+it("a script's own editor that fails does not take the form with it", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const selection = () => {
+    throw new Error("nothing is selected");
+  };
+  register("registerRichTextEditor", { render: (el, ctx) => ({ ...plain.render(el, ctx), selection }) } satisfies RichTextEditorSpec);
+  const { user, area, save } = await openPage();
+  await user.type(area, "!");
+  expect(await save()).toBe("one two!");
+  expect(error).toHaveBeenCalledWith("gotailAdmin: rich text editor failed", new Error("nothing is selected"));
+  error.mockRestore();
 });

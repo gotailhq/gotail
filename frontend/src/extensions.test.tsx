@@ -318,6 +318,17 @@ describe("a script's own editor", () => {
     expect(render).toHaveBeenCalledOnce();
   });
 
+  it("may send a number for a number field", async () => {
+    const sends: ((v: unknown) => void)[] = [];
+    register("registerFieldEditor", "fx.number", { render: (_: HTMLElement, { onChange }: any) => void sends.push(onChange) });
+    const { user, sent } = await openPage("fx.Counted", [{ name: "stars", label: "Stars", kind: "fx.number", value: "3" }]);
+    for (const [value, text] of [[4, "4"], [NaN, ""]] as const) {
+      act(() => sends[0](value));
+      await user.click(button("Save draft"));
+      await waitFor(() => expect(sent.at(-1)?.body).toEqual({ stars: text }));
+    }
+  });
+
   it.each([
     ["field", "registerFieldEditor", { name: "tone", label: "Tone", kind: "fx.tone", value: "" }],
     ["block", "registerBlockEditor", { name: "tone", label: "Tone", kind: "stream", value: '{"items":[{"type":"fx.tone","value":""}]}', allowed_blocks: [{ ...view, type: "fx.tone" }] }],
@@ -333,6 +344,18 @@ describe("a script's own editor", () => {
     expect(document.querySelector(".tone")).toHaveValue("warm");
     expect(render).toHaveBeenCalledOnce();
   });
+});
+
+it("the save event also tells of edits that are saved before publishing", async () => {
+  const saved = vi.fn();
+  register("on", "save", saved);
+  answer("post", "/pages/7/publish", {});
+  const { user } = await openPage("fx.Published");
+  await user.type(screen.getByLabelText("Title"), "!");
+  await user.click(button("Publishing actions"));
+  await user.click(await screen.findByRole("menuitem", { name: /^Publish/ }));
+  await says("Page published");
+  expect(saved).toHaveBeenCalledExactlyOnceWith({ id: "7", type: "fx.Published", data: { title: "About!" } });
 });
 
 it("two editors of one block may send in the same moment", async () => {

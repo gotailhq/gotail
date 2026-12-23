@@ -91,6 +91,12 @@ export function PageEditPage() {
   const publicPath = data?.page.url;
   const isLive = !!data?.page.live;
 
+  async function saveDraft() {
+    let sent = {};
+    await submit((body, version) => api.put(`/pages/${id}${version}`, (sent = body)));
+    publishEvent("save", { id, type: data!.page.type, data: { ...sent } });
+  }
+
   async function save() {
     if (!data || busy || readOnly) return;
     if (!form.dirty) {
@@ -100,11 +106,9 @@ export function PageEditPage() {
     }
     setBusy(true);
     failure.clear();
-    const saved = { ...form.values };
     try {
-      await submit((body, version) => api.put(`/pages/${id}${version}`, body));
+      await saveDraft();
       toast("ok", "Draft saved");
-      publishEvent("save", { id, type: data.page.type, data: saved });
       setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
@@ -121,7 +125,7 @@ export function PageEditPage() {
     failure.clear();
     try {
       if (isAboutContent) {
-        if (form.dirty) await submit((edited, version) => api.put(`/pages/${id}${version}`, edited));
+        if (form.dirty) await saveDraft();
         await send((version) => api.post(`/pages/${id}/${path}${version}`, body));
       } else await api.post(`/pages/${id}/${path}`, body);
       toast("ok", done);

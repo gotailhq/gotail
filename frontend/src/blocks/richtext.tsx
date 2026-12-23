@@ -76,14 +76,14 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
   useEffect(() => {
     if (html === value.current) return;
     value.current = html;
-    handle.current?.setValue(html);
+    guard("rich text editor", () => handle.current?.setValue(html));
   }, [html]);
 
   // What a registered action is given.
   const build = (): RichText => ({
     name,
     html: value.current,
-    selection: handle.current?.selection() ?? "",
+    selection: guard("rich text editor", () => handle.current?.selection()) ?? "",
     setHTML: (next) => {
       handle.current?.setValue(next);
       send(next);
