@@ -1,0 +1,479 @@
+package tests
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/richtext"
+	"github.com/gotailhq/gotail/core/search"
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"github.com/gotailhq/gotail/internal/testutil"
+)
+
+// Drives a draft through the admin's API and watches what a visitor gets.
+func TestDraftStaysOffThePublicSite(t *testing.T) {
+	env := newEnv(t)
+	_, root, err := env.app.SiteRoot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := fmt.Sprintf("/admin/api/pages/%d", root.ID)
+	call := func(method, path, body string) map[string]any {
+		t.Helper()
+		w, out := env.do(t, method, path, body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body.String())
+		}
+		return out
+	}
+	visitorSees := func(step, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		env.app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: a visitor gets %d %q, want %q", step, w.Code, w.Body.String(), want)
+		}
+		hits, err := env.app.Search().Search(context.Background(), want, search.SearchOptions{Limit: 5})
+		if err != nil || len(hits) != 1 {
+			t.Errorf("%s: searching %q found %+v, error %v", step, want, hits, err)
+		}
+	}
+	editorSees := func(step, want string) {
+		t.Helper()
+		out := call("GET", api, "")
+		if fields := fmt.Sprint(out["fields"]); !strings.Contains(fields, want) {
+			t.Errorf("%s: the editor does not show %q: %s", step, want, fields)
+		}
+	}
+
+	call("PUT", api, `{"title":"First","slug":"home","body":"firstbody"}`)
+	call("POST", api+"/publish", "")
+	visitorSees("published", "firstbody")
+
+	call("PUT", api, `{"title":"Second","slug":"start","body":"secondbody"}`)
+	visitorSees("draft saved", "firstbody")
+	editorSees("draft saved", "secondbody")
+	if hits, _ := env.app.Search().Search(context.Background(), "secondbody", search.SearchOptions{Limit: 5}); len(hits) != 0 {
+		t.Errorf("the draft can be found by searching: %+v", hits)
+	}
+
+	call("POST", api+"/publish", "")
+	visitorSees("draft published", "secondbody")
+
+	revisions := call("GET", api+"/revisions", "")["rows"].([]any)
+	first := ""
+	for _, r := range revisions {
+		id := fmt.Sprint(r.(map[string]any)["id"])
+		if d := call("GET", api+"/revisions/diff?from=current&to="+id, ""); strings.Contains(fmt.Sprint(d["changes"]), "firstbody") {
+			first = id
+		}
+	}
+	call("POST", api+"/revisions/"+first+"/restore", "")
+	visitorSees("old revision restored", "secondbody")
+	editorSees("old revision restored", "firstbody")
+	call("POST", api+"/publish", "")
+	visitorSees("restored revision published", "firstbody")
+}
+
+type blocksBody struct{}
+
+func (blocksBody) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.BlockQuoteBlock{}}
+}
+
+type blocksPage struct {
+	page.BasePage `gorm:"embedded"`
+	Body          streamfield.Schema[blocksBody] `json:"body"`
+}
+
+func (blocksPage) ContentType() string { return "e2e.BlocksPage" }
+
+func (blocksPage) AllowedParentTypes() []string { return nil }
+
+func (blocksPage) AllowedChildTypes() []string { return nil }
+
+func (blocksPage) TemplatePath() string { return blocksTemplatePath }
+
+var blocksTemplatePath string
+
+func TestSavedBlocksReachThePublicPage(t *testing.T) {
+	blocksTemplatePath = filepath.Join(t.TempDir(), "blocks.html")
+	if err := os.WriteFile(blocksTemplatePath, []byte(`<main>{{.Body.Content}}</main>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := newEnv(t, &blocksPage{})
+	_, home, err := env.app.SiteRoot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, out := env.do(t, "POST", "/admin/api/pages",
+		fmt.Sprintf(`{"parent":"%d","content_type":"e2e.BlocksPage","title":"Blocks","slug":"blocks"}`, home.ID))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	api := fmt.Sprint("/admin/api/pages/", out["id"])
+
+	_, out = env.do(t, "GET", api, "")
+	offered := ""
+	for _, raw := range out["fields"].([]any) {
+		if f := raw.(map[string]any); f["name"] == "body" {
+			offered = toString(f["kind"])
+			for _, b := range f["allowed_blocks"].([]any) {
+				offered += " " + toString(b.(map[string]any)["type"])
+			}
+		}
+	}
+	if offered != "stream rich_text block_quote" {
+		t.Errorf("the body is offered as %q", offered)
+	}
+
+	save := func(items string) (*httptest.ResponseRecorder, map[string]any) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"title": "Blocks", "slug": "blocks", "body": `{"items":[` + items + `]}`})
+		return env.do(t, "PUT", api, string(body))
+	}
+	if w, _ := save(`{"type":"block_quote","value":{"content":"A quote","citation":"Ada"}},{"type":"rich_text","value":{"html":"<p>Some <b>bold</b> text</p>"}}`); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
+	}
+	for _, blockType := range []string{"no_such_block", "char"} {
+		if w, out := save(`{"type":"` + blockType + `","value":{"value":"x"}}`); w.Code != http.StatusBadRequest || fmt.Sprint(out["fields"]) != "[body]" {
+			t.Errorf("a %s block: %d %s, want 400 blaming body", blockType, w.Code, w.Body.String())
+		}
+	}
+	if w, _ := env.do(t, "POST", api+"/publish", ""); w.Code != http.StatusOK {
+		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	env.app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/blocks", nil))
+	quote, text, _ := strings.Cut(w.Body.String(), "Some <b>bold</b> text")
+	if w.Code != http.StatusOK || !strings.Contains(quote, "A quote") || text == "" {
+		t.Errorf("a visitor gets %d %q, want the quote and then the text", w.Code, w.Body.String())
+	}
+}
+
+func TestChooserResolversAreInstalled(t *testing.T) {
+	page.ResetPageTypes()
+	page.RegisterPageType(&webTestPage{}) // templated: the public site is mounted
+	page.RegisterPageType(&apiOnlyPage{}) // not templated: content with no URL
+	defer streamfield.SetDefaultResolvers(streamfield.Resolvers{})
+
+	app, err := gotail.New(gotail.Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Choosers", MediaDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+
+	ctx := context.Background()
+	info := streamfield.ResolversFrom(ctx).PageInfo
+	if info == nil {
+		t.Fatal("no page-info resolver: a constrained page chooser could not check anything")
+	}
+	if streamfield.ResolversFrom(ctx).DocumentType == nil || streamfield.ResolversFrom(ctx).ImageType == nil {
+		t.Error("no media-type resolver: a constrained document or image chooser could not check anything")
+	}
+
+	store := page.NewStore(app.DB())
+	site, err := store.FindDefaultSite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := store.GetPage(ctx, site.RootPageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	contentType, live, err := info(ctx, home.ID)
+	if err != nil || contentType != home.ContentType || live != home.Live {
+		t.Errorf("page info = %q/%v (%v), want %q/%v", contentType, live, err, home.ContentType, home.Live)
+	}
+
+	create := func(p page.PageInterface, publish bool) *page.BasePage {
+		t.Helper()
+		if err := store.CreatePage(ctx, home, p); err != nil {
+			t.Fatal(err)
+		}
+		if publish {
+			if err := store.Publish(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := store.GetPage(ctx, p.GetBasePage().ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	accepted := &webTestPage{}
+	accepted.Title, accepted.Slug = "Accepted", "accepted"
+	livePage := create(accepted, true)
+
+	draft := &webTestPage{}
+	draft.Title, draft.Slug = "Draft", "draft"
+	draftPage := create(draft, false)
+
+	other := &apiOnlyPage{}
+	other.Title, other.Slug = "Other", "other"
+	otherPage := create(other, true)
+
+	if _, ok := streamfield.LookupBlock("page_chooser.webtest"); !ok {
+		blocks.RegisterPageChooser("page_chooser.webtest", &webTestPage{})
+	}
+
+	render := func(id uint) (string, error) {
+		t.Helper()
+		b, ok := streamfield.LookupBlock("page_chooser.webtest")
+		if !ok {
+			t.Fatal("page_chooser.webtest is not registered")
+		}
+		if err := json.Unmarshal(streamfield.ObjectPayload(b, []byte(strconv.FormatUint(uint64(id), 10))), b); err != nil {
+			t.Fatal(err)
+		}
+		out, err := b.RenderPublic(ctx)
+		return string(out), err
+	}
+
+	out, err := render(livePage.ID)
+	if err != nil || !strings.Contains(out, "href=") || !strings.Contains(out, "accepted") {
+		t.Errorf("an accepted live page rendered %q, %v", out, err)
+	}
+
+	if out, err := render(draftPage.ID); err != nil || out != "" {
+		t.Errorf("a draft rendered %q, %v (want nothing, no error)", out, err)
+	}
+
+	if out, err := render(otherPage.ID); err != nil || out != "" {
+		t.Errorf("a page of another type rendered %q, %v (want nothing, no error)", out, err)
+	}
+
+	// A broken reference is reported, not hidden.
+	if _, err := render(9999); err == nil {
+		t.Error("a missing page should be reported")
+	}
+
+	img := &media.Image{Title: "Holiday", File: "holiday.png", MimeType: "image/png"}
+	if err := app.DB().Create(img).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := media.DocumentRef(img.ID).HTML(); got != "" {
+		t.Errorf("a missing document shows the image with its id: %s", got)
+	}
+	if typ, err := streamfield.ResolversFrom(ctx).DocumentType(ctx, img.ID); err == nil {
+		t.Errorf("a missing document has the type of the image with its id: %s", typ)
+	}
+}
+
+func TestPublicSiteErrorPages(t *testing.T) {
+	page.ResetPageTypes()
+	page.RegisterPageType(&webTestPage{}) // templated: the public site is mounted
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "templates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("templates/404.html", `<title>{{.Title}}</title><p>Nowhere: {{.Path}}</p>`)
+
+	t.Chdir(dir)
+
+	newApp := func(cfg gotail.Config) (*gotail.App, http.Handler) {
+		t.Helper()
+		cfg.DB = testutil.NewMemoryDB(t)
+		if cfg.MediaDir == "" {
+			cfg.MediaDir = t.TempDir()
+		}
+		app, err := gotail.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { app.Close() })
+		app.Setup()
+		return app, app.Handler()
+	}
+
+	get := func(engine http.Handler, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		return w
+	}
+
+	_, engine := newApp(gotail.Config{SecretKey: testutil.SecretKey, SiteName: "Error Test"})
+	w := get(engine, "/nowhere")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("content-type = %q", ct)
+	}
+	if body := w.Body.String(); !strings.Contains(body, "<title>404 Not Found</title>") || !strings.Contains(body, "Nowhere: /nowhere") {
+		t.Errorf("404 body = %s", body)
+	}
+
+	// Without a template of its own the project gets the shipped page.
+	t.Chdir(t.TempDir())
+	_, engine = newApp(gotail.Config{SecretKey: testutil.SecretKey})
+	w = get(engine, "/nowhere")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", w.Code)
+	}
+	if body := w.Body.String(); !strings.Contains(body, "This page could not be found") {
+		t.Errorf("shipped 404 = %s", body)
+	}
+}
+
+type retiredPage struct {
+	page.BasePage `gorm:"embedded"`
+	Body          string `json:"body"`
+}
+
+func (retiredPage) ContentType() string { return "e2e.RetiredPage" }
+
+func (retiredPage) AllowedParentTypes() []string { return nil }
+
+func (retiredPage) AllowedChildTypes() []string { return nil }
+
+func (retiredPage) TemplatePath() string { return e2eTemplatePath }
+
+func TestPagesOfATypeThatIsGone(t *testing.T) {
+	env := newEnv(t, &retiredPage{})
+	for _, slug := range []string{"news", "more"} {
+		id := env.must(t, "POST", "pages", `{"parent":"2","content_type":"e2e.RetiredPage","title":"News","slug":"`+slug+`"}`)["id"]
+		env.must(t, "PUT", fmt.Sprint("pages/", id), `{"title":"News","slug":"`+slug+`","body":"x"}`)
+		env.must(t, "POST", fmt.Sprintf("pages/%v/publish", id), "")
+	}
+	page.ResetPageTypes()
+	page.RegisterPageType(&page.RootPage{})
+	page.RegisterPageType(&e2ePage{})
+	if w := visit(env.app, "/news"); w.Code != http.StatusNotFound {
+		t.Errorf("a visitor gets %d, want 404", w.Code)
+	}
+	env.must(t, "GET", "pages/3", "")
+	if w, out := env.do(t, "POST", "/admin/api/pages/3/publish", ""); w.Code != 400 || out["error"] == nil {
+		t.Errorf("publishing it: %d %v", w.Code, out)
+	}
+	if w, out := env.do(t, "PUT", "/admin/api/pages/3", `{"title":"News","slug":"news"}`); w.Code != 400 || out["error"] == nil {
+		t.Errorf("saving it: %d %v", w.Code, out)
+	}
+	version := env.must(t, "GET", "pages/3/revisions", "")["rows"].([]any)[0].(map[string]any)["id"]
+	env.must(t, "GET", "pages/3/revisions/diff?from=published&to=current", "")
+	env.must(t, "GET", fmt.Sprintf("pages/3/revisions/diff?from=current&to=%v", version), "")
+	if w, out := env.do(t, "POST", fmt.Sprintf("/admin/api/pages/3/revisions/%v/restore", version), ""); w.Code != 400 || out["error"] == nil {
+		t.Errorf("restoring it: %d %v", w.Code, out)
+	}
+	env.must(t, "POST", "pages/4/unpublish", "")
+	if out := env.must(t, "POST", "pages/bulk", `{"action":"move","ids":[4],"parent":3}`); fmt.Sprint(out["results"].([]any)[0].(map[string]any)["ok"]) != "true" {
+		t.Errorf("moving it: %v", out)
+	}
+	env.must(t, "DELETE", "pages/3", "")
+}
+
+func TestADraftDoesNotTouchTheSitemap(t *testing.T) {
+	env := newEnv(t)
+	lastmod := func() string {
+		return regexp.MustCompile(`<lastmod>.*?</lastmod>`).FindString(visit(env.app, "/sitemap.xml").Body.String())
+	}
+	env.must(t, "PUT", "pages/2", `{"title":"Home","slug":"home","body":"First"}`)
+	env.must(t, "POST", "pages/2/publish", "")
+	before := lastmod()
+	time.Sleep(1100 * time.Millisecond)
+	env.must(t, "PUT", "pages/2", `{"title":"Home","slug":"home","body":"Only a draft"}`)
+	if after := lastmod(); before == "" || after != before {
+		t.Errorf("a draft moved the date in the sitemap from %s to %s", before, after)
+	}
+}
+
+func TestTheHistoryKeepsAnUnpublishing(t *testing.T) {
+	env := newEnv(t)
+	env.must(t, "PUT", "pages/2", `{"title":"Home","slug":"home","body":"First"}`)
+	for _, step := range []string{"publish", "unpublish", "publish"} {
+		env.must(t, "POST", "pages/2/"+step, "")
+	}
+	var history []string
+	for _, r := range env.must(t, "GET", "pages/2/revisions", "")["rows"].([]any) {
+		history = append(history, fmt.Sprint(r.(map[string]any)["status"]))
+	}
+	if !slices.Equal(history, []string{"published", "unpublished", "published"}) {
+		t.Errorf("the history says %v", history)
+	}
+}
+
+func TestALinkFollowsItsPage(t *testing.T) {
+	env := newStories(t, `{{.Text.HTML}}`)
+	add := func(slug, text string) string {
+		t.Helper()
+		id := env.must(t, "POST", "pages", fmt.Sprintf(`{"parent":"2","content_type":"e2e.StoryPage","title":%q,"slug":%q}`, slug, slug))["id"]
+		env.must(t, "PUT", fmt.Sprint("pages/", id), fmt.Sprintf(`{"title":%q,"slug":%q,"text":%q}`, slug, slug, text))
+		env.must(t, "POST", fmt.Sprintf("pages/%v/publish", id), "")
+		return fmt.Sprint(id)
+	}
+	times := add("times", "<p>Every hour</p>")
+	add("home-story", fmt.Sprintf(`<p>See the <a href="page:%s#winter">times</a>.</p>`, times))
+	shows := func(want string) {
+		t.Helper()
+		if got := strings.TrimSpace(visit(env.app, "/home-story").Body.String()); got != want {
+			t.Errorf("the page shows %s, want %s", got, want)
+		}
+	}
+	shows(`<p>See the <a href="/times#winter">times</a>.</p>`)
+	env.must(t, "PUT", "pages/"+times, `{"title":"Timetable","slug":"timetable","text":"<p>Every hour</p>"}`)
+	env.must(t, "POST", "pages/"+times+"/publish", "")
+	shows(`<p>See the <a href="/timetable#winter">times</a>.</p>`)
+	env.must(t, "POST", "pages/"+times+"/unpublish", "")
+	shows(`<p>See the times.</p>`)
+	env.must(t, "POST", "pages/"+times+"/publish", "")
+	shows(`<p>See the <a href="/timetable#winter">times</a>.</p>`)
+	env.must(t, "DELETE", "pages/"+times, "")
+	shows(`<p>See the times.</p>`)
+
+	if found := fmt.Sprint(env.must(t, "GET", "search?q=page", "")["results"]); strings.Contains(found, "home-story") {
+		t.Errorf("the search finds a reference: %s", found)
+	}
+}
+
+type loud struct{ richtext.TiptapBackend }
+
+func (l loud) HTML(ctx context.Context, stored string) (template.HTML, error) {
+	out, err := l.TiptapBackend.HTML(ctx, stored)
+	return template.HTML(strings.ReplaceAll(string(out), "<p>", `<p class="loud">`)), err
+}
+
+func (loud) Editor() (script, style []byte) {
+	return []byte("gotailAdmin.registerRichTextEditor({ render: function () {} });"), []byte(".loud {}")
+}
+
+func TestAProjectBringsItsOwnRichText(t *testing.T) {
+	app := adminExtrasApp(t, gotail.Config{RichText: loud{}})
+	t.Cleanup(func() { richtext.UseDefaultBackend(nil) })
+	if got := richtext.RichText("<p>Hi</p><script>x</script>").HTML(); got != `<p class="loud">Hi</p>` {
+		t.Errorf("shown as %s", got)
+	}
+	admin := serveAdmin(app, "/admin/").Body.String()
+	for _, name := range []string{"rich-text.js", "rich-text.css"} {
+		if !strings.Contains(admin, name) {
+			t.Errorf("the admin does not load %s", name)
+		}
+	}
+}

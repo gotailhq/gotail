@@ -1,0 +1,250 @@
+package tests
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/cache"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/richtext"
+	"github.com/gotailhq/gotail/internal/testutil"
+)
+
+// newCacheEnv returns an app, a store and the page the default site points at.
+func newCacheEnv(t *testing.T) (*gotail.App, *page.Store, *page.BasePage) {
+	t.Helper()
+	page.ResetPageTypes()
+	page.RegisterPageType(&e2ePage{})
+
+	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, SiteName: "Cache"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	app.Setup()
+
+	store := page.NewStore(app.DB())
+	site, err := store.FindDefaultSite(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteHome, err := store.GetPage(context.Background(), site.RootPageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app, store, siteHome
+}
+
+func TestPageURLReflectsSiteChange(t *testing.T) {
+	_, store, home := newCacheEnv(t)
+	ctx := context.Background()
+	other := mkPage(t, store, home, "Other", "other")
+
+	// Prime the cache.
+	if got := other.GetURL(); got != "/other" {
+		t.Fatalf("initial URL = %q, want /other", got)
+	}
+
+	site, err := store.FindDefaultSite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.RootPageID = other.ID
+	if err := store.UpdateSite(ctx, *site); err != nil {
+		t.Fatal(err)
+	}
+
+	reloaded, err := store.GetPage(ctx, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.GetURL(); got != "/" {
+		t.Errorf("URL after re-pointing the default site = %q, want / â€” the "+
+			"cached site was not invalidated", got)
+	}
+}
+
+func TestServingReflectsSiteChange(t *testing.T) {
+	app, store, home := newCacheEnv(t)
+	ctx := context.Background()
+
+	section := mkPage(t, store, home, "Section", "section")
+
+	get := func(path string) int {
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w.Code
+	}
+
+	// Warm the site cache through a real request.
+	if code := get("/section"); code != http.StatusOK {
+		t.Fatalf("GET /section = %d, want 200", code)
+	}
+
+	// The section becomes the site's root: it serves "/" and no longer /section.
+	site, err := store.FindDefaultSite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.RootPageID = section.ID
+	if err := store.UpdateSite(ctx, *site); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := get("/"); code != http.StatusOK {
+		t.Errorf("GET / = %d after re-pointing the site, want 200", code)
+	}
+	if code := get("/section"); code == http.StatusOK {
+		t.Errorf("GET /section still serves after the site root moved to it")
+	}
+}
+
+func TestSiteChangeReachesAnotherInstance(t *testing.T) {
+	db := testutil.NewMemoryDB(t)
+	shared := cache.NewMemory()
+	ctx := context.Background()
+
+	newApp := func() *gotail.App {
+		t.Helper()
+		app, err := gotail.New(gotail.Config{DB: db, Cache: shared, SecretKey: testutil.SecretKey, MediaDir: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { app.Close() })
+		app.Setup()
+		return app
+	}
+	first, second := newApp(), newApp()
+
+	site, home, err := first.SiteRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second app now has its own cached answer.
+	if _, root, err := second.SiteRoot(ctx); err != nil || root.ID != home.ID {
+		t.Fatalf("second instance root err=%v, want page %d", err, home.ID)
+	}
+
+	// A write through a store belonging to neither app.
+	store := page.NewStore(db).UseCache(shared)
+	other := mkPage(t, store, home, "Other", "other")
+	moved := *site
+	moved.RootPageID = other.ID
+	if err := store.UpdateSite(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, root, err := second.SiteRoot(ctx); err != nil || root.ID != other.ID {
+		t.Errorf("second instance root err=%v, want page %d: the shared counter did not reach it", err, other.ID)
+	}
+}
+
+func TestRenderedPageIsCachedAcrossInstances(t *testing.T) {
+	page.ResetPageTypes()
+	page.RegisterPageType(&e2ePage{})
+
+	db := testutil.NewMemoryDB(t)
+	shared := cache.NewMemory()
+	ctx := context.Background()
+
+	newApp := func() *gotail.App {
+		t.Helper()
+		app, err := gotail.New(gotail.Config{DB: db, Cache: shared, SecretKey: testutil.SecretKey, SiteName: "Cache"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { app.Close() })
+		app.Setup()
+		return app
+	}
+	first, second := newApp(), newApp()
+
+	store := page.NewStore(db).UseCache(shared)
+	_, home, err := first.SiteRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := mkPage(t, store, home, "Other", "other")
+	path := "/" + other.Slug
+
+	serve := func() (int, string) {
+		w := httptest.NewRecorder()
+		second.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w.Code, w.Body.String()
+	}
+
+	code, body := serve()
+	if code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", path, code)
+	}
+	rendered := shared.Size()
+	if rendered == 0 {
+		t.Fatal("the rendered page was not cached")
+	}
+
+	code, again := serve()
+	if code != http.StatusOK || again != body {
+		t.Fatalf("GET %s = %d %q, want the cached body", path, code, again)
+	}
+	if shared.Size() != rendered {
+		t.Errorf("the second request stored %d entries, want the %d already there", shared.Size(), rendered)
+	}
+
+	if err := db.Model(&page.BasePage{}).Where("id = ?", other.ID).Update("title", "Renamed").Error; err != nil {
+		t.Fatal(err)
+	}
+	if code, _ = serve(); code != http.StatusOK {
+		t.Fatalf("GET %s after the edit = %d, want 200", path, code)
+	}
+	if shared.Size() <= rendered {
+		t.Error("a page edit did not make the page be rendered again")
+	}
+}
+
+var storyTemplate string
+
+type storyPage struct {
+	page.BasePage
+	Text  richtext.RichText `json:"text"`
+	Cover media.ImageRef    `json:"cover"`
+}
+
+func (storyPage) ContentType() string { return "e2e.StoryPage" }
+
+func (storyPage) AllowedParentTypes() []string { return nil }
+
+func (storyPage) AllowedChildTypes() []string { return nil }
+
+func (storyPage) TemplatePath() string { return storyTemplate }
+
+func newStories(t *testing.T, template string) *testEnv {
+	t.Helper()
+	storyTemplate = filepath.Join(t.TempDir(), "story.html")
+	if err := os.WriteFile(storyTemplate, []byte(template), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return newEnv(t, &storyPage{})
+}
+
+func TestVisitorsSeeAChangeOfTheLibraryAtOnce(t *testing.T) {
+	env := newStories(t, `{{.Cover.HTML}}`)
+	if err := env.app.DB().Create(&media.Image{Title: "Crane", File: "crane.png", AltText: "A crane"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	env.must(t, "POST", "pages", `{"parent":"2","content_type":"e2e.StoryPage","title":"Story","slug":"story"}`)
+	env.must(t, "PUT", "pages/3", `{"title":"Story","slug":"story","text":"x","cover":"1"}`)
+	env.must(t, "POST", "pages/3/publish", "")
+	for _, alt := range []string{"A crane", "A crane at dawn"} {
+		env.must(t, "PUT", "media/1", fmt.Sprintf(`{"title":"Crane","alt_text":%q}`, alt))
+		if got, want := visit(env.app, "/story").Body.String(), fmt.Sprintf(`<img src="/media/crane.png" alt="%s">`, alt); got != want {
+			t.Errorf("the page shows %s, want %s", got, want)
+		}
+	}
+}

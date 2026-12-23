@@ -1,4 +1,4 @@
-package gotail
+package tests
 
 import (
 	"bytes"
@@ -15,21 +15,62 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
+
+func TestAdminExtensionRoute(t *testing.T) {
+	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+
+	app.RegisterAdminRoute("charts", rbac.Perm("charts:view"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	app.Setup()
+
+	get := func(cookie string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/admin/api/ext/charts/sales", nil)
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
+		}
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, req)
+		return w
+	}
+
+	if w := get(""); w.Code != http.StatusUnauthorized {
+		t.Errorf("with no session: %d, want 401", w.Code)
+	}
+	if _, err := app.CreateSuperuser("ext@test.dev", "pw-ext", "Ext", "User"); err != nil {
+		t.Fatal(err)
+	}
+	if w := get(signIn(t, app, "ext@test.dev", "pw-ext")); w.Code != http.StatusOK {
+		t.Errorf("as a superuser: %d %s, want 200", w.Code, w.Body.String())
+	}
+}
+
+var bundled, _ = filepath.Abs("../frontend/dist/assets") // before a test works in another folder
 
 type webTestPage struct {
 	page.BasePage `gorm:"embedded"`
 	Body          string `json:"body"`
 }
 
-func (p webTestPage) ContentType() string          { return "webtest.WebTestPage" }
+func (p webTestPage) ContentType() string { return "webtest.WebTestPage" }
+
 func (p webTestPage) AllowedParentTypes() []string { return nil }
-func (p webTestPage) AllowedChildTypes() []string  { return nil }
+
+func (p webTestPage) AllowedChildTypes() []string { return nil }
 
 func (p webTestPage) TemplatePath() string { return "home.html" }
 
@@ -39,9 +80,11 @@ type apiOnlyPage struct {
 	Body          string `json:"body"`
 }
 
-func (p apiOnlyPage) ContentType() string          { return "webtest.APIOnlyPage" }
+func (p apiOnlyPage) ContentType() string { return "webtest.APIOnlyPage" }
+
 func (p apiOnlyPage) AllowedParentTypes() []string { return nil }
-func (p apiOnlyPage) AllowedChildTypes() []string  { return nil }
+
+func (p apiOnlyPage) AllowedChildTypes() []string { return nil }
 
 func (p apiOnlyPage) TemplatePath() string { return "" }
 
@@ -62,7 +105,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldWd) }()
 
-	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Web Test", MediaDir: t.TempDir()})
+	app, err := gotail.New(gotail.Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Web Test", MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +143,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 	}
 
 	// Under the build id an asset is immutable.
-	entries, err := webFS.ReadDir("frontend/dist/assets")
+	entries, err := os.ReadDir(bundled)
 	if err != nil {
 		t.Fatalf("embedded dist missing: %v (run `npm run build` in frontend/)", err)
 	}
@@ -172,7 +215,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 }
 
 func TestAdminAssetsHaveTheirType(t *testing.T) {
-	app := adminExtrasApp(t, Config{})
+	app := adminExtrasApp(t, gotail.Config{})
 	shell := serveAdmin(app, "/admin").Body.String()
 	script := regexp.MustCompile(`src="(/admin/assets/[0-9a-f]+/)index\.js"`).FindStringSubmatch(shell)
 	if script == nil || !strings.Contains(shell, `href="`+script[1]+`index.css"`) {
@@ -192,10 +235,10 @@ func TestAdminAssetsHaveTheirType(t *testing.T) {
 }
 
 func TestAdminAssetsAreCompressed(t *testing.T) {
-	app := adminExtrasApp(t, Config{})
+	app := adminExtrasApp(t, gotail.Config{})
 	script := []byte(strings.Repeat("window.gotailAdmin.ready(function () {});\n", 50))
 	app.RegisterAdminScript("dashboard.js", script)
-	bundle, err := webFS.ReadFile("frontend/dist/assets/index.js")
+	bundle, err := os.ReadFile(filepath.Join(bundled, "index.js"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +287,7 @@ func TestAPIOnlyMode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(staticDir, "style.css"), []byte("body{color:red}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app, err := New(Config{
+	app, err := gotail.New(gotail.Config{
 		SecretKey: testutil.SecretKey,
 		DB:        testutil.NewMemoryDB(t),
 		SiteName:  "Headless",
@@ -319,7 +362,7 @@ func TestAPIOnlyMode(t *testing.T) {
 func TestShellEscapesTheBrand(t *testing.T) {
 	page.ResetPageTypes()
 
-	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir(),
+	app, err := gotail.New(gotail.Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir(),
 		AdminName: `"Bob" & Co`, AdminLogo: `https://cdn.example.com/bob.svg?a="b"`})
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +408,7 @@ func TestTemplatePathlessServedPageIs404(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldWd) }()
 
-	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Mixed", MediaDir: t.TempDir()})
+	app, err := gotail.New(gotail.Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: "Mixed", MediaDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,30 +455,6 @@ func TestTemplatePathlessServedPageIs404(t *testing.T) {
 	}
 }
 
-// adminExtrasApp builds a started app whose admin shell can be served.
-func adminExtrasApp(t *testing.T, cfg Config) *App {
-	t.Helper()
-	cfg.DB = testutil.NewMemoryDB(t)
-	cfg.SecretKey = testutil.SecretKey
-	cfg.MediaDir = t.TempDir()
-	if cfg.SiteName == "" {
-		cfg.SiteName = "Extras"
-	}
-	app, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { app.Close() })
-	app.Setup()
-	return app
-}
-
-func serveAdmin(app *App, path string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-	return w
-}
-
 // adminScriptURL is where a script registered under name is served from.
 func adminScriptURL(name string, script []byte) string {
 	sum := sha256.Sum256(script)
@@ -449,7 +468,7 @@ func adminStyleURL(name string, style []byte) string {
 }
 
 func TestAdminScriptIsServedAndLoaded(t *testing.T) {
-	app := adminExtrasApp(t, Config{})
+	app := adminExtrasApp(t, gotail.Config{})
 	script := []byte("window.gotailAdmin.ready(function () { document.title = 'charts'; });\n")
 	app.RegisterAdminScript("charts.js", script)
 	app.RegisterAdminScript("dashboard.js", script) // the same bytes are one asset
@@ -459,7 +478,7 @@ func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 	if n := strings.Count(shell, `src="`+url+`"`); n != 1 {
 		t.Errorf("the shell carries the script %d times, want 1:\n%s", n, shell)
 	}
-	bootstrap := adminScriptURL("gotail-bootstrap.js", []byte(adminBootstrap))
+	const bootstrap = "/admin/ext/gotail-bootstrap.js?v="
 	if i, j := strings.Index(shell, bootstrap), strings.Index(shell, url); i < 0 || j < 0 || i > j {
 		t.Errorf("the bootstrap is not the first script: bootstrap at %d, script at %d", i, j)
 	}
@@ -487,7 +506,7 @@ func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 }
 
 func TestScriptsWithOneNameAreAllLoaded(t *testing.T) {
-	app := adminExtrasApp(t, Config{Debug: true})
+	app := adminExtrasApp(t, gotail.Config{Debug: true})
 	for _, name := range []string{"blog/admin.js", "shop/admin.js", "admin.js"} {
 		app.RegisterAdminScript(name, []byte("// "+name))
 	}
@@ -510,7 +529,7 @@ func TestScriptsWithOneNameAreAllLoaded(t *testing.T) {
 }
 
 func TestAdminAssetsInDevelopment(t *testing.T) {
-	app := adminExtrasApp(t, Config{Debug: true})
+	app := adminExtrasApp(t, gotail.Config{Debug: true})
 	app.RegisterAdminScript("dashboard.js", []byte("window.gotailAdmin.ready(function () {});\n"))
 
 	shell := serveAdmin(app, "/admin/").Body.String()
@@ -531,7 +550,7 @@ func TestAdminAssetsInDevelopment(t *testing.T) {
 }
 
 func TestAdminStyleAndConfigURLs(t *testing.T) {
-	app := adminExtrasApp(t, Config{
+	app := adminExtrasApp(t, gotail.Config{
 		AdminScripts: []string{"/my-admin/charts.js", "https://cdn.example.com/plot.js"},
 		AdminStyles:  []string{"https://cdn.example.com/plot.css"},
 	})
@@ -561,23 +580,12 @@ func TestAdminStyleAndConfigURLs(t *testing.T) {
 	}
 }
 
-func TestAdminTagsPrecedeTheBundle(t *testing.T) {
-	x := newAdminExtras(false)
-	html := []byte(`<head><link rel="modulepreload" href="/admin/assets/index.js">` +
-		`<script type="module" src="/admin/assets/index.js"></script></head><body></body>`)
-	got := string(x.inject(html))
-	i, j := strings.Index(got, "/admin/ext/"), strings.Index(got, `<script type="module" src="/admin/assets/`)
-	if i < 0 || j < 0 || i > j {
-		t.Errorf("the tags are not before the bundle: tags at %d, bundle at %d:\n%s", i, j, got)
-	}
-}
-
 func TestPublicFavicon(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&apiOnlyPage{})
 
 	staticDir := t.TempDir()
-	app, err := New(Config{
+	app, err := gotail.New(gotail.Config{
 		SecretKey: testutil.SecretKey,
 		DB:        testutil.NewMemoryDB(t),
 		SiteName:  "Favicon",

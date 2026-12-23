@@ -1,7 +1,8 @@
-package gotail
+package tests
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,10 +18,11 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"github.com/gotailhq/gotail"
 	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/hooks"
 	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/search"
+	"github.com/gotailhq/gotail/core/setting"
+	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
@@ -44,14 +46,21 @@ type newCar struct {
 	Note          *string   `gorm:"type:varchar(50);default:'none'"`
 }
 
-func (oldCar) ContentType() string          { return "cars.CarPage" }
+func (oldCar) ContentType() string { return "cars.CarPage" }
+
 func (oldCar) AllowedParentTypes() []string { return nil }
-func (oldCar) AllowedChildTypes() []string  { return nil }
-func (oldCar) TemplatePath() string         { return "" }
-func (newCar) ContentType() string          { return "cars.CarPage" }
+
+func (oldCar) AllowedChildTypes() []string { return nil }
+
+func (oldCar) TemplatePath() string { return "" }
+
+func (newCar) ContentType() string { return "cars.CarPage" }
+
 func (newCar) AllowedParentTypes() []string { return nil }
-func (newCar) AllowedChildTypes() []string  { return nil }
-func (newCar) TemplatePath() string         { return "" }
+
+func (newCar) AllowedChildTypes() []string { return nil }
+
+func (newCar) TemplatePath() string { return "" }
 
 type statements struct {
 	logger.Interface
@@ -69,32 +78,17 @@ func (s *statements) Trace(_ context.Context, _ time.Time, fc func() (string, in
 	}
 }
 
-func start(t *testing.T, db *gorm.DB, types ...page.PageInterface) *App {
-	t.Helper()
-	page.ResetPageTypes()
-	hooks.Reset() // an app of an earlier test would index the pages too
-	app, err := New(Config{DB: db, SecretKey: testutil.SecretKey})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range types {
-		app.RegisterPageType(p)
-	}
-	app.Setup()
-	return app
-}
-
 func TestPageTypeChangesBetweenStarts(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	app := start(t, db, &oldCar{})
-	ctx := context.Background()
-	root, err := app.pages.GetPageByPath(ctx, page.RootPath)
+	ctx, pages := context.Background(), page.NewStore(app.DB())
+	root, err := pages.GetPageByPath(ctx, page.RootPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	car := &oldCar{Price: 5, Color: "red", Gone: "x"}
 	car.Title, car.Slug = "Car", "car"
-	if err := app.pages.CreatePage(ctx, root, car); err != nil {
+	if err := pages.CreatePage(ctx, root, car); err != nil {
 		t.Fatal(err)
 	}
 
@@ -150,14 +144,10 @@ func TestSecondStartChangesNoTable(t *testing.T) {
 func TestANewerServerAddsColumns(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	app := start(t, db, &e2ePage{})
-	u, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", "")
-	if err != nil {
+	if _, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
-	token, err := app.sessions.Create(u.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := signIn(t, app, "ada@example.com", "secret123")
 	visit := func(when string) {
 		for _, path := range []string{"/", "/admin/api/me", "/admin/api/pages/2", "/admin/api/pages", "/admin/api/users", "/admin/api/sites", "/admin/api/roles"} {
 			req := httptest.NewRequest("GET", path, nil)
@@ -176,39 +166,6 @@ func TestANewerServerAddsColumns(t *testing.T) {
 		}
 	}
 	visit("after")
-}
-
-func TestFullTextSearchInTheAdmin(t *testing.T) {
-	db := testutil.NewTestDB(t)
-	if db.Dialector.Name() != "postgres" {
-		t.Skip("full-text search needs PostgreSQL")
-	}
-	page.ResetPageTypes()
-	backend, err := search.NewPostgresFTSBackend(db, "english")
-	if err != nil {
-		t.Fatal(err)
-	}
-	app, err := New(Config{DB: db, SecretKey: testutil.SecretKey, Search: backend})
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.RegisterPageType(&e2ePage{})
-	app.Setup()
-	u, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := app.sessions.Create(u.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest("GET", "/admin/api/search?q=hom", nil)
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
-	w := httptest.NewRecorder()
-	app.Handler().ServeHTTP(w, req)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"title":"Home"`) || !strings.Contains(w.Body.String(), `"live":true`) {
-		t.Errorf("the search answers %d %s", w.Code, w.Body)
-	}
 }
 
 const startURL = "GOTAIL_TEST_START"
@@ -284,7 +241,63 @@ type wideCar struct {
 	Width         int
 }
 
-func (wideCar) ContentType() string          { return "cars.CarPage" }
+func (wideCar) ContentType() string { return "cars.CarPage" }
+
 func (wideCar) AllowedParentTypes() []string { return nil }
-func (wideCar) AllowedChildTypes() []string  { return nil }
-func (wideCar) TemplatePath() string         { return "" }
+
+func (wideCar) AllowedChildTypes() []string { return nil }
+
+func (wideCar) TemplatePath() string { return "" }
+
+type tableSnippet struct {
+	ID    uint
+	Table string `gorm:"-"`
+}
+
+func (s tableSnippet) TableName() string { return s.Table }
+
+func (tableSnippet) DisplayName() string { return "Things" }
+
+func (tableSnippet) ListFields() []string { return []string{"ID"} }
+
+func (tableSnippet) SearchFields() []string { return nil }
+
+func (tableSnippet) EditFields() []snippet.FieldGroup { return nil }
+
+func (tableSnippet) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }
+
+func (tableSnippet) Defaults() map[string]any { return nil }
+
+type tableSetting struct{ ID uint }
+
+func (tableSetting) TableName() string { return "opening_hours" }
+
+func (tableSetting) DisplayName() string { return "Opening hours" }
+
+func (tableSetting) Meta() setting.SettingMeta { return setting.SettingMeta{} }
+
+func (tableSetting) Defaults() map[string]any { return nil }
+
+func TestATableHasOneKindOfContent(t *testing.T) {
+	t.Cleanup(func() { snippet.ResetSnippets(); setting.ResetSettings() })
+	for _, table := range []string{"roles", "documents", "opening_hours", "cars_car_page"} {
+		page.ResetPageTypes()
+		snippet.ResetSnippets()
+		setting.ResetSettings()
+		app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
+		if err != nil {
+			t.Fatal(err)
+		}
+		app.RegisterPageType(&newCar{})
+		app.RegisterSetting(&tableSetting{})
+		app.RegisterSnippet(&tableSnippet{Table: table})
+		func() {
+			defer func() {
+				if got, want := fmt.Sprint(recover()), fmt.Sprintf("the table %q is used by", table); !strings.Contains(got, want) {
+					t.Errorf("a snippet in %s: %s", table, got)
+				}
+			}()
+			app.Setup()
+		}()
+	}
+}
