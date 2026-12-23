@@ -589,10 +589,10 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 
 	// Settings stops offering the log: an empty one could be mistaken for lost data.
 	_, settings := doJSON(t, env, "GET", "/admin/api/settings", env.admin, nil)
-	if settings["show_audit"] != false {
-		t.Errorf("settings still offer the audit log: %v", settings["show_audit"])
+	if settings["audit"] != false {
+		t.Errorf("settings still offer the audit log: %v", settings)
 	}
-	if settings["show_sites"] != true {
+	if settings["sites"] != true {
 		t.Errorf("turning auditing off hid the rest of Settings: %v", settings)
 	}
 

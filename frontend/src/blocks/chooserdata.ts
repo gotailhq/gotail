@@ -1,13 +1,10 @@
 // The API paths the choosers read, and what their answers mean.
 
-import type { PageRow } from "../types";
+import type { PageRow, TypeEntry } from "../types";
 import { humanizeContentType } from "../format";
 import { useApiQuery } from "../query";
 
 export type PageChoice = { id: number; title: string; url?: string; live: boolean };
-// icon is a URL; null means the default glyph and "" none. A direct type has its own
-// sidebar entry.
-export type SnippetType = { table: string; display_name: string; icon: string | null; direct: boolean };
 export type SnippetRow = { id: number; label: string };
 
 export type Paged<T> = { items: T[]; total: number };
@@ -99,10 +96,13 @@ export function snippetItemPath(table: string, id: number): string {
   return `/snippets/${table}?id=${id}`;
 }
 
-export const SNIPPET_TYPES_PATH = "/snippet-types";
+export function useSnippetTypes(): TypeEntry[] {
+  const { data } = useApiQuery<{ types: TypeEntry[] }>("/snippet-types", { staleTime: 5 * 60_000 });
+  return data?.types ?? [];
+}
 
-export function useSnippetTypes(): SnippetType[] {
-  const { data } = useApiQuery<{ types: SnippetType[] }>(SNIPPET_TYPES_PATH, { staleTime: 5 * 60_000 });
+export function useSettingTypes(): TypeEntry[] {
+  const { data } = useApiQuery<{ types: TypeEntry[] }>("/settings-types", { staleTime: 5 * 60_000 });
   return data?.types ?? [];
 }
 

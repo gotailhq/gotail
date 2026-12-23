@@ -8,8 +8,8 @@ import { Button } from "@heroui/react";
 import { PERM, useAuth, useCan, type User } from "./auth";
 import { mark } from "./brand";
 import { initials } from "./format";
-import { useSnippetTypes } from "./blocks/chooserdata";
-import { useApiQuery } from "./query";
+import { useSettingTypes, useSnippetTypes } from "./blocks/chooserdata";
+import { typeIcon } from "./cards";
 import { ActionBarSlotContext } from "./ui";
 import {
   ChevronRightIcon,
@@ -26,16 +26,6 @@ import { SearchButton } from "./search";
 
 // An item without perm is always shown.
 type NavItem = { to: string; label: string; icon: ReactNode; perm?: string };
-
-// direct gives a setting type its own entry in the Site group.
-type SettingType = { table: string; display_name: string; icon: string | null; direct: boolean };
-
-// null is the section's default icon, "" is none, and a URL is an image.
-function typeIcon(icon: string | null, fallback: ReactNode): ReactNode {
-  if (icon === null) return fallback;
-  if (icon) return <img src={icon} alt="" className="size-4 shrink-0" />;
-  return null;
-}
 
 const isActive = (pathname: string, to: string) => pathname === to || pathname.startsWith(to + "/");
 
@@ -100,8 +90,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
 
   // When a request fails, its entries are just left out.
   const snippetTypes = useSnippetTypes();
-  const { data: settingTypesData } = useApiQuery<{ types: SettingType[] }>("/settings-types", { staleTime: 5 * 60_000 });
-  const settingTypes = settingTypesData?.types ?? [];
+  const settingTypes = useSettingTypes();
 
   useEffect(() => setNavOpen(false), [loc.pathname]);
   useEffect(() => {

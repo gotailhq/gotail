@@ -1,7 +1,9 @@
 package admin_test
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gotailhq/gotail/core/rbac"
@@ -17,6 +19,48 @@ func TestDashboardCountsLivePages(t *testing.T) {
 	}
 }
 
+func TestDashboardListsThePagesEditedLast(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	var ids []uint
+	for i := range 7 {
+		ids = append(ids, createPage(t, env, home, fmt.Sprint("Page ", i), fmt.Sprint("page-", i)))
+	}
+	for range 3 {
+		if w, out := doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/pages/%d", ids[0]), env.editor, map[string]string{"title": "Page 0", "slug": "page-0"}); w.Code != http.StatusOK {
+			t.Fatalf("saving: %d %v", w.Code, out)
+		}
+	}
+	bulk(t, env, env.admin, "delete", []uint{ids[5]}, nil)
+	_, out := doJSON(t, env, "GET", "/admin/api/dashboard", env.admin, nil)
+	var got []string
+	for _, r := range out["edited"].([]any) {
+		row := r.(map[string]any)
+		got = append(got, fmt.Sprint(row["title"], " by ", row["edited_by"]))
+		if row["edited_at"] == "" || row["type_label"] != "Test page" {
+			t.Errorf("a page edited last: %v", row)
+		}
+	}
+	if want := "Page 0 by Ed Itor, Page 6 by Admin User, Page 4 by Admin User, Page 3 by Admin User, Page 2 by Admin User"; strings.Join(got, ", ") != want {
+		t.Errorf("edited last: %s", strings.Join(got, ", "))
+	}
+}
+
+func TestSnippetTypesAreCounted(t *testing.T) {
+	env := newEnv(t)
+	for _, name := range []string{"Jane", "Joan"} {
+		doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": name})
+	}
+	for query, want := range map[string]any{"": nil, "?counts=true": 2.0} {
+		_, out := doJSON(t, env, "GET", "/admin/api/snippet-types"+query, env.admin, nil)
+		for _, e := range out["types"].([]any) {
+			if entry := e.(map[string]any); entry["table"] == "test_authors" && entry["count"] != want {
+				t.Errorf("snippet types%s: %v entries, want %v", query, entry["count"], want)
+			}
+		}
+	}
+}
+
 func TestDashboardShowsOnlyWhatTheAccountMaySee(t *testing.T) {
 	env := newEnv(t)
 	for name, c := range map[string]struct {
@@ -24,9 +68,8 @@ func TestDashboardShowsOnlyWhatTheAccountMaySee(t *testing.T) {
 		want  []string
 	}{
 		"admin access only": {nil, nil},
-		"pages":             {[]rbac.Perm{rbac.PermPageView}, []string{"live_pages", "revisions"}},
+		"pages":             {[]rbac.Perm{rbac.PermPageView}, []string{"live_pages", "edited"}},
 		"media":             {[]rbac.Perm{rbac.PermMediaView}, []string{"images", "documents"}},
-		"snippets":          {[]rbac.Perm{rbac.PermSnippetView}, []string{"snippets"}},
 	} {
 		setGroup(t, env, "editor@test.dev", append(c.perms, rbac.PermAdminAccess)...)
 		w, out := doJSON(t, env, "GET", "/admin/api/dashboard", env.editor, nil)

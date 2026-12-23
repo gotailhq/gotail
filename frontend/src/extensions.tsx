@@ -4,7 +4,7 @@ import * as React from "react";
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, useLocation } from "react-router-dom";
-import { toast } from "@heroui/react";
+import { Card, toast } from "@heroui/react";
 
 import { api } from "./api";
 import { hasPermission, useAuth, useCan, type User } from "./auth";
@@ -484,10 +484,14 @@ export function ExtensionCards() {
 function ExtensionCard({ card }: { card: CardSpec }) {
   const host = useHost(`card "${card.title}"`, card, (el) => card.render(el, extras));
   return (
-    <section className="rounded-xl border border-default-200 p-4">
-      <h2 className="mb-3 text-sm font-semibold">{card.title}</h2>
-      <div ref={host} />
-    </section>
+    <Card>
+      <Card.Header>
+        <Card.Title>{card.title}</Card.Title>
+      </Card.Header>
+      <Card.Content>
+        <div ref={host} />
+      </Card.Content>
+    </Card>
   );
 }
 

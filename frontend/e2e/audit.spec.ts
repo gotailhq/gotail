@@ -10,7 +10,7 @@ const entries = (page: Page) =>
 test("the search finds an action by the words that a person would use", async ({ page, cms }) => {
   await cms.send("POST", `${await cms.page()}/publish`);
   await page.goto("./settings");
-  await page.getByRole("button", { name: "Open the audit log" }).click();
+  await page.getByRole("link", { name: /^Audit log/ }).click();
   await expect(entries(page).filter({ hasText: "page.create" }).first()).toBeVisible();
   await page.getByRole("searchbox").fill("publish page");
 

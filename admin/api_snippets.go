@@ -25,24 +25,29 @@ func (s *Server) snippetReg(w http.ResponseWriter, r *http.Request) (*snippet.Re
 	return reg, true
 }
 
-// apiSnippetTypes lists every registered snippet type. icon is null for the default
-// glyph, "" for none, or a URL. direct types have a sidebar entry of their own.
+// apiSnippetTypes lists the snippet types, and with ?counts=true how many entries each has.
 func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
-	types := make([]H, 0, len(snippet.AllSnippets()))
+	types, counted := []typeEntry{}, map[string]*gorm.DB{}
 	for _, reg := range snippet.AllSnippets() {
-		var icon interface{} = nil
-		switch {
-		case reg.Meta.DisableIcon:
-			icon = ""
-		case reg.Meta.Icon != "":
-			icon = "/static/" + reg.Meta.Icon
-		}
-		types = append(types, H{
-			"table":        reg.Proto.TableName(),
-			"display_name": reg.DisplayName,
-			"icon":         icon,
-			"direct":       reg.Meta.Direct,
+		types = append(types, typeEntry{
+			Table:       reg.Proto.TableName(),
+			DisplayName: reg.DisplayName,
+			Description: reg.Meta.Description,
+			Icon:        iconOf(reg.Meta.Icon, reg.Meta.DisableIcon),
+			Direct:      reg.Meta.Direct,
 		})
+		counted[reg.Proto.TableName()] = s.db.Model(reg.Proto)
+	}
+	if r.URL.Query().Get("counts") == "true" {
+		totals, err := s.counts(r.Context(), counted)
+		if err != nil {
+			s.fail(w, r, "counting snippets", err)
+			return
+		}
+		for i := range types {
+			total := totals[types[i].Table]
+			types[i].Count = &total
+		}
 	}
 	writeJSON(w, http.StatusOK, H{"types": types})
 }

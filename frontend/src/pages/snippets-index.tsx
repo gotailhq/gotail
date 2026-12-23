@@ -1,110 +1,38 @@
-import { Link } from "react-router-dom";
-import { Table } from "@heroui/react";
-import { Allowed, PERM } from "../auth";
-import { useApiQuery } from "../query";
-import { EmptyState, FailureBanner, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
-import { ChevronRightIcon, PlusIcon, SnippetIcon } from "../icons";
-import { SNIPPET_TYPES_PATH, type SnippetType } from "../blocks/chooserdata";
+import { CardGrid, TypeCard } from "../cards";
 import { useDocumentTitle, useFailure } from "../hooks";
+import { SnippetIcon } from "../icons";
+import { useApiQuery } from "../query";
+import type { TypeEntry } from "../types";
+import { EmptyState, FailureBanner, PageHeader } from "../ui";
 
-type Dash = { snippets: { name: string; count: number }[] };
+// Leaves out the types with a sidebar entry of their own.
+export function useCountedSnippets(enabled = true) {
+  const { data, error, refetch } = useApiQuery<{ types: TypeEntry[] }>("/snippet-types?counts=true", { staleTime: 0, enabled });
+  return { types: data?.types.filter((t) => !t.direct), error, refetch };
+}
 
-// Lists the snippet types without a sidebar entry of their own.
+export function SnippetCards({ types, title }: { types: TypeEntry[]; title?: string }) {
+  return (
+    <CardGrid title={title}>
+      {types.map((t) => (
+        <TypeCard key={t.table} type={t} to={`/snippets/${t.table}`} fallback={<SnippetIcon className="size-4" />} />
+      ))}
+    </CardGrid>
+  );
+}
+
 export function SnippetsIndexPage() {
-  // Not useSnippetTypes, which would hide a failed request.
-  const { data: typesData, error: typesError, refetch } = useApiQuery<{ types: SnippetType[] }>(SNIPPET_TYPES_PATH);
-  // The counts are optional, so a failure to load them is not shown.
-  const { data: dash } = useApiQuery<Dash>("/dashboard", { staleTime: 0 });
+  const { types, error, refetch } = useCountedSnippets();
+  const failure = useFailure(error, "Failed to load snippets");
   useDocumentTitle("Snippets");
-
-  const types = typesData?.types;
-  const listed = (types ?? []).filter((t) => !t.direct);
-  const failure = useFailure(typesError, "Failed to load snippet types");
-  const counts: Record<string, number> = Object.fromEntries((dash?.snippets ?? []).map((s) => [s.name, s.count]));
-
-  const total = listed.length;
-
   return (
     <div>
-      <PageHeader
-        title="Snippets"
-        description={
-          total > 0
-            ? `${total} type${total === 1 ? "" : "s"} of reusable content that pages and blocks can pick from.`
-            : "Reusable content that pages and StreamField blocks can pick from."
-        }
-      />
-
+      <PageHeader title="Snippets" description="Content that several pages share. A change shows on every page that uses it." />
       <FailureBanner failure={failure} retry={refetch} />
-      
-      {types && types.length === 0 && (
-        <EmptyState
-          icon={<SnippetIcon className="size-5" />}
-          title="No snippet types registered"
-          description="Snippet types are declared in the project's Go code with RegisterSnippet, then managed here."
-        />
+      {types?.length === 0 && (
+        <EmptyState icon={<SnippetIcon className="size-5" />} title="This site has no snippets" description="The developers of the site decide which kinds there are." />
       )}
-
-      {listed.length > 0 && (
-        <>
-          <TableSurface>
-            <Table variant="secondary">
-              <Table.ScrollContainer>
-                <Table.Content aria-label="Snippet types">
-                  <Table.Header>
-                    <Table.Column isRowHeader style={{ minWidth: "220px" }}>Type</Table.Column>
-                    <Table.Column style={{ minWidth: "180px" }}>Table</Table.Column>
-                    <Table.Column>Entries</Table.Column>
-                    <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
-                  </Table.Header>
-                  <Table.Body>
-                    {listed.map((t) => (
-                      <Table.Row key={t.table}>
-                        <Table.Cell>
-                          <span className="flex items-center gap-2">
-                            {t.icon === null ? (
-                              <SnippetIcon className="size-4 shrink-0 text-muted" />
-                            ) : t.icon ? (
-                              <img src={t.icon} alt="" className="size-4 shrink-0" />
-                            ) : null}
-                            <Link to={`/snippets/${t.table}`} className="font-medium text-accent hover:underline">
-                              {t.display_name}
-                            </Link>
-                          </span>
-                        </Table.Cell>
-                        <Table.Cell className="font-mono text-xs text-muted">{t.table}</Table.Cell>
-                        <Table.Cell className="text-muted">
-                          {counts[t.display_name] !== undefined ? counts[t.display_name] : "—"}
-                        </Table.Cell>
-                        <Table.Cell style={{ textAlign: "right" }}>
-                          <div className="flex items-center justify-end gap-2">
-                            <IconLink
-                              to={`/snippets/${t.table}`}
-                              label={`Manage ${t.display_name}`}
-                              icon={<ChevronRightIcon className="size-4" />}
-                            />
-                            <Allowed perm={PERM.snippetCreate}>
-                              <IconLink
-                                to={`/snippets/${t.table}/new`}
-                                label={`Add to ${t.display_name}`}
-                                icon={<PlusIcon className="size-4" />}
-                              />
-                            </Allowed>
-                          </div>
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Content>
-              </Table.ScrollContainer>
-            </Table>
-          </TableSurface>
-
-          <MutedText className="mt-3">
-            Each type is a Go model registered with RegisterSnippet; editing an entry updates every page that uses it.
-          </MutedText>
-        </>
-      )}
+      {types && <SnippetCards types={types} />}
     </div>
   );
 }

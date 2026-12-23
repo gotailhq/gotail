@@ -342,7 +342,7 @@ it("the dashboard shows a script's section and cards, also next to a card that f
   register("registerDashboardCard", { title: "Sales", render: (el: HTMLElement) => void (el.textContent = "42 sold") });
   answer("get", "/dashboard", { live_pages: 2 });
   await openAdmin("/");
-  await says("Live pages");
+  await says("Published pages");
   for (const text of ["A section", "Broken", "Sales", "42 sold"]) expect(screen.getByText(text)).toBeInTheDocument();
   expect(error).toHaveBeenCalledWith('gotailAdmin: card "Broken" failed', failure);
 });

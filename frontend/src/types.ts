@@ -171,13 +171,15 @@ export type RoleForm = {
   permissions: RolePermissions;
 };
 
-export type SettingsSection = {
-  key: string;
-  label: string;
+// One snippet or setting type. A direct one has a sidebar entry of its own.
+export type TypeEntry = {
+  table: string;
+  display_name: string;
   description?: string;
-  url: string;
-  // A glyph name or a URL; null means the default glyph and "" none.
+  // A URL; null means the default glyph and "" none.
   icon: string | null;
+  direct: boolean;
+  count?: number;
 };
 
 // One row of the audit log. user is empty when nobody was signed in.

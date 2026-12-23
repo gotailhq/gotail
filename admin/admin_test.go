@@ -373,65 +373,8 @@ func TestLoginAndDashboard(t *testing.T) {
 		t.Errorf("me name = %v %v", user["first_name"], user["last_name"])
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("dashboard: %d %s", w.Code, w.Body.String())
-	}
-	snippets, _ := out["snippets"].([]any)
-	found := false
-	for _, s := range snippets {
-		name := fmt.Sprint(s.(map[string]any)["name"])
-		if name == "Authors" {
-			found = true
-		}
-		if name == "Direct snippets" {
-			t.Errorf("direct snippet type must not appear in the dashboard snippets section: %v", out)
-		}
-	}
-	if !found {
-		t.Errorf("dashboard missing snippet table: %v", out)
-	}
-
-	var root page.BasePage
-	if err := env.db.Where("path = ?", "root").First(&root).Error; err != nil {
-		t.Fatal(err)
-	}
-	w, out = doJSON(t, env, "POST", "/admin/api/pages", tok, map[string]string{
-		"parent": fmt.Sprint(root.ID), "content_type": "test.TestPage",
-		"title": "Rev Feed Page", "slug": "rev-feed-page",
-	})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create for feed: %d %s", w.Code, w.Body.String())
-	}
-	w, out = doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil)
-	revRows, _ := out["revisions"].([]any)
-	if len(revRows) != 1 {
-		t.Fatalf("expected 1 revision row, got %d: %v", len(revRows), revRows)
-	}
-	row := revRows[0].(map[string]any)
-	if fmt.Sprint(row["title"]) != "Rev Feed Page" || fmt.Sprint(row["page_id"]) == "" {
-		t.Errorf("revision row = %v", row)
-	}
-	for _, key := range []string{"content_type", "comment"} {
-		if _, has := row[key]; has {
-			t.Errorf("revision row exposes %s: %v", key, row)
-		}
-	}
-	if at, _ := row["created_at"].(string); at == "" {
-		t.Errorf("revision row missing created_at: %v", row)
-	}
-	if fmt.Sprint(row["created_by"]) != "Admin User" {
-		t.Errorf("revision row author = %v, want Admin User: %v", row["created_by"], row)
-	}
-	if fmt.Sprint(row["status"]) != "draft" {
-		t.Errorf("revision row status = %v, want draft (never published): %v", row["status"], row)
-	}
-	if w, _ = doJSON(t, env, "POST", fmt.Sprintf("/admin/api/pages/%v/publish", row["page_id"]), tok, nil); w.Code != http.StatusOK {
-		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
-	}
-	_, out = doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil)
-	if row = out["revisions"].([]any)[0].(map[string]any); row["status"] != "published" {
-		t.Errorf("revision row status after publishing = %v", row["status"])
+	if w, out = doJSON(t, env, "GET", "/admin/api/dashboard", tok, nil); w.Code != http.StatusOK {
+		t.Fatalf("dashboard: %d %v", w.Code, out)
 	}
 }
 

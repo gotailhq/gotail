@@ -3,40 +3,29 @@ import { describe, expect, it } from "vitest";
 import { currentPath, openAdmin } from "../../test/admin";
 import { answer } from "../../test/server";
 
-const items = [
-  { key: "sites", label: "Sites", url: "/settings/sites", icon: null },
-  { key: "groups", label: "Groups", url: "/settings/groups", icon: null },
-  { key: "site_settings", label: "Site settings", description: "Name and logo.", url: "/settings/site_settings", icon: null },
+const types = [
+  { table: "site_settings", display_name: "Site settings", description: "Name and logo.", icon: null, direct: false },
+  { table: "shop", display_name: "Shop", icon: null, direct: true },
 ];
-const all = { show_sites: true, show_groups: true, show_audit: true, show_redirects: true, items };
+const cards = () => within(screen.getByRole("main")).getAllByRole("link").map((card) => card.textContent);
 
 describe("the settings screen", () => {
-  it.each([
-    ["Manage sites", "/settings/sites"],
-    ["Manage groups", "/settings/groups"],
-    ["Manage redirects", "/settings/redirects"],
-    ["Edit Site settings", "/settings/site_settings"],
-  ])("%s opens %s", async (name, path) => {
-    answer("get", "/settings", all);
+  it("leads to the project's own settings, and to the admin's sections", async () => {
+    answer("get", "/settings-types", { types });
+    answer("get", "/settings", { sites: true, groups: true, redirects: true, audit: true });
     const user = await openAdmin("/settings");
-    await user.click(await screen.findByRole("button", { name }));
-    await waitFor(() => expect(currentPath()).toBe(path));
-  });
-
-  it("lists the project's own settings apart from its own sections", async () => {
-    answer("get", "/settings", all);
-    await openAdmin("/settings");
-    const table = within(await screen.findByRole("grid", { name: "Setting types" }));
-    expect(table.getAllByRole("row")).toHaveLength(1 + 1);
-    expect(table.getByRole("link", { name: "Site settings" })).toHaveAttribute("href", "/admin/settings/site_settings");
-    expect(table.getByText("Name and logo.")).toBeInTheDocument();
+    await screen.findByRole("link", { name: /^Audit log/ });
+    expect(cards()).toHaveLength(5);
+    expect(cards()[0]).toBe("Site settingsName and logo.");
+    await user.click(screen.getByRole("link", { name: /^Sites/ }));
+    await waitFor(() => expect(currentPath()).toBe("/settings/sites"));
   });
 
   it("leaves out what is switched off or not allowed", async () => {
-    answer("get", "/settings", { ...all, show_sites: false, show_groups: false, show_audit: false, show_redirects: false, items: [] });
+    answer("get", "/settings-types", { types: [] });
+    answer("get", "/settings", { sites: true, groups: true, redirects: false, audit: false });
     await openAdmin("/settings");
-    expect(await screen.findByText("No setting types registered")).toBeInTheDocument();
-    for (const name of ["Manage sites", "Manage groups", "Manage redirects", "Open the audit log"])
-      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    await screen.findByRole("link", { name: /^Groups/ });
+    expect(cards()).toHaveLength(2);
   });
 });

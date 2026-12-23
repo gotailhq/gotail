@@ -814,25 +814,3 @@ export function SearchInput({ value, onChange, placeholder = "Search" }: { value
     </SearchField.Root>
   );
 }
-
-export function StatCard({ label, value, to, icon }: { label: string; value: number | string; to?: string; icon?: ReactNode }) {
-  const body = (
-    <Card className={to ? "h-full transition-colors hover:bg-surface-hover" : "h-full"}>
-      <Card.Content className="flex flex-row items-center gap-3">
-        {icon && <span className="grid size-10 shrink-0 place-items-center text-muted">{icon}</span>}
-        <div className="min-w-0">
-          <div className="text-2xl font-semibold leading-tight">{value}</div>
-          <TypographyRoot color="muted" type="body-sm" className="block truncate">
-            {label}
-          </TypographyRoot>
-        </div>
-      </Card.Content>
-    </Card>
-  );
-  if (!to) return body;
-  return (
-    <Link to={to} className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
-      {body}
-    </Link>
-  );
-}

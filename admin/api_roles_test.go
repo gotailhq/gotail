@@ -331,17 +331,8 @@ func TestSettingsListsGroups(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("settings: %d %s", w.Code, w.Body.String())
 	}
-	if out["show_groups"] != true || out["show_sites"] != true {
+	if out["groups"] != true || out["sites"] != true {
 		t.Errorf("settings does not offer both sections: %v", out)
-	}
-	items, _ := out["items"].([]any)
-	var keys []string
-	for _, it := range items {
-		m, _ := it.(map[string]any)
-		keys = append(keys, fmt.Sprint(m["key"]))
-	}
-	if len(keys) < 2 || keys[0] != "sites" || keys[1] != "groups" {
-		t.Fatalf("settings sections = %v, want sites then groups first", keys)
 	}
 
 	w, out = doJSON(t, env, "GET", "/admin/api/settings-types", env.admin, nil)
