@@ -59,7 +59,7 @@ test("a setting can be saved twice", async ({ page, cms }) => {
     await expect(motto).toHaveValue(text);
     expect(await cms.field("/settings/options", "Motto")).toBe(text);
   }
-  await expect(page).toHaveTitle(/^Settings — Options/);
+  await expect(page).toHaveTitle(/^Options · /);
 });
 
 test("a value that the server corrects is shown", async ({ page, cms }) => {
@@ -72,7 +72,7 @@ test("a value that the server corrects is shown", async ({ page, cms }) => {
   await expect(name).toHaveValue("Ann");
 });
 
-test("typing while an entry is saved does not lock its form", async ({ page, cms }) => {
+test("text typed while an entry is saved stays an unsaved edit", async ({ page, cms }) => {
   const path = await cms.snippet("movies", { Name: "Mirror" });
   await page.goto(`.${path}`);
   const { held, release } = await holdSaves(page);
@@ -81,20 +81,61 @@ test("typing while an entry is saved does not lock its form", async ({ page, cms
   await held;
   await page.keyboard.type("x");
   release();
-  await expect(page).toHaveURL(/\/movies$/);
+  await expect(page.getByText("Entry saved")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mirror 2", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Name")).toHaveValue("Mirror 2x");
+  await expect(unsaved(page)).toBeVisible();
   expect(await cms.field(path, "Name")).toBe("Mirror 2");
 });
 
-test("a form that cannot be loaded says so", async ({ page }) => {
-  for (const [path, message] of [
-    ["nothing", "unknown setting type"],
-    ["sites/999", "site not found"],
-    ["groups/nobody", "group not found"],
-    ["redirects/999", "redirect not found"],
-  ]) {
-    await page.goto(`./settings/${path}`);
-    await expect(page.getByText(message)).toBeVisible();
+test("a new record opens once it is made", async ({ page }) => {
+  await page.goto("./snippets/movies");
+  await page.getByRole("button", { name: "New entry" }).first().click();
+  await page.getByLabel("Name").fill("Nostalghia");
+  await page.getByRole("button", { name: "Create entry" }).click();
+  await expect(page).toHaveURL(/\/movies\/\d+$/);
+  await expect(page.getByRole("heading", { name: "Nostalghia" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("listitem")).toHaveText(["Movies", "Nostalghia"]);
+  await page.getByRole("button", { name: "New entry" }).click();
+  await expect(page.getByLabel("Name")).toHaveValue("");
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/movies$/);
+});
+
+test("a renamed group keeps its form open", async ({ page, cms }) => {
+  await cms.send("POST", "/roles", { name: "writers", permissions: ["admin:access"] });
+  await page.goto("./settings/groups/writers");
+  await page.getByRole("textbox", { name: /^Name/ }).fill("authors");
+  await save(page).click();
+  await expect(page).toHaveURL(/\/groups\/authors$/);
+  await expect(page.getByRole("textbox", { name: /^Name/ })).toHaveValue("authors");
+  await expect(unsaved(page)).toBeHidden();
+});
+
+test("a record that is not there leads back to its list", async ({ page }) => {
+  for (const [path, noun, back] of [
+    ["settings/nothing", "setting", /\/settings$/],
+    ["settings/sites/999", "site", /\/sites$/],
+    ["settings/groups/nobody", "group", /\/groups$/],
+    ["settings/redirects/999", "redirect", /\/redirects$/],
+    ["snippets/movies/999", "entry", /\/movies$/],
+    ["users/999", "account", /\/users$/],
+  ] as const) {
+    await page.goto(`./${path}`);
+    await expect(page.getByText(`This ${noun} does not exist`)).toBeVisible();
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page).toHaveURL(back);
   }
+});
+
+test("a record that did not arrive can be asked for again", async ({ page, cms }) => {
+  const path = await cms.snippet("movies", { Name: "Late" });
+  await page.route(`**/admin/api${path}`, (route) => route.abort(), { times: 1 });
+  await page.goto(`.${path}`);
+  await expect(page.getByText("The entry could not be loaded")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByLabel("Name")).toHaveValue("Late");
 });
 
 test("an error goes away once a save works", async ({ page, cms }) => {
@@ -162,7 +203,7 @@ test("a decimal does not block the save button", async ({ page, cms }) => {
   await expect(number(page, "Stars")).toHaveValue("");
   await number(page, "Price").fill("1.5");
   await save(page).click();
-  await expect(page).toHaveURL(/\/movies$/);
+  await expect(page.getByText("Entry saved")).toBeVisible();
   expect(await cms.field(path, "Price")).toBe("1.5");
 });
 

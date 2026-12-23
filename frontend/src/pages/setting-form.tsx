@@ -23,7 +23,6 @@ export function SettingFormPage() {
     <RecordScreen
       record={record}
       title={name}
-      tabTitle={`Settings — ${name}`}
       crumbs={[{ label: "Settings", url: "/settings" }, { label: name }]}
       target={{ resource: "settings", label: name, type: table }}
       back="/settings"

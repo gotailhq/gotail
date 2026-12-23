@@ -1,4 +1,4 @@
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { PERM } from "../auth";
 import { LinkIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
@@ -14,10 +14,9 @@ type Form = {
 
 export function RedirectFormPage() {
   const { id } = useParams();
-  const nav = useNavigate();
   // ?path= fills in the old path of a new redirect.
   const oldPath = useSearchParams()[0].get("path");
-  const record = useRecordForm<Form>({
+  const record = useRecordForm<Form, { id: number }>({
     base: "/redirects",
     id,
     query: oldPath ? `?path=${encodeURIComponent(oldPath)}` : "",
@@ -25,14 +24,15 @@ export function RedirectFormPage() {
     perm: PERM.settingsEdit,
     saved: () => (id ? "Redirect saved" : "Redirect added"),
     invalidates: ["/redirects"],
-    leave: () => nav("/settings/redirects"),
+    next: id ? undefined : (made) => `/settings/redirects/${made.id}`,
   });
   const redirect = record.data?.redirect;
+  const title = id ? redirect?.old_path ?? "Redirect" : "New redirect";
   return (
     <RecordScreen
       record={record}
-      title={id ? "Edit redirect" : "Add redirect"}
-      crumbs={[{ label: "Redirects", url: "/settings/redirects" }, { label: id ? "Edit redirect" : "New redirect" }]}
+      title={title}
+      crumbs={[{ label: "Settings", url: "/settings" }, { label: "Redirects", url: "/settings/redirects" }, { label: title }]}
       target={{ resource: "redirects", label: redirect?.old_path ?? "New redirect", type: redirect?.to_kind }}
       back="/settings/redirects"
       heading={
@@ -41,7 +41,6 @@ export function RedirectFormPage() {
           Redirect
         </span>
       }
-      saveLabel={id ? "Save redirect" : "Create redirect"}
       intro={redirect && <OldAddress redirect={redirect} />}
       note={
         <MutedText>

@@ -1,6 +1,6 @@
 // What the screens with the form of one record share.
 import { useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Card, Chip } from "@heroui/react";
 import { api } from "./api";
 import { useCan } from "./auth";
@@ -13,7 +13,7 @@ import { TrashIcon } from "./icons";
 import { invalidateApi, useApiQuery } from "./query";
 import { useToast } from "./toast";
 import type { Crumb, FieldView } from "./types";
-import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "./ui";
+import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "./ui";
 
 type Body = Record<string, string>;
 
@@ -31,7 +31,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   body = (typed) => typed,
   saved,
   invalidates,
-  leave,
+  next,
 }: {
   base: string;
   id?: string;
@@ -44,13 +44,15 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   body?: (typed: Body, data: D) => unknown;
   saved: (answer: A, typed: Body) => string;
   invalidates: string[];
-  // Opens the next screen after a save. Without it the form stays open.
-  leave?: (answer: A) => void;
+  // The address of the saved record, for a new one and for one that got another name.
+  next?: (answer: A) => string;
 }) {
   const path = id ? `${base}/${id}` : `${base}/new${query}`;
   const can = useCan();
-  const { data, error } = useApiQuery<D>(path);
-  const failure = useFailure(error, `Failed to load the ${noun}`);
+  const { data, error, refetch } = useApiQuery<D>(path);
+  const failure = useFailure(null, "");
+  const nav = useNavigate();
+  const loc = useLocation();
   const readOnly = !id || !data ? "" : perm && !can(perm) ? SEE_ONLY : (whyReadOnly?.(data) ?? "");
   const form = useFormState(data?.fields ?? [], { readOnly: readOnly !== "" });
   const [busy, setBusy] = useState(false);
@@ -76,9 +78,10 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
       const answer = await form.submit((typed) => (id ? api.put<A>(path, body(typed, data)) : api.post<A>(base, body(typed, data))));
       toast("ok", saved(answer, form.data));
       await invalidateApi(...invalidates);
-      if (leave) {
+      const to = next?.(answer);
+      if (to && to !== loc.pathname) {
         guard.allow();
-        leave(answer);
+        nav(to, { replace: true });
       }
     } catch (err) {
       failure.show(err, `Failed to save the ${noun}`);
@@ -95,13 +98,12 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
     guard.allow();
   }
 
-  return { id, noun, data, failure, form, busy, dirty, readOnly, guard, save, remove, closes: !!leave };
+  return { id, noun, data, error, refetch, failure, form, busy, dirty, readOnly, guard, save, remove };
 }
 
 type Props = {
   record: Omit<ReturnType<typeof useRecordForm>, "data"> & { data?: { fields: FieldView[] } };
   title: string;
-  tabTitle?: string;
   description?: ReactNode;
   crumbs: Crumb[];
   chips?: ReactNode;
@@ -118,11 +120,11 @@ type Props = {
 };
 
 export function RecordScreen({
-  record, title, tabTitle = title, description, crumbs, chips, target, back, heading, saveLabel = "Save", intro, aside, note, children, links, deletionWarning,
+  record, title, description, crumbs, chips, target, back, heading, saveLabel = record.id ? "Save" : `Create ${record.noun}`, intro, aside, note, children, links, deletionWarning,
 }: Props) {
-  const { id, data, failure, form, busy, dirty, readOnly, guard } = record;
+  const { id, data, error, failure, form, busy, dirty, readOnly, guard } = record;
   const nav = useNavigate();
-  useDocumentTitle(tabTitle);
+  useDocumentTitle(title);
 
   const sections = fieldSections(data?.fields ?? []);
   const scope = {
@@ -139,7 +141,7 @@ export function RecordScreen({
           <SectionTitle>{heading}</SectionTitle>
         </Card.Header>
       )}
-      <ScopedForm id="record-form" scope={scope} locked={busy && record.closes}>
+      <ScopedForm id="record-form" scope={scope} locked={busy && !id}>
         <Card.Content>
           {readOnly && <MutedText className="mb-5 block">{readOnly}</MutedText>}
           {sections.map((s, i) => (
@@ -165,7 +167,7 @@ export function RecordScreen({
       <FailureBanner failure={failure} />
 
       {!data ? (
-        failure.message && <ActionButton to={back} variant="outline">Back</ActionButton>
+        error ? <LoadFailure error={error} noun={record.noun} back={back} retry={record.refetch} /> : <FormSkeleton />
       ) : (
         <>
           {intro}
@@ -209,7 +211,7 @@ export function RecordScreen({
               </Button>
             )}
             <ActionButton to={back} variant="outline">
-              {readOnly ? "Back" : "Cancel"}
+              {id ? "Back" : "Cancel"}
             </ActionButton>
           </FormActionBar>
         </>

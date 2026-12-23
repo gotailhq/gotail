@@ -7,7 +7,8 @@ import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Lin
 import type { Failure } from "./hooks";
 import type { Crumb } from "./types";
 import { logo } from "./brand";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon, TrashIcon } from "./icons";
+import { ApiError } from "./api";
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon, TrashIcon, WarningIcon } from "./icons";
 
 export const muted = "text-muted";
 
@@ -698,6 +699,44 @@ export function EmptyState({
       </div>
       {action}
     </div>
+  );
+}
+
+export function LoadFailure({ error, noun, back, retry }: { error: Error; noun: string; back: string; retry: () => unknown }) {
+  const gone = error instanceof ApiError && error.status === 404;
+  return (
+    <EmptyState
+      icon={<WarningIcon className="size-5" />}
+      title={gone ? `This ${noun} does not exist` : `The ${noun} could not be loaded`}
+      description={gone ? "It may have been deleted, or the address is wrong." : error instanceof ApiError ? error.message : "The server does not answer."}
+      action={
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {!gone && (
+            <Button size="sm" onPress={() => void retry()}>
+              Try again
+            </Button>
+          )}
+          <ActionButton to={back} variant={gone ? "primary" : "outline"}>
+            Back
+          </ActionButton>
+        </div>
+      }
+    />
+  );
+}
+
+export function FormSkeleton() {
+  return (
+    <Card className="late max-w-3xl" aria-hidden="true">
+      <Card.Content className="animate-pulse space-y-6">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="space-y-2">
+            <span className="block h-3.5 w-24 rounded bg-surface-secondary" />
+            <span className="block h-9 rounded-lg bg-surface-secondary" />
+          </div>
+        ))}
+      </Card.Content>
+    </Card>
   );
 }
 

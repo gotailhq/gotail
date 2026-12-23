@@ -57,7 +57,7 @@ test("a refused section leads back to the dashboard and to the own profile, whic
   await expect(page.getByLabel("Email")).toHaveValue(email);
   await expect(page.getByText("Group", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Manage groups" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("heading", dashboard)).toBeVisible();
 });
 

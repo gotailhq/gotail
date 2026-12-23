@@ -97,9 +97,10 @@ describe("the groups list", () => {
 
 describe("the group form", () => {
   it("has a box for every permission, and saves the ones that are ticked", async () => {
-    answer("get", "/roles", { roles: [group("writers")] });
-    answer("get", "/roles/writers", form());
-    const sent = answer("put", "/roles/writers", form());
+    let selected = ["page:view"];
+    const stored = () => form({ permissions: { ...form().permissions, selected } });
+    answer("get", "/roles/writers", stored);
+    const sent = answer("put", "/roles/writers", ({ body }) => ((selected = body.permissions), stored()));
     const user = await openAdmin("/settings/groups/writers");
 
     expect(await screen.findByLabelText(/^Name/)).toHaveValue("writers");
@@ -117,9 +118,10 @@ describe("the group form", () => {
     expect(screen.getByText("2 of 4 permissions selected.")).toBeInTheDocument();
     expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Save group" }));
-    await waitFor(() => expect(currentPath()).toBe("/settings/groups"));
-    expect(await screen.findByText("Writers")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Group saved")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument());
+    expect(box(/page:approve/)).toBeChecked();
     expect(sent.map((r) => r.body)).toEqual([{ name: "writers", display_name: "Writers", permissions: ["page:view", "page:approve"] }]);
   });
 
@@ -137,6 +139,7 @@ describe("the group form", () => {
     answer("get", "/roles", { roles: [] });
     answer("get", "/roles/new", form({ name: "", fields: [{ name: "name", label: "Name", kind: "text", required: true }], permissions: { ...form().permissions, selected: [] } }));
     const sent = answer("post", "/roles", form({ name: "team", label: "Team" }), 201);
+    answer("get", "/roles/team", form({ name: "team", label: "Team" }));
     const user = await openAdmin("/settings/groups/new");
     await screen.findByText("0 of 4 permissions selected.");
 
@@ -149,6 +152,7 @@ describe("the group form", () => {
     await user.type(screen.getByLabelText(/^Name/), " team ");
     await user.click(screen.getByRole("button", { name: "Create group" }));
     expect(await screen.findByText("Group “Team” created")).toBeInTheDocument();
+    await waitFor(() => expect(currentPath()).toBe("/settings/groups/team"));
     expect(sent.map((r) => r.body)).toEqual([{ name: "team", permissions: ["user:manage"] }]);
   });
 });

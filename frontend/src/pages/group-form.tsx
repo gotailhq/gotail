@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { Card, Checkbox, Chip, Description } from "@heroui/react";
 import { PERM } from "../auth";
 import { GroupsIcon } from "../icons";
@@ -82,7 +82,6 @@ function samePermissions(a: string[], b: string[]): boolean {
 
 export function GroupFormPage() {
   const { name } = useParams();
-  const nav = useNavigate();
   // The ticked boxes, or null until one is changed.
   const [ticked, setTicked] = useState<string[] | null>(null);
   const record = useRecordForm<RoleForm, RoleForm>({
@@ -95,7 +94,7 @@ export function GroupFormPage() {
     body: (typed, group) => ({ ...typed, name: typed["name"].trim(), permissions: ticked ?? group.permissions.selected }),
     saved: (group) => (name ? "Group saved" : `Group “${group.label || group.name}” created`),
     invalidates: ["/roles", "/users"],
-    leave: () => nav("/settings/groups"),
+    next: (group) => `/settings/groups/${group.name}`,
   });
   const { data, form, readOnly } = record;
   const stored = data?.permissions.selected ?? [];
@@ -106,18 +105,13 @@ export function GroupFormPage() {
   }
 
   const groups = data?.permissions.groups ?? [];
+  const title = name ? data?.label || name : "New group";
   return (
     <RecordScreen
       record={record}
-      title={name ? data?.label || "Edit group" : "Add group"}
-      tabTitle={name ? "Edit group" : "Add group"}
-      description="Tick everything this group may reach in the admin. Unticked sections are hidden from its accounts and refused by the API."
-      crumbs={[
-        { label: "Settings", url: "/settings" },
-        { label: "Groups", url: "/settings/groups" },
-        { label: name ? data?.label || "…" : "New group" },
-      ]}
-      chips={data?.is_built_in && <Chip color="default" variant="soft">Default group</Chip>}
+      title={title}
+      description="Tick everything that the accounts of this group may do."
+      crumbs={[{ label: "Settings", url: "/settings" }, { label: "Groups", url: "/settings/groups" }, { label: title }]}
       target={{ resource: "groups", label: form.values["name"] || name || "Group", data: { ...form.data, permissions: selected } }}
       back="/settings/groups"
       heading={
@@ -126,7 +120,6 @@ export function GroupFormPage() {
           Group
         </span>
       }
-      saveLabel={name ? "Save group" : "Create group"}
       note={data && <Notes group={data} />}
     >
       <div className="mt-6">
