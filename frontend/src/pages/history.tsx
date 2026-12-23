@@ -14,7 +14,7 @@ import { useToast } from "../toast";
 import type { Crumb, Version } from "../types";
 import { ActionButton, EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
 
-type Data = { title: string; crumbs: Crumb[]; published_id?: number; rows: Version[]; total: number };
+type Data = { title: string; crumbs: Crumb[]; published_id?: number; rows: Version[]; total: number; page: number; per_page: number; limit?: number };
 
 type Compared = { from: string; to: number; title: string; restores?: boolean };
 
@@ -32,7 +32,7 @@ export function SnippetHistoryPage() {
 
 function HistoryPage({ record, noun, list: stale }: { record: string; noun: "page" | "entry"; list: string }) {
   const list = useSearchList<Data>(`${record}/revisions`, "the history", { staleTime: 0 });
-  const { data, failure, page } = list;
+  const { data, failure } = list;
   const mayRestore = useCan()(noun === "page" ? PERM.pageEdit : PERM.snippetEdit);
   const nav = useNavigate();
   const toast = useToast();
@@ -41,7 +41,8 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
   const [busy, setBusy] = useState(false);
   useDocumentTitle(data && `History of ${data.title}`);
 
-  const newest = page === 1 ? data?.rows[0]?.id : undefined;
+  const newest = data?.page === 1 ? data.rows[0]?.id : undefined;
+  const oldest = data && data.page * data.per_page >= data.total ? data.rows.at(-1)?.id : undefined;
 
   async function restore(id: number) {
     setBusy(true);
@@ -68,7 +69,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
     <div>
       <PageHeader
         title="History"
-        description={data && `Every save of “${data.title}” is kept. See what it changed, or bring a version back.`}
+        description={data && `${data.limit ? `The last ${data.limit} saves of “${data.title}” are` : `Every save of “${data.title}” is`} kept. See what a save changed, or bring a version back.`}
         crumbs={[...(data?.crumbs ?? []), { label: "History" }]}
       >
         <ActionButton to={record} variant="outline">
@@ -150,9 +151,11 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
             ]}
             actions={(v) => (
               <>
-                <Button size="sm" variant="ghost" onPress={() => setCompared({ from: "previous", to: v.id, title: `What changed on ${when(v)}` })}>
-                  Changes
-                </Button>
+                {v.id !== oldest && (
+                  <Button size="sm" variant="ghost" onPress={() => setCompared({ from: "previous", to: v.id, title: `What changed on ${when(v)}` })}>
+                    Changes
+                  </Button>
+                )}
                 {v.id !== newest && (
                   <Button size="sm" variant="ghost" onPress={() => setCompared({ from: "current", to: v.id, title: mayRestore ? `Restore the version of ${when(v)}?` : `The current version, compared with ${when(v)}`, restores: mayRestore })}>
                     {mayRestore ? "Restore" : "Compare with current"}

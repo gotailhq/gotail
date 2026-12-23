@@ -11,7 +11,6 @@ import (
 
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/refusal"
 )
 
 type pageRow struct {
@@ -302,7 +301,7 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 // checkPublishable refuses a page that its own form would refuse, such as one just created.
 func checkPublishable(obj page.PageInterface) error {
 	if _, orphan := obj.(*page.OrphanPage); orphan {
-		return refusal.New("The project no longer has the page type %s. This page can only be moved or deleted.", obj.ContentType())
+		return page.ErrUnknownType
 	}
 	vals := snapshotStrings(contentSnapshot(pageFormFields(obj)))
 	return bindForm(reflect.New(reflectValueOf(obj).Type()), vals, nil, true)

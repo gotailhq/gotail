@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/internal/samejson"
 )
 
 // The statuses of a difference.
@@ -32,7 +33,7 @@ type FieldDiff struct {
 // Content decodes the stored object.
 func (r Revision) Content() (map[string]any, error) {
 	var m map[string]any
-	if err := json.Unmarshal(r.Data, &m); err != nil {
+	if err := samejson.Decode(r.Data, &m); err != nil {
 		return nil, fmt.Errorf("versioning: decoding revision %d: %w", r.ID, err)
 	}
 	return m, nil
@@ -113,7 +114,7 @@ func canonicalValue(typ string, value any) any {
 		return value
 	}
 	var flat any
-	if json.Unmarshal(streamfield.FlatPayload(b, asJSON(value)), &flat) != nil {
+	if samejson.Decode(streamfield.FlatPayload(b, asJSON(value)), &flat) != nil {
 		return value
 	}
 	return flat

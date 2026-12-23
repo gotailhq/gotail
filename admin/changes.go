@@ -2,14 +2,16 @@ package admin
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
 
+	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/versioning"
@@ -25,7 +27,7 @@ type change struct {
 }
 
 // changes compares two contents, in the order of the form's fields.
-func (s *Server) changes(ctx context.Context, fields []FieldView, old, new map[string]any) []change {
+func (s *Server) changes(r *http.Request, fields []FieldView, old, new map[string]any) []change {
 	at := map[string]int{}
 	for i, f := range fields {
 		at[f.Name] = i + 1
@@ -35,7 +37,7 @@ func (s *Server) changes(ctx context.Context, fields []FieldView, old, new map[s
 		return cmp.Compare(cmp.Or(at[a.Field], len(fields)+1), cmp.Or(at[b.Field], len(fields)+1))
 	})
 	out := []change{}
-	words := wording{s, ctx, map[string]string{}}
+	words := wording{s, r, map[string]string{}}
 	for _, d := range diffs {
 		label, view := formfield.Words(d.Field), streamfield.BlockView{}
 		if i := at[d.Field]; i > 0 {
@@ -46,7 +48,7 @@ func (s *Server) changes(ctx context.Context, fields []FieldView, old, new map[s
 			label += " › " + view.Label
 		}
 		c := change{Label: label, Status: d.Status, Old: words.of(view, d.Old), New: words.of(view, d.New)}
-		if d.Status == versioning.DiffChanged || d.Status == versioning.DiffReordered || c.Old != c.New {
+		if d.Block != "" || d.Status == versioning.DiffChanged || d.Status == versioning.DiffReordered || c.Old != c.New {
 			out = append(out, c)
 		}
 	}
@@ -81,45 +83,65 @@ func blockOf(allowed []streamfield.BlockView, typ string) streamfield.BlockView 
 // wording puts stored values into words. It looks up every title once.
 type wording struct {
 	s      *Server
-	ctx    context.Context
+	r      *http.Request
 	titles map[string]string
 }
 
+// of leaves a value as it is stored when it does not fit view: the field has changed its type.
 func (w wording) of(view streamfield.BlockView, v any) string {
-	obj, _ := v.(map[string]any)
+	text, isText := v.(string)
+	obj, isObj := v.(map[string]any)
+	list, isList := v.([]any)
 	if v == nil || v == "" {
 		return ""
 	}
 	switch view.Kind {
 	case "checkbox":
-		if v == true || ticked(fmt.Sprint(v)) {
+		if on, err := strconv.ParseBool(fmt.Sprint(v)); err == nil && on {
 			return "Yes"
+		} else if err == nil {
+			return "No"
 		}
-		return "No"
 	case "choice":
-		return choiceLabel(view.Options, v)
-	case "multi_choice":
-		var labels []string
-		chosen, isList := v.([]any)
-		if !isList {
-			chosen, _ = obj["values"].([]any)
+		if !isObj && !isList {
+			return choiceLabel(view.Options, v)
 		}
-		for _, value := range chosen {
+	case "multi_choice":
+		if isObj {
+			list, isList = obj["values"].([]any)
+		}
+		if !isList {
+			break
+		}
+		var labels []string
+		for _, value := range list {
 			labels = append(labels, choiceLabel(view.Options, value))
 		}
 		return strings.Join(labels, ", ")
 	case "rich_text":
-		return htmlLines(fmt.Sprint(v))
-	case "datetime":
-		return strings.Replace(fmt.Sprint(v), "T", " ", 1)
-	case "page_chooser", "image_chooser", "document_chooser":
-		return w.title(view.Kind, v)
-	case "snippet_chooser":
-		if obj != nil {
-			return w.title(fmt.Sprint(obj["snippet_type"]), obj["snippet_id"])
+		if isText {
+			return htmlLines(text)
 		}
-		return w.title(strings.Join(view.SnippetTypes, ""), v)
+	case "datetime":
+		if isText {
+			return strings.Replace(text, "T", " ", 1)
+		}
+	case "page_chooser", "image_chooser", "document_chooser":
+		if title, isID := w.title(view.Kind, v); isID {
+			return title
+		}
+	case "snippet_chooser":
+		kind, id := strings.Join(view.SnippetTypes, ""), v
+		if isObj {
+			kind, id = fmt.Sprint(obj["snippet_type"]), obj["snippet_id"]
+		}
+		if title, isID := w.title(kind, id); isID {
+			return title
+		}
 	case "struct":
+		if !isObj {
+			break
+		}
 		var lines []string
 		for _, f := range view.Fields {
 			inner := f.Block
@@ -132,18 +154,24 @@ func (w wording) of(view streamfield.BlockView, v any) string {
 		}
 		return strings.Join(lines, "\n")
 	case "stream":
-		items, isList := v.([]any)
+		if isObj {
+			list, isList = obj["items"].([]any)
+		}
 		if !isList {
-			items, _ = obj["items"].([]any)
+			break
 		}
 		var lines []string
-		for _, it := range items {
+		for _, it := range list {
 			item, _ := it.(map[string]any)
 			inner := blockOf(view.Allowed, fmt.Sprint(item["type"]))
 			lines = append(lines, inner.Label+": "+w.of(inner, item["value"]))
 		}
 		return strings.Join(lines, "\n")
 	}
+	return raw(v)
+}
+
+func raw(v any) string {
 	if text, isText := v.(string); isText {
 		return text
 	}
@@ -161,11 +189,20 @@ func choiceLabel(options []streamfield.BlockOption, v any) string {
 }
 
 // title names what an id refers to. kind is that of the chooser, or the table of a snippet.
-func (w wording) title(kind string, v any) string {
-	number, _ := v.(float64)
-	id := cmp.Or(uint(number), parseID(fmt.Sprint(v)))
+func (w wording) title(kind string, v any) (title string, isID bool) {
+	id := parseID(fmt.Sprint(v))
 	if id == 0 {
-		return ""
+		return "", fmt.Sprint(v) == "0"
+	}
+	perm := rbac.PermSnippetView
+	switch kind {
+	case "page_chooser":
+		perm = rbac.PermPageView
+	case "image_chooser", "document_chooser":
+		perm = rbac.PermMediaView
+	}
+	if !w.s.can(w.r, perm) {
+		return fmt.Sprintf("#%d", id), true
 	}
 	key := fmt.Sprint(kind, id)
 	if _, known := w.titles[key]; !known {
@@ -175,25 +212,26 @@ func (w wording) title(kind string, v any) string {
 		}
 		w.titles[key] = fmt.Sprintf("%s (#%d)", title, id)
 	}
-	return w.titles[key]
+	return w.titles[key], true
 }
 
 func (w wording) find(kind string, id uint) (string, error) {
+	ctx := w.r.Context()
 	switch kind {
 	case "page_chooser":
-		p, err := w.s.pages.GetPage(w.ctx, id)
+		p, err := w.s.pages.GetPage(ctx, id)
 		if err != nil {
 			return "", err
 		}
 		return p.Title, nil
 	case "image_chooser":
-		image, err := w.s.mediaStore.GetImage(w.ctx, id)
+		image, err := w.s.mediaStore.GetImage(ctx, id)
 		if err != nil {
 			return "", err
 		}
 		return image.Title, nil
 	case "document_chooser":
-		document, err := w.s.mediaStore.GetDocument(w.ctx, id)
+		document, err := w.s.mediaStore.GetDocument(ctx, id)
 		if err != nil {
 			return "", err
 		}
@@ -203,7 +241,7 @@ func (w wording) find(kind string, id uint) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown snippet type %q", kind)
 	}
-	inst, err := w.s.snippetInstance(w.ctx, reg, id)
+	inst, err := w.s.snippetInstance(ctx, reg, id)
 	if err != nil {
 		return "", err
 	}
@@ -214,6 +252,7 @@ func (w wording) find(kind string, id uint) (string, error) {
 func htmlLines(source string) string {
 	var out strings.Builder
 	var links []string
+	inCell := false
 	tokens := html.NewTokenizer(strings.NewReader(source))
 	for tokens.Next() != html.ErrorToken {
 		tok := tokens.Token()
@@ -233,15 +272,21 @@ func htmlLines(source string) string {
 			links = links[:len(links)-1]
 		case tok.Data == "img":
 			out.WriteString(" [" + cmp.Or(attr["alt"], attr["src"]) + "] ")
+		case tok.Data == "td" || tok.Data == "th":
+			if inCell = tok.Type == html.StartTagToken; !inCell {
+				out.WriteString(" | ")
+			}
 		case tok.Data == "li" && tok.Type == html.StartTagToken:
 			out.WriteString("\n• ")
+		case slices.Contains(ownLine, tok.Data) && inCell:
+			out.WriteString(" ")
 		case slices.Contains(ownLine, tok.Data):
 			out.WriteString("\n")
 		}
 	}
 	var lines []string
 	for line := range strings.SplitSeq(out.String(), "\n") {
-		if line = strings.Join(strings.Fields(line), " "); line != "" {
+		if line = strings.TrimSuffix(strings.Join(strings.Fields(line), " "), " |"); line != "" {
 			lines = append(lines, line)
 		}
 	}

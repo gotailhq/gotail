@@ -17,7 +17,7 @@ import (
 type posterBlocks struct{}
 
 func (posterBlocks) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.RichTextBlock{}, blocks.BlockQuoteBlock{}, blocks.ImageChooserBlock{}, blocks.PageChooserBlock{}}
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.BlockQuoteBlock{}, blocks.ImageChooserBlock{}, blocks.PageChooserBlock{}, blocks.IntegerBlock{}}
 }
 
 type posterPage struct {
@@ -127,8 +127,8 @@ Body › Image Chooser added:  > no longer there (#99)`
 	if got := changesOf(t, env, path, "current", newest); got != "" {
 		t.Errorf("the page differs from its newest version:\n%s", got)
 	}
-	if got := changesOf(t, env, path, "previous", rows[2]["id"]); !strings.HasPrefix(got, "Title added:  > Poster\nSlug added:  > poster") {
-		t.Errorf("the first version brought\n%s", got)
+	if w, _ := doJSON(t, env, "GET", fmt.Sprintf("%s/revisions/diff?from=previous&to=%v", path, rows[2]["id"]), env.admin, nil); w.Code != http.StatusNotFound {
+		t.Errorf("something came before the first version: %d", w.Code)
 	}
 
 	if got := changesOf(t, env, path, "published", "current"); !strings.Contains(got, "Title added:  > The poster") {

@@ -6,13 +6,15 @@ import { answer, superuser } from "../../test/server";
 const version = (id: number, more = {}) => ({ id, created_by: "Ada Marsh", created_at: `2026-12-${id}T09:00:00Z`, status: "draft", comment: "Draft saved", ...more });
 const crumbs = [{ label: "Pages", url: "/pages" }, { label: "News", url: "/pages/5" }];
 
-function serve(rows = [version(14), version(13, { status: "published" }), version(12, { status: "published", comment: "Created" })]) {
-  answer("get", "/pages/5/revisions", { title: "News", crumbs, published_id: 13, rows, total: rows.length });
+function serve(more = {}) {
+  const rows = [version(14), version(13, { status: "published" }), version(12, { status: "published", comment: "Created" })];
+  answer("get", "/pages/5/revisions", { title: "News", crumbs, published_id: 13, rows, total: rows.length, page: 1, per_page: 20, ...more });
   return answer("get", "/pages/5/revisions/diff", ({ query }) => ({
     changes: query.includes("from=12") ? [] : [
       { label: "Title", status: "changed", old: "The first ferry", new: "The last ferry" },
       { label: "Body › Quote", status: "removed", old: "Nobody waits" },
       { label: "Body › Text", status: "changed", old: "Same", new: "Same" },
+      { label: "Body › Line", status: "added" },
       { label: "Body", status: "reordered" },
     ],
   }));
@@ -23,11 +25,12 @@ const rowOf = (day: number) => within(screen.getByText(new RegExp(`Dec ${day}, 2
 it("says which version is current and which one is on the site, and what a save changed", async () => {
   const asked = serve();
   const user = await openAdmin("/pages/5/revisions");
-  expect(await screen.findByText("Every save of “News” is kept. See what it changed, or bring a version back.")).toBeInTheDocument();
+  expect(await screen.findByText("Every save of “News” is kept. See what a save changed, or bring a version back.")).toBeInTheDocument();
   expect(rowOf(14).getByText("Current")).toBeInTheDocument();
   expect(rowOf(13).getByText("Published")).toBeInTheDocument();
   expect(rowOf(12).getByText("Earlier")).toBeInTheDocument();
   expect(rowOf(14).queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+  expect(rowOf(12).queryByRole("button", { name: "Changes" })).not.toBeInTheDocument();
 
   await user.click(rowOf(14).getByRole("button", { name: "Changes" }));
   const list = within(await screen.findByRole("list", { name: "Changes" }));
@@ -35,11 +38,19 @@ it("says which version is current and which one is on the site, and what a save 
     "TitleThe firstlast ferry",
     "Body › QuoteRemovedNobody waits",
     "Body › TextThe text is the same. Its formatting or an option has changed.",
+    "Body › LineAddedIt has no text.",
     "BodyThe blocks are in another order.",
   ]);
   expect(list.getByText("first").tagName).toBe("DEL");
   expect(list.getByText("last").tagName).toBe("INS");
   expect(asked.map((r) => r.query)).toEqual(["?from=previous&to=14"]);
+});
+
+it("says how many versions it keeps, and compares the last one of a page with the one on the next", async () => {
+  serve({ total: 50, per_page: 3, limit: 50 });
+  await openAdmin("/pages/5/revisions");
+  expect(await screen.findByText(/^The last 50 saves of “News” are kept\./)).toBeInTheDocument();
+  expect(rowOf(12).getByRole("button", { name: "Changes" })).toBeInTheDocument();
 });
 
 it("compares two ticked versions, the older one first", async () => {

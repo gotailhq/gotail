@@ -7,14 +7,19 @@ import (
 	"strings"
 )
 
+// Decode is json.Unmarshal that does not round large numbers.
+func Decode(data []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	return d.Decode(v)
+}
+
 var withoutNUL = strings.NewReplacer(`\\`, `\\`, `\u0000`, "")
 
 // Canonical sorts the keys of data. It drops what jsonb refuses: NUL and half an emoji.
 func Canonical(data []byte) ([]byte, error) {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
 	var v any
-	if err := d.Decode(&v); err != nil {
+	if err := Decode(data, &v); err != nil {
 		return nil, err
 	}
 	out, err := json.Marshal(v)

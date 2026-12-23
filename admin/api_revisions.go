@@ -9,6 +9,7 @@ import (
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/versioning"
+	"github.com/gotailhq/gotail/internal/samejson"
 )
 
 // contentSnapshot builds a revision from form fields. Stream values are stored parsed, so
@@ -20,7 +21,7 @@ func contentSnapshot(fields []FieldView) map[string]interface{} {
 			obj := map[string]interface{}{"items": []interface{}{}}
 			if f.Value != "" {
 				var parsed map[string]interface{}
-				if err := json.Unmarshal([]byte(f.Value), &parsed); err == nil {
+				if err := samejson.Decode([]byte(f.Value), &parsed); err == nil {
 					obj = parsed
 				}
 			}
@@ -35,7 +36,6 @@ func contentSnapshot(fields []FieldView) map[string]interface{} {
 // snippetContentType is a snippet type's revision key, prefixed to tell it from a page's.
 func snippetContentType(table string) string { return "snippet:" + table }
 
-// restorePage makes the content of a revision the page's draft.
 func (s *Server) restorePage(ctx context.Context, obj page.PageInterface, data map[string]any) error {
 	b := obj.GetBasePage()
 	vals := snapshotStrings(data)
@@ -87,7 +87,6 @@ func (s *Server) recordRevision(ctx context.Context, contentType string, id uint
 	return rev
 }
 
-// recordPageRevision stores the page's current content as its latest revision.
 func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface, comment, status string) {
 	base := obj.GetBasePage()
 	if base == nil {

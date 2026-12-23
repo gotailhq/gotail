@@ -2,11 +2,11 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/snippet"
+	"github.com/gotailhq/gotail/core/versioning"
 	"github.com/gotailhq/gotail/internal/lookup"
 )
 
@@ -55,11 +55,6 @@ func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, 
 	if err != nil {
 		return false
 	}
-	var stored map[string]interface{}
-	if err := json.Unmarshal(latest.Data, &stored); err != nil {
-		return false
-	}
-	a, errA := json.Marshal(stored)
-	b, errB := json.Marshal(data)
-	return errA == nil && errB == nil && string(a) == string(b)
+	stored, err := latest.Content()
+	return err == nil && len(versioning.Diff(stored, data)) == 0
 }

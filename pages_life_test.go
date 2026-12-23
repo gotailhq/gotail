@@ -57,6 +57,15 @@ func TestPagesOfATypeThatIsGone(t *testing.T) {
 	if w, out := env.do(t, "POST", "/admin/api/pages/3/publish", ""); w.Code != 400 || out["error"] == nil {
 		t.Errorf("publishing it: %d %v", w.Code, out)
 	}
+	if w, out := env.do(t, "PUT", "/admin/api/pages/3", `{"title":"News","slug":"news"}`); w.Code != 400 || out["error"] == nil {
+		t.Errorf("saving it: %d %v", w.Code, out)
+	}
+	version := env.must(t, "GET", "pages/3/revisions", "")["rows"].([]any)[0].(map[string]any)["id"]
+	env.must(t, "GET", "pages/3/revisions/diff?from=published&to=current", "")
+	env.must(t, "GET", fmt.Sprintf("pages/3/revisions/diff?from=current&to=%v", version), "")
+	if w, out := env.do(t, "POST", fmt.Sprintf("/admin/api/pages/3/revisions/%v/restore", version), ""); w.Code != 400 || out["error"] == nil {
+		t.Errorf("restoring it: %d %v", w.Code, out)
+	}
 	env.must(t, "POST", "pages/4/unpublish", "")
 	if out := env.must(t, "POST", "pages/bulk", `{"action":"move","ids":[4],"parent":3}`); fmt.Sprint(out["results"].([]any)[0].(map[string]any)["ok"]) != "true" {
 		t.Errorf("moving it: %v", out)

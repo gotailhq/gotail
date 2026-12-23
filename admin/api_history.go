@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 
 	"gorm.io/gorm"
 
+	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/versioning"
 )
 
@@ -50,6 +52,9 @@ func (s *Server) pageHistory(w http.ResponseWriter, r *http.Request) (history, b
 				return nil, nil
 			}
 			online, err := s.pages.GetMaterialized(ctx, p.ID)
+			if errors.Is(err, page.ErrUnknownType) {
+				online, err = obj, nil
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -116,6 +121,9 @@ func (s *Server) apiRevisions(of historyOf) http.HandlerFunc {
 			rows[i] = revisionRow{rev.ID, authors[rev.CreatedBy], fmtTime(&rev.CreatedAt), rev.Status, rev.Comment}
 		}
 		out := H{"title": h.title, "crumbs": h.crumbs, "rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
+		if s.revisionMax > 0 {
+			out["limit"] = s.revisionMax
+		}
 		if h.live {
 			online, err := s.revisions.LatestPublished(ctx, h.contentType, h.id)
 			if err != nil {
@@ -145,41 +153,40 @@ func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		var to *versioning.Revision
+		var rev *versioning.Revision
 		side := func(name string) (content map[string]any, err error) {
 			switch {
 			case name == "current":
 				return contentSnapshot(h.fields), nil
 			case name == "published":
 				return h.published()
-			case name == "previous" && to != nil:
-				before, err := s.revisions.RevisionBefore(r.Context(), to)
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return nil, nil // the first one changed everything
-				}
-				if err != nil {
-					return nil, err
-				}
-				return before.Content()
+			case name == "previous" && rev != nil:
+				rev, err = s.revisions.RevisionBefore(r.Context(), rev)
+			default:
+				rev, err = s.revisionOf(r.Context(), h, parseID(name))
 			}
-			rev, err := s.revisionOf(r.Context(), h, parseID(name))
 			if err != nil {
 				return nil, err
 			}
-			to = rev
 			return rev.Content()
 		}
-		new, err := side(r.URL.Query().Get("to"))
+		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
+		new, err := side(to)
 		if err != nil {
 			s.loadError(w, r, err, "version")
 			return
 		}
-		old, err := side(r.URL.Query().Get("from"))
+		old, err := side(from)
 		if err != nil {
 			s.loadError(w, r, err, "version")
 			return
 		}
-		writeJSON(w, http.StatusOK, H{"changes": s.changes(r.Context(), h.fields, old, new)})
+		if rev != nil && (from == "current" || to == "current") {
+			// A restore leaves alone what only one of them has.
+			maps.DeleteFunc(old, func(name string, _ any) bool { _, both := new[name]; return !both })
+			maps.DeleteFunc(new, func(name string, _ any) bool { _, both := old[name]; return !both })
+		}
+		writeJSON(w, http.StatusOK, H{"changes": s.changes(r, h.fields, old, new)})
 	}
 }
 

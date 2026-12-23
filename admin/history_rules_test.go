@@ -1,0 +1,102 @@
+package admin_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/rbac"
+)
+
+func newPoster(t *testing.T, env *testEnv, slug string) string {
+	t.Helper()
+	id := ask(t, env, "POST", "/admin/api/pages", map[string]string{"parent": fmt.Sprint(homePageID(t, env)), "content_type": "test.PosterPage", "title": "Poster", "slug": slug})["id"]
+	return fmt.Sprintf("/admin/api/pages/%v", id)
+}
+
+func savePoster(t *testing.T, env *testEnv, path string, values map[string]string) {
+	t.Helper()
+	values["title"], values["slug"] = "Poster", "poster"
+	ask(t, env, "PUT", path, values)
+}
+
+func TestHistoryNamesOnlyWhatTheAccountMaySee(t *testing.T) {
+	env := newEnv(t)
+	if err := env.db.Create(&media.Image{Title: "Secret picture", File: "a.png"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	author := ask(t, env, "POST", "/admin/api/snippets/test_authors", map[string]string{"name": "Secret Person"})["id"]
+	path := newPoster(t, env, "poster")
+	savePoster(t, env, path, map[string]string{"cover": "1", "maker": fmt.Sprint(author)})
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermPageView)
+	w, _ := doJSON(t, env, "GET", fmt.Sprintf("%s/revisions/diff?from=previous&to=%v", path, revisionsOf(t, env, path)[0]["id"]), env.editor, nil)
+	if body := w.Body.String(); w.Code != http.StatusOK || strings.Contains(body, "Secret") || !strings.Contains(body, `"new":"#1"`) {
+		t.Errorf("somebody who may only see pages reads %d %s", w.Code, body)
+	}
+}
+
+func TestBlocksWithoutWordsAreChanges(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	one := map[string]any{"type": "rich_text", "value": "<p>One</p>"}
+	savePoster(t, env, path, map[string]string{"body": streamBodyJSON(one)})
+	savePoster(t, env, path, map[string]string{"body": streamBodyJSON(one, map[string]any{"type": "rich_text", "value": "<hr>"})})
+	rows := revisionsOf(t, env, path)
+	if got := changesOf(t, env, path, "previous", rows[0]["id"]); got != "Body › Rich Text added:  > " {
+		t.Errorf("a new line across the page is %q", got)
+	}
+	if got := changesOf(t, env, path, "current", rows[1]["id"]); got != "Body › Rich Text removed:  > " {
+		t.Errorf("taking it away again is %q", got)
+	}
+}
+
+func TestRestoringSaysOnlyWhatItDoes(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	savePoster(t, env, path, map[string]string{"cover": "1"})
+	savePoster(t, env, path, map[string]string{"cover": "2"})
+	older := revisionsOf(t, env, path)[1]["id"]
+	// As saved before the project renamed a field.
+	if err := env.db.Exec("UPDATE revisions SET data = ? WHERE id = ?", `{"title": "Older", "slug": "poster", "kicker": "Gone"}`, older).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := changesOf(t, env, path, "current", older); got != "Title changed: Poster > Older" {
+		t.Errorf("restoring would change\n%s", got)
+	}
+	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, older), nil)
+	if got := fieldByName(t, ask(t, env, "GET", path, nil), "cover")["value"]; got != "2" {
+		t.Errorf("the restore changed the cover to %v", got)
+	}
+}
+
+func TestTheHistorySaysHowMuchItKeeps(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	for max, want := range map[int]any{3: 3.0, 0: nil} {
+		env.server.SetRevisionMaxPerObject(max)
+		if out := ask(t, env, "GET", path+"/revisions", nil); out["limit"] != want {
+			t.Errorf("with at most %d versions the history says %v", max, out["limit"])
+		}
+	}
+}
+
+func TestVersionsKeepLargeNumbers(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	post := func(id string) {
+		t.Helper()
+		savePoster(t, env, path, map[string]string{"body": `{"items": [{"type": "integer", "value": ` + id + `}]}`})
+	}
+	post("1234567890123456789")
+	post("1234567890123456788")
+	rows := revisionsOf(t, env, path)
+	if got := changesOf(t, env, path, "previous", rows[0]["id"]); got != "Body › Integer changed: 1234567890123456789 > 1234567890123456788" {
+		t.Errorf("the change is %q", got)
+	}
+	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, rows[1]["id"]), nil)
+	if got := fieldByName(t, ask(t, env, "GET", path, nil), "body")["value"].(string); !strings.Contains(got, "1234567890123456789") {
+		t.Errorf("the restored block is %s", got)
+	}
+}

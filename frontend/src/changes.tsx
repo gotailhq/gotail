@@ -30,7 +30,7 @@ function DiffText({ parts }: { parts: Part[] }) {
 function ChangeText({ change }: { change: Change }) {
   const { status, old = "", new: now = "" } = change;
   if (status === "reordered") return <MutedText>The blocks are in another order.</MutedText>;
-  if (old === now) return <MutedText>The text is the same. Its formatting or an option has changed.</MutedText>;
+  if (old === now) return <MutedText>{status === "changed" ? "The text is the same. Its formatting or an option has changed." : "It has no text."}</MutedText>;
   return <DiffText parts={wordDiff(old, now)} />;
 }
 

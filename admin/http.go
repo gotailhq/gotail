@@ -75,6 +75,8 @@ func (s *Server) explain(r *http.Request, doing string, err error) (status int, 
 		return http.StatusConflict, refused.Error(), refused.Field
 	case errors.As(err, &refused):
 		return http.StatusBadRequest, refused.Error(), refused.Field
+	case errors.Is(err, page.ErrUnknownType):
+		return http.StatusBadRequest, "The project no longer has the type of this page. It can only be moved or deleted.", ""
 	case notFound(err):
 		return http.StatusNotFound, "This no longer exists: it may have been deleted in the meantime.", ""
 	}

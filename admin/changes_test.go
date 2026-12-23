@@ -38,6 +38,12 @@ func TestValuesInWords(t *testing.T) {
 			streamfield.BlockView{Kind: "stream", Allowed: []streamfield.BlockView{describe(blocks.CharBlock{})}}, "Char: One\ngone: {\"a\":1}"},
 		{"rich text", `"<h2>Head</h2>\n<p>One <b>bold</b>\nword, <a href=\"/news\">news</a> &amp; <a>more</a>.<br>Next</p><ul><li>a</li><li>b</li></ul><img src=\"/x.png\" alt=\"A crane\">"`,
 			describe(blocks.RichTextBlock{}), "Head\nOne bold word, news (/news) & more.\nNext\n• a\n• b\n[A crane]"},
+		{"a table", `"<table><tr><th>Adult</th><td>12 €</td></tr><tr><th>Child</th><td>6 €</td></tr></table>"`, describe(blocks.RichTextBlock{}), "Adult | 12 €\nChild | 6 €"},
+		{"a text in a stream field", `"<p>Old text</p>"`, viewOf(FieldView{Kind: "stream"}), "<p>Old text</p>"},
+		{"a text in an image field", `"Old text"`, viewOf(FieldView{Kind: "image"}), "Old text"},
+		{"no image", `"0"`, viewOf(FieldView{Kind: "image"}), ""},
+		{"a text in a checkbox", `"Old text"`, viewOf(FieldView{Kind: "checkbox"}), "Old text"},
+		{"a stream in a text field", `{"items": []}`, viewOf(FieldView{Kind: "rich_text"}), `{"items":[]}`},
 	} {
 		var v any
 		if err := json.Unmarshal([]byte(tc.value), &v); err != nil {
