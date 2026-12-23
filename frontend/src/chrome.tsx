@@ -25,6 +25,7 @@ import {
   UsersIcon,
 } from "./icons";
 import { SearchButton } from "./search";
+import { SignInAgain } from "./sign-in-again";
 
 // An item without perm is always shown.
 type NavItem = { to: string; label: string; icon: ReactNode; perm?: string; badge?: number };
@@ -296,6 +297,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
 
   return (
     <div className="flex min-h-screen bg-background">
+      <SignInAgain />
       <a
         href="#admin-main"
         className="sr-only rounded-md bg-surface px-3 py-2 text-sm shadow focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[60]"

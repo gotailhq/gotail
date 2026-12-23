@@ -73,7 +73,10 @@ export function useFailure(loadError: Error | null, fallback: string): Failure {
   return {
     message: action.text || (loadError && loadError !== dismissed ? reasonOf(loadError, fallback) : ""),
     isLoad: !action.text,
-    show: (err, text = "") => setAction({ text: typeof err === "string" ? err : reasonOf(err, text), field: err instanceof ApiError ? (err.fields[0] ?? "") : "" }),
+    show: (err, text = "") => {
+      if (err instanceof ApiError && err.status === 401) return; // SignInAgain asks
+      setAction({ text: typeof err === "string" ? err : reasonOf(err, text), field: err instanceof ApiError ? (err.fields[0] ?? "") : "" });
+    },
     clear,
     dismiss: () => {
       clear();
@@ -83,13 +86,15 @@ export function useFailure(loadError: Error | null, fallback: string): Failure {
 }
 
 export type UnsavedGuard = {
-  // True while a blocked navigation is waiting for the user's choice.
   blocked: boolean;
   proceed: () => void;
   reset: () => void;
   // Lets navigation through for a second, after a save or a delete.
   allow: () => void;
 };
+
+let unsaved = 0;
+export const hasUnsavedEdits = () => unsaved > 0;
 
 // Guards unsaved edits: the browser's own prompt on reload or close, and blocked for a
 // dialog on router navigation.
@@ -100,13 +105,13 @@ export function useUnsavedChanges(dirty: boolean): UnsavedGuard {
 
   useEffect(() => {
     if (!dirty) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      // Legacy browsers need returnValue set to show the prompt.
-      e.returnValue = "";
-    };
+    unsaved++;
+    const handler = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
+    return () => {
+      unsaved--;
+      window.removeEventListener("beforeunload", handler);
+    };
   }, [dirty]);
 
   const allow = useCallback(() => {

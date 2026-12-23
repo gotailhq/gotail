@@ -313,3 +313,32 @@ test("blocks can be reordered with a finger", async ({ page, cms }) => {
   await saveDraft(page);
   expect((await blocks(cms, path)).map((b: { value: string }) => b.value)).toEqual(["two", "one"]);
 });
+
+test("when the session ends, unsaved edits survive signing in again", async ({ page, context, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  await title(page).fill("Written for an hour");
+  await context.clearCookies();
+  await saveKey(page);
+  const dialog = page.getByRole("dialog", { name: "You have been signed out" });
+  const password = dialog.getByRole("textbox", { name: /^Password/ });
+  await expect(password).toBeFocused();
+  await password.fill("wrong");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText("Invalid credentials or inactive account.");
+  await password.fill("secret123");
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("You are signed in again. Your edits are not saved yet")).toBeVisible();
+  await expect(title(page)).toHaveValue("Written for an hour");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await saveDraft(page);
+  expect(await cms.field(path, "title")).toBe("Written for an hour");
+});
+
+test("without unsaved edits the sign-in screen opens when the session has ended", async ({ page, context, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  await expect(title(page)).toBeVisible();
+  await context.clearCookies();
+  await page.getByRole("button", { name: "History" }).click();
+  await expect(page).toHaveURL(/\/admin\/login$/);
+});

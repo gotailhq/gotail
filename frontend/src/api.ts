@@ -26,13 +26,18 @@ function parse(text: string): unknown {
   }
 }
 
+let signedOut = (_isWrite: boolean) => false;
+
+// onSignedOut sets what to ask when the session has ended. Answering false opens the sign-in screen.
+export const onSignedOut = (ask: typeof signedOut) => void (signedOut = ask);
+
 // send throws an ApiError for every answer that is not a success.
 async function send(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(BASE + path, { credentials: "same-origin", ...init });
   if (res.ok) return res;
   // The session has expired. A 401 from /me or /login is for the caller to handle.
   if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {
-    window.location.assign("/admin/login");
+    if (!signedOut(!!init?.method && init.method !== "GET")) window.location.assign("/admin/login");
     throw new ApiError(401, "Session expired — sign in again.");
   }
   const body = parse(await res.text()) as { error?: unknown; fields?: unknown } | null;
