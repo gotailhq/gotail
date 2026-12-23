@@ -110,7 +110,7 @@ func TestWords(t *testing.T) {
 	}
 }
 
-type shouting struct{}
+type shouting struct{ TiptapBackend }
 
 func (shouting) HTML(_ context.Context, stored string) (template.HTML, error) {
 	if stored == "bad" {

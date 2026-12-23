@@ -74,6 +74,15 @@ func (x *adminExtras) registerStyle(name string, body []byte) {
 	x.add(name, body, "text/css; charset=utf-8", ".css")
 }
 
+func (x *adminExtras) registerEditor(script, style []byte) {
+	if len(script) > 0 {
+		x.registerScript("rich-text.js", script)
+	}
+	if len(style) > 0 {
+		x.registerStyle("rich-text.css", style)
+	}
+}
+
 // add stores an asset under its file name. The next one with that name gets a number, and
 // the same bytes are only loaded once.
 func (x *adminExtras) add(name string, body []byte, mime, ext string) {

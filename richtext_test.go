@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/internal/testutil"
 )
 
 func TestALinkFollowsItsPage(t *testing.T) {
@@ -44,23 +43,27 @@ func TestALinkFollowsItsPage(t *testing.T) {
 	}
 }
 
-type loud struct{ richtext.HTMLBackend }
+type loud struct{ richtext.TiptapBackend }
 
 func (l loud) HTML(ctx context.Context, stored string) (template.HTML, error) {
-	out, err := l.HTMLBackend.HTML(ctx, stored)
+	out, err := l.TiptapBackend.HTML(ctx, stored)
 	return template.HTML(strings.ReplaceAll(string(out), "<p>", `<p class="loud">`)), err
 }
 
-func TestAProjectDecidesHowRichTextIsShown(t *testing.T) {
-	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, RichText: loud{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = app.Close()
-		richtext.UseDefaultBackend(nil)
-	})
+func (loud) Editor() (script, style []byte) {
+	return []byte("gotailAdmin.registerRichTextEditor({ render: function () {} });"), []byte(".loud {}")
+}
+
+func TestAProjectBringsItsOwnRichText(t *testing.T) {
+	app := adminExtrasApp(t, Config{RichText: loud{}})
+	t.Cleanup(func() { richtext.UseDefaultBackend(nil) })
 	if got := richtext.RichText("<p>Hi</p><script>x</script>").HTML(); got != `<p class="loud">Hi</p>` {
 		t.Errorf("shown as %s", got)
+	}
+	admin := serveAdmin(app, "/admin/").Body.String()
+	for _, name := range []string{"rich-text.js", "rich-text.css"} {
+		if !strings.Contains(admin, name) {
+			t.Errorf("the admin does not load %s", name)
+		}
 	}
 }

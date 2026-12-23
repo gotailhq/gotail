@@ -28,18 +28,22 @@ func (r RichText) HTML() template.HTML {
 // Text returns the words that are shown, for the search index.
 func (r RichText) Text() string { return Words(string(r)) }
 
-// Backend turns what the editor in the admin stores into what the site shows. A project with
-// another editor (gotailAdmin.registerRichTextEditor) may store something else than HTML.
+// Backend is a rich text editor, with what the site shows for a text that it has stored.
 type Backend interface {
 	// HTML has to return safe HTML: nothing checks it afterwards.
 	HTML(ctx context.Context, stored string) (template.HTML, error)
+	// Editor returns a script that calls gotailAdmin.registerRichTextEditor, and its style
+	// sheet. Without a script the admin keeps its own editor.
+	Editor() (script, style []byte)
 }
 
-// HTMLBackend is for the built-in editor, which stores HTML that may refer to pages,
-// documents and images by id (see Resolve).
-type HTMLBackend struct{}
+// TiptapBackend is the built-in editor. It stores HTML that may refer to pages, documents
+// and images by id (see Resolve).
+type TiptapBackend struct{}
 
-func (HTMLBackend) HTML(ctx context.Context, stored string) (template.HTML, error) {
+func (TiptapBackend) Editor() (script, style []byte) { return nil, nil }
+
+func (TiptapBackend) HTML(ctx context.Context, stored string) (template.HTML, error) {
 	return Resolve(ctx, Sanitize(stored)), nil
 }
 
@@ -47,10 +51,10 @@ type backendHolder struct{ Backend }
 
 var defaultBackend atomic.Value // backendHolder
 
-// UseDefaultBackend sets the backend for the whole process; nil restores HTMLBackend.
+// UseDefaultBackend sets the backend for the whole process; nil restores TiptapBackend.
 func UseDefaultBackend(b Backend) {
 	if b == nil {
-		b = HTMLBackend{}
+		b = TiptapBackend{}
 	}
 	defaultBackend.Store(backendHolder{b})
 }

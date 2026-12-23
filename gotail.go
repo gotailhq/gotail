@@ -71,8 +71,7 @@ type Config struct {
 	// Cache holds derived state and is shared by the app's instances. Unset uses memory
 	// local to the process.
 	Cache cache.Cache
-	// RichText turns what a project's own rich text editor stores into HTML. Unset is for
-	// the built-in editor.
+	// RichText is the editor for rich text. Unset uses richtext.TiptapBackend.
 	RichText richtext.Backend
 	// AdminScripts and AdminStyles are URLs loaded on every admin page: a path this app
 	// serves, or an absolute URL.
@@ -249,6 +248,9 @@ func New(cfg Config) (*App, error) {
 	}
 
 	extras := newAdminExtras(cfg.Debug)
+	if cfg.RichText != nil {
+		extras.registerEditor(cfg.RichText.Editor())
+	}
 	extras.addURLs(cfg.AdminScripts, cfg.AdminStyles)
 	extras.images = []string{mediaStore.FileURL("image"), cfg.AdminLogo}
 
