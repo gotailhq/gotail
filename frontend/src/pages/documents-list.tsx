@@ -44,7 +44,6 @@ export function DocumentsListPage() {
             columns={[
               {
                 title: "Title",
-                min: 200,
                 cell: (doc) => (
                   <LinkButton to={`/documents/${doc.id}`} className="font-medium">
                     {doc.title}

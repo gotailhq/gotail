@@ -94,14 +94,13 @@ export function MediaListPage() {
             columns={[
               {
                 title: "Preview",
-                min: 72,
+                leads: true,
                 cell: (img) => (
                   <img src={thumbURL(img)} alt="" loading="lazy" className="size-10 rounded border border-border bg-surface-secondary object-cover" />
                 ),
               },
               {
                 title: "Title",
-                min: 160,
                 names: true,
                 cell: (img) => (
                   <LinkButton to={`/media/${img.id}`} className="font-medium">
@@ -111,7 +110,6 @@ export function MediaListPage() {
               },
               {
                 title: "Alt text",
-                min: 240,
                 cell: (img) =>
                   canEdit ? (
                     <input
@@ -119,7 +117,7 @@ export function MediaListPage() {
                       aria-label={`Alt text for ${img.title}`}
                       onBlur={(e) => void saveAlt(img, e.target.value)}
                       placeholder="Describe the image"
-                      className={`w-full min-w-40 rounded-md border bg-field px-2 py-1 text-sm text-foreground outline-none placeholder:text-field-placeholder focus:ring-2 focus:ring-focus ${
+                      className={`w-full min-w-40 @max-[640px]:min-w-0 rounded-md border bg-field px-2 py-1 text-sm text-foreground outline-none placeholder:text-field-placeholder focus:ring-2 focus:ring-focus ${
                         img.alt_text ? "border-border" : "border-warning"
                       }`}
                     />

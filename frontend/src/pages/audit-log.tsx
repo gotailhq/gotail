@@ -111,10 +111,9 @@ export function AuditLogPage() {
           id={(row) => row.id}
           nothing="Nothing matches these filters."
           columns={[
-            { title: "When", min: 170, className: "whitespace-nowrap text-muted", cell: (row) => formatDateTime(parseServerTime(row.created_at)) },
+            { title: "When", className: "whitespace-nowrap text-muted", cell: (row) => formatDateTime(parseServerTime(row.created_at)) },
             {
               title: "What happened",
-              min: 280,
               names: true,
               cell: (row) => (
                 <>
@@ -132,8 +131,8 @@ export function AuditLogPage() {
                 </>
               ),
             },
-            { title: "Who", min: 180, cell: (row) => row.user || <span className="text-muted">Nobody signed in</span> },
-            { title: "From", min: 120, className: "text-muted", cell: (row) => row.ip_address || "—" },
+            { title: "Who", cell: (row) => row.user || <span className="text-muted">Nobody signed in</span> },
+            { title: "From", className: "text-muted", cell: (row) => row.ip_address },
           ]}
         />
       )}

@@ -47,7 +47,6 @@ export function SitesListPage() {
             columns={[
               {
                 title: "Hostname",
-                min: 180,
                 cell: (s) => (
                   <span className="flex flex-wrap items-center gap-2">
                     <LinkButton to={`/settings/sites/${s.id}`} className="font-medium">
@@ -57,8 +56,8 @@ export function SitesListPage() {
                   </span>
                 ),
               },
-              { title: "Site name", min: 160, className: "text-muted", cell: (s) => s.site_name || "—" },
-              { title: "Starts at", min: 180, className: "text-muted", cell: (s) => s.root_page_title || "—" },
+              { title: "Site name", className: "text-muted", cell: (s) => s.site_name },
+              { title: "Starts at", className: "text-muted", cell: (s) => s.root_page_title },
             ]}
             actions={(s) => (
               <>

@@ -65,7 +65,6 @@ export function GroupsListPage() {
           columns={[
             {
               title: "Group",
-              min: 240,
               cell: (r) => (
                 <>
                   <LinkButton to={`/settings/groups/${r.name}`} className="font-medium">
@@ -75,8 +74,8 @@ export function GroupsListPage() {
                 </>
               ),
             },
-            { title: "What it may do", min: 240, className: "text-muted", cell: reachOf },
-            { title: "Accounts", className: "text-muted", cell: (r) => r.user_count || "—" },
+            { title: "What it may do", className: "text-muted", cell: reachOf },
+            { title: "Accounts", className: "text-muted", cell: (r) => r.user_count || "" },
           ]}
           actions={(r) => (
             <>

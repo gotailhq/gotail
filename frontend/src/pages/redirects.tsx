@@ -84,7 +84,6 @@ export function RedirectsPage() {
             columns={[
               {
                 title: "Old path",
-                min: 200,
                 cell: (r) => (
                   <>
                     <LinkButton to={`/settings/redirects/${r.id}`} className="font-mono break-all">
@@ -96,7 +95,6 @@ export function RedirectsPage() {
               },
               {
                 title: "Leads to",
-                min: 260,
                 cell: (r) => (
                   <>
                     <span className={r.to_kind === "page" ? "" : "font-mono break-all"}>{r.to}</span>
@@ -110,7 +108,6 @@ export function RedirectsPage() {
               },
               {
                 title: "Kind",
-                min: 120,
                 cell: (r) => (
                   <Chip color={r.temporary ? "warning" : "default"} variant="soft">
                     {r.temporary ? "Temporary" : "Permanent"}

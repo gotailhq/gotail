@@ -66,8 +66,6 @@ export function SnippetsListPage() {
             nothing={q ? `No match for “${q}”.` : undefined}
             columns={(data?.headers ?? ["Name"]).map((title, i) => ({
               title,
-              key: String(i),
-              min: 160,
               className: i ? "text-muted" : undefined,
               cell: (r: Row) =>
                 i ? (

@@ -66,7 +66,7 @@ it("acts on the ticked pages that are on the screen, and names them before it de
   });
   const sent = answer("post", "/pages/bulk", { results: [] });
   const user = await openAdmin("/pages");
-  const all = () => screen.getByRole("checkbox", { name: "Select every page of this list" });
+  const all = () => screen.getByRole("checkbox", { name: "Select all pages of this list" });
   await user.click(await screen.findByRole("checkbox", { name: "Select Leaf 3" }));
   expect(screen.getByText("1 selected")).toBeInTheDocument();
 

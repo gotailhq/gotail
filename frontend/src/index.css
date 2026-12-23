@@ -193,6 +193,80 @@ body {
   border-end-end-radius: 0;
 }
 
+/* Without room for a table a row is an item: its name and buttons, then a label and a value per line. */
+.item-list {
+  container-type: inline-size;
+}
+@container (width < 640px) {
+  .item-list :is(table, thead, thead tr, thead th) {
+    display: block;
+  }
+  .item-list tbody {
+    display: grid;
+    grid-template-columns: auto max-content minmax(0, 1fr) auto; /* box or picture, labels, values, buttons */
+  }
+  .item-list tbody tr {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    row-gap: 6px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--separator);
+  }
+  .item-list tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .item-list tbody tr > * {
+    display: block;
+    grid-column: 2 / -1;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .item-list tbody th {
+    grid-area: 1 / 2 / auto / span 2;
+    padding-bottom: 4px;
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .item-list tbody [data-label] {
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    font-size: 13px;
+    white-space: normal;
+  }
+  .item-list tbody [data-label]::before {
+    content: attr(data-label);
+    padding-inline-end: 16px;
+    color: var(--muted);
+  }
+  .item-list tbody [data-label] > div {
+    grid-column: 2 / -1;
+    color: var(--foreground);
+  }
+  .item-list tbody td.item-empty {
+    display: none;
+  }
+  .item-list tbody .item-lead {
+    grid-area: 1 / 1;
+    padding: 4px 12px 0 0;
+  }
+  .item-list tbody .item-buttons {
+    grid-area: 1 / 4;
+    margin: -4px -8px -4px 8px;
+  }
+  .item-list tbody .item-wide-buttons > div {
+    justify-content: start;
+    margin-inline-start: -12px;
+  }
+  /* Of the headings only the box for all rows is of use. */
+  .item-list thead:not(:has(input)),
+  .item-list thead th:not(:has(input)) {
+    display: none;
+  }
+}
+
 /* Larger toolbar buttons for fingers. */
 @media (max-width: 639px) {
   .rich-text-toolbar button {

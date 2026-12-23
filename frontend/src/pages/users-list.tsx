@@ -39,7 +39,6 @@ export function UsersListPage() {
         columns={[
           {
             title: "Email",
-            min: 250,
             cell: (u) => (
               <span className="flex flex-wrap items-baseline gap-2">
                 <LinkButton to={`/users/${u.id}`} className="font-medium">
@@ -49,8 +48,8 @@ export function UsersListPage() {
               </span>
             ),
           },
-          { title: "Name", min: 140, className: "text-muted", cell: (u) => u.name || "—" },
-          { title: "Group", min: 120, className: "text-muted", cell: groupOf },
+          { title: "Name", className: "text-muted", cell: (u) => u.name },
+          { title: "Group", className: "text-muted", cell: groupOf },
           {
             title: "Status",
             cell: (u) => (
@@ -61,7 +60,6 @@ export function UsersListPage() {
           },
           {
             title: "Last signed in",
-            min: 150,
             className: "text-muted",
             cell: (u) =>
               u.last_login_at ? <span title={formatDateTime(parseServerTime(u.last_login_at))}>{timeAgo(parseServerTime(u.last_login_at))}</span> : "Never",

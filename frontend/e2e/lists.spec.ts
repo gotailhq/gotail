@@ -68,3 +68,29 @@ test("deleting several pages asks first", async ({ page, cms }) => {
   await expect(question).toBeHidden();
   for (const path of paths) await cms.send("GET", path);
 });
+
+for (const width of [360, 768, 1024]) {
+  test(`no list is cut off on a screen of ${width} pixels`, async ({ page, cms }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await cms.page({ title: "The keeper of the north pier light has retired" });
+    await cms.snippet("movies", { Name: "The Umbrellas of Cherbourg" });
+    await cms.send("POST", "/users", { email: `somebody.with-a-long-name.${width}@example.com`, password: "secret123", role: "viewer", is_active: "1" });
+    for (const path of ["", "pages", "snippets", "snippets/movies", "users", "settings/groups", "settings/sites", "audit"]) {
+      await page.goto(`./${path}`);
+      await expect(page.locator("tbody tr").first(), path).toBeVisible();
+      await expect(page.locator("table[aria-busy=true]"), path).toHaveCount(0);
+      const cut = await page.locator(".table__scroll-container").evaluateAll((all) => all.map((el) => el.scrollWidth - el.clientWidth));
+      expect(Math.max(...cut), path).toBe(0);
+    }
+  });
+}
+
+test("on a phone every value of a list has its label", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await cms.page({ title: "Labelled" });
+  await page.goto("./pages?q=labelled");
+  const values = page.getByRole("row").filter({ hasText: "Labelled" }).locator("td[data-label]");
+  await expect(values.first()).toBeVisible();
+  const labels = await values.evaluateAll((all) => all.map((td) => `${getComputedStyle(td, "::before").content} ${td.textContent}`));
+  expect(labels).toEqual(['"Type" Article', '"Address" ', '"Status" Draft'].map((label, i) => (i === 1 ? expect.stringContaining(label) : label)));
+});

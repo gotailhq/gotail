@@ -353,34 +353,6 @@ export function IconLink({
   );
 }
 
-// PlainTable has the look of HeroUI's Table, whose rows cannot be reached with the Tab key.
-export function PlainTable({ label, isBusy, columns, children }: {
-  label: string;
-  isBusy?: boolean;
-  columns: { key: string; title: ReactNode; min?: number }[];
-  children: ReactNode;
-}) {
-  return (
-    <div className="table-card">
-      <div className="table-root table-root--secondary">
-        <div className="table__scroll-container">
-          <table aria-label={label} aria-busy={isBusy} className="table__content">
-            <thead className="table__header">
-              <tr>
-                {columns.map((c) => (
-                  <th key={c.key} scope="col" className="table__column" style={{ minWidth: c.min }}>
-                    {c.title}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="table__body">{children}</tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function PageStatus({ live, changed, review }: { live: boolean; changed?: boolean; review?: string }) {
   return (

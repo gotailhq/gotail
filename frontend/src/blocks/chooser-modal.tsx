@@ -5,9 +5,10 @@ import { Button, Modal, Spinner } from "@heroui/react";
 import { count } from "../format";
 import { useFailure } from "../hooks";
 import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
+import { ListTable } from "../list";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { invalidateApi, useApiQuery } from "../query";
-import { FailureBanner, MutedText, PageStatus, Pager, PlainTable, SearchInput } from "../ui";
+import { FailureBanner, MutedText, PageStatus, Pager, SearchInput } from "../ui";
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
@@ -107,72 +108,56 @@ function ChooserTable({
   topLevel?: { value: number; label: string; hint?: string };
 }) {
   return (
-    <PlainTable
+    <ListTable
       label={`${noun} choices`}
+      rows={topLevel ? [{ id: topLevel.value, title: topLevel.label }, ...items] : items}
+      error={null}
+      id={(item) => item.id}
+      rowClass={(item) => `group relative ${selected === item.id ? "bg-accent-soft" : item.selectable === false ? "" : "hover:bg-surface-hover"}`}
       columns={[
-        { key: "title", title: "Title", min: 180 },
-        { key: "type", title: "Type", min: 110 },
-        { key: "status", title: "Status", min: 120 },
-      ]}
-    >
-      {topLevel && (
-        <tr className={`table__row group relative ${selected === topLevel.value ? "bg-accent-soft" : "hover:bg-surface-hover"}`}>
-          <td className="table__cell">
-            <button
-              type="button"
-              onClick={() => onSelect(topLevel.value)}
-              aria-selected={selected === topLevel.value}
-              className={`cursor-pointer text-left font-medium after:absolute after:inset-0 after:content-[''] ${
-                selected === topLevel.value ? "text-accent-soft-foreground" : "group-hover:text-accent-soft-foreground"
-              }`}
-            >
-              {topLevel.label}
-            </button>
-          </td>
-          <td className="table__cell" />
-          <td className="table__cell text-muted">{topLevel.hint}</td>
-        </tr>
-      )}
-      {items.map((item) => {
-        const unchoosable = item.selectable === false;
-        const isSelected = selected === item.id;
-        const name = item.title || `${noun} #${item.id}`;
-        return (
-          <tr key={item.id} className={`table__row group relative ${isSelected ? "bg-accent-soft" : unchoosable ? "" : "hover:bg-surface-hover"}`}>
-            <td className="table__cell">
-              <span className="flex flex-wrap items-baseline gap-x-3">
-                {/* This button stretches over the whole row. */}
-                <button
-                  type="button"
-                  onClick={unchoosable ? undefined : () => onSelect(item.id)}
-                  aria-selected={isSelected}
-                  aria-disabled={unchoosable || undefined}
-                  title={item.why || undefined}
-                  className={`text-left font-medium after:absolute after:inset-0 after:content-[''] ${
-                    unchoosable ? "cursor-default text-muted" : `cursor-pointer ${isSelected ? "text-accent-soft-foreground" : "group-hover:text-accent-soft-foreground"}`
-                  }`}
-                >
-                  {name}
-                </button>
-                {onOpen && !!item.subpages && (
+        {
+          title: "Title",
+          cell: (item) => {
+            const unchoosable = item.selectable === false;
+            const isSelected = selected === item.id;
+            const name = item.title || `${noun} #${item.id}`;
+            return (
+              <>
+                <span className="flex flex-wrap items-baseline gap-x-3">
+                  {/* This button stretches over the whole row. */}
                   <button
                     type="button"
-                    onClick={() => onOpen(item)}
-                    aria-label={`Open ${name}: ${count(item.subpages, "page")}`}
-                    className="relative z-10 -my-1.5 inline-flex cursor-pointer items-center py-1.5 text-xs text-accent-soft-foreground hover:underline"
+                    onClick={unchoosable ? undefined : () => onSelect(item.id)}
+                    aria-selected={isSelected}
+                    aria-disabled={unchoosable || undefined}
+                    title={item.why || undefined}
+                    className={`text-left font-medium after:absolute after:inset-0 after:content-[''] ${
+                      unchoosable ? "cursor-default text-muted" : `cursor-pointer ${isSelected ? "text-accent-soft-foreground" : "group-hover:text-accent-soft-foreground"}`
+                    }`}
                   >
-                    {count(item.subpages, "page")}
-                    <ChevronRightIcon className="size-3.5" />
+                    {name}
                   </button>
-                )}
-              </span>
-            </td>
-            <td className="table__cell text-muted">{item.meta}</td>
-            <td className="table__cell">{item.live !== undefined && <PageStatus live={item.live} changed={item.changed} />}</td>
-          </tr>
-        );
-      })}
-    </PlainTable>
+                  {onOpen && !!item.subpages && (
+                    <button
+                      type="button"
+                      onClick={() => onOpen(item)}
+                      aria-label={`Open ${name}: ${count(item.subpages, "page")}`}
+                      className="relative z-10 -my-1.5 inline-flex cursor-pointer items-center py-1.5 text-xs text-accent-soft-foreground hover:underline"
+                    >
+                      {count(item.subpages, "page")}
+                      <ChevronRightIcon className="size-3.5" />
+                    </button>
+                  )}
+                </span>
+                {item.id === topLevel?.value && <MutedText className="block text-xs">{topLevel.hint}</MutedText>}
+              </>
+            );
+          },
+        },
+        { title: "Type", className: "text-muted", cell: (item) => item.meta },
+        { title: "Status", cell: (item) => item.live !== undefined && <PageStatus live={item.live} changed={item.changed} /> },
+      ]}
+    />
   );
 }
 

@@ -8,74 +8,94 @@ import { count } from "./format";
 import { useFailure, useListSearch } from "./hooks";
 import { EyeIcon, PencilIcon } from "./icons";
 import { useScreenQuery } from "./query";
-import { IconLink, MutedText, Pager, PlainTable, SearchInput } from "./ui";
+import { IconLink, MutedText, Pager, SearchInput } from "./ui";
 
 export type Column<T> = {
   title: ReactNode;
-  // Needed when the title is not a text.
-  key?: string;
+  // Without a value there is a dash, and in an item nothing.
   cell: (row: T) => ReactNode;
-  min?: number;
   className?: string;
-  // The column whose text names the row for a screen reader, instead of the first.
+  // The column whose text names the row, instead of the first.
   names?: boolean;
+  leads?: boolean; // a box or a picture, without a label
 };
 
-export function ListTable<T>({ label, columns, rows, error, id, actions, nothing }: {
+const Bar = ({ width }: { width: number }) => <span className="block h-4 animate-pulse rounded bg-surface-secondary" style={{ width: `${width}%` }} />;
+
+// ListTable looks like HeroUI's Table, whose rows the Tab key cannot reach. Without room, each row is an item (.item-list).
+export function ListTable<T>({ label, columns, rows, error, id, rowClass, actions, hasWideActions, nothing, fits }: {
   label: string;
   columns: Column<T>[];
   // Grey bars take their place while they load, and nothing after an error.
   rows?: T[];
   error: Error | null;
   id: (row: T) => string | number;
+  rowClass?: (row: T) => string;
   actions?: (row: T) => ReactNode;
+  hasWideActions?: boolean;
   // Stands in for the rows when there are none.
   nothing?: string;
+  fits?: boolean; // it stays a table in any case
 }) {
   if (!rows && error) return null;
   const naming = Math.max(0, columns.findIndex((c) => c.names));
-  const heads = columns.map((c) => ({ key: c.key ?? String(c.title), title: c.title, min: c.min }));
-  if (actions) heads.push({ key: "actions", title: <span className="sr-only">Actions</span>, min: undefined });
-  return (
-    <PlainTable label={label} isBusy={!rows} columns={heads}>
-      {!rows &&
-        [0, 1, 2, 3].map((i) => (
-          <tr key={i} className="table__row late">
-            {heads.map((c, at) => (
-              <td key={c.key} className="table__cell">
-                <span className="block h-4 animate-pulse rounded bg-surface-secondary" style={{ width: `${70 - ((i + at) % 3) * 15}%` }} />
-              </td>
-            ))}
-          </tr>
-        ))}
-      {rows?.length === 0 && (
-        <tr className="table__row">
-          <td colSpan={heads.length} className="table__cell text-muted">
-            {nothing ?? "Nothing on this page."}
+  const heads = columns.map((c) => c.title);
+  if (actions) heads.push(<span className="sr-only">Actions</span>);
+  const drawRow = (key: string | number, classes: string, valueOf: (c: Column<T>, i: number) => ReactNode, buttons: ReactNode) => (
+    <tr key={key} className={`table__row ${classes}`}>
+      {columns.map((c, i) => {
+        const value = valueOf(c, i);
+        const isEmpty = !value && value !== 0;
+        return i === naming ? (
+          <th key={i} scope="row" className={`table__cell text-start font-normal ${c.className ?? ""}`}>
+            {value}
+          </th>
+        ) : (
+          <td
+            key={i}
+            className={`table__cell ${c.leads ? "item-lead" : ""} ${isEmpty ? "item-empty" : ""} ${c.className ?? ""}`}
+            data-label={c.leads ? undefined : c.title}
+          >
+            <div>{isEmpty ? <span className="text-muted">—</span> : value}</div>
           </td>
-        </tr>
+        );
+      })}
+      {actions && (
+        <td className={`table__cell ${hasWideActions ? "item-wide-buttons" : "item-buttons"}`}>
+          <div className="flex items-center justify-end gap-1">{buttons}</div>
+        </td>
       )}
-      {rows?.map((row) => (
-        <tr key={id(row)} className="table__row">
-          {columns.map((c, i) =>
-            i === naming ? (
-              <th key={heads[i].key} scope="row" className={`table__cell text-start font-normal ${c.className ?? ""}`}>
-                {c.cell(row)}
-              </th>
-            ) : (
-              <td key={heads[i].key} className={`table__cell ${c.className ?? ""}`}>
-                {c.cell(row)}
-              </td>
-            )
-          )}
-          {actions && (
-            <td className="table__cell">
-              <div className="flex items-center justify-end gap-1">{actions(row)}</div>
-            </td>
-          )}
-        </tr>
-      ))}
-    </PlainTable>
+    </tr>
+  );
+  return (
+    <div className={`table-card ${fits ? "" : "item-list"}`}>
+      <div className="table-root table-root--secondary">
+        <div className="table__scroll-container">
+          <table aria-label={label} aria-busy={!rows} className="table__content">
+            <thead className="table__header">
+              <tr>
+                {heads.map((title, i) => (
+                  <th key={i} scope="col" className="table__column">
+                    {title}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="table__body">
+              {!rows && [0, 1, 2, 3].map((i) => drawRow(i, "late", (_, at) => <Bar width={70 - ((i + at) % 3) * 15} />, null))}
+              {rows?.length === 0 && (
+                <tr className="table__row">
+                  <td colSpan={heads.length} className="table__cell text-muted">
+                    {nothing ?? "Nothing on this page."}
+                  </td>
+                </tr>
+              )}
+              {rows?.map((row) => drawRow(id(row), rowClass?.(row) ?? "", (c) => c.cell(row), actions?.(row)))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }
 

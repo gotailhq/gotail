@@ -57,7 +57,6 @@ export function DashboardPage() {
               columns={[
                 {
                   title: "Title",
-                  min: 220,
                   cell: (p) => (
                     <LinkButton to={`/pages/${p.id}`} className="font-medium">
                       {p.title || "(untitled)"}
@@ -65,10 +64,9 @@ export function DashboardPage() {
                   ),
                 },
                 { title: "Status", cell: (p) => <PageStatus live={p.live} changed={p.has_unpublished_changes} /> },
-                { title: "Edited by", min: 140, className: "text-muted", cell: (p) => p.edited_by || "—" },
+                { title: "Edited by", className: "text-muted", cell: (p) => p.edited_by },
                 {
                   title: "When",
-                  min: 130,
                   className: "text-muted",
                   cell: (p) => <span title={formatDateTime(parseServerTime(p.edited_at))}>{timeAgo(parseServerTime(p.edited_at))}</span>,
                 },
@@ -101,7 +99,6 @@ function ReviewList({ title, rows, who, by, words, at, open }: {
         columns={[
           {
             title: "Title",
-            min: 220,
             cell: (p) => (
               <>
                 <LinkButton to={`/pages/${p.id}`} className="font-medium">
@@ -111,9 +108,9 @@ function ReviewList({ title, rows, who, by, words, at, open }: {
               </>
             ),
           },
-          { title: who, min: 130, className: "text-muted", cell: (p) => by(p.request) || "—" },
-          { title: "Note", min: 220, className: "text-muted", cell: (p) => <span className="line-clamp-2 break-words">{words(p.request) || "—"}</span> },
-          { title: "When", min: 120, className: "whitespace-nowrap text-muted", cell: (p) => <span title={formatDateTime(parseServerTime(at(p.request) ?? ""))}>{timeAgo(parseServerTime(at(p.request) ?? ""))}</span> },
+          { title: who, className: "text-muted", cell: (p) => by(p.request) },
+          { title: "Note", className: "text-muted", cell: (p) => words(p.request) && <span className="line-clamp-2 break-words">{words(p.request)}</span> },
+          { title: "When", className: "whitespace-nowrap text-muted", cell: (p) => <span title={formatDateTime(parseServerTime(at(p.request) ?? ""))}>{timeAgo(parseServerTime(at(p.request) ?? ""))}</span> },
         ]}
         actions={(p) => (
           <ActionButton to={`/pages/${p.id}`} variant="outline">

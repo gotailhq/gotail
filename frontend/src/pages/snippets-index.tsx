@@ -21,13 +21,13 @@ export function SnippetsIndexPage() {
       ) : (
         <ListTable
           label="Snippets"
+          fits
           rows={types}
           error={error}
           id={(t) => t.table}
           columns={[
             {
               title: "Kind",
-              min: 180,
               cell: (t) => (
                 <span className="flex items-start gap-3">
                   <span className="mt-1 text-muted">{typeIcon(t.icon, <SnippetIcon className="size-4" />)}</span>

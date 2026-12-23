@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, Checkbox, Modal } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -101,11 +101,12 @@ type PagesAction = {
 
 const refused = (results: BulkResult[]) => results.filter((r) => !r.ok);
 
-const Tick = () => (
+const Tick = ({ children }: { children?: ReactNode }) => (
   <Checkbox.Content>
     <Checkbox.Control>
       <Checkbox.Indicator />
     </Checkbox.Control>
+    {children}
   </Checkbox.Content>
 );
 
@@ -242,18 +243,19 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
         nothing={nothing}
         columns={[
           {
-            key: "select",
             title: (
               <Checkbox
-                aria-label="Select every page of this list"
+                aria-label="Select all pages of this list"
                 isSelected={allSelected}
                 isIndeterminate={someSelected}
                 onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
               >
-                <Tick />
+                <Tick>
+                  <span className="hidden text-xs font-medium text-muted @max-[640px]:inline">Select all</span>
+                </Tick>
               </Checkbox>
             ),
-            min: 44,
+            leads: true,
             cell: (r) => (
               <Checkbox
                 aria-label={`Select ${r.title || "page"}`}
@@ -271,7 +273,6 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
           },
           {
             title: "Title",
-            min: 220,
             names: true,
             cell: (r) => (
               <>
@@ -290,10 +291,9 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
               </>
             ),
           },
-          { title: "Type", min: 140, className: "text-muted", cell: (r) => r.type_label },
+          { title: "Type", className: "text-muted", cell: (r) => r.type_label },
           {
             title: "Address",
-            min: 180,
             className: "text-muted",
             cell: (r) =>
               r.live && r.url ? (

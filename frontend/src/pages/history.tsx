@@ -108,9 +108,8 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
             id={(v) => v.id}
             columns={[
               {
-                key: "pick",
                 title: <span className="sr-only">Compare</span>,
-                min: 44,
+                leads: true,
                 cell: (v) => {
                   const isPicked = picked.some((p) => p.id === v.id);
                   return (
@@ -131,7 +130,6 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
               },
               {
                 title: "Version",
-                min: 230,
                 names: true,
                 cell: (v) => (
                   <>
@@ -143,14 +141,14 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
                   </>
                 ),
               },
-              { title: "Saved by", min: 140, className: "text-muted", cell: (v) => v.created_by || "—" },
+              { title: "Saved by", className: "text-muted", cell: (v) => v.created_by },
               {
                 title: "On the site",
-                min: 120,
                 className: "text-muted",
                 cell: (v) => (v.id === data?.published_id ? <Chip color="success" variant="soft">Published</Chip> : v.status === "published" ? "Earlier" : ""),
               },
             ]}
+            hasWideActions
             actions={(v) => (
               <>
                 {hasBefore(v) && (

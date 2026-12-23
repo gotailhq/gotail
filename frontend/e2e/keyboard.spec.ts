@@ -14,7 +14,7 @@ test("Tab reaches everything in the rows of a list, and Enter opens a page", asy
     await page.keyboard.press("Tab");
     seen.push(String(await page.evaluate(focused)).trim());
   }
-  expect(seen).toEqual(["Select every page of this list", `Select ${title}`, title]);
+  expect(seen).toEqual(["Select all pages of this list", `Select ${title}`, title]);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`${path}$`));
 });
@@ -22,7 +22,7 @@ test("Tab reaches everything in the rows of a list, and Enter opens a page", asy
 test("Ctrl+K opens the search from inside a list, and the arrows keep the chosen result in view", async ({ page, cms }) => {
   for (let i = 0; i < 12; i++) await cms.page({ headline: "Lighthouse" });
   await page.goto("./pages");
-  await page.getByRole("checkbox", { name: "Select every page of this list" }).focus();
+  await page.getByRole("checkbox", { name: "Select all pages of this list" }).focus();
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", { name: "Search" });
   await dialog.getByRole("searchbox").fill("Page");
