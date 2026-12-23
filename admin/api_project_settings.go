@@ -127,7 +127,7 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.saveForm(ctx, inst.Interface()); err != nil {
+	if err := saveForm(s.db.WithContext(ctx), inst.Interface()); err != nil {
 		s.saveError(w, r, err)
 		return
 	}

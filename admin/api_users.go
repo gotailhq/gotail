@@ -328,7 +328,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	store := s.users.Save
 	if creating {
 		store = func(ctx context.Context, u auth.UserModel) error {
-			return s.keepZeros(ctx, u, func() error { return s.users.Create(ctx, u) })
+			return keepZeros(s.db.WithContext(ctx), u, func() error { return s.users.Create(ctx, u) })
 		}
 	}
 	if err := store(ctx, u); err != nil {

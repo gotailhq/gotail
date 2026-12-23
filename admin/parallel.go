@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/versioning"
 )
 
@@ -31,23 +32,30 @@ func unchanged(r *http.Request, stored []FieldView) error {
 	return nil
 }
 
+func asSeen(r *http.Request) page.Condition {
+	return func(stored page.PageInterface) error { return unchanged(r, pageFormFields(stored)) }
+}
+
 type lastChange struct {
 	By  string `json:"by"`
 	At  string `json:"at"`
 	Own bool   `json:"own"` // by the signed-in account
 }
 
-// lastChangeOf tells who changed the content last, or nil when that was no account.
-func (s *Server) lastChangeOf(ctx context.Context, contentType string, id uint) (*lastChange, error) {
+// lastChangeOf tells who made the content what it is, or nil when that was no account.
+func (s *Server) lastChangeOf(ctx context.Context, contentType string, id uint, fields []FieldView) (*lastChange, error) {
 	var found []versioning.Revision
-	err := s.db.WithContext(ctx).Select("created_by", "created_at").
+	err := s.db.WithContext(ctx).
 		Where("content_type = ? AND object_id = ? AND comment NOT IN ?", contentType, id, []string{"Published", "Unpublished"}).
 		Order("created_at DESC, id DESC").Limit(1).Find(&found).Error
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
-	names, err := s.revisionAuthors(ctx, found)
 	last := found[0]
+	if content, err := last.Content(); err != nil || len(versioning.Diff(content, contentSnapshot(fields))) > 0 {
+		return nil, err
+	}
+	names, err := s.revisionAuthors(ctx, found)
 	return &lastChange{names[last.CreatedBy], fmtTime(&last.CreatedAt), last.CreatedBy == accountID(ctx)}, err
 }
 

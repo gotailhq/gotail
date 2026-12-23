@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"net/http"
 	"reflect"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -18,7 +19,6 @@ func accountID(ctx context.Context) uint {
 	return 0
 }
 
-// snippetInstance loads one snippet row of a registered type.
 func (s *Server) snippetInstance(ctx context.Context, reg *snippet.Registration, id uint) (reflect.Value, error) {
 	inst := freshInstance(reg)
 	if err := lookup.First(s.db.WithContext(ctx), inst.Interface(), id); err != nil {
@@ -27,11 +27,11 @@ func (s *Server) snippetInstance(ctx context.Context, reg *snippet.Registration,
 	return inst, nil
 }
 
-func (s *Server) restoreSnippet(ctx context.Context, reg *snippet.Registration, inst reflect.Value, data map[string]any) error {
+func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst reflect.Value, data map[string]any) error {
 	if err := setFields(inst, snapshotStrings(data), nil); err != nil {
 		return err
 	}
-	return s.saveSnippet(ctx, reg, inst)
+	return s.saveSnippet(r, reg, inst)
 }
 
 // recordSnippetRevision stores a snippet as the database has it as a revision, unless the

@@ -137,7 +137,7 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// apiMe returns the signed-in account, the permissions it holds and the site name.
+// apiMe returns the signed-in account with its permissions, and what the admin needs of the site.
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	sess := currentSession(r)
 	if sess == nil {
@@ -155,7 +155,8 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 			"last_name":    account.LastName,
 			"permissions":  s.currentPermissions(sess),
 		},
-		"site_name": s.siteName,
+		"site_name":       s.siteName,
+		"max_upload_size": max(s.maxUploadSize, 0), // 0 means no limit
 	})
 }
 

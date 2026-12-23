@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -36,8 +37,9 @@ func contentSnapshot(fields []FieldView) map[string]interface{} {
 // snippetContentType is a snippet type's revision key, prefixed to tell it from a page's.
 func snippetContentType(table string) string { return "snippet:" + table }
 
-func (s *Server) restorePage(ctx context.Context, obj page.PageInterface, data map[string]any) error {
+func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any) error {
 	b := obj.GetBasePage()
+	slug := b.Slug
 	vals := snapshotStrings(data)
 	// A revision without a title or slug keeps the page's current one.
 	delete(vals, "title")
@@ -53,8 +55,10 @@ func (s *Server) restorePage(ctx context.Context, obj page.PageInterface, data m
 	if err := setFields(reflectValueOf(obj), vals, nil); err != nil {
 		return err
 	}
-
-	return s.pages.SavePage(ctx, obj)
+	if err := s.mayRename(r, b, slug); err != nil {
+		return err
+	}
+	return s.pages.SavePage(r.Context(), obj)
 }
 
 // snapshotStrings turns a revision into the strings the edit form would have sent.
@@ -87,10 +91,15 @@ func (s *Server) recordRevision(ctx context.Context, contentType string, id uint
 	return rev
 }
 
-func (s *Server) recordPageRevision(ctx context.Context, obj page.PageInterface, comment, status string) {
-	base := obj.GetBasePage()
-	if base == nil {
+func (s *Server) recordPageRevision(ctx context.Context, id uint, comment string) {
+	_, obj, err := s.findPage(ctx, id)
+	if err != nil {
+		s.logf("recording a revision of page %d: %v", id, err)
 		return
+	}
+	base, status := obj.GetBasePage(), pageStatus(obj.GetBasePage())
+	if comment == "Unpublished" {
+		status = "unpublished"
 	}
 	rev := s.recordRevision(ctx, base.ContentType, base.ID, contentSnapshot(pageFormFields(obj)), comment, status)
 	if rev == nil {
@@ -110,7 +119,7 @@ func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageI
 	latest, err := s.revisions.LatestRevision(ctx, base.ContentType, base.ID)
 	if err != nil || latest.Status == "unpublished" ||
 		!s.revisionMatchesLatest(ctx, base.ContentType, base.ID, contentSnapshot(pageFormFields(obj))) {
-		s.recordPageRevision(ctx, obj, "Published", "published")
+		s.recordPageRevision(ctx, base.ID, "Published")
 		return
 	}
 	_ = s.revisions.MarkPublished(ctx, latest.ID)

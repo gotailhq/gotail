@@ -60,8 +60,8 @@ func (s *Server) pageHistory(w http.ResponseWriter, r *http.Request) (history, b
 			}
 			return contentSnapshot(pageFormFields(online)), nil
 		},
-		restore: func(content map[string]any) error { return s.restorePage(ctx, obj, content) },
-		record:  func(comment string) { s.recordPageRevision(ctx, obj, comment, pageStatus(p)) },
+		restore: func(content map[string]any) error { return s.restorePage(r, obj, content) },
+		record:  func(comment string) { s.recordPageRevision(ctx, p.ID, comment) },
 	}, true
 }
 
@@ -85,7 +85,7 @@ func (s *Server) snippetHistory(w http.ResponseWriter, r *http.Request) (history
 		live:        true,
 		fields:      fields,
 		published:   func() (map[string]any, error) { return contentSnapshot(fields), nil },
-		restore:     func(content map[string]any) error { return s.restoreSnippet(r.Context(), reg, inst, content) },
+		restore:     func(content map[string]any) error { return s.restoreSnippet(r, reg, inst, content) },
 		record:      func(comment string) { s.recordSnippetRevision(r.Context(), reg, id, comment) },
 	}, true
 }

@@ -231,7 +231,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auditObject(r, "page", base.ID, base.Title)
-	s.recordPageRevision(ctx, p, "Created", pageStatus(base))
+	s.recordPageRevision(ctx, base.ID, "Created")
 	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }
 
@@ -251,16 +251,16 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "reading the review", err)
 		return
 	}
-	changed, err := s.lastChangeOf(r.Context(), draft.ContentType, draft.ID)
+	fields := pageFormFields(obj)
+	changed, err := s.lastChangeOf(r.Context(), draft.ContentType, draft.ID, fields)
 	if err != nil {
 		s.fail(w, r, "reading the last change", err)
 		return
 	}
-	fields := pageFormFields(obj)
 	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": fields, "version": versionOf(fields), "changed": changed, "review": review})
 }
 
-// apiPageUpdate saves a page from raw form values keyed by field name.
+// apiPageUpdate saves raw form values keyed by field name, and answers what has become of them.
 func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	_, obj, ok := s.loadPage(w, r)
 	if !ok {
@@ -270,11 +270,8 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &vals) {
 		return
 	}
-	if err := unchanged(r, pageFormFields(obj)); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
 	b := obj.GetBasePage()
+	slug := b.Slug
 	applyBaseFields(b, vals)
 	// Only the missing ones are named, because the editor opens the tab of the first.
 	var missing []string
@@ -289,29 +286,27 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := bindForm(reflectValueOf(obj), vals, nil, false); err != nil {
+	err := bindForm(reflectValueOf(obj), vals, nil, false)
+	if err == nil {
+		err = s.mayRename(r, b, slug)
+	}
+	if err == nil {
+		err = s.pages.SavePage(r.Context(), obj, asSeen(r))
+	}
+	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.pages.SavePage(r.Context(), obj); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
-	s.recordPageRevision(r.Context(), obj, "Draft saved", pageStatus(b))
-	writeJSON(w, http.StatusOK, H{"message": "Draft saved", "version": versionOf(pageFormFields(obj))})
+	s.recordPageRevision(r.Context(), b.ID, "Draft saved")
+	s.apiPageGet(w, r)
 }
 
-// apiPagePublish publishes the current draft as live.
 func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 	_, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	err := unchanged(r, pageFormFields(obj))
-	if err == nil {
-		err = s.publish(r.Context(), obj)
-	}
-	if err != nil {
+	if err := s.publish(r.Context(), obj, asSeen(r)); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -327,11 +322,11 @@ func checkPublishable(obj page.PageInterface) error {
 	return bindForm(reflect.New(reflectValueOf(obj).Type()), vals, nil, true)
 }
 
-func (s *Server) publish(ctx context.Context, obj page.PageInterface) error {
+func (s *Server) publish(ctx context.Context, obj page.PageInterface, when ...page.Condition) error {
 	if err := checkPublishable(obj); err != nil {
 		return err
 	}
-	if err := s.pages.PublishBy(ctx, obj, accountID(ctx)); err != nil {
+	if err := s.pages.PublishBy(ctx, obj, accountID(ctx), when...); err != nil {
 		return err
 	}
 	s.markLatestRevisionPublished(ctx, obj)
@@ -342,7 +337,7 @@ func (s *Server) unpublish(ctx context.Context, obj page.PageInterface) error {
 	if err := s.pages.Unpublish(ctx, obj); err != nil {
 		return err
 	}
-	s.recordPageRevision(ctx, obj, "Unpublished", "unpublished")
+	s.recordPageRevision(ctx, obj.GetBasePage().ID, "Unpublished")
 	return nil
 }
 
@@ -358,7 +353,6 @@ func pageStatus(b *page.BasePage) string {
 	}
 }
 
-// apiPageUnpublish takes the live page back to draft state.
 func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 	_, obj, ok := s.loadPage(w, r)
 	if !ok {

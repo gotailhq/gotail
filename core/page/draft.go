@@ -184,22 +184,30 @@ func extrasFields(db *gorm.DB, p PageInterface) (*extrasModel, any, []*schema.Fi
 
 // GetDraft loads a page as its editors see it: with its unpublished changes, if any.
 func (s *Store) GetDraft(ctx context.Context, id uint) (PageInterface, error) {
-	p, err := s.GetMaterialized(ctx, id)
+	base, err := s.GetPage(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return draftOf(ctx, s.db.WithContext(ctx), base)
+}
+
+func draftOf(ctx context.Context, db *gorm.DB, base *BasePage) (PageInterface, error) {
+	p, err := MaterializePage(ctx, db, base)
 	if err != nil {
 		return nil, err
 	}
 	var found []pageDraft
-	if err := s.db.WithContext(ctx).Where("page_id = ?", id).Limit(1).Find(&found).Error; err != nil {
-		return nil, fmt.Errorf("page: reading the draft of page %d: %w", id, err)
+	if err := db.Where("page_id = ?", base.ID).Limit(1).Find(&found).Error; err != nil {
+		return nil, fmt.Errorf("page: reading the draft of page %d: %w", base.ID, err)
 	}
 	if len(found) == 0 {
 		return p, nil
 	}
 	var c pageContent
 	if err := json.Unmarshal([]byte(found[0].Data), &c); err != nil {
-		return nil, fmt.Errorf("page: reading the draft of page %d: %w", id, err)
+		return nil, fmt.Errorf("page: reading the draft of page %d: %w", base.ID, err)
 	}
-	return p, c.apply(ctx, s.db, p)
+	return p, c.apply(ctx, db, p)
 }
 
 // saveDraft stores p's content beside the live page existing, or drops the draft when the

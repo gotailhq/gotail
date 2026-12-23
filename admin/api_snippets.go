@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"net/http"
 	"reflect"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/internal/formfield"
 	"github.com/gotailhq/gotail/internal/lookup"
+	"github.com/gotailhq/gotail/internal/rowlock"
 )
 
 func (s *Server) snippetReg(w http.ResponseWriter, r *http.Request) (*snippet.Registration, bool) {
@@ -210,7 +210,7 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, fields := reg.ID(inst.Interface()), snippetFormFields(reg, inst)
-	changed, err := s.lastChangeOf(r.Context(), snippetContentType(reg.Proto.TableName()), id)
+	changed, err := s.lastChangeOf(r.Context(), snippetContentType(reg.Proto.TableName()), id, fields)
 	if err != nil {
 		s.fail(w, r, "reading the last change", err)
 		return
@@ -233,7 +233,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.saveSnippet(r.Context(), reg, inst); err != nil {
+	if err := s.saveSnippet(r, reg, inst); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -275,11 +275,25 @@ func snippetName(reg *snippet.Registration, inst reflect.Value) string {
 }
 
 // saveSnippet stores a snippet, tells the hooks and updates the search index.
-func (s *Server) saveSnippet(ctx context.Context, reg *snippet.Registration, inst reflect.Value) error {
+func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst reflect.Value) error {
+	ctx := r.Context()
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
 		return err
 	}
-	if err := s.saveForm(ctx, inst.Interface()); err != nil {
+	db, id := s.db.WithContext(ctx), reg.ID(inst.Interface())
+	err := rowlock.ByID(db, freshInstance(reg).Interface(), id, func(tx *gorm.DB) error {
+		if id > 0 {
+			stored := freshInstance(reg)
+			if err := lookup.First(tx, stored.Interface(), id); err != nil {
+				return err
+			}
+			if err := unchanged(r, snippetFormFields(reg, stored)); err != nil {
+				return err
+			}
+		}
+		return saveForm(tx, inst.Interface())
+	})
+	if err != nil {
 		return err
 	}
 	s.searchSnippet(ctx, reg.Proto.TableName(), reg.ID(inst.Interface()))
@@ -296,20 +310,16 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &vals) {
 		return
 	}
-	err := unchanged(r, snippetFormFields(reg, inst))
+	err := bindForm(inst, vals, nil, false)
 	if err == nil {
-		err = bindForm(inst, vals, nil, false)
+		err = s.saveSnippet(r, reg, inst)
 	}
 	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.saveSnippet(r.Context(), reg, inst); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
 	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst.Interface()), "")
-	writeJSON(w, http.StatusOK, H{"message": "Snippet saved", "version": versionOf(snippetFormFields(reg, inst))})
+	s.apiSnippetGet(w, r)
 }
 
 func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {

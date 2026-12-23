@@ -3,6 +3,7 @@ package page
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,13 +47,9 @@ func reviewsOf(tx *gorm.DB, page uint, status string) *gorm.DB {
 }
 
 // Submit asks for a review of the page's draft, for the account by.
-func (s *Store) Submit(ctx context.Context, p PageInterface, by uint, note string) error {
+func (s *Store) Submit(ctx context.Context, p PageInterface, by uint, note string, when ...Condition) error {
 	review := Review{PageID: p.GetBasePage().ID, Status: ReviewWaiting, SubmittedBy: by, SubmittedAt: time.Now().UTC(), Note: strings.TrimSpace(note)}
-	err := s.change(ctx, func(tx *gorm.DB) error {
-		stored, err := readPage(tx, review.PageID)
-		if err != nil {
-			return err
-		}
+	err := s.changePage(ctx, review.PageID, when, func(tx *gorm.DB, stored *BasePage) error {
 		if stored.Live && !stored.HasUnpublishedChanges {
 			return refusal.New("There is nothing to review: visitors see this version already.")
 		}
@@ -76,25 +73,25 @@ func (s *Store) Submit(ctx context.Context, p PageInterface, by uint, note strin
 
 // Withdraw takes the page out of the review again.
 func (s *Store) Withdraw(ctx context.Context, p PageInterface, by uint) error {
-	_, err := s.decide(ctx, p, ReviewWithdrawn, by, "")
+	_, err := s.decide(ctx, p, ReviewWithdrawn, by, "", nil)
 	return err
 }
 
 // SendBack returns a waiting page to its author, with what has to change.
-func (s *Store) SendBack(ctx context.Context, p PageInterface, by uint, comment string) error {
+func (s *Store) SendBack(ctx context.Context, p PageInterface, by uint, comment string, when ...Condition) error {
 	comment = strings.TrimSpace(comment)
 	if comment == "" {
 		return refusal.On("comment", "Say what has to change.")
 	}
-	review, err := s.decide(ctx, p, ReviewRejected, by, comment)
+	review, err := s.decide(ctx, p, ReviewRejected, by, comment, when)
 	if err != nil {
 		return err
 	}
 	return hooks.Fire(s.hookContext(ctx), hooks.HookAfterSendBack, p, review.event())
 }
 
-func (s *Store) decide(ctx context.Context, p PageInterface, status string, by uint, comment string) (review *Review, err error) {
-	err = s.change(ctx, func(tx *gorm.DB) error {
+func (s *Store) decide(ctx context.Context, p PageInterface, status string, by uint, comment string, when []Condition) (review *Review, err error) {
+	err = s.changePage(ctx, p.GetBasePage().ID, when, func(tx *gorm.DB, _ *BasePage) error {
 		review, err = decideReview(tx, p.GetBasePage().ID, status, by, comment)
 		return err
 	})
@@ -120,9 +117,9 @@ func decideReview(tx *gorm.DB, page uint, status string, by uint, comment string
 }
 
 // Approve publishes a waiting page. Nobody approves what they submitted themselves.
-func (s *Store) Approve(ctx context.Context, p PageInterface, by uint) error {
+func (s *Store) Approve(ctx context.Context, p PageInterface, by uint, when ...Condition) error {
 	var review *Review
-	err := s.publish(ctx, p, func(tx *gorm.DB) (err error) {
+	err := s.publish(ctx, p, when, func(tx *gorm.DB) (err error) {
 		if review, err = decideReview(tx, p.GetBasePage().ID, ReviewApproved, by, ""); err != nil {
 			return err
 		}
@@ -137,11 +134,15 @@ func (s *Store) Approve(ctx context.Context, p PageInterface, by uint) error {
 	return hooks.Fire(s.hookContext(ctx), hooks.HookAfterApprove, p, review.event())
 }
 
-// PublishBy is Publish for the account by, which settles an open request as well.
-func (s *Store) PublishBy(ctx context.Context, p PageInterface, by uint) error {
-	return s.publish(ctx, p, func(tx *gorm.DB) error {
+// PublishBy is Publish for the account by. It approves an open request of somebody else, and withdraws its own.
+func (s *Store) PublishBy(ctx context.Context, p PageInterface, by uint, when ...Condition) error {
+	return s.publish(ctx, p, when, func(tx *gorm.DB) error {
 		id := p.GetBasePage().ID
-		if _, err := decideReview(tx, id, ReviewApproved, by, ""); err != nil && !errors.Is(err, errNotWaiting) {
+		review, err := decideReview(tx, id, ReviewApproved, by, "")
+		if err == nil && review.SubmittedBy == by {
+			err = tx.Model(review).Update("status", ReviewWithdrawn).Error
+		}
+		if err != nil && !errors.Is(err, errNotWaiting) {
 			return err
 		}
 		return reviewsOf(tx, id, ReviewRejected).Update("status", ReviewWithdrawn).Error
@@ -150,13 +151,17 @@ func (s *Store) PublishBy(ctx context.Context, p PageInterface, by uint) error {
 
 // OpenReviews returns the open requests by page.
 func (s *Store) OpenReviews(ctx context.Context, pages []uint) (map[uint]Review, error) {
-	var found []Review
-	err := s.db.WithContext(ctx).Where("page_id IN ? AND status IN ?", pages, []string{ReviewWaiting, ReviewRejected}).Find(&found).Error
-	open := make(map[uint]Review, len(found))
-	for _, review := range found {
-		open[review.PageID] = review
+	open := map[uint]Review{}
+	for ids := range slices.Chunk(pages, 1000) { // a statement holds a limited number of values
+		var found []Review
+		if err := s.db.WithContext(ctx).Where("page_id IN ? AND status IN ?", ids, []string{ReviewWaiting, ReviewRejected}).Find(&found).Error; err != nil {
+			return nil, err
+		}
+		for _, review := range found {
+			open[review.PageID] = review
+		}
 	}
-	return open, err
+	return open, nil
 }
 
 // PageReviews returns every request about a page, the newest first.

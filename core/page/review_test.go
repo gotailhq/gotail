@@ -141,3 +141,68 @@ func TestOnlyOneDecisionCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestAChangeSeesWhatIsStoredByThen(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	const author, reviewer = 3, 4
+	for _, live := range []bool{false, true} {
+		p := mustCreate(t, s, root, fmt.Sprint("news-", live))
+		if live {
+			if err := s.Publish(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := *p
+		asRead := func(stored page.PageInterface) error {
+			if title := stored.GetBasePage().Title; title != read.Title {
+				return fmt.Errorf("it is %s by now", title)
+			}
+			return nil
+		}
+		if err := s.SavePage(ctx, p, asRead); err != nil {
+			t.Fatalf("nothing has changed: %v", err)
+		}
+		p.Title = "Second"
+		if err := s.SavePage(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		refused := func(what string, err error) {
+			t.Helper()
+			if err == nil || err.Error() != "it is Second by now" {
+				t.Errorf("live %v, %s: %v", live, what, err)
+			}
+		}
+		refused("submit", s.Submit(ctx, &read, author, "", asRead))
+		if err := s.Submit(ctx, p, author, ""); err != nil {
+			t.Fatal(err)
+		}
+		refused("save", s.SavePage(ctx, &read, asRead))
+		refused("publish", s.PublishBy(ctx, &read, reviewer, asRead))
+		refused("approve", s.Approve(ctx, &read, reviewer, asRead))
+		refused("send back", s.SendBack(ctx, &read, reviewer, "No", asRead))
+		stored, err := s.GetDraft(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		open, err := s.OpenReviews(ctx, []uint{p.ID})
+		if base := stored.GetBasePage(); err != nil || base.Title != "Second" || base.Live != live || open[p.ID].Status != page.ReviewWaiting {
+			t.Errorf("a refused change has done something: %+v, %+v, %v", base, open, err)
+		}
+	}
+}
+
+func TestReviewsOfVeryManyPages(t *testing.T) {
+	s, root := newTestStore(t)
+	ids := make([]uint, 40_000)
+	for i := range ids {
+		ids[i] = uint(i + 1)
+	}
+	p := mustCreate(t, s, root, "news")
+	if err := s.Submit(context.Background(), p, 3, ""); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := s.OpenReviews(context.Background(), ids); err != nil || len(open) != 1 {
+		t.Errorf("%d open reviews, %v", len(open), err)
+	}
+}

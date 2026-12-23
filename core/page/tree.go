@@ -2,7 +2,6 @@ package page
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"github.com/gotailhq/gotail/core/seo"
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
+	"github.com/gotailhq/gotail/internal/rowlock"
 	"github.com/gotailhq/gotail/internal/txctx"
 )
 
@@ -187,20 +187,37 @@ func childAllowsParentType(p PageInterface, parentCT string) bool {
 	return false
 }
 
-// change runs fn in a transaction that is the only one changing the pages. It starts with a
-// write: SQLite refuses one that reads first, when another has saved since.
+// change runs fn in a transaction that is the only one changing the pages.
 func (s *Store) change(ctx context.Context, fn func(tx *gorm.DB) error) error {
-	var opts []*sql.TxOptions
-	if s.db.Dialector.Name() == "postgres" { // waiting for the root needs this level
-		opts = append(opts, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
-	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		root := tx.Model(&BasePage{}).Where("path = ?", RootPath)
-		if err := root.UpdateColumn("sort_order", gorm.Expr("sort_order")).Error; err != nil {
+	root := func(tx *gorm.DB) *gorm.DB { return tx.Model(&BasePage{}).Where("path = ?", RootPath) }
+	return rowlock.Transaction(s.db.WithContext(ctx), root, "sort_order", fn)
+}
+
+// Condition looks at a page as its editors see it at the moment of a change, which it can refuse.
+type Condition func(stored PageInterface) error
+
+func (s *Store) changePage(ctx context.Context, id uint, when []Condition, fn func(tx *gorm.DB, stored *BasePage) error) error {
+	return s.change(ctx, func(tx *gorm.DB) error {
+		stored, err := readPage(tx, id)
+		if err != nil {
 			return err
 		}
-		return fn(tx)
-	}, opts...)
+		if len(when) > 0 {
+			draft, err := draftOf(ctx, tx, stored)
+			if errors.Is(err, ErrUnknownType) {
+				draft, err = &OrphanPage{BasePage: *stored}, nil
+			}
+			for _, met := range when {
+				if err == nil {
+					err = met(draft)
+				}
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return fn(tx, stored)
+	})
 }
 
 // GetPage loads a BasePage by ID.
@@ -362,7 +379,7 @@ func (p *BasePage) takePlace(stored *BasePage) {
 
 // SavePage stores p. The changes to a live page are kept as a draft, which GetDraft reads
 // and Publish puts on the site.
-func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
+func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition) error {
 	base := p.GetBasePage()
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
@@ -376,11 +393,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface) error {
 
 	oldURL := s.urlOf(ctx, base.ID)
 	renamed := false
-	err := s.change(ctx, func(tx *gorm.DB) error {
-		existing, err := readPage(tx, base.ID)
-		if err != nil {
-			return err
-		}
+	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
 		base.takePlace(existing)
 		if existing.Live && !IsRoot(existing) {
 			return saveDraft(ctx, tx, existing, p)
@@ -488,7 +501,7 @@ func (s *Store) rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix string, de
 // Publish makes p's content the live version of the page. It replaces any draft.
 func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.PublishBy(ctx, p, 0) }
 
-func (s *Store) publish(ctx context.Context, p PageInterface, also func(tx *gorm.DB) error) error {
+func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, also func(tx *gorm.DB) error) error {
 	base := p.GetBasePage()
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
@@ -500,11 +513,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, also func(tx *gorm
 	oldURL := s.urlOf(ctx, base.ID)
 	renamed := false
 	now := time.Now()
-	err := s.change(ctx, func(tx *gorm.DB) error {
-		existing, err := readPage(tx, base.ID)
-		if err != nil {
-			return err
-		}
+	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
 		base.takePlace(existing)
 		updates := map[string]any{
 			"live":                    true,
@@ -541,11 +550,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	if base == nil {
 		return errors.New("page: GetBasePage returned nil")
 	}
-	err := s.change(ctx, func(tx *gorm.DB) error {
-		existing, err := readPage(tx, base.ID)
-		if err != nil {
-			return err
-		}
+	err := s.changePage(ctx, base.ID, nil, func(tx *gorm.DB, existing *BasePage) error {
 		base.takePlace(existing)
 		return tx.Model(existing).UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error
 	})

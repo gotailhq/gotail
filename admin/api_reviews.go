@@ -66,13 +66,10 @@ func (s *Server) apiPageSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
-		if err := unchanged(r, pageFormFields(obj)); err != nil {
-			return err
-		}
 		if err := checkPublishable(obj); err != nil {
 			return err
 		}
-		return s.pages.Submit(ctx, obj, accountID(ctx), in.Note)
+		return s.pages.Submit(ctx, obj, accountID(ctx), in.Note, asSeen(r))
 	})
 }
 
@@ -90,10 +87,7 @@ func (s *Server) apiPageSendBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
-		if err := unchanged(r, pageFormFields(obj)); err != nil {
-			return err
-		}
-		return s.pages.SendBack(ctx, obj, accountID(ctx), in.Comment)
+		return s.pages.SendBack(ctx, obj, accountID(ctx), in.Comment, asSeen(r))
 	})
 }
 
@@ -103,13 +97,10 @@ func (s *Server) apiPageApprove(w http.ResponseWriter, r *http.Request) {
 		if !r.URL.Query().Has("version") {
 			return refusal.New("Say which version you have looked at.")
 		}
-		if err := unchanged(r, pageFormFields(obj)); err != nil {
-			return err
-		}
 		if err := checkPublishable(obj); err != nil {
 			return err
 		}
-		if err := s.pages.Approve(ctx, obj, accountID(ctx)); err != nil {
+		if err := s.pages.Approve(ctx, obj, accountID(ctx), asSeen(r)); err != nil {
 			return err
 		}
 		s.markLatestRevisionPublished(ctx, obj)
@@ -206,6 +197,14 @@ func (s *Server) reviewedPages(ctx context.Context, reviews []page.Review) ([]re
 		out[i].pageRow = rows[i]
 	}
 	return out, nil
+}
+
+// mayRename is mayTouchLive for a new slug. A page that is online keeps the old one until it is published.
+func (s *Server) mayRename(r *http.Request, p *page.BasePage, was string) error {
+	if p.Live || p.Slug == was {
+		return nil
+	}
+	return s.mayTouchLive(r, "move", p)
 }
 
 // mayTouchLive refuses to delete or move what visitors see to an account that could not

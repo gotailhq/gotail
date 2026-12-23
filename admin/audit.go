@@ -45,10 +45,10 @@ func Audit(r *http.Request, summary string, details ...any) {
 	}
 }
 
-// auditObject names the object of a request for its audit entry. kind is what a person
-// would call it. An id of 0 leaves the one in the route.
+// auditObject names the object of a request for its audit entry, as it was before. kind is
+// what a person would call it. An id of 0 leaves the one in the route.
 func auditObject(r *http.Request, kind string, id uint, name string) {
-	if st := auditStateOf(r); st != nil {
+	if st := auditStateOf(r); st != nil && st.kind == "" {
 		st.kind, st.objectID, st.name = kind, id, name
 	}
 }

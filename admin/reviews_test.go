@@ -117,8 +117,8 @@ func TestReviewWorkflow(t *testing.T) {
 		r := r.(map[string]any)
 		story = append(story, fmt.Sprintf("%v %v by %v", r["submitted_by"], r["status"], r["decided_by"]))
 	}
-	if got := strings.Join(story, ", "); !strings.HasPrefix(got, "Mod") && !strings.HasPrefix(got, "mod") || strings.Count(got, "Ed Itor") != 2 {
-		t.Errorf("the reviews of the page: %s", got)
+	if got, want := strings.Join(story, ", "), "mod@test.dev withdrawn by mod@test.dev, Ed Itor approved by mod@test.dev, Ed Itor withdrawn by mod@test.dev"; got != want {
+		t.Errorf("the reviews of the page: %s, want %s", got, want)
 	}
 	log := ok(env.admin, "GET", "/audit?per_page=100", nil)["rows"].([]any)
 	var said []string
@@ -131,5 +131,34 @@ func TestReviewWorkflow(t *testing.T) {
 		if !strings.Contains(strings.Join(said, "\n"), want) {
 			t.Errorf("the audit log lacks %q", want)
 		}
+	}
+}
+
+func TestAnEditorKeepsTheAddressOfPublishedPages(t *testing.T) {
+	env := newEnv(t)
+	section := createPage(t, env, homePageID(t, env), "Section", "section")
+	path, child := fmt.Sprint("/admin/api/pages/", section), createPage(t, env, section, "Child", "child")
+	values := formValues(ask(t, env, "GET", path, nil))
+	values["slug"] = "renamed"
+	rename := func(session string, want int) {
+		t.Helper()
+		if w, out := doJSON(t, env, "PUT", path, session, values); w.Code != want || want >= 300 && !strings.Contains(fmt.Sprint(out["error"]), "may not change its address") {
+			t.Errorf("renaming: %d %v, want %d", w.Code, out, want)
+		}
+	}
+	rename(env.editor, http.StatusOK) // nothing is online yet
+	ask(t, env, "POST", fmt.Sprintf("/admin/api/pages/%d/publish", child), nil)
+	values["slug"] = "section"
+	rename(env.editor, http.StatusBadRequest)
+	first := revisionsOf(t, env, path)[1]["id"]
+	if w, out := doJSON(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, first), env.editor, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("restoring the old address: %d %v", w.Code, out)
+	}
+	values["slug"], values["title"] = "renamed", "Another title"
+	rename(env.editor, http.StatusOK)
+	values["slug"] = "section"
+	rename(env.admin, http.StatusOK)
+	if url := ask(t, env, "GET", fmt.Sprintf("/admin/api/pages/%d", child), nil)["page"].(map[string]any)["url"]; url != "/home/section/child" {
+		t.Errorf("the page below is at %v", url)
 	}
 }
