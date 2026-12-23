@@ -111,7 +111,12 @@ func Label(f reflect.StructField) string {
 	if label := f.Tag.Get("label"); label != "" {
 		return label
 	}
-	name := []rune(f.Name)
+	return Words(f.Name)
+}
+
+// Words takes a Go name apart: "SKUCode" is "SKU Code".
+func Words(goName string) string {
+	name := []rune(goName)
 	var out strings.Builder
 	for i, r := range name {
 		if i > 0 && unicode.IsUpper(r) && (!unicode.IsUpper(name[i-1]) || i+1 < len(name) && unicode.IsLower(name[i+1])) {

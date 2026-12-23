@@ -109,7 +109,7 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	if query == "" {
 		return nil, nil
 	}
-	queryTerms := terms(query)
+	queryTerms := lookup.Words(query)
 
 	q := b.conn(ctx).Model(&ContentIndex{})
 	if len(opts.ContentTypes) > 0 {
@@ -177,12 +177,6 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	return out, nil
 }
 
-// terms are the words of a query. Nobody types more than 20, and every one costs a search.
-func terms(query string) []string {
-	words := strings.Fields(strings.ToLower(query))
-	return words[:min(len(words), 20)]
-}
-
 // matchText reports whether text contains term; in fuzzy mode, at the start of a word.
 func matchText(textL, term string, fuzzy bool) bool {
 	if !fuzzy {
@@ -201,7 +195,7 @@ func matchText(textL, term string, fuzzy bool) bool {
 func excerpt(body, query string, size int) string {
 	lower := strings.ToLower(body)
 	at := 0
-	for _, t := range append([]string{strings.ToLower(query)}, terms(query)...) {
+	for _, t := range append([]string{strings.ToLower(query)}, lookup.Words(query)...) {
 		if i := strings.Index(lower, t); i >= 0 {
 			at = utf8.RuneCountInString(lower[:i])
 			break

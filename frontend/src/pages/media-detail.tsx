@@ -1,6 +1,7 @@
 import { useParams } from "react-router-dom";
 import { Card } from "@heroui/react";
 import { PERM, useCan } from "../auth";
+import { fileSize } from "../format";
 import { ExternalLinkIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { MediaDetailData, MediaImage } from "../types";
@@ -24,7 +25,7 @@ export function MediaDetailPage() {
     <RecordScreen
       record={record}
       title={title}
-      description={image && `${image.width}×${image.height} · ${image.size_kb} · ${image.mime}`}
+      description={image && `${image.width}×${image.height} · ${fileSize(image.size)} · ${image.mime}`}
       crumbs={[{ label: "Images", url: "/media" }, { label: title }]}
       target={{ resource: "media", label: record.form.values["title"] || "Image", type: image?.mime }}
       back="/media"

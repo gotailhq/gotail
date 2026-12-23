@@ -122,21 +122,33 @@ func (s *UserStore) ByEmail(ctx context.Context, email string) (UserModel, error
 	return u, nil
 }
 
-// List returns accounts in the given order (by default, id ascending).
-func (s *UserStore) List(ctx context.Context, order string) ([]UserModel, error) {
-	if order == "" {
-		order = "id ASC"
+// Search returns the accounts with every word of text in the email address or the name, by
+// email address, and how many match in total. A limit of 0 returns them all.
+func (s *UserStore) Search(ctx context.Context, text string, limit, offset int) ([]UserModel, int, error) {
+	build := func() *gorm.DB {
+		q := s.query(ctx)
+		for _, word := range lookup.Words(text) {
+			q = q.Where(lookup.Contains(word, "email", "first_name", "last_name"))
+		}
+		return q
 	}
-	slice := reflect.New(reflect.SliceOf(userModelType()))
-	if err := s.query(ctx).Order(order).Find(slice.Interface()).Error; err != nil {
-		return nil, err
+	var total int64
+	if err := build().Count(&total).Error; err != nil {
+		return nil, 0, err
 	}
-	elem := slice.Elem()
-	out := make([]UserModel, 0, elem.Len())
-	for i := 0; i < elem.Len(); i++ {
-		out = append(out, elem.Index(i).Addr().Interface().(UserModel))
+	q := build().Order("email ASC")
+	if limit > 0 {
+		q = q.Limit(limit).Offset(offset)
 	}
-	return out, nil
+	found := reflect.New(reflect.SliceOf(userModelType()))
+	if err := q.Find(found.Interface()).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]UserModel, found.Elem().Len())
+	for i := range out {
+		out[i] = found.Elem().Index(i).Addr().Interface().(UserModel)
+	}
+	return out, int(total), nil
 }
 
 // Create stores a new account.

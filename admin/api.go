@@ -211,7 +211,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 type crumb struct {
 	Label string `json:"label"`
 	URL   string `json:"url,omitempty"`
-	Last  bool   `json:"last,omitempty"`
 }
 
 // pageBreadcrumbs returns the trail from "Pages" to the page, without the hidden root.
@@ -226,22 +225,7 @@ func (s *Server) pageBreadcrumbs(ctx context.Context, base *page.BasePage) []cru
 			out = append(out, crumb{Label: a.Title, URL: "/pages/" + strconv.FormatUint(uint64(a.ID), 10)})
 		}
 	}
-	out = append(out, crumb{Label: base.Title})
-	if n := len(out); n > 0 {
-		out[n-1].Last = true
-	}
-	return out
-}
-
-// creatablePageTypes returns every page type but that of the hidden root.
-func creatablePageTypes() []string {
-	out := make([]string, 0)
-	for _, t := range page.AllPageTypes() {
-		if t != page.RootPageContentType {
-			out = append(out, t)
-		}
-	}
-	return out
+	return append(out, crumb{Label: base.Title})
 }
 
 // The tabs of the page editor.

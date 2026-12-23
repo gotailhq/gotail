@@ -104,13 +104,16 @@ type PageInterface interface {
 	ContentType() string
 	// AllowedParentTypes lists the allowed parent content types; empty allows any.
 	AllowedParentTypes() []string
-	// AllowedChildTypes lists the allowed child content types; empty allows any.
+	// AllowedChildTypes lists the allowed child content types; empty allows any, NoTypes none.
 	AllowedChildTypes() []string
 	// GetBasePage is provided by the embedded BasePage.
 	GetBasePage() *BasePage
 	// TemplatePath returns the page's HTML template file, or "" for an API-only type.
 	TemplatePath() string
 }
+
+// NoTypes is the answer of a page type that takes no pages below it.
+var NoTypes = []string{""}
 
 type pageTypeEntry struct {
 	proto  PageInterface
@@ -196,6 +199,34 @@ func LookupPageType(contentType string) (PageInterface, bool) {
 	defer typeMu.RUnlock()
 	e, ok := pageTypes[contentType]
 	return e.proto, ok
+}
+
+// TypeLabel is the type's DisplayName, or else "Article page" for "blog.ArticlePage".
+func TypeLabel(contentType string) string {
+	if proto, ok := LookupPageType(contentType); ok {
+		if named, ok := proto.(interface{ DisplayName() string }); ok {
+			return named.DisplayName()
+		}
+	}
+	words := strings.Fields(formfield.Words(contentType[strings.LastIndexByte(contentType, '.')+1:]))
+	for i, word := range words {
+		if i > 0 && word != strings.ToUpper(word) {
+			words[i] = strings.ToLower(word)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// ChildTypes returns the page types that fit under the type parent, as they were registered.
+func ChildTypes(parent string) []string {
+	var out []string
+	for _, ct := range PageTypesInRegistrationOrder() {
+		proto, ok := LookupPageType(ct)
+		if ok && ct != RootPageContentType && parentAllowsChildType(parent, ct) && childAllowsParentType(proto, parent) {
+			out = append(out, ct)
+		}
+	}
+	return out
 }
 
 // AllPageTypes returns all registered content type identifiers, sorted.

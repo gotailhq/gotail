@@ -1,5 +1,6 @@
 import { useParams } from "react-router-dom";
 import { PERM, useCan } from "../auth";
+import { fileSize } from "../format";
 import { ExternalLinkIcon, FileIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { DocumentDetailData } from "../types";
@@ -23,7 +24,7 @@ export function DocumentDetailPage() {
     <RecordScreen
       record={record}
       title={title}
-      description={doc && `${doc.size_kb} · ${doc.mime}`}
+      description={doc && `${fileSize(doc.size)} · ${doc.mime}`}
       crumbs={[{ label: "Documents", url: "/documents" }, { label: title }]}
       target={{ resource: "documents", label: record.form.values["title"] || "Document", type: doc?.mime }}
       back="/documents"

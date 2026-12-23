@@ -1,127 +1,85 @@
-import { Chip, Table } from "@heroui/react";
+import { Chip } from "@heroui/react";
 import { Allowed, PERM } from "../auth";
 import { api } from "../api";
-import { invalidateApi, useApiQuery } from "../query";
-import type { SiteRow } from "../types";
-import { ActionButton, EmptyState, FailureBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
 import { RowActions } from "../extension-actions";
-import { GlobeIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
-import { useToast } from "../toast";
 import { useDocumentTitle, useFailure } from "../hooks";
-
-type ListData = { sites: SiteRow[] };
+import { GlobeIcon, PencilIcon, PlusIcon } from "../icons";
+import { ListTable } from "../list";
+import { invalidateApi, useApiQuery } from "../query";
+import { useToast } from "../toast";
+import type { SiteRow } from "../types";
+import { ActionButton, DeleteAction, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
 
 export function SitesListPage() {
   const toast = useToast();
   useDocumentTitle("Sites");
-
-  const { data, error, refetch } = useApiQuery<ListData>("/sites");
+  const { data, error, refetch } = useApiQuery<{ sites: SiteRow[] }>("/sites");
   const failure = useFailure(error, "Failed to load sites");
 
-  const del = (id: number) =>
-    api.del(`/sites/${id}`).then(async () => {
-      toast("ok", "Site deleted");
-      await invalidateApi("/sites");
-    });
+  async function remove(site: SiteRow) {
+    await api.del(`/sites/${site.id}`);
+    toast("ok", "Site deleted");
+    await invalidateApi("/sites");
+  }
 
-  const sites = data?.sites ?? [];
-
+  const newSite = (
+    <Allowed perm={PERM.settingsEdit}>
+      <ActionButton to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
+        New site
+      </ActionButton>
+    </Allowed>
+  );
   return (
     <div>
-      <PageHeader
-        title="Sites"
-        description={
-          sites.length > 0
-            ? `${sites.length} site${sites.length === 1 ? "" : "s"}. Each hostname serves its own page tree.`
-            : "Serve several hostnames from one GoTail project."
-        }
-        crumbs={[{ label: "Settings", url: "/settings" }, { label: "Sites" }]}
-      >
-        <Allowed perm={PERM.settingsEdit}>
-          <ActionButton to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
-            Add site
-          </ActionButton>
-        </Allowed>
+      <PageHeader title="Sites" description="Each hostname can serve its own part of the page tree." crumbs={[{ label: "Settings", url: "/settings" }, { label: "Sites" }]}>
+        {newSite}
       </PageHeader>
-
       <FailureBanner failure={failure} retry={refetch} />
-      
-      {data && sites.length === 0 && (
-        <EmptyState
-          icon={<GlobeIcon className="size-5" />}
-          title="No sites configured"
-          description="Without a site, pages are served from the default route. Add a site to bind a hostname to a page tree."
-          action={
-            <Allowed perm={PERM.settingsEdit}>
-              <ActionButton to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
-                Add site
-              </ActionButton>
-            </Allowed>
-          }
-        />
-      )}
-
-      {data && sites.length > 0 && (
+      {data?.sites.length === 0 ? (
+        <EmptyState icon={<GlobeIcon className="size-5" />} title="No sites yet" description="A site says which page a hostname starts at." action={newSite} />
+      ) : (
         <>
-          <TableSurface>
-            <Table variant="secondary">
-              <Table.ScrollContainer>
-                <Table.Content aria-label="Sites">
-                  <Table.Header>
-                    <Table.Column isRowHeader style={{ minWidth: "180px" }}>Hostname</Table.Column>
-                    <Table.Column style={{ minWidth: "160px" }}>Site name</Table.Column>
-                    <Table.Column>Port</Table.Column>
-                    <Table.Column>Default</Table.Column>
-                    <Table.Column style={{ minWidth: "180px" }}>Root page</Table.Column>
-                    <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
-                  </Table.Header>
-                  <Table.Body>
-                    {sites.map((s) => (
-                      <Table.Row key={s.id}>
-                        <Table.Cell className="font-medium">{s.hostname}</Table.Cell>
-                        <Table.Cell className="text-muted">{s.site_name || "—"}</Table.Cell>
-                        <Table.Cell className="text-muted">{s.port || "—"}</Table.Cell>
-                        <Table.Cell>
-                          {s.is_default_site ? (
-                            <Chip color="accent" variant="soft">
-                              Default
-                            </Chip>
-                          ) : (
-                            <span className="text-muted">—</span>
-                          )}
-                        </Table.Cell>
-                        <Table.Cell className="text-muted">{s.root_page_title || "—"}</Table.Cell>
-                        <Table.Cell style={{ textAlign: "right" }}>
-                          <div className="flex items-center justify-end gap-1">
-                            <RowActions resource="sites" target={{ id: s.id, label: s.hostname || s.site_name }} />
-                            <IconLink to={`/settings/sites/${s.id}`} label={`Edit ${s.hostname}`} icon={<PencilIcon className="size-4" />} />
-                            <Allowed perm={PERM.settingsEdit}>
-                              <IconConfirmAction
-                                title="Delete site"
-                                body={
-                                  <>
-                                    <strong>{s.hostname}</strong> will stop serving pages. Pages themselves are kept and can be served by
-                                    another site.
-                                  </>
-                                }
-                                label="Delete"
-                                icon={<TrashIcon className="size-4" />}
-                                action={() => del(s.id)}
-                              />
-                            </Allowed>
-                          </div>
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Content>
-              </Table.ScrollContainer>
-            </Table>
-          </TableSurface>
-
-          <MutedText className="mt-3">
-            Requests are matched on the exact hostname; the default site answers everything else.
-          </MutedText>
+          <ListTable
+            label="Sites"
+            rows={data?.sites}
+            id={(s) => s.id}
+            columns={[
+              {
+                title: "Hostname",
+                min: 180,
+                cell: (s) => (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <LinkButton to={`/settings/sites/${s.id}`} className="font-medium">
+                      {s.port && s.port !== 80 ? `${s.hostname}:${s.port}` : s.hostname}
+                    </LinkButton>
+                    {s.is_default_site && <Chip color="accent" variant="soft">Default</Chip>}
+                  </span>
+                ),
+              },
+              { title: "Site name", min: 160, className: "text-muted", cell: (s) => s.site_name || "—" },
+              { title: "Starts at", min: 180, className: "text-muted", cell: (s) => s.root_page_title || "—" },
+            ]}
+            actions={(s) => (
+              <>
+                <RowActions resource="sites" target={{ id: s.id, label: s.hostname || s.site_name }} />
+                <IconLink to={`/settings/sites/${s.id}`} label={`Edit ${s.hostname}`} icon={<PencilIcon className="size-4" />} />
+                {!s.is_default_site && (
+                  <Allowed perm={PERM.settingsEdit}>
+                    <DeleteAction
+                      title="Delete this site?"
+                      body={
+                        <>
+                          <strong>{s.hostname}</strong> will stop serving pages. The pages themselves stay.
+                        </>
+                      }
+                      action={() => remove(s)}
+                    />
+                  </Allowed>
+                )}
+              </>
+            )}
+          />
+          <MutedText className="mt-3">The default site also answers for every hostname that is not in this list.</MutedText>
         </>
       )}
     </div>

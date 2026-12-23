@@ -46,9 +46,9 @@ async function openPage(type: string, fields?: FieldView[]) {
 }
 
 async function openPages(rows: Partial<PageRow>[] = [{}], as?: User) {
-  const asked = answer("get", "/pages", { rows: rows.map((r, i) => ({ id: i + 7, title: "About", live: false, numchild: 0, ...r })) });
+  const asked = answer("get", "/pages", { rows: rows.map((r, i) => ({ id: i + 7, title: "About", live: false, numchild: 0, ...r })), total: rows.length });
   const user = await openAdmin("/pages", as);
-  await screen.findByRole("grid", { name: "Pages" });
+  await screen.findByRole("link", { name: rows[0].title ?? "About" });
   return { user, asked };
 }
 
@@ -107,7 +107,7 @@ it("the screen event names every screen that opens", async () => {
   answer("get", "/media", { images: [], total: 0 });
   const { user } = await openPages();
   await user.click(screen.getByRole("link", { name: "Images" }));
-  await says("Upload an image");
+  await says("No images yet");
   expect(paths).toEqual(["/pages", "/media"]);
 });
 
@@ -216,7 +216,7 @@ describe("an action for pages", () => {
 });
 
 it("more than three actions of a row share a menu that says what each one does", async () => {
-  const image = { id: 3, title: "Harbour", mime: "image/png", width: 8, height: 8, size_kb: "1 KB", file_url: "/m/3", thumb_url: "/m/3t" };
+  const image = { id: 3, title: "Harbour", mime: "image/png", width: 8, height: 8, size: 1024, file_url: "/m/3", thumb_url: "/m/3t" };
   answer("get", "/media", { images: [image], total: 1 });
   action("Media", { label: "Check image", description: "Look for a missing alt text.", place: "row", run: ({ media, toast }) => toast("ok", `Checked ${media![0].label}`) });
   action("Media", { label: "Suggest a title", description: "Never shown.", place: "row", why: ({ media }) => media![0].label && "This image has a title." });
@@ -244,7 +244,7 @@ it("more than three actions of a row share a menu that says what each one does",
 });
 
 it("a document's row offers its actions too", async () => {
-  answer("get", "/documents", { documents: [{ id: 4, title: "Report", mime: "application/pdf", file_url: "/m/4", size_kb: "1 KB" }], total: 1 });
+  answer("get", "/documents", { documents: [{ id: 4, title: "Report", mime: "application/pdf", file_url: "/m/4", size: 1024 }], total: 1 });
   action("Document", { label: "Word count", place: "row", run: ({ documents, toast }) => toast("ok", `Counted ${documents![0].label}`) });
   const user = await openAdmin("/documents");
   await user.click(await screen.findByRole("button", { name: "Word count" }));

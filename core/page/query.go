@@ -13,6 +13,8 @@ import (
 // PageQuery filters and pages PageList. The zero value lists the whole tree.
 type PageQuery struct {
 	ID uint
+	// ChildrenOf keeps the pages right below this path, in the order that editors gave them.
+	ChildrenOf Path
 	// Types keeps pages of these content types; nil keeps every one.
 	Types []string
 	// Live keeps published pages only.
@@ -28,7 +30,7 @@ type PageQuery struct {
 	Offset int
 }
 
-// PageList returns the pages matching q, ordered by path, and the total before paging.
+// PageList returns the pages matching q, by path or as children, and the total before paging.
 func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, error) {
 	var excluded []string
 	if len(q.NoSubtree) > 0 {
@@ -41,6 +43,9 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 		tx := s.db.WithContext(ctx).Model(&BasePage{})
 		if q.ID != 0 {
 			tx = tx.Where("id = ?", q.ID)
+		}
+		if q.ChildrenOf != "" {
+			tx = childrenWhere(tx, q.ChildrenOf)
 		}
 		if q.Types != nil {
 			tx = tx.Where("content_type IN ?", q.Types)
@@ -61,7 +66,11 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 	if err := build().Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	tx := build().Order("path ASC")
+	order := "path ASC"
+	if q.ChildrenOf != "" {
+		order = "sort_order ASC, id ASC"
+	}
+	tx := build().Order(order)
 	if q.Limit > 0 {
 		tx = tx.Limit(q.Limit).Offset(q.Offset)
 	}

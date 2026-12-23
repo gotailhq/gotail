@@ -1,87 +1,78 @@
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Button, Checkbox, Modal, Table } from "@heroui/react";
+import { useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Button, Checkbox, Modal } from "@heroui/react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
-import { invalidateApi, useApiQuery } from "../query";
-import type { PageRow } from "../types";
-import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../extensions";
-import { ActionControls, RowActions, useActionItems } from "../extension-actions";
-import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
-import { ChooseModal } from "../blocks/chooser-modal";
 import { Allowed, PERM, useCan } from "../auth";
-import { useToast } from "../toast";
-import {
-  ActionButton,
-  ConfirmDialog,
-  EmptyState,
-  ExternalLink,
-  FailureBanner,
-  IconAction,
-  IconLink,
-  LinkButton,
-  MutedText,
-  PageHeader,
-  RevisionStatus,
-  TableSurface,
-} from "../ui";
+import { ChooseModal } from "../blocks/chooser-modal";
+import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
+import { ActionControls, RowActions, useActionItems } from "../extension-actions";
+import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../extensions";
+import { count } from "../format";
+import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
 import { ChevronRightIcon, ExternalLinkIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
-import { humanizeContentType } from "../format";
-import { useDocumentTitle, useFailure } from "../hooks";
+import { ListPager, ListSearch, ListTable } from "../list";
+import { invalidateApi, useApiQuery } from "../query";
+import { useToast } from "../toast";
+import type { Crumb, PageRow } from "../types";
+import { ActionButton, ConfirmDialog, EmptyState, ExternalLink, FailureBanner, IconLink, LinkButton, MutedText, PageHeader, PageStatus } from "../ui";
 
-type ListData = { rows: PageRow[]; crumbs?: { label: string; url?: string; last?: boolean }[] };
+type ListData = { rows: PageRow[]; total: number; takes_pages?: boolean; crumbs?: Crumb[] };
 
-// One level of the page tree: the top-level pages, or the children of ?section=<id>.
+// One level of the page tree: the top level, or the pages below ?section=<id>.
 export function PagesListPage() {
-  const [params] = useSearchParams();
-  const section = params.get("section");
+  const section = useSearchParams()[0].get("section") ?? "";
+  // The key starts the search, the paging and the selection anew when another section opens.
+  return <PagesLevel key={section} section={section} />;
+}
 
-  const { data, error: loadError, refetch } = useApiQuery<ListData>(`/pages${section ? `?parent_id=${section}` : ""}`);
-  const failure = useFailure(loadError, "Failed to load pages");
+function PagesLevel({ section }: { section: string }) {
+  const search = useListSearch();
+  const { q, page } = search;
+  const { data, error, refetch } = useApiQuery<ListData>(q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page), {
+    placeholderData: keepPreviousData,
+  });
+  const failure = useFailure(error, "Failed to load pages");
+  const list = { ...search, total: data?.total ?? 0 };
 
-  const crumbs = data?.crumbs ?? [];
-  const sectionCrumb = crumbs.length > 0 ? crumbs[crumbs.length - 1] : undefined;
-  useDocumentTitle(section ? `Pages · ${sectionCrumb?.label ?? "section"}` : "Pages");
+  // A search sends neither, so the last answer for the section is kept.
+  const level = useRef<ListData>(undefined);
+  if (data?.crumbs) level.current = data;
+  const crumbs = level.current?.crumbs ?? [];
+  const title = crumbs.length > 1 ? crumbs[crumbs.length - 1].label : "Pages";
+  useDocumentTitle(title);
 
-  const addChildPath = section ? `/pages/new?parent=${section}` : "/pages/new";
-
+  const newPage = level.current?.takes_pages && (
+    <Allowed perm={PERM.pageCreate}>
+      <ActionButton to={section ? `/pages/new?parent=${section}` : "/pages/new"} icon={<PlusIcon className="size-4" />}>
+        New page
+      </ActionButton>
+    </Allowed>
+  );
   return (
     <div>
-      <PageHeader
-        title="Pages"
-        description={section && sectionCrumb ? `Browsing inside “${sectionCrumb.label}”` : "Everything published on the site, organised as a tree."}
-        crumbs={crumbs.length > 1 ? crumbs : undefined}
-      >
-        <Allowed perm={PERM.pageCreate}>
-          <ActionButton to={addChildPath} icon={<PlusIcon className="size-4" />}>
-            New page
+      <PageHeader title={title} description={section ? undefined : "The pages of the site, as a tree."} crumbs={crumbs.length > 1 ? crumbs : undefined}>
+        {section && (
+          <ActionButton to={`/pages/${section}`} variant="outline" icon={<PencilIcon className="size-4" />}>
+            Edit this page
           </ActionButton>
-        </Allowed>
+        )}
+        {newPage}
       </PageHeader>
-
       <FailureBanner failure={failure} retry={refetch} />
-      
-      {data && data.rows.length === 0 && (
+      {data && data.total === 0 && !q && !search.query ? (
         <EmptyState
           icon={<PagesIcon className="size-5" />}
-          title={section ? "This section has no pages yet" : "No pages yet"}
-          description={
-            section
-              ? "Pages created here appear under this section in the tree."
-              : "Create your first page — a homepage or a section to hold other pages."
-          }
-          action={
-            <Allowed perm={PERM.pageCreate}>
-              <ActionButton to={addChildPath} icon={<PlusIcon className="size-4" />}>
-                {section ? "Add a page here" : "Add a page"}
-              </ActionButton>
-            </Allowed>
-          }
+          title={section ? "No pages below this one yet" : "No pages yet"}
+          description={section ? undefined : "Start with a home page. The other pages go below it."}
+          action={newPage}
         />
-      )}
-
-      {data && data.rows.length > 0 && (
-        // The key clears the selection when another section opens.
-        <PagesTable key={section ?? "root"} rows={data.rows} section={section} addChildPath={addChildPath} />
+      ) : (
+        <>
+          <ListSearch list={list} placeholder="Search all pages by title" noun="page" />
+          <PagesTable rows={data?.rows} nothing={q ? `No page matches “${q}”.` : undefined} />
+          <ListPager list={list} />
+        </>
       )}
     </div>
   );
@@ -113,7 +104,16 @@ const refused = (results: BulkResult[]) => results.filter((r) => !r.ok);
 // slot: null keeps React Aria's table from overriding a checkbox's own state.
 const checkboxProps = { slot: null } as const;
 
-function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section: string | null; addChildPath: string }) {
+const Tick = () => (
+  <Checkbox.Content>
+    <Checkbox.Control>
+      <Checkbox.Indicator />
+    </Checkbox.Control>
+  </Checkbox.Content>
+);
+
+function PagesTable({ rows: loaded, nothing }: { rows?: PageRow[]; nothing?: string }) {
+  const rows = loaded ?? [];
   const toast = useToast();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState("");
@@ -237,124 +237,97 @@ function PagesTable({ rows, section, addChildPath }: { rows: PageRow[]; section:
         </div>
       )}
 
-      <TableSurface>
-        <Table variant="secondary">
-          <Table.ScrollContainer>
-            <Table.Content aria-label="Pages">
-              <Table.Header>
-                <Table.Column style={{ width: "44px" }}>
-                  <Checkbox
-                    {...checkboxProps}
-                    aria-label="Select every page on this level"
-                    isSelected={allSelected}
-                    isIndeterminate={someSelected}
-                    onChange={() => (allSelected ? setSelected(new Set()) : setSelected(new Set(rows.map((r) => r.id))))}
-                  >
-                    <Checkbox.Content>
-                      <Checkbox.Control>
-                        <Checkbox.Indicator />
-                      </Checkbox.Control>
-                    </Checkbox.Content>
-                  </Checkbox>
-                </Table.Column>
-                <Table.Column isRowHeader style={{ minWidth: "220px" }}>Title</Table.Column>
-                <Table.Column style={{ minWidth: "140px" }}>Type</Table.Column>
-                <Table.Column style={{ minWidth: "180px" }}>URL</Table.Column>
-                <Table.Column>Status</Table.Column>
-                <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
-              </Table.Header>
-              <Table.Body>
-                {rows.map((r) => (
-                  <Table.Row key={r.id}>
-                    <Table.Cell>
-                      <Checkbox
-                        {...checkboxProps}
-                        aria-label={`Select ${r.title || "page"}`}
-                        isSelected={selected.has(r.id)}
-                        onChange={(on) => {
-                          const next = new Set(selected);
-                          if (on) next.add(r.id);
-                          else next.delete(r.id);
-                          setSelected(next);
-                        }}
-                      >
-                        <Checkbox.Content>
-                          <Checkbox.Control>
-                            <Checkbox.Indicator />
-                          </Checkbox.Control>
-                        </Checkbox.Content>
-                      </Checkbox>
-                    </Table.Cell>
-                    <Table.Cell>
-                      <span className="flex flex-wrap items-baseline gap-2">
-                        <LinkButton to={"/pages/" + r.id} className="font-medium">
-                          {r.title || "(untitled)"}
-                        </LinkButton>
-                        {r.numchild > 0 && (
-                          <span className="text-xs text-muted">
-                            {r.numchild} sub-page{r.numchild === 1 ? "" : "s"}
-                          </span>
-                        )}
-                      </span>
-                    </Table.Cell>
-                    <Table.Cell className="text-muted">{humanizeContentType(r.type)}</Table.Cell>
-                    <Table.Cell>
-                      {r.live && r.url ? (
-                        <ExternalLink href={r.url} className="text-muted hover:text-accent hover:underline" title="Open the live page">
-                          {r.url}
-                        </ExternalLink>
-                      ) : (
-                        <span className="text-muted">{r.url || "Not on any site"}</span>
-                      )}
-                    </Table.Cell>
-                    <Table.Cell>
-                      <RevisionStatus status={r.live ? (r.has_unpublished_changes ? "published + draft" : "published") : "draft"} />
-                    </Table.Cell>
-                    <Table.Cell style={{ textAlign: "right" }}>
-                      <div className="flex items-center justify-end gap-1">
-                        {r.numchild > 0 && (
-                          <IconLink
-                            to={`/pages?section=${r.id}`}
-                            label={`Open this section (${r.numchild} page${r.numchild === 1 ? "" : "s"})`}
-                            icon={<ChevronRightIcon className="size-4" />}
-                          />
-                        )}
-                        <Allowed perm={PERM.pageCreate}>
-                          <IconLink
-                            to={`/pages/new?parent=${r.id}`}
-                            label={`Add a page under ${r.title || "this page"}`}
-                            icon={<PlusIcon className="size-4" />}
-                          />
-                        </Allowed>
-                        <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
-                        <RowActions
-                          resource="pages"
-                          target={targetOf(r)}
-                          isDisabled={busy !== ""}
-                          onRunning={setBusy}
-                          onResults={(results) => setFailures(refused(results as BulkResult[]))}
-                        />
-                        {r.live && r.url && (
-                          <IconAction
-                            label={`Open ${r.title || "page"} on the live site`}
-                            icon={<ExternalLinkIcon className="size-4" />}
-                            href={r.url}
-                          />
-                        )}
-                      </div>
-                    </Table.Cell>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table.Content>
-          </Table.ScrollContainer>
-        </Table>
-      </TableSurface>
-
-      <MutedText className="mt-3">
-        {rows.length} page{rows.length === 1 ? "" : "s"}
-        {section ? " in this section" : " at the top level"}. Titles link to the editor; “+” adds a child page.
-      </MutedText>
+      <ListTable
+        label="Pages"
+        rows={loaded}
+        id={(r) => r.id}
+        nothing={nothing}
+        columns={[
+          {
+            key: "select",
+            title: (
+              <Checkbox
+                {...checkboxProps}
+                aria-label="Select every page of this list"
+                isSelected={allSelected}
+                isIndeterminate={someSelected}
+                onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
+              >
+                <Tick />
+              </Checkbox>
+            ),
+            min: 44,
+            cell: (r) => (
+              <Checkbox
+                {...checkboxProps}
+                aria-label={`Select ${r.title || "page"}`}
+                isSelected={selected.has(r.id)}
+                onChange={(on) => {
+                  const next = new Set(selected);
+                  if (on) next.add(r.id);
+                  else next.delete(r.id);
+                  setSelected(next);
+                }}
+              >
+                <Tick />
+              </Checkbox>
+            ),
+          },
+          {
+            title: "Title",
+            min: 220,
+            names: true,
+            cell: (r) => (
+              <>
+                <span className="flex flex-wrap items-baseline gap-x-3">
+                  <LinkButton to={"/pages/" + r.id} className="font-medium">
+                    {r.title || "(untitled)"}
+                  </LinkButton>
+                  {r.numchild > 0 && (
+                    <Link to={`/pages?section=${r.id}`} className="inline-flex items-center text-xs text-accent hover:underline">
+                      {count(r.numchild, "page")}
+                      <ChevronRightIcon className="size-3.5" />
+                    </Link>
+                  )}
+                </span>
+                {r.location && <MutedText className="block text-xs">{r.location}</MutedText>}
+              </>
+            ),
+          },
+          { title: "Type", min: 140, className: "text-muted", cell: (r) => r.type_label },
+          {
+            title: "Address",
+            min: 180,
+            className: "text-muted",
+            cell: (r) =>
+              r.live && r.url ? (
+                <ExternalLink href={r.url} className="break-all hover:text-accent hover:underline" title="Open the page">
+                  {r.url}
+                </ExternalLink>
+              ) : (
+                <span className="break-all">{r.url || "Not on any site"}</span>
+              ),
+          },
+          { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} /> },
+        ]}
+        actions={(r) => (
+          <>
+            <RowActions
+              resource="pages"
+              target={targetOf(r)}
+              isDisabled={busy !== ""}
+              onRunning={setBusy}
+              onResults={(results) => setFailures(refused(results as BulkResult[]))}
+            />
+            {r.takes_pages && (
+              <Allowed perm={PERM.pageCreate}>
+                <IconLink to={`/pages/new?parent=${r.id}`} label={`Add a page under ${r.title || "this page"}`} icon={<PlusIcon className="size-4" />} />
+              </Allowed>
+            )}
+            <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
+          </>
+        )}
+      />
 
       {moving && (
         <MoveDialog
@@ -431,8 +404,8 @@ function MoveDialog({
         items: (d: { rows: PageRow[]; total: number }) => pageChoices(d),
         table: true,
         browse: {
-          path: (parent) => pagesBrowsePath(parent, exclude),
-          items: (d: { rows: PageRow[] }) => pageBrowseChoices(d),
+          path: (parent, page) => pagesBrowsePath(parent, page, exclude),
+          items: (d: { rows: PageRow[]; total: number }) => pageBrowseChoices(d),
           rootLabel: "All pages",
         },
       }}

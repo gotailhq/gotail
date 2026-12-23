@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -19,7 +18,7 @@ type mediaRow struct {
 	AltText  string `json:"alt_text"`
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
-	SizeKB   string `json:"size_kb"`
+	Size     int64  `json:"size"` // in bytes
 	Mime     string `json:"mime"`
 	FileURL  string `json:"file_url"`
 	ThumbURL string `json:"thumb_url"`
@@ -106,7 +105,7 @@ func mediaRowOf(img *media.Image) mediaRow {
 		AltText: img.AltText,
 		Width:   img.Width,
 		Height:  img.Height,
-		SizeKB:  fmt.Sprintf("%.1f KB", float64(img.FileSize)/1024),
+		Size:    img.FileSize,
 		Mime:    img.MimeType,
 		FileURL: img.URL(),
 	}
@@ -223,7 +222,6 @@ func (s *Server) loadImage(w http.ResponseWriter, r *http.Request) (media.ImageM
 	return m, true
 }
 
-// apiMediaGet returns one image and its edit form.
 func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.loadImage(w, r)
 	if !ok {
@@ -278,7 +276,6 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"image": row})
 }
 
-// apiMediaDelete removes an image record and its files.
 func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.loadImage(w, r)
 	if !ok {

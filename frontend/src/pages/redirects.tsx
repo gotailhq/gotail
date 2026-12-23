@@ -1,12 +1,14 @@
-import { Chip, Table } from "@heroui/react";
+import { Chip } from "@heroui/react";
 import { Allowed, PERM } from "../auth";
 import { api } from "../api";
-import { invalidateApi, useApiQuery } from "../query";
-import { ActionButton, EmptyState, FailureBanner, IconConfirmAction, IconLink, MutedText, PageHeader, TableSurface } from "../ui";
+import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
 import { RowActions } from "../extension-actions";
-import { LinkIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
+import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
+import { LinkIcon, PencilIcon, PlusIcon } from "../icons";
+import { ListPager, ListSearch, ListTable } from "../list";
+import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
-import { useDocumentTitle, useFailure } from "../hooks";
+import { ActionButton, DeleteAction, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
 
 // One row of the list (Go: redirectRow in admin/api_redirects.go).
 export type RedirectRow = {
@@ -26,140 +28,115 @@ export type RedirectRow = {
   broken?: boolean;
 };
 
-type ListData = { redirects: RedirectRow[] };
-
 export function RedirectsPage() {
   const toast = useToast();
   useDocumentTitle("Redirects");
-
-  const { data, error, refetch } = useApiQuery<ListData>("/redirects");
+  const { data, error, refetch } = useApiQuery<{ redirects: RedirectRow[] }>("/redirects");
   const failure = useFailure(error, "Failed to load redirects");
+  const search = useListSearch();
 
-  const del = (id: number) =>
-    api.del(`/redirects/${id}`).then(async () => {
-      toast("ok", "Redirect deleted");
-      await invalidateApi("/redirects");
-    });
+  async function remove(redirect: RedirectRow) {
+    await api.del(`/redirects/${redirect.id}`);
+    toast("ok", "Redirect deleted");
+    await invalidateApi("/redirects");
+  }
 
-  const redirects = data?.redirects ?? [];
+  const all = data?.redirects ?? [];
   // The same path on two hosts is two redirects, so name the site when there are several.
-  const showSite = new Set(redirects.map((r) => r.hostname ?? "")).size > 1;
+  const showSite = new Set(all.map((r) => r.hostname ?? "")).size > 1;
+  const { q, page } = search;
+  const found = all.filter((r) => [r.old_path, r.to, r.to_url, r.hostname].some((t) => t?.toLowerCase().includes(q.toLowerCase())));
+  const list = { ...search, total: found.length };
 
+  const newRedirect = (
+    <Allowed perm={PERM.settingsEdit}>
+      <ActionButton to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
+        New redirect
+      </ActionButton>
+    </Allowed>
+  );
   return (
     <div>
       <PageHeader
         title="Redirects"
-        description={
-          redirects.length > 0
-            ? `${redirects.length} redirect${redirects.length === 1 ? "" : "s"}. Each one answers for a path that no longer resolves.`
-            : "Keep an old URL working after the page behind it moved or went away."
-        }
+        description="Send visitors of an old address to where the content is now."
         crumbs={[{ label: "Settings", url: "/settings" }, { label: "Redirects" }]}
       >
-        <Allowed perm={PERM.settingsEdit}>
-          <ActionButton to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
-            New redirect
-          </ActionButton>
-        </Allowed>
+        {newRedirect}
       </PageHeader>
-
       <FailureBanner failure={failure} retry={refetch} />
-
-      {data && redirects.length === 0 && (
+      {data && all.length === 0 ? (
         <EmptyState
           icon={<LinkIcon className="size-5" />}
           title="No redirects yet"
-          description="Nothing here is created for you: add a redirect by hand when a path that used to work should still take visitors somewhere."
-          action={
-            <Allowed perm={PERM.settingsEdit}>
-              <ActionButton to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
-                New redirect
-              </ActionButton>
-            </Allowed>
-          }
+          description="Add one when an address that used to work should still lead somewhere."
+          action={newRedirect}
         />
-      )}
-
-      {data && redirects.length > 0 && (
+      ) : (
         <>
-          <TableSurface>
-            <Table variant="secondary">
-              <Table.ScrollContainer>
-                <Table.Content aria-label="Redirects">
-                  <Table.Header>
-                    <Table.Column isRowHeader style={{ minWidth: "200px" }}>Old path</Table.Column>
-                    {showSite && <Table.Column style={{ minWidth: "140px" }}>Site</Table.Column>}
-                    <Table.Column style={{ minWidth: "280px" }}>Destination</Table.Column>
-                    <Table.Column style={{ minWidth: "120px" }}>Type</Table.Column>
-                    <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
-                  </Table.Header>
-                  <Table.Body>
-                    {redirects.map((r) => (
-                      <Table.Row key={r.id}>
-                        <Table.Cell className="font-mono">{r.old_path}</Table.Cell>
-                        {showSite && <Table.Cell className="text-muted">{r.hostname || "—"}</Table.Cell>}
-                        <Table.Cell>
-                          <span className="flex flex-wrap items-baseline gap-2">
-                            {r.to_kind === "page" ? (
-                              <span className="font-medium">{r.to}</span>
-                            ) : (
-                              <span className="break-all font-mono">{r.to}</span>
-                            )}
-                            <span className="rounded-full bg-surface-secondary px-2 py-0.5 text-[11px] text-muted">
-                              {r.to_kind === "page" ? "page" : "url"}
-                            </span>
-                          </span>
-                          {r.broken ? (
-                            <p className="mt-1 text-xs text-danger">
-                              The destination page is unpublished or no longer exists, so this redirect serves nobody until it
-                              is fixed.
-                            </p>
-                          ) : (
-                            r.to_url && <span className="mt-0.5 block font-mono text-xs text-muted">{r.to_url}</span>
-                          )}
-                        </Table.Cell>
-                        <Table.Cell>
-                          <Chip color={r.temporary ? "default" : "accent"} variant="soft">
-                            {r.temporary ? "Temporary" : "Permanent"}
-                          </Chip>
-                        </Table.Cell>
-                        <Table.Cell style={{ textAlign: "right" }}>
-                          <div className="flex items-center justify-end gap-1">
-                            <RowActions resource="redirects" target={{ id: r.id, label: r.old_path, type: r.to_kind }} />
-                            <IconLink
-                              to={`/settings/redirects/${r.id}`}
-                              label={`Edit the redirect for ${r.old_path}`}
-                              icon={<PencilIcon className="size-4" />}
-                            />
-                            <Allowed perm={PERM.settingsEdit}>
-                              <IconConfirmAction
-                                title="Delete redirect"
-                                body={
-                                  <>
-                                    <strong className="font-mono">{r.old_path}</strong> will stop redirecting, and visitors to it will
-                                    get the usual not-found page. The path itself is untouched, so a redirect for it can be added
-                                    again.
-                                  </>
-                                }
-                                label="Delete"
-                                icon={<TrashIcon className="size-4" />}
-                                action={() => del(r.id)}
-                              />
-                            </Allowed>
-                          </div>
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Content>
-              </Table.ScrollContainer>
-            </Table>
-          </TableSurface>
-
-          <MutedText className="mt-3">
-            A redirect answers only for the site it belongs to, and only while no live page serves its old path — a page that
-            resolves always wins.
-          </MutedText>
+          <ListSearch list={list} placeholder="Search by path or destination" noun="redirect" />
+          <ListTable
+            label="Redirects"
+            rows={data && found.slice((page - 1) * CHOOSER_PER_PAGE, page * CHOOSER_PER_PAGE)}
+            id={(r) => r.id}
+            nothing={q ? `No redirect matches “${q}”.` : undefined}
+            columns={[
+              {
+                title: "Old path",
+                min: 200,
+                cell: (r) => (
+                  <>
+                    <LinkButton to={`/settings/redirects/${r.id}`} className="font-mono break-all">
+                      {r.old_path}
+                    </LinkButton>
+                    {showSite && <MutedText className="block text-xs">{r.hostname || "A site that no longer exists"}</MutedText>}
+                  </>
+                ),
+              },
+              {
+                title: "Leads to",
+                min: 260,
+                cell: (r) => (
+                  <>
+                    <span className={r.to_kind === "page" ? "" : "font-mono break-all"}>{r.to}</span>
+                    {r.broken ? (
+                      <span className="block text-xs text-danger">This page is not published, so the redirect leads nowhere.</span>
+                    ) : (
+                      r.to_url && <MutedText className="block font-mono text-xs">{r.to_url}</MutedText>
+                    )}
+                  </>
+                ),
+              },
+              {
+                title: "Kind",
+                min: 120,
+                cell: (r) => (
+                  <Chip color={r.temporary ? "warning" : "default"} variant="soft">
+                    {r.temporary ? "Temporary" : "Permanent"}
+                  </Chip>
+                ),
+              },
+            ]}
+            actions={(r) => (
+              <>
+                <RowActions resource="redirects" target={{ id: r.id, label: r.old_path, type: r.to_kind }} />
+                <IconLink to={`/settings/redirects/${r.id}`} label={`Edit the redirect for ${r.old_path}`} icon={<PencilIcon className="size-4" />} />
+                <Allowed perm={PERM.settingsEdit}>
+                  <DeleteAction
+                    title="Delete this redirect?"
+                    body={
+                      <>
+                        Visitors of <strong className="font-mono">{r.old_path}</strong> will get the not-found page.
+                      </>
+                    }
+                    action={() => remove(r)}
+                  />
+                </Allowed>
+              </>
+            )}
+          />
+          <ListPager list={list} />
+          <MutedText className="mt-3">A published page at the old path wins over its redirect.</MutedText>
         </>
       )}
     </div>

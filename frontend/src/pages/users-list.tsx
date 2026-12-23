@@ -1,127 +1,88 @@
-import { Table } from "@heroui/react";
-import { useApiQuery } from "../query";
-import type { UserRow } from "../types";
-import { ActionButton, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader, TableSurface } from "../ui";
-import { RowActions } from "../extension-actions";
-import { PencilIcon, PlusIcon, UsersIcon } from "../icons";
+import { Chip } from "@heroui/react";
 import { Allowed, PERM, useAuth } from "../auth";
-import { useDocumentTitle, useFailure } from "../hooks";
+import { RowActions } from "../extension-actions";
 import { formatDateTime, parseServerTime, timeAgo } from "../format";
-
-type ListData = { users: UserRow[] };
+import { useDocumentTitle } from "../hooks";
+import { PencilIcon, PlusIcon } from "../icons";
+import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
+import type { UserRow } from "../types";
+import { ActionButton, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
 
 // A superuser bypasses groups, so the group is not shown for one.
-function roleLabel(u: UserRow): string {
+function groupOf(u: UserRow): string {
   if (u.is_superuser) return "Superuser";
-  if (!u.role) return "No group";
-  return u.role_label || u.role;
+  return u.role_label || u.role || "No group";
 }
 
 export function UsersListPage() {
   const { user: me } = useAuth();
+  const list = useSearchList<{ users: UserRow[]; total: number }>("/users", "users");
+  const { data, failure, q } = list;
   useDocumentTitle("Users");
-
-  const { data, error, refetch } = useApiQuery<ListData>("/users");
-  const failure = useFailure(error, "Failed to load users");
-
-  const users = data?.users ?? [];
-  const active = users.filter((u) => u.is_active).length;
-
   return (
     <div>
-      <PageHeader
-        title="Users"
-        description={
-          users.length > 0
-            ? `${users.length} account${users.length === 1 ? "" : "s"} · ${active} active. Open an account to change its role or password.`
-            : "People who can sign in to this admin."
-        }
-      >
+      <PageHeader title="Users" description="People who can sign in to this admin.">
         <Allowed perm={PERM.userManage}>
           <ActionButton to="/users/new" icon={<PlusIcon className="size-4" />}>
-            Add user
+            New user
           </ActionButton>
         </Allowed>
       </PageHeader>
-
-      <FailureBanner failure={failure} retry={refetch} />
-
-      {data && users.length === 0 && (
-        <EmptyState
-          icon={<UsersIcon className="size-5" />}
-          title="No users yet"
-          description="Create an account for everyone who edits content, then pick what each one may do."
-          action={
-            <Allowed perm={PERM.userManage}>
-              <ActionButton to="/users/new" icon={<PlusIcon className="size-4" />}>
-                Add user
-              </ActionButton>
-            </Allowed>
-          }
-        />
-      )}
-
-      {data && users.length > 0 && (
-        <>
-          <TableSurface>
-            <Table variant="secondary">
-              <Table.ScrollContainer>
-                <Table.Content aria-label="Users">
-                  <Table.Header>
-                    <Table.Column isRowHeader style={{ minWidth: "250px" }}>Email</Table.Column>
-                    <Table.Column style={{ minWidth: "140px" }}>Name</Table.Column>
-                    <Table.Column style={{ minWidth: "120px" }}>Group</Table.Column>
-                    <Table.Column>Status</Table.Column>
-                    <Table.Column style={{ minWidth: "150px" }}>Last signed in</Table.Column>
-                    <Table.Column style={{ textAlign: "right" }}>Actions</Table.Column>
-                  </Table.Header>
-                  <Table.Body>
-                    {users.map((u) => {
-                      const isMe = !!me && me.id === u.id;
-                      return (
-                        <Table.Row key={u.id}>
-                          <Table.Cell>
-                            <span className="flex flex-wrap items-baseline gap-2">
-                              <LinkButton to={`/users/${u.id}`} className="font-medium">
-                                {u.email}
-                              </LinkButton>
-                              {isMe && <span className="text-xs text-muted">(you)</span>}
-                            </span>
-                          </Table.Cell>
-                          <Table.Cell className="text-muted">{u.name || "—"}</Table.Cell>
-                          <Table.Cell className="text-muted">{roleLabel(u)}</Table.Cell>
-                          <Table.Cell>
-                            <span className={u.is_active ? "text-sm text-success" : "text-sm text-muted"}>
-                              {u.is_active ? "Active" : "Inactive"}
-                            </span>
-                          </Table.Cell>
-                          <Table.Cell className="text-muted">
-                            <span title={u.last_login_at ? formatDateTime(parseServerTime(u.last_login_at)) : "Never signed in"}>
-                              {u.last_login_at ? timeAgo(parseServerTime(u.last_login_at)) : "never"}
-                            </span>
-                          </Table.Cell>
-                          <Table.Cell style={{ textAlign: "right" }}>
-                            <RowActions resource="users" target={{ id: u.id, label: u.email }} />
-                            <IconLink to={`/users/${u.id}`} label={`Edit ${u.email}`} icon={<PencilIcon className="size-4" />} />
-                          </Table.Cell>
-                        </Table.Row>
-                      );
-                    })}
-                  </Table.Body>
-                </Table.Content>
-              </Table.ScrollContainer>
-            </Table>
-          </TableSurface>
-
-          <MutedText className="mt-3">
-            A group decides what an account may do; the groups themselves are defined under{" "}
-            <LinkButton to="/settings/groups" className="underline">
-              Settings → Groups
-            </LinkButton>
-            . Superusers bypass groups entirely, and inactive accounts cannot sign in.
-          </MutedText>
-        </>
-      )}
+      <FailureBanner failure={failure} retry={list.refetch} />
+      <ListSearch list={list} placeholder="Search by email or name" noun="user" />
+      <ListTable
+        label="Users"
+        rows={data?.users}
+        id={(u) => u.id}
+        nothing={q ? `Nobody matches “${q}”.` : undefined}
+        columns={[
+          {
+            title: "Email",
+            min: 250,
+            cell: (u) => (
+              <span className="flex flex-wrap items-baseline gap-2">
+                <LinkButton to={`/users/${u.id}`} className="font-medium">
+                  {u.email}
+                </LinkButton>
+                {me?.id === u.id && <span className="text-xs text-muted">(you)</span>}
+              </span>
+            ),
+          },
+          { title: "Name", min: 140, className: "text-muted", cell: (u) => u.name || "—" },
+          { title: "Group", min: 120, className: "text-muted", cell: groupOf },
+          {
+            title: "Status",
+            cell: (u) => (
+              <Chip color={u.is_active ? "success" : "default"} variant="soft">
+                {u.is_active ? "Active" : "Inactive"}
+              </Chip>
+            ),
+          },
+          {
+            title: "Last signed in",
+            min: 150,
+            className: "text-muted",
+            cell: (u) =>
+              u.last_login_at ? <span title={formatDateTime(parseServerTime(u.last_login_at))}>{timeAgo(parseServerTime(u.last_login_at))}</span> : "Never",
+          },
+        ]}
+        actions={(u) => (
+          <>
+            <RowActions resource="users" target={{ id: u.id, label: u.email }} />
+            <IconLink to={`/users/${u.id}`} label={`Edit ${u.email}`} icon={<PencilIcon className="size-4" />} />
+          </>
+        )}
+      />
+      <ListPager list={list} />
+      <Allowed perm={PERM.settingsView}>
+        <MutedText className="mt-3">
+          The group of an account decides what it may do. Groups are defined under{" "}
+          <LinkButton to="/settings/groups" className="underline">
+            Settings → Groups
+          </LinkButton>
+          .
+        </MutedText>
+      </Allowed>
     </div>
   );
 }

@@ -44,6 +44,10 @@ export function humanizeContentType(contentType: string): string {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
+export function count(n: number, noun: string, nouns = `${noun}s`): string {
+  return `${n} ${n === 1 ? noun : nouns}`;
+}
+
 // Initials for the sidebar avatar: "Ada Marsh" -> "AM", "admin@example.com" -> "AD".
 export function initials(value: string): string {
   const name = value.includes("@") ? value.slice(0, value.indexOf("@")) : value;
@@ -103,6 +107,11 @@ export function joinPath(parentUrl: string | undefined, slug: string): string {
 export function titleFromFile(title: string, file: File | null, before: File | null): string {
   const nameOf = (f: File | null) => f?.name.replace(/\.[^.]+$/, "") ?? "";
   return title.trim() && title !== nameOf(before) ? title : nameOf(file);
+}
+
+export function extOf(url: string): string {
+  const i = url.lastIndexOf(".");
+  return i > 0 ? url.slice(i + 1).toUpperCase() : "";
 }
 
 export function fileSize(bytes: number): string {

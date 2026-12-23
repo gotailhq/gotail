@@ -221,7 +221,7 @@ func (s *Server) auditFilter(w http.ResponseWriter, r *http.Request) (audit.Filt
 // that "anna publish" finds what Anna published.
 func (s *Server) actorsByWord(r *http.Request, query string) map[string][]uint {
 	out := make(map[string][]uint)
-	for _, word := range audit.QueryWords(query) {
+	for _, word := range lookup.Words(query) {
 		if ids := s.actorIDsMatching(r, word); len(ids) > 0 {
 			out[word] = ids
 		}

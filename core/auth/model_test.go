@@ -88,12 +88,15 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 		t.Errorf("CountSuperusers = %d, %v", n, err)
 	}
 
-	list, err := store.List(context.Background(), "email ASC")
-	if err != nil || len(list) != 1 {
-		t.Fatalf("List = %d rows, %v", len(list), err)
+	list, total, err := store.Search(context.Background(), "OWNER olive", 5, 0)
+	if err != nil || len(list) != 1 || total != 1 {
+		t.Fatalf("Search = %d of %d rows, %v", len(list), total, err)
 	}
 	if _, ok := list[0].(*projectAccount); !ok {
-		t.Fatalf("List returned %T", list[0])
+		t.Fatalf("Search returned %T", list[0])
+	}
+	if list, total, err := store.Search(context.Background(), "olive nobody", 0, 0); err != nil || len(list) != 0 || total != 0 {
+		t.Errorf("a word that no account has finds %d of %d, %v", len(list), total, err)
 	}
 
 	if db.Migrator().HasTable("users") {

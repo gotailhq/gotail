@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -12,7 +11,7 @@ import (
 type documentRow struct {
 	ID      uint   `json:"id"`
 	Title   string `json:"title"`
-	SizeKB  string `json:"size_kb"`
+	Size    int64  `json:"size"` // in bytes
 	Mime    string `json:"mime"`
 	FileURL string `json:"file_url"`
 }
@@ -31,7 +30,7 @@ func documentRowFrom(doc *media.Document) documentRow {
 	return documentRow{
 		ID:      doc.ID,
 		Title:   doc.Title,
-		SizeKB:  fmt.Sprintf("%.1f KB", float64(doc.FileSize)/1024),
+		Size:    doc.FileSize,
 		Mime:    doc.MimeType,
 		FileURL: doc.URL(),
 	}
@@ -118,7 +117,6 @@ func (s *Server) loadDocument(w http.ResponseWriter, r *http.Request) (media.Doc
 	return m, true
 }
 
-// apiDocumentGet returns one document and its edit form.
 func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.loadDocument(w, r)
 	if !ok {
@@ -163,7 +161,6 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"document": documentRowFrom(m.Base())})
 }
 
-// apiDocumentDelete removes a document record and its file.
 func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.loadDocument(w, r)
 	if !ok {

@@ -52,7 +52,11 @@ func TestSearchFindsWhatAListShows(t *testing.T) {
 		rows, _ := out["rows"].([]any)
 		return rows
 	}
-	if rows := list("id=1"); len(rows) != 1 || fmt.Sprint(rows[0]) != "map[cells:[Fair 2026-03-14 01:30 07:45 2026-05-06 no 1250000] id:1]" {
+	_, out := doJSON(t, env, "GET", "/admin/api/snippets/test_authors", env.admin, nil)
+	if fmt.Sprint(out["headers"]) != "[Full name]" {
+		t.Errorf("the columns of the authors are %v, want their labels", out["headers"])
+	}
+	if rows := list("id=1"); len(rows) != 1 || fmt.Sprint(rows[0]) != "map[cells:[Fair 2026-03-14 01:30 07:45 2026-05-06 No 1250000] id:1]" {
 		t.Errorf("the list shows %v", rows)
 	}
 	for text, want := range map[string]int{
@@ -68,7 +72,7 @@ func TestSearchFindsWhatAListShows(t *testing.T) {
 		_, out := doJSON(t, env, "GET", "/admin/api/snippets/test_events/1/revisions", env.admin, nil)
 		return len(out["revisions"].([]any))
 	}
-	_, out := doJSON(t, env, "GET", "/admin/api/snippets/test_events/1", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/snippets/test_events/1", env.admin, nil)
 	fair["config"] = fieldByName(t, out, "config")["value"].(string)
 	if w, out := doJSON(t, env, "PUT", "/admin/api/snippets/test_events/1", env.admin, fair); w.Code != http.StatusOK || history() != 1 {
 		t.Errorf("saving the form unchanged: %d %v, and %d revisions", w.Code, out, history())

@@ -15,6 +15,20 @@ test("a list goes back when its last page is emptied", async ({ page, cms, reque
   await expect(remove).toHaveCount(20);
 });
 
+test("several files are uploaded at once, and a refused one says why", async ({ page }) => {
+  const image = (name: string, data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==") => ({ name, mimeType: "image/png", buffer: Buffer.from(data, "base64") });
+  await page.goto("./media");
+  await page.getByLabel("choose files").setInputFiles([image("harbour.png"), image("notes.png", "bm90ZXM="), image("port.at.night.png")]);
+  await expect(page.getByText("2 images uploaded")).toBeVisible();
+  for (const title of ["harbour", "port.at.night"]) await expect(page.getByRole("grid", { name: "Images" }).getByRole("link", { name: title, exact: true })).toBeVisible();
+  const refused = page.getByRole("list", { name: "Uploads" }).getByRole("listitem");
+  await expect(refused).toHaveCount(1);
+  await expect(refused).toContainText("notes.png");
+  await expect(refused).toContainText("This is not a JPEG, PNG, GIF or WebP image.");
+  await refused.getByRole("button", { name: "Dismiss notes.png" }).click();
+  await expect(refused).toHaveCount(0);
+});
+
 test("a search that finds nothing keeps its box", async ({ page, cms }) => {
   await cms.snippet("movies", { Name: "Alien" });
   await page.goto("./snippets/movies");

@@ -15,7 +15,6 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// userRow is one account in the users list.
 type userRow struct {
 	ID          uint   `json:"id"`
 	Email       string `json:"email"`
@@ -182,7 +181,8 @@ func (s *Server) roleLabels() map[string]string {
 }
 
 func (s *Server) apiUsersList(w http.ResponseWriter, r *http.Request) {
-	users, err := s.users.List(r.Context(), "email ASC")
+	p := parseListPaging(r)
+	users, total, err := s.users.Search(r.Context(), p.Query, p.PerPage, (p.Page-1)*p.PerPage)
 	if err != nil {
 		s.fail(w, r, "listing users", err)
 		return
@@ -192,7 +192,7 @@ func (s *Server) apiUsersList(w http.ResponseWriter, r *http.Request) {
 	for _, u := range users {
 		rows = append(rows, userRowOf(u.Base(), labels))
 	}
-	writeJSON(w, http.StatusOK, H{"users": rows})
+	writeJSON(w, http.StatusOK, H{"users": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)})
 }
 
 func (s *Server) apiUserNewForm(w http.ResponseWriter, r *http.Request) {

@@ -26,14 +26,12 @@ export type ChooserItem = {
   hasChildren?: boolean;
   // Only for the table: the type, the state and the number of pages below.
   meta?: string;
-  status?: string;
+  live?: boolean;
+  changed?: boolean;
   subpages?: number;
 };
 
 export const CHOOSER_PER_PAGE = 20;
-
-// The content type of the hidden abstract root (Go: page.RootPageContentType).
-export const ROOT_CONTENT_TYPE = "root.RootPage";
 
 // listParams builds the search and paging parameters without a leading "?", because some
 // paths already have one.
@@ -69,11 +67,8 @@ export function pagesPath(
 
 // pagesBrowsePath lists the children of parent, or the top level for 0, which the API
 // refuses as a parent_id.
-export function pagesBrowsePath(parent: number, opts?: { exclude?: number[] }): string {
-  const extra = restrictionParams(opts);
-  const query = new URLSearchParams(extra).toString();
-  const path = parent ? `/pages?parent_id=${parent}` : "/pages";
-  return query ? `${path}${parent ? "&" : "?"}${query}` : path;
+export function pagesBrowsePath(parent: number, page: number, opts?: { exclude?: number[] }): string {
+  return `/pages?${listParams("", page, { ...(parent && { parent_id: String(parent) }), ...restrictionParams(opts) })}`;
 }
 
 export function pageItemPath(id: number): string {
@@ -113,28 +108,27 @@ export function useSnippetTypes(): SnippetType[] {
 
 // pageChoices turns search results into rows, without the page being edited.
 export function pageChoices(d: { rows: PageRow[]; total: number }, excludeId = 0): Paged<ChooserItem> {
-  const rows = d.rows.filter((r) => r.type !== ROOT_CONTENT_TYPE && (!excludeId || r.id !== excludeId));
+  const rows = d.rows.filter((r) => r.id !== excludeId);
   return { items: rows.map((r) => pageItem(r, "")), total: d.total - (d.rows.length - rows.length) };
 }
 
 // pageBrowseChoices turns one level of the tree into rows. A page that cannot be chosen
 // stays, because the pages inside it may be.
 export function pageBrowseChoices(
-  d: { rows: PageRow[] },
+  d: { rows: PageRow[]; total: number },
   opts?: { types?: string[]; liveOnly?: boolean; excludeId?: number }
-): ChooserItem[] {
-  return (d.rows ?? [])
-    .filter((r) => r.type !== ROOT_CONTENT_TYPE)
-    .map((row) => pageItem(row, unchoosableBecause(row, opts)));
+): Paged<ChooserItem> {
+  return { items: d.rows.map((row) => pageItem(row, unchoosableBecause(row, opts))), total: d.total };
 }
 
 function pageItem(row: PageRow, why: string): ChooserItem {
   return {
     id: row.id,
     title: row.title || `#${row.id}`,
-    subtitle: row.url || "Not on any site",
-    meta: humanizeContentType(row.type),
-    status: row.live ? (row.has_unpublished_changes ? "published + draft" : "published") : "draft",
+    subtitle: row.location || row.url || "Not on any site",
+    meta: row.type_label,
+    live: row.live,
+    changed: row.has_unpublished_changes,
     subpages: row.numchild ?? 0,
     selectable: why === "",
     why,

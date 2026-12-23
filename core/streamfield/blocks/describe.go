@@ -20,7 +20,9 @@ func metaView(b streamfield.Block, kind string) streamfield.BlockView {
 // ---------------------------------------------------------------------------
 
 func (b CharBlock) Describe() streamfield.BlockView {
-	return metaView(b, "text")
+	v := metaView(b, "text")
+	v.MaxLength = b.limit()
+	return v
 }
 
 func (b TextBlock) Describe() streamfield.BlockView {

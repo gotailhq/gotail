@@ -227,7 +227,7 @@ func (s *Server) revisionDisplayStatus(r versioning.Revision) string {
 
 // apiPageRevisions lists the page's revisions, newest first, with author names.
 func (s *Server) apiPageRevisions(w http.ResponseWriter, r *http.Request) {
-	base, _, ok := s.loadPage(w, r)
+	base, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
@@ -247,7 +247,7 @@ func (s *Server) apiPageRevisions(w http.ResponseWriter, r *http.Request) {
 			Status:    s.revisionDisplayStatus(r),
 		})
 	}
-	writeJSON(w, http.StatusOK, H{"page_id": base.ID, "latest_revision_id": base.LatestRevisionID, "revisions": rows})
+	writeJSON(w, http.StatusOK, H{"title": obj.GetBasePage().Title, "page_id": base.ID, "latest_revision_id": base.LatestRevisionID, "revisions": rows})
 }
 
 // apiPageRevisionDiff diffs two revisions of the same page (from = older side).

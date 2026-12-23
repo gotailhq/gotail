@@ -174,6 +174,8 @@ func TestMain(m *testing.M) {
 	page.RegisterPageType(&promoteOnlyPage{})
 	page.RegisterPageType(&hidingPage{})
 	page.RegisterPageType(&productPage{})
+	page.RegisterPageType(&catalogPage{})
+	page.RegisterPageType(&leafPage{})
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(author{})
 	snippet.RegisterSnippet(testDirectSnippet{})
@@ -554,7 +556,7 @@ func TestPagesCRUD(t *testing.T) {
 	}
 	crumbs = out["crumbs"].([]any)
 	last := crumbs[len(crumbs)-1].(map[string]any)
-	if fmt.Sprint(last["label"]) != "Hello" || last["last"] != true {
+	if last["label"] != "Hello" || last["url"] != nil {
 		t.Errorf("drill-down breadcrumbs wrong: %v", crumbs)
 	}
 

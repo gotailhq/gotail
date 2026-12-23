@@ -6,7 +6,7 @@ import { answer } from "../test/server";
 it("a screen that breaks leaves the sidebar", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => log.mockRestore());
-  answer("get", "/pages", {});
+  answer("get", "/pages", { rows: [null], total: 1 });
   await openAdmin("/pages");
   const main = within(await screen.findByRole("main"));
   expect(await main.findByText("Something went wrong on this screen")).toBeInTheDocument();

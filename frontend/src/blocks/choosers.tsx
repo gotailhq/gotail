@@ -32,7 +32,7 @@ import {
 import { useApiQuery } from "../query";
 import { ChooseModal } from "./chooser-modal";
 import { CloseIcon, FileIcon, PagesIcon, SnippetIcon, UploadIcon } from "../icons";
-import { fileSize, titleFromFile } from "../format";
+import { extOf, fileSize, titleFromFile } from "../format";
 import { IconAction, MutedText } from "../ui";
 
 function ChooserCard({
@@ -69,11 +69,6 @@ function ChooserCard({
       {onClear && <IconAction label="Clear selection" icon={<CloseIcon className="size-4" />} onPress={onClear} />}
     </div>
   );
-}
-
-function extOf(url: string) {
-  const i = url.lastIndexOf(".");
-  return i > 0 ? url.slice(i + 1).toUpperCase() : "";
 }
 
 // canonicalExt spells a file name's extension the way the server does (Go:
@@ -330,8 +325,8 @@ export function PageChooser({
           items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, excludeId),
           table: true,
           browse: {
-            path: (parent) => pagesBrowsePath(parent),
-            items: (d: { rows: PageRow[] }) => pageBrowseChoices(d, { types, liveOnly, excludeId }),
+            path: pagesBrowsePath,
+            items: (d: { rows: PageRow[]; total: number }) => pageBrowseChoices(d, { types, liveOnly, excludeId }),
             rootLabel: "All pages",
           },
         }}
@@ -351,7 +346,7 @@ export function PageChooser({
   );
 }
 
-type MediaChoice = { id: number; title: string; file_url: string; thumb_url?: string; width?: number; height?: number; size_kb?: string };
+type MediaChoice = { id: number; title: string; file_url: string; thumb_url?: string; width?: number; height?: number; size: number };
 
 export function MediaChooser({
   value,
@@ -377,7 +372,7 @@ export function MediaChooser({
   const toItem = (i: MediaImage | MediaDocument) => ({
     id: i.id,
     title: i.title || `${noun} #${i.id}`,
-    subtitle: isDoc ? `${extOf(i.file_url)} · ${i.size_kb}` : "width" in i && i.width ? `${i.width}×${i.height} · ${i.size_kb}` : i.size_kb,
+    subtitle: isDoc ? `${extOf(i.file_url)} · ${fileSize(i.size)}` : "width" in i && i.width ? `${i.width}×${i.height} · ${fileSize(i.size)}` : fileSize(i.size),
     thumbnail: isDoc ? undefined : thumbURL(i),
   });
 
@@ -390,7 +385,7 @@ export function MediaChooser({
         subtitle={
           isDoc
             ? sel
-              ? `${extOf(sel.file_url)} · ${sel.size_kb}`
+              ? `${extOf(sel.file_url)} · ${fileSize(sel.size)}`
               : undefined
             : sel
               ? sel.width

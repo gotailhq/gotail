@@ -2,12 +2,24 @@ package lookup
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// Words returns the first 20 different words of a search, in lower case. Each costs a query.
+func Words(text string) []string {
+	var words []string
+	for word := range strings.FieldsSeq(strings.ToLower(text)) {
+		if len(words) < 20 && !slices.Contains(words, word) {
+			words = append(words, word)
+		}
+	}
+	return words
+}
 
 // Contains is true where one of the columns has text in it, in capitals or not.
 func Contains(text string, columns ...string) clause.Expression {

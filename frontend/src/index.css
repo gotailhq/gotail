@@ -20,6 +20,17 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Appears only when something takes long, so that a quick answer does not flicker. */
+.late {
+  animation: late 200ms 300ms both;
+}
+
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+
 .table-card {
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) * 3);

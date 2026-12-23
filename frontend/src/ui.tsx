@@ -7,7 +7,7 @@ import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Lin
 import type { Failure } from "./hooks";
 import type { Crumb } from "./types";
 import { logo } from "./brand";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon } from "./icons";
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon, TrashIcon } from "./icons";
 
 export const muted = "text-muted";
 
@@ -324,22 +324,19 @@ export function TableSurface({ children }: { children: ReactNode }) {
   return <div className="table-card">{children}</div>;
 }
 
+export function PageStatus({ live, changed }: { live: boolean; changed?: boolean }) {
+  return (
+    <span className="inline-flex flex-wrap gap-1.5">
+      {live ? <Chip color="success" variant="soft">Published</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
+      {live && changed && <Chip color="warning" variant="soft">Unpublished changes</Chip>}
+    </span>
+  );
+}
+
 export function RevisionStatus({ status }: { status: string }) {
-  switch (status) {
-    case "published":
-      return <Chip color="success" variant="soft">Published</Chip>;
-    case "draft":
-      return <Chip color="warning" variant="soft">Draft</Chip>;
-    case "unpublished":
-      return <Chip color="default" variant="soft">Unpublished</Chip>;
-    default: // "published + draft"
-      return (
-        <span className="flex gap-1.5">
-          <Chip color="success" variant="soft">Published</Chip>
-          <Chip color="warning" variant="soft">Draft</Chip>
-        </span>
-      );
-  }
+  if (status === "published") return <Chip color="success" variant="soft">Published</Chip>;
+  if (status === "unpublished") return <Chip color="default" variant="soft">Unpublished</Chip>;
+  return <Chip color="warning" variant="soft">Draft</Chip>;
 }
 
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
@@ -497,34 +494,17 @@ export function ConfirmAction({
     />  );
 }
 
-// ConfirmAction with a round icon button.
-export function IconConfirmAction({
-  title,
-  body,
-  label,
-  confirmLabel,
-  danger = true,
-  icon,
-  action,
-}: {
-  title: string;
-  body: ReactNode;
-  label: string;
-  confirmLabel?: string;
-  danger?: boolean;
-  icon: ReactNode;
-  action: () => Promise<void>;
-}) {
+// DeleteAction is the delete button of a row in a list.
+export function DeleteAction({ title, body, label = "Delete", action }: { title: string; body: ReactNode; label?: string; action: () => Promise<void> }) {
   return (
     <ConfirmDialog
       title={title}
       body={body}
-      confirmLabel={confirmLabel ?? label}
-      danger={danger}
+      confirmLabel="Delete"
       trigger={(open) => (
         <span className="inline-flex" title={label}>
-          <Button size="sm" type="button" variant={danger ? "danger-soft" : "tertiary"} className="size-8 min-w-8 rounded-full p-0" aria-label={label} onPress={open}>
-            <span className="[&_svg]:size-3.5 sm:[&_svg]:size-4">{icon}</span>
+          <Button size="sm" type="button" variant="ghost" className="size-8 min-w-8 rounded-full p-0 text-muted hover:bg-danger-soft hover:text-danger" aria-label={label} onPress={open}>
+            <TrashIcon className="size-4" />
           </Button>
         </span>
       )}
@@ -711,7 +691,7 @@ export function EmptyState({
       <div>
         <p className="font-medium">{title}</p>
         {description && (
-          <TypographyRoot color="muted" type="body-sm" className="mx-auto mt-1 block max-w-md">
+          <TypographyRoot color="muted" type="body-sm" className="mx-auto mt-1 block max-w-md text-center">
             {description}
           </TypographyRoot>
         )}
@@ -784,12 +764,12 @@ function pagerWindow(page: number, total: number): (number | null)[] {
   return out;
 }
 
-export function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+export function SearchInput({ value, onChange, placeholder = "Search" }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
-    <SearchField.Root value={value} onChange={onChange} fullWidth>
+    <SearchField.Root aria-label={placeholder} value={value} onChange={onChange} fullWidth>
       <SearchField.Group>
         <SearchField.SearchIcon />
-        <SearchField.Input placeholder={placeholder ?? "Search"} />
+        <SearchField.Input placeholder={placeholder} />
         {value && <SearchField.ClearButton onPress={() => onChange("")} />}
       </SearchField.Group>
     </SearchField.Root>

@@ -6,7 +6,7 @@ import { PlusIcon } from "../icons";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { CheckIcon, ChevronRightIcon } from "../icons";
 import { invalidateApi, useApiQuery } from "../query";
-import { MutedText, Pager, RevisionStatus, SearchInput, TableSurface } from "../ui";
+import { MutedText, PageStatus, Pager, SearchInput, TableSurface } from "../ui";
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
@@ -18,8 +18,8 @@ export type ChooserList<T> = {
   // table shows title, type and status columns instead of compact rows.
   table?: boolean;
   browse?: {
-    path: (parent: number) => string;
-    items: (data: any) => ChooserItem[];
+    path: (parent: number, page: number) => string;
+    items: (data: any) => FetchResult;
     // The name of the top of the tree ("All pages").
     rootLabel?: string;
   };
@@ -176,7 +176,7 @@ function ChooserTable({
                       </button>
                     </Table.Cell>
                     <Table.Cell className="text-muted">{item.meta}</Table.Cell>
-                    <Table.Cell>{item.status ? <RevisionStatus status={item.status as never} /> : null}</Table.Cell>
+                    <Table.Cell>{item.live !== undefined && <PageStatus live={item.live} changed={item.changed} />}</Table.Cell>
                     <Table.Cell style={{ textAlign: "right" }}>
                       {onOpen && item.hasChildren && (
                         <span className="relative z-10 inline-flex" title={`Open this section (${item.subpages} pages)`}>
@@ -318,7 +318,7 @@ export function ChooseModal<T>({
     return () => clearTimeout(t);
   }, [query]);
 
-  const { data: level, isPending: levelPending } = useApiQuery<any>(browse && browsing ? browse.path(current) : "", {
+  const { data: level, isPending: levelPending } = useApiQuery<any>(browse && browsing ? browse.path(current, page) : "", {
     enabled: open && browsing,
   });
 
@@ -328,12 +328,12 @@ export function ChooseModal<T>({
     enabled: open && !browsing && path !== "",
     placeholderData: (rows, from) => (resourcePath(String(from?.queryKey[1])) === resource ? rows : undefined),
   });
-  const loaded: FetchResult = data && !browsing ? list.items(data) : { items: [], total: 0 };
-  const browseItems: ChooserItem[] = level && browsing && browse ? browse.items(level) : [];
-  const items: ChooserItem[] = browsing ? browseItems : loaded.items;
-  const total = browsing ? browseItems.length : Number.isFinite(loaded.total) ? loaded.total : loaded.items.length;
+  const loaded: FetchResult =
+    browsing && browse && level ? browse.items(level) : !browsing && data ? list.items(data) : { items: [], total: 0 };
+  const { items } = loaded;
+  const total = Number.isFinite(loaded.total) ? loaded.total : items.length;
   const loading = open && (browsing ? levelPending : path !== "" && isPending);
-  const greyed = browsing && browseItems.some((i) => i.selectable === false);
+  const greyed = browsing && items.some((i) => i.selectable === false);
   // A search has to match the top level's label to show it.
   const topLevelShown = topLevel && (browsing || topLevel.label.toLowerCase().includes(q.toLowerCase()));
 
@@ -361,6 +361,7 @@ export function ChooseModal<T>({
 
   function drill(item: ChooserItem) {
     setTrail((t) => [...t, item]);
+    setPage(1);
   }
 
   return (
@@ -398,7 +399,10 @@ export function ChooseModal<T>({
                   <Trail
                     root={browse?.rootLabel ?? `All ${noun}s`}
                     trail={trail}
-                    onUp={(depth) => setTrail((t) => t.slice(0, depth))}
+                    onUp={(depth) => {
+                      setTrail((t) => t.slice(0, depth));
+                      setPage(1);
+                    }}
                   />
                 )}
 
@@ -450,7 +454,7 @@ export function ChooseModal<T>({
                   </MutedText>
                 )}
 
-                {!browsing && <Pager page={page} totalPages={totalPages} onPage={setPage} />}
+                {!loading && <Pager page={page} totalPages={totalPages} onPage={setPage} />}
                 </>
               )}
             </Modal.Body>

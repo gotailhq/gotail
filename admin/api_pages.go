@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,142 +13,120 @@ import (
 	"github.com/gotailhq/gotail/internal/refusal"
 )
 
-// pageRow is one row of the pages list.
 type pageRow struct {
 	ID                    uint   `json:"id"`
 	Title                 string `json:"title"`
 	Type                  string `json:"type"`
+	TypeLabel             string `json:"type_label"`
 	URL                   string `json:"url,omitempty"`
 	Live                  bool   `json:"live"`
 	HasUnpublishedChanges bool   `json:"has_unpublished_changes,omitempty"`
 	NumChild              int    `json:"numchild"`
-	// Path is the tree path ("root.home.kid"), set only in the flat listing.
-	Path string `json:"path,omitempty"`
+	TakesPages            bool   `json:"takes_pages"` // some type may be placed below it
+	// Location names the pages above it, set only in the flat listing.
+	Location string `json:"location,omitempty"`
 }
 
 // apiPagesList lists one level of the page tree: the children of parent_id, or the top
 // level. With flat=true it lists every page instead, narrowed by types and live_only.
 // exclude leaves out pages with everything below them, for the move dialog.
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, params := r.Context(), r.URL.Query()
 	p := parseListPaging(r)
-
-	if r.URL.Query().Get("flat") == "true" {
-		q := page.PageQuery{
-			ID:        p.ID,
-			Search:    p.Query,
-			Live:      r.URL.Query().Get("live_only") == "true",
-			NoSubtree: p.Exclude,
-			Limit:     p.PerPage,
-			Offset:    (p.Page - 1) * p.PerPage,
-		}
-		// NotIn rather than NoSubtree, because every page is below the abstract root. The
-		// move dialog still gets it by id, to name the top level.
-		if p.ID == 0 {
-			if root, err := s.pages.EnsureAbstractRoot(ctx); err == nil {
-				q.NotIn = append(q.NotIn, root.ID)
-			}
-		}
-		if types := r.URL.Query().Get("types"); types != "" {
-			q.Types = strings.Split(types, ",")
-		}
-		pages, total, err := s.pages.PageList(ctx, q)
-		if err != nil {
-			s.fail(w, r, "listing pages", err)
-			return
-		}
-		rows := make([]pageRow, 0, len(pages))
-		for i := range pages {
-			rows = append(rows, flatRow(&pages[i]))
-		}
-		writeJSON(w, http.StatusOK, H{
-			"rows":     rows,
-			"total":    total,
-			"page":     p.Page,
-			"per_page": effectivePerPage(p, total),
-		})
+	root, err := s.pages.EnsureAbstractRoot(ctx)
+	if err != nil {
+		s.fail(w, r, "listing pages", err)
 		return
 	}
-
-	var section *page.BasePage
-	if q := r.URL.Query().Get("parent_id"); q != "" {
-		id := parseID(q)
-		if id == 0 {
-			apiError(w, http.StatusBadRequest, "invalid parent_id")
-			return
+	q := page.PageQuery{Search: p.Query, NoSubtree: p.Exclude, Limit: p.PerPage, Offset: (p.Page - 1) * p.PerPage}
+	flat, section := params.Get("flat") == "true", root
+	if flat {
+		q.ID, q.Live = p.ID, params.Get("live_only") == "true"
+		// The move dialog asks for the hidden root by id, to name the top level.
+		if p.ID == 0 {
+			q.NotIn = []uint{root.ID}
 		}
-		var p page.BasePage
-		if err := lookup.First(s.db.WithContext(ctx), &p, id); err != nil {
-			s.loadError(w, r, err, "page")
-			return
+		if types := params.Get("types"); types != "" {
+			q.Types = strings.Split(types, ",")
 		}
-		section = &p
-	}
-
-	// Pages being moved are left out, so that a picker cannot walk into one.
-	var excluded []string
-	if len(p.Exclude) > 0 {
-		if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
-			Where("id IN ?", p.Exclude).Pluck("path", &excluded).Error; err != nil {
-			s.fail(w, r, "listing pages", err)
-			return
-		}
-	}
-
-	var children []page.BasePage
-	var err error
-	if section != nil {
-		children, err = s.pages.GetChildren(ctx, section)
 	} else {
-		var root page.BasePage
-		if err = lookup.First(s.db.WithContext(ctx).Where("path = ?", page.RootPath), &root); err == nil {
-			children, err = s.pages.GetChildren(ctx, &root)
+		if parent := params.Get("parent_id"); parent != "" {
+			id := parseID(parent)
+			if id == 0 {
+				apiError(w, http.StatusBadRequest, "invalid parent_id")
+				return
+			}
+			if section, err = s.pages.GetPage(ctx, id); err != nil {
+				s.loadError(w, r, err, "page")
+				return
+			}
 		}
+		q.ChildrenOf = section.Path
+	}
+	pages, total, err := s.pages.PageList(ctx, q)
+	if err != nil {
+		s.fail(w, r, "listing pages", err)
+		return
+	}
+	rows := make([]pageRow, len(pages))
+	for i := range pages {
+		rows[i] = rowOf(&pages[i])
+	}
+	out := H{"rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
+	if flat {
+		err = s.addLocations(ctx, pages, rows)
+	} else {
+		out["takes_pages"] = len(page.ChildTypes(section.ContentType)) > 0
+		out["crumbs"], err = s.sectionCrumbs(ctx, section)
 	}
 	if err != nil {
 		s.fail(w, r, "listing pages", err)
 		return
 	}
-	if len(excluded) > 0 {
-		kept := children[:0]
-		for i := range children {
-			for _, ex := range excluded {
-				if page.Path(ex).IsAncestorOf(children[i].Path) {
-					goto next
-				}
-			}
-			kept = append(kept, children[i])
-		next:
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) addLocations(ctx context.Context, pages []page.BasePage, rows []pageRow) error {
+	var above []string
+	for _, p := range pages {
+		segments := p.Path.Segments()
+		for depth := 2; depth < len(segments); depth++ {
+			above = append(above, strings.Join(segments[:depth], "."))
 		}
-		children = kept
 	}
-
-	rows := make([]pageRow, 0, len(children))
-	for i := range children {
-		rows = append(rows, rowOf(&children[i]))
+	titles := map[string]string{}
+	slices.Sort(above)
+	for some := range slices.Chunk(slices.Compact(above), 1000) {
+		var found []page.BasePage
+		if err := s.db.WithContext(ctx).Select("path", "title").Where("path IN ?", some).Find(&found).Error; err != nil {
+			return err
+		}
+		for _, p := range found {
+			titles[string(p.Path)] = p.Title
+		}
 	}
+	for i, p := range pages {
+		segments, names := p.Path.Segments(), []string(nil)
+		for depth := 2; depth < len(segments); depth++ {
+			names = append(names, titles[strings.Join(segments[:depth], ".")])
+		}
+		rows[i].Location = strings.Join(names, " › ")
+	}
+	return nil
+}
 
+func (s *Server) sectionCrumbs(ctx context.Context, section *page.BasePage) ([]crumb, error) {
 	crumbs := []crumb{{Label: "Pages", URL: "/pages"}}
-	if section != nil {
-		if ancestors, err := s.pages.GetAncestors(ctx, section); err == nil {
-			for i := range ancestors {
-				a := &ancestors[i]
-				if page.IsRoot(a) {
-					continue
-				}
-				crumbs = append(crumbs, crumb{
-					Label: a.Title,
-					URL:   "/pages?section=" + strconv.FormatUint(uint64(a.ID), 10),
-				})
-			}
+	if page.IsRoot(section) {
+		return crumbs, nil
+	}
+	ancestors, err := s.pages.GetAncestors(ctx, section)
+	for _, a := range ancestors {
+		if !page.IsRoot(&a) {
+			crumbs = append(crumbs, crumb{Label: a.Title, URL: "/pages?section=" + strconv.FormatUint(uint64(a.ID), 10)})
 		}
-		crumbs = append(crumbs, crumb{Label: section.Title})
 	}
-	if n := len(crumbs); n > 0 {
-		crumbs[n-1].Last = true
-	}
-
-	writeJSON(w, http.StatusOK, H{"rows": rows, "crumbs": crumbs})
+	return append(crumbs, crumb{Label: section.Title}), err
 }
 
 func rowOf(p *page.BasePage) pageRow {
@@ -155,31 +134,33 @@ func rowOf(p *page.BasePage) pageRow {
 		ID:                    p.ID,
 		Title:                 p.Title,
 		Type:                  p.ContentType,
+		TypeLabel:             page.TypeLabel(p.ContentType),
 		URL:                   p.GetURL(),
 		Live:                  p.Live,
 		HasUnpublishedChanges: p.HasUnpublishedChanges,
 		NumChild:              p.NumChild,
+		TakesPages:            len(page.ChildTypes(p.ContentType)) > 0,
 	}
 }
 
-func flatRow(p *page.BasePage) pageRow {
-	row := rowOf(p)
-	row.Path = string(p.Path)
-	return row
-}
-
+// apiPageNewForm offers the types that fit under ?parent=, or at the top level.
 func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
-	types := creatablePageTypes()
-	typeOptions := make([]Option, 0, len(types))
-	for _, t := range types {
-		typeOptions = append(typeOptions, Option{Value: t, Label: t})
+	parent, parentType := parseID(r.URL.Query().Get("parent")), page.RootPageContentType
+	if parent != 0 {
+		p, err := s.pages.GetPage(r.Context(), parent)
+		if err != nil {
+			s.loadError(w, r, err, "parent page")
+			return
+		}
+		parentType = p.ContentType
 	}
-	if len(typeOptions) > 0 {
-		typeOptions[0].Selected = true
+	types := []Option{}
+	for i, t := range page.ChildTypes(parentType) {
+		types = append(types, Option{Value: t, Label: page.TypeLabel(t), Selected: i == 0})
 	}
 	writeJSON(w, http.StatusOK, H{"fields": []FieldView{
-		{Name: "parent", Label: "Parent page", Kind: "page", Value: "0", Required: true, AllowRoot: true},
-		{Name: "content_type", Label: "Page type", Kind: "select", Options: typeOptions, Required: true},
+		{Name: "parent", Label: "Parent page", Kind: "page", Value: strconv.FormatUint(uint64(parent), 10), Required: true, AllowRoot: true},
+		{Name: "content_type", Label: "Page type", Kind: "select", Options: types, Required: true},
 		{Name: "title", Label: "Title", Kind: "text", Required: true},
 		{Name: "slug", Label: "Slug", Kind: "text", HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},
 	}})
@@ -237,7 +218,6 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }
 
-// apiPageGet returns one page and its edit form.
 func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 	base, obj, ok := s.loadPage(w, r)
 	if !ok {
@@ -248,6 +228,7 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 			"id":                      base.ID,
 			"path":                    string(base.Path),
 			"type":                    base.ContentType,
+			"type_label":              page.TypeLabel(base.ContentType),
 			"live":                    base.Live,
 			"has_unpublished_changes": base.HasUnpublishedChanges,
 			"breadcrumbs":             s.pageBreadcrumbs(r.Context(), obj.GetBasePage()),

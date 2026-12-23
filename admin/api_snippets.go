@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -112,7 +113,10 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	}
 	slice := slicePtr.Elem()
 
-	headers := append([]string{}, reg.Proto.ListFields()...)
+	headers := make([]string, len(listFields))
+	for i, f := range listFields {
+		headers[i] = formfield.Label(f)
+	}
 	type row struct {
 		ID    uint     `json:"id"`
 		Cells []string `json:"cells"`
@@ -128,12 +132,13 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, H{
-		"type_name": reg.DisplayName,
-		"headers":   headers,
-		"rows":      rows,
-		"total":     int(total),
-		"page":      p.Page,
-		"per_page":  effectivePerPage(p, int(total)),
+		"type_name":   reg.DisplayName,
+		"description": reg.Meta.Description,
+		"headers":     headers,
+		"rows":        rows,
+		"total":       int(total),
+		"page":        p.Page,
+		"per_page":    effectivePerPage(p, int(total)),
 	})
 }
 
@@ -199,7 +204,7 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"id": reg.ID(inst.Interface()), "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
+	writeJSON(w, http.StatusOK, H{"id": reg.ID(inst.Interface()), "title": snippetTitle(reg, inst), "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
 func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
@@ -244,13 +249,18 @@ func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.R
 	return reg, inst, true
 }
 
-// snippetName is the type and what the first column of its list shows.
-func snippetName(reg *snippet.Registration, inst reflect.Value) string {
-	if names := reg.Proto.ListFields(); len(names) > 0 {
-		f, _ := formfield.FindAny(inst.Elem().Type(), names[0])
-		return reg.DisplayName + ": " + cellText(f, inst.Elem().FieldByIndex(f.Index))
+// snippetTitle is what the first column of the list shows.
+func snippetTitle(reg *snippet.Registration, inst reflect.Value) string {
+	names := reg.Proto.ListFields()
+	if len(names) == 0 {
+		return ""
 	}
-	return reg.DisplayName
+	f, _ := formfield.FindAny(inst.Elem().Type(), names[0])
+	return cellText(f, inst.Elem().FieldByIndex(f.Index))
+}
+
+func snippetName(reg *snippet.Registration, inst reflect.Value) string {
+	return strings.TrimSuffix(reg.DisplayName+": "+snippetTitle(reg, inst), ": ")
 }
 
 // saveSnippet stores a snippet, tells the hooks and updates the search index.
@@ -301,7 +311,6 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// cellText is a field's value in a list.
 func cellText(f reflect.StructField, v reflect.Value) string {
 	v = reflect.Indirect(v)
 	if !v.IsValid() {
@@ -310,9 +319,9 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 	switch x := v.Interface().(type) {
 	case bool:
 		if x {
-			return "yes"
+			return "Yes"
 		}
-		return "no"
+		return "No"
 	case time.Time:
 		if x.IsZero() || dateMode(f) != "datetime" {
 			return valueText(f, v)

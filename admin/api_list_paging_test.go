@@ -184,13 +184,6 @@ func TestListSearchAndPaging(t *testing.T) {
 	if len(prows) != 1 || fmt.Sprint(prows[0].(map[string]any)["title"]) != "Gamma page" {
 		t.Fatalf("pages by id: %v", out)
 	}
-	if got, _ := prows[0].(map[string]any)["path"].(string); got != string(gamma.Path) {
-		t.Fatalf("pages by id path = %q, want %q", got, gamma.Path)
-	}
-	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true", env.admin, nil)
-	if got, _ := out["rows"].([]any)[0].(map[string]any)["path"].(string); got == "" {
-		t.Fatal("a flat listing should carry paths")
-	}
 
 	// exclude leaves out a page and everything below it.
 	alpha := page.BasePage{}

@@ -9,6 +9,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/internal/migrate"
+
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // PostgresFTSBackend is SimpleBackend with PostgreSQL's full-text search, which stays fast
@@ -61,7 +63,7 @@ func (b *PostgresFTSBackend) prepare(tx *gorm.DB) error {
 // for more.
 func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	var words []string
-	for _, term := range terms(query) {
+	for _, term := range lookup.Words(query) {
 		word := "'" + strings.NewReplacer(`'`, `''`, `\`, `\\`).Replace(term) + "'" // no syntax in quotes
 		if opts.Fuzzy {
 			word += ":*"

@@ -84,14 +84,17 @@ func (b CharBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Char", Icon: "text", Description: "Short text field", Category: "Field"}
 }
 func (b CharBlock) Validate() error {
-	limit := b.MaxLength
-	if limit <= 0 {
-		limit = defaultCharMaxLength
-	}
-	if n := utf8.RuneCountInString(b.Value); n > limit {
-		return fmt.Errorf("the text has %d characters, and the maximum is %d", n, limit)
+	if n := utf8.RuneCountInString(b.Value); n > b.limit() {
+		return fmt.Errorf("the text has %d characters, and the maximum is %d", n, b.limit())
 	}
 	return nil
+}
+
+func (b CharBlock) limit() int {
+	if b.MaxLength > 0 {
+		return b.MaxLength
+	}
+	return defaultCharMaxLength
 }
 func (b CharBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil

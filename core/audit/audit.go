@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -143,7 +142,7 @@ type Filter struct {
 	Action     string
 	ObjectType string
 	UserID     uint
-	// ActorsByWord maps a word of Query, as QueryWords returns it, to the accounts it
+	// ActorsByWord maps a word of Query, in lower case, to the accounts it
 	// names, so that a search can match who acted.
 	ActorsByWord map[string][]uint
 	// FailedOnly keeps the refusals (4xx and 5xx rows).
@@ -181,7 +180,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Entry, int64, error) {
 	}
 	if f.Query != "" {
 		// Every word must match somewhere, in any order and in any column.
-		for _, word := range QueryWords(f.Query) {
+		for _, word := range lookup.Words(f.Query) {
 			found := lookup.Contains(word, "action", "object_type", "details", "ip_address")
 			if ids := f.ActorsByWord[word]; len(ids) > 0 {
 				found = clause.Or(found, gorm.Expr("user_id IN ?", ids))
@@ -240,19 +239,4 @@ func (s *Store) PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error
 	}
 	res := s.db.WithContext(ctx).Where("created_at < ?", cutoff).Delete(&Entry{})
 	return res.RowsAffected, res.Error
-}
-
-// QueryWords returns the first 20 different words of a search in lower case. They are the
-// keys of Filter.ActorsByWord.
-func QueryWords(query string) []string {
-	var words []string
-	for word := range strings.FieldsSeq(strings.ToLower(query)) {
-		if len(words) == 20 {
-			break
-		}
-		if !slices.Contains(words, word) {
-			words = append(words, word)
-		}
-	}
-	return words
 }

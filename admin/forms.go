@@ -46,6 +46,8 @@ type FieldView struct {
 	MinValue *float64 `json:"min,omitempty"`       // number fields: declared bounds/step
 	MaxValue *float64 `json:"max,omitempty"`
 	Step     *float64 `json:"step,omitempty"`
+	// MaxLength is how many characters a text may have, or 0 for any number.
+	MaxLength int `json:"max_length,omitempty"`
 }
 
 // Option is one choice of a select control.
@@ -96,6 +98,8 @@ func modelFields(v reflect.Value) []modelField {
 		}
 		zero := reflect.Zero(baseType(f.Type)).Interface()
 		switch fv.Kind {
+		case kindText, kindTextarea:
+			fv.MaxLength = columnOf(f).size
 		case kindCheckbox:
 			fv.Checked = fv.Value == "true"
 		case kindNumber:

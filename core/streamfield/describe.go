@@ -40,6 +40,7 @@ type BlockView struct {
 	Min           *float64 `json:"min,omitempty"`            // number blocks: declared bounds (server-enforced)
 	Max           *float64 `json:"max,omitempty"`            // number blocks: declared bounds (server-enforced)
 	Step          *float64 `json:"step,omitempty"`           // number blocks: stepper step (UI-only)
+	MaxLength     int      `json:"max_length,omitempty"`     // text blocks: the most characters (server-enforced)
 }
 
 // Describer is implemented by blocks that describe their own editor for the admin UI.

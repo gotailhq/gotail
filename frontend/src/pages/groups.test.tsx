@@ -53,19 +53,18 @@ describe("the groups list", () => {
       ],
     });
     await openAdmin("/settings/groups");
-    await screen.findByRole("grid", { name: "Groups" });
+    await screen.findByText("Admin");
     for (const [label, ...texts] of [
-      ["Admin", "default", "22 permissions across 4 sections", "1 account"],
-      ["Editor", "default", "Pages · Media", "3 accounts"],
-      ["Writers", "writers", "No access", "—"],
+      ["Admin", "22 permissions across 4 sections", "1"],
+      ["Editor", "Pages · Media", "3"],
+      ["Writers", "No access", "—"],
     ]) {
       const row = within(screen.getByText(label).closest("tr")!);
       for (const text of texts) expect(row.getByText(text)).toBeInTheDocument();
       expect(row.getByRole("button", { name: `Edit ${label}` })).toBeEnabled();
       expect(row.getByRole("button", { name: "Delete" })).toBeEnabled();
     }
-    expect(screen.getAllByText("default")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Add group" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "New group" })).toBeEnabled();
   });
 
   it("deletes a group after a question, and says why one cannot go", async () => {

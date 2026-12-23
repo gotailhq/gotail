@@ -126,6 +126,8 @@ func (s *Server) apiSnippetRevisions(w http.ResponseWriter, r *http.Request) {
 		latest = revs[0].ID
 	}
 	writeJSON(w, http.StatusOK, H{
+		"title":              snippetTitle(reg, inst),
+		"type_name":          reg.DisplayName,
 		"snippet_id":         id,
 		"snippet_table":      reg.Proto.TableName(),
 		"latest_revision_id": latest,

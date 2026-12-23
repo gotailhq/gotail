@@ -55,18 +55,20 @@ export type FieldView = {
   step?: number;
 };
 
-export type Crumb = { label: string; url?: string; last?: boolean };
+export type Crumb = { label: string; url?: string };
 
 export type PageRow = {
   id: number;
   title: string;
   type: string;
+  type_label: string;
   url?: string;
   live: boolean;
   has_unpublished_changes?: boolean;
   numchild: number;
-  // The tree path ("root.home.kid"), sent only by the flat listing.
-  path?: string;
+  takes_pages: boolean;
+  // The titles of the pages above ("Home › Stories"), sent only by the flat listing.
+  location?: string;
 };
 
 export type MediaImage = {
@@ -75,7 +77,7 @@ export type MediaImage = {
   alt_text?: string;
   width: number;
   height: number;
-  size_kb: string;
+  size: number; // in bytes
   mime: string;
   file_url: string;
   thumb_url: string;
@@ -88,7 +90,7 @@ export function thumbURL(img: { file_url: string; thumb_url?: string }): string 
 export type MediaDocument = {
   id: number;
   title: string;
-  size_kb: string;
+  size: number; // in bytes
   mime: string;
   file_url: string;
 };

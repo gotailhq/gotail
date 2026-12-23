@@ -14,10 +14,10 @@ const fields = [
 
 describe("the users list", () => {
   it("shows who may do what, and leads to the groups", async () => {
-    answer("get", "/users", { users: [ada, bob, { ...bob, id: 3, email: "cy@example.com", role: "", is_active: true }] });
+    answer("get", "/users", { users: [ada, bob, { ...bob, id: 3, email: "cy@example.com", role: "", role_label: "", is_active: true }], total: 3 });
     answer("get", "/roles", { roles: [] });
     const user = await openAdmin("/users");
-    await screen.findByRole("grid", { name: "Users" });
+    await screen.findByRole("link", { name: "admin@example.com" });
     for (const [email, ...texts] of [
       ["admin@example.com", "(you)", "Ada Admin", "Superuser", "Active"],
       ["bob@example.com", "Editor", "Inactive"],
@@ -28,6 +28,19 @@ describe("the users list", () => {
     }
     await user.click(screen.getByRole("link", { name: "Settings → Groups" }));
     await waitFor(() => expect(currentPath()).toBe("/settings/groups"));
+  });
+
+  it("is searched by the server, a page at a time", async () => {
+    const asked = answer("get", "/users", ({ query }) => (query.includes("q=bob") ? { users: [bob], total: 1 } : { users: [ada], total: 45 }));
+    const user = await openAdmin("/users");
+    expect(await screen.findByText("45 users")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "3" }));
+    await waitFor(() => expect(asked.at(-1)!.query).toContain("page=3"));
+
+    await user.type(screen.getByRole("searchbox"), "bob");
+    expect(await screen.findByRole("link", { name: "bob@example.com" })).toBeInTheDocument();
+    expect(screen.getByText("1 user found")).toBeInTheDocument();
+    expect(asked.at(-1)!.query).toContain("page=1");
   });
 });
 
