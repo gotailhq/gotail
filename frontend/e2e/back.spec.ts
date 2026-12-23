@@ -26,6 +26,37 @@ test("a list keeps its search and its page when you come back to it", async ({ p
   await expect(page.getByText("24 entries")).toBeVisible();
 });
 
+test("a look at the history does not lose the search of the list", async ({ page, cms }) => {
+  const path = await cms.snippet("authors", { Name: "Ferry Post" });
+  await page.goto("./snippets/authors?q=ferry");
+  await page.getByRole("link", { name: "Ferry Post" }).first().click();
+  await page.getByRole("button", { name: "History" }).click();
+  await expect(page).toHaveURL(new RegExp(`${path}/revisions$`));
+  await page.getByRole("link", { name: "Ferry Post" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/authors\?q=ferry$/);
+});
+
+test("Back leads to the section of the page, and so does deleting it", async ({ page, cms }) => {
+  const [section, other] = [await cms.page(), await cms.page()].map((path) => path.split("/").at(-1));
+  const below = async (parent?: string) => (await cms.send("POST", "/pages", { parent, content_type: "models.Article", title: `Below ${parent}`, slug: "below" })).id;
+  await below(other);
+  const child = await below(section);
+  await page.goto(`./pages?section=${other}`);
+  await page.getByRole("link", { name: "Dashboard" }).click();
+  await page.getByRole("link", { name: `Below ${section}` }).first().click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`section=${section}$`));
+
+  await page.getByRole("button", { name: "Edit this page" }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
+  await expect(page.getByText("Page deleted")).toBeVisible();
+  await expect(page).not.toHaveURL(new RegExp(`section=${section}`));
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect((await cms.send("GET", "/pages?flat=true&per_page=100")).rows.map((p: { id: number }) => p.id)).not.toContain(child);
+});
+
 test("the sidebar leads to the whole list, also from a search in it", async ({ page, cms }) => {
   const title = await cms.field(await cms.page(), "title");
   await cms.page();

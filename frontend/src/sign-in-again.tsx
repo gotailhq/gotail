@@ -3,10 +3,13 @@ import { Button, Modal } from "@heroui/react";
 import { api, ApiError, onSignedOut } from "./api";
 import { useAuth } from "./auth";
 import { hasUnsavedEdits } from "./hooks";
+import { REMEMBER } from "./pages/login";
 import { useToast } from "./toast";
 import { PasswordField } from "./ui";
 
-// SignInAgain asks for the password, because the sign-in screen would cost the unsaved edits.
+const isWriting = () => !!document.querySelector("[role=dialog], [role=alertdialog]") || !!document.activeElement?.matches("input, textarea, [contenteditable=true]");
+
+// SignInAgain asks for the password, because the sign-in screen would cost what has been typed.
 export function SignInAgain() {
   const { user } = useAuth();
   const [isOpen, setOpen] = useState(false);
@@ -18,7 +21,7 @@ export function SignInAgain() {
 
   useEffect(() => {
     onSignedOut((isWrite) => {
-      if (!hasUnsavedEdits()) return false;
+      if (!isWrite && !hasUnsavedEdits() && !isWriting()) return false;
       if (isWrite || !wasClosed.current) setOpen(true);
       return true;
     });
@@ -37,10 +40,10 @@ export function SignInAgain() {
     setBusy(true);
     setError("");
     try {
-      await api.post("/login", { email: user?.email, password, remember: "1" });
+      await api.post("/login", { email: user?.email, password, remember: localStorage.getItem(REMEMBER) ?? "" });
       close();
       wasClosed.current = false;
-      toast("ok", "You are signed in again. Your edits are not saved yet");
+      toast("ok", `You are signed in again.${hasUnsavedEdits() ? " Your edits are not saved yet" : ""}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");
     } finally {
@@ -59,7 +62,7 @@ export function SignInAgain() {
             </Modal.Header>
             <form onSubmit={(e) => void submit(e)}>
               <Modal.Body className="space-y-4">
-                <p className="text-sm text-muted">Your unsaved edits are still here. Sign in as {user?.email} to save them.</p>
+                <p className="text-sm text-muted">What you have typed is still here. Sign in as {user?.email} to go on.</p>
                 <PasswordField name="password-again" label="Password" value={password} onChange={setPassword} autoFocus />
                 {error && (
                   <p role="alert" className="text-sm text-danger-soft-foreground">

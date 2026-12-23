@@ -132,7 +132,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
           spec={custom}
           view={field}
           value={form.data[field.name] ?? ""}
-          onChange={(v) => (field.kind === "checkbox" ? form.setCheckedValue(field.name, !!v) : set(v as string))}
+          onChange={(v) => (field.kind === "checkbox" ? form.setCheckedValue(field.name, v === "1") : set(v as string))}
         />
         {help}
         {hint}

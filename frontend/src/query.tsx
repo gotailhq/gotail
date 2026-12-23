@@ -40,8 +40,9 @@ export function useApiQuery<T>(
 }
 
 export const forgetApi = (path: string) => queryClient.removeQueries({ queryKey: apiKey(path) });
+export const stopApi = (path: string) => queryClient.cancelQueries({ queryKey: apiKey(path) });
+export const answerApi = (path: string, answer: unknown) => queryClient.setQueryData(apiKey(path), answer);
 
-// fetchApiQuery is useApiQuery for an event handler.
 export function fetchApiQuery<T>(path: string): Promise<T> {
   return queryClient.fetchQuery({ queryKey: apiKey(path), queryFn: () => api.get<T>(path) });
 }

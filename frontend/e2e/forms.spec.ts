@@ -341,4 +341,35 @@ test("without unsaved edits the sign-in screen opens when the session has ended"
   await context.clearCookies();
   await page.getByRole("button", { name: "History" }).click();
   await expect(page).toHaveURL(/\/admin\/login$/);
+  await page.getByLabel("Email").fill("admin@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("secret123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/pages\/\d+\/revisions$/);
+});
+
+test("signing in again keeps what is typed in a dialog, and the kind of session", async ({ page, context, cms }) => {
+  const path = await cms.page();
+  await context.clearCookies();
+  await page.goto(`.${path}`);
+  await page.getByLabel("Email").fill("admin@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("secret123");
+  await page.getByText("Remember me").click();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const lasts = async () => (await context.cookies()).find((cookie) => cookie.name === "gotail_session")!.expires;
+  await expect(title(page)).toBeVisible();
+  expect(await lasts()).toBe(-1); // until the browser is closed
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await page.getByRole("menuitem", { name: "Submit for review" }).click();
+  const note = page.getByRole("textbox", { name: /^Note/ });
+  await note.fill("Please check the times");
+  await context.clearCookies();
+  await page.getByRole("button", { name: "Submit" }).click();
+  const dialog = page.getByRole("dialog", { name: "You have been signed out" });
+  await dialog.getByLabel("Password", { exact: true }).fill("secret123");
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("You are signed in again.")).toBeVisible();
+  expect(await lasts()).toBe(-1);
+  await expect(note).toHaveValue("Please check the times");
+  await page.getByRole("button", { name: "Submit" }).click();
+  await expect(page.getByText("Submitted for review")).toBeVisible();
 });

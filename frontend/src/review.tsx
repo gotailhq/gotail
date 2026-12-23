@@ -5,6 +5,7 @@ import { PERM, useCan } from "./auth";
 import { formatDateTime, parseServerTime, timeAgo } from "./format";
 import { usePoll } from "./hooks";
 import { CheckIcon, HistoryIcon, ReturnIcon } from "./icons";
+import { Asked } from "./parallel";
 import { useApiQuery } from "./query";
 import type { PageRow, Review } from "./types";
 
@@ -75,16 +76,18 @@ export function ReviewBanner({ review, busy, on }: { review: Review; busy: boole
   );
 }
 
-export function NoteDialog({ title, text, label, confirmLabel, required = false, onClose, action }: {
+export function NoteDialog({ title, text, label, confirmLabel, required = false, words: kept, onClose, action }: {
   title: string;
   text: string;
   label: string;
   confirmLabel: string;
   required?: boolean;
+  words: { current: string };
   onClose: () => void;
   action: (words: string) => Promise<void>;
 }) {
-  const [words, setWords] = useState("");
+  const [words, show] = useState(kept.current);
+  const setWords = (words: string) => show((kept.current = words));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -93,9 +96,10 @@ export function NoteDialog({ title, text, label, confirmLabel, required = false,
     setError("");
     try {
       await action(words.trim());
+      kept.current = "";
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "That did not work.");
+      if (!(err instanceof Asked)) setError(err instanceof ApiError ? err.message : "That did not work.");
       setBusy(false);
     }
   }

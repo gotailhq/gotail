@@ -1,7 +1,7 @@
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answer } from "../test/server";
-import { api, download, uploadDocument, uploadMedia } from "./api";
+import { api, download, setMaxUpload, uploadDocument, uploadMedia } from "./api";
 
 afterEach(() => void vi.unstubAllGlobals());
 
@@ -33,29 +33,29 @@ describe("a request", () => {
 });
 
 describe("without a session", () => {
-  const assign = vi.fn();
+  const reload = vi.fn();
   beforeEach(() => {
-    assign.mockReset();
-    vi.stubGlobal("location", Object.assign(new URL(location.href), { assign }));
+    reload.mockReset();
+    vi.stubGlobal("location", Object.assign(new URL(location.href), { reload }));
   });
 
-  it("the sign-in screen opens", async () => {
+  it("the page loads again, which leads to the sign-in screen", async () => {
     answer("get", "/pages", { error: "not signed in" }, 401);
     await expect(api.get("/pages")).rejects.toMatchObject({ status: 401 });
-    expect(assign.mock.calls).toEqual([["/admin/login"]]);
+    expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("a download and an upload open it too", async () => {
+  it("a download and an upload do so too", async () => {
     vi.stubGlobal("fetch", async () => HttpResponse.json({ error: "not signed in" }, { status: 401 }));
     await expect(download("/file")).rejects.toMatchObject({ status: 401 });
     await expect(uploadMedia(new File([], "a.png"), "")).rejects.toMatchObject({ status: 401 });
-    expect(assign.mock.calls).toEqual([["/admin/login"], ["/admin/login"]]);
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
   it.each(["/me", "/login"])("%s says so itself", async (path) => {
     answer("get", path, { error: "not signed in" }, 401);
     await expect(api.get(path)).rejects.toMatchObject({ status: 401, message: "not signed in" });
-    expect(assign).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 
@@ -123,4 +123,15 @@ describe("an upload", () => {
     receive(reply);
     await expect(uploadMedia(file, "")).rejects.toMatchObject({ status, message, fields });
   });
+});
+
+it("a file above the limit is refused before it is sent", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  setMaxUpload(3 << 20);
+  const file = Object.defineProperty(new File([], "a.png"), "size", { value: (3 << 20) + 1 });
+  await expect(uploadMedia(file, "")).rejects.toMatchObject({ status: 413, message: "File is too large. The limit is 3.0 MB." });
+  await expect(uploadDocument(file, "")).rejects.toMatchObject({ status: 413 });
+  expect(fetch).not.toHaveBeenCalled();
+  setMaxUpload(0);
 });

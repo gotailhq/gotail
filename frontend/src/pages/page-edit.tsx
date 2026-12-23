@@ -43,6 +43,7 @@ export function PageEditPage() {
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [asking, setAsking] = useState<"submit" | "send-back" | null>(null);
+  const words = useRef({ submit: { current: "" }, sendBack: { current: "" } });
   const [openTab, setOpenTab] = useState("");
   // The tab strip, and the scroll position before a tab switch.
   const strip = useRef<HTMLDivElement>(null);
@@ -68,7 +69,11 @@ export function PageEditPage() {
   }
 
   // This page cannot be chosen in its own blocks, where it would link to itself.
-  const { data, error, refetch, form, submit, others } = useShared<EditData>(`/pages/${id}`, "page", () => ({ excludePageId: Number(id) || 0, readOnly }));
+  const { data, error, refetch, form, send, submit, others } = useShared<EditData>(`/pages/${id}`, "page", (d) => ({
+    excludePageId: Number(id) || 0,
+    readOnly,
+    reviews: d?.review?.status === "waiting" && !d.review.own && (can(PERM.pageApprove) || can(PERM.pageReject)),
+  }));
   const failure = useFailure(null, "");
   const nav = useNavigate();
   const toast = useToast();
@@ -108,19 +113,18 @@ export function PageEditPage() {
     }
   }
 
-  // act changes the state of the stored draft, so unsaved edits are saved first.
-  async function act(path: string, done: string, body?: unknown) {
+  // act changes the state of the page. What is about its content saves unsaved edits first.
+  async function act(path: string, done: string, body: unknown = {}, isAboutContent = true) {
     if (!data) return;
     setBusy(true);
     failure.clear();
     try {
-      let version = data.version;
-      if (form.hasEdits()) ({ version } = await submit((edited, seen) => api.put<{ version: string }>(`/pages/${id}${seen}`, edited)));
-      await api.post(`/pages/${id}/${path}?version=${version}`, body ?? {});
+      if (isAboutContent) {
+        if (form.hasEdits()) await submit((edited, version) => api.put(`/pages/${id}${version}`, edited));
+        await send((version) => api.post(`/pages/${id}/${path}${version}`, body));
+      } else await api.post(`/pages/${id}/${path}`, body);
       toast("ok", done);
       setBlamedTab("");
-    } catch (err) {
-      if (!(err instanceof Asked)) throw err;
     } finally {
       await invalidateApi("/pages", "/reviews"); // also after a refusal: the draft may be saved
       setBusy(false);
@@ -132,9 +136,9 @@ export function PageEditPage() {
     if (err instanceof ApiError) openBlamedTab(err.fields);
   };
   const publish = () => act("publish", isLive ? "Changes published" : "Page published").catch(refused("Failed to publish"));
-  const unpublish = () => act("unpublish", "Page unpublished").catch(refused("Failed to unpublish"));
+  const unpublish = () => act("unpublish", "Page unpublished", {}, false).catch(refused("Failed to unpublish"));
   const approve = () => act("approve", "Approved and published").catch(refused("Failed to approve"));
-  const withdraw = () => act("withdraw", "Review withdrawn").catch(refused("Failed to withdraw"));
+  const withdraw = () => act("withdraw", "Review withdrawn", {}, false).catch(refused("Failed to withdraw"));
 
   async function del() {
     if (!data) return;
@@ -373,6 +377,7 @@ export function PageEditPage() {
       {comparing && (
         <ChangesDialog
           path={`/pages/${id}/revisions/diff?from=published&to=current`}
+          version={others.newer?.version ?? data.version}
           title="Not published yet"
           note={`This is what publishing would change on the site.${form.dirty ? " Your unsaved edits are not in it." : ""}`}
           same="The saved draft is the same as the published page."
@@ -385,6 +390,7 @@ export function PageEditPage() {
           text="A reviewer sees the page on the dashboard, and publishes it or sends it back. You can go on editing."
           label="Note for the reviewer (optional)"
           confirmLabel="Submit"
+          words={words.current.submit}
           onClose={() => setAsking(null)}
           action={(note) => act("submit", "Submitted for review", { note })}
         />
@@ -396,6 +402,7 @@ export function PageEditPage() {
           label="What has to change"
           confirmLabel="Send back"
           required
+          words={words.current.sendBack}
           onClose={() => setAsking(null)}
           action={(comment) => act("send-back", "Sent back", { comment })}
         />

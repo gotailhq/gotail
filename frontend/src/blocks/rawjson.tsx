@@ -2,8 +2,20 @@
 
 import { useState } from "react";
 import { TextArea } from "@heroui/react";
+import { useOutside } from "../hooks";
 
-export function RawJsonEditor({ value, onChange }: { value: any; onChange: (v: any) => void }) {
+type Props = { value: any; onChange: (v: any) => void };
+
+export function RawJsonEditor({ value, onChange }: Props) {
+  const [changes, sent] = useOutside(value);
+  const send = (v: unknown) => {
+    sent(v);
+    onChange(v);
+  };
+  return <JsonText key={changes} value={value} onChange={send} />;
+}
+
+function JsonText({ value, onChange }: Props) {
   const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2));
   const [bad, setBad] = useState(false);
   return (

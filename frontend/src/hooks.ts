@@ -4,9 +4,22 @@ import { ApiError } from "./api";
 import { tabTitle } from "./brand";
 
 let lastList = "";
+const isBelow = (pathname: string, list: string) => pathname.startsWith(`${list.split("?")[0]}/`);
 
-// backTo is the address of a list, with the search and the page that it was left with.
-export const backTo = (list: string) => (lastList.split("?")[0] === list.split("?")[0] ? lastList : list);
+// useLastList forgets the list that was left when another part of the admin is opened.
+export function useLastList() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (pathname !== lastList.split("?")[0] && !isBelow(pathname, lastList)) lastList = "";
+  }, [pathname]);
+}
+
+// backTo is the address of a list as it was left. A search is of every section.
+export function backTo(list: string): string {
+  const [left, wanted] = [lastList, list].map((address) => new URL(address, "http://admin"));
+  const isSame = left.pathname === wanted.pathname && (left.searchParams.has("q") || left.searchParams.get("section") === wanted.searchParams.get("section"));
+  return lastList && isSame ? lastList : list;
+}
 
 // The search box and the page number of a list, which its address keeps. q follows the box
 // after a pause, and starts at page 1 again.
@@ -30,7 +43,7 @@ export function useListSearch() {
       { replace: true }
     );
   useEffect(() => {
-    lastList = pathname + search;
+    if (!lastList || !isBelow(pathname, lastList)) lastList = pathname + search; // the history of a page is no list to go back to
     if (how !== NavigationType.Replace) setQuery(q); // from a link, or the browser's Back
   }, [key]);
   useEffect(() => {
@@ -133,6 +146,14 @@ export function useUnsavedChanges(dirty: boolean): UnsavedGuard {
   };
 }
 
+// useOutside counts how often value has become something that the editor itself has not sent.
+export function useOutside(value: unknown): [number, (sent: unknown) => void] {
+  const text = JSON.stringify(value);
+  const [known, setKnown] = useState({ text, changes: 0 });
+  if (text !== known.text) setKnown({ text, changes: known.changes + 1 });
+  return [known.changes, (sent) => setKnown((k) => ({ ...k, text: JSON.stringify(sent) }))];
+}
+
 // useIsOpen tells, also after an await, whether the screen is still there.
 export function useIsOpen() {
   const isOpen = useRef(false);
@@ -160,7 +181,6 @@ export function usePoll(run: () => unknown, seconds: number) {
   }, [seconds]);
 }
 
-// Runs save on Ctrl/Cmd+S. save does not need to be memoized.
 export function useSaveShortcut(save: () => void | Promise<void>) {
   const ref = useRef(save);
   useEffect(() => {

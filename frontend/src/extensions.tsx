@@ -8,7 +8,9 @@ import { Card, toast } from "@heroui/react";
 
 import { api } from "./api";
 import { hasPermission, useAuth, useCan, type User } from "./auth";
+import { useOutside } from "./hooks";
 import { NotFoundPage } from "./pages/not-found";
+import type { FieldView } from "./types";
 
 // ActionTarget is one row, or the object a form is editing, as an action sees it.
 export type ActionTarget = {
@@ -443,9 +445,8 @@ function humanizeType(name: string): string {
   return bare.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
 }
 
-// useHost gives a script an element to draw in. It draws once per spec, so that a re-render
-// does not throw away what is typed there.
-function useHost(what: string, spec: unknown, draw: (el: HTMLElement) => Cleanup) {
+// useHost gives a script an element to draw in, once per spec and turn: a re-render keeps what is typed there.
+function useHost(what: string, spec: unknown, draw: (el: HTMLElement) => Cleanup, turn = 0) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const host = ref.current;
@@ -456,8 +457,19 @@ function useHost(what: string, spec: unknown, draw: (el: HTMLElement) => Cleanup
       if (typeof cleanup === "function") guard(what, cleanup);
       el.remove();
     };
-  }, [spec]);
+  }, [spec, turn]);
   return ref;
+}
+
+// useEditorHost draws a script's editor, and draws it again when value has changed elsewhere.
+function useEditorHost(what: string, spec: BlockEditorSpec | FieldEditorSpec, value: unknown, onChange: (v: unknown) => void, view?: FieldView) {
+  const [changes, sent] = useOutside(value);
+  const send = useLatest((v: unknown) => {
+    const next = view?.kind === "checkbox" ? (v ? "1" : "") : view ? (v ?? "") : v; // as the form keeps it
+    sent(next);
+    onChange(next);
+  });
+  return useHost(what, spec, (el) => spec.render(el, { value, view, onChange: (v) => send.current(v), extras }), changes);
 }
 
 // Slot is a named place a script can add to. Memoize ctx: a new object clears the slot and
@@ -532,9 +544,7 @@ export function ExtensionBlockEditor({
   value: unknown;
   onChange: (v: unknown) => void;
 }) {
-  const change = useLatest(onChange);
-  const host = useHost("block editor", spec, (el) => spec.render(el, { value, onChange: (v) => change.current(v), extras }));
-  return <div ref={host} className="mt-1" />;
+  return <div ref={useEditorHost("block editor", spec, value, onChange)} className="mt-1" />;
 }
 
 export function useFieldEditor(kind: string): FieldEditorSpec | undefined {
@@ -549,13 +559,11 @@ export function ExtensionFieldEditor({
   onChange,
 }: {
   spec: FieldEditorSpec;
-  view: unknown;
+  view: FieldView;
   value: unknown;
   onChange: (v: unknown) => void;
 }) {
-  const change = useLatest(onChange);
-  const host = useHost("field editor", spec, (el) => spec.render(el, { value, view, onChange: (v) => change.current(v), extras }));
-  return <div ref={host} />;
+  return <div ref={useEditorHost("field editor", spec, value, onChange, view)} />;
 }
 
 export function useLatest<T>(value: T) {

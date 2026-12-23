@@ -95,7 +95,7 @@ test("a script action that asks first keeps the selection", async ({ page, cms }
 
 test("a script's row action asks before it runs", async ({ page, cms }) => {
   await cms.snippet("authors", { Name: "Zoe" });
-  await page.goto("./snippets/authors");
+  await page.goto("./snippets/authors?q=Zoe");
   await page.getByRole("row", { name: "Zoe" }).getByRole("button", { name: "Greet" }).click();
   const question = page.getByRole("alertdialog");
   await expect(question).toContainText("Greet Zoe?");

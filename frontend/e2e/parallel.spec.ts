@@ -1,4 +1,10 @@
-import { editor, expect, parts, saveKey, test } from "./site";
+import type { Page } from "@playwright/test";
+import { editor, expect, parts, saveDraft, saveKey, test } from "./site";
+
+async function passes(page: Page) {
+  await page.mouse.move(200 + Math.random() * 50, 200);
+  await page.clock.fastForward(21_000);
+}
 
 test("two people at one page: the second one is told, and keeps what both have written", async ({ page, browser, site, cms, baseURL }) => {
   const path = await cms.page({ headline: "Times", parts: parts({ type: "char", value: "one" }, { type: "char", value: "two" }) });
@@ -14,8 +20,7 @@ test("two people at one page: the second one is told, and keeps what both have w
   await headline(ines).fill("New times");
   await saveKey(ines);
   await expect(ines.getByText("Draft saved")).toBeVisible();
-  await page.mouse.move(200, 200);
-  await page.clock.fastForward(21_000);
+  await passes(page);
   await expect(page.getByText("Ines changed this page. This is the new version.")).toBeVisible();
   await expect(headline(page)).toHaveValue("New times");
 
@@ -69,4 +74,45 @@ test("a page that was deleted does not open from the browser's memory", async ({
   await expect(page.getByText("Page deleted")).toBeVisible();
   await page.goBack();
   await expect(page.getByText("This page does not exist")).toBeVisible();
+});
+
+test("a newer version reaches the field that is being written in, its source, and the editor of a script", async ({ page, cms }) => {
+  const path = await cms.page({ body: "<p>The ferry leaves at tem.</p>", notes: "Old" });
+  const { fields } = await cms.send("GET", path);
+  const values = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));
+  const change = (next: object) => cms.send("PUT", path, { ...values, ...next });
+  await page.clock.install();
+  await page.goto(`.${path}`);
+  await editor(page).getByText("The ferry").click();
+  await page.keyboard.press("End");
+  await change({ body: "<p>The ferry leaves at ten.</p>", notes: "From Tomas" });
+  await passes(page);
+  await expect(editor(page)).toHaveText("The ferry leaves at ten.");
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator(".plain-editor").first()).toHaveValue("From Tomas");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Bring a coat.");
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe("<p>The ferry leaves at ten. Bring a coat.</p>");
+
+  await page.getByRole("button", { name: "Edit the HTML" }).click();
+  await change({ body: "<p>At noon.</p>", notes: "From Tomas" });
+  await passes(page);
+  await expect(editor(page)).toHaveValue("<p>At noon.</p>");
+});
+
+test("an open dialog in a block stays when somebody else adds a block", async ({ page, cms }) => {
+  const [first, second] = [{ type: "struct.card", value: { title: "Card", tone: "calm" } }, { type: "any_snippet", value: { snippet_type: "", snippet_id: 0 } }];
+  const path = await cms.page({ parts: parts(first, second) });
+  const { fields } = await cms.send("GET", path);
+  const values = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));
+  await page.clock.install();
+  await page.goto(`.${path}`);
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  const search = page.getByRole("dialog").getByRole("searchbox");
+  await search.fill("Ferry");
+  await cms.send("PUT", path, { ...values, parts: parts({ type: "char", value: "new" }, first, second) });
+  await passes(page);
+  await expect(page.getByRole("textbox", { name: "Char", includeHidden: true })).toHaveValue("new");
+  await expect(search).toHaveValue("Ferry");
 });

@@ -9,6 +9,8 @@ import { useDocumentTitle } from "../hooks";
 // Mirrors RememberedSessionTTL in core/auth/session.go: change both together.
 const REMEMBER_DAYS = 30;
 
+export const REMEMBER = "gotail.remember";
+
 export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -33,6 +35,7 @@ export function LoginPage() {
     try {
       // The API reads a checkbox as "1" or "".
       await api.post("/login", { email, password, remember: remember ? "1" : "" });
+      localStorage.setItem(REMEMBER, remember ? "1" : "");
       // Refresh first: RequireAuth would still see no user and go back to /login.
       await refresh();
       nav(from, { replace: true });

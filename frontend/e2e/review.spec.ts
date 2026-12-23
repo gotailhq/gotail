@@ -53,7 +53,10 @@ test("an editor asks for a review, gets the page back, and a moderator approves 
   await editor.getByRole("button", { name: "Save draft" }).click();
   await expect(editor.getByText("Draft saved")).toBeVisible();
   await approve.click();
-  await expect(moderator.getByText("This has changed since you opened it. Please look at it again.")).toBeVisible();
+  const question = moderator.getByRole("dialog", { name: "Ines changed this page" });
+  await expect(question).toContainText("Look at what is new before you decide.");
+  await expect(question.getByRole("listitem")).toHaveText([/^Headline.*sharp$/]);
+  await question.getByRole("button", { name: "Show the new version" }).click();
   await expect(moderator.getByRole("textbox", { name: "Headline" })).toHaveValue("Ten sharp");
   await approve.click();
   await expect(moderator.getByText("Approved and published")).toBeVisible();

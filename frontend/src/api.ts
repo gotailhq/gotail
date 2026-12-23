@@ -1,5 +1,6 @@
 // Thin fetch wrapper for the GoTail admin JSON API (/admin/api/*).
 
+import { fileSize } from "./format";
 import type { MediaDocument, MediaImage } from "./types";
 
 const BASE = "/admin/api";
@@ -28,7 +29,7 @@ function parse(text: string): unknown {
 
 let signedOut = (_isWrite: boolean) => false;
 
-// onSignedOut sets what to ask when the session has ended. Answering false opens the sign-in screen.
+// onSignedOut sets what to ask when the session has ended. After false the page loads again, by way of the sign-in screen.
 export const onSignedOut = (ask: typeof signedOut) => void (signedOut = ask);
 
 // send throws an ApiError for every answer that is not a success.
@@ -37,7 +38,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   if (res.ok) return res;
   // The session has expired. A 401 from /me or /login is for the caller to handle.
   if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {
-    if (!signedOut(!!init?.method && init.method !== "GET")) window.location.assign("/admin/login");
+    if (!signedOut(!!init?.method && init.method !== "GET")) window.location.reload();
     throw new ApiError(401, "Session expired — sign in again.");
   }
   const body = parse(await res.text()) as { error?: unknown; fields?: unknown } | null;
@@ -58,7 +59,12 @@ export const api = {
   del: <T>(path: string) => request<T>("DELETE", path),
 };
 
+let maxUpload = 0; // in bytes, 0 for no limit
+export const setMaxUpload = (bytes: number) => void (maxUpload = bytes);
+
 async function upload<T>(path: string, file: File, texts: Record<string, string>): Promise<T> {
+  // The server would stop reading it, and the browser would not get to see why.
+  if (maxUpload > 0 && file.size > maxUpload) throw new ApiError(413, `File is too large. The limit is ${fileSize(maxUpload)}.`);
   const body = new FormData();
   body.append("file", file);
   for (const [name, text] of Object.entries(texts)) if (text) body.append(name, text);

@@ -7,42 +7,61 @@ const HOUR = 60 * 60_000;
 const part = (value: string) => ({ type: "text", value });
 const parts = (...words: string[]) => JSON.stringify({ items: words.map(part) });
 
+const waiting = { status: "waiting", submitted_by: "Ines Crane", submitted_at: "", own: false };
+
 function serve() {
   const stored: Record<string, string> = { title: "News", headline: "Old", body: parts("one", "two") };
   let version = 1;
   let by = { by: "Ada Admin", own: true };
   let isGone = false;
-  const opened = answer("get", "/pages/5", () =>
-    isGone
-      ? Response.json({ error: "page not found" }, { status: 404 })
-      : {
-          page: { id: 5, title: stored.title, type: "models.Article", type_label: "Article", live: false, numchild: 0 },
-          crumbs: [],
-          review: null,
-          version: `v${version}`,
-          changed: { ...by, at: new Date().toISOString() },
-          fields: [
-            { name: "title", label: "Title", kind: "text", value: stored.title },
-            { name: "headline", label: "Headline", kind: "text", value: stored.headline },
-            { name: "body", label: "Body", kind: "stream", value: stored.body, allowed_blocks: [{ type: "text", kind: "text", label: "Text" }] },
-          ],
-        }
-  );
-  const saves = answer("put", "/pages/5", ({ body, query }) => {
-    if (query !== `?version=v${version}`) return Response.json({ error: "This has changed since you opened it." }, { status: 412 });
-    Object.assign(stored, body);
-    by = { by: "Ada Admin", own: true };
-    return { version: `v${++version}` };
+  let live = false;
+  let review: object | null = null;
+  const refusal = (status: number, error: string) => Response.json({ error }, { status });
+  const outdated = () => refusal(412, "This has changed since you opened it.");
+  const record = () => ({
+    page: { id: 5, title: stored.title, type: "models.Article", type_label: "Article", live, numchild: 0 },
+    crumbs: [],
+    review,
+    version: `v${version}`,
+    changed: { ...by, at: new Date().toISOString() },
+    fields: [
+      { name: "title", label: "Title", kind: "text", value: stored.title },
+      { name: "headline", label: "Headline", kind: "text", value: stored.headline },
+      { name: "body", label: "Body", kind: "stream", value: stored.body, allowed_blocks: [{ type: "text", kind: "text", label: "Text" }, { type: "raw", kind: "none", label: "Raw" }] },
+    ],
   });
-  const compared = answer("post", "/pages/5/changes", { changes: [{ label: "Title", status: "changed", old: "News", new: "Big news" }] });
+  const change = (values: Record<string, string>, own = false) => {
+    Object.assign(stored, values);
+    by = { by: "Ines Crane", own };
+    version++;
+  };
+  const opened = answer("get", "/pages/5", () => (isGone ? refusal(404, "page not found") : record()));
+  let duringSave = () => {};
+  const saves = answer("put", "/pages/5", ({ body, query }) => {
+    if (query !== `?version=v${version}`) return outdated();
+    change({ ...body, title: body.title.trim() }, true);
+    by.by = "Ada Admin";
+    duringSave();
+    return record();
+  });
+  const acted: string[] = [];
+  for (const [action, needsVersion] of [["approve", true], ["publish", true], ["submit", true], ["send-back", true], ["unpublish", false]] as const)
+    answer("post", `/pages/5/${action}`, ({ query, body }) => {
+      if (needsVersion && query !== `?version=v${version}`) return outdated();
+      acted.push([action, body.note ?? body.comment].filter(Boolean).join(" "));
+      live = action !== "unpublish";
+      review = null;
+      return {};
+    });
+  const compared = answer("post", "/pages/5/changes", () => ({ changes: [{ label: "Title", status: "changed", old: "News", new: stored.title }] }));
   return {
-    opened, saves, compared, stored,
-    change: (values: Record<string, string>, own = false) => {
-      Object.assign(stored, values);
-      by = { by: "Ines Crane", own };
-      version++;
-    },
+    opened, saves, compared, stored, change, acted,
     remove: () => (isGone = true),
+    duringSave: (then: () => void) => (duringSave = then),
+    review: (next: object | null, online = false) => {
+      review = next;
+      live = online;
+    },
   };
 }
 
@@ -140,4 +159,113 @@ it("does not ask while nobody is at the screen", async () => {
   await user.keyboard("x");
   await passes(20_000);
   await waitFor(() => expect(site.opened).toHaveLength(asked + 1));
+});
+
+it("says nothing about the own save, also while it is typed on", async () => {
+  const site = serve();
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByRole("textbox", { name: "Title" }), " ");
+  await user.type(box("Headline"), "er");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await user.type(box("Headline"), "!");
+  await screen.findByText("Draft saved");
+  expect(box("Title")).toHaveValue("News"); // as the server has stored it
+  await passes(20_000);
+  expect(screen.queryByText(/in another window/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(site.stored.headline).toBe("Older!"));
+});
+
+it("shows what somebody else has saved right after the own save", async () => {
+  const site = serve();
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByRole("textbox", { name: "Headline" }), "er");
+  site.duringSave(() => site.change({ headline: "From Ines" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(await screen.findByText("Ines Crane changed this page. This is the new version.")).toBeInTheDocument();
+  expect(box("Headline")).toHaveValue("From Ines");
+});
+
+it("keeps a reviewer from approving what they have not seen", async () => {
+  const site = serve();
+  site.review(waiting);
+  const user = await openAdmin("/pages/5");
+  await screen.findByRole("button", { name: "Approve and publish" });
+  site.change({ title: "Big news" });
+  await passes(20_000);
+  expect(await screen.findByText("Ines Crane changed this page just now.")).toBeInTheDocument();
+  expect(box("Title")).toHaveValue("News");
+  await user.click(screen.getByRole("button", { name: "Approve and publish" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Ines Crane changed this page" }));
+  expect(site.acted).toEqual([]);
+  site.change({ title: "Bigger news" });
+  await passes(20_000);
+  expect(await dialog.findByText(/Bigger/)).toBeInTheDocument();
+  await user.click(dialog.getByRole("button", { name: "Show the new version" }));
+  expect(box("Title")).toHaveValue("Bigger news");
+
+  site.change({ title: "Last news" }); // not noticed yet
+  await user.click(screen.getByRole("button", { name: "Approve and publish" }));
+  await user.click(await screen.findByRole("button", { name: "Show the new version" }));
+  expect(site.acted).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Approve and publish" }));
+  await waitFor(() => expect(site.acted).toEqual(["approve"]));
+});
+
+it("shows the state of the page while the fields wait for an answer", async () => {
+  const site = serve();
+  site.review({ ...waiting, own: true });
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByRole("textbox", { name: "Headline" }), "er");
+  expect(screen.getByRole("button", { name: "Withdraw" })).toBeInTheDocument();
+  site.change({ title: "Big news" });
+  site.review(null, true);
+  await passes(20_000);
+  expect(await screen.findByText("Published")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
+  expect(box("Headline")).toHaveValue("Older");
+});
+
+it("keeps the note for the reviewer until the page is submitted", async () => {
+  const site = serve();
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByRole("textbox", { name: "Headline" }), "er");
+  site.change({ title: "Big news" });
+  await user.click(screen.getByRole("button", { name: "Publishing actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Submit/ }));
+  const note = () => screen.getByRole("textbox", { name: /^Note/, hidden: true });
+  await user.type(note(), "Please look");
+  await user.click(screen.getByRole("button", { name: "Submit" }));
+  await user.click(await screen.findByRole("button", { name: "Keep my edits" }));
+  expect(site.acted).toEqual([]);
+  expect(note()).toHaveValue("Please look");
+  await user.click(await screen.findByRole("button", { name: "Submit" }));
+  await waitFor(() => expect(site.acted).toEqual(["submit Please look"]));
+  expect(site.stored).toMatchObject({ title: "Big news", headline: "Older" });
+});
+
+it("takes a page offline without saving the unsaved edits", async () => {
+  const site = serve();
+  site.review(null, true);
+  const user = await openAdmin("/pages/5");
+  await user.clear(await screen.findByRole("textbox", { name: "Title" }));
+  await user.click(screen.getByRole("button", { name: "Publishing actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Unpublish/ }));
+  await waitFor(() => expect(site.acted).toEqual(["unpublish"]));
+  expect(site.saves).toEqual([]);
+  expect(box("Title")).toHaveValue("");
+});
+
+it("leaves the blocks alone that are the same in the new version", async () => {
+  const site = serve();
+  site.stored.body = JSON.stringify({ items: [part("one"), { type: "raw", value: { rows: 1 } }, part("two")] });
+  const user = await openAdmin("/pages/5");
+  await waitFor(() => expect(words()).toEqual(["one", "two"]));
+  const [, two] = screen.getAllByRole("textbox", { name: "Text" });
+  await user.click(two);
+  site.change({ body: JSON.stringify({ items: [part("new"), { value: { rows: 2 }, type: "raw" }, part("two"), part("one")] }) });
+  await passes(20_000);
+  await waitFor(() => expect(words()).toEqual(["new", "two", "one"]));
+  expect(two).toHaveFocus();
+  expect(JSON.parse(box("Raw JSON value").textContent!)).toEqual({ rows: 2 });
 });

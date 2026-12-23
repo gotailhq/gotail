@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Card } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { api } from "../api";
+import { PERM, useCan } from "../auth";
 import { ScopedForm } from "../extension-actions";
 import type { FormScope } from "../extensions";
 import { Field } from "../fields";
@@ -22,6 +23,7 @@ export function PageNewPage() {
   const { data, error, refetch, isPlaceholderData } = useApiQuery<Form>(`/pages/new${parent === null ? "" : `?parent=${parent}`}`, {
     placeholderData: keepPreviousData,
   });
+  const can = useCan();
   const failure = useFailure(null, "");
   const form = useFormState(data?.fields ?? []);
   const [busy, setBusy] = useState(false);
@@ -59,7 +61,7 @@ export function PageNewPage() {
     failure.clear();
     try {
       const created = await form.submit((body) => api.post<{ id: number }>("/pages", body));
-      toast("ok", "Page created — add content and publish when ready");
+      toast("ok", "Page created");
       await invalidateApi("/pages");
       guard.allow();
       if (isOpen.current) nav("/pages/" + created.id, { replace: true });
@@ -105,7 +107,7 @@ export function PageNewPage() {
                   ))}
                 <MutedText>
                   {types.length > 0
-                    ? "The page starts as a draft. You add its content on the next screen, and publish it when it is ready."
+                    ? `The page starts as a draft. You add its content on the next screen, and ${can(PERM.pagePublish) ? "publish it" : "submit it for a review"} when it is ready.`
                     : "No page goes below this one. Choose another parent page."}
                 </MutedText>
               </Card.Content>

@@ -1,7 +1,7 @@
 // Two people at one record. What somebody else has changed comes in by itself, but it waits
-// while there are unsaved edits.
+// for unsaved edits, and for a reviewer, who approves only what they have seen.
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@heroui/react";
 import { ApiError } from "./api";
 import { ChangesDialog } from "./changes";
@@ -9,12 +9,14 @@ import type { FormState } from "./fields";
 import { andList, parseServerTime, timeAgo } from "./format";
 import { useFormState } from "./formstate";
 import { usePoll } from "./hooks";
-import { useApiQuery } from "./query";
+import { answerApi, stopApi, useApiQuery } from "./query";
 import { useToast } from "./toast";
 import type { FieldView } from "./types";
 import { BarNotice } from "./ui";
 
 type Shared = { fields: FieldView[]; version?: string; changed?: { by: string; at: string; own: boolean } | null };
+
+type Options = { excludePageId?: number; readOnly?: boolean; reviews?: boolean };
 
 export type Others = {
   path: string;
@@ -27,7 +29,7 @@ export type Others = {
   answer: (keep: boolean) => void;
 };
 
-// Asked says that a save was refused because of a newer version, and that the question is open.
+// Asked says that a request was refused because of a newer version, and that the question is open.
 export class Asked extends Error {}
 
 function news({ changed }: Shared, noun: string): string {
@@ -35,47 +37,61 @@ function news({ changed }: Shared, noun: string): string {
   return changed ? `${changed.by || "Somebody"} changed this ${noun}` : `This ${noun} has changed`;
 }
 
-export function useShared<D extends Shared>(path: string, noun: string, opts: (data?: D) => { excludePageId?: number; readOnly?: boolean }) {
+export function useShared<D extends Shared>(path: string, noun: string, options: (data?: D) => Options) {
   const { data: newest, error, refetch } = useApiQuery<D>(path);
-  // What the form shows, and the answer that it is from.
-  const [{ data, from, isSaved }, hold] = useState<{ data?: D; from?: D; isSaved?: boolean }>({ data: newest, from: newest });
+  // The answer that the fields on the screen are from. now has it before React has drawn it.
+  const [seen, setSeen] = useState(newest);
+  const now = useRef(seen);
   const [arrived, setArrived] = useState<D>();
   const [isSending, setSending] = useState(false);
   const [isAsking, ask] = useState(false);
-  const form = useFormState(data?.fields ?? [], opts(data));
+  const { reviews = false, ...opts } = options(newest ?? seen);
+  const form = useFormState(seen?.fields ?? [], opts);
   const toast = useToast();
 
-  const isOther = !!newest && !!data && newest.version !== data.version;
-  const waits = isOther && form.dirty;
-  if (newest && newest !== from && !waits) {
-    // Without news the fields are left alone. After a save the server may have tidied them.
-    const isSame = !!data?.version && !isOther && !isSaved;
-    hold({ data: isSame ? { ...newest, fields: data.fields } : newest, from: newest });
+  const isOther = !!newest && !!seen && newest.version !== seen.version;
+  const waits = isOther && (form.dirty || reviews);
+  if (newest && newest !== seen && !waits) {
+    setSeen(newest);
     if (isOther) setArrived(newest);
   }
+  useLayoutEffect(() => void (now.current = seen), [seen]);
   useEffect(() => {
     if (arrived && !arrived.changed?.own) toast("ok", `${news(arrived, noun)}. This is the new version.`);
   }, [arrived]);
-  usePoll(() => data?.version && refetch(), 20);
+  useEffect(() => {
+    if (!waits) ask(false);
+  }, [waits]);
+  usePoll(() => seen?.version && !isSending && refetch(), 20);
 
-  // send gets the query that names the version which the edits belong to.
-  async function submit<A>(send: (body: Record<string, string>, query: string) => Promise<A>): Promise<A> {
+  async function send<A>(run: (query: string) => Promise<A>): Promise<A> {
     if (waits) {
       ask(true);
       throw new Asked();
     }
-    setSending(true);
     try {
-      const answer = await form.submit((body) => send(body, data?.version ? `?version=${data.version}` : ""));
-      const { version } = (answer ?? {}) as { version?: string };
-      hold((h) => ({ ...h, data: h.data && version ? { ...h.data, version } : h.data, isSaved: true }));
-      return answer;
+      return await run(now.current?.version ? `?version=${now.current.version}` : "");
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 412)) throw err;
-      const now = await refetch();
-      if (now.error || now.data?.version === data?.version) throw err;
+      const { data, error } = await refetch();
+      if (error || data?.version === now.current?.version || !(form.hasEdits() || reviews)) throw err;
       ask(true);
       throw new Asked();
+    }
+  }
+
+  async function submit<A>(run: (body: Record<string, string>, query: string) => Promise<A>): Promise<A> {
+    setSending(true);
+    try {
+      await stopApi(path); // what is read before the save would look like news after it
+      const answer = await send((query) => form.submit((body) => run(body, query)));
+      const saved = answer as D | undefined;
+      if (saved?.fields) {
+        answerApi(path, saved);
+        setSeen((now.current = saved));
+        if (saved.changed?.own === false) setArrived(saved);
+      }
+      return answer;
     } finally {
       setSending(false);
     }
@@ -93,11 +109,12 @@ export function useShared<D extends Shared>(path: string, noun: string, opts: (d
     answer: (keep) => {
       if (keep) form.join(newest!.fields);
       else form.discard();
-      hold({ data: newest, from: newest });
-      ask(false);
+      setSeen(newest);
     },
   };
-  return { data: gone && !form.dirty ? undefined : data, error, refetch, form, submit, others };
+  // All but the fields is as new as it can be, such as whether the page is online.
+  const data = waits ? { ...newest, fields: seen.fields, version: seen.version } : seen;
+  return { data: gone && !form.dirty ? undefined : data, error, refetch, form, send, submit, others };
 }
 
 export function OthersNotice({ others }: { others: Others }) {
@@ -121,30 +138,37 @@ export function OthersNotice({ others }: { others: Others }) {
       {newer && isAsking && (
         <ChangesDialog
           path={`${path}/changes`}
+          version={newer.version}
           since={form.loaded}
           title={news(newer, noun)}
           note={
-            both.length > 0
+            !form.dirty
+              ? "You see the page as it was before. Look at what is new before you decide."
+              : both.length > 0
               ? `You have also changed ${andList(both)}. If you keep your edits, they win where both of you changed the same thing, and the other version stays in the history.`
               : "None of this touches your edits. If you keep them, these changes come in as well."
           }
           same="Its content is the same again."
           onClose={() => ask(false)}
-          actions={() => (
-            <>
-              <Button variant="danger-soft" onPress={() => answer(false)}>
-                Discard my edits
-              </Button>
-              <Button
-                onPress={() => {
-                  answer(true);
-                  toast("ok", "Your edits are kept, and not saved yet");
-                }}
-              >
-                Keep my edits
-              </Button>
-            </>
-          )}
+          actions={() =>
+            form.dirty ? (
+              <>
+                <Button variant="danger-soft" onPress={() => answer(false)}>
+                  Discard my edits
+                </Button>
+                <Button
+                  onPress={() => {
+                    answer(true);
+                    toast("ok", "Your edits are kept, and not saved yet");
+                  }}
+                >
+                  Keep my edits
+                </Button>
+              </>
+            ) : (
+              <Button onPress={() => answer(false)}>Show the new version</Button>
+            )
+          }
         />
       )}
     </>

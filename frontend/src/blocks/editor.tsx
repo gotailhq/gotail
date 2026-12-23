@@ -11,6 +11,7 @@ import { RawJsonEditor } from "./rawjson";
 import { ExtensionBlockEditor, useBlockEditor } from "../extensions";
 import { defaultBlockValue, initialBlockValue, type StreamItem } from "./streamfield";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
+import { originsOf } from "../mergeblocks";
 import { IconAction } from "../ui";
 import { BlockActions } from "../extension-actions";
 
@@ -178,7 +179,6 @@ export function BlockEditor({
 // transitions to its new place.
 const FLIP_MS = 250;
 const EXIT_MS = 160;
-// The same as the card's duration-200 classes.
 const COLLAPSE_MS = 200;
 const SNAP_MARGIN = 10;
 // HeroUI's --ease-out-quart.
@@ -212,7 +212,16 @@ export function StreamEditor({
   // One id per item, in the same order as items. They are React keys that survive a
   // reorder, and are never saved.
   const uidCounter = useRef(0);
-  const [uids, setUids] = useState<number[]>(() => items.map(() => ++uidCounter.current));
+  const [known, setKnown] = useState<{ items: StreamItem[]; uids: number[] }>({ items: [], uids: [] });
+  // Other items than the editor has sent come from outside, such as a newer version.
+  if (JSON.stringify(items) !== JSON.stringify(known.items)) {
+    setKnown({ items, uids: originsOf(known.items, items).map((i) => known.uids[i] ?? ++uidCounter.current) });
+  }
+  const { uids } = known;
+  const send = (items: StreamItem[], uids: number[]) => {
+    setKnown({ items, uids });
+    onChange(items);
+  };
 
   const cardEls = useRef(new Map<number, HTMLLIElement>());
   // The dragged card's placeholder, kept apart because it has the same uid as the card.
@@ -238,12 +247,6 @@ export function StreamEditor({
   const dragSnapshot = useRef<{ uids: number[]; items: StreamItem[] } | null>(null);
   const collapseAnimUntil = useRef(0);
   const collapseToken = useRef(0);
-
-  // The list was changed from outside, for example by loading the form.
-  if (uids.length !== items.length) {
-    setUids(items.map(() => ++uidCounter.current));
-    setCollapsed(new Set());
-  }
 
   const toggleCollapsed = (uid: number) => {
     // A CSS transition moves the cards below, and FLIP would measure them halfway. So it
@@ -362,8 +365,7 @@ export function StreamEditor({
     if (!view) return;
     const uid = ++uidCounter.current;
     captureFlipOrigins();
-    setUids((prev) => [...prev, uid]);
-    onChange([...items, { type: view.type, value: initialBlockValue(view) }]);
+    send([...items, { type: view.type, value: initialBlockValue(view) }], [...uids, uid]);
     requestAnimationFrame(() => {
       cardEls.current.get(uid)?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select")?.focus();
     });
@@ -381,8 +383,7 @@ export function StreamEditor({
       const idx = uidsRef.current.indexOf(uid);
       if (idx === -1) return; // removed externally meanwhile
       captureFlipOrigins();
-      setUids((prev) => prev.filter((x) => x !== uid));
-      onChange(itemsRef.current.filter((_, j) => j !== idx));
+      send(itemsRef.current.filter((_, j) => j !== idx), uidsRef.current.filter((x) => x !== uid));
     }, reduceMotion ? 0 : EXIT_MS);
   };
 
@@ -391,16 +392,12 @@ export function StreamEditor({
     const to = uids.indexOf(toUid);
     if (from === -1 || to === -1 || from === to) return;
     captureFlipOrigins();
-    setUids((prev) => {
-      const next = [...prev];
-      const [u] = next.splice(from, 1);
-      next.splice(to, 0, u);
+    const moved = <T,>(list: T[]) => {
+      const next = [...list];
+      next.splice(to, 0, ...next.splice(from, 1));
       return next;
-    });
-    const next = [...items];
-    const [it] = next.splice(from, 1);
-    next.splice(to, 0, it);
-    onChange(next);
+    };
+    send(moved(items), moved(uids));
   };
 
   // Move the dragged card to the slot nearest its centre. It has to pass a neighbour's
@@ -432,12 +429,7 @@ export function StreamEditor({
     const next = [...without];
     next.splice(at, 0, dragUid);
     if (next.join(",") === uidsNow.join(",")) return; // already there
-    setUids(next);
-    const it = itemsNow[k];
-    const rest = itemsNow.filter((_, j) => uidsNow[j] !== dragUid);
-    const nextItems = [...rest];
-    nextItems.splice(at, 0, it);
-    onChange(nextItems);
+    send(next.map((uid) => itemsNow[uidsNow.indexOf(uid)]), next);
   };
 
   const placeFloat = () => {
@@ -463,8 +455,7 @@ export function StreamEditor({
     flipOrigins.current.delete(uid);
     if (!commit && snap && snap.uids.join(",") !== uidsRef.current.join(",")) {
       captureFlipOrigins();
-      setUids(snap.uids);
-      onChange(snap.items);
+      send(snap.items, snap.uids);
     }
   };
 
@@ -540,7 +531,7 @@ export function StreamEditor({
       )}
       <ol className="space-y-3">
         {items.map((item, i) => {
-          const uid = uids[i] ?? i; // fallback while a resync settles
+          const uid = uids[i];
           const view = allowed.find((b) => b.type === item.type);
           const isDragging = dragUid === uid;
           const isLeaving = leaving.has(uid);
@@ -655,7 +646,7 @@ export function StreamEditor({
                       onChange={(nv) => {
                         const next = [...items];
                         next[i] = { type: item.type, value: nv };
-                        onChange(next);
+                        send(next, uids);
                       }}
                     />
                   ) : (

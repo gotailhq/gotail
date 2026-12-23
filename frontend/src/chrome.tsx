@@ -8,6 +8,7 @@ import { Button } from "@heroui/react";
 import { PERM, useAuth, useCan, type User } from "./auth";
 import { mark, name as brandName } from "./brand";
 import { initials } from "./format";
+import { useLastList } from "./hooks";
 import { useSettingTypes, useSnippetTypes } from "./blocks/chooserdata";
 import { typeIcon } from "./cards";
 import { useReviews } from "./review";
@@ -101,8 +102,8 @@ const NARROW = "gotail.sidebar";
 // contentWidth becomes a CSS variable, because the action bar has to line up with it.
 export function Shell({ children, contentWidth = "72rem" }: { children: ReactNode; contentWidth?: string }) {
   const { user, siteName } = useAuth();
-  // Scripts are told which screen is open (see extensions.tsx).
   useScreenWatch();
+  useLastList();
   const loc = useLocation();
   const [navOpen, setNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(NARROW) === "narrow");
@@ -181,7 +182,6 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
     }
   }
 
-  // Entries that scripts registered (see extensions.tsx).
   const registered = useRegistry();
   for (const n of registered.nav) {
     const item: NavItem = { to: n.to, label: n.label, icon: <ExtensionIcon className="size-4" />, perm: n.perm };

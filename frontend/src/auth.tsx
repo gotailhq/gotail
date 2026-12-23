@@ -3,7 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { ApiError, api } from "./api";
+import { ApiError, api, setMaxUpload } from "./api";
 import { queryClient, useApiQuery } from "./query";
 
 export type User = {
@@ -18,7 +18,7 @@ export type User = {
   permissions?: string[];
 };
 
-type Me = { user: User; site_name: string };
+type Me = { user: User; site_name: string; max_upload_size?: number };
 
 // The server writes the site's name into index.html (Go: theShell in web.go), because the
 // sign-in screen needs it before /me can answer. Vite's dev server leaves it empty.
@@ -87,6 +87,8 @@ export const PERM = {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const me = useApiQuery<Me>("/me", { staleTime: 5 * 60_000 });
 
+  useEffect(() => setMaxUpload(me.data?.max_upload_size ?? 0), [me.data]);
+
   const refresh = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ["api", "/me"] });
   }, []);
@@ -111,7 +113,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const loc = useLocation();
   if (loading) return null;
   if (failure) throw failure;
-  if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   return children;
 }
 

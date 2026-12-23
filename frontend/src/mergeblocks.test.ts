@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mergeBlocks } from "./mergeblocks";
+import { mergeBlocks, originsOf } from "./mergeblocks";
 
 const blocks = (words: string) => JSON.stringify({ items: words.split(" ").filter(Boolean).map((value) => ({ type: "text", value })) });
 const wordsOf = (value: string) => JSON.parse(value).items.map((b: { value: string }) => b.value).join(" ");
@@ -19,6 +19,10 @@ it.each([
   ["I add around what they remove", "a b", "a x b y", "a", "a x y"],
   ["they add next to neighbours that both change", "a b", "a B", "A b c", "A B c"],
   ["one moves a block, the other adds one", "a b c", "c a b", "a b c d", "c a b d"],
+  ["I move a block to the end, they another one to the front", "a b c d", "b c d a", "c a b d", "c b d a"],
+  ["I move what they edit", "a b c d", "b c d a", "A b c d", "b c d A"],
+  ["I edit what they move", "a b c d", "a B c d", "a c d b", "a c d B"],
+  ["I add next to what they move", "a b c d", "a x b c d", "b c d a", "b c d a x"],
   ["they empty it and I do nothing", "a b", "a b", "", ""],
   ["out of nothing", "", "a", "", "a"],
 ])("joins the blocks when %s", (_, base, mine, theirs, want) => {
@@ -30,9 +34,27 @@ it.each([
   ["both change a block", "a b c", "a X c", "a Y C", "a X C"],
   ["I change what they remove", "a b c", "a X c", "a c", "a X c"],
   ["I split what they change", "a b c", "a b1 b2 c", "a B c", "a b1 b2 c"],
+  ["both move a block", "a b c d", "b c a d", "b c d a", "b c a d"],
+  ["I remove what they move", "a b c d", "b c d", "b c d a", "b c d"],
+  ["they remove what I move", "a b c d", "b c d a", "b c d", "b c d a"],
 ])("uses mine and says so when %s", (_, base, mine, theirs, want) => {
   const { value, clash } = mergeBlocks(blocks(base), blocks(mine), blocks(theirs));
   expect([wordsOf(value), clash]).toEqual([want, true]);
+});
+
+it("does not take another order of the keys for a change", () => {
+  const card = (author: string, sorted: boolean) =>
+    JSON.stringify({ items: [{ type: "card", value: sorted ? { author, body: "Text", title: "One" } : { title: "One", body: "Text", author } }, { type: "text", value: sorted ? "a" : "A" }] });
+  const { value, clash } = mergeBlocks(card("Tom", false), JSON.stringify({ items: [...JSON.parse(card("Tom", false)).items, { type: "text", value: "x" }] }), card("Ines", true));
+  expect(JSON.parse(value).items.map((b: { value: any }) => b.value.author ?? b.value)).toEqual(["Ines", "a", "x"]);
+  expect(clash).toBe(false);
+});
+
+it("knows a block again after it was edited or moved", () => {
+  const items = (words: string) => JSON.parse(blocks(words)).items;
+  expect(originsOf(items("a b c d"), items("b C d a new"))).toEqual([1, 2, 3, 0, -1]);
+  expect(originsOf(items("a b c"), items("a B c d"))).toEqual([0, 1, 2, -1]);
+  expect(originsOf(items(""), items("a"))).toEqual([-1]);
 });
 
 it("never loses a change without saying so", () => {
@@ -42,7 +64,8 @@ it("never loses a change without saying so", () => {
     const out = [...words];
     for (let n = 1 + random(3); n > 0; n--) {
       const at = random(out.length + 1);
-      if (random(3) === 0) out.splice(at, 0, `${who}${n}`);
+      if (random(4) === 0) out.splice(random(out.length), 0, ...out.splice(at, 1));
+      else if (random(3) === 0) out.splice(at, 0, `${who}${n}`);
       else if (random(2) === 0) out.splice(at, 1);
       else if (at < out.length) out[at] = `${who}${n}`;
     }
@@ -55,6 +78,7 @@ it("never loses a change without saying so", () => {
     const merged = wordsOf(value).split(" ").filter(Boolean);
     const story = `${base} | ${mine} | ${theirs} => ${merged}`;
     for (const word of mine) if (word.startsWith("m")) expect(merged, story).toContain(word);
+    for (const word of base) expect(merged.filter((other: string) => other === word).length, story).toBeLessThan(2);
     if (clash) continue;
     for (const word of theirs) if (word.startsWith("t")) expect(merged, story).toContain(word);
     for (const word of base) expect(merged.includes(word), story).toBe(mine.includes(word) && theirs.includes(word));
