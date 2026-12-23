@@ -159,5 +159,5 @@ func (s *Store) SiteForHost(ctx context.Context, host string) (SiteTree, error) 
 	return SiteTree{}, ErrNoSite
 }
 
-// ReloadSites tells every Store that the sites table was changed by other means.
+// ReloadSites is for a change by other means: of a site, or of what a rendered page shows.
 func (s *Store) ReloadSites(ctx context.Context) { s.siteChanged(ctx) }

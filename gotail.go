@@ -721,8 +721,8 @@ func (a *App) resolveImageType(ctx context.Context, id uint) (string, error) {
 	return img.MimeType, nil
 }
 
-// ReloadSite makes every part of the app read the sites again, for code that changes the
-// sites table with SQL.
+// ReloadSite shows visitors at once what code has changed in the database: a site, a snippet,
+// a setting. Without it that takes up to a minute.
 func (a *App) ReloadSite() { a.pages.ReloadSites(context.Background()) }
 
 // SiteRoot returns the default site and the page that serves "/" for it. A project with

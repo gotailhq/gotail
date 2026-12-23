@@ -82,7 +82,7 @@ func loopbackName(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// siteChanged invalidates every cache derived from the sites table.
+// siteChanged empties the caches of the sites and of the rendered pages.
 func (s *Store) siteChanged(ctx context.Context) {
 	localSiteVersion.Add(1)
 	if err := s.gens.Bump(ctx, cache.ScopeSites); err != nil {

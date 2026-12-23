@@ -184,8 +184,8 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	writePage(w, body)
 }
 
-// pageCacheTTL limits how long a rendered page is reused, because the key does not see
-// changes to the snippets and settings that a template reads.
+// pageCacheTTL limits how long a rendered page is reused, because the key does not see what
+// code changes in the database (App.ReloadSite).
 const pageCacheTTL = time.Minute
 
 // pageKey identifies a rendered page by its content, template files and site stamp.

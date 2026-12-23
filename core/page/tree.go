@@ -526,9 +526,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, also func(tx *gorm
 	base.Live = true
 	base.HasUnpublishedChanges = false
 	base.LastPublishedAt = &now
-	if renamed {
-		s.siteChanged(ctx)
-	}
+	s.siteChanged(ctx)
 	s.stampURLBases(ctx, base)
 	RunAfterPublish(s.hookContext(ctx), p)
 	if renamed {
@@ -556,6 +554,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	}
 	base.Live = false
 	base.HasUnpublishedChanges = false
+	s.siteChanged(ctx)
 	s.stampURLBases(ctx, base)
 	RunAfterUnpublish(s.hookContext(ctx), p)
 	return nil
@@ -682,6 +681,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		return err
 	}
 
+	s.siteChanged(ctx)
 	for _, full := range deleted {
 		s.stampURLBases(ctx, full.GetBasePage())
 		RunAfterDelete(s.hookContext(ctx), full)
@@ -691,6 +691,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 
 // ReorderPage sets the position of p among its siblings.
 func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) error {
+	defer s.siteChanged(ctx)
 	return s.change(ctx, func(tx *gorm.DB) error {
 		stored, err := readPage(tx, p.ID)
 		if err != nil {
