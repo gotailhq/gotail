@@ -361,7 +361,7 @@ func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) 
 	return &rds[0], nil
 }
 
-const thumbSpec = "max-128x128|format-webp"
+const thumbSpec = "max-400x400|format-webp"
 
 // Thumbnail returns the small copy of an image that lists show, making it if needed.
 func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*Rendition, error) {

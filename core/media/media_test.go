@@ -383,7 +383,7 @@ func TestRenditionsInOneCall(t *testing.T) {
 			t.Errorf("%s has %d rows, want 1", spec, n)
 		}
 	}
-	delete(seen, "max-128x128|format-webp") // made at upload
+	delete(seen, "max-400x400|format-webp") // made at upload
 	if len(seen) != 4 {
 		t.Errorf("%d distinct renditions, want 4: %v", len(seen), seen)
 	}

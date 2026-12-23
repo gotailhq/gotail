@@ -99,7 +99,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	for spec, want := range map[string]string{
 		"width-400":                           "images/renditions/team-photo-final.width-400.jpg",
 		"fill-300x150|format-jpeg|quality-60": "images/renditions/team-photo-final.fill-300x150.format-jpeg.quality-60.jpg",
-		"max-128x128|format-webp":             "images/renditions/team-photo-final.max-128x128.format-webp.webp",
+		"max-400x400|format-webp":             "images/renditions/team-photo-final.max-400x400.format-webp.webp",
 	} {
 		rd, err := store.Rendition(ctx, img.ID, spec)
 		if err != nil {

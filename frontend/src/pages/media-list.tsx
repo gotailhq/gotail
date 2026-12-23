@@ -1,9 +1,11 @@
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { Allowed, PERM, useCan } from "../auth";
 import { api } from "../api";
 import { fileSize } from "../format";
 import { RowActions } from "../extension-actions";
 import { useDocumentTitle } from "../hooks";
-import { ExternalLinkIcon, ImageIcon } from "../icons";
+import { ExternalLinkIcon, GridIcon, ImageIcon, ListIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { useToast } from "../toast";
@@ -11,12 +13,20 @@ import { thumbURL, type MediaImage } from "../types";
 import { DeleteAction, EmptyState, FailureBanner, IconAction, LinkButton, MutedText, PageHeader } from "../ui";
 import { UploadPanel } from "../upload";
 
+const VIEW = "gotail.images";
+
 export function MediaListPage() {
   const list = useSearchList<{ images: MediaImage[]; total: number }>("/media", "images");
   const { data, failure, q, total } = list;
   const toast = useToast();
   const canEdit = useCan()(PERM.mediaEdit);
+  const [view, setView] = useState(() => localStorage.getItem(VIEW) ?? "grid");
   useDocumentTitle("Images");
+
+  function show(next: string) {
+    localStorage.setItem(VIEW, next);
+    setView(next);
+  }
 
   async function saveAlt(image: MediaImage, alt: string) {
     if (alt === (image.alt_text ?? "")) return;
@@ -35,6 +45,25 @@ export function MediaListPage() {
     await invalidateApi("/media");
   }
 
+  const actions = (img: MediaImage) => (
+    <>
+      <RowActions resource="media" target={{ id: img.id, label: img.title, type: img.mime }} />
+      <EditLink to={`/media/${img.id}`} name={img.title} perm={PERM.mediaEdit} />
+      <IconAction label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
+      <Allowed perm={PERM.mediaDelete}>
+        <DeleteAction
+          title="Delete this image?"
+          body={
+            <>
+              <strong>{img.title}</strong> will be removed from the library. Pages that show it will lose it.
+            </>
+          }
+          action={() => remove(img)}
+        />
+      </Allowed>
+    </>
+  );
+
   return (
     <div>
       <PageHeader title="Images" description="Upload an image once, and use it on any page." />
@@ -46,7 +75,15 @@ export function MediaListPage() {
         <EmptyState icon={<ImageIcon className="size-5" />} title="No images yet" description="The images you upload can be picked on every page." />
       ) : (
         <>
-          <ListSearch list={list} placeholder="Search by title or alt text" noun="image" />
+          <ListSearch list={list} placeholder="Search by title or alt text" noun="image">
+            <span role="group" aria-label="Show as" className="flex gap-1">
+              <IconAction label="Grid" icon={<GridIcon className="size-4" />} active={view === "grid"} onPress={() => show("grid")} />
+              <IconAction label="List" icon={<ListIcon className="size-4" />} active={view === "list"} onPress={() => show("list")} />
+            </span>
+          </ListSearch>
+          {view === "grid" ? (
+            <ImageGrid images={data?.images} error={list.error} nothing={q ? `No image matches “${q}”.` : "Nothing on this page."} actions={actions} />
+          ) : (
           <ListTable
             label="Images"
             rows={data?.images}
@@ -92,29 +129,35 @@ export function MediaListPage() {
               { title: "Dimensions", className: "text-muted", cell: (img) => `${img.width}×${img.height}` },
               { title: "Size", className: "text-muted", cell: (img) => fileSize(img.size) },
             ]}
-            actions={(img) => (
-              <>
-                <RowActions resource="media" target={{ id: img.id, label: img.title, type: img.mime }} />
-                <EditLink to={`/media/${img.id}`} name={img.title} perm={PERM.mediaEdit} />
-                <IconAction label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
-                <Allowed perm={PERM.mediaDelete}>
-                  <DeleteAction
-                    title="Delete this image?"
-                    body={
-                      <>
-                        <strong>{img.title}</strong> will be removed from the library. Pages that show it will lose it.
-                      </>
-                    }
-                    action={() => remove(img)}
-                  />
-                </Allowed>
-              </>
-            )}
+            actions={actions}
           />
+          )}
           <ListPager list={list} />
-          {canEdit && <MutedText className="mt-3">Screen readers say the alt text aloud. It is saved when you leave its box.</MutedText>}
+          {canEdit && view === "list" && <MutedText className="mt-3">Screen readers say the alt text aloud. It is saved when you leave its box.</MutedText>}
         </>
       )}
     </div>
+  );
+}
+
+function ImageGrid({ images, error, nothing, actions }: { images?: MediaImage[]; error: Error | null; nothing: string; actions: (img: MediaImage) => ReactNode }) {
+  if (error && !images) return null;
+  if (images?.length === 0) return <MutedText className="block py-6">{nothing}</MutedText>;
+  return (
+    <ul aria-label="Images" aria-busy={!images} className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+      {!images && Array.from({ length: 8 }, (_, i) => <li key={i} aria-hidden="true" className="late h-52 animate-pulse rounded-2xl bg-surface-secondary" />)}
+      {images?.map((img) => (
+        <li key={img.id} className="group overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
+          <Link to={`/media/${img.id}`} className="block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus">
+            <img src={thumbURL(img)} alt="" loading="lazy" className="aspect-[4/3] w-full bg-surface-secondary object-cover transition-opacity group-hover:opacity-90" />
+            <span className="block truncate px-3 pt-2.5 text-sm font-medium">{img.title}</span>
+          </Link>
+          <div className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
+            <span className="min-w-0 truncate text-xs text-muted">{img.alt_text ? `${img.width}×${img.height}` : <span className="text-warning">No alt text</span>}</span>
+            <span className="flex shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-lg:opacity-100">{actions(img)}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

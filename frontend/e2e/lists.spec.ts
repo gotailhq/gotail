@@ -20,13 +20,29 @@ test("several files are uploaded at once, and a refused one says why", async ({ 
   await page.goto("./media");
   await page.getByLabel("choose files").setInputFiles([image("harbour.png"), image("notes.png", Buffer.from("notes")), image("port.at.night.png")]);
   await expect(page.getByText("2 images uploaded")).toBeVisible();
-  for (const title of ["harbour", "port.at.night"]) await expect(page.getByRole("grid", { name: "Images" }).getByRole("link", { name: title, exact: true })).toBeVisible();
+  for (const title of ["harbour", "port.at.night"]) await expect(page.getByRole("list", { name: "Images" }).getByRole("link", { name: title, exact: true })).toBeVisible();
   const refused = page.getByRole("list", { name: "Uploads" }).getByRole("listitem");
   await expect(refused).toHaveCount(1);
   await expect(refused).toContainText("notes.png");
   await expect(refused).toContainText("This is not a JPEG, PNG, GIF or WebP image.");
   await refused.getByRole("button", { name: "Dismiss notes.png" }).click();
   await expect(refused).toHaveCount(0);
+});
+
+test("images are shown as a grid or a list, and the choice stays", async ({ page, request }) => {
+  await expect(await request.post("api/media/upload", { multipart: { file: { name: "quay.png", mimeType: "image/png", buffer: PNG } } })).toBeOK();
+  await page.goto("./media");
+  const card = page.getByRole("list", { name: "Images" }).getByRole("listitem").filter({ hasText: "quay" }).first();
+  await expect(card).toContainText("No alt text");
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const alt = page.getByRole("textbox", { name: "Alt text for quay" }).first();
+  await alt.fill("The quay at night");
+  await alt.blur();
+  await expect(page.getByText("Alt text saved")).toBeVisible();
+  await page.reload();
+  await expect(alt).toHaveValue("The quay at night");
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  await expect(card).toContainText("1×1");
 });
 
 test("a search that finds nothing keeps its box", async ({ page, cms }) => {
