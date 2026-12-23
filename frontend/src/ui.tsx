@@ -395,7 +395,7 @@ export function PageStatus({ live, changed, review }: { live: boolean; changed?:
 
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
-    <nav aria-label="Breadcrumbs" className="breadcrumbs mb-3 -ml-1">
+    <nav aria-label="Breadcrumbs" className="mb-3">
       <ol className="breadcrumbs min-w-0 flex-wrap gap-y-1">
         {crumbs.map((c, i) => (
           <CrumbItem key={i} crumb={c} isLast={i === crumbs.length - 1} />

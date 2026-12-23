@@ -15,7 +15,8 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    rollupOptions: {
+    license: { fileName: "licenses.md" },
+    rolldownOptions: {
       output: {
         // No content hashes: dist is committed, and a hash would turn every change into a
         // deleted and an added file. web.go versions the URLs instead.

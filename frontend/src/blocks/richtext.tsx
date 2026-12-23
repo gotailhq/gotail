@@ -19,7 +19,14 @@ function useSpec() {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (own || loaded) return;
-    import("../tiptap/editor").then((m) => setLoaded((builtIn = m.editor)), () => setFailed(true));
+    void (async () => {
+      try {
+        builtIn = (await import("../tiptap/editor")).editor;
+        setLoaded(builtIn);
+      } catch {
+        setFailed(true);
+      }
+    })();
   }, [own, loaded]);
   return { spec: own ?? loaded, failed };
 }
