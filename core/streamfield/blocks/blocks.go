@@ -66,10 +66,6 @@ func upperRune(r rune) rune {
 	return r
 }
 
-// ---------------------------------------------------------------------------
-// Field primitives
-// ---------------------------------------------------------------------------
-
 const defaultCharMaxLength = 200
 
 // CharBlock is a short string field. MaxLength 0 means the default of 200 characters.
@@ -407,11 +403,7 @@ func (b DateTimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
 
-// ---------------------------------------------------------------------------
-// Rich text and raw HTML
-// ---------------------------------------------------------------------------
-
-// RichTextBlock stores editor HTML, sanitized on render like a richtext.RichText.
+// RichTextBlock is a richtext.RichText as a block.
 type RichTextBlock struct {
 	HTML string `json:"html"`
 }
@@ -422,8 +414,8 @@ func (b RichTextBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Rich Text", Icon: "type", Description: "Formatted text with links and media", Category: "Text"}
 }
 func (b RichTextBlock) Validate() error { return nil }
-func (b RichTextBlock) RenderPublic(_ context.Context) (template.HTML, error) {
-	return richtext.RichText(b.HTML).HTML(), nil
+func (b RichTextBlock) RenderPublic(ctx context.Context) (template.HTML, error) {
+	return richtext.HTML(ctx, b.HTML)
 }
 
 var rawHTMLPolicy = func() *bluemonday.Policy {
@@ -452,8 +444,8 @@ func (b RawHTMLBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Raw HTML", Icon: "code-2", Description: "Dangerous: raw HTML, admin only", Category: "Advanced"}
 }
 func (b RawHTMLBlock) Validate() error { return nil }
-func (b RawHTMLBlock) RenderPublic(_ context.Context) (template.HTML, error) {
-	return template.HTML(rawHTMLPolicy.Sanitize(b.HTML)), nil
+func (b RawHTMLBlock) RenderPublic(ctx context.Context) (template.HTML, error) {
+	return richtext.Resolve(ctx, rawHTMLPolicy.Sanitize(b.HTML)), nil
 }
 
 // BlockQuoteBlock renders a quote with an optional citation.
@@ -479,10 +471,6 @@ func (b BlockQuoteBlock) RenderPublic(_ context.Context) (template.HTML, error) 
 	}
 	return template.HTML(out + "</blockquote>"), nil
 }
-
-// ---------------------------------------------------------------------------
-// Choice blocks (configurable, registered by name)
-// ---------------------------------------------------------------------------
 
 // ChoiceOption is one selectable value of a choice block.
 type ChoiceOption struct {
@@ -573,10 +561,6 @@ func RegisterMultipleChoiceBlock(typeID string, options ...ChoiceOption) streamf
 	})
 	return inst
 }
-
-// ---------------------------------------------------------------------------
-// Composition blocks (configurable, registered by name)
-// ---------------------------------------------------------------------------
 
 // StructField is one named field of a struct block.
 type StructField struct {
@@ -853,10 +837,6 @@ func RegisterStreamBlock(typeID string, allowed ...streamfield.Block) streamfiel
 	})
 	return inst
 }
-
-// ---------------------------------------------------------------------------
-// Chooser blocks
-// ---------------------------------------------------------------------------
 
 // PageChooserBlock references a page by ID.
 type PageChooserBlock struct {

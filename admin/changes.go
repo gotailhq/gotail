@@ -2,6 +2,7 @@ package admin
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/richtext"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/versioning"
@@ -120,7 +122,7 @@ func (w wording) of(view streamfield.BlockView, v any) string {
 		return strings.Join(labels, ", ")
 	case "rich_text":
 		if isText {
-			return htmlLines(text)
+			return w.richText(text)
 		}
 	case "datetime":
 		if isText {
@@ -248,12 +250,30 @@ func (w wording) find(kind string, id uint) (string, error) {
 	return snippetTitle(reg, inst), nil
 }
 
-// htmlLines is the text that HTML shows, a line per paragraph, with where its links lead.
-func htmlLines(source string) string {
+// asStored leaves the references in a text, so that it can say what they refer to.
+var asStored = streamfield.Resolvers{
+	Page:     func(_ context.Context, id uint) (string, error) { return fmt.Sprint("page:", id), nil },
+	Document: func(_ context.Context, id uint) (string, string, error) { return fmt.Sprint("document:", id), "", nil },
+	Media:    func(_ context.Context, id uint) (string, string, error) { return fmt.Sprint("image:", id), "", nil },
+}
+
+// richText is what a text shows, a line per paragraph, with where its links lead.
+func (w wording) richText(stored string) string {
+	source, err := richtext.HTML(streamfield.WithResolvers(context.Background(), asStored), stored)
+	if err != nil {
+		return stored
+	}
+	nameOf := func(address string) string {
+		if kind, id, rest, ok := richtext.Reference(address); ok {
+			title, _ := w.title(kind+"_chooser", id)
+			return title + rest
+		}
+		return address
+	}
 	var out strings.Builder
 	var links []string
 	inCell := false
-	tokens := html.NewTokenizer(strings.NewReader(source))
+	tokens := html.NewTokenizer(strings.NewReader(string(source)))
 	for tokens.Next() != html.ErrorToken {
 		tok := tokens.Token()
 		attr := map[string]string{}
@@ -267,11 +287,11 @@ func htmlLines(source string) string {
 			links = append(links, attr["href"])
 		case tok.Data == "a" && len(links) > 0:
 			if href := links[len(links)-1]; href != "" {
-				out.WriteString(" (" + href + ")")
+				out.WriteString(" (" + nameOf(href) + ")")
 			}
 			links = links[:len(links)-1]
 		case tok.Data == "img":
-			out.WriteString(" [" + cmp.Or(attr["alt"], attr["src"]) + "] ")
+			out.WriteString(" [" + cmp.Or(attr["alt"], nameOf(attr["src"])) + "] ")
 		case tok.Data == "td" || tok.Data == "th":
 			if inCell = tok.Type == html.StartTagToken; !inCell {
 				out.WriteString(" | ")

@@ -1,9 +1,13 @@
 package richtext
 
 import (
+	"context"
+	"errors"
 	"html/template"
 	"strings"
 	"testing"
+
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 func TestSanitizeStripsScriptsAndUnsafeSchemes(t *testing.T) {
@@ -45,5 +49,86 @@ func TestSanitizeKeepsWhatTheEditorMakes(t *testing.T) {
 	}
 	if out := Sanitize(`<img src="data:image/svg+xml;base64,PHN2Zz4=">`); strings.Contains(out, "data:") {
 		t.Errorf("a data URL survived: %s", out)
+	}
+}
+
+func library() context.Context {
+	gone := errors.New("not online")
+	return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
+		Page: func(_ context.Context, id uint) (string, error) {
+			if id != 7 {
+				return "", gone
+			}
+			return "/about & co", nil
+		},
+		Document: func(_ context.Context, id uint) (string, string, error) {
+			if id != 3 {
+				return "", "", gone
+			}
+			return "/media/times.pdf", "Times", nil
+		},
+		Media: func(_ context.Context, id uint) (string, string, error) {
+			if id != 5 {
+				return "", "", gone
+			}
+			return "https://cdn.example/crane.jpg", `A "red" crane`, nil
+		},
+	})
+}
+
+func TestReferencesBecomeAddresses(t *testing.T) {
+	for stored, want := range map[string]string{
+		`<p>See <a href="page:7">us</a>.</p>`:                      `<p>See <a href="/about &amp; co">us</a>.</p>`,
+		`<a href="page:7#team" title="Who">us</a>`:                 `<a href="/about &amp; co#team" title="Who">us</a>`,
+		`<a href="document:3">Times</a>`:                           `<a href="/media/times.pdf">Times</a>`,
+		`<img src="image:5">`:                                      `<img src="https://cdn.example/crane.jpg" alt="A &#34;red&#34; crane">`,
+		`<img src="image:5" alt="">`:                               `<img src="https://cdn.example/crane.jpg" alt="">`,
+		`<a href="image:5"><img src="image:5" alt="x"></a>`:        `<a href="https://cdn.example/crane.jpg"><img src="https://cdn.example/crane.jpg" alt="x"></a>`,
+		`<p>a <a href="page:8">b <em>c</em></a> d</p>`:             `<p>a b <em>c</em> d</p>`,
+		`a<img src="image:9">b`:                                    `ab`,
+		`<a href="page:8">x</a><a href="/y">y</a>`:                 `x<a href="/y">y</a>`,
+		`<a href="page:7" onclick="x()">us</a><script>x</script>`:  `<a href="/about &amp; co">us</a>`,
+		`<a href="page:x">x</a> page:7 <a href="/page:7">y</a>`:    `<a href="page:x">x</a> page:7 <a href="/page:7">y</a>`,
+		`<a href="page:99999999999999999999999">x</a>`:             `<a href="page:99999999999999999999999">x</a>`,
+		`<table><tr><td colspan="2" style="x">a</td></tr></table>`: `<table><tr><td colspan="2">a</td></tr></table>`,
+	} {
+		if got, err := HTML(library(), stored); err != nil || string(got) != want {
+			t.Errorf("%s\nis %s\nwant %s (%v)", stored, got, want, err)
+		}
+	}
+}
+
+func TestWords(t *testing.T) {
+	for stored, want := range map[string]string{
+		`<p>One</p><p>b<b>ol</b>d&nbsp;&amp; <a href="page:7">here</a></p>`: "One bold & here",
+		`<ul><li>a</li><li>b</li></ul>c<br>d<script>x()</script>`:           "a b c d",
+		``: "",
+	} {
+		if got := RichText(stored).Text(); got != want {
+			t.Errorf("the words of %s are %q, want %q", stored, got, want)
+		}
+	}
+}
+
+type shouting struct{}
+
+func (shouting) HTML(_ context.Context, stored string) (template.HTML, error) {
+	if stored == "bad" {
+		return "", errors.New("bad")
+	}
+	return template.HTML("<p>" + strings.ToUpper(stored) + "</p>"), nil
+}
+
+func TestAProjectsOwnFormat(t *testing.T) {
+	UseDefaultFormat(shouting{})
+	t.Cleanup(func() { UseDefaultFormat(nil) })
+	if got := RichText("hello").HTML(); got != "<p>HELLO</p>" {
+		t.Errorf("shown as %s", got)
+	}
+	if got := RichText("hello").Text(); got != "HELLO" {
+		t.Errorf("found as %s", got)
+	}
+	if got := RichText("bad").HTML(); got != "" {
+		t.Errorf("a text that cannot be shown is %s", got)
 	}
 }

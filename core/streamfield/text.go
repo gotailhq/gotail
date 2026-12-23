@@ -23,7 +23,6 @@ func (s Schema[T]) Text() string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// writeWords appends the words of a value. The stored value of a choice is none.
 func writeWords(b *strings.Builder, view BlockView, v any) {
 	fields, isStruct := v.(map[string]any)
 	switch {
@@ -40,8 +39,10 @@ func writeWords(b *strings.Builder, view BlockView, v any) {
 func writeValueText(b *strings.Builder, view BlockView, v any) {
 	switch val := v.(type) {
 	case string:
-		b.WriteString(" ")
-		b.WriteString(stripMarkup(val))
+		if view.Words == nil {
+			view.Words = stripMarkup
+		}
+		b.WriteString(" " + view.Words(val))
 	case []any:
 		for _, item := range val {
 			writeValueText(b, view, item)
@@ -81,7 +82,6 @@ func skipKey(key string) bool {
 	return false
 }
 
-// stripMarkup removes the tags from an HTML fragment.
 func stripMarkup(s string) string {
 	if !strings.ContainsAny(s, "<>") {
 		return s

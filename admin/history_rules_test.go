@@ -37,6 +37,23 @@ func TestHistoryNamesOnlyWhatTheAccountMaySee(t *testing.T) {
 	}
 }
 
+func TestTheHistoryNamesWhatATextRefersTo(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	id := strings.TrimPrefix(path, "/admin/api/pages/")
+	if err := env.db.Create(&media.Image{Title: "Crane", File: "a.png"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	text := func(html string) map[string]string {
+		return map[string]string{"body": streamBodyJSON(map[string]any{"type": "rich_text", "value": html})}
+	}
+	savePoster(t, env, path, text(`<p>See <a href="page:99">us</a></p>`))
+	savePoster(t, env, path, text(fmt.Sprintf(`<p>See <a href="page:%s#team">us</a> <img src="image:1"></p>`, id)))
+	if got := changesOf(t, env, path, "previous", revisionsOf(t, env, path)[0]["id"]); got != "Body › Rich Text changed: See us (no longer there (#99)) > See us (Poster (#"+id+")#team) [Crane (#1)]" {
+		t.Errorf("the change is %q", got)
+	}
+}
+
 func TestBlocksWithoutWordsAreChanges(t *testing.T) {
 	env := newEnv(t)
 	path := newPoster(t, env, "poster")

@@ -41,6 +41,9 @@ type BlockView struct {
 	Max           *float64 `json:"max,omitempty"`            // number blocks: declared bounds (server-enforced)
 	Step          *float64 `json:"step,omitempty"`           // number blocks: stepper step (UI-only)
 	MaxLength     int      `json:"max_length,omitempty"`     // text blocks: the most characters (server-enforced)
+
+	// Words returns what the search finds in a stored text, when that is no plain text.
+	Words func(stored string) string `json:"-"`
 }
 
 // Describer is implemented by blocks that describe their own editor for the admin UI.

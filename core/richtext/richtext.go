@@ -1,67 +1,87 @@
-// Package richtext provides a first-class rich text field type: editor-produced
-// HTML stored as-is in a plain TEXT column and sanitized on render.
+// Package richtext is the rich text field: formatted text, as the editor in the admin stores it.
 package richtext
 
 import (
+	"context"
 	"html/template"
+	"log/slog"
 	"strings"
+	"sync/atomic"
 
-	"github.com/microcosm-cc/bluemonday"
+	"golang.org/x/net/html"
+
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// RichText is HTML produced by the admin rich text editor. HTML() sanitizes it.
+// RichText is what the editor in the admin has stored.
 type RichText string
 
-// Policy is the sanitizing policy of RichText fields and the rich_text stream block.
-var Policy = func() *bluemonday.Policy {
-	p := bluemonday.NewPolicy()
-	p.AllowElements("p", "br", "strong", "em", "u", "s", "a", "ul", "ol", "li",
-		"h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code",
-		"b", "i", "div", "hr", "sub", "sup", // made by the editor or pasted into it
-		"img", "figure", "figcaption", "table", "thead", "tbody", "tr", "th", "td")
-	p.AllowAttrs("href", "title").OnElements("a")
-	p.AllowAttrs("src", "alt", "width", "height").OnElements("img")
-	AllowURLs(p)
-	return p
-}()
-
-// AllowURLs lets p keep web, mail, phone and relative links. It refuses javascript: and data:.
-func AllowURLs(p *bluemonday.Policy) {
-	p.AllowURLSchemes("http", "https", "mailto", "tel")
-	p.AllowRelativeURLs(true)
+// HTML returns what a template prints. A text that has no HTML is logged and left out.
+func (r RichText) HTML() template.HTML {
+	out, err := HTML(context.Background(), string(r))
+	if err != nil {
+		slog.Error("gotail: a rich text cannot be shown", "error", err)
+	}
+	return out
 }
 
-// Sanitize returns the HTML with everything outside Policy stripped.
-func Sanitize(html string) string { return Policy.Sanitize(html) }
+// Text returns the words that are shown, for the search index.
+func (r RichText) Text() string { return Words(string(r)) }
 
-// HTML returns sanitized HTML safe for template rendering.
-func (r RichText) HTML() template.HTML { return template.HTML(Sanitize(string(r))) }
+// Format turns what the editor in the admin stores into what the site shows. A project with
+// another editor (gotailAdmin.registerRichTextEditor) may store something else than HTML.
+type Format interface {
+	// HTML has to return safe HTML: nothing checks it afterwards.
+	HTML(ctx context.Context, stored string) (template.HTML, error)
+}
 
-// Text returns the words the HTML shows, for search indexing. Sanitizing drops the
-// contents of script and style elements.
-func (r RichText) Text() string { return stripTags(Sanitize(string(r))) }
+// StoredHTML is the format of the built-in editor: HTML that may refer to pages, documents
+// and images by id (see Resolve).
+type StoredHTML struct{}
 
-// stripTags removes tags and decodes common entities.
-func stripTags(s string) string {
+func (StoredHTML) HTML(ctx context.Context, stored string) (template.HTML, error) {
+	return Resolve(ctx, Sanitize(stored)), nil
+}
+
+type formatHolder struct{ Format }
+
+var defaultFormat atomic.Value // formatHolder
+
+// UseDefaultFormat sets the format for the whole process; nil restores StoredHTML.
+func UseDefaultFormat(f Format) {
+	if f == nil {
+		f = StoredHTML{}
+	}
+	defaultFormat.Store(formatHolder{f})
+}
+
+func init() { UseDefaultFormat(nil) }
+
+// HTML turns a stored text into what the site shows.
+func HTML(ctx context.Context, stored string) (template.HTML, error) {
+	if stored == "" {
+		return "", nil
+	}
+	return defaultFormat.Load().(formatHolder).HTML(ctx, stored)
+}
+
+// Words returns the words of a stored text, for the search index.
+func Words(stored string) string {
+	// Without resolvers: the words do not depend on where a link leads.
+	shown, err := HTML(streamfield.WithResolvers(context.Background(), streamfield.Resolvers{}), stored)
+	if err != nil {
+		return ""
+	}
 	var b strings.Builder
-	inTag := false
-	for _, r := range s {
-		switch {
-		case r == '<':
-			inTag = true
-			b.WriteRune(' ')
-		case r == '>':
-			inTag = false
-		case !inTag:
-			b.WriteRune(r)
+	tokens := html.NewTokenizer(strings.NewReader(string(shown)))
+	for tokens.Next() != html.ErrorToken {
+		if tok := tokens.Token(); tok.Type == html.TextToken {
+			b.WriteString(tok.Data)
+		} else if !inline[tok.Data] {
+			b.WriteByte(' ')
 		}
 	}
-	out := b.String()
-	out = strings.ReplaceAll(out, "&nbsp;", " ")
-	out = strings.ReplaceAll(out, "&amp;", "&")
-	out = strings.ReplaceAll(out, "&lt;", "<")
-	out = strings.ReplaceAll(out, "&gt;", ">")
-	out = strings.ReplaceAll(out, "&#39;", "'")
-	out = strings.ReplaceAll(out, "&quot;", `"`)
-	return strings.Join(strings.Fields(out), " ")
+	return strings.Join(strings.Fields(b.String()), " ")
 }
+
+var inline = map[string]bool{"a": true, "b": true, "code": true, "em": true, "i": true, "s": true, "strong": true, "sub": true, "sup": true, "u": true}

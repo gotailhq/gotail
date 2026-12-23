@@ -1,6 +1,9 @@
 package blocks
 
-import "github.com/gotailhq/gotail/core/streamfield"
+import (
+	"github.com/gotailhq/gotail/core/richtext"
+	"github.com/gotailhq/gotail/core/streamfield"
+)
 
 // metaView builds a BlockView from a block's metadata and its editor kind.
 func metaView(b streamfield.Block, kind string) streamfield.BlockView {
@@ -70,7 +73,9 @@ func (b DateTimeBlock) Describe() streamfield.BlockView {
 }
 
 func (b RichTextBlock) Describe() streamfield.BlockView {
-	return metaView(b, "rich_text")
+	v := metaView(b, "rich_text")
+	v.Words = richtext.Words
+	return v
 }
 
 func (b RawHTMLBlock) Describe() streamfield.BlockView {

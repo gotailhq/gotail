@@ -36,6 +36,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/core/redirect"
+	"github.com/gotailhq/gotail/core/richtext"
 	"github.com/gotailhq/gotail/core/search"
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
@@ -70,6 +71,9 @@ type Config struct {
 	// Cache holds derived state and is shared by the app's instances. Unset uses memory
 	// local to the process.
 	Cache cache.Cache
+	// RichText turns what a project's own rich text editor stores into HTML. Unset is for
+	// the built-in editor.
+	RichText richtext.Format
 	// AdminScripts and AdminStyles are URLs loaded on every admin page: a path this app
 	// serves, or an absolute URL.
 	AdminScripts []string
@@ -234,6 +238,7 @@ func New(cfg Config) (*App, error) {
 	page.UseDefaultCache(appCache)
 	rbac.UseDefaultCache(appCache)
 	page.SetDefaultBaseURL(cfg.BaseURL)
+	richtext.UseDefaultFormat(cfg.RichText)
 	storage := cfg.MediaStorage()
 	media.UseDefaultStorage(storage)
 	mediaStore := media.NewStore(db, storage)
