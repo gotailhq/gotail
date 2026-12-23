@@ -12,7 +12,7 @@ import type { Crumb, FieldView, PageRow, Review } from "../types";
 import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, UnsavedChangesDialog } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
+import { backTo, useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 import { publish as publishEvent, Slot, type FormScope } from "../extensions";
 import { FormActions, ScopedForm } from "../extension-actions";
 import { SEE_ONLY } from "../record-form";
@@ -34,7 +34,6 @@ function tabsOf(fields: FieldView[]): FieldTab[] {
 
 type FieldTab = { name: string; fields: FieldView[] };
 
-// The gap in pixels above the tab strip when a tab switch scrolls back to it.
 const TAB_STRIP_GAP = 12;
 
 export function PageEditPage() {
@@ -78,7 +77,7 @@ export function PageEditPage() {
   useSaveShortcut(save);
 
   const title = data?.page.title || "Page";
-  const list = data?.crumbs.at(-2)?.url ?? "/pages";
+  const list = backTo(data?.crumbs.at(-2)?.url ?? "/pages");
   useDocumentTitle(title);
 
   // Memoized, because a new object would refill the header slot on every keystroke.

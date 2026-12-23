@@ -7,7 +7,7 @@ import { useCan } from "./auth";
 import { FormActions, ScopedForm } from "./extension-actions";
 import type { ActionResource } from "./extensions";
 import { Field, fieldSections } from "./fields";
-import { useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "./hooks";
+import { backTo, useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "./hooks";
 import { TrashIcon } from "./icons";
 import { Asked, OthersNotice, useShared } from "./parallel";
 import { forgetApi, invalidateApi } from "./query";
@@ -210,7 +210,7 @@ export function RecordScreen({
                   icon={<TrashIcon className="size-4" />}
                   action={async () => {
                     await record.remove();
-                    nav(back);
+                    nav(backTo(back));
                   }}
                 />
               ) : undefined
@@ -221,7 +221,7 @@ export function RecordScreen({
                 {saveLabel}
               </Button>
             )}
-            <ActionButton to={back} variant="outline">
+            <ActionButton to={backTo(back)} variant="outline">
               {id ? "Back" : "Cancel"}
             </ActionButton>
           </FormActionBar>

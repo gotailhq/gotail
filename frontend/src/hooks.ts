@@ -1,19 +1,44 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useBlocker, type Blocker } from "react-router-dom";
+import { NavigationType, useBlocker, useLocation, useNavigationType, useSearchParams, type Blocker } from "react-router-dom";
 import { ApiError } from "./api";
 import { tabTitle } from "./brand";
 
-// The search box and the page number of a list. q follows the box after a pause, and starts
-// at page 1 again.
+let lastList = "";
+
+// backTo is the address of a list, with the search and the page that it was left with.
+export const backTo = (list: string) => (lastList.split("?")[0] === list.split("?")[0] ? lastList : list);
+
+// The search box and the page number of a list, which its address keeps. q follows the box
+// after a pause, and starts at page 1 again.
 export function useListSearch() {
-  const [query, setQuery] = useState("");
-  const [at, setAt] = useState({ q: "", page: 1 });
+  const { pathname, search, key } = useLocation();
+  const how = useNavigationType();
+  const [params, setParams] = useSearchParams();
+  const q = params.get("q") ?? "";
+  const page = Math.max(1, Math.trunc(Number(params.get("page"))) || 1);
+  const [query, setQuery] = useState(q);
+  const go = (q: string, page: number) =>
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        next.delete("q");
+        next.delete("page");
+        if (q) next.set("q", q);
+        if (page > 1) next.set("page", String(page));
+        return next;
+      },
+      { replace: true }
+    );
   useEffect(() => {
-    const t = setTimeout(() => setAt((a) => (a.q === query.trim() ? a : { q: query.trim(), page: 1 })), 300);
+    lastList = pathname + search;
+    if (how !== NavigationType.Replace) setQuery(q); // from a link, or the browser's Back
+  }, [key]);
+  useEffect(() => {
+    if (query.trim() === q) return;
+    const t = setTimeout(() => go(query.trim(), 1), 300);
     return () => clearTimeout(t);
   }, [query]);
-  const setPage = useCallback((page: number) => setAt((a) => ({ ...a, page })), []);
-  return { query, setQuery, ...at, setPage };
+  return { query, setQuery, q, page, setPage: (page: number) => go(q, page) };
 }
 
 export function useDocumentTitle(title?: string) {

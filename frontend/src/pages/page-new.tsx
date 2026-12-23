@@ -8,7 +8,7 @@ import type { FormScope } from "../extensions";
 import { Field } from "../fields";
 import { joinPath, slugify } from "../format";
 import { useFormState } from "../formstate";
-import { useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { backTo, useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "../hooks";
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
 import type { Crumb, FieldView } from "../types";
@@ -70,7 +70,7 @@ export function PageNewPage() {
   }
 
   const scope: FormScope = { resource: "pages", targets: [{ id: "new", label: form.values["title"] || "New page", type: form.values["content_type"] }], data: form.data, save };
-  const back = crumbs[crumbs.length - 1].url ?? "/pages";
+  const back = backTo(crumbs[crumbs.length - 1].url ?? "/pages");
 
   return (
     <div>

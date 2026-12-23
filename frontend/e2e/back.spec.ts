@@ -1,0 +1,37 @@
+import { expect, test } from "./site";
+
+test("a list keeps its search and its page when you come back to it", async ({ page, cms }) => {
+  for (let i = 0; i < 23; i++) await cms.snippet("authors", { Name: `Ferry ${String(i).padStart(2, "0")}` });
+  await cms.snippet("authors", { Name: "Crane" });
+  await page.goto("./snippets/authors");
+  const box = page.getByRole("searchbox");
+  const entry = (name: string) => page.getByRole("link", { name, exact: true });
+  await box.fill("ferry ");
+  await expect(page.getByText("23 entries found")).toBeVisible();
+  await expect(box).toHaveValue("ferry "); // what is typed stays as it is
+  await page.getByRole("button", { name: "2", exact: true }).click();
+  await expect(page).toHaveURL(/authors\?q=ferry&page=2$/);
+
+  for (const back of [() => page.goBack(), () => page.getByRole("button", { name: "Back", exact: true }).click()]) {
+    await entry("Ferry 22").click();
+    await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Ferry 22");
+    await back();
+    await expect(entry("Ferry 22")).toBeVisible();
+    await expect(box).toHaveValue("ferry");
+  }
+
+  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Snippets" }).click();
+  await page.getByRole("link", { name: "Authors" }).first().click();
+  await expect(box).toHaveValue("");
+  await expect(page.getByText("24 entries")).toBeVisible();
+});
+
+test("the sidebar leads to the whole list, also from a search in it", async ({ page, cms }) => {
+  const title = await cms.field(await cms.page(), "title");
+  await cms.page();
+  await page.goto(`./pages?q=${encodeURIComponent(title)}`);
+  await expect(page.getByText("1 page found")).toBeVisible();
+  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Pages" }).click();
+  await expect(page.getByRole("searchbox")).toHaveValue("");
+  await expect(page.getByText(/found$/)).toHaveCount(0);
+});
