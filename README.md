@@ -133,15 +133,6 @@ app.RegisterPageType(&models.HomePage{})
 app.Setup()
 ```
 
-For formatted text use `richtext.RichText`. The editor offers everything by default, and you can narrow it down for each field:
-
-```go
-Body  richtext.RichText `json:"body" gotail:"without=table|image"`        // everything but these
-Intro richtext.RichText `json:"intro" gotail:"features=bold|italic|link"` // only these
-```
-
-The features are `h2`, `h3`, `h4`, `bold`, `italic`, `underline`, `strikethrough`, `code`, `superscript`, `subscript`, `link`, `ul`, `ol`, `blockquote`, `code-block`, `image`, `table`, `hr`, `html` for the button that shows the source, and the `key` of every action you add with [`registerRichTextAction`](#admin-extensions).
-
 ### Snippets
 
 Snippets are reusable, multi-row content records that can be edited in the admin and referenced by pages or StreamField blocks. An example:
@@ -203,6 +194,21 @@ func (SiteSettings) Defaults() map[string]any {
 ```
 
 Register with `app.RegisterSetting(&SiteSettings{})`, before `Setup`.
+
+
+### Rich text
+
+`richtext.RichText` is a field for formatted text, in pages, snippets and settings. By default the editor offers everything it has, but you can narrow it down for each field:
+
+```go
+Body  richtext.RichText `json:"body"`
+Story richtext.RichText `json:"story" gotail:"without=table|image"`       // everything but these
+Intro richtext.RichText `json:"intro" gotail:"features=bold|italic|link"` // only these
+```
+
+In a template it is printed with `{{.Body.HTML}}`.
+
+The features are `h2`, `h3`, `h4`, `bold`, `italic`, `underline`, `strikethrough`, `code`, `superscript`, `subscript`, `link`, `ul`, `ol`, `blockquote`, `code-block`, `image`, `table`, `hr`, `html` for the button that shows the source, and the `key` of every action you add with [`registerRichTextAction`](#admin-extensions).
 
 
 ### StreamField
