@@ -31,9 +31,9 @@ import { SnippetsListPage } from "./pages/snippets-list";
 import { UserDetailPage } from "./pages/user-detail";
 import { UserFormPage } from "./pages/user-form";
 import { UsersListPage } from "./pages/users-list";
+import { ScreenHolder } from "./query";
 
-// Screens are not loaded lazily: each is only a few kB, so a request would cost more than
-// it saves.
+// Screens are not loaded lazily: each is only a few kB.
 
 // Fresh gives each address its own screen. The router reuses the element of a route, so what
 // was typed or opened on one page would otherwise carry over to the next.
@@ -67,6 +67,7 @@ export const router = createBrowserRouter(
       children: [
         {
           errorElement: <ScreenErrorPage />,
+          element: <ScreenHolder><Outlet /></ScreenHolder>,
           children: [
             { index: true, element: <DashboardPage /> },
             { path: "pages", element: gate(PERM.pageView, <PagesListPage />) },

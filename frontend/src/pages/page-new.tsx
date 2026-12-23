@@ -10,7 +10,7 @@ import { Field } from "../fields";
 import { joinPath, slugify } from "../format";
 import { useFieldValue, useFormState } from "../formstate";
 import { backTo, useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "../hooks";
-import { invalidateApi, useApiQuery } from "../query";
+import { invalidateApi, useScreenQuery } from "../query";
 import { useToast } from "../toast";
 import type { Crumb, FieldView } from "../types";
 import { ActionButton, FormActionBar, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
@@ -20,7 +20,7 @@ type Form = { fields: FieldView[]; crumbs: Crumb[]; parent_url: string };
 // ?parent=<id> says where the page goes. Without it the server suggests a place.
 export function PageNewPage() {
   const [parent, setParent] = useState(useSearchParams()[0].get("parent"));
-  const { data, error, refetch, isPlaceholderData } = useApiQuery<Form>(`/pages/new${parent === null ? "" : `?parent=${parent}`}`, {
+  const { data, error, refetch, isPlaceholderData } = useScreenQuery<Form>(`/pages/new${parent === null ? "" : `?parent=${parent}`}`, {
     placeholderData: keepPreviousData,
   });
   const can = useCan();

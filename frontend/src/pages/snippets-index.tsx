@@ -3,12 +3,12 @@ import { typeIcon } from "../cards";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { PlusIcon, SnippetIcon } from "../icons";
 import { ListTable } from "../list";
-import { useApiQuery } from "../query";
+import { useScreenQuery } from "../query";
 import type { TypeEntry } from "../types";
 import { EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
 
 export function SnippetsIndexPage() {
-  const { data, error, refetch } = useApiQuery<{ types: TypeEntry[] }>("/snippet-types?counts=true", { staleTime: 0 });
+  const { data, error, refetch } = useScreenQuery<{ types: TypeEntry[] }>("/snippet-types?counts=true", { staleTime: 0 });
   const types = data?.types.filter((t) => !t.direct); // those have a sidebar entry of their own
   const failure = useFailure(error, "Failed to load snippets");
   useDocumentTitle("Snippets");

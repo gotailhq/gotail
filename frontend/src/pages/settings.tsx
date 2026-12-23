@@ -3,7 +3,7 @@ import { useSettingTypes } from "../blocks/chooserdata";
 import { CardGrid, LinkCard, typeIcon } from "../cards";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { GlobeIcon, GroupsIcon, HistoryIcon, LinkIcon, SettingsIcon } from "../icons";
-import { useApiQuery } from "../query";
+import { useScreenQuery } from "../query";
 import { FailureBanner, PageHeader } from "../ui";
 
 const SECTIONS: [name: string, to: string, title: string, icon: ReactNode, text: string][] = [
@@ -15,7 +15,7 @@ const SECTIONS: [name: string, to: string, title: string, icon: ReactNode, text:
 
 export function SettingsPage() {
   useDocumentTitle("Settings");
-  const { data, error, refetch } = useApiQuery<Record<string, boolean>>("/settings");
+  const { data, error, refetch } = useScreenQuery<Record<string, boolean>>("/settings");
   const failure = useFailure(error, "Failed to load settings");
   const types = useSettingTypes().filter((t) => !t.direct);
   const sections = SECTIONS.filter(([name]) => data?.[name]);

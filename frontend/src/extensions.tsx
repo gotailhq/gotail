@@ -244,6 +244,8 @@ function changed() {
   for (const l of listeners) l();
 }
 
+export const ownTextEditor = () => registry.richTextEditor;
+
 function snapshot() {
   return registry;
 }

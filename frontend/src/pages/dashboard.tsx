@@ -5,7 +5,7 @@ import { formatDateTime, parseServerTime, timeAgo } from "../format";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { FileIcon, HistoryIcon, ImageIcon, PagesIcon } from "../icons";
 import { ListTable } from "../list";
-import { useApiQuery } from "../query";
+import { useScreenQuery } from "../query";
 import { useReviews } from "../review";
 import type { PageRow, Review } from "../types";
 import { ActionButton, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader, PageStatus, SectionTitle } from "../ui";
@@ -17,7 +17,7 @@ export function DashboardPage() {
   const { user } = useAuth();
   const can = useCan();
   useDocumentTitle("Dashboard");
-  const { data, error, refetch } = useApiQuery<Dash>("/dashboard", { staleTime: 0 });
+  const { data, error, refetch } = useScreenQuery<Dash>("/dashboard", { staleTime: 0 });
   const failure = useFailure(error, "Failed to load the dashboard");
   const reviews = useReviews();
   return (

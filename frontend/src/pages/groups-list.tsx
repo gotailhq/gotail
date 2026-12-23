@@ -6,7 +6,7 @@ import { count } from "../format";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { GroupsIcon, PlusIcon } from "../icons";
 import { EditLink, ListTable } from "../list";
-import { invalidateApi, useApiQuery } from "../query";
+import { invalidateApi, useScreenQuery } from "../query";
 import { useToast } from "../toast";
 import type { RoleRow } from "../types";
 import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
@@ -23,7 +23,7 @@ function reachOf(role: RoleRow) {
 export function GroupsListPage() {
   const toast = useToast();
   useDocumentTitle("Groups");
-  const { data, error, refetch } = useApiQuery<{ roles: RoleRow[] }>("/roles");
+  const { data, error, refetch } = useScreenQuery<{ roles: RoleRow[] }>("/roles");
   const failure = useFailure(error, "Failed to load groups");
 
   async function remove(role: RoleRow) {

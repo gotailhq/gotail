@@ -5,7 +5,7 @@ import { RowActions } from "../extension-actions";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { GlobeIcon, PlusIcon } from "../icons";
 import { EditLink, ListTable } from "../list";
-import { invalidateApi, useApiQuery } from "../query";
+import { invalidateApi, useScreenQuery } from "../query";
 import { useToast } from "../toast";
 import type { SiteRow } from "../types";
 import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
@@ -13,7 +13,7 @@ import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, Mute
 export function SitesListPage() {
   const toast = useToast();
   useDocumentTitle("Sites");
-  const { data, error, refetch } = useApiQuery<{ sites: SiteRow[] }>("/sites");
+  const { data, error, refetch } = useScreenQuery<{ sites: SiteRow[] }>("/sites");
   const failure = useFailure(error, "Failed to load sites");
 
   async function remove(site: SiteRow) {

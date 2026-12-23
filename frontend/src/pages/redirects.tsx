@@ -6,7 +6,7 @@ import { RowActions } from "../extension-actions";
 import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
 import { LinkIcon, PlusIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable } from "../list";
-import { invalidateApi, useApiQuery } from "../query";
+import { invalidateApi, useScreenQuery } from "../query";
 import { useToast } from "../toast";
 import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
 
@@ -31,7 +31,7 @@ export type RedirectRow = {
 export function RedirectsPage() {
   const toast = useToast();
   useDocumentTitle("Redirects");
-  const { data, error, refetch } = useApiQuery<{ redirects: RedirectRow[] }>("/redirects");
+  const { data, error, refetch } = useScreenQuery<{ redirects: RedirectRow[] }>("/redirects");
   const failure = useFailure(error, "Failed to load redirects");
   const search = useListSearch();
 

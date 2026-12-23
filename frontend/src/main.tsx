@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import "./index.css";
 import { App } from "./app";
+import { loadEditor } from "./blocks/richtext";
 import { load } from "./lazy-controls";
 
 createRoot(document.getElementById("root")!).render(
@@ -11,5 +12,7 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>
 );
 
-// Now, because the next deploy takes the file away from a tab that stays open.
-setTimeout(() => load().catch(() => undefined), 1000);
+// Now, because the next deploy takes these files away from a tab that stays open.
+setTimeout(() => {
+  for (const part of [load, loadEditor]) part().catch(() => undefined);
+}, 1000);

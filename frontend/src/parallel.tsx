@@ -4,11 +4,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@heroui/react";
 import { ApiError } from "./api";
+import { loadEditor } from "./blocks/richtext";
 import { ChangesDialog } from "./changes";
 import { andList, parseServerTime, timeAgo } from "./format";
 import { useFormState, type FormState } from "./formstate";
 import { usePoll } from "./hooks";
-import { answerApi, stopApi, useApiQuery } from "./query";
+import { answerApi, stopApi, useScreenQuery } from "./query";
 import { useToast } from "./toast";
 import type { FieldView } from "./types";
 import { BarNotice } from "./ui";
@@ -37,7 +38,7 @@ function news({ changed }: Shared, noun: string): string {
 }
 
 export function useShared<D extends Shared>(path: string, noun: string, options: (data?: D) => Options) {
-  const { data: newest, error, refetch } = useApiQuery<D>(path);
+  const { data: newest, error, refetch } = useScreenQuery<D>(path, {}, (d) => d.fields.some((f) => f.kind === "rich_text" || f.kind === "stream") && loadEditor());
   // The answer that the fields on the screen are from. now has it before React has drawn it.
   const [seen, setSeen] = useState(newest);
   const now = useRef(seen);

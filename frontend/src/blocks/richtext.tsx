@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RichTextActions } from "../extension-actions";
-import { extras, guard, useRegistry, type RichText, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
+import { extras, guard, ownTextEditor, useRegistry, type RichText, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
 import { useLatest } from "../hooks";
 import type { Features } from "../types";
 import { ErrorBanner } from "../ui";
@@ -13,21 +13,14 @@ import { ImageDialog, LinkDialog, lookUp } from "./link-dialogs";
 export const ReadOnly = createContext(false);
 
 let builtIn: RichTextEditorSpec | undefined;
+export const loadEditor = async () => ownTextEditor() ?? (builtIn ??= (await import("../tiptap/editor")).editor);
 
 function useSpec() {
   const own = useRegistry().richTextEditor;
   const [loaded, setLoaded] = useState(builtIn);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (own || loaded) return;
-    void (async () => {
-      try {
-        builtIn = (await import("../tiptap/editor")).editor;
-        setLoaded(builtIn);
-      } catch {
-        setFailed(true);
-      }
-    })();
+    if (!own && !loaded) loadEditor().then(setLoaded, () => setFailed(true));
   }, [own, loaded]);
   return { spec: own ?? loaded, failed };
 }
