@@ -20,7 +20,7 @@ export function UserFormPage() {
       target={{ resource: "users", label: record.form.values["email"] || "New account" }}
       back="/users"
       heading="Account"
-      note={<MutedText>GoTail sends no email. Give the person the address of the admin and the password yourself.</MutedText>}
+      note={<MutedText>The admin sends no email. Give the person the address of the admin and the password yourself.</MutedText>}
     />
   );
 }

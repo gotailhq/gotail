@@ -6,7 +6,7 @@ import { Link, useLocation } from "react-router-dom";
 import { ExtensionIcon, useRegistry, useScreenWatch } from "./extensions";
 import { Button } from "@heroui/react";
 import { PERM, useAuth, useCan, type User } from "./auth";
-import { mark } from "./brand";
+import { mark, name as brandName } from "./brand";
 import { initials } from "./format";
 import { useSettingTypes, useSnippetTypes } from "./blocks/chooserdata";
 import { typeIcon } from "./cards";
@@ -186,8 +186,8 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
         >
           <img src={mark} alt="" width={56} height={56} className="size-14 shrink-0 object-contain" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-xl leading-tight font-semibold tracking-tight text-white">GoTail</span>
-            {siteName && (
+            <span className="block truncate text-xl leading-tight font-semibold tracking-tight text-white">{brandName}</span>
+            {siteName && siteName !== brandName && (
               <span className="block truncate text-xs text-zinc-400" title={siteName}>
                 {siteName}
               </span>
@@ -280,9 +280,9 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
           </Button>
           <span className="flex items-center gap-2 font-semibold">
             <img src={mark} alt="" width={32} height={32} className="size-8 object-contain" />
-            GoTail
+            {brandName}
           </span>
-          {siteName && <span className="truncate text-sm text-muted">{siteName}</span>}
+          {siteName && siteName !== brandName && <span className="truncate text-sm text-muted">{siteName}</span>}
         </header>
 
         {/* The content column takes the free space, so the bar's slot below it sits on the

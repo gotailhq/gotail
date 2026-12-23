@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker, type Blocker } from "react-router-dom";
 import { ApiError } from "./api";
+import { tabTitle } from "./brand";
 
 // The search box and the page number of a list. q follows the box after a pause, and starts
 // at page 1 again.
@@ -15,12 +16,11 @@ export function useListSearch() {
   return { query, setQuery, ...at, setPage };
 }
 
-// Sets the browser tab title: "Pages · GoTail admin".
 export function useDocumentTitle(title?: string) {
   useEffect(() => {
     if (!title) return;
     const previous = document.title;
-    document.title = `${title} · GoTail admin`;
+    document.title = `${title} · ${tabTitle}`;
     return () => {
       document.title = previous;
     };

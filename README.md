@@ -409,6 +409,8 @@ Everything is explicit, in your code — the framework reads no environment vari
 | `LoginRateLimitMax` | Failed sign-ins before an account has to wait | `5` |
 | `DisableLoginRateLimit` | Never makes an account wait | `false` |
 | `SiteName` | Name shown across the admin | `GoTail` |
+| `AdminName` | Your own name for the admin, in place of "GoTail" | — |
+| `AdminLogo` | URL of your own logo for the admin, such as `/static/logo.svg` | — |
 | `MediaDir` | Upload directory on disk | `media` |
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
 | `BaseURL` | Public base URL, used for sitemap and robots | — |

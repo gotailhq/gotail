@@ -6,7 +6,7 @@ import { Link, useHref, useLinkClickHandler, useNavigate } from "react-router-do
 import { Alert, AlertDialog, Button, Card, Chip, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, TypographyRoot } from "@heroui/react";
 import type { Failure } from "./hooks";
 import type { Crumb } from "./types";
-import { logo, mark } from "./brand";
+import { logo, mark, name as brandName } from "./brand";
 import { ApiError } from "./api";
 import { count } from "./format";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon, TrashIcon, WarningIcon } from "./icons";
@@ -606,10 +606,10 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
       />
       <Card className="relative w-full max-w-sm">
         <Card.Header className="items-center text-center">
-          <img src={logo} alt="GoTail" width={96} height={96} className="mx-auto size-24 object-contain dark:hidden" />
-          <span className="hidden text-2xl font-semibold tracking-tight dark:block">
-            <img src={mark} alt="" width={72} height={72} className="mx-auto size-18 object-contain" />
-            GoTail
+          {logo && <img src={logo} alt={brandName} width={96} height={96} className="mx-auto size-24 object-contain dark:hidden" />}
+          <span className={`text-2xl font-semibold tracking-tight ${logo ? "hidden dark:block" : "block"}`}>
+            <img src={mark} alt="" width={72} height={72} className="mx-auto mb-1 size-18 object-contain" />
+            {brandName}
           </span>
           <Card.Title className="mt-3">{title}</Card.Title>
           {subtitle && <Card.Description>{subtitle}</Card.Description>}

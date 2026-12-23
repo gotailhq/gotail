@@ -201,11 +201,11 @@ func (x *adminExtras) serve(w http.ResponseWriter, r *http.Request, path string)
 	return true
 }
 
-// key is the shell's cache key. Apps in one process can have different shells.
-func (x *adminExtras) key(siteName string) string {
+// key is part of the shell's cache key: apps in one process can have different shells.
+func (x *adminExtras) key() string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	return siteName + "\x00" + x.digest
+	return x.digest
 }
 
 // csp is DefaultAdminCSP plus the origins of scripts, style sheets and images from elsewhere.

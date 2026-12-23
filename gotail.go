@@ -3,6 +3,7 @@
 package gotail
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -52,6 +53,10 @@ type Config struct {
 	DB *gorm.DB
 	// SiteName is the human-readable site name shown in the admin chrome.
 	SiteName string
+	// AdminName and AdminLogo take the place of GoTail's name and picture in the admin. The
+	// logo is a URL like "/static/logo.svg", seen on dark and on light backgrounds.
+	AdminName string
+	AdminLogo string
 	// SecretKey is required: a long random string, such as the one `gotail init` writes.
 	// It ties each session to its account's password, so changing it ends every session.
 	SecretKey string
@@ -174,7 +179,7 @@ func New(cfg Config) (*App, error) {
 		return nil, err
 	}
 	if cfg.SiteName == "" {
-		cfg.SiteName = "GoTail"
+		cfg.SiteName = cmp.Or(cfg.AdminName, "GoTail")
 	}
 	if cfg.MediaDir == "" {
 		cfg.MediaDir = "media"
@@ -240,7 +245,7 @@ func New(cfg Config) (*App, error) {
 
 	extras := newAdminExtras(cfg.Debug)
 	extras.addURLs(cfg.AdminScripts, cfg.AdminStyles)
-	extras.images = []string{mediaStore.FileURL("image")}
+	extras.images = []string{mediaStore.FileURL("image"), cfg.AdminLogo}
 
 	app := &App{
 		cfg:        cfg,
@@ -836,7 +841,8 @@ func (a *App) setupNoRoute() {
 	if !a.fallbacksWired.CompareAndSwap(false, true) {
 		return
 	}
-	spa := func(w http.ResponseWriter, r *http.Request) { serveSPA(w, r, a.cfg.SiteName, a.extras) }
+	shown := brand{site: a.cfg.SiteName, name: a.cfg.AdminName, logo: a.cfg.AdminLogo}
+	spa := func(w http.ResponseWriter, r *http.Request) { serveSPA(w, r, shown, a.extras) }
 	a.mux.HandleFunc("/admin/", spa)
 	a.mux.HandleFunc("/admin", spa)
 }

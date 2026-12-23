@@ -316,10 +316,11 @@ func TestAPIOnlyMode(t *testing.T) {
 	}
 }
 
-func TestShellEscapesSiteName(t *testing.T) {
+func TestShellEscapesTheBrand(t *testing.T) {
 	page.ResetPageTypes()
 
-	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir()})
+	app, err := New(Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir(),
+		AdminName: `"Bob" & Co`, AdminLogo: `https://cdn.example.com/bob.svg?a="b"`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,9 +332,18 @@ func TestShellEscapesSiteName(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("shell status = %d", w.Code)
 	}
-	const want = `name="gotail-site" content="Bob&#39;s &#34;Site&#34; &lt;b&gt;"`
-	if !strings.Contains(w.Body.String(), want) {
-		t.Errorf("the site name is not escaped into the shell:\n%s", w.Body.String())
+	for _, want := range []string{
+		`name="gotail-site" content="Bob&#39;s &#34;Site&#34; &lt;b&gt;"`,
+		`name="gotail-brand" content="&#34;Bob&#34; &amp; Co" data-logo="https://cdn.example.com/bob.svg?a=&#34;b&#34;"`,
+		`<title>&#34;Bob&#34; &amp; Co</title>`,
+		`<link rel="icon" href="https://cdn.example.com/bob.svg?a=&#34;b&#34;" />`,
+	} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("the shell lacks %s:\n%s", want, w.Body.String())
+		}
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "blob: https://cdn.example.com;") {
+		t.Errorf("the policy blocks the logo: %s", csp)
 	}
 }
 

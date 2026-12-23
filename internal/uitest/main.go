@@ -115,12 +115,19 @@ func (movie) Defaults() map[string]any         { return nil }
 func main() {
 	noAudit := flag.Bool("no-audit", false, "turn the audit log off")
 	empty := flag.Bool("empty", false, "create no superuser")
+	branded := flag.Bool("brand", false, "give the admin a name and a logo of its own")
 	flag.Parse()
 	dir, err := os.MkdirTemp("", "gotail-uitest-")
 	check(err)
 	db, err := gorm.Open(sqlite.Open(filepath.Join(dir, "site.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	check(err)
+	name, logo := "", ""
+	if *branded {
+		name, logo = "Harbour CMS", "/favicon.ico"
+	}
 	app, err := gotail.New(gotail.Config{
+		AdminName:    name,
+		AdminLogo:    logo,
 		DB:           db,
 		SiteName:     "UI test",
 		SecretKey:    "a secret key that only the browser tests use",

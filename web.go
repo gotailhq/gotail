@@ -75,17 +75,30 @@ func buildBundle() {
 	shellBase = []byte(strings.ReplaceAll(string(html), `"/admin/assets/`, `"/admin/assets/`+buildID+`/`))
 }
 
-// siteMeta is the empty tag in frontend/index.html that the site's name goes into.
-const siteMeta = `name="gotail-site" content=""`
+// brand is what the sign-in screen shows before there is a session.
+type brand struct{ site, name, logo string }
 
-// theShell returns the build id, one app's index.html and its ETag. The site's name is in
-// it because the sign-in screen needs it before there is a session.
-func theShell(siteName string, extras *adminExtras) (string, []byte, string) {
+// write fills in the empty tags of frontend/index.html.
+func (b brand) write(html []byte) []byte {
+	fill := []string{`name="gotail-site" content=""`, `name="gotail-site" content="` + template.HTMLEscapeString(b.site) + `"`}
+	if b.name != "" {
+		name := template.HTMLEscapeString(b.name)
+		fill = append(fill, `name="gotail-brand" content=""`, `name="gotail-brand" content="`+name+`"`, "<title>GoTail admin</title>", "<title>"+name+"</title>")
+	}
+	if b.logo != "" {
+		logo := template.HTMLEscapeString(b.logo)
+		fill = append(fill, `data-logo=""`, `data-logo="`+logo+`"`, `<link rel="icon" href="/admin/favicon.ico" />`, `<link rel="icon" href="`+logo+`" />`)
+	}
+	return []byte(strings.NewReplacer(fill...).Replace(string(html)))
+}
+
+// theShell returns the build id, one app's index.html and its ETag.
+func theShell(shown brand, extras *adminExtras) (string, []byte, string) {
 	bundleOnce.Do(buildBundle)
-	key := siteName
+	key := fmt.Sprintf("%q", shown)
 	base := shellBase
 	if extras != nil {
-		key = extras.key(siteName)
+		key += extras.key()
 		if extras.dev {
 			base = shellDev
 		}
@@ -94,8 +107,7 @@ func theShell(siteName string, extras *adminExtras) (string, []byte, string) {
 		s := v.(shell)
 		return buildID, s.html, s.etag
 	}
-	html := bytes.Replace(base, []byte(siteMeta),
-		[]byte(`name="gotail-site" content="`+template.HTMLEscapeString(siteName)+`"`), 1)
+	html := shown.write(base)
 	if extras != nil {
 		html = extras.inject(html)
 	}
@@ -115,7 +127,7 @@ func setAdminCSP(w http.ResponseWriter, extras *adminExtras) {
 
 // serveSPA serves the admin's assets, and index.html for every other /admin path so that
 // the client-side router can handle it.
-func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *adminExtras) {
+func serveSPA(w http.ResponseWriter, r *http.Request, shown brand, extras *adminExtras) {
 	setAdminCSP(w, extras)
 	rel := ""
 	switch p := r.URL.Path; {
@@ -124,7 +136,7 @@ func serveSPA(w http.ResponseWriter, r *http.Request, siteName string, extras *a
 	case strings.HasPrefix(p, "/admin/"):
 		rel = strings.TrimPrefix(p, "/admin/")
 	}
-	id, html, etag := theShell(siteName, extras)
+	id, html, etag := theShell(shown, extras)
 
 	if strings.HasPrefix(rel, "ext/") && extras != nil && extras.serve(w, r, rel) {
 		return
