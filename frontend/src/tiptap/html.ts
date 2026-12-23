@@ -115,10 +115,19 @@ export function piece(html: string, schema: Schema, allows: Allows): Fragment {
   return content.content.some((node) => node.isBlock) ? content : contentOf(`<span>${html.replace(/[ \t\r\n\f]+/g, " ")}</span>`, true);
 }
 
+const written = new WeakMap<Doc, string>(); // an unchanged block stays the same object
+
 // write returns the shortest HTML: no <p> in an item or a cell that has only one.
 export function write(doc: Doc): string {
+  const blocks = [...doc.children];
+  while (blocks.at(-1)?.type.name === "paragraph" && blocks.at(-1)!.childCount === 0) blocks.pop();
+  for (const block of blocks) if (!written.has(block)) written.set(block, writeBlock(block));
+  return blocks.map((block) => written.get(block)).join("");
+}
+
+function writeBlock(block: Doc): string {
   const { body } = document.implementation.createHTMLDocument();
-  body.append(DOMSerializer.fromSchema(doc.type.schema).serializeFragment(doc.content, { document: body.ownerDocument }));
+  body.append(DOMSerializer.fromSchema(block.type.schema).serializeNode(block, { document: body.ownerDocument }));
   for (const box of body.querySelectorAll("li, td, th")) {
     const paragraphs = [...box.children].filter((child) => child.localName === "p");
     if (paragraphs.length === 1 && paragraphs[0] === box.firstChild) paragraphs[0].replaceWith(...paragraphs[0].childNodes);
@@ -130,7 +139,6 @@ export function write(doc: Doc): string {
     const [first] = table.rows;
     if ([...first.cells].every((cell) => cell.localName === "th")) table.createTHead().append(first);
   }
-  while (body.lastChild instanceof HTMLParagraphElement && !body.lastChild.hasChildNodes()) body.lastChild.remove();
   // An empty line would have no height on the site.
   for (const p of body.querySelectorAll("p:empty")) p.append(document.createElement("br"));
   return body.innerHTML;

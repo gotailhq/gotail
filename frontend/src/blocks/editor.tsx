@@ -1,14 +1,14 @@
 // BlockEditor edits one block, and StreamEditor the list of blocks of a stream field. They
 // share a file because each contains the other.
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Header, Input, Label, ListBox, Select } from "@heroui/react";
 import type { BlockField, BlockView } from "../types";
 import { PrimitiveEditor } from "./primitives";
 import { RichTextEditor } from "./richtext";
 import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
 import { RawJsonEditor } from "./rawjson";
-import { ExtensionBlockEditor, useBlockEditor } from "../extensions";
+import { ExtensionBlockEditor, useBlockEditor, useLatest } from "../extensions";
 import { defaultBlockValue, initialBlockValue, type StreamItem } from "./streamfield";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { originsOf } from "../mergeblocks";
@@ -187,6 +187,62 @@ const EASE = "cubic-bezier(0.165, 0.84, 0.44, 1)";
 const reduceMotion =
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+type Card = {
+  uid: number;
+  item: StreamItem;
+  act: { current: { move: (uid: number, by: number) => void; remove: (uid: number) => void; toggle: (uid: number) => void; change: (uid: number, value: unknown) => void } };
+};
+
+// Memoized, as is CardBody: a key in one block must not draw all the others again.
+const CardHeader = memo(function CardHeader({ uid, item, label, isFirst, isLast, isCollapsed, isDragging, act }: Card & {
+  label: string;
+  isFirst: boolean;
+  isLast: boolean;
+  isCollapsed: boolean;
+  isDragging: boolean;
+}) {
+  return (
+    <div
+      data-block-header
+      className={`flex items-center justify-between gap-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
+        isCollapsed ? "" : "mb-2"
+      }`}
+    >
+      <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+        <span
+          data-drag-grip
+          // Dragging must not select text.
+          onMouseDown={(e) => e.preventDefault()}
+          className={`grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded text-muted select-none ${isDragging ? "cursor-grabbing" : ""}`}
+          title="Drag to reorder"
+        >
+          <GripIcon className="size-4" />
+        </span>
+        <button
+          type="button"
+          onClick={() => act.current.toggle(uid)}
+          aria-expanded={!isCollapsed}
+          title={isCollapsed ? "Expand block" : "Collapse block"}
+          className="min-w-0 cursor-pointer truncate text-left hover:text-accent-soft-foreground"
+        >
+          {label}
+        </button>
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        <BlockActions block={{ id: uid, label, type: item.type, value: item }} />
+        <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
+        <IconAction label="Move down" icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />
+        <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} onPress={() => act.current.remove(uid)} />
+      </span>
+    </div>
+  );
+});
+
+const CardBody = memo(function CardBody({ uid, item, view, excludePageId, act }: Card & { view?: BlockView; excludePageId: number }) {
+  if (!view) return <p className="mt-2 text-xs text-danger-soft-foreground">Unknown block type “{item.type}”</p>;
+  return <BlockEditor view={view} value={item.value ?? initialBlockValue(view)} excludePageId={excludePageId} onChange={(value) => act.current.change(uid, value)} />;
+});
+
 export function StreamEditor({
   allowed,
   items,
@@ -205,7 +261,6 @@ export function StreamEditor({
   // drag image cannot be styled and is unreliable.
   const [dragUid, setDragUid] = useState<number | null>(null);
   const [dragSize, setDragSize] = useState<{ w: number; h: number } | null>(null);
-  // Cards playing their exit animation, before they are removed.
   const [leaving, setLeaving] = useState<Set<number>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
 
@@ -219,6 +274,7 @@ export function StreamEditor({
   }
   const { uids } = known;
   const send = (items: StreamItem[], uids: number[]) => {
+    [itemsRef.current, uidsRef.current] = [items, uids];
     setKnown({ items, uids });
     onChange(items);
   };
@@ -272,8 +328,7 @@ export function StreamEditor({
   // The FLIP pass. Positions are relative to the document, so that scrolling is not a
   // move.
   useLayoutEffect(() => {
-    itemsRef.current = items;
-    uidsRef.current = uids;
+    [itemsRef.current, uidsRef.current] = [known.items, uids];
     if (notOnScreen()) {
       resyncNext.current = true;
       return;
@@ -365,7 +420,7 @@ export function StreamEditor({
     if (!view) return;
     const uid = ++uidCounter.current;
     captureFlipOrigins();
-    send([...items, { type: view.type, value: initialBlockValue(view) }], [...uids, uid]);
+    send([...known.items, { type: view.type, value: initialBlockValue(view) }], [...uids, uid]);
     requestAnimationFrame(() => {
       cardEls.current.get(uid)?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select")?.focus();
     });
@@ -387,18 +442,23 @@ export function StreamEditor({
     }, reduceMotion ? 0 : EXIT_MS);
   };
 
-  const move = (fromUid: number, toUid: number) => {
-    const from = uids.indexOf(fromUid);
-    const to = uids.indexOf(toUid);
-    if (from === -1 || to === -1 || from === to) return;
+  const move = (uid: number, by: number) => {
+    const from = uids.indexOf(uid);
+    const to = from + by;
+    if (from === -1 || to < 0 || to >= uids.length) return;
     captureFlipOrigins();
     const moved = <T,>(list: T[]) => {
       const next = [...list];
       next.splice(to, 0, ...next.splice(from, 1));
       return next;
     };
-    send(moved(items), moved(uids));
+    send(moved(known.items), moved(uids));
   };
+
+  const change = (uid: number, value: unknown) =>
+    send(itemsRef.current.map((item, i) => (uidsRef.current[i] === uid ? { type: item.type, value } : item)), uidsRef.current);
+
+  const act = useLatest({ move, remove: removeAt, toggle: toggleCollapsed, change });
 
   // Move the dragged card to the slot nearest its centre. It has to pass a neighbour's
   // middle by SNAP_MARGIN, or it would flicker between two slots there. The order is read
@@ -530,7 +590,7 @@ export function StreamEditor({
         </div>
       )}
       <ol className="space-y-3">
-        {items.map((item, i) => {
+        {known.items.map((item, i) => {
           const uid = uids[i];
           const view = allowed.find((b) => b.type === item.type);
           const isDragging = dragUid === uid;
@@ -588,72 +648,29 @@ export function StreamEditor({
                     : "border-border bg-surface shadow-sm"
                 } ${isLeaving ? "block-exit" : ""}`}
               >
-              <div
-                data-block-header
-                className={`flex items-center justify-between gap-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
-                  isCollapsed ? "" : "mb-2"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-                  <span
-                    data-drag-grip
-                    // Dragging must not select text.
-                    onMouseDown={(e) => e.preventDefault()}
-                    className={`grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded text-muted select-none ${
-                      dragUid === uid ? "cursor-grabbing" : ""
-                    }`}
-                    title="Drag to reorder"
-                  >
-                    <GripIcon className="size-4" />
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => toggleCollapsed(uid)}
-                    aria-expanded={!isCollapsed}
-                    title={isCollapsed ? "Expand block" : "Collapse block"}
-                    className="min-w-0 cursor-pointer truncate text-left hover:text-accent-soft-foreground"
-                  >
-                    {view?.label ?? item.type}
-                  </button>
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  <BlockActions block={{ id: uid, label: view?.label ?? item.type, type: item.type, value: item }} />
-                  <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={i === 0} onPress={() => move(uid, uids[i - 1] ?? uid)} />
-                  <IconAction
-                    label="Move down"
-                    icon={<ChevronDownIcon className="size-4" />}
-                    isDisabled={i === items.length - 1}
-                    onPress={() => move(uid, uids[i + 1] ?? uid)}
-                  />
-                  <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} onPress={() => removeAt(uid)} />
-                </span>
-              </div>
-              {/* The body stays mounted while collapsed, and inert takes it out of the tab
-                  order. .ring-room leaves space for focus rings, but would show the top of
-                  the first field of a collapsed block. */}
-              <div
-                className={`grid transition-[grid-template-rows] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
-                  isCollapsed ? "grid-rows-[0fr]" : "grid-rows-[1fr]"
-                }`}
-                inert={isCollapsed || undefined}
-              >
-                <div className={isCollapsed ? "min-h-0 overflow-hidden" : "ring-room min-h-0"}>
-                  {view ? (
-                    <BlockEditor
-                      view={view}
-                      value={item.value ?? initialBlockValue(view)}
-                      excludePageId={excludePageId}
-                      onChange={(nv) => {
-                        const next = [...items];
-                        next[i] = { type: item.type, value: nv };
-                        send(next, uids);
-                      }}
-                    />
-                  ) : (
-                    <p className="mt-2 text-xs text-danger-soft-foreground">Unknown block type “{item.type}”</p>
-                  )}
+                <CardHeader
+                  uid={uid}
+                  item={item}
+                  label={view?.label ?? item.type}
+                  isFirst={i === 0}
+                  isLast={i === items.length - 1}
+                  isCollapsed={isCollapsed}
+                  isDragging={isDragging}
+                  act={act}
+                />
+                {/* The body stays mounted while collapsed, and inert takes it out of the tab
+                    order. .ring-room leaves space for focus rings, but would show the top of
+                    the first field of a collapsed block. */}
+                <div
+                  className={`grid transition-[grid-template-rows] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
+                    isCollapsed ? "grid-rows-[0fr]" : "grid-rows-[1fr]"
+                  }`}
+                  inert={isCollapsed || undefined}
+                >
+                  <div className={isCollapsed ? "min-h-0 overflow-hidden" : "ring-room min-h-0"}>
+                    <CardBody uid={uid} item={item} view={view} excludePageId={excludePageId} act={act} />
+                  </div>
                 </div>
-              </div>
               </li>
             </Fragment>
           );

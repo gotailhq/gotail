@@ -1,6 +1,6 @@
 // The control for one FieldView, the API's description of a form field.
 
-import { type ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { Description, Input, Label, ListBox, Select, Switch, TextArea, TextField } from "@heroui/react";
 import type { FieldView } from "./types";
 import { DateControl, NumberControl } from "./lazy-controls";
@@ -77,23 +77,33 @@ function autoCompleteFor(kind: string): string {
 
 import { ExtensionFieldEditor, useFieldEditor } from "./extensions";
 
-export function Field(props: FieldProps) {
-  if (!props.form.readOnly) return <FieldControl {...props} />;
-  return (
-    <ReadOnly.Provider value={true}>
-      <fieldset disabled className="min-w-0">
-        <FieldControl {...props} />
-      </fieldset>
-    </ReadOnly.Provider>
-  );
-}
+// Field is drawn again only for what it shows. The older form it then calls reads the newest state itself.
+export const Field = memo(
+  function Field(props: FieldProps) {
+    if (!props.form.readOnly) return <FieldControl {...props} />;
+    return (
+      <ReadOnly.Provider value={true}>
+        <fieldset disabled className="min-w-0">
+          <FieldControl {...props} />
+        </fieldset>
+      </ReadOnly.Provider>
+    );
+  },
+  (was, now) => {
+    const { name } = now.field;
+    return (
+      was.field === now.field && was.hint === now.hint && was.onValueChange === now.onValueChange &&
+      was.form.values[name] === now.form.values[name] && was.form.checked[name] === now.form.checked[name] &&
+      was.form.readOnly === now.form.readOnly && was.form.excludePageId === now.form.excludePageId
+    );
+  }
+);
 
 type FieldProps = {
   field: FieldView;
   form: FormState;
   // Called after an edit, but not for a checkbox.
   onValueChange?: (name: string, value: string) => void;
-  // Extra line rendered under the control (independent of the API help text).
   hint?: ReactNode;
 };
 
