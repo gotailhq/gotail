@@ -278,9 +278,9 @@ func (s *Store) EnsureAbstractRoot(ctx context.Context) (*BasePage, error) {
 
 func refusePlace(contentType string, parent *BasePage) error {
 	if IsRoot(parent) {
-		return refusal.New("A page of the type %s cannot be at the top level.", contentType)
+		return refusal.New("A page of the type “%s” cannot be at the top level.", TypeLabel(contentType))
 	}
-	return refusal.New("A page of the type %s cannot be placed under “%s”.", contentType, parent.Title)
+	return refusal.New("A page of the type “%s” cannot be placed under “%s”.", TypeLabel(contentType), parent.Title)
 }
 
 func validateBase(base *BasePage) error {

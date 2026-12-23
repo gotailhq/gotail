@@ -260,3 +260,16 @@ func TestPublishNeedsTheRequiredFields(t *testing.T) {
 		t.Errorf("publish with a headline: %d %v", w.Code, out)
 	}
 }
+
+func TestDeletingAPageTogetherWithOneBelowIt(t *testing.T) {
+	env := newEnv(t)
+	parent := createPage(t, env, homePageID(t, env), "Zebra parent", "parent")
+	child := createPage(t, env, parent, "Zebra child", "child")
+	_, results, _ := bulk(t, env, env.admin, "delete", []uint{parent, child, 999}, nil)
+	if len(results) != 3 || !results[0].OK || !results[1].OK || results[1].Title != "Zebra child" || results[2].OK {
+		t.Errorf("deleting a page, the one below it and one that never was: %+v", results)
+	}
+	if log := fmt.Sprint(ask(t, env, "GET", "/admin/api/audit", nil)["rows"]); !strings.Contains(log, "Deleted page “Zebra child”") {
+		t.Errorf("the audit log lacks the page below: %s", log)
+	}
+}

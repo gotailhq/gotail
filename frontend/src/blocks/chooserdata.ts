@@ -44,12 +44,14 @@ export function restrictionParams(opts?: {
   formats?: string[];
   liveOnly?: boolean;
   exclude?: number[];
+  childType?: string;
 }): Record<string, string> {
   const out: Record<string, string> = {};
   if (opts?.types?.length) out.types = opts.types.join(",");
   if (opts?.formats?.length) out.formats = opts.formats.join(",");
   if (opts?.liveOnly) out.live_only = "true";
   if (opts?.exclude?.length) out.exclude = opts.exclude.join(",");
+  if (opts?.childType) out.child_type = opts.childType;
   return out;
 }
 
@@ -57,14 +59,14 @@ export function restrictionParams(opts?: {
 export function pagesPath(
   q: string,
   page: number,
-  opts?: { types?: string[]; liveOnly?: boolean; exclude?: number[] }
+  opts?: { types?: string[]; liveOnly?: boolean; exclude?: number[]; childType?: string }
 ): string {
   return `/pages?flat=true&${listParams(q, page, restrictionParams(opts))}`;
 }
 
 // pagesBrowsePath lists the children of parent, or the top level for 0, which the API
 // refuses as a parent_id.
-export function pagesBrowsePath(parent: number, page: number, opts?: { exclude?: number[] }): string {
+export function pagesBrowsePath(parent: number, page: number, opts?: { exclude?: number[]; childType?: string }): string {
   return `/pages?${listParams("", page, { ...(parent && { parent_id: String(parent) }), ...restrictionParams(opts) })}`;
 }
 
@@ -106,7 +108,8 @@ export function useSettingTypes(): TypeEntry[] {
   return data?.types ?? [];
 }
 
-type PageLimits = { types?: string[]; liveOnly?: boolean; excludeId?: number; asParent?: boolean };
+// parentOf is what goes below the chosen page: "page", or a type.
+type PageLimits = { types?: string[]; liveOnly?: boolean; excludeId?: number; parentOf?: string };
 
 // pageChoices turns pages into rows. One that cannot be chosen stays, because the pages
 // below it may be.
@@ -130,11 +133,11 @@ function pageItem(row: PageRow, why: string): ChooserItem {
 }
 
 // unchoosableBecause says why a page cannot be chosen, or "".
-function unchoosableBecause(row: PageRow, { types, liveOnly, excludeId, asParent }: PageLimits): string {
+function unchoosableBecause(row: PageRow, { types, liveOnly, excludeId, parentOf }: PageLimits): string {
   if (excludeId && row.id === excludeId) return "This is the page you are editing.";
   if (types?.length && !types.includes(row.type)) return `Only ${typesLabel(types)} can be chosen here.`;
   if (liveOnly && !row.live) return "Only published pages can be chosen here.";
-  if (asParent && !row.takes_pages) return "No page goes below this one.";
+  if (parentOf && !row.takes_pages) return `No ${parentOf} goes below this one.`;
   return "";
 }
 

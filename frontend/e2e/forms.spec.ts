@@ -216,8 +216,12 @@ test("at the end of a long form the reason of a refusal is in view, and messages
   await expect(title(page)).toBeInViewport({ ratio: 1 });
   await title(page).fill("Better");
   await saveDraft(page);
-  const [message, bar] = [await page.getByText("Draft saved").boundingBox(), await page.locator(".action-bar").boundingBox()];
-  expect(message!.y + message!.height).toBeLessThan(bar!.y);
+  const bar = await page.locator(".action-bar").boundingBox();
+  const bottom = async () => {
+    const message = await page.getByText("Draft saved").boundingBox();
+    return message!.y + message!.height;
+  };
+  await expect.poll(bottom).toBeLessThan(bar!.y); // it slides in
 });
 
 for (const [name, label, typed] of [

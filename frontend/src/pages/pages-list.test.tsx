@@ -2,12 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, it } from "vitest";
 import { currentPath, openAdmin } from "../../test/admin";
-import { answer } from "../../test/server";
+import { answer, superuser } from "../../test/server";
 
 const row = (id: number, title: string, more = {}) => ({ id, title, type: "models.Article", type_label: "Article", live: true, numchild: 0, ...more });
 
 it("a refused move keeps the dialog open, and can be tried again", async () => {
-  answer("get", "/pages", { rows: [{ id: 5, title: "News", type: "models.Article", live: false, numchild: 0 }], total: 1 });
+  answer("get", "/pages", { rows: [{ id: 5, title: "News", type: "models.Article", live: false, numchild: 0 }], total: 1, takes_pages: true });
   answer("post", "/pages/bulk", () => HttpResponse.error());
   const user = await openAdmin("/pages");
   await user.click(await screen.findByRole("checkbox", { name: "Select News" }));
@@ -54,4 +54,61 @@ it("offers new pages only where some type fits", async () => {
   expect(await screen.findByRole("button", { name: "Add a page under Stories" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Add a page under Imprint" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "New page" })).not.toBeInTheDocument();
+});
+
+it("acts on the ticked pages that are on the screen, and names them before it deletes", async () => {
+  const pages = Array.from({ length: 27 }, (_, i) => row(i + 1, `Leaf ${i + 1}`, { type: i === 25 ? "models.Contact" : "models.Article" }));
+  answer("get", "/pages", ({ query }) => {
+    const p = new URLSearchParams(query);
+    const found = p.get("q") ? pages.filter((r) => r.title === p.get("q")) : pages;
+    const from = (Number(p.get("page")) - 1) * 20;
+    return { rows: found.slice(from, from + 20), total: found.length, crumbs: [{ label: "Pages" }] };
+  });
+  const sent = answer("post", "/pages/bulk", { results: [] });
+  const user = await openAdmin("/pages");
+  const all = () => screen.getByRole("checkbox", { name: "Select every page of this list" });
+  await user.click(await screen.findByRole("checkbox", { name: "Select Leaf 3" }));
+  expect(screen.getByText("1 selected")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "2" }));
+  await screen.findByRole("checkbox", { name: "Select Leaf 21" });
+  expect(screen.queryByText(/ selected$/)).not.toBeInTheDocument();
+  expect(all()).not.toBeChecked();
+  await user.click(all());
+  expect(screen.getByText("7 selected")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Move" })).toBeDisabled(); // two types
+  await user.click(screen.getByRole("checkbox", { name: "Select Leaf 26" }));
+  expect(screen.getByRole("button", { name: "Move" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  const question = within(await screen.findByRole("alertdialog", { name: "Delete 6 pages?" }));
+  expect(question.getByText("Leaf 21, Leaf 22, Leaf 23, Leaf 24, Leaf 25, and 1 more")).toBeInTheDocument();
+  await user.click(question.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].body).toEqual({ action: "delete", ids: [21, 22, 23, 24, 25, 27] });
+});
+
+it("a move offers only the places that take the page", async () => {
+  const asked = answer("get", "/pages", ({ query }) =>
+    query.includes("child_type")
+      ? { rows: [row(3, "Stories", { numchild: 5, takes_pages: true }), row(4, "Imprint"), row(6, "Shop", { numchild: 2 })], total: 3, takes_pages: false }
+      : { rows: [row(5, "News")], total: 1, takes_pages: true }
+  );
+  const user = await openAdmin("/pages");
+  await user.click(await screen.findByRole("checkbox", { name: "Select News" }));
+  await user.click(screen.getByRole("button", { name: "Move" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Move 1 page" }));
+  expect(await dialog.findByRole("button", { name: "Stories" })).not.toHaveAttribute("aria-disabled");
+  expect(dialog.getByRole("button", { name: "Imprint" })).toHaveAttribute("title", "No Article goes below this one.");
+  expect(dialog.queryByRole("button", { name: "Top level" })).not.toBeInTheDocument();
+  expect(dialog.getByText("Greyed pages cannot be chosen here, but you can open them.")).toBeInTheDocument();
+  await user.click(dialog.getByRole("button", { name: "Open Stories: 5 pages" }));
+  await waitFor(() => expect(asked.at(-1)!.query).toContain("parent_id=3"));
+  expect(asked.at(-1)!.query).toContain("exclude=5&child_type=models.Article");
+});
+
+it("does not promise an edit to somebody who may only look", async () => {
+  answer("get", "/pages", { rows: [row(7, "New crane")], total: 1, crumbs: [{ label: "Pages", url: "/pages" }, { label: "Stories" }] });
+  await openAdmin("/pages?section=3", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view"] });
+  expect(await screen.findByRole("button", { name: "Open this page" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Edit this page" })).not.toBeInTheDocument();
 });

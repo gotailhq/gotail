@@ -321,11 +321,11 @@ export function PageChooser({
         noun="page"
         list={{
           path: (q, page) => pagesPath(q, page, { types, liveOnly }),
-          items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { excludeId, asParent }),
+          items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { excludeId, parentOf: asParent ? "page" : undefined }),
           table: true,
           browse: {
             path: pagesBrowsePath,
-            items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { types, liveOnly, excludeId, asParent }),
+            items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { types, liveOnly, excludeId, parentOf: asParent ? "page" : undefined }),
             rootLabel: "All pages",
           },
         }}

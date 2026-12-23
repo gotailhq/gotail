@@ -8,9 +8,9 @@ import { ChooseModal } from "../blocks/chooser-modal";
 import { pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ActionControls, RowActions, useActionItems } from "../extension-actions";
 import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../extensions";
-import { count } from "../format";
+import { andList, count } from "../format";
 import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
-import { ChevronRightIcon, ExternalLinkIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
+import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
@@ -33,6 +33,7 @@ function PagesLevel({ section }: { section: string }) {
     placeholderData: keepPreviousData,
   });
   const failure = useFailure(error, "Failed to load pages");
+  const mayEdit = useCan()(PERM.pageEdit);
   const list = { ...search, total: data?.total };
 
   // A search sends neither, so the last answer for the section is kept.
@@ -53,8 +54,8 @@ function PagesLevel({ section }: { section: string }) {
     <div>
       <PageHeader title={title} description={section ? undefined : "The pages of the site, as a tree."} crumbs={crumbs.length > 1 ? crumbs : undefined}>
         {section && (
-          <ActionButton to={`/pages/${section}`} variant="outline" icon={<PencilIcon className="size-4" />}>
-            Edit this page
+          <ActionButton to={`/pages/${section}`} variant="outline" icon={mayEdit ? <PencilIcon className="size-4" /> : <EyeIcon className="size-4" />}>
+            {mayEdit ? "Edit this page" : "Open this page"}
           </ActionButton>
         )}
         {newPage}
@@ -78,7 +79,6 @@ function PagesLevel({ section }: { section: string }) {
   );
 }
 
-// One page's result of a bulk action (Go: admin/api_pages_bulk.go).
 type BulkResult = { id: number; title: string; ok: boolean; error?: string; message?: string };
 
 // past completes "3 pages …", done completes "could not be …".
@@ -119,7 +119,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
   const [busy, setBusy] = useState("");
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [inDialog, setInDialog] = useState<number[]>([]);
+  const [inDialog, setInDialog] = useState<PageRow[]>([]);
   const [failures, setFailures] = useState<BulkResult[]>([]);
 
   const can = useCan();
@@ -128,15 +128,15 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
   function report(results: BulkResult[]): BulkResult[] {
     const failed = refused(results);
     setFailures(failed);
-    setSelected(new Set(failed.map((r) => r.id).filter((id) => rows.some((r) => r.id === id))));
+    setSelected(new Set(failed.map((r) => r.id)));
     return failed;
   }
 
   // send runs one action on the pages and answers whether it worked for all of them.
-  async function send(action: string, ids: number[], extra?: Record<string, unknown>): Promise<boolean> {
+  async function send(action: string, pages: PageRow[], extra?: Record<string, unknown>): Promise<boolean> {
     setBusy(action);
     try {
-      const answer = await api.post<{ results: BulkResult[] }>("/pages/bulk", { action, ids, ...extra });
+      const answer = await api.post<{ results: BulkResult[] }>("/pages/bulk", { action, ids: pages.map((p) => p.id), ...extra });
       const results = answer.results ?? [];
       const failed = report(results);
       const done = results.length - failed.length;
@@ -155,16 +155,16 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
     }
   }
 
-  const ids = [...selected];
+  // Only what is on the screen: another page of the list has a selection of its own.
+  const chosen = rows.filter((r) => selected.has(r.id));
   // One destination has to accept every page, so they must share a type.
-  const types = new Set(rows.filter((r) => selected.has(r.id)).map((r) => r.type));
-  const movable = types.size === 1;
-  const allSelected = rows.length > 0 && ids.length >= rows.length;
-  const someSelected = ids.length > 0 && !allSelected;
+  const movable = new Set(chosen.map((r) => r.type)).size === 1;
+  const allSelected = rows.length > 0 && chosen.length === rows.length;
+  const someSelected = chosen.length > 0 && !allSelected;
 
   const actions: PagesAction[] = [
-    { key: "publish", label: "Publish", perm: PERM.pagePublish, why: "", icon: <UploadIcon className="size-4" />, run: () => send("publish", ids) },
-    { key: "unpublish", label: "Unpublish", perm: PERM.pageUnpublish, why: "", icon: <ExternalLinkIcon className="size-4" />, run: () => send("unpublish", ids) },
+    { key: "publish", label: "Publish", perm: PERM.pagePublish, why: "", icon: <UploadIcon className="size-4" />, run: () => send("publish", chosen) },
+    { key: "unpublish", label: "Unpublish", perm: PERM.pageUnpublish, why: "", icon: <ExternalLinkIcon className="size-4" />, run: () => send("unpublish", chosen) },
     {
       key: "move",
       label: "Move",
@@ -172,7 +172,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       why: movable ? "" : "Pages can only be moved together if they are of the same type.",
       icon: <MoveIcon className="size-4" />,
       run: () => {
-        setInDialog(ids);
+        setInDialog(chosen);
         setMoving(true);
       },
     },
@@ -183,7 +183,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       why: "",
       icon: <TrashIcon className="size-4" />,
       run: () => {
-        setInDialog(ids);
+        setInDialog(chosen);
         setDeleting(true);
       },
     },
@@ -195,7 +195,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
   const toolbar: ActionQuery = {
     resource: "pages",
     place: "toolbar",
-    targets: rows.filter((r) => selected.has(r.id)).map(targetOf),
+    targets: chosen.map(targetOf),
     refresh: () => void invalidateApi("/pages"),
   };
   const registered = useActionItems(useActions(toolbar), () => actionContext("pages", "toolbar", toolbar.targets, toolbar), {
@@ -205,10 +205,10 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
 
   return (
     <>
-      {ids.length > 0 && (
+      {chosen.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-secondary px-3 py-2">
           <span className="text-sm font-medium">
-            {ids.length} selected
+            {chosen.length} selected
           </span>
           {usable.map((a) => (
             // HeroUI's Button takes no title, so the wrapper carries the reason.
@@ -332,7 +332,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
 
       {moving && (
         <MoveDialog
-          ids={inDialog}
+          pages={inDialog}
           busy={busy === "move"}
           onClose={() => setMoving(false)}
           onMove={(parent) => send("move", inDialog, { parent })}
@@ -341,7 +341,11 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
 
       <ConfirmDialog
         title={`Delete ${inDialog.length} page${inDialog.length === 1 ? "" : "s"}?`}
-        body="Everything below them is deleted too. This cannot be undone."
+        body={
+          <>
+            <strong>{andList(inDialog.map((p) => p.title || "(untitled)"), 5)}</strong> will be removed from the site, with everything below {inDialog.length === 1 ? "it" : "them"}. This cannot be undone.
+          </>
+        }
         confirmLabel="Delete"
         isOpen={deleting}
         onOpenChange={setDeleting}
@@ -381,36 +385,38 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
 
 // MoveDialog asks where the pages go. It leaves out the pages and everything below them.
 function MoveDialog({
-  ids,
+  pages,
   busy,
   onClose,
   onMove,
 }: {
-  ids: number[];
+  pages: PageRow[];
   busy: boolean;
   onClose: () => void;
   onMove: (parent: number) => Promise<boolean>;
 }) {
-  const exclude = ids.length > 0 ? { exclude: ids } : undefined;
+  const only = { exclude: pages.map((p) => p.id), childType: pages[0].type };
+  const choices = (d: ListData) => pageChoices(d, { parentOf: pages[0].type_label });
+  const top = useApiQuery<ListData>(pagesBrowsePath(0, 1, only)).data;
   return (
     <ChooseModal
       open
       onOpenChange={onClose}
       noun="page"
-      heading={`Move ${ids.length} page${ids.length === 1 ? "" : "s"}`}
+      heading={`Move ${count(pages.length, "page")}`}
       actionLabel="Move here"
       actionPending={busy}
       list={{
-        path: (q, page) => pagesPath(q, page, exclude),
-        items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { asParent: true }),
+        path: (q, page) => pagesPath(q, page, only),
+        items: choices,
         table: true,
         browse: {
-          path: (parent, page) => pagesBrowsePath(parent, page, exclude),
-          items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { asParent: true }),
+          path: (parent, page) => pagesBrowsePath(parent, page, only),
+          items: choices,
           rootLabel: "All pages",
         },
       }}
-      topLevel={{ value: 0, label: "Top level", hint: "Not inside any other page" }}
+      topLevel={top?.takes_pages ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined}
       emptyHint={<span className="mt-1 block">There is nowhere to move this to.</span>}
       onPick={onMove}
     />

@@ -78,12 +78,22 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var before map[uint]page.BasePage
+	if in.Action == "delete" {
+		var err error
+		if before, err = s.pages.GetPages(r.Context(), in.IDs); err != nil {
+			s.fail(w, r, "reading the pages", err)
+			return
+		}
+	}
 	results := make([]bulkPageResult, 0, len(in.IDs))
 	// Each page is loaded when its turn comes: moving a parent changes the paths below it.
 	for _, id := range dedupeIDs(in.IDs) {
 		result := bulkPageResult{ID: id}
 		base, obj, err := s.findPage(r.Context(), id)
-		if err == nil {
+		if p, was := before[id]; was && notFound(err) {
+			result.Title, result.Message, err = p.Title, "deleted", nil // with a page above it
+		} else if err == nil {
 			result.Title = base.Title
 			if err = s.mayTouchLive(r, in.Action, base); err == nil {
 				result.Message, err = action(s, r.Context(), obj, dest)

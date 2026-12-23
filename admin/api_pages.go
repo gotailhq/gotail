@@ -30,7 +30,8 @@ type pageRow struct {
 
 // apiPagesList lists one level of the page tree: the children of parent_id, or the top
 // level. With flat=true it lists every page instead, narrowed by types and live_only.
-// exclude leaves out pages with everything below them, for the move dialog.
+// For the move dialog, exclude leaves out pages with everything below them, and with
+// child_type takes_pages is about that type alone.
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	ctx, params := r.Context(), r.URL.Query()
 	p := parseListPaging(r)
@@ -69,9 +70,15 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "listing pages", err)
 		return
 	}
+	child := params.Get("child_type")
+	takesPages := func(contentType string) bool {
+		types := page.ChildTypes(contentType)
+		return len(types) > 0 && (child == "" || slices.Contains(types, child))
+	}
 	rows := make([]pageRow, len(pages))
 	for i := range pages {
 		rows[i] = rowOf(&pages[i])
+		rows[i].TakesPages = takesPages(rows[i].Type)
 	}
 	if err := s.addReviews(ctx, rows); err != nil {
 		s.fail(w, r, "listing the reviews", err)
@@ -81,7 +88,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	if flat {
 		err = s.addLocations(ctx, pages, rows)
 	} else {
-		out["takes_pages"] = len(page.ChildTypes(section.ContentType)) > 0
+		out["takes_pages"] = takesPages(section.ContentType)
 		out["crumbs"], err = s.pageCrumbs(ctx, section)
 	}
 	if err != nil {

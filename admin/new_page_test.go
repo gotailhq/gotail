@@ -84,6 +84,18 @@ func TestOnlyFittingPageTypesAreOffered(t *testing.T) {
 	if r := row(fmt.Sprintf("parent_id=%d", home)); r["type_label"] != "Catalogue" || r["takes_pages"] != true || r["location"] != nil {
 		t.Errorf("a catalogue is listed as %v", r)
 	}
+	for child, want := range map[string]bool{"test.LeafPage": true, testPageType: false} {
+		if r := row(fmt.Sprintf("parent_id=%d&child_type=%s", home, child)); r["takes_pages"] != want {
+			t.Errorf("a catalogue takes a %s: %v", child, r["takes_pages"])
+		}
+	}
+	if out := ask(t, env, "GET", "/admin/api/pages?child_type=test.LeafPage", nil); out["takes_pages"] != false {
+		t.Error("a leaf is offered the top level")
+	}
+	_, results, _ := bulk(t, env, env.admin, "move", []uint{mustID(t, leaf)}, map[string]any{"parent": home})
+	if results[0].Error != "A page of the type “Leaf page” cannot be placed under “Home”." {
+		t.Errorf("the refused move says %q", results[0].Error)
+	}
 }
 
 func TestOneLevelOfTheTreeInPages(t *testing.T) {

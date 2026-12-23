@@ -13,6 +13,12 @@ export function timeAgo(iso: string): string {
   return new Date(then).toLocaleDateString();
 }
 
+// andList joins words: "a, b, and 3 more". max is how many are written out.
+export function andList(words: string[], max = words.length): string {
+  const more = words.length - max;
+  return new Intl.ListFormat("en").format(more > 0 ? [...words.slice(0, max), `${more} more`] : words);
+}
+
 // "2026-03-14T09:00:00Z" -> "14 Mar 2026, 09:00" (locale-aware, browser time).
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);

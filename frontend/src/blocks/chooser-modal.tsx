@@ -117,9 +117,6 @@ function ChooserTable({
               </Table.Column>
               <Table.Column style={{ minWidth: "110px" }}>Type</Table.Column>
               <Table.Column style={{ minWidth: "120px" }}>Status</Table.Column>
-              <Table.Column style={{ width: "48px" }}>
-                <span className="sr-only">Open</span>
-              </Table.Column>
             </Table.Header>
             <Table.Body>
               {topLevel && (
@@ -140,7 +137,6 @@ function ChooserTable({
                   </Table.Cell>
                   <Table.Cell />
                   <Table.Cell className="text-muted">{topLevel.hint}</Table.Cell>
-                  <Table.Cell />
                 </Table.Row>
               )}
               {items.map((item) => {
@@ -154,45 +150,37 @@ function ChooserTable({
                     }`}
                   >
                     <Table.Cell>
-                      {/* This button stretches over the whole row. The Open button is
-                          raised above it. */}
-                      <button
-                        type="button"
-                        onClick={unchoosable ? undefined : () => onSelect(item.id)}
-                        aria-selected={isSelected}
-                        aria-disabled={unchoosable || undefined}
-                        title={item.why || undefined}
-                        className={`flex flex-wrap items-baseline gap-2 text-left font-medium after:absolute after:inset-0 after:content-[''] ${
-                          unchoosable
-                            ? "cursor-default text-muted"
-                            : `cursor-pointer ${isSelected ? "text-accent" : "group-hover:text-accent"}`
-                        }`}
-                      >
-                        {item.title || `${noun} #${item.id}`}
-                        {item.subpages ? (
-                          <span className="text-xs font-normal text-muted">{count(item.subpages, "page")}</span>
-                        ) : null}
-                      </button>
+                      <span className="flex flex-wrap items-baseline gap-x-3">
+                        {/* This button stretches over the whole row. */}
+                        <button
+                          type="button"
+                          onClick={unchoosable ? undefined : () => onSelect(item.id)}
+                          aria-selected={isSelected}
+                          aria-disabled={unchoosable || undefined}
+                          title={item.why || undefined}
+                          className={`text-left font-medium after:absolute after:inset-0 after:content-[''] ${
+                            unchoosable
+                              ? "cursor-default text-muted"
+                              : `cursor-pointer ${isSelected ? "text-accent" : "group-hover:text-accent"}`
+                          }`}
+                        >
+                          {item.title || `${noun} #${item.id}`}
+                        </button>
+                        {onOpen && !!item.subpages && (
+                          <button
+                            type="button"
+                            onClick={() => onOpen(item)}
+                            aria-label={`Open ${item.title || `${noun} #${item.id}`}: ${count(item.subpages, "page")}`}
+                            className="relative z-10 -my-1.5 inline-flex cursor-pointer items-center py-1.5 text-xs text-accent hover:underline"
+                          >
+                            {count(item.subpages, "page")}
+                            <ChevronRightIcon className="size-3.5" />
+                          </button>
+                        )}
+                      </span>
                     </Table.Cell>
                     <Table.Cell className="text-muted">{item.meta}</Table.Cell>
                     <Table.Cell>{item.live !== undefined && <PageStatus live={item.live} changed={item.changed} />}</Table.Cell>
-                    <Table.Cell style={{ textAlign: "right" }}>
-                      {onOpen && item.hasChildren && (
-                        <span className="relative z-10 inline-flex" title={`Open ${item.title}`}>
-                          {/* A ghost button's default hover is invisible on a hovered
-                              row. */}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="size-8 min-w-8 cursor-pointer rounded-full p-0 hover:bg-accent-soft hover:text-accent"
-                            aria-label={`Open ${item.title || `${noun} #${item.id}`}`}
-                            onPress={() => onOpen(item)}
-                          >
-                            <ChevronRightIcon className="size-4" />
-                          </Button>
-                        </span>
-                      )}
-                    </Table.Cell>
                   </Table.Row>
                 );
               })}
@@ -266,7 +254,6 @@ export function ChooseModal<T>({
   // Singular, for the heading and the search placeholder ("page", "image", …).
   noun: string;
   list: ChooserList<T>;
-  // The field's current value.
   initialId?: number;
   // A row above the search box, such as the snippet type selector.
   toolbar?: ReactNode;
@@ -332,7 +319,7 @@ export function ChooseModal<T>({
   const failure = useFailure(browsing ? levelError : listError, `The ${noun}s could not be loaded.`);
   const total = Number.isFinite(loaded.total) ? loaded.total : items.length;
   const loading = open && (browsing ? levelPending : path !== "" && isPending);
-  const greyed = browsing && items.some((i) => i.selectable === false);
+  const greyed = items.filter((i) => i.selectable === false);
   // A search has to match the top level's label to show it.
   const topLevelShown = topLevel && (browsing || topLevel.label.toLowerCase().includes(q.toLowerCase()));
 
@@ -349,7 +336,6 @@ export function ChooseModal<T>({
     [resource]
   );
 
-  // Select the field's current value once it is in the list.
   useEffect(() => {
     if (initialId && selected === null && items.some((i) => i.id === initialId)) {
       setSelected(initialId);
@@ -449,9 +435,9 @@ export function ChooseModal<T>({
                   </div>
                 )}
 
-                {greyed && (
+                {greyed.length > 0 && (
                   <MutedText className="text-xs">
-                    Greyed {noun}s can be opened, but not chosen here — the ones this field accepts are inside them.
+                    Greyed {noun}s cannot be chosen here{browsing && greyed.some((i) => i.hasChildren) && ", but you can open them"}.
                   </MutedText>
                 )}
 

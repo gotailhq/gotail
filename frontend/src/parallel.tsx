@@ -6,7 +6,7 @@ import { Button } from "@heroui/react";
 import { ApiError } from "./api";
 import { ChangesDialog } from "./changes";
 import type { FormState } from "./fields";
-import { parseServerTime, timeAgo } from "./format";
+import { andList, parseServerTime, timeAgo } from "./format";
 import { useFormState } from "./formstate";
 import { usePoll } from "./hooks";
 import { useApiQuery } from "./query";
@@ -100,8 +100,6 @@ export function useShared<D extends Shared>(path: string, noun: string, opts: (d
   return { data: gone && !form.dirty ? undefined : data, error, refetch, form, submit, others };
 }
 
-const list = new Intl.ListFormat("en");
-
 export function OthersNotice({ others }: { others: Others }) {
   const { path, noun, form, newer, gone, isAsking, ask, answer } = others;
   const toast = useToast();
@@ -127,7 +125,7 @@ export function OthersNotice({ others }: { others: Others }) {
           title={news(newer, noun)}
           note={
             both.length > 0
-              ? `You have also changed ${list.format(both)}. If you keep your edits, they win where both of you changed the same thing, and the other version stays in the history.`
+              ? `You have also changed ${andList(both)}. If you keep your edits, they win where both of you changed the same thing, and the other version stays in the history.`
               : "None of this touches your edits. If you keep them, these changes come in as well."
           }
           same="Its content is the same again."
