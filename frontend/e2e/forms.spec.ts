@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, holdSaves, parts, saveDraft, saveKey, test, type CMS } from "./site";
+import { expect, holdSaves, parts, PNG, saveDraft, saveKey, test, type CMS } from "./site";
 
 const title = (page: Page) => page.getByRole("textbox", { name: /^Title/ });
 const number = (page: Page, name: string) => page.getByRole("textbox", { name });
@@ -60,6 +60,32 @@ test("a setting can be saved twice", async ({ page, cms }) => {
     expect(await cms.field("/settings/options", "Motto")).toBe(text);
   }
   await expect(page).toHaveTitle(/^Options · /);
+});
+
+test("every kind of record can be changed", async ({ page, cms, request }) => {
+  const upload = async (kind: string, file: { name: string; mimeType: string; buffer: Buffer }) => (await request.post(`api/${kind}/upload`, { multipart: { file } })).json();
+  const { image } = await upload("media", { name: "dot.png", mimeType: "image/png", buffer: PNG });
+  const { document } = await upload("documents", { name: "dot.txt", mimeType: "text/plain", buffer: Buffer.from("dot") });
+  const { id: account } = await cms.send("POST", "/users", { email: "changed@example.com", password: "secret123" });
+  const { id: redirect } = await cms.send("POST", "/redirects", { site: "1", old_path: "/gone", url: "https://example.com" });
+  for (const [path, label, text] of [
+    ["/settings/options", "Motto", "Changed"],
+    ["/settings/sites/1", "Site name", "Changed"],
+    ["/settings/groups/viewer", "Label", "Changed"],
+    [`/settings/redirects/${redirect}`, "…or to a URL", "https://example.com/changed"],
+    [`/users/${account}`, "First name", "Changed"],
+    [`/media/${image.id}`, "Title", "Changed"],
+    [`/documents/${document.id}`, "Title", "Changed"],
+    [await cms.snippet("movies", { Name: "Solaris" }), "Name", "Changed"],
+  ]) {
+    await page.goto(`.${path}`);
+    const field = page.getByRole("textbox", { name: new RegExp(`^${label}( \\(required\\))?$`) });
+    await field.fill(text);
+    await save(page).click();
+    await expect(unsaved(page), path).toBeHidden();
+    await page.reload();
+    await expect(field, path).toHaveValue(text);
+  }
 });
 
 test("a value that the server corrects is shown", async ({ page, cms }) => {

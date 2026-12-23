@@ -1,4 +1,4 @@
-import { expect, test } from "./site";
+import { expect, PNG, test } from "./site";
 
 test("a list goes back when its last page is emptied", async ({ page, cms, request }) => {
   for (let { total } = await cms.send("GET", "/documents"); total < 21; total++) {
@@ -16,9 +16,9 @@ test("a list goes back when its last page is emptied", async ({ page, cms, reque
 });
 
 test("several files are uploaded at once, and a refused one says why", async ({ page }) => {
-  const image = (name: string, data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==") => ({ name, mimeType: "image/png", buffer: Buffer.from(data, "base64") });
+  const image = (name: string, buffer = PNG) => ({ name, mimeType: "image/png", buffer });
   await page.goto("./media");
-  await page.getByLabel("choose files").setInputFiles([image("harbour.png"), image("notes.png", "bm90ZXM="), image("port.at.night.png")]);
+  await page.getByLabel("choose files").setInputFiles([image("harbour.png"), image("notes.png", Buffer.from("notes")), image("port.at.night.png")]);
   await expect(page.getByText("2 images uploaded")).toBeVisible();
   for (const title of ["harbour", "port.at.night"]) await expect(page.getByRole("grid", { name: "Images" }).getByRole("link", { name: title, exact: true })).toBeVisible();
   const refused = page.getByRole("list", { name: "Uploads" }).getByRole("listitem");

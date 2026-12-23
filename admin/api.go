@@ -386,7 +386,7 @@ func applyBaseFields(b *page.BasePage, vals map[string]string) {
 		b.CanonicalURL = strings.TrimSpace(v)
 	}
 	if v, ok := vals["no_index"]; ok {
-		b.NoIndex = v == "1" || v == "true"
+		b.NoIndex = ticked(v)
 	}
 	if v, ok := vals["og_image_id"]; ok {
 		b.OGImageID = optionalID(v)

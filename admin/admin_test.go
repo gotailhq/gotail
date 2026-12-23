@@ -657,7 +657,7 @@ func TestSitesManagement(t *testing.T) {
 	}
 
 	w, _ = doJSON(t, env, "POST", "/admin/api/sites", env.admin,
-		map[string]any{"hostname": "shop.example.com", "root_page": homeID, "is_default_site": true})
+		map[string]string{"hostname": "shop.example.com", "root_page": homeID, "is_default_site": "1"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("a second site: %d %s", w.Code, w.Body.String())
 	}

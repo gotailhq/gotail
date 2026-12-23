@@ -232,6 +232,8 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 	return fmt.Sprint(v.Interface())
 }
 
+func ticked(checkbox string) bool { return checkbox == "1" || checkbox == "true" }
+
 // setValue parses text into v, the value of field f. Its errors complete a sentence that
 // starts with the field's label.
 func setValue(f reflect.StructField, v reflect.Value, text string) error {
@@ -279,7 +281,7 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 		}
 		v.SetString(text)
 	case v.Kind() == reflect.Bool:
-		v.SetBool(text == "1" || text == "true")
+		v.SetBool(ticked(text))
 	default:
 		return parseNumber(f, v, strings.TrimSpace(text))
 	}

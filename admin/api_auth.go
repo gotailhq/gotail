@@ -50,7 +50,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	if limiter != nil {
 		s.rememberDevice(w, r, email)
 	}
-	remember := in.Remember == "1" || in.Remember == "true"
+	remember := ticked(in.Remember)
 	token, err := s.sessions.Create(user.ID, remember)
 	if err != nil {
 		s.unavailable(w, r, err)

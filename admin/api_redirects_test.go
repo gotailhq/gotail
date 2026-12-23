@@ -47,7 +47,7 @@ func createTestSite(t *testing.T, env *testEnv) (siteID, homeID string) {
 		t.Fatalf("publish home: %d", w.Code)
 	}
 	w, out = doJSON(t, env, "POST", "/admin/api/sites", env.admin,
-		map[string]any{"hostname": "example.com", "root_page": homeID, "is_default_site": true})
+		map[string]string{"hostname": "example.com", "root_page": homeID, "is_default_site": "1"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create site: %d %v", w.Code, out)
 	}

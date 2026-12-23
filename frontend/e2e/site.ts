@@ -95,6 +95,8 @@ export class CMS {
   }
 }
 
+export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
 // parts is the value of an article's stream field.
 export const parts = (...items: { type: string; value: unknown }[]) => JSON.stringify({ items });
 

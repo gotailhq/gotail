@@ -180,10 +180,10 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request, stored pag
 		return page.Site{}, false
 	}
 	var in struct {
-		Hostname      string `json:"hostname"`
-		SiteName      string `json:"site_name"`
-		RootPage      string `json:"root_page"`
-		IsDefaultSite *bool  `json:"is_default_site"`
+		Hostname      string  `json:"hostname"`
+		SiteName      string  `json:"site_name"`
+		RootPage      string  `json:"root_page"`
+		IsDefaultSite *string `json:"is_default_site"`
 	}
 	if !readJSON(w, r, &in) {
 		return page.Site{}, false
@@ -205,7 +205,7 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request, stored pag
 	}
 	stored.Hostname, stored.SiteName, stored.RootPageID = host, strings.TrimSpace(in.SiteName), rootID
 	if in.IsDefaultSite != nil {
-		stored.IsDefaultSite = *in.IsDefaultSite
+		stored.IsDefaultSite = ticked(*in.IsDefaultSite)
 	}
 	return stored, true
 }
