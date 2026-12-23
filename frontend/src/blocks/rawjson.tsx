@@ -22,7 +22,7 @@ export function RawJsonEditor({ value, onChange }: { value: any; onChange: (v: a
           }
         }}
       />
-      {bad && <p className="mt-1 text-xs text-danger">Not valid JSON — the last valid value is kept.</p>}
+      {bad && <p className="mt-1 text-xs text-danger-soft-foreground">Not valid JSON — the last valid value is kept.</p>}
     </div>
   );
 }

@@ -57,7 +57,7 @@ function NavLink({ item, active, narrow, onNavigate }: { item: NavItem; active: 
 function NavGroup({ title, narrow, children }: { title: string; narrow: boolean; children: ReactNode }) {
   return (
     <div className={`space-y-0.5 ${narrow ? "mt-2 border-t border-white/10 pt-2" : ""}`}>
-      {!narrow && <p className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">{title}</p>}
+      {!narrow && <p className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">{title}</p>}
       {children}
     </div>
   );
@@ -141,8 +141,8 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
       const el = document.activeElement as HTMLElement | null;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) el.blur();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   // Hiding an entry is a convenience: the API checks the permission itself.

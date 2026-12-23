@@ -6,7 +6,7 @@ test("a list goes back when its last page is emptied", async ({ page, cms, reque
     await expect(await request.post("api/documents/upload", { multipart: { file } })).toBeOK();
   }
   await page.goto("./documents");
-  const remove = page.getByRole("grid", { name: "Documents" }).getByRole("button", { name: "Delete" });
+  const remove = page.getByRole("table", { name: "Documents" }).getByRole("button", { name: "Delete" });
   await expect(remove).toHaveCount(20);
   await page.getByRole("button", { name: "2", exact: true }).click();
   await expect(remove).toHaveCount(1);

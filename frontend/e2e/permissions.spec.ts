@@ -42,7 +42,7 @@ for (const path of ["pages", "pages/1", "snippets", "users", "settings", "settin
   test(`/${path} says that the group has no access`, async ({ page }) => {
     await page.goto(`./${path}`);
     await expect(page.getByText(refusal)).toBeVisible();
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("table")).toHaveCount(0);
   });
 }
 

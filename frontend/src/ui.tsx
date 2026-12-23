@@ -162,7 +162,7 @@ export function LengthHint({ text, max = 0 }: { text: string; max?: number }) {
   const left = max - [...text].length;
   if (!max || left > max / 5) return null;
   return (
-    <span className={`mt-1 block text-xs ${left < 0 ? "text-danger" : "text-muted"}`}>
+    <span className={`mt-1 block text-xs ${left < 0 ? "text-danger-soft-foreground" : "text-muted"}`}>
       {left < 0 ? `${count(-left, "character")} too many` : `${count(left, "character")} left`}
     </span>
   );
@@ -355,9 +355,33 @@ export function IconLink({
   );
 }
 
-// The frame for a HeroUI table with variant="secondary", which paints no panel of its own.
-export function TableSurface({ children }: { children: ReactNode }) {
-  return <div className="table-card">{children}</div>;
+// PlainTable has the look of HeroUI's Table, whose rows cannot be reached with the Tab key.
+export function PlainTable({ label, isBusy, columns, children }: {
+  label: string;
+  isBusy?: boolean;
+  columns: { key: string; title: ReactNode; min?: number }[];
+  children: ReactNode;
+}) {
+  return (
+    <div className="table-card">
+      <div className="table-root table-root--secondary">
+        <div className="table__scroll-container">
+          <table aria-label={label} aria-busy={isBusy} className="table__content">
+            <thead className="table__header">
+              <tr>
+                {columns.map((c) => (
+                  <th key={c.key} scope="col" className="table__column" style={{ minWidth: c.min }}>
+                    {c.title}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="table__body">{children}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function PageStatus({ live, changed, review }: { live: boolean; changed?: boolean; review?: string }) {
@@ -374,7 +398,7 @@ export function PageStatus({ live, changed, review }: { live: boolean; changed?:
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
     <nav aria-label="Breadcrumbs" className="breadcrumbs mb-3 -ml-1">
-      <ol className="breadcrumbs flex-wrap gap-y-1">
+      <ol className="breadcrumbs min-w-0 flex-wrap gap-y-1">
         {crumbs.map((c, i) => (
           <CrumbItem key={i} crumb={c} isLast={i === crumbs.length - 1} />
         ))}
@@ -448,7 +472,7 @@ export function ConfirmDialog({
             <AlertDialog.Body>
               <div className="text-sm">{body}</div>
               {error && (
-                <p className="mt-3 text-xs text-danger" role="alert">
+                <p className="mt-3 text-xs text-danger-soft-foreground" role="alert">
                   {error}
                 </p>
               )}
@@ -533,7 +557,7 @@ export function DeleteAction({ title, body, label = "Delete", action }: { title:
       confirmLabel="Delete"
       trigger={(open) => (
         <span className="inline-flex" title={label}>
-          <Button size="sm" type="button" variant="ghost" className="size-8 min-w-8 rounded-full p-0 text-muted hover:bg-danger-soft hover:text-danger" aria-label={label} onPress={open}>
+          <Button size="sm" type="button" variant="ghost" className="size-8 min-w-8 rounded-full p-0 text-muted hover:bg-danger-soft hover:text-danger-soft-foreground" aria-label={label} onPress={open}>
             <TrashIcon className="size-4" />
           </Button>
         </span>

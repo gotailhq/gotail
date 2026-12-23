@@ -62,6 +62,9 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
   useEffect(() => {
     setActive(results.length > 0 ? 0 : -1);
   }, [results]);
+  useEffect(() => {
+    bodyRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+  }, [active]);
 
   const openResult = useCallback(
     (r: SearchResult) => {
@@ -107,7 +110,7 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
                     <span className="text-sm">Searching…</span>
                   </div>
                 ) : error ? (
-                  <div className="py-8 text-center text-sm text-danger">
+                  <div className="py-8 text-center text-sm text-danger-soft-foreground">
                     {error instanceof ApiError ? error.message : "Search failed"}
                   </div>
                 ) : results.length === 0 ? (
@@ -172,8 +175,8 @@ export function SearchButton({ narrow = false, onOpen }: { narrow?: boolean; onO
       e.preventDefault();
       show();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [show]);
 
   const mod = useMemo(() => (/mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl"), []);

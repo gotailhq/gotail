@@ -35,7 +35,7 @@ it("a section shows its pages, and a search finds pages everywhere and says wher
   const user = await openAdmin("/pages");
   await user.click(await screen.findByRole("link", { name: "2 pages" }));
   expect(await screen.findByRole("heading", { name: "Stories" })).toBeInTheDocument();
-  const cells = (title: string) => within(screen.getByRole("link", { name: title }).closest("tr")!).getAllByRole("gridcell").map((c) => c.textContent);
+  const cells = (title: string) => within(screen.getByRole("link", { name: title }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent);
   await screen.findByRole("link", { name: "Contact" });
   expect(cells("Contact")).toEqual(["", "Contact page", "Not on any site", "Draft", ""]);
   expect(screen.getByText("2 pages")).toBeInTheDocument();

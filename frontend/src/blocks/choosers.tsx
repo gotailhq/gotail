@@ -58,7 +58,7 @@ function ChooserCard({
       {thumbnail ? (
         <img src={thumbnail} alt="" className="size-10 shrink-0 rounded-md object-cover" />
       ) : (
-        <span className={`grid size-10 shrink-0 place-items-center rounded-md bg-surface ${gone ? "text-danger" : "text-muted"}`}>{gone ? <WarningIcon className="size-5" /> : icon}</span>
+        <span className={`grid size-10 shrink-0 place-items-center rounded-md bg-surface ${gone ? "text-danger-soft-foreground" : "text-muted"}`}>{gone ? <WarningIcon className="size-5" /> : icon}</span>
       )}
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{gone ? `This ${gone} was deleted` : title}</p>
@@ -196,7 +196,7 @@ function MediaUploadPanel({
             `Drag a ${noun} here, or choose a file`
           )}
         </p>
-        <label htmlFor={`chooser-file-${kind}`} className="cursor-pointer text-sm font-medium text-accent hover:underline">
+        <label htmlFor={`chooser-file-${kind}`} className="cursor-pointer text-sm font-medium text-accent-soft-foreground hover:underline">
           {file ? "Choose a different file" : "Browse files"}
         </label>
         <input
@@ -207,7 +207,7 @@ function MediaUploadPanel({
           onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
         />
       </div>
-      {!file && error && <p className="text-xs text-danger">{error}</p>}
+      {!file && error && <p className="text-xs text-danger-soft-foreground">{error}</p>}
       {file && (
         <>
           <TextField className="w-full" value={title} onChange={setTitle}>
@@ -220,7 +220,7 @@ function MediaUploadPanel({
               <Input placeholder="Describe the image for screen readers" />
             </TextField>
           )}
-          {error && <p className="text-xs text-danger">{error}</p>}
+          {error && <p className="text-xs text-danger-soft-foreground">{error}</p>}
           <div className="flex items-center justify-end">
             <Button size="sm" variant="primary" type="submit" isPending={busy}>
               Upload
@@ -268,7 +268,7 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
       }}
       className="space-y-3"
     >
-      {failed && <p className="text-xs text-danger">{failed}</p>}
+      {failed && <p className="text-xs text-danger-soft-foreground">{failed}</p>}
       <ScrollShadow.Root className="max-h-90 space-y-3 pr-1">
         {data ? (
           <FormScopeContext.Provider value={scope}>
@@ -337,7 +337,7 @@ export function PageChooser({
         emptyHint={
           <span className="mt-1 block">
             {types?.length ? "No pages of the types this block accepts yet. " : ""}
-            <Link to="/pages" className="text-accent hover:underline">
+            <Link to="/pages" className="text-accent-soft-foreground hover:underline">
               Add a page from the Pages section.
             </Link>
           </span>
@@ -420,7 +420,7 @@ export function MediaChooser({
           <span className="mt-1 block">
             {formats?.length ? `No ${noun}s of the types this block accepts yet. ` : ""}
             {canUpload && (
-              <Link to={isDoc ? "/documents" : "/media"} className="text-accent hover:underline">
+              <Link to={isDoc ? "/documents" : "/media"} className="text-accent-soft-foreground hover:underline">
                 Upload from the {isDoc ? "Documents" : "Images"} section.
               </Link>
             )}

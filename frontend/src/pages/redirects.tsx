@@ -101,7 +101,7 @@ export function RedirectsPage() {
                   <>
                     <span className={r.to_kind === "page" ? "" : "font-mono break-all"}>{r.to}</span>
                     {r.broken ? (
-                      <span className="block text-xs text-danger">This page is not published, so the redirect leads nowhere.</span>
+                      <span className="block text-xs text-danger-soft-foreground">This page is not published, so the redirect leads nowhere.</span>
                     ) : (
                       r.to_url && <MutedText className="block font-mono text-xs">{r.to_url}</MutedText>
                     )}

@@ -109,7 +109,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
       {field.label}
       {field.required && (
         <>
-          <span aria-hidden="true" className="text-danger"> *</span>
+          <span aria-hidden="true" className="text-danger-soft-foreground"> *</span>
           <span className="sr-only"> (required)</span>
         </>
       )}

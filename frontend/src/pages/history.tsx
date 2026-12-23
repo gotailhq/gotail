@@ -115,7 +115,6 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
                   const isPicked = picked.some((p) => p.id === v.id);
                   return (
                     <Checkbox
-                      slot={null}
                       aria-label={`Compare the version of ${when(v)}`}
                       isSelected={isPicked}
                       isDisabled={!isPicked && picked.length === 2}

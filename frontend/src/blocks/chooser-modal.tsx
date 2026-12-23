@@ -1,13 +1,13 @@
 // The dialog of every chooser: a search box, a paged list and a Select button.
 
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
-import { Button, Modal, Spinner, Table } from "@heroui/react";
+import { Button, Modal, Spinner } from "@heroui/react";
 import { count } from "../format";
 import { useFailure } from "../hooks";
 import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { invalidateApi, useApiQuery } from "../query";
-import { FailureBanner, MutedText, PageStatus, Pager, SearchInput, TableSurface } from "../ui";
+import { FailureBanner, MutedText, PageStatus, Pager, PlainTable, SearchInput } from "../ui";
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
@@ -74,7 +74,7 @@ function ChooserRow({
           </span>
           {item.subtitle && <span className="block truncate text-xs text-muted">{item.subtitle}</span>}
         </span>
-        {selected && <CheckIcon className="size-4 shrink-0 text-accent" />}
+        {selected && <CheckIcon className="size-4 shrink-0 text-accent-soft-foreground" />}
       </button>
       {onOpen && (
         <button
@@ -107,88 +107,72 @@ function ChooserTable({
   topLevel?: { value: number; label: string; hint?: string };
 }) {
   return (
-    <TableSurface>
-      <Table variant="secondary">
-        <Table.ScrollContainer>
-          <Table.Content aria-label={`${noun} choices`}>
-            <Table.Header>
-              <Table.Column isRowHeader style={{ minWidth: "180px" }}>
-                Title
-              </Table.Column>
-              <Table.Column style={{ minWidth: "110px" }}>Type</Table.Column>
-              <Table.Column style={{ minWidth: "120px" }}>Status</Table.Column>
-            </Table.Header>
-            <Table.Body>
-              {topLevel && (
-                <Table.Row
-                  className={`group relative ${selected === topLevel.value ? "bg-accent-soft" : "hover:bg-surface-hover"}`}
+    <PlainTable
+      label={`${noun} choices`}
+      columns={[
+        { key: "title", title: "Title", min: 180 },
+        { key: "type", title: "Type", min: 110 },
+        { key: "status", title: "Status", min: 120 },
+      ]}
+    >
+      {topLevel && (
+        <tr className={`table__row group relative ${selected === topLevel.value ? "bg-accent-soft" : "hover:bg-surface-hover"}`}>
+          <td className="table__cell">
+            <button
+              type="button"
+              onClick={() => onSelect(topLevel.value)}
+              aria-selected={selected === topLevel.value}
+              className={`cursor-pointer text-left font-medium after:absolute after:inset-0 after:content-[''] ${
+                selected === topLevel.value ? "text-accent-soft-foreground" : "group-hover:text-accent-soft-foreground"
+              }`}
+            >
+              {topLevel.label}
+            </button>
+          </td>
+          <td className="table__cell" />
+          <td className="table__cell text-muted">{topLevel.hint}</td>
+        </tr>
+      )}
+      {items.map((item) => {
+        const unchoosable = item.selectable === false;
+        const isSelected = selected === item.id;
+        const name = item.title || `${noun} #${item.id}`;
+        return (
+          <tr key={item.id} className={`table__row group relative ${isSelected ? "bg-accent-soft" : unchoosable ? "" : "hover:bg-surface-hover"}`}>
+            <td className="table__cell">
+              <span className="flex flex-wrap items-baseline gap-x-3">
+                {/* This button stretches over the whole row. */}
+                <button
+                  type="button"
+                  onClick={unchoosable ? undefined : () => onSelect(item.id)}
+                  aria-selected={isSelected}
+                  aria-disabled={unchoosable || undefined}
+                  title={item.why || undefined}
+                  className={`text-left font-medium after:absolute after:inset-0 after:content-[''] ${
+                    unchoosable ? "cursor-default text-muted" : `cursor-pointer ${isSelected ? "text-accent-soft-foreground" : "group-hover:text-accent-soft-foreground"}`
+                  }`}
                 >
-                  <Table.Cell>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(topLevel.value)}
-                      aria-selected={selected === topLevel.value}
-                      className={`cursor-pointer text-left font-medium after:absolute after:inset-0 after:content-[''] ${
-                        selected === topLevel.value ? "text-accent" : "group-hover:text-accent"
-                      }`}
-                    >
-                      {topLevel.label}
-                    </button>
-                  </Table.Cell>
-                  <Table.Cell />
-                  <Table.Cell className="text-muted">{topLevel.hint}</Table.Cell>
-                </Table.Row>
-              )}
-              {items.map((item) => {
-                const unchoosable = item.selectable === false;
-                const isSelected = selected === item.id;
-                return (
-                  <Table.Row
-                    key={item.id}
-                    className={`group relative ${
-                      isSelected ? "bg-accent-soft" : unchoosable ? "" : "hover:bg-surface-hover"
-                    }`}
+                  {name}
+                </button>
+                {onOpen && !!item.subpages && (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(item)}
+                    aria-label={`Open ${name}: ${count(item.subpages, "page")}`}
+                    className="relative z-10 -my-1.5 inline-flex cursor-pointer items-center py-1.5 text-xs text-accent-soft-foreground hover:underline"
                   >
-                    <Table.Cell>
-                      <span className="flex flex-wrap items-baseline gap-x-3">
-                        {/* This button stretches over the whole row. */}
-                        <button
-                          type="button"
-                          onClick={unchoosable ? undefined : () => onSelect(item.id)}
-                          aria-selected={isSelected}
-                          aria-disabled={unchoosable || undefined}
-                          title={item.why || undefined}
-                          className={`text-left font-medium after:absolute after:inset-0 after:content-[''] ${
-                            unchoosable
-                              ? "cursor-default text-muted"
-                              : `cursor-pointer ${isSelected ? "text-accent" : "group-hover:text-accent"}`
-                          }`}
-                        >
-                          {item.title || `${noun} #${item.id}`}
-                        </button>
-                        {onOpen && !!item.subpages && (
-                          <button
-                            type="button"
-                            onClick={() => onOpen(item)}
-                            aria-label={`Open ${item.title || `${noun} #${item.id}`}: ${count(item.subpages, "page")}`}
-                            className="relative z-10 -my-1.5 inline-flex cursor-pointer items-center py-1.5 text-xs text-accent hover:underline"
-                          >
-                            {count(item.subpages, "page")}
-                            <ChevronRightIcon className="size-3.5" />
-                          </button>
-                        )}
-                      </span>
-                    </Table.Cell>
-                    <Table.Cell className="text-muted">{item.meta}</Table.Cell>
-                    <Table.Cell>{item.live !== undefined && <PageStatus live={item.live} changed={item.changed} />}</Table.Cell>
-                  </Table.Row>
-                );
-              })}
-            </Table.Body>
-          </Table.Content>
-        </Table.ScrollContainer>
-      </Table>
-    </TableSurface>
+                    {count(item.subpages, "page")}
+                    <ChevronRightIcon className="size-3.5" />
+                  </button>
+                )}
+              </span>
+            </td>
+            <td className="table__cell text-muted">{item.meta}</td>
+            <td className="table__cell">{item.live !== undefined && <PageStatus live={item.live} changed={item.changed} />}</td>
+          </tr>
+        );
+      })}
+    </PlainTable>
   );
 }
 
@@ -208,7 +192,7 @@ function Trail({
         type="button"
         onClick={() => onUp(0)}
         className={`rounded px-1.5 py-0.5 transition-colors ${
-          trail.length === 0 ? "font-medium text-text" : "text-accent hover:bg-surface-hover"
+          trail.length === 0 ? "font-medium text-text" : "text-accent-soft-foreground hover:bg-surface-hover"
         }`}
       >
         {root}
@@ -222,7 +206,7 @@ function Trail({
             type="button"
             onClick={() => onUp(i + 1)}
             className={`rounded px-1.5 py-0.5 transition-colors ${
-              i === trail.length - 1 ? "font-medium text-text" : "text-accent hover:bg-surface-hover"
+              i === trail.length - 1 ? "font-medium text-text" : "text-accent-soft-foreground hover:bg-surface-hover"
             }`}
           >
             {node.title}

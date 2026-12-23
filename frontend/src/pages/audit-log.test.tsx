@@ -32,7 +32,7 @@ async function openLog() {
   return { user, lastAsked };
 }
 
-const log = () => screen.findByRole("grid", { name: "Audit log" });
+const log = () => screen.findByRole("table", { name: "Audit log" });
 
 const dates = (label: string) => screen.findByRole("button", { name: label });
 

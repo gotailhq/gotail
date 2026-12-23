@@ -116,7 +116,7 @@ export function NoteDialog({ title, text, label, confirmLabel, required = false,
                 <TextArea rows={4} />
               </TextField>
               {error && (
-                <p role="alert" className="text-sm text-danger">
+                <p role="alert" className="text-sm text-danger-soft-foreground">
                   {error}
                 </p>
               )}

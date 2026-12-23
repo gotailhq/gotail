@@ -367,7 +367,7 @@ describe("a sidebar entry", () => {
     expect(cleaned).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("link", { name: "Pages" }));
-    await screen.findByRole("grid", { name: "Pages" });
+    await screen.findByRole("table", { name: "Pages" });
     expect(cleaned).toHaveBeenCalledOnce();
     expect(screen.queryByText("Nothing to report")).not.toBeInTheDocument();
   });

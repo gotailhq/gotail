@@ -5,7 +5,7 @@ import { expect, test } from "./site";
 test.use({ timezoneId: "Europe/Kiev" });
 
 const entries = (page: Page) =>
-  page.getByRole("grid", { name: "Audit log" }).getByRole("row").filter({ has: page.getByRole("gridcell") });
+  page.getByRole("table", { name: "Audit log" }).getByRole("row").filter({ has: page.getByRole("cell") });
 
 test("the search finds an action by the words that a person would use", async ({ page, cms }) => {
   await cms.send("POST", `${await cms.page()}/publish`);

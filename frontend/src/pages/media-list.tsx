@@ -154,8 +154,8 @@ function ImageGrid({ images, error, nothing, actions }: { images?: MediaImage[];
             <span className="block truncate px-3 pt-2.5 text-sm font-medium">{img.title}</span>
           </Link>
           <div className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
-            <span className="min-w-0 truncate text-xs text-muted">{img.alt_text ? `${img.width}×${img.height}` : <span className="text-warning">No alt text</span>}</span>
-            <span className="flex shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-lg:opacity-100">{actions(img)}</span>
+            <span className="min-w-0 truncate text-xs text-muted">{img.alt_text ? `${img.width}×${img.height}` : <span className="text-warning-soft-foreground">No alt text</span>}</span>
+            <span className="flex shrink-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0">{actions(img)}</span>
           </div>
         </li>
       ))}

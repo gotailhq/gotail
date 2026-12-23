@@ -101,9 +101,6 @@ type PagesAction = {
 
 const refused = (results: BulkResult[]) => results.filter((r) => !r.ok);
 
-// slot: null keeps React Aria's table from overriding a checkbox's own state.
-const checkboxProps = { slot: null } as const;
-
 const Tick = () => (
   <Checkbox.Content>
     <Checkbox.Control>
@@ -248,7 +245,6 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
             key: "select",
             title: (
               <Checkbox
-                {...checkboxProps}
                 aria-label="Select every page of this list"
                 isSelected={allSelected}
                 isIndeterminate={someSelected}
@@ -260,7 +256,6 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
             min: 44,
             cell: (r) => (
               <Checkbox
-                {...checkboxProps}
                 aria-label={`Select ${r.title || "page"}`}
                 isSelected={selected.has(r.id)}
                 onChange={(on) => {
@@ -285,7 +280,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
                     {r.title || "(untitled)"}
                   </LinkButton>
                   {r.numchild > 0 && (
-                    <Link to={`/pages?section=${r.id}`} className="inline-flex items-center text-xs text-accent hover:underline">
+                    <Link to={`/pages?section=${r.id}`} className="inline-flex items-center text-xs text-accent-soft-foreground hover:underline">
                       {count(r.numchild, "page")}
                       <ChevronRightIcon className="size-3.5" />
                     </Link>
@@ -302,7 +297,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
             className: "text-muted",
             cell: (r) =>
               r.live && r.url ? (
-                <ExternalLink href={r.url} className="break-all hover:text-accent hover:underline" title="Open the page">
+                <ExternalLink href={r.url} className="break-all hover:text-accent-soft-foreground hover:underline" title="Open the page">
                   {r.url}
                 </ExternalLink>
               ) : (
@@ -365,7 +360,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
                   {failures.map((f) => (
                     <div key={f.id} className="rounded-lg border border-border px-3 py-2 text-sm">
                       <span className="block font-medium">{f.title || `Page #${f.id}`}</span>
-                      <span className="block text-xs text-danger">{f.error}</span>
+                      <span className="block text-xs text-danger-soft-foreground">{f.error}</span>
                     </div>
                   ))}
                 </Modal.Body>

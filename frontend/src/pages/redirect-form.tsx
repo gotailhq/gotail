@@ -61,7 +61,7 @@ function OldAddress({ redirect }: { redirect: RedirectRow }) {
       </div>
       <MutedText className="mt-1 block">These two stay as they are. For another path, delete this redirect and add a new one.</MutedText>
       {redirect.broken && (
-        <p className="mt-1 text-xs text-danger">
+        <p className="mt-1 text-xs text-danger-soft-foreground">
           The page it leads to is not published or no longer there. Choose another destination.
         </p>
       )}

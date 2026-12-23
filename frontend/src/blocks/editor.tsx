@@ -620,7 +620,7 @@ export function StreamEditor({
                     onClick={() => toggleCollapsed(uid)}
                     aria-expanded={!isCollapsed}
                     title={isCollapsed ? "Expand block" : "Collapse block"}
-                    className="min-w-0 cursor-pointer truncate text-left hover:text-accent"
+                    className="min-w-0 cursor-pointer truncate text-left hover:text-accent-soft-foreground"
                   >
                     {view?.label ?? item.type}
                   </button>
@@ -659,7 +659,7 @@ export function StreamEditor({
                       }}
                     />
                   ) : (
-                    <p className="mt-2 text-xs text-danger">Unknown block type “{item.type}”</p>
+                    <p className="mt-2 text-xs text-danger-soft-foreground">Unknown block type “{item.type}”</p>
                   )}
                 </div>
               </div>

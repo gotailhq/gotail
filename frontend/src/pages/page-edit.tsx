@@ -187,7 +187,7 @@ export function PageEditPage() {
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             {page.type_label} ·
             {isLive && publicPath ? (
-              <ExternalLink href={publicPath} className="inline-flex items-center gap-1 text-accent hover:underline">
+              <ExternalLink href={publicPath} className="inline-flex items-center gap-1 text-accent-soft-foreground hover:underline">
                 {publicPath}
                 <ExternalLinkIcon className="size-3.5" />
               </ExternalLink>
@@ -229,7 +229,7 @@ export function PageEditPage() {
               <Tabs.Tab key={tab.name} id={tab.name}>
                 {tab.name}
                 {blamedTab === tab.name && (
-                  <span className="text-danger" title="Needs attention">
+                  <span className="text-danger-soft-foreground" title="Needs attention">
                     {" "}
                     ●
                   </span>

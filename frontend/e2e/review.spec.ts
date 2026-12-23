@@ -24,7 +24,7 @@ test("an editor asks for a review, gets the page back, and a moderator approves 
 
   await moderator.goto("./");
   await expect(moderator.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Pages" })).toContainText("1");
-  const waiting = moderator.getByRole("grid", { name: "Waiting for review" }).getByRole("row").filter({ hasText: title });
+  const waiting = moderator.getByRole("table", { name: "Waiting for review" }).getByRole("row").filter({ hasText: title });
   await expect(waiting).toContainText("Ines");
   await expect(waiting).toContainText("Please check the times");
   await waiting.getByRole("button", { name: "Review" }).click();
@@ -40,7 +40,7 @@ test("an editor asks for a review, gets the page back, and a moderator approves 
   await expect(banner(moderator)).toContainText("Tomas sent it back");
 
   await editor.goto("./");
-  await editor.getByRole("grid", { name: "Sent back to you" }).getByRole("row").filter({ hasText: "The ferry leaves at ten" }).getByRole("button", { name: "Open" }).click();
+  await editor.getByRole("table", { name: "Sent back to you" }).getByRole("row").filter({ hasText: "The ferry leaves at ten" }).getByRole("button", { name: "Open" }).click();
   await editor.getByRole("textbox", { name: "Headline" }).fill("Ten past ten");
   await banner(editor).getByRole("button", { name: "Submit again" }).click();
   await editor.getByRole("button", { name: "Submit", exact: true }).click();

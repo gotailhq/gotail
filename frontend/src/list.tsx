@@ -1,7 +1,6 @@
 // What the list screens share.
 
 import type { ReactNode } from "react";
-import { Table } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useCan } from "./auth";
 import { CHOOSER_PER_PAGE, listParams } from "./blocks/chooserdata";
@@ -9,7 +8,7 @@ import { count } from "./format";
 import { useFailure, useListSearch } from "./hooks";
 import { EyeIcon, PencilIcon } from "./icons";
 import { useApiQuery } from "./query";
-import { IconLink, MutedText, Pager, SearchInput, TableSurface } from "./ui";
+import { IconLink, MutedText, Pager, PlainTable, SearchInput } from "./ui";
 
 export type Column<T> = {
   title: ReactNode;
@@ -35,60 +34,48 @@ export function ListTable<T>({ label, columns, rows, error, id, actions, nothing
 }) {
   if (!rows && error) return null;
   const naming = Math.max(0, columns.findIndex((c) => c.names));
+  const heads = columns.map((c) => ({ key: c.key ?? String(c.title), title: c.title, min: c.min }));
+  if (actions) heads.push({ key: "actions", title: <span className="sr-only">Actions</span>, min: undefined });
   return (
-    <TableSurface>
-      <Table variant="secondary">
-        <Table.ScrollContainer>
-          <Table.Content aria-label={label} aria-busy={!rows}>
-            <Table.Header>
-              {columns.map((c, i) => (
-                <Table.Column key={c.key ?? String(c.title)} isRowHeader={i === naming} style={{ minWidth: c.min }}>
-                  {c.title}
-                </Table.Column>
-              ))}
-              {actions && (
-                <Table.Column key="actions">
-                  <span className="sr-only">Actions</span>
-                </Table.Column>
-              )}
-            </Table.Header>
-            <Table.Body>
-              {!rows &&
-                [0, 1, 2, 3].map((i) => (
-                  <Table.Row key={i} className="late">
-                    {[...columns, ...(actions ? [""] : [])].map((_, at) => (
-                      <Table.Cell key={at}>
-                        <span className="block h-4 animate-pulse rounded bg-surface-secondary" style={{ width: `${70 - ((i + at) % 3) * 15}%` }} />
-                      </Table.Cell>
-                    ))}
-                  </Table.Row>
-                ))}
-              {rows?.length === 0 && (
-                <Table.Row>
-                  <Table.Cell colSpan={columns.length + (actions ? 1 : 0)} className="text-muted">
-                    {nothing ?? "Nothing on this page."}
-                  </Table.Cell>
-                </Table.Row>
-              )}
-              {rows?.map((row) => (
-                <Table.Row key={id(row)}>
-                  {columns.map((c) => (
-                    <Table.Cell key={c.key ?? String(c.title)} className={c.className}>
-                      {c.cell(row)}
-                    </Table.Cell>
-                  ))}
-                  {actions && (
-                    <Table.Cell>
-                      <div className="flex items-center justify-end gap-1">{actions(row)}</div>
-                    </Table.Cell>
-                  )}
-                </Table.Row>
-              ))}
-            </Table.Body>
-          </Table.Content>
-        </Table.ScrollContainer>
-      </Table>
-    </TableSurface>
+    <PlainTable label={label} isBusy={!rows} columns={heads}>
+      {!rows &&
+        [0, 1, 2, 3].map((i) => (
+          <tr key={i} className="table__row late">
+            {heads.map((c, at) => (
+              <td key={c.key} className="table__cell">
+                <span className="block h-4 animate-pulse rounded bg-surface-secondary" style={{ width: `${70 - ((i + at) % 3) * 15}%` }} />
+              </td>
+            ))}
+          </tr>
+        ))}
+      {rows?.length === 0 && (
+        <tr className="table__row">
+          <td colSpan={heads.length} className="table__cell text-muted">
+            {nothing ?? "Nothing on this page."}
+          </td>
+        </tr>
+      )}
+      {rows?.map((row) => (
+        <tr key={id(row)} className="table__row">
+          {columns.map((c, i) =>
+            i === naming ? (
+              <th key={heads[i].key} scope="row" className={`table__cell text-start font-normal ${c.className ?? ""}`}>
+                {c.cell(row)}
+              </th>
+            ) : (
+              <td key={heads[i].key} className={`table__cell ${c.className ?? ""}`}>
+                {c.cell(row)}
+              </td>
+            )
+          )}
+          {actions && (
+            <td className="table__cell">
+              <div className="flex items-center justify-end gap-1">{actions(row)}</div>
+            </td>
+          )}
+        </tr>
+      ))}
+    </PlainTable>
   );
 }
 

@@ -35,7 +35,7 @@ export function DropZone({ accept, multiple = false, onFiles, choose, children, 
     >
       <UploadIcon className="size-5 shrink-0 text-muted" />
       {children}
-      <label className="cursor-pointer font-medium text-accent hover:underline">
+      <label className="cursor-pointer font-medium text-accent-soft-foreground hover:underline">
         {choose}
         <input
           type="file"
@@ -107,10 +107,10 @@ export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
         <ul aria-label="Uploads" aria-live="polite" className="mt-2 divide-y divide-separator rounded-xl border border-border bg-surface text-sm">
           {uploads.map((u, i) => (
             <li key={i} className="flex items-center gap-3 px-4 py-2">
-              {u.refused ? <WarningIcon className="size-4 shrink-0 text-danger" /> : u === sending ? <Spinner size="sm" /> : <span className="size-4" />}
+              {u.refused ? <WarningIcon className="size-4 shrink-0 text-danger-soft-foreground" /> : u === sending ? <Spinner size="sm" /> : <span className="size-4" />}
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{u.file.name}</span>
-                {u.refused && <span className="block text-xs text-danger">{u.refused}</span>}
+                {u.refused && <span className="block text-xs text-danger-soft-foreground">{u.refused}</span>}
               </span>
               <span className="shrink-0 text-xs text-muted">{fileSize(u.file.size)}</span>
               {u.refused && (

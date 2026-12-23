@@ -3,15 +3,32 @@
 /* Must come after tailwindcss. */
 @import "@heroui/styles";
 
-/* HeroUI's fields have no border by default, so they would not show on a white card. */
+/* HeroUI's fields have no border by default, so they would not show on a white card. Its
+   blue, red and grey are darker here, for a contrast of 4.5 with the text on or below them. */
 :root {
   --field-border-width: 1px;
   --field-border: var(--border);
+  --accent: oklch(55% 0.195 253.83);
+  --danger: oklch(57% 0.2328 25.74);
+  --muted: oklch(51.5% 0.0138 285.94);
+  --success: oklch(72% 0.1935 150.81);
 }
 
 /* On a dark card the usual border is too faint for an empty box. */
 [data-theme="dark"] {
   --field-border: oklch(42% 0.006 286);
+  --muted: oklch(70.5% 0.015 286.067);
+}
+
+::placeholder {
+  color: var(--field-placeholder);
+}
+
+.label::after,
+.field-error,
+.error-message,
+[data-invalid="true"] .label {
+  color: var(--danger-soft-foreground);
 }
 
 /* Keeps the layout from shifting sideways when a scrollbar appears. */
