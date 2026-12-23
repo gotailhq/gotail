@@ -44,7 +44,7 @@ export function humanizeContentType(contentType: string): string {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-// Initials for the sidebar avatar: "admin@example.com" -> "AD".
+// Initials for the sidebar avatar: "Ada Marsh" -> "AM", "admin@example.com" -> "AD".
 export function initials(value: string): string {
   const name = value.includes("@") ? value.slice(0, value.indexOf("@")) : value;
   const parts = name.split(/[.\s_-]+/).filter(Boolean);

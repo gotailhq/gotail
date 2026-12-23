@@ -1,14 +1,18 @@
-import { useParams } from "react-router-dom";
-import { Chip } from "@heroui/react";
-import { PERM, useCan } from "../auth";
+import { useNavigate, useParams } from "react-router-dom";
+import { Button, Chip } from "@heroui/react";
+import { PERM, useAuth, useCan } from "../auth";
 import { formatDateTime, parseServerTime } from "../format";
+import { LogoutIcon } from "../icons";
 import { RecordScreen, SEE_ONLY, useRecordForm } from "../record-form";
 import type { FieldView, UserDetail } from "../types";
 import { ActionButton, MutedText } from "../ui";
 
 export function UserDetailPage() {
   const { id = "" } = useParams();
+  const nav = useNavigate();
   const can = useCan();
+  // Known without the record, so that the way out is there even when that cannot be loaded.
+  const isSelf = String(useAuth().user?.id) === id;
   const record = useRecordForm<{ user: UserDetail; fields: FieldView[] }>({
     base: "/users",
     id,
@@ -25,7 +29,7 @@ export function UserDetailPage() {
   const user = data?.user;
   const name = user?.name || user?.email || "Account";
   const [back, crumbs] = can(PERM.userView)
-    ? ["/users", [{ label: "Users", url: "/users" }, { label: user?.email ?? "Account" }]]
+    ? ["/users", [{ label: "Users", url: "/users" }, { label: isSelf ? "Your profile" : name }]]
     : ["/", [{ label: "Dashboard", url: "/" }, { label: "Your profile" }]];
   // The API sends the role field only to accounts that may assign groups.
   const managesGroups = !!data?.fields.some((f) => f.name === "role") && can(PERM.settingsView);
@@ -39,35 +43,38 @@ export function UserDetailPage() {
       }
       crumbs={crumbs}
       chips={
-        user && (
-          <>
-            {user.is_self && <Chip color="accent" variant="soft">This is you</Chip>}
-            {!user.is_active && <Chip color="default" variant="soft">Inactive</Chip>}
-            {user.is_superuser ? (
-              <Chip color="accent" variant="soft">Superuser</Chip>
-            ) : (
-              <Chip color="default" variant="soft">{user.role_label || user.role || "No group"}</Chip>
-            )}
-            {managesGroups && (
-              <ActionButton to="/settings/groups" variant="outline" size="sm">
-                Manage groups
-              </ActionButton>
-            )}
-          </>
-        )
+        <>
+          {user && !user.is_active && <Chip color="default" variant="soft">Inactive</Chip>}
+          {user && (
+            <Chip color={user.is_superuser ? "accent" : "default"} variant="soft">
+              {user.is_superuser ? "Superuser" : user.role_label || user.role || "No group"}
+            </Chip>
+          )}
+          {managesGroups && !isSelf && (
+            <ActionButton to="/settings/groups" variant="outline">
+              Manage groups
+            </ActionButton>
+          )}
+          {isSelf && (
+            <Button size="sm" variant="danger" onPress={() => nav("/logout", { state: "asked" })}>
+              <LogoutIcon className="size-4" />
+              Log out
+            </Button>
+          )}
+        </>
       }
       target={{ resource: "users", label: user?.email ?? "Account" }}
       back={back}
       heading="Account"
       note={
-        user?.is_self && (
+        isSelf && (
           <MutedText>
             You cannot deactivate, delete or change the superuser access of your own account — ask another superuser to do it.
           </MutedText>
         )
       }
       deletionWarning={
-        !user?.is_self && !readOnly && can(PERM.userManage) && (
+        !isSelf && !readOnly && can(PERM.userManage) && (
           <>
             <strong>{user?.email}</strong> will be removed and signed out everywhere. Pages and revisions they wrote stay in place. This
             cannot be undone.

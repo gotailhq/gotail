@@ -3,33 +3,27 @@ import { expect, SIGNED_OUT, test } from "./site";
 
 const sidebar = (page: Page) => page.getByRole("complementary");
 const account = (page: Page) => sidebar(page).getByRole("link", { name: /@/ });
-const logOut = (page: Page) => sidebar(page).getByRole("button", { name: "Log out" });
 const box = async (of: Locator) => (await of.boundingBox())!;
 
-test("the account row sits at the bottom of the sidebar and opens the own profile", async ({ page }) => {
+test("the account card sits at the bottom of the sidebar and opens the own profile", async ({ page }) => {
   await page.goto("./pages");
   await expect(account(page)).toHaveAccessibleName("Ada Admin admin@example.com");
-  await expect(logOut(page)).toHaveCount(1);
-
-  const [side, row, avatar, out] = await Promise.all([sidebar(page), account(page), account(page).getByText("AD", { exact: true }), logOut(page)].map(box));
-  expect(row.x).toBeGreaterThanOrEqual(side.x);
-  expect(row.x + row.width).toBeLessThanOrEqual(out.x);
-  expect(out.x + out.width).toBeLessThanOrEqual(side.x + side.width);
-  expect(side.y + side.height - (row.y + row.height)).toBeLessThanOrEqual(17);
-  expect(Math.abs(avatar.y + avatar.height / 2 - (out.y + out.height / 2))).toBeLessThanOrEqual(2);
-  expect(Math.min(out.width, out.height)).toBeGreaterThanOrEqual(28);
+  await expect(account(page).getByText("AA", { exact: true })).toBeVisible();
+  const [side, card] = [await box(sidebar(page)), await box(account(page))];
+  expect(side.y + side.height - (card.y + card.height)).toBeLessThanOrEqual(17);
 
   const { user } = await (await page.request.get("api/me")).json();
   await account(page).click();
   await expect(page).toHaveURL(new RegExp(`/admin/users/${user.id}$`));
   await expect(page.getByLabel("Email")).toHaveValue("admin@example.com");
+  await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
 });
 
 const LONG = "anastasia.svensson-worthington@a-rather-long-domain.example.com";
 
-for (const [who, names, lines] of [
-  ["with a name", { first_name: "Anastasia Wilhelmina", last_name: "Svensson-Worthington" }, ["Anastasia Wilhelmina Svensson-Worthington", LONG]],
-  ["without a name", { first_name: "", last_name: "" }, [LONG, "Superuser"]],
+for (const [who, names, second] of [
+  ["with a name", { first_name: "Anastasia Wilhelmina", last_name: "Svensson-Worthington" }, "Anastasia Wilhelmina Svensson-Worthington"],
+  ["without a name", { first_name: "", last_name: "" }, "Superuser"],
 ] as const) {
   test(`a long address ${who} is cut off and does not widen the sidebar`, async ({ page }) => {
     await page.goto("./pages");
@@ -41,16 +35,24 @@ for (const [who, names, lines] of [
       await route.fulfill({ response, json: { ...me, user: { ...me.user, ...names, email: LONG } } });
     });
     await page.reload();
-    await expect(account(page)).toHaveAccessibleName(lines.join(" "));
+    await expect(account(page).getByText(second)).toBeVisible();
     const address = account(page).getByText(LONG);
     await expect(address).toHaveCSS("text-overflow", "ellipsis");
     expect(await address.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     expect((await box(address)).height).toBeLessThan(lineHeight * 1.5);
     expect(await sidebar(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect((await box(sidebar(page))).width).toBe(before.width);
-    await expect(logOut(page)).toBeInViewport({ ratio: 1 });
+    await expect(account(page)).toBeInViewport({ ratio: 1 });
   });
 }
+
+test("a profile that cannot be loaded still lets its owner log out", async ({ page }) => {
+  await page.goto("./pages");
+  await page.route("**/admin/api/users/*", (route) => route.fulfill({ status: 500, json: { error: "Broken." } }));
+  await account(page).click();
+  await expect(page.getByText("Broken.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Log out" })).toBeEnabled();
+});
 
 test.describe("logging out", () => {
   test.use({ storageState: SIGNED_OUT });
@@ -59,8 +61,8 @@ test.describe("logging out", () => {
     const { cookies } = await site.signIn("admin@example.com");
     await page.context().addCookies(cookies);
     await page.goto("./pages");
-    const out = await box(logOut(page));
-    await page.mouse.click(out.x + 2, out.y + out.height / 2);
+    await account(page).click();
+    await page.getByRole("button", { name: "Log out" }).click();
     await expect(page).toHaveURL(/\/admin\/login$/);
     await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 

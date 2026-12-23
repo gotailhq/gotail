@@ -1,7 +1,7 @@
 // The admin's frame: the sidebar, the content column and the slot for the action bar.
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { ExtensionIcon, useRegistry, useScreenWatch } from "./extensions";
 import { Button } from "@heroui/react";
@@ -12,10 +12,10 @@ import { useSnippetTypes } from "./blocks/chooserdata";
 import { useApiQuery } from "./query";
 import { ActionBarSlotContext } from "./ui";
 import {
+  ChevronRightIcon,
   CloseIcon,
   FileIcon,
   ImageIcon,
-  LogoutIcon,
   MenuIcon,
   PagesIcon,
   SettingsIcon,
@@ -64,39 +64,28 @@ function NavGroup({ title, children }: { title?: string; children: ReactNode }) 
   );
 }
 
-function AccountRow({ user, onLogout }: { user: User; onLogout: () => void }) {
+function AccountCard({ user, onNavigate }: { user: User; onNavigate: () => void }) {
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ");
   const group = user.role || (user.is_superuser ? "Superuser" : "No group");
   return (
-    <div className="flex items-center gap-1">
-      <Link
-        to={`/users/${user.id}`}
-        title={user.email}
-        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    <Link
+      to={`/users/${user.id}`}
+      onClick={onNavigate}
+      title={`Your profile (${user.email})`}
+      className="group flex items-center gap-2.5 rounded-xl bg-white/5 p-2.5 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    >
+      <span
+        aria-hidden="true"
+        className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/15 ring-inset"
       >
-        <span
-          aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/15 ring-inset"
-        >
-          {initials(user.email)}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-zinc-100">{name || user.email}</span>
-          <span className="block truncate text-xs text-zinc-400" title={name ? user.email : undefined}>
-            {name ? user.email : group}
-          </span>
-        </span>
-      </Link>
-      <button
-        type="button"
-        onClick={onLogout}
-        aria-label="Log out"
-        title="Log out"
-        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-zinc-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      >
-        <LogoutIcon className="size-4" />
-      </button>
-    </div>
+        {initials(name || user.email)}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-zinc-100">{name || user.email}</span>
+        <span className="block truncate text-xs text-zinc-400">{name ? user.email : group}</span>
+      </span>
+      <ChevronRightIcon className="size-4 shrink-0 text-zinc-500 transition-colors group-hover:text-zinc-200" />
+    </Link>
   );
 }
 
@@ -106,7 +95,6 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   // Scripts are told which screen is open (see extensions.tsx).
   useScreenWatch();
   const loc = useLocation();
-  const nav = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
 
@@ -199,17 +187,17 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
         navOpen ? "max-lg:translate-x-0 max-lg:visible" : "max-lg:-translate-x-full max-lg:invisible"
       }`}
     >
-      <div className="flex items-center gap-2.5 px-2">
+      <div className="flex items-center gap-2.5 px-1">
         <Link
           to="/"
           onClick={() => setNavOpen(false)}
           aria-label="Dashboard"
           title="Dashboard"
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
-          <img src={mark} alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg object-contain" />
+          <img src={mark} alt="" width={56} height={56} className="size-14 shrink-0 object-contain" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-base font-semibold tracking-tight text-white">GoTail</span>
+            <span className="block truncate text-xl leading-tight font-semibold tracking-tight text-white">GoTail</span>
             {siteName && (
               <span className="block truncate text-xs text-zinc-400" title={siteName}>
                 {siteName}
@@ -269,7 +257,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
       </nav>
 
       <div className="mt-4 border-t border-white/10 pt-3">
-        {user && <AccountRow user={user} onLogout={() => nav("/logout", { state: "asked" })} />}
+        {user && <AccountCard user={user} onNavigate={() => setNavOpen(false)} />}
       </div>
     </aside>
   );
@@ -302,7 +290,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
             <MenuIcon className="size-5" />
           </Button>
           <span className="flex items-center gap-2 font-semibold">
-            <img src={mark} alt="" width={24} height={24} className="size-6 rounded-md object-contain" />
+            <img src={mark} alt="" width={32} height={32} className="size-8 object-contain" />
             GoTail
           </span>
           {siteName && <span className="truncate text-sm text-muted">{siteName}</span>}
