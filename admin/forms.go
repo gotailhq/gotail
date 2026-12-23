@@ -37,8 +37,8 @@ type FieldView struct {
 	Required      bool                    `json:"required,omitempty"`
 	AllowedBlocks []streamfield.BlockView `json:"allowed_blocks,omitempty"`
 	SnippetTable  string                  `json:"snippet_table,omitempty"` // typed snippet refs
-	// AllowRoot lets a page field take the top of the tree as its value.
-	AllowRoot bool `json:"allow_root,omitempty"`
+	// IsParent marks the page field that says where a page goes, which may be the top level.
+	IsParent bool `json:"is_parent,omitempty"`
 	// Tab is the page editor's tab, Content or Promote. Other forms leave it empty.
 	Tab      string   `json:"tab,omitempty"`
 	Group    string   `json:"group,omitempty"`     // panel heading; consecutive fields share one

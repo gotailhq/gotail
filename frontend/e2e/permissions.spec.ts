@@ -69,7 +69,7 @@ test("somebody who may publish but not edit gets only the publishing buttons", a
   await expect(page.getByRole("button", { name: /^(Save|Delete)/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Page published")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Republish" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Publish changes" })).toBeDisabled();
   await new CMS(request).send("PUT", "/roles/media-only", { name: "media-only", permissions: ["admin:access", "media:view"] });
   await request.dispose();
 });

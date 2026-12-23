@@ -106,19 +106,12 @@ export function useSnippetTypes(): SnippetType[] {
   return data?.types ?? [];
 }
 
-// pageChoices turns search results into rows, without the page being edited.
-export function pageChoices(d: { rows: PageRow[]; total: number }, excludeId = 0): Paged<ChooserItem> {
-  const rows = d.rows.filter((r) => r.id !== excludeId);
-  return { items: rows.map((r) => pageItem(r, "")), total: d.total - (d.rows.length - rows.length) };
-}
+type PageLimits = { types?: string[]; liveOnly?: boolean; excludeId?: number; asParent?: boolean };
 
-// pageBrowseChoices turns one level of the tree into rows. A page that cannot be chosen
-// stays, because the pages inside it may be.
-export function pageBrowseChoices(
-  d: { rows: PageRow[]; total: number },
-  opts?: { types?: string[]; liveOnly?: boolean; excludeId?: number }
-): Paged<ChooserItem> {
-  return { items: d.rows.map((row) => pageItem(row, unchoosableBecause(row, opts))), total: d.total };
+// pageChoices turns pages into rows. One that cannot be chosen stays, because the pages
+// below it may be.
+export function pageChoices(d: { rows: PageRow[]; total: number }, limits: PageLimits = {}): Paged<ChooserItem> {
+  return { items: d.rows.map((row) => pageItem(row, unchoosableBecause(row, limits))), total: d.total };
 }
 
 function pageItem(row: PageRow, why: string): ChooserItem {
@@ -137,16 +130,11 @@ function pageItem(row: PageRow, why: string): ChooserItem {
 }
 
 // unchoosableBecause says why a page cannot be chosen, or "".
-function unchoosableBecause(row: PageRow, opts?: { types?: string[]; liveOnly?: boolean; excludeId?: number }): string {
-  if (opts?.excludeId && row.id === opts.excludeId) {
-    return "This is the page you are editing.";
-  }
-  if (opts?.types?.length && !opts.types.includes(row.type)) {
-    return `Only ${typesLabel(opts.types)} can be chosen here.`;
-  }
-  if (opts?.liveOnly && !row.live) {
-    return "Only published pages can be chosen here.";
-  }
+function unchoosableBecause(row: PageRow, { types, liveOnly, excludeId, asParent }: PageLimits): string {
+  if (excludeId && row.id === excludeId) return "This is the page you are editing.";
+  if (types?.length && !types.includes(row.type)) return `Only ${typesLabel(types)} can be chosen here.`;
+  if (liveOnly && !row.live) return "Only published pages can be chosen here.";
+  if (asParent && !row.takes_pages) return "No page goes below this one.";
   return "";
 }
 

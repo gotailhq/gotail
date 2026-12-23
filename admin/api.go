@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -213,19 +214,17 @@ type crumb struct {
 	URL   string `json:"url,omitempty"`
 }
 
-// pageBreadcrumbs returns the trail from "Pages" to the page, without the hidden root.
-func (s *Server) pageBreadcrumbs(ctx context.Context, base *page.BasePage) []crumb {
+// pageCrumbs is the trail from "Pages" to p, without the hidden root. Each crumb opens the
+// list of the pages below it.
+func (s *Server) pageCrumbs(ctx context.Context, p *page.BasePage) ([]crumb, error) {
 	out := []crumb{{Label: "Pages", URL: "/pages"}}
-	if ancestors, err := s.pages.GetAncestors(ctx, base); err == nil {
-		for i := range ancestors {
-			a := &ancestors[i]
-			if page.IsRoot(a) {
-				continue
-			}
-			out = append(out, crumb{Label: a.Title, URL: "/pages/" + strconv.FormatUint(uint64(a.ID), 10)})
+	ancestors, err := s.pages.GetAncestors(ctx, p)
+	for _, a := range append(ancestors, *p) {
+		if !page.IsRoot(&a) {
+			out = append(out, crumb{Label: a.Title, URL: fmt.Sprintf("/pages?section=%d", a.ID)})
 		}
 	}
-	return append(out, crumb{Label: base.Title})
+	return out, err
 }
 
 // The tabs of the page editor.

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"slices"
@@ -77,7 +78,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		err = s.addLocations(ctx, pages, rows)
 	} else {
 		out["takes_pages"] = len(page.ChildTypes(section.ContentType)) > 0
-		out["crumbs"], err = s.sectionCrumbs(ctx, section)
+		out["crumbs"], err = s.pageCrumbs(ctx, section)
 	}
 	if err != nil {
 		s.fail(w, r, "listing pages", err)
@@ -115,20 +116,6 @@ func (s *Server) addLocations(ctx context.Context, pages []page.BasePage, rows [
 	return nil
 }
 
-func (s *Server) sectionCrumbs(ctx context.Context, section *page.BasePage) ([]crumb, error) {
-	crumbs := []crumb{{Label: "Pages", URL: "/pages"}}
-	if page.IsRoot(section) {
-		return crumbs, nil
-	}
-	ancestors, err := s.pages.GetAncestors(ctx, section)
-	for _, a := range ancestors {
-		if !page.IsRoot(&a) {
-			crumbs = append(crumbs, crumb{Label: a.Title, URL: "/pages?section=" + strconv.FormatUint(uint64(a.ID), 10)})
-		}
-	}
-	return append(crumbs, crumb{Label: section.Title}), err
-}
-
 func rowOf(p *page.BasePage) pageRow {
 	return pageRow{
 		ID:                    p.ID,
@@ -143,27 +130,46 @@ func rowOf(p *page.BasePage) pageRow {
 	}
 }
 
-// apiPageNewForm offers the types that fit under ?parent=, or at the top level.
+// apiPageNewForm offers the types that fit under ?parent=, where 0 is the top level.
+// Without a parent the page goes below the home page of the default site.
 func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
-	parent, parentType := parseID(r.URL.Query().Get("parent")), page.RootPageContentType
-	if parent != 0 {
-		p, err := s.pages.GetPage(r.Context(), parent)
-		if err != nil {
+	ctx := r.Context()
+	id := parseID(r.URL.Query().Get("parent"))
+	if !r.URL.Query().Has("parent") {
+		if site, err := s.pages.FindDefaultSite(ctx); err == nil {
+			id = site.RootPageID
+		} else if !errors.Is(err, page.ErrNoSite) {
+			s.fail(w, r, "reading the default site", err)
+			return
+		}
+	}
+	parent := &page.BasePage{ContentType: page.RootPageContentType, Path: page.RootPath}
+	if id != 0 {
+		var err error
+		if parent, err = s.pages.GetPage(ctx, id); err != nil {
 			s.loadError(w, r, err, "parent page")
 			return
 		}
-		parentType = p.ContentType
+	}
+	crumbs, err := s.pageCrumbs(ctx, parent)
+	if err != nil {
+		s.fail(w, r, "reading the pages above", err)
+		return
 	}
 	types := []Option{}
-	for i, t := range page.ChildTypes(parentType) {
+	for i, t := range page.ChildTypes(parent.ContentType) {
 		types = append(types, Option{Value: t, Label: page.TypeLabel(t), Selected: i == 0})
 	}
-	writeJSON(w, http.StatusOK, H{"fields": []FieldView{
-		{Name: "parent", Label: "Parent page", Kind: "page", Value: strconv.FormatUint(uint64(parent), 10), Required: true, AllowRoot: true},
-		{Name: "content_type", Label: "Page type", Kind: "select", Options: types, Required: true},
-		{Name: "title", Label: "Title", Kind: "text", Required: true},
-		{Name: "slug", Label: "Slug", Kind: "text", HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},
-	}})
+	writeJSON(w, http.StatusOK, H{
+		"crumbs":     crumbs,
+		"parent_url": parent.GetURL(),
+		"fields": []FieldView{
+			{Name: "parent", Label: "Parent page", Kind: "page", Value: strconv.FormatUint(uint64(id), 10), Required: true, IsParent: true},
+			{Name: "content_type", Label: "Page type", Kind: "select", Options: types, Required: true},
+			{Name: "title", Label: "Title", Kind: "text", Required: true},
+			{Name: "slug", Label: "Slug", Kind: "text", HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},
+		},
+	})
 }
 
 // apiPageNew creates a page. Parent 0 means the top level.
@@ -219,22 +225,17 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
-	base, obj, ok := s.loadPage(w, r)
+	_, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, H{
-		"page": H{
-			"id":                      base.ID,
-			"path":                    string(base.Path),
-			"type":                    base.ContentType,
-			"type_label":              page.TypeLabel(base.ContentType),
-			"live":                    base.Live,
-			"has_unpublished_changes": base.HasUnpublishedChanges,
-			"breadcrumbs":             s.pageBreadcrumbs(r.Context(), obj.GetBasePage()),
-		},
-		"fields": pageFormFields(obj),
-	})
+	draft := obj.GetBasePage()
+	crumbs, err := s.pageCrumbs(r.Context(), draft)
+	if err != nil {
+		s.fail(w, r, "reading the pages above", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": pageFormFields(obj)})
 }
 
 // apiPageUpdate saves a page from raw form values keyed by field name.

@@ -153,18 +153,16 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 	if len(under) != 1 || under[0] != grandchild {
 		t.Errorf("the moved page's children are %v, want the grandchild", under)
 	}
-	for _, want := range []struct {
-		id   uint
-		path string
-	}{
-		{kid, "root.home.kid"},
-		{grandchild, "root.home.kid.grandchild"},
-	} {
-		_, out := doJSON(t, env, "GET", fmt.Sprintf("/admin/api/pages/%d", want.id), env.admin, nil)
-		page, _ := out["page"].(map[string]any)
-		if path, _ := page["path"].(string); path != want.path {
-			t.Errorf("page %d path = %q, want %q", want.id, path, want.path)
+	pathOf := func(id uint) string {
+		t.Helper()
+		var p page.BasePage
+		if err := env.db.First(&p, id).Error; err != nil {
+			t.Fatal(err)
 		}
+		return string(p.Path)
+	}
+	if got := pathOf(kid) + " " + pathOf(grandchild); got != "root.home.kid root.home.kid.grandchild" {
+		t.Errorf("after the move: %s", got)
 	}
 
 	code, results, _ = bulk(t, env, env.admin, "move", []uint{kid}, map[string]any{"parent": grandchild})
@@ -199,25 +197,8 @@ func TestBulkMoveUsesPageMove(t *testing.T) {
 			t.Errorf("page %v was not moved: %s", r.ID, r.Error)
 		}
 	}
-	for _, r := range results {
-		_, out := doJSON(t, env, "GET", fmt.Sprintf("/admin/api/pages/%d", uint(r.ID)), env.admin, nil)
-		row, _ := out["page"].(map[string]any)
-		if path, _ := row["path"].(string); !strings.HasPrefix(path, "root.") || strings.Contains(strings.TrimPrefix(path, "root."), ".") {
-			t.Errorf("page %v path = %q, want a top-level path", r.ID, path)
-		}
-	}
-	for _, want := range []struct {
-		id   uint
-		path string
-	}{
-		{kid, "root.kid"},
-		{grandchild, "root.kid.grandchild"},
-	} {
-		_, out := doJSON(t, env, "GET", fmt.Sprintf("/admin/api/pages/%d", want.id), env.admin, nil)
-		row, _ := out["page"].(map[string]any)
-		if path, _ := row["path"].(string); path != want.path {
-			t.Errorf("page %d path = %q, want %q", want.id, path, want.path)
-		}
+	if got := pathOf(second) + " " + pathOf(third) + " " + pathOf(kid) + " " + pathOf(grandchild); got != "root.second root.third root.kid root.kid.grandchild" {
+		t.Errorf("at the top level: %s", got)
 	}
 }
 

@@ -16,7 +16,6 @@ import {
   documentsPath,
   mediaItemPath,
   mediaPath,
-  pageBrowseChoices,
   pageChoices,
   pageItemPath,
   pagesBrowsePath,
@@ -287,7 +286,7 @@ export function PageChooser({
   excludeId = 0,
   types,
   liveOnly = false,
-  allowRoot = false,
+  asParent = false,
 }: {
   value: number;
   onChange: (id: number) => void;
@@ -296,14 +295,14 @@ export function PageChooser({
   // Content types that can be chosen. Empty means any.
   types?: string[];
   liveOnly?: boolean;
-  // allowRoot also offers the top of the tree, as 0.
-  allowRoot?: boolean;
+  // The choice says where a page goes. 0 is the top level.
+  asParent?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const sel = useSelected<{ rows: PageRow[] }>(value ? pageItemPath(value) : "", (d) => d.rows[0] ?? null) as
     | PageChoice
     | null;
-  const topLevel = allowRoot ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined;
+  const topLevel = asParent ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined;
   const atTopLevel = !!topLevel && value === topLevel.value;
 
   return (
@@ -314,7 +313,7 @@ export function PageChooser({
         subtitle={atTopLevel ? topLevel.hint : sel?.url}
         actionLabel={atTopLevel || value ? "Change page" : "Choose page"}
         onOpen={() => setOpen(true)}
-        onClear={value ? () => onChange(0) : undefined}
+        onClear={value && !asParent ? () => onChange(0) : undefined}
       />
       <ChooseModal
         open={open}
@@ -322,11 +321,11 @@ export function PageChooser({
         noun="page"
         list={{
           path: (q, page) => pagesPath(q, page, { types, liveOnly }),
-          items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, excludeId),
+          items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { excludeId, asParent }),
           table: true,
           browse: {
             path: pagesBrowsePath,
-            items: (d: { rows: PageRow[]; total: number }) => pageBrowseChoices(d, { types, liveOnly, excludeId }),
+            items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { types, liveOnly, excludeId, asParent }),
             rootLabel: "All pages",
           },
         }}

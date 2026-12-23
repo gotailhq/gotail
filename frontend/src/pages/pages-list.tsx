@@ -5,7 +5,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
 import { Allowed, PERM, useCan } from "../auth";
 import { ChooseModal } from "../blocks/chooser-modal";
-import { pageBrowseChoices, pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
+import { pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ActionControls, RowActions, useActionItems } from "../extension-actions";
 import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../extensions";
 import { count } from "../format";
@@ -401,11 +401,11 @@ function MoveDialog({
       actionPending={busy}
       list={{
         path: (q, page) => pagesPath(q, page, exclude),
-        items: (d: { rows: PageRow[]; total: number }) => pageChoices(d),
+        items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { asParent: true }),
         table: true,
         browse: {
           path: (parent, page) => pagesBrowsePath(parent, page, exclude),
-          items: (d: { rows: PageRow[]; total: number }) => pageBrowseChoices(d),
+          items: (d: { rows: PageRow[]; total: number }) => pageChoices(d, { asParent: true }),
           rootLabel: "All pages",
         },
       }}

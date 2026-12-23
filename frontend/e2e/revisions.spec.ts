@@ -12,7 +12,7 @@ test("an older version can be compared and brought back", async ({ page, cms }) 
     await expect(unsaved).toBeHidden();
   }
 
-  await page.getByRole("button", { name: "Revisions" }).click();
+  await page.getByRole("button", { name: "History" }).click();
   const versions = page.getByRole("grid", { name: "Revisions" }).getByRole("row").filter({ has: page.getByRole("gridcell") });
   await expect(versions).toHaveCount(4);
   const [second, first, old] = [versions.nth(0), versions.nth(1), versions.nth(2)];

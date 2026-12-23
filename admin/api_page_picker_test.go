@@ -16,8 +16,8 @@ func TestCreatePageAtTopLevel(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("new page form: %d %s", w.Code, w.Body.String())
 	}
-	if root, _ := fieldByName(t, out, "parent")["allow_root"].(bool); !root {
-		t.Error("the parent field does not offer the top level")
+	if parent := fieldByName(t, out, "parent"); parent["is_parent"] != true || parent["value"] != "0" {
+		t.Errorf("without a site, the parent is %v", parent)
 	}
 
 	w, out = doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{

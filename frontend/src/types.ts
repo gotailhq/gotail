@@ -46,7 +46,8 @@ export type FieldView = {
   required?: boolean;
   allowed_blocks?: BlockView[]; // kind == "stream"
   snippet_table?: string; // kind == "snippet": the fixed snippet type's table
-  allow_root?: boolean; // kind == "page": the top of the tree is a value it accepts
+  is_parent?: boolean; // kind == "page": says where a page goes, which may be the top level
+  max_length?: number; // kind == "text" or "textarea"
   tab?: string; // editor tab; only a page's form sets it (Content or Promote)
   group?: string; // panel heading; consecutive fields share one
   date_mode?: "date" | "time" | "datetime"; // kind == "datetime"; the default is datetime

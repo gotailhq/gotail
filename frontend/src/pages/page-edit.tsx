@@ -6,20 +6,16 @@ import { PERM, useCan } from "../auth";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
 import { useFormState } from "../formstate";
-import type { Crumb, FieldView } from "../types";
-import { ActionButton, ConfirmAction, Crumbs, ErrorBanner, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, MutedText, PageHeader, UnsavedChangesDialog } from "../ui";
+import type { Crumb, FieldView, PageRow } from "../types";
+import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, UnsavedChangesDialog } from "../ui";
 import { ChevronDownIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
-import { pageItemPath } from "../blocks/chooserdata";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 import { publish as publishEvent, Slot, type FormScope } from "../extensions";
 import { FormActions, ScopedForm } from "../extension-actions";
 import { SEE_ONLY } from "../record-form";
 
-type EditData = {
-  page: { id: number; path: string; type: string; live: boolean; has_unpublished_changes?: boolean; breadcrumbs: Crumb[] };
-  fields: FieldView[];
-};
+type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[] };
 
 // tabsOf groups the fields by tab, in order. The open tab is not in the URL, because
 // unsaved edits block every navigation (useUnsavedChanges).
@@ -70,8 +66,8 @@ export function PageEditPage() {
     setOpenTab(name);
   }
 
-  const { data, error: loadError } = useApiQuery<EditData>(`/pages/${id}`);
-  const failure = useFailure(loadError, "Failed to load the page");
+  const { data, error, refetch } = useApiQuery<EditData>(`/pages/${id}`);
+  const failure = useFailure(null, "");
 
   // This page cannot be chosen in its own blocks, where it would link to itself.
   const form = useFormState(data?.fields ?? [], { excludePageId: Number(id) || 0, readOnly });
@@ -81,14 +77,14 @@ export function PageEditPage() {
 
   useSaveShortcut(save);
 
-  const title = data?.page.breadcrumbs.length ? data.page.breadcrumbs[data.page.breadcrumbs.length - 1].label : "Edit page";
+  const title = data?.page.title || "Page";
+  const list = data?.crumbs.at(-2)?.url ?? "/pages";
   useDocumentTitle(title);
 
   // Memoized, because a new object would refill the header slot on every keystroke.
   const headerCtx = useMemo(() => ({ pageId: Number(id), type: data?.page.type }), [id, data?.page.type]);
 
-  const { data: own } = useApiQuery<{ rows: { id: number; url?: string }[] }>(pageItemPath(Number(id) || 0), { enabled: !!id });
-  const publicPath = own?.rows[0]?.url;
+  const publicPath = data?.page.url;
   const isLive = !!data?.page.live;
 
   async function save() {
@@ -122,7 +118,7 @@ export function PageEditPage() {
       // Publish acts on the stored draft, so save unsaved edits first.
       if (form.hasEdits()) await form.submit((body) => api.put(`/pages/${id}`, body));
       await api.post(`/pages/${id}/publish`, undefined);
-      toast("ok", isLive ? "Page republished" : "Page published");
+      toast("ok", isLive ? "Changes published" : "Page published");
       setBlamedTab("");
     } catch (err) {
       failure.show(err, "Failed to publish");
@@ -154,24 +150,22 @@ export function PageEditPage() {
     toast("ok", "Page deleted");
     guard.allow();
     await invalidateApi("/pages");
-    nav("/pages");
+    nav(list);
   }
 
-  if (loadError && !data) {
+  if (!data) {
     return (
       <div>
-        <ErrorBanner>{failure.message}</ErrorBanner>
-        <ActionButton to="/pages" variant="outline">
-          Back to pages
-        </ActionButton>
+        <PageHeader title={title} crumbs={[{ label: "Pages", url: "/pages" }, { label: title }]} />
+        {error ? <LoadFailure error={error} noun="page" back="/pages" retry={refetch} /> : <FormSkeleton />}
       </div>
     );
   }
-  if (!data) return null;
 
   const { page, fields } = data;
   const offersUnpublish = page.live && can(PERM.pageUnpublish);
   const upToDate = page.live && !page.has_unpublished_changes && !form.dirty;
+  const publishLabel = page.live ? "Publish changes" : "Publish";
 
   const tabs = tabsOf(fields);
   const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
@@ -192,28 +186,24 @@ export function PageEditPage() {
 
   return (
     <div>
-      <Crumbs crumbs={page.breadcrumbs} />
-
       <PageHeader
         title={title}
+        crumbs={data.crumbs}
         description={
-          publicPath ? (
-            <span className="inline-flex items-center gap-1.5">
-              Public URL
-              {isLive ? (
-                <ExternalLink href={publicPath} className="inline-flex items-center gap-1 font-mono text-accent hover:underline">
-                  {publicPath}
-                  <ExternalLinkIcon className="size-3.5" />
-                </ExternalLink>
-              ) : (
-                <span className="font-mono">{publicPath}</span>
-              )}
-            </span>
-          ) : undefined
+          <span className="inline-flex flex-wrap items-center gap-x-1.5">
+            {page.type_label} ·
+            {isLive && publicPath ? (
+              <ExternalLink href={publicPath} className="inline-flex items-center gap-1 text-accent hover:underline">
+                {publicPath}
+                <ExternalLinkIcon className="size-3.5" />
+              </ExternalLink>
+            ) : (
+              <span>{publicPath || "Not on any site"}</span>
+            )}
+          </span>
         }
       >
-        {page.live ? <Chip color="success" variant="soft">Live</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
-        {page.has_unpublished_changes && <Chip color="warning" variant="soft">Unpublished changes</Chip>}
+        <PageStatus live={page.live} changed={page.has_unpublished_changes} />
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
         <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
@@ -268,11 +258,11 @@ export function PageEditPage() {
           <>
             {isLive && publicPath && (
               <ExternalButton href={publicPath} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
-                View live
+                View page
               </ExternalButton>
             )}
             <ActionButton to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
-              Revisions
+              History
             </ActionButton>
             <FormActions {...scope} />
           </>
@@ -283,7 +273,7 @@ export function PageEditPage() {
               title="Delete this page?"
               body={
                 <>
-                  <strong>{title}</strong> and everything under it will be removed from the site. This cannot be undone.
+                  <strong>{title}</strong> {page.numchild > 0 && "and everything below it "}will be removed from the site. This cannot be undone.
                 </>
               }
               label="Delete"
@@ -298,7 +288,7 @@ export function PageEditPage() {
           <>
             {can(PERM.pagePublish) && (
               <Button type="button" isPending={busy} isDisabled={upToDate} onPress={publish}>
-                {isLive ? "Republish" : "Publish"}
+                {publishLabel}
               </Button>
             )}
             {offersUnpublish && (
@@ -306,9 +296,6 @@ export function PageEditPage() {
                 Unpublish
               </Button>
             )}
-            <ActionButton to="/pages" variant="outline">
-              Back to pages
-            </ActionButton>
           </>
         ) : (
           <ButtonGroup size="sm">
@@ -332,13 +319,13 @@ export function PageEditPage() {
                     {can(PERM.pagePublish) ? (
                       <Dropdown.Item
                         id="publish"
-                        textValue={isLive ? "Republish" : "Publish"}
+                        textValue={publishLabel}
                         isDisabled={upToDate}
                         onAction={publish}
                         className="flex flex-col items-start gap-1"
                       >
-                        <Label>{isLive ? "Republish" : "Publish"}</Label>
-                        <Description>Saves the draft and puts it on the live site.</Description>
+                        <Label>{publishLabel}</Label>
+                        <Description>Saves the draft and puts it on the site.</Description>
                       </Dropdown.Item>
                     ) : null}
                     {offersUnpublish ? (
@@ -349,7 +336,7 @@ export function PageEditPage() {
                         className="flex flex-col items-start gap-1"
                       >
                         <Label>Unpublish</Label>
-                        <Description>Takes the page off the live site, keeping the draft.</Description>
+                        <Description>Takes the page off the site and keeps the draft.</Description>
                       </Dropdown.Item>
                     ) : null}
                   </Dropdown.Menu>
@@ -358,6 +345,9 @@ export function PageEditPage() {
             )}
           </ButtonGroup>
         )}
+        <ActionButton to={list} variant="outline">
+          Back
+        </ActionButton>
       </FormActionBar>
 
       <UnsavedChangesDialog guard={guard} />

@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { Button, Modal, Spinner, Table } from "@heroui/react";
-import { PlusIcon } from "../icons";
+import { count } from "../format";
+import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
-import { CheckIcon, ChevronRightIcon } from "../icons";
 import { invalidateApi, useApiQuery } from "../query";
 import { MutedText, PageStatus, Pager, SearchInput, TableSurface } from "../ui";
 
@@ -169,9 +169,7 @@ function ChooserTable({
                       >
                         {item.title || `${noun} #${item.id}`}
                         {item.subpages ? (
-                          <span className="text-xs font-normal text-muted">
-                            {item.subpages} sub-page{item.subpages === 1 ? "" : "s"}
-                          </span>
+                          <span className="text-xs font-normal text-muted">{count(item.subpages, "page")}</span>
                         ) : null}
                       </button>
                     </Table.Cell>
@@ -179,7 +177,7 @@ function ChooserTable({
                     <Table.Cell>{item.live !== undefined && <PageStatus live={item.live} changed={item.changed} />}</Table.Cell>
                     <Table.Cell style={{ textAlign: "right" }}>
                       {onOpen && item.hasChildren && (
-                        <span className="relative z-10 inline-flex" title={`Open this section (${item.subpages} pages)`}>
+                        <span className="relative z-10 inline-flex" title={`Open ${item.title}`}>
                           {/* A ghost button's default hover is invisible on a hovered
                               row. */}
                           <Button

@@ -485,10 +485,11 @@ func TestPagesCRUD(t *testing.T) {
 		t.Fatalf("edit get: %d %s", w.Code, w.Body.String())
 	}
 	fieldByName(t, out, "body") // fails the test if missing
-	pageObj, _ := out["page"].(map[string]any)
-	crumbs, _ := pageObj["breadcrumbs"].([]any)
-	if len(crumbs) == 0 {
-		t.Fatalf("edit form missing breadcrumbs: %v", out)
+	if got := fmt.Sprint(out["crumbs"]); got != "[map[label:Pages url:/pages] map[label:Hello url:/pages?section="+idStr+"]]" {
+		t.Errorf("breadcrumbs: %s", got)
+	}
+	if got, _ := out["page"].(map[string]any); got["title"] != "Hello" || got["type_label"] != "Test page" || got["live"] != false {
+		t.Errorf("the page of the edit form: %v", got)
 	}
 
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin,
@@ -554,10 +555,8 @@ func TestPagesCRUD(t *testing.T) {
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["title"]) != "Child" {
 		t.Fatalf("hello section list: %v", rows)
 	}
-	crumbs = out["crumbs"].([]any)
-	last := crumbs[len(crumbs)-1].(map[string]any)
-	if last["label"] != "Hello" || last["url"] != nil {
-		t.Errorf("drill-down breadcrumbs wrong: %v", crumbs)
+	if got := fmt.Sprint(out["crumbs"]); got != "[map[label:Pages url:/pages] map[label:Hello url:/pages?section="+idStr+"]]" {
+		t.Errorf("the breadcrumbs of a section: %s", got)
 	}
 
 	w, _ = doJSON(t, env, "DELETE", "/admin/api/pages/"+idStr, env.admin, nil)

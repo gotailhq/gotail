@@ -49,6 +49,13 @@ func TestOnlyFittingPageTypesAreOffered(t *testing.T) {
 		}
 		return strings.Join(labels, ", ")
 	}
+	if w, out := doJSON(t, env, "POST", "/admin/api/sites", env.admin, map[string]string{"hostname": "localhost", "root_page": fmt.Sprint(home), "is_default_site": "1"}); w.Code != http.StatusCreated {
+		t.Fatalf("the default site: %d %v", w.Code, out)
+	}
+	_, suggested := doJSON(t, env, "GET", "/admin/api/pages/new", env.admin, nil)
+	if got := fmt.Sprintf("%v %v %v", fieldByName(t, suggested, "parent")["value"], suggested["parent_url"], suggested["crumbs"]); got != fmt.Sprintf("%d / [map[label:Pages url:/pages] map[label:Home url:/pages?section=%d]]", home, home) {
+		t.Errorf("without a parent, a new page goes to %s", got)
+	}
 	if got := offered("0"); !strings.Contains(got, "Test page, ") || !strings.Contains(got, "Catalogue") || strings.Contains(got, "Leaf") {
 		t.Errorf("at the top level the form offers %s", got)
 	}

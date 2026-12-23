@@ -30,7 +30,7 @@ const title = (): FieldView => ({ name: "title", label: "Title", kind: "text", v
 
 // servePage answers for page 7, which keeps what is saved.
 function servePage(type: string, fields = [title()]) {
-  answer("get", "/pages/7", () => ({ page: { id: 7, path: "root.about", type, live: false, breadcrumbs: [{ label: "About" }] }, fields }));
+  answer("get", "/pages/7", () => ({ page: { id: 7, title: "About", type, live: false, numchild: 0 }, crumbs: [{ label: "Pages", url: "/pages" }, { label: "About" }], fields }));
   return answer("put", "/pages/7", ({ body }) => {
     fields = fields.map((f) => ({ ...f, value: body[f.name] }));
     return {};

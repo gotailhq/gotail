@@ -38,7 +38,10 @@ function dataOf(s: State): Values {
 function load(s: State, fields: FieldView[]): State {
   const saved = contentOf(fields);
   if (s.fields.length === 0) return { ...saved, fields, saved };
-  return { fields, saved, values: merge(s.values, s.saved.values, saved.values), checked: merge(s.checked, s.saved.checked, saved.checked) };
+  const values = merge(s.values, s.saved.values, saved.values);
+  // A choice that is no longer offered is gone.
+  for (const f of fields) if (f.kind === "select" && !f.options?.some((o) => o.value === values[f.name])) values[f.name] = saved.values[f.name];
+  return { fields, saved, values, checked: merge(s.checked, s.saved.checked, saved.checked) };
 }
 
 const EMPTY: State = { fields: [], values: {}, checked: {}, saved: { values: {}, checked: {} } };

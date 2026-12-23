@@ -6,7 +6,8 @@ import { answer } from "../../test/server";
 it("a refused publish does not bring the old text back", async () => {
   let headline = "Old";
   answer("get", "/pages/5", () => ({
-    page: { id: 5, type: "models.Article", live: false, breadcrumbs: [{ label: "All pages", url: "/pages" }, { label: "News" }] },
+    page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: false, numchild: 0 },
+    crumbs: [{ label: "All pages", url: "/pages" }, { label: "News" }],
     fields: [{ name: "headline", label: "Headline", kind: "text", value: headline }],
   }));
   answer("get", "/pages", { rows: [{ id: 5, title: "News", type: "models.Article", live: false, numchild: 0 }], total: 1 });

@@ -2,7 +2,7 @@
 
 import { type ReactNode } from "react";
 import { Description, Input, Label, ListBox, Select, Switch, TextArea, TextField } from "@heroui/react";
-import type { FieldView, Option } from "./types";
+import type { FieldView } from "./types";
 import { DateControl, NumberControl } from "./lazy-controls";
 import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
 import { MediaChooser, PageChooser, SnippetPicker } from "./blocks/choosers";
@@ -87,13 +87,11 @@ type FieldProps = {
   form: FormState;
   // Called after an edit, but not for a checkbox.
   onValueChange?: (name: string, value: string) => void;
-  // Overrides how a select option is displayed (e.g. humanized type names).
-  optionLabel?: (option: Option) => string;
   // Extra line rendered under the control (independent of the API help text).
   hint?: ReactNode;
 };
 
-function FieldControl({ field, form, onValueChange, optionLabel, hint }: FieldProps) {
+function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
   const set = (value: string) => {
     form.setValue(field.name, value);
     onValueChange?.(field.name, value);
@@ -143,8 +141,8 @@ function FieldControl({ field, form, onValueChange, optionLabel, hint }: FieldPr
           <Select.Popover>
             <ListBox>
               {(field.options ?? []).map((o) => (
-                <ListBox.Item key={o.value} id={o.value} textValue={optionLabel ? optionLabel(o) : o.label}>
-                  {optionLabel ? optionLabel(o) : o.label}
+                <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
+                  {o.label}
                   <ListBox.ItemIndicator />
                 </ListBox.Item>
               ))}
@@ -211,9 +209,9 @@ function FieldControl({ field, form, onValueChange, optionLabel, hint }: FieldPr
           <Label className="block text-sm font-medium">{labelText}</Label>
           <PageChooser
             value={Number(form.values[field.name] ?? "0") || 0}
-            allowRoot={field.allow_root}
-            // With allow_root, 0 is an answer: the top of the tree.
-            onChange={(id) => set(field.allow_root ? String(id) : id ? String(id) : "")}
+            asParent={field.is_parent}
+            // 0 is the top level for a parent, and no page for any other field.
+            onChange={(id) => set(field.is_parent || id ? String(id) : "")}
           />
           {help}
           {hint}
