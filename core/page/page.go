@@ -201,8 +201,20 @@ func LookupPageType(contentType string) (PageInterface, bool) {
 	return e.proto, ok
 }
 
-// TypeLabel is the type's DisplayName, or else "Article page" for "blog.ArticlePage".
+// TypeLabel is the type's DisplayName, or else "Article page" for "blog.ArticlePage". Types
+// that share a label get their package behind it: "Article page (blog)".
 func TypeLabel(contentType string) string {
+	label := ownLabel(contentType)
+	pkg, _, _ := strings.Cut(contentType, ".")
+	for _, other := range AllPageTypes() {
+		if other != contentType && ownLabel(other) == label {
+			return label + " (" + pkg + ")"
+		}
+	}
+	return label
+}
+
+func ownLabel(contentType string) string {
 	if proto, ok := LookupPageType(contentType); ok {
 		if named, ok := proto.(interface{ DisplayName() string }); ok {
 			return named.DisplayName()
