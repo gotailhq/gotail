@@ -3,6 +3,7 @@
 import { Input, Switch, TextArea } from "@heroui/react";
 import type { BlockView } from "../types";
 import { DateControl, NumberControl } from "../lazy-controls";
+import { LengthHint } from "../ui";
 
 export function PrimitiveEditor({
   kind,
@@ -42,7 +43,12 @@ export function PrimitiveEditor({
       return <DateControl mode="datetime" value={s} onChange={onChange} name={name} />;
     default: {
       const type = kind === "email" ? "email" : kind === "url" ? "url" : "text";
-      return <Input aria-label={name} type={type} className="w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
+      return (
+        <>
+          <Input aria-label={name} type={type} className="w-full" value={s} onChange={(e) => onChange(e.target.value)} />
+          <LengthHint text={s} max={view?.max_length} />
+        </>
+      );
     }
   }
 }

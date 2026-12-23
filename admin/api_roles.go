@@ -8,7 +8,6 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// roleRow is one group in the groups list.
 type roleRow struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
@@ -23,7 +22,6 @@ type roleRow struct {
 	Sections        []string `json:"sections"`
 }
 
-// roleForm is the group edit form.
 type roleForm struct {
 	Name        string              `json:"name"`
 	DisplayName string              `json:"display_name"`
@@ -37,7 +35,6 @@ type roleForm struct {
 
 // rolePermissionsView is the matrix of checkboxes. Selected are the keys the group holds.
 type rolePermissionsView struct {
-	Field    FieldView             `json:"field"`
 	Groups   []permissionGroupView `json:"groups"`
 	Selected []string              `json:"selected"`
 }
@@ -101,46 +98,13 @@ func (s *Server) rolePermissionMatrix(r *http.Request, selected []rbac.Perm) rol
 		}
 		views = append(views, permissionGroupView{Slug: g.Slug, Name: g.Label, Description: g.Description, Permissions: perms})
 	}
-	return rolePermissionsView{
-		Field: FieldView{
-			Name:     "permissions",
-			Label:    "What this group may do",
-			Kind:     "checkbox",
-			HelpText: "Unticked sections are hidden from the admin and refused by the API.",
-		},
-		Groups:   views,
-		Selected: rbac.Keys(selected),
-	}
+	return rolePermissionsView{Groups: views, Selected: rbac.Keys(selected)}
 }
 
 func (s *Server) roleFormOf(r *http.Request, role rbac.Role) (roleForm, error) {
 	users, err := s.roles.CountUsers(role.Name)
 	if err != nil {
 		return roleForm{}, err
-	}
-	fields := []FieldView{
-		{
-			Name:     "name",
-			Label:    "Name",
-			Kind:     "text",
-			Value:    role.Name,
-			Required: true,
-			HelpText: "Lowercase identifier, unique to this project.",
-		},
-		{
-			Name:     "display_name",
-			Label:    "Label",
-			Kind:     "text",
-			Value:    role.DisplayName,
-			HelpText: "How the group is named in the admin. Defaults to the name.",
-		},
-		{
-			Name:     "description",
-			Label:    "Description",
-			Kind:     "textarea",
-			Value:    role.Description,
-			HelpText: "Shown next to the group wherever an account picks one.",
-		},
 	}
 	return roleForm{
 		Name:        role.Name,
@@ -149,7 +113,7 @@ func (s *Server) roleFormOf(r *http.Request, role rbac.Role) (roleForm, error) {
 		Description: role.Description,
 		IsBuiltIn:   role.IsBuiltIn,
 		UserCount:   users,
-		Fields:      fields,
+		Fields:      roleFields(role),
 		Permissions: s.rolePermissionMatrix(r, role.Permissions),
 	}, nil
 }
@@ -173,32 +137,20 @@ func (s *Server) apiRolesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"roles": rows})
 }
 
-// apiRoleNewForm describes the create form: an empty group with no permissions.
+func roleFields(role rbac.Role) []FieldView {
+	return []FieldView{
+		{Name: "display_name", Label: "Name", Kind: "text", Value: role.Label(), Required: true},
+		{Name: "description", Label: "Description", Kind: "textarea", Value: role.Description, HelpText: "Shown where a group is chosen for an account."},
+		{Name: "name", Label: "Identifier", Kind: "text", Value: role.Name, HelpText: "What the project's code calls the group: lowercase letters, digits, dashes and underscores.", Required: true},
+	}
+}
+
 func (s *Server) apiRoleNewForm(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, roleForm{
-		Fields: []FieldView{
-			{
-				Name:     "name",
-				Label:    "Name",
-				Kind:     "text",
-				Required: true,
-				HelpText: "Lowercase identifier, unique to this project.",
-			},
-			{
-				Name:     "display_name",
-				Label:    "Label",
-				Kind:     "text",
-				HelpText: "How the group is named in the admin. Defaults to the name.",
-			},
-			{
-				Name:     "description",
-				Label:    "Description",
-				Kind:     "textarea",
-				HelpText: "Shown next to the group wherever an account picks one.",
-			},
-		},
-		Permissions: s.rolePermissionMatrix(r, nil),
-	})
+	var usual []rbac.Perm
+	if s.can(r, rbac.PermAdminAccess) {
+		usual = []rbac.Perm{rbac.PermAdminAccess}
+	}
+	writeJSON(w, http.StatusOK, roleForm{Fields: roleFields(rbac.Role{}), Permissions: s.rolePermissionMatrix(r, usual)})
 }
 
 func (s *Server) apiRoleGet(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +166,6 @@ func (s *Server) apiRoleGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, form)
 }
 
-// roleInput is the submitted group form.
 type roleInput struct {
 	Name        string   `json:"name"`
 	DisplayName string   `json:"display_name"`
@@ -350,5 +301,17 @@ func bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
 	in.Name = rbac.NormalizeRoleName(in.Name)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	in.Description = strings.TrimSpace(in.Description)
+	in.Permissions = withViews(in.Permissions)
 	return in, true
+}
+
+// withViews adds what is needed to get to the rest: "page:view" for "page:edit".
+func withViews(keys []string) []string {
+	for _, key := range keys {
+		object, _ := rbac.SplitPerm(key)
+		if view := object + ":view"; rbac.IsPermission(view) && !slices.Contains(keys, view) {
+			keys = append(keys, view)
+		}
+	}
+	return keys
 }

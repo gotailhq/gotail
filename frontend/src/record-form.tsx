@@ -117,10 +117,11 @@ type Props = {
   children?: ReactNode;
   links?: ReactNode;
   deletionWarning?: ReactNode;
+  onValueChange?: (name: string, value: string) => void;
 };
 
 export function RecordScreen({
-  record, title, description, crumbs, chips, target, back, heading, saveLabel = record.id ? "Save" : `Create ${record.noun}`, intro, aside, note, children, links, deletionWarning,
+  record, title, description, crumbs, chips, target, back, heading, saveLabel = record.id ? "Save" : `Create ${record.noun}`, intro, aside, note, children, links, deletionWarning, onValueChange,
 }: Props) {
   const { id, data, error, failure, form, busy, dirty, readOnly, guard } = record;
   const nav = useNavigate();
@@ -147,7 +148,7 @@ export function RecordScreen({
           {sections.map((s, i) => (
             <FormSection key={i} title={s.title}>
               {s.fields.map((f) => (
-                <Field key={f.name} field={f} form={form} />
+                <Field key={f.name} field={f} form={form} onValueChange={onValueChange} />
               ))}
             </FormSection>
           ))}

@@ -42,7 +42,7 @@ func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 			Label:    "Alt text",
 			Kind:     "text",
 			Value:    img.AltText,
-			HelpText: "Describes the picture for screen readers; rendered as the alt attribute wherever the image appears.",
+			HelpText: "Says what the picture shows, for people who cannot see it.",
 		},
 	}
 	return append(fields, modelExtraFields(m, imageFieldNames)...)

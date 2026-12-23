@@ -19,11 +19,10 @@ const form = (more = {}) => ({
   is_built_in: false,
   user_count: 2,
   fields: [
-    { name: "name", label: "Name", kind: "text", value: "writers", required: true },
-    { name: "display_name", label: "Label", kind: "text", value: "Writers" },
+    { name: "display_name", label: "Name", kind: "text", value: "Writers", required: true },
+    { name: "name", label: "Identifier", kind: "text", value: "writers", required: true },
   ],
   permissions: {
-    field: { name: "permissions", label: "What this group may do", kind: "checkbox" },
     groups: [
       {
         name: "Pages",
@@ -103,41 +102,50 @@ describe("the group form", () => {
     const sent = answer("put", "/roles/writers", ({ body }) => ((selected = body.permissions), stored()));
     const user = await openAdmin("/settings/groups/writers");
 
-    expect(await screen.findByLabelText(/^Name/)).toHaveValue("writers");
+    expect(await screen.findByLabelText(/^Name/)).toHaveValue("Writers");
     expect(screen.getAllByRole("checkbox")).toHaveLength(4 + 2);
     for (const section of ["Pages", "Users"]) expect(screen.getByRole("heading", { name: new RegExp(section) })).toBeInTheDocument();
     expect(box(/See the page tree and open pages\./)).toBeChecked();
-    expect(box(/page:approve/)).not.toBeChecked();
-    expect(box(/user:grant/)).toBeDisabled();
-    expect(screen.queryByText("What this group may do")).not.toBeInTheDocument();
+    expect(box("Approve pages.")).not.toBeChecked();
+    expect(box("Hand out groups.")).toBeDisabled();
     expect(screen.getByText("1 of 4 permissions selected.")).toBeInTheDocument();
     expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
 
-    await user.click(box(/page:approve/));
-    expect(box(/page:approve/)).toBeChecked();
+    await user.click(box("Approve pages."));
+    expect(box("Approve pages.")).toBeChecked();
     expect(screen.getByText("2 of 4 permissions selected.")).toBeInTheDocument();
     expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Group saved")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument());
-    expect(box(/page:approve/)).toBeChecked();
+    expect(box("Approve pages.")).toBeChecked();
     expect(sent.map((r) => r.body)).toEqual([{ name: "writers", display_name: "Writers", permissions: ["page:view", "page:approve"] }]);
+  });
+
+  it("ticks what a permission needs, and unticks what needs it", async () => {
+    answer("get", "/roles/writers", form({ permissions: { ...form().permissions, selected: [] } }));
+    const user = await openAdmin("/settings/groups/writers");
+    await user.click(await screen.findByRole("checkbox", { name: "Approve pages." }));
+    expect(box("See the page tree and open pages.")).toBeChecked();
+    await user.click(box("See the page tree and open pages."));
+    expect(box("Approve pages.")).not.toBeChecked();
+    expect(screen.getByText("0 of 4 permissions selected.")).toBeInTheDocument();
   });
 
   it("is not marked as edited once a box is back where it was", async () => {
     answer("get", "/roles/writers", form());
     const user = await openAdmin("/settings/groups/writers");
     await screen.findByText("1 of 4 permissions selected.");
-    await user.click(box(/page:view/));
+    await user.click(box("Approve pages."));
     expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
-    await user.click(box(/page:view/));
+    await user.click(box("Approve pages."));
     expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
   });
 
   it("ticks a whole section, without what the account may not grant", async () => {
     answer("get", "/roles", { roles: [] });
-    answer("get", "/roles/new", form({ name: "", fields: [{ name: "name", label: "Name", kind: "text", required: true }], permissions: { ...form().permissions, selected: [] } }));
+    answer("get", "/roles/new", form({ name: "", fields: form().fields.map((f) => ({ ...f, value: "" })), permissions: { ...form().permissions, selected: [] } }));
     const sent = answer("post", "/roles", form({ name: "team", label: "Team" }), 201);
     answer("get", "/roles/team", form({ name: "team", label: "Team" }));
     const user = await openAdmin("/settings/groups/new");
@@ -148,11 +156,11 @@ describe("the group form", () => {
     expect(screen.getByText("1 of 4 permissions selected.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create group" }));
-    expect(await screen.findByText("Name is required.")).toBeInTheDocument();
-    await user.type(screen.getByLabelText(/^Name/), " team ");
+    expect(await screen.findByText("Name and identifier are required.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Name/), "Team");
     await user.click(screen.getByRole("button", { name: "Create group" }));
     expect(await screen.findByText("Group “Team” created")).toBeInTheDocument();
     await waitFor(() => expect(currentPath()).toBe("/settings/groups/team"));
-    expect(sent.map((r) => r.body)).toEqual([{ name: "team", permissions: ["user:manage"] }]);
+    expect(sent.map((r) => r.body)).toEqual([{ name: "team", display_name: "Team", permissions: ["user:manage"] }]);
   });
 });

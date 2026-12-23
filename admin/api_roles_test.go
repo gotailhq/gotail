@@ -89,8 +89,8 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("roles/new: %d %s", w.Code, w.Body.String())
 	}
-	if got := checkedPerms(t, out); len(got) != 0 {
-		t.Errorf("new group form pre-grants permissions: %v", got)
+	if got := checkedPerms(t, out); len(got) != 1 || got[0] != rbac.PermAdminAccess.Key() {
+		t.Errorf("a new group starts with %v, want the way into the admin", got)
 	}
 	if findUserField(t, out, "name")["required"] != true {
 		t.Error("group name should be required")
@@ -106,7 +106,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Fatalf("create group: %d %s", w.Code, w.Body.String())
 	}
 	created := checkedPerms(t, out)
-	if len(created) != 5 {
+	if len(created) != 6 { // media:upload needs media:view
 		t.Errorf("created group permissions = %v", created)
 	}
 
@@ -283,8 +283,8 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create sneaky: %d %s", w.Code, w.Body.String())
 	}
-	if got := checkedPerms(t, out); len(got) != 1 || got[0] != rbac.PermPagePublish.Key() {
-		t.Errorf("stored permissions = %v, want only page:publish", got)
+	if got := checkedPerms(t, out); fmt.Sprint(got) != "[page:publish page:view]" {
+		t.Errorf("stored permissions = %v, want page:publish and what it needs", got)
 	}
 
 	w, out = doJSON(t, env, "PUT", "/admin/api/roles/sneaky", env.admin, map[string]any{

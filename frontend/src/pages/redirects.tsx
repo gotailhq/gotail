@@ -4,11 +4,11 @@ import { api } from "../api";
 import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
 import { RowActions } from "../extension-actions";
 import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
-import { LinkIcon, PencilIcon, PlusIcon } from "../icons";
-import { ListPager, ListSearch, ListTable } from "../list";
+import { LinkIcon, PlusIcon } from "../icons";
+import { EditLink, ListPager, ListSearch, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
-import { ActionButton, DeleteAction, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
+import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
 
 // One row of the list (Go: redirectRow in admin/api_redirects.go).
 export type RedirectRow = {
@@ -121,7 +121,7 @@ export function RedirectsPage() {
             actions={(r) => (
               <>
                 <RowActions resource="redirects" target={{ id: r.id, label: r.old_path, type: r.to_kind }} />
-                <IconLink to={`/settings/redirects/${r.id}`} label={`Edit the redirect for ${r.old_path}`} icon={<PencilIcon className="size-4" />} />
+                <EditLink to={`/settings/redirects/${r.id}`} name={r.old_path} perm={PERM.settingsEdit} />
                 <Allowed perm={PERM.settingsEdit}>
                   <DeleteAction
                     title="Delete this redirect?"

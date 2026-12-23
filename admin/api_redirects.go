@@ -113,11 +113,11 @@ func newRedirectRow(site page.Site, rd redirect.Redirect, pages map[uint]page.Ba
 func redirectDestinationFields(rd *redirect.Redirect) []FieldView {
 	fields := []FieldView{
 		{Name: "page", Label: "Send visitors to a page", Kind: "page",
-			HelpText: "A page keeps the redirect working when it moves again. It has to be published: a redirect to a draft would put the draft in front of visitors."},
-		{Name: "url", Label: "…or to a URL", Kind: "text",
-			HelpText: "An absolute URL (https://example.com/…) or a site-relative path (/news). For a file, another site, or a path that was never a page here. Leave the page empty then."},
+			HelpText: "The redirect keeps working when this page moves. The page has to be published."},
+		{Name: "url", Label: "…or to an address", Kind: "text",
+			HelpText: "Such as https://example.com/shop or /files/menu.pdf. Leave the page above empty then."},
 		{Name: "temporary", Label: "Temporary redirect", Kind: "checkbox",
-			HelpText: "Off sends 301, which clients and search engines remember: a redirect is usually permanent. Turn it on for a temporary move, which sends 302 and is not remembered."},
+			HelpText: "Leave it off when the move is for good. Browsers and search engines then remember it."},
 	}
 	if rd == nil {
 		return fields
@@ -156,10 +156,10 @@ func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 	}
 	head := []FieldView{
 		{Name: "site", Label: "Site", Kind: "select", Options: siteOptions, Required: true,
-			HelpText: "The site whose paths this answers for. The same path can mean different things on different hosts."},
+			HelpText: "The site that the old path belongs to."},
 		{Name: "old_path", Label: "Old path", Kind: "text", Required: true,
 			Value:    redirect.NormalizePath(r.URL.Query().Get("path")),
-			HelpText: "The path that no longer resolves, e.g. /about-us. A live page on this path wins over the redirect, so the two cannot collide."},
+			HelpText: "Such as /about-us. While a published page has this path, visitors get that page."},
 	}
 	writeJSON(w, http.StatusOK, H{"fields": append(head, fields...)})
 }

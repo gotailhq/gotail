@@ -3,12 +3,12 @@ import { api } from "../api";
 import { fileSize } from "../format";
 import { RowActions } from "../extension-actions";
 import { useDocumentTitle } from "../hooks";
-import { ExternalLinkIcon, ImageIcon, PencilIcon } from "../icons";
-import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
+import { ExternalLinkIcon, ImageIcon } from "../icons";
+import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { useToast } from "../toast";
 import { thumbURL, type MediaImage } from "../types";
-import { DeleteAction, EmptyState, FailureBanner, IconAction, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
+import { DeleteAction, EmptyState, FailureBanner, IconAction, LinkButton, MutedText, PageHeader } from "../ui";
 import { UploadPanel } from "../upload";
 
 export function MediaListPage() {
@@ -95,7 +95,7 @@ export function MediaListPage() {
             actions={(img) => (
               <>
                 <RowActions resource="media" target={{ id: img.id, label: img.title, type: img.mime }} />
-                <IconLink to={`/media/${img.id}`} label={`Edit ${img.title}`} icon={<PencilIcon className="size-4" />} />
+                <EditLink to={`/media/${img.id}`} name={img.title} perm={PERM.mediaEdit} />
                 <IconAction label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
                 <Allowed perm={PERM.mediaDelete}>
                   <DeleteAction

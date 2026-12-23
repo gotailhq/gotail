@@ -42,12 +42,6 @@ export function RedirectFormPage() {
         </span>
       }
       intro={redirect && <OldAddress redirect={redirect} />}
-      note={
-        <MutedText>
-          A page destination keeps working when the page moves again; a URL destination is for everything else, including paths that
-          were never a page here.
-        </MutedText>
-      }
     />
   );
 }
@@ -65,12 +59,10 @@ function OldAddress({ redirect }: { redirect: RedirectRow }) {
           <span className="text-muted">a site that no longer exists</span>
         )}
       </div>
-      <MutedText className="mt-1 block">
-        The path and the site cannot be changed here — delete this redirect and add another to move it.
-      </MutedText>
+      <MutedText className="mt-1 block">These two stay as they are. For another path, delete this redirect and add a new one.</MutedText>
       {redirect.broken && (
         <p className="mt-1 text-xs text-danger">
-          The destination page is unpublished or no longer exists, so this redirect serves nobody — choose a new destination to fix it.
+          The page it leads to is not published or no longer there. Choose another destination.
         </p>
       )}
     </div>

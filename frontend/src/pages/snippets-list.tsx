@@ -4,11 +4,11 @@ import { api } from "../api";
 import { useSnippetTypes } from "../blocks/chooserdata";
 import { RowActions } from "../extension-actions";
 import { useDocumentTitle } from "../hooks";
-import { PencilIcon, PlusIcon, SnippetIcon } from "../icons";
-import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
+import { PlusIcon, SnippetIcon } from "../icons";
+import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { useToast } from "../toast";
-import { ActionButton, DeleteAction, EmptyState, FailureBanner, IconLink, LinkButton, PageHeader } from "../ui";
+import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, PageHeader } from "../ui";
 
 type Row = { id: number; cells: string[] };
 type ListData = { type_name: string; description?: string; headers: string[]; rows: Row[]; total: number };
@@ -81,7 +81,7 @@ export function SnippetsListPage() {
             actions={(r) => (
               <>
                 <RowActions resource="snippets" target={{ id: r.id, label: nameOf(r), type: table }} />
-                <IconLink to={`${path}/${r.id}`} label={`Edit ${nameOf(r)}`} icon={<PencilIcon className="size-4" />} />
+                <EditLink to={`${path}/${r.id}`} name={nameOf(r)} perm={PERM.snippetEdit} />
                 <Allowed perm={PERM.snippetDelete}>
                   <DeleteAction
                     title="Delete this entry?"

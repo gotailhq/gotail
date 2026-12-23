@@ -7,6 +7,7 @@ import { DateControl, NumberControl } from "./lazy-controls";
 import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
 import { MediaChooser, PageChooser, SnippetPicker } from "./blocks/choosers";
 import { ReadOnly, RichTextEditor } from "./blocks/richtext";
+import { LengthHint } from "./ui";
 
 export type FormState = {
   values: Record<string, string>;
@@ -110,6 +111,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
     </>
   );
   const help = field.help_text ? <Description>{field.help_text}</Description> : null;
+  const room = <LengthHint text={form.values[field.name] ?? ""} max={field.max_length} />;
   const autoComplete = autoCompleteFor(field.kind);
   // The hint goes outside the control: a react-aria Text without a slot throws inside a
   // TextField or a Select.
@@ -118,13 +120,18 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
   // An editor that a script registered for this kind.
   const custom = useFieldEditor(field.kind);
   if (custom) {
-    return withHint(
-      <ExtensionFieldEditor
-        spec={custom}
-        view={field}
-        value={form.data[field.name] ?? ""}
-        onChange={(v) => (field.kind === "checkbox" ? form.setCheckedValue(field.name, !!v) : set(v as string))}
-      />
+    return (
+      <div role="group" aria-label={field.label}>
+        <Label className="block text-sm font-medium">{labelText}</Label>
+        <ExtensionFieldEditor
+          spec={custom}
+          view={field}
+          value={form.data[field.name] ?? ""}
+          onChange={(v) => (field.kind === "checkbox" ? form.setCheckedValue(field.name, !!v) : set(v as string))}
+        />
+        {help}
+        {hint}
+      </div>
     );
   }
 
@@ -247,6 +254,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
           <Label>{labelText}</Label>
           <TextArea rows={5} />
           {help}
+          {room}
         </TextField>
       );
     case "number": {
@@ -285,6 +293,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
           <Label>{labelText}</Label>
           <Input autoComplete={autoComplete} />
           {help}
+          {room}
         </TextField>
       );
   }

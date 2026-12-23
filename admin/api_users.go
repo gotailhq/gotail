@@ -107,11 +107,11 @@ func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldVie
 		Name:     "password",
 		Label:    "Password",
 		Kind:     "password",
-		HelpText: "Leave blank to keep the current password.",
+		HelpText: "Leave it empty to keep the current one.",
 	}
 	if creating {
 		password.Required = true
-		password.HelpText = "At least 8 characters — share it with the account owner over a trusted channel."
+		password.HelpText = "At least 8 characters."
 	}
 
 	fields := []FieldView{
@@ -126,13 +126,13 @@ func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldVie
 			Label:    "Group",
 			Kind:     "select",
 			Options:  s.roleOptions(r, u.Role),
-			HelpText: "What this account may do, as defined under Settings → Groups. A superuser bypasses the group entirely.",
+			HelpText: "Decides what the account may do. A superuser may do everything, whatever the group.",
 		}, FieldView{
 			Name:     "is_active",
 			Label:    "Account is active",
 			Kind:     "checkbox",
 			Checked:  u.IsActive,
-			HelpText: "Inactive accounts cannot sign in; their content and revisions stay in place.",
+			HelpText: "Switch it off to keep somebody from signing in. What they wrote stays.",
 		})
 	}
 	if s.isSuperuserCaller(r) && !s.isSelf(r, u.ID) {
@@ -141,7 +141,7 @@ func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldVie
 			Label:    "Superuser (full access)",
 			Kind:     "checkbox",
 			Checked:  u.IsSuperuser,
-			HelpText: "Manages users, sites and settings regardless of the group.",
+			HelpText: "May do everything, whatever the group.",
 		})
 	}
 	return append(fields, modelExtraFields(m, accountFieldNames)...)

@@ -14,32 +14,8 @@ import (
 func TestSectionReadsNeedTheViewPermission(t *testing.T) {
 	env := newEnv(t)
 
-	// A group that may edit pages and create snippets, but see neither library.
-	if w, out := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
-		"name": "app-users", "display_name": "App users",
-		"permissions": []string{rbac.PermAdminAccess.Key(), rbac.PermPageView.Key()},
-	}); w.Code != http.StatusCreated && w.Code != http.StatusOK {
-		t.Fatalf("create group: %d %v", w.Code, out)
-	}
-	if w, out := doJSON(t, env, "PUT", "/admin/api/roles/app-users", env.admin, map[string]any{
-		"name": "app-users", "display_name": "App users",
-		"permissions": []string{
-			rbac.PermAdminAccess.Key(),
-			rbac.PermPageView.Key(), rbac.PermPageEdit.Key(),
-			rbac.PermSnippetCreate.Key(),
-		},
-	}); w.Code != http.StatusOK {
-		t.Fatalf("update group: %d %v", w.Code, out)
-	}
-	if w, out := doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
-		"email": "app@test.dev", "password": "pw-app-users", "role": "app-users", "is_active": "1",
-	}); w.Code != http.StatusCreated {
-		t.Fatalf("create account: %d %v", w.Code, out)
-	}
-	tok := signIn(t, env, "app@test.dev", "pw-app-users")
-	if tok == "" {
-		t.Fatal("the account cannot sign in")
-	}
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermPageView, rbac.PermPageEdit, rbac.PermSnippetCreate)
+	tok := env.editor
 
 	for _, path := range []string{
 		"/admin/api/media",

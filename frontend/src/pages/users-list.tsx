@@ -3,10 +3,10 @@ import { Allowed, PERM, useAuth } from "../auth";
 import { RowActions } from "../extension-actions";
 import { formatDateTime, parseServerTime, timeAgo } from "../format";
 import { useDocumentTitle } from "../hooks";
-import { PencilIcon, PlusIcon } from "../icons";
-import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
+import { PlusIcon } from "../icons";
+import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import type { UserRow } from "../types";
-import { ActionButton, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
+import { ActionButton, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
 
 // A superuser bypasses groups, so the group is not shown for one.
 function groupOf(u: UserRow): string {
@@ -70,7 +70,7 @@ export function UsersListPage() {
         actions={(u) => (
           <>
             <RowActions resource="users" target={{ id: u.id, label: u.email }} />
-            <IconLink to={`/users/${u.id}`} label={`Edit ${u.email}`} icon={<PencilIcon className="size-4" />} />
+            <EditLink to={`/users/${u.id}`} name={u.email} perm={PERM.userManage} />
           </>
         )}
       />

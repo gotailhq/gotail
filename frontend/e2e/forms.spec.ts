@@ -71,8 +71,8 @@ test("every kind of record can be changed", async ({ page, cms, request }) => {
   for (const [path, label, text] of [
     ["/settings/options", "Motto", "Changed"],
     ["/settings/sites/1", "Site name", "Changed"],
-    ["/settings/groups/viewer", "Label", "Changed"],
-    [`/settings/redirects/${redirect}`, "…or to a URL", "https://example.com/changed"],
+    ["/settings/groups/viewer", "Name", "Changed"],
+    [`/settings/redirects/${redirect}`, "…or to an address", "https://example.com/changed"],
     [`/users/${account}`, "First name", "Changed"],
     [`/media/${image.id}`, "Title", "Changed"],
     [`/documents/${document.id}`, "Title", "Changed"],
@@ -129,14 +129,31 @@ test("a new record opens once it is made", async ({ page }) => {
   await expect(page).toHaveURL(/\/movies$/);
 });
 
-test("a renamed group keeps its form open", async ({ page, cms }) => {
-  await cms.send("POST", "/roles", { name: "writers", permissions: ["admin:access"] });
-  await page.goto("./settings/groups/writers");
-  await page.getByRole("textbox", { name: /^Name/ }).fill("authors");
+test("a new group gets its identifier from its name, and keeps its form open when that changes", async ({ page }) => {
+  const identifier = page.getByRole("textbox", { name: /^Identifier/ });
+  await page.goto("./settings/groups/new");
+  await page.getByRole("textbox", { name: /^Name/ }).fill("Night writers");
+  await expect(identifier).toHaveValue("night-writers");
+  await page.getByRole("checkbox", { name: "Change the content of existing pages." }).check({ force: true });
+  await expect(page.getByRole("checkbox", { name: "See the page tree and open pages." })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Sign in to the admin." })).toBeChecked();
+  await page.getByRole("button", { name: "Create group" }).click();
+  await expect(page).toHaveURL(/\/groups\/night-writers$/);
+  await identifier.fill("authors");
   await save(page).click();
   await expect(page).toHaveURL(/\/groups\/authors$/);
-  await expect(page.getByRole("textbox", { name: /^Name/ })).toHaveValue("authors");
+  await expect(identifier).toHaveValue("authors");
   await expect(unsaved(page)).toBeHidden();
+});
+
+test("a text says how much room is left", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "Short" }) })}`);
+  const block = page.getByRole("listitem").filter({ has: page.getByRole("textbox", { name: "Char" }) });
+  await expect(block.getByText(/left|too many/)).toBeHidden();
+  await block.getByRole("textbox").fill("a".repeat(195));
+  await expect(block.getByText("5 characters left")).toBeVisible();
+  await block.getByRole("textbox").fill("a".repeat(201));
+  await expect(block.getByText("1 character too many")).toBeVisible();
 });
 
 test("a record that is not there leads back to its list", async ({ page }) => {

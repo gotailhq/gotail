@@ -8,6 +8,7 @@ import type { Failure } from "./hooks";
 import type { Crumb } from "./types";
 import { logo } from "./brand";
 import { ApiError } from "./api";
+import { count } from "./format";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EyeIcon, EyeSlashIcon, TrashIcon, WarningIcon } from "./icons";
 
 export const muted = "text-muted";
@@ -140,6 +141,17 @@ export function MutedText({ children, className = "" }: { children: ReactNode; c
     <TypographyRoot color="muted" type="body-sm" className={className}>
       {children}
     </TypographyRoot>
+  );
+}
+
+// LengthHint says how much room is left once a text gets near its limit.
+export function LengthHint({ text, max = 0 }: { text: string; max?: number }) {
+  const left = max - [...text].length;
+  if (!max || left > max / 5) return null;
+  return (
+    <span className={`mt-1 block text-xs ${left < 0 ? "text-danger" : "text-muted"}`}>
+      {left < 0 ? `${count(-left, "character")} too many` : `${count(left, "character")} left`}
+    </span>
   );
 }
 
@@ -336,7 +348,7 @@ export function PageStatus({ live, changed }: { live: boolean; changed?: boolean
 
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
-    <nav aria-label="Breadcrumbs" className="breadcrumbs mb-3">
+    <nav aria-label="Breadcrumbs" className="breadcrumbs mb-3 -ml-1">
       <ol className="breadcrumbs">
         {crumbs.map((c, i) => (
           <CrumbItem key={i} crumb={c} isLast={i === crumbs.length - 1} />

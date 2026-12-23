@@ -11,7 +11,7 @@ import { actionContext, useActions, type ActionQuery, type ActionTarget } from "
 import { count } from "../format";
 import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
 import { ChevronRightIcon, ExternalLinkIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
-import { ListPager, ListSearch, ListTable } from "../list";
+import { EditLink, ListPager, ListSearch, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
 import type { Crumb, PageRow } from "../types";
@@ -325,7 +325,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
                 <IconLink to={`/pages/new?parent=${r.id}`} label={`Add a page under ${r.title || "this page"}`} icon={<PlusIcon className="size-4" />} />
               </Allowed>
             )}
-            <IconLink to={`/pages/${r.id}`} label={`Edit ${r.title || "page"}`} icon={<PencilIcon className="size-4" />} />
+            <EditLink to={`/pages/${r.id}`} name={r.title || "page"} perm={PERM.pageEdit} />
           </>
         )}
       />

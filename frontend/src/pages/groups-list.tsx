@@ -4,12 +4,12 @@ import { api } from "../api";
 import { RowActions } from "../extension-actions";
 import { count } from "../format";
 import { useDocumentTitle, useFailure } from "../hooks";
-import { GroupsIcon, PencilIcon, PlusIcon } from "../icons";
-import { ListTable } from "../list";
+import { GroupsIcon, PlusIcon } from "../icons";
+import { EditLink, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
 import type { RoleRow } from "../types";
-import { ActionButton, DeleteAction, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
+import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
 
 // The sections a group reaches, or a count when there are many.
 function reachOf(role: RoleRow) {
@@ -81,7 +81,7 @@ export function GroupsListPage() {
           actions={(r) => (
             <>
               <RowActions resource="groups" target={{ id: r.name, label: r.label }} />
-              <IconLink to={`/settings/groups/${r.name}`} label={`Edit ${r.label}`} icon={<PencilIcon className="size-4" />} />
+              <EditLink to={`/settings/groups/${r.name}`} name={r.label} perm={PERM.settingsEdit} />
               <Allowed perm={PERM.settingsEdit}>
                 <DeleteAction
                   title={`Delete ${r.label}?`}

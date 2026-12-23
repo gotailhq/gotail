@@ -33,6 +33,7 @@ export type BlockView = {
   min?: number; // kind == "number": declared bounds (server-enforced on save)
   max?: number;
   step?: number; // stepper step (UI-only)
+  max_length?: number; // kind == "text"
 };
 
 export type FieldView = {
@@ -154,7 +155,6 @@ export type PermissionGroupView = {
 };
 
 export type RolePermissions = {
-  field: FieldView;
   groups: PermissionGroupView[];
   selected: string[];
 };

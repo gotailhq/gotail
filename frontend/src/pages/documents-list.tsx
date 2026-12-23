@@ -3,12 +3,12 @@ import { api } from "../api";
 import { extOf, fileSize } from "../format";
 import { RowActions } from "../extension-actions";
 import { useDocumentTitle } from "../hooks";
-import { DownloadIcon, FileIcon, PencilIcon } from "../icons";
-import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
+import { DownloadIcon, FileIcon } from "../icons";
+import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { useToast } from "../toast";
 import type { MediaDocument } from "../types";
-import { DeleteAction, EmptyState, FailureBanner, IconAction, IconLink, LinkButton, PageHeader } from "../ui";
+import { DeleteAction, EmptyState, FailureBanner, IconAction, LinkButton, PageHeader } from "../ui";
 import { UploadPanel } from "../upload";
 
 export function DocumentsListPage() {
@@ -57,7 +57,7 @@ export function DocumentsListPage() {
             actions={(doc) => (
               <>
                 <RowActions resource="documents" target={{ id: doc.id, label: doc.title, type: doc.mime }} />
-                <IconLink to={`/documents/${doc.id}`} label={`Edit ${doc.title}`} icon={<PencilIcon className="size-4" />} />
+                <EditLink to={`/documents/${doc.id}`} name={doc.title} perm={PERM.mediaEdit} />
                 <IconAction label={`Download ${doc.title}`} icon={<DownloadIcon className="size-4" />} href={doc.file_url} />
                 <Allowed perm={PERM.mediaDelete}>
                   <DeleteAction

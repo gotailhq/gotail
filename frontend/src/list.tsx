@@ -3,11 +3,13 @@
 import type { ReactNode } from "react";
 import { Table } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
+import { useCan } from "./auth";
 import { CHOOSER_PER_PAGE, listParams } from "./blocks/chooserdata";
 import { count } from "./format";
 import { useFailure, useListSearch } from "./hooks";
+import { EyeIcon, PencilIcon } from "./icons";
 import { useApiQuery } from "./query";
-import { MutedText, Pager, SearchInput, TableSurface } from "./ui";
+import { IconLink, MutedText, Pager, SearchInput, TableSurface } from "./ui";
 
 export type Column<T> = {
   title: ReactNode;
@@ -88,6 +90,13 @@ export function ListTable<T>({ label, columns, rows, error, id, actions, nothing
       </Table>
     </TableSurface>
   );
+}
+
+// EditLink is a pencil, or an eye for somebody who may only look.
+export function EditLink({ to, name, perm }: { to: string; name: string; perm: string }) {
+  const mayEdit = useCan()(perm);
+  const Icon = mayEdit ? PencilIcon : EyeIcon;
+  return <IconLink to={to} label={`${mayEdit ? "Edit" : "Open"} ${name}`} icon={<Icon className="size-4" />} />;
 }
 
 // filters are sent along with the search.

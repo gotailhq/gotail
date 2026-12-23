@@ -68,10 +68,10 @@ func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, 
 		}
 	}
 	return []FieldView{
-		{Name: "hostname", Label: "Hostname", Kind: "text", Value: host, Required: true},
+		{Name: "hostname", Label: "Hostname", Kind: "text", Value: host, Required: true, HelpText: "Such as example.com, without https:// or a path."},
 		{Name: "site_name", Label: "Site name", Kind: "text", Value: name},
-		{Name: "root_page", Label: "Root page", Kind: "page", Value: selectedRoot, Required: true, HelpText: "The page that serves / for this site."},
-		{Name: "is_default_site", Label: "Default site", Kind: "checkbox", Checked: checked},
+		{Name: "root_page", Label: "Root page", Kind: "page", Value: selectedRoot, Required: true, HelpText: "The page that visitors see first. The pages below it make up the site."},
+		{Name: "is_default_site", Label: "Default site", Kind: "checkbox", Checked: checked, HelpText: "Answers for every hostname that has no site of its own."},
 	}, nil
 }
 

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Card, Checkbox, Chip, Description } from "@heroui/react";
+import { Card, Checkbox, Description } from "@heroui/react";
 import { PERM } from "../auth";
+import { count, slugify } from "../format";
 import { GroupsIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { PermissionGroupView, RoleForm } from "../types";
@@ -61,8 +62,7 @@ function PermissionSection({
                   <Checkbox.Indicator />
                 </Checkbox.Control>
                 <span className="flex flex-col">
-                  <span className="text-sm">{p.label}</span>
-                  <span className="font-mono text-[11px] text-muted">{p.key}</span>
+                  <span className="text-sm" title={p.key}>{p.label}</span>
                 </span>
               </Checkbox.Content>
             </Checkbox>
@@ -90,7 +90,7 @@ export function GroupFormPage() {
     noun: "group",
     perm: PERM.settingsEdit,
     isEdited: (group) => ticked !== null && !samePermissions(ticked, group.permissions.selected),
-    whyNotReady: (typed) => (typed["name"]?.trim() ? "" : "Name is required."),
+    whyNotReady: (typed) => (typed["display_name"]?.trim() && typed["name"]?.trim() ? "" : "Name and identifier are required."),
     body: (typed, group) => ({ ...typed, name: typed["name"].trim(), permissions: ticked ?? group.permissions.selected }),
     saved: (group) => (name ? "Group saved" : `Group “${group.label || group.name}” created`),
     invalidates: ["/roles", "/users"],
@@ -99,12 +99,21 @@ export function GroupFormPage() {
   const { data, form, readOnly } = record;
   const stored = data?.permissions.selected ?? [];
   const selected = ticked ?? stored;
+  const groups = data?.permissions.groups ?? [];
 
+  // Everything about an object needs the permission to see it: "page:edit" needs "page:view".
   function toggle(keys: string[], on: boolean) {
-    setTicked((now) => [...(now ?? stored).filter((k) => !keys.includes(k)), ...(on ? keys : [])]);
+    const all = groups.flatMap((g) => g.permissions).map((p) => p.key);
+    const viewOf = (key: string) => key.replace(/:.*/, ":view");
+    const changed = on ? all.filter((k) => keys.includes(k) || keys.some((key) => viewOf(key) === k)) : all.filter((k) => keys.includes(k) || keys.includes(viewOf(k)));
+    setTicked((now) => [...(now ?? stored).filter((k) => !changed.includes(k)), ...(on ? changed : [])]);
   }
 
-  const groups = data?.permissions.groups ?? [];
+  const identifierEdited = useRef(false);
+  function onValueChange(field: string, value: string) {
+    if (field === "name") identifierEdited.current = true;
+    if (field === "display_name" && !name && !identifierEdited.current) form.setValue("name", slugify(value));
+  }
   const title = name ? data?.label || name : "New group";
   return (
     <RecordScreen
@@ -120,7 +129,8 @@ export function GroupFormPage() {
           Group
         </span>
       }
-      note={data && <Notes group={data} />}
+      note={data && data.user_count > 0 && <MutedText>A change applies at once to the {count(data.user_count, "account")} of this group.</MutedText>}
+      onValueChange={onValueChange}
     >
       <div className="mt-6">
         <h3 className="mb-1 text-base font-semibold">Permissions</h3>
@@ -134,23 +144,5 @@ export function GroupFormPage() {
         </div>
       </div>
     </RecordScreen>
-  );
-}
-
-function Notes({ group }: { group: RoleForm }) {
-  return (
-    <>
-      <MutedText>
-        {group.is_built_in
-          ? "This group ships with GoTail as a default. Its permissions, its label and its name are yours to change, and a project that has no use for it can delete it — it will not be created again."
-          : "The name identifies the group in the database and in the accounts that hold it — renaming it carries those accounts over."}
-      </MutedText>
-      {group.user_count > 0 && (
-        <MutedText>
-          {group.user_count} account{group.user_count === 1 ? "" : "s"} currently use this group; a saved change applies to them
-          immediately.
-        </MutedText>
-      )}
-    </>
   );
 }

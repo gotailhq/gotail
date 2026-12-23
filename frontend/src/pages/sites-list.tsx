@@ -3,12 +3,12 @@ import { Allowed, PERM } from "../auth";
 import { api } from "../api";
 import { RowActions } from "../extension-actions";
 import { useDocumentTitle, useFailure } from "../hooks";
-import { GlobeIcon, PencilIcon, PlusIcon } from "../icons";
-import { ListTable } from "../list";
+import { GlobeIcon, PlusIcon } from "../icons";
+import { EditLink, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
 import type { SiteRow } from "../types";
-import { ActionButton, DeleteAction, EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
+import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
 
 export function SitesListPage() {
   const toast = useToast();
@@ -63,7 +63,7 @@ export function SitesListPage() {
             actions={(s) => (
               <>
                 <RowActions resource="sites" target={{ id: s.id, label: s.hostname || s.site_name }} />
-                <IconLink to={`/settings/sites/${s.id}`} label={`Edit ${s.hostname}`} icon={<PencilIcon className="size-4" />} />
+                <EditLink to={`/settings/sites/${s.id}`} name={s.hostname} perm={PERM.settingsEdit} />
                 {!s.is_default_site && (
                   <Allowed perm={PERM.settingsEdit}>
                     <DeleteAction
