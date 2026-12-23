@@ -45,8 +45,9 @@ type adminExtras struct {
 	assets  map[string]asset // path under /admin/, e.g. "ext/dashboard.js"
 	scripts []string         // asset paths and URLs, in load order
 	styles  []string
-	tags    []byte // the tags the shell carries
-	digest  string // of everything the shell depends on, for its cache key
+	images  []string // URLs whose origins may serve images
+	tags    []byte   // the tags the shell carries
+	digest  string   // of everything the shell depends on, for its cache key
 }
 
 func newAdminExtras(dev bool) *adminExtras {
@@ -207,7 +208,7 @@ func (x *adminExtras) key(siteName string) string {
 	return siteName + "\x00" + x.digest
 }
 
-// csp is DefaultAdminCSP plus the origins of scripts and style sheets from elsewhere.
+// csp is DefaultAdminCSP plus the origins of scripts, style sheets and images from elsewhere.
 func (x *adminExtras) csp() string {
 	x.mu.Lock()
 	scripts, styles := append([]string(nil), x.scripts...), append([]string(nil), x.styles...)
@@ -219,7 +220,7 @@ func (x *adminExtras) csp() string {
 	if s := cspSources(styles); s != "" {
 		policy = strings.Replace(policy, "style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'"+s, 1)
 	}
-	return policy
+	return strings.Replace(policy, "img-src 'self' data: blob:", "img-src 'self' data: blob:"+cspSources(x.images), 1)
 }
 
 // cspSources returns the origins a policy has to allow for the given URLs.
@@ -231,7 +232,7 @@ func cspSources(urls []string) string {
 		if err != nil || u.Host == "" {
 			continue
 		}
-		origin := u.Scheme + "://" + u.Host
+		origin := strings.TrimPrefix(u.Scheme+"://"+u.Host, "://")
 		if seen[origin] {
 			continue
 		}

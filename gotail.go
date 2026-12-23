@@ -240,6 +240,7 @@ func New(cfg Config) (*App, error) {
 
 	extras := newAdminExtras(cfg.Debug)
 	extras.addURLs(cfg.AdminScripts, cfg.AdminStyles)
+	extras.images = []string{mediaStore.FileURL("image")}
 
 	app := &App{
 		cfg:        cfg,

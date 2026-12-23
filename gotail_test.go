@@ -606,6 +606,24 @@ func TestAdminContentSecurityPolicy(t *testing.T) {
 	}
 }
 
+type cdnStorage struct{ *media.LocalBackend }
+
+func (cdnStorage) URL(path string) string { return "https://cdn.example.com/files/" + path }
+
+func TestTheAdminShowsImagesOfAnotherOrigin(t *testing.T) {
+	app, err := New(Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Storage: cdnStorage{media.NewLocalBackend(t.TempDir())}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/admin/", nil))
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self' data: blob: https://cdn.example.com;") {
+		t.Errorf("the policy blocks the images: %s", csp)
+	}
+}
+
 func TestSecurityHeadersHSTSOverHTTPS(t *testing.T) {
 	app, err := New(Config{
 		DB:        testutil.NewMemoryDB(t),
