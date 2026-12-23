@@ -115,6 +115,15 @@ func (s *Schema[T]) allowedBlocks() []Block {
 // lets forms call it on fields that are not pointers.
 func (s Schema[T]) AllowedBlocks() []Block { return s.allowedBlocks() }
 
+// Rewrite puts what fn returns in place of the payload of every block.
+func (s *Schema[T]) Rewrite(fn CanonicaliseFunc) {
+	for i, item := range s.Items {
+		if b, ok := blockOf(s.allowedBlocks(), item.Type); ok {
+			s.Items[i].Value = fn(b, item.Value)
+		}
+	}
+}
+
 // Allowed reports whether blockType is one of the schema's allowed types.
 func (s Schema[T]) Allowed(blockType string) bool {
 	_, ok := blockOf(s.allowedBlocks(), blockType)

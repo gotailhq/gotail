@@ -31,6 +31,7 @@ export const editor: RichTextEditorSpec = {
 };
 
 type Tool = {
+  feature?: string; // it is there when the field offers this
   label: string;
   icon: ReactNode;
   run: (editor: Editor, ctx: RichTextContext) => unknown;
@@ -38,8 +39,9 @@ type Tool = {
   can?: (editor: Editor) => boolean;
 };
 
-function tool(label: string, icon: ReactNode, step: (chain: ChainedCommands) => ChainedCommands, name?: string, attributes?: object): Tool {
+function tool(feature: string, label: string, icon: ReactNode, step: (chain: ChainedCommands) => ChainedCommands, name?: string, attributes?: object): Tool {
   return {
+    feature,
     label,
     icon,
     run: (editor) => step(editor.chain().focus()).run(),
@@ -72,35 +74,39 @@ const clear = (chain: ChainedCommands) =>
     })
     .clearNodes();
 
-const bold = tool("Bold", <BoldIcon />, (c) => c.toggleBold(), "bold");
-const italic = tool("Italic", <ItalicIcon />, (c) => c.toggleItalic(), "italic");
+const bold = tool("bold", "Bold", <BoldIcon />, (c) => c.toggleBold(), "bold");
+const italic = tool("italic", "Italic", <ItalicIcon />, (c) => c.toggleItalic(), "italic");
 const [h2, h3, h4] = ([2, 3, 4] as const).map((level) =>
-  tool(`Heading ${level}`, <b className="w-4 text-center text-xs">H{level}</b>, (c) => c.toggleHeading({ level }), "heading", { level })
+  tool(`h${level}`, `Heading ${level}`, <b className="w-4 text-center text-xs">H{level}</b>, (c) => c.toggleHeading({ level }), "heading", { level })
 );
-const linkTool: Tool = { label: "Link", icon: <LinkIcon />, run: link, isOn: (editor) => editor.isActive("link"), can: (editor) => editor.can().setLink({ href: "/" }) };
+const linkTool: Tool = { feature: "link", label: "Link", icon: <LinkIcon />, run: link, isOn: (editor) => editor.isActive("link"), can: (editor) => editor.can().setLink({ href: "/" }) };
 
 // The most used come first: a narrow field shows only those that fit.
 const TOOLS: Tool[][] = [
-  [tool("Undo", <UndoIcon />, (c) => c.undo()), tool("Redo", <RedoIcon />, (c) => c.redo())],
+  [tool("", "Undo", <UndoIcon />, (c) => c.undo()), tool("", "Redo", <RedoIcon />, (c) => c.redo())],
   [h2, h3, h4],
   [bold, italic, linkTool],
   [
-    tool("Bulleted list", <ListIcon />, (c) => c.toggleBulletList(), "bulletList"),
-    tool("Numbered list", <NumberedListIcon />, (c) => c.toggleOrderedList(), "orderedList"),
-    tool("Quote", <QuoteIcon />, (c) => c.toggleBlockquote(), "blockquote"),
+    tool("ul", "Bulleted list", <ListIcon />, (c) => c.toggleBulletList(), "bulletList"),
+    tool("ol", "Numbered list", <NumberedListIcon />, (c) => c.toggleOrderedList(), "orderedList"),
+    tool("blockquote", "Quote", <QuoteIcon />, (c) => c.toggleBlockquote(), "blockquote"),
   ],
   [
-    { label: "Image", icon: <ImageIcon />, run: image },
-    tool("Table", <TableIcon />, (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })),
-    tool("Horizontal line", <RuleIcon />, (c) => c.setHorizontalRule()),
+    { feature: "image", label: "Image", icon: <ImageIcon />, run: image },
+    tool("table", "Table", <TableIcon />, (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })),
+    tool("hr", "Horizontal line", <RuleIcon />, (c) => c.setHorizontalRule()),
   ],
   [
-    tool("Underline", <UnderlineIcon />, (c) => c.toggleUnderline(), "underline"),
-    tool("Strikethrough", <StrikeIcon />, (c) => c.toggleStrike(), "strike"),
-    tool("Code", <CodeIcon />, (c) => c.toggleCode(), "code"),
+    tool("underline", "Underline", <UnderlineIcon />, (c) => c.toggleUnderline(), "underline"),
+    tool("strikethrough", "Strikethrough", <StrikeIcon />, (c) => c.toggleStrike(), "strike"),
+    tool("code", "Code", <CodeIcon />, (c) => c.toggleCode(), "code"),
   ],
-  [tool("Clear formatting", <EraserIcon />, clear)],
+  [tool("", "Clear formatting", <EraserIcon />, clear)],
 ];
+const BUBBLE: Tool[][] = [[bold, italic], [h2, h3], [linkTool]];
+
+const offered = ({ ctx: { allows } }: Text, groups: Tool[][]) =>
+  groups.map((tools) => tools.filter(({ feature }) => !feature || allows(feature))).filter((tools) => tools.length > 0);
 
 const TABLE_TOOLS: [string, string, (chain: ChainedCommands) => ChainedCommands][] = [
   ["+ Row", "Add a row below", (c) => c.addRowAfter()],
@@ -175,6 +181,8 @@ const ARROW = 34;
 // Toolbar stays on one line. What does not fit is in a menu, but a phone scrolls the line.
 function Toolbar({ text, isDisabled }: { text: Text; isDisabled: boolean }) {
   const { ctx } = text;
+  const [groups] = useState(() => offered(text, TOOLS));
+  const all = groups.flat();
   const line = useRef<HTMLDivElement>(null);
   const actions = useRef<HTMLSpanElement>(null);
   const [fitting, setFitting] = useState(Infinity);
@@ -182,7 +190,7 @@ function Toolbar({ text, isDisabled }: { text: Text; isDisabled: boolean }) {
     actions.current!.append(ctx.actions);
     const box = line.current!;
     const look = () => {
-      const ends = ([...box.children] as HTMLElement[]).slice(0, TOOLS.flat().length).map((button) => button.offsetLeft + button.offsetWidth);
+      const ends = ([...box.children] as HTMLElement[]).slice(0, all.length).map((button) => button.offsetLeft + button.offsetWidth);
       const fit = (room: number) => ends.filter((end) => end <= room).length;
       setFitting(fit(box.clientWidth) === ends.length ? Infinity : fit(box.clientWidth - ARROW));
     };
@@ -191,14 +199,14 @@ function Toolbar({ text, isDisabled }: { text: Text; isDisabled: boolean }) {
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
-  const rest = TOOLS.map((tools) => tools.filter((t) => TOOLS.flat().indexOf(t) >= fitting)).filter((tools) => tools.length > 0);
+  const rest = groups.map((tools) => tools.filter((t) => all.indexOf(t) >= fitting)).filter((tools) => tools.length > 0);
   return (
     <ToolbarRoot
       aria-label={`Formatting of ${ctx.label}`}
       className="rich-text-toolbar sticky top-14 z-10 flex w-full items-center gap-0.5 rounded-2xl bg-field p-2 max-sm:overflow-x-auto lg:top-0"
     >
       <div ref={line} className="relative flex gap-0.5 sm:-my-1 sm:min-w-0 sm:flex-1 sm:overflow-hidden sm:py-1">
-        <Tools text={text} groups={TOOLS} fitting={fitting} isDisabled={isDisabled} />
+        <Tools text={text} groups={groups} fitting={fitting} isDisabled={isDisabled} />
         {rest.length > 0 && (
           <span title="More tools" className="absolute right-0 inline-flex">
             <Dropdown>
@@ -261,7 +269,7 @@ function Footer({ text }: { text: Text }) {
     <div className="flex min-h-9 flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-muted">
       {inTable && TABLE_TOOLS.map(([label, title, step]) => <SmallButton key={label} label={label} title={title} onClick={() => step(editor.chain().focus()).run()} />)}
       <span className="ml-auto">{count(words, "word")}</span>
-      <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} onClick={() => text.toggleSource()} />
+      {text.ctx.allows("html") && <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} onClick={() => text.toggleSource()} />}
     </div>
   );
 }
@@ -296,6 +304,7 @@ function Bubble({ text }: { text: Text }) {
   const box = useRef<HTMLDivElement>(null);
   const [isPressed, setPressed] = useState(false);
   const [isActive, setActive] = useState(false);
+  const [groups] = useState(() => offered(text, BUBBLE));
   const what = useText(text, () => whatIsThere(editor));
   const place = useText(text, () => `${editor.state.selection.from}-${editor.state.selection.to}`);
 
@@ -316,7 +325,7 @@ function Bubble({ text }: { text: Text }) {
     };
   }, []);
 
-  const isShown = isActive && !isPressed && what !== "";
+  const isShown = isActive && !isPressed && what !== "" && (what !== "text" || groups.length > 0);
   useLayoutEffect(() => {
     if (!isShown || !box.current) return;
     const { view, state } = editor;
@@ -337,7 +346,7 @@ function Bubble({ text }: { text: Text }) {
   if (!isShown) return null;
   return (
     <div ref={box} className="rich-text-bubble absolute z-20 flex max-w-[calc(100%-1rem)] items-center gap-0.5 rounded-2xl border border-border bg-overlay p-1 text-sm shadow-overlay">
-      {what === "text" && <Tools text={text} groups={[[bold, italic], [h2, h3], [linkTool]]} />}
+      {what === "text" && <Tools text={text} groups={groups} />}
       {what === "link" && <LinkInfo text={text} />}
       {what === "image" && <ImageInfo text={text} />}
     </div>

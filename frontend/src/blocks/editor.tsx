@@ -46,7 +46,7 @@ export function BlockEditor({
       return <PrimitiveEditor kind={view.kind} value={value} onChange={onChange} view={view} />;
     case "rich_text":
       return (
-        <RichTextEditor html={typeof v === "string" ? v : ""} onChange={onChange} label={view.label} name="html" />
+        <RichTextEditor html={typeof v === "string" ? v : ""} onChange={onChange} label={view.label} name="html" features={view.features} />
       );
     case "raw_html":
       return (

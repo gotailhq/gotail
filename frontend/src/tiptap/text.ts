@@ -19,12 +19,12 @@ export class Text {
     this.value = ctx.value;
     this.editor = new Editor({
       element: this.element,
-      extensions: extensionsFor(ctx.lookUp),
-      content: read(ctx.value),
+      extensions: extensionsFor(ctx.lookUp, ctx.allows),
+      content: read(ctx.value, ctx.allows),
       editable: !ctx.readOnly,
       editorProps: {
         attributes: { class: "rich-text", role: "textbox", "aria-multiline": "true", "aria-label": ctx.label, "aria-readonly": String(ctx.readOnly) },
-        transformPastedHTML: clean,
+        transformPastedHTML: (html) => clean(html, ctx.allows),
         handleDrop: (_, event) => this.refuseFiles(event.dataTransfer),
         handlePaste: (_, event) => !event.clipboardData?.getData("text/html") && this.refuseFiles(event.clipboardData),
       },
@@ -64,7 +64,7 @@ export class Text {
     this.value = value;
     if (this.source !== null) this.source = value;
     const { from, to } = this.editor.state.selection;
-    this.editor.chain().setContent(read(value), { emitUpdate: false }).setTextSelection({ from, to }).run();
+    this.editor.chain().setContent(read(value, this.ctx.allows), { emitUpdate: false }).setTextSelection({ from, to }).run();
     this.written = write(this.editor.state.doc);
     this.tell();
   }
@@ -93,8 +93,8 @@ export class Text {
   }
 
   insert(html: string) {
-    const { area, editor } = this;
-    if (!area) return void editor.chain().focus().insertContent(piece(html, editor.schema)).run();
+    const { area, ctx, editor } = this;
+    if (!area) return void editor.chain().focus().insertContent(piece(html, editor.schema, ctx.allows)).run();
     area.setRangeText(html, area.selectionStart, area.selectionEnd, "end");
     this.editSource(area.value);
   }

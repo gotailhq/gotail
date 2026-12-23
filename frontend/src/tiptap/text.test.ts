@@ -8,6 +8,7 @@ function open(value: string) {
     onChange: (next) => (stored.value = next),
     label: "Body",
     readOnly: false,
+    allows: () => true,
     actions: document.createElement("span"),
     chooseLink: async () => null,
     chooseImage: async () => null,

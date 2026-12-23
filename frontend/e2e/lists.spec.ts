@@ -56,8 +56,8 @@ test("a search that finds nothing keeps its box", async ({ page, cms }) => {
 });
 
 test("deleting several pages asks first", async ({ page, cms }) => {
-  const paths = [await cms.page(), await cms.page()];
-  await page.goto("./pages");
+  const paths = [await cms.page({ title: "Doomed one" }), await cms.page({ title: "Doomed two" })];
+  await page.goto("./pages?q=doomed");
   for (const path of paths) {
     await page.getByRole("checkbox", { name: `Select ${await cms.field(path, "title")}`, exact: true }).check({ force: true });
   }

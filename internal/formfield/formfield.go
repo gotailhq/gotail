@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 var timeType = reflect.TypeOf(time.Time{})
@@ -45,6 +47,21 @@ func Of(t reflect.Type) []reflect.StructField {
 		}
 	}
 	return out
+}
+
+// Features reads the gotail tag of a rich text: "features=bold|link", or "without=table" for all but that.
+func Features(f reflect.StructField) (allowed streamfield.Features) {
+	for option := range strings.SplitSeq(f.Tag.Get("gotail"), ",") {
+		name, list, _ := strings.Cut(option, "=")
+		names := strings.FieldsFunc(list, func(r rune) bool { return r == '|' || r == ' ' })
+		switch strings.TrimSpace(name) {
+		case "features":
+			allowed.Only = append([]string{}, names...)
+		case "without":
+			allowed.Without = names
+		}
+	}
+	return allowed
 }
 
 // CheckEmbedded panics when model type t embeds a struct that GORM would not store.

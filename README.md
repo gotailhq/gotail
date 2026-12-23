@@ -133,6 +133,15 @@ app.RegisterPageType(&models.HomePage{})
 app.Setup()
 ```
 
+For formatted text use `richtext.RichText`. The editor offers everything by default, and you can narrow it down for each field:
+
+```go
+Body  richtext.RichText `json:"body" gotail:"without=table|image"`        // everything but these
+Intro richtext.RichText `json:"intro" gotail:"features=bold|italic|link"` // only these
+```
+
+The features are `h2`, `h3`, `h4`, `bold`, `italic`, `underline`, `strikethrough`, `code`, `superscript`, `subscript`, `link`, `ul`, `ol`, `blockquote`, `code-block`, `image`, `table`, `hr`, `html` for the button that shows the source, and the `key` of every action you add with [`registerRichTextAction`](#admin-extensions).
+
 ### Snippets
 
 Snippets are reusable, multi-row content records that can be edited in the admin and referenced by pages or StreamField blocks. An example:
@@ -233,6 +242,7 @@ var (
 	heroImage   = blocks.RegisterImageChooser("image_chooser.raster", "jpeg", "png", "webp") // or use blocks.ImageChooserBlock{} for all formats
 	pdfFile     = blocks.RegisterDocumentChooser("document_chooser.pdf", "pdf") // or use blocks.DocumentChooserBlock{} for all formats
 	authorRef   = blocks.RegisterSnippetChooser("snippet_ref.author", &Author{})
+	shortText   = blocks.RegisterRichTextBlock("rich_text.short", richtext.Only("bold", "link")) // or richtext.Without("table"), or use blocks.RichTextBlock{} for all features
 
 	authorCard = blocks.RegisterStructBlock("struct.author_card",
 		blocks.StructField{Name: "name", Block: blocks.CharBlock{}},

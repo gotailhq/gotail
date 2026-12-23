@@ -14,6 +14,8 @@ export type BlockField = {
   default?: any; // pre-filled when a new block is added (Go: StructField.Default)
 };
 
+export type Features = { only?: string[]; without?: string[] };
+
 export type BlockView = {
   type: string;
   label: string;
@@ -34,6 +36,7 @@ export type BlockView = {
   max?: number;
   step?: number; // stepper step (UI-only)
   max_length?: number; // kind == "text"
+  features?: Features; // kind == "rich_text"
 };
 
 export type FieldView = {
@@ -49,6 +52,7 @@ export type FieldView = {
   snippet_table?: string; // kind == "snippet": the fixed snippet type's table
   is_parent?: boolean; // kind == "page": says where a page goes, which may be the top level
   max_length?: number; // kind == "text" or "textarea"
+  features?: Features; // kind == "rich_text"
   tab?: string; // editor tab; only a page's form sets it (Content or Promote)
   group?: string; // panel heading; consecutive fields share one
   date_mode?: "date" | "time" | "datetime"; // kind == "datetime"; the default is datetime

@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from "react-dom";
 import { RichTextActions } from "../extension-actions";
 import { extras, guard, useLatest, useRegistry, type RichText, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
+import type { Features } from "../types";
 import { ErrorBanner } from "../ui";
 import { ImageDialog, LinkDialog, lookUp } from "./link-dialogs";
 
@@ -25,8 +26,11 @@ function useSpec() {
 
 type Asked = { kind: "link" | "image"; now?: string; onClose: (chosen: any) => void };
 
-export function RichTextEditor({ html, onChange, label, name = "" }: { html: string; onChange: (html: string) => void; label: string; name?: string }) {
+type Props = { html: string; onChange: (html: string) => void; label: string; name?: string; features?: Features };
+
+export function RichTextEditor({ html, onChange, label, name = "", features }: Props) {
   const readOnly = useContext(ReadOnly);
+  const allows = (feature: string) => (!features?.only || features.only.includes(feature)) && !features?.without?.includes(feature);
   const { spec, failed } = useSpec();
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<RichTextHandle>(undefined);
@@ -52,14 +56,14 @@ export function RichTextEditor({ html, onChange, label, name = "" }: { html: str
       });
     const el = host.current!.appendChild(document.createElement("div"));
     handle.current = guard("rich text editor", () =>
-      spec.render(el, { value: value.current, onChange: send, label, readOnly, actions, chooseLink: ask("link"), chooseImage: ask("image"), lookUp, extras })
+      spec.render(el, { value: value.current, onChange: send, label, readOnly, allows, actions, chooseLink: ask("link"), chooseImage: ask("image"), lookUp, extras })
     );
     return () => {
       guard("rich text editor", () => handle.current?.destroy());
       handle.current = undefined;
       el.remove();
     };
-  }, [spec, readOnly, label]);
+  }, [spec, readOnly, label, JSON.stringify(features)]);
 
   useEffect(() => {
     if (html === value.current) return;
@@ -85,7 +89,7 @@ export function RichTextEditor({ html, onChange, label, name = "" }: { html: str
       <div ref={host} className="mt-1">
         {!spec && <div className="late h-48 animate-pulse rounded-2xl bg-surface-secondary" />}
       </div>
-      {createPortal(<RichTextActions build={build} />, actions)}
+      {createPortal(<RichTextActions build={build} allows={allows} />, actions)}
       {asked?.kind === "link" && <LinkDialog {...asked} />}
       {asked?.kind === "image" && <ImageDialog {...asked} />}
     </>

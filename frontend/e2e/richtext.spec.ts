@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { editor, expect, PNG, saveDraft, test } from "./site";
+import { editor, expect, parts, PNG, saveDraft, test } from "./site";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const linkDialog = (page: Page) => page.getByRole("dialog", { name: /link$/ });
@@ -54,6 +54,33 @@ test("the toolbar is one line, and a menu has the tools that do not fit", async 
   await page.keyboard.type("!");
   await saveDraft(page);
   expect(await cms.field(path, "body")).toBe("<p>Texting<strong>!</strong></p>");
+});
+
+test("a text offers only the features that the project has chosen", async ({ page, cms }) => {
+  const path = await cms.page({ parts: parts({ type: "rich_text.short", value: "<p>Hours</p>" }) });
+  await page.goto(`.${path}`);
+  const bar = page.getByRole("toolbar", { name: "Formatting of Short" });
+  await expect(bar).toBeVisible();
+  const tools = await bar.getByRole("button").evaluateAll((all) => all.map((button) => button.getAttribute("aria-label")));
+  expect(tools).toEqual(["Undo", "Redo", "Bold", "Link", "Bulleted list", "Clear formatting", "Add a signature"]); // of three actions
+  const text = page.getByRole("textbox", { name: "Short" });
+  await text.getByText("Hours").selectText();
+  await expect(page.locator(".rich-text-bubble").getByRole("button")).toHaveCount(2);
+  await page.keyboard.press("Control+i");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type("## Two\n- Three");
+  await text.evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/html", "<h2>Four</h2><table><tr><td>five</td><td><i>six</i></td></tr></table>");
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await saveDraft(page);
+  const [{ value }] = JSON.parse(await cms.field(path, "parts")).items;
+  expect(value).toBe("<p><strong>Hours</strong></p><p>## Two</p><ul><li><p>ThreeFour</p><p>five</p><p>six</p></li></ul>");
+  await expect(page.getByRole("button", { name: "Edit the HTML" })).toHaveCount(1); // that of Body
 });
 
 test("a phone scrolls the toolbar", async ({ page, cms }) => {
@@ -143,7 +170,7 @@ test("a link leads to a page and not to its address, and can be changed and remo
 
 test("an image comes from the library, and gets its own alt text", async ({ page, cms }) => {
   await page.goto("./media");
-  await page.getByLabel("choose files").setInputFiles({ name: "crane.png", mimeType: "image/png", buffer: PNG });
+  await page.getByLabel("choose files").setInputFiles({ name: "jetty.png", mimeType: "image/png", buffer: PNG });
   await expect(page.getByText("1 image uploaded")).toBeVisible();
   const { id } = (await cms.send("GET", "/media")).images[0];
   const path = await cms.page();
@@ -152,9 +179,9 @@ test("an image comes from the library, and gets its own alt text", async ({ page
   await page.keyboard.press("Control+End");
   await button(page.getByRole("toolbar"), "Image").click();
   const dialog = page.getByRole("dialog", { name: "Insert image" });
-  await dialog.getByText("crane", { exact: true }).click();
+  await dialog.getByText("jetty", { exact: true }).click();
   await dialog.getByRole("button", { name: "Insert image" }).click();
-  const image = editor(page).locator("img[title=crane]");
+  const image = editor(page).locator("img[title=jetty]");
   await expect(image).toHaveJSProperty("complete", true);
   expect(await image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
   await image.click();

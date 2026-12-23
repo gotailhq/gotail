@@ -46,7 +46,8 @@ type FieldView struct {
 	MaxValue *float64 `json:"max,omitempty"`
 	Step     *float64 `json:"step,omitempty"`
 	// MaxLength is how many characters a text may have, or 0 for any number.
-	MaxLength int `json:"max_length,omitempty"`
+	MaxLength int                  `json:"max_length,omitempty"`
+	Features  streamfield.Features `json:"features,omitzero"` // rich text: what the editor offers
 }
 
 // Option is one choice of a select control.
@@ -108,6 +109,8 @@ func modelFields(v reflect.Value) []modelField {
 			}
 		case kindTime:
 			fv.DateMode = dateMode(f)
+		case kindRichText:
+			fv.Features = formfield.Features(f)
 		case kindSnippet:
 			fv.SnippetTable = zero.(snippetRef).SnippetTable()
 		case kindStream:
@@ -236,9 +239,9 @@ func ticked(checkbox string) bool { return checkbox == "1" || checkbox == "true"
 // setValue parses text into v, the value of field f. Its errors complete a sentence that
 // starts with the field's label.
 func setValue(f reflect.StructField, v reflect.Value, text string) error {
-	kind := controlOf(f)
-	if kind == kindStream && text == "" || kind == kindTime && text == valueText(f, v) {
-		return nil // nothing sent, or a time as it was, of which the form hides the fractions
+	kind, old := controlOf(f), valueText(f, v)
+	if kind == kindStream && text == "" || (kind == kindTime || kind == kindRichText) && text == old {
+		return nil // nothing sent, or as it was: a time may have fractions, and a text what is not allowed any more
 	}
 	if v.Kind() == reflect.Pointer {
 		if text == "" && kind != kindCheckbox {
@@ -246,16 +249,16 @@ func setValue(f reflect.StructField, v reflect.Value, text string) error {
 			return nil
 		}
 		target := reflect.New(f.Type.Elem())
-		if err := parseValue(f, kind, target.Elem(), text); err != nil {
+		if err := parseValue(f, kind, target.Elem(), text, old); err != nil {
 			return err
 		}
 		v.Set(target)
 		return nil
 	}
-	return parseValue(f, kind, v, text)
+	return parseValue(f, kind, v, text, old)
 }
 
-func parseValue(f reflect.StructField, kind string, v reflect.Value, text string) error {
+func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old string) error {
 	switch {
 	case kind == kindTime:
 		return parseTime(dateMode(f), v, text)
@@ -263,6 +266,11 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 		stream := reflect.New(v.Type())
 		if err := json.Unmarshal([]byte(text), stream.Interface()); err != nil {
 			return fmt.Errorf("is not valid: %w", err)
+		}
+		if s, ok := stream.Interface().(interface {
+			Rewrite(streamfield.CanonicaliseFunc)
+		}); ok {
+			s.Rewrite(limitTexts(old))
 		}
 		if s, ok := stream.Interface().(streamfield.ValidatableSchema); ok {
 			if err := s.Validate(); err != nil {
@@ -278,6 +286,9 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 		if col.json && !json.Valid([]byte(text)) {
 			return errors.New("must be JSON")
 		}
+		if kind == kindRichText {
+			text = richtext.Limit(text, formfield.Features(f))
+		}
 		v.SetString(text)
 	case v.Kind() == reflect.Bool:
 		v.SetBool(ticked(text))
@@ -285,6 +296,47 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text string
 		return parseNumber(f, v, strings.TrimSpace(text))
 	}
 	return nil
+}
+
+// limitTexts takes out of rich text blocks what they do not allow, but leaves a text alone that is in old.
+func limitTexts(old string) streamfield.CanonicaliseFunc {
+	known := map[string]bool{}
+	var collect func(v any)
+	collect = func(v any) {
+		switch v := v.(type) {
+		case string:
+			known[v] = true
+		case []any:
+			for _, inner := range v {
+				collect(inner)
+			}
+		case map[string]any:
+			for _, inner := range v {
+				collect(inner)
+			}
+		}
+	}
+	var stored any
+	_ = json.Unmarshal([]byte(old), &stored)
+	collect(stored)
+
+	var limit streamfield.CanonicaliseFunc
+	limit = func(b streamfield.Block, raw json.RawMessage) json.RawMessage {
+		if nested, ok := b.(streamfield.NestedCanonicaliser); ok {
+			return nested.CanonicaliseNested(raw, limit)
+		}
+		if b == nil {
+			return raw
+		}
+		var text string
+		allowed := streamfield.DescribeBlock(b).Features
+		if allowed.IsAll() || json.Unmarshal(streamfield.FlatPayload(b, raw), &text) != nil || known[text] {
+			return raw
+		}
+		out, _ := json.Marshal(richtext.Limit(text, allowed))
+		return out
+	}
+	return limit
 }
 
 // column is what the column of a field can hold, with 0 for no limit.

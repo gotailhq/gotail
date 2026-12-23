@@ -33,8 +33,10 @@ import (
 type articleParts struct{}
 
 func (articleParts) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, anySnippet{}, card}
+	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, shortText, anySnippet{}, card}
 }
+
+var shortText = blocks.RegisterRichTextBlock("rich_text.short", richtext.Only("bold", "link", "ul", "sign", "shout"))
 
 var card = blocks.RegisterStructBlock("struct.card",
 	blocks.StructField{Name: "title", Block: blocks.CharBlock{}},

@@ -418,6 +418,28 @@ func (b RichTextBlock) RenderPublic(ctx context.Context) (template.HTML, error) 
 	return richtext.HTML(ctx, b.HTML)
 }
 
+type richTextInstance struct {
+	RichTextBlock
+	typeID string
+	offers richtext.Features
+}
+
+func (r *richTextInstance) Type() string { return r.typeID }
+func (r *richTextInstance) Meta() streamfield.BlockMeta {
+	m := r.RichTextBlock.Meta()
+	m.Label = humanize(r.typeID)
+	return m
+}
+
+// RegisterRichTextBlock registers a rich text block for richtext.Only or richtext.Without some features.
+func RegisterRichTextBlock(typeID string, offers richtext.Features) streamfield.Block {
+	inst := &richTextInstance{typeID: typeID, offers: offers}
+	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
+		return &richTextInstance{typeID: typeID, offers: offers}
+	})
+	return inst
+}
+
 var rawHTMLPolicy = func() *bluemonday.Policy {
 	p := bluemonday.NewPolicy()
 	// Whatever is not listed is stripped. Never allow scripts or event handlers.

@@ -14,71 +14,105 @@ import type { RichTextContext } from "../extensions";
 
 const REFERENCE = /^(page|document|image):\d/;
 
-export function extensionsFor(lookUp: RichTextContext["lookUp"]): Extensions {
+export type Allows = (feature: string) => boolean;
+
+export function extensionsFor(lookUp: RichTextContext["lookUp"], allows: Allows = () => true): Extensions {
+  const levels = ([2, 3, 4] as const).filter((level) => allows(`h${level}`));
+  const nearest = (level: number) => levels.filter((allowed) => allowed <= level).at(-1) ?? levels[0];
+  const lists = (allows("ul") || allows("ol")) && {};
+  const optional: [boolean, () => Extensions][] = [
+    [allows("link"), () => [linkOf()]],
+    [levels.length > 0, () => [headingOf(levels, nearest)]],
+    [allows("code-block"), () => [CodeBlock.extend({ addAttributes: () => ({}) })]],
+    [allows("subscript"), () => [Subscript]],
+    [allows("superscript"), () => [Superscript]],
+    [allows("table"), () => [Table.extend({ renderHTML: () => ["table", ["tbody", 0]] }), TableRow, TableHeader, TableCell]],
+    [allows("image"), () => [imageOf(lookUp)]],
+  ];
   return [
     StarterKit.configure({
       heading: false,
       codeBlock: false,
-      dropcursor: { color: "var(--accent)", width: 2 },
       link: false,
+      dropcursor: { color: "var(--accent)", width: 2 },
+      bold: allows("bold") && {},
+      italic: allows("italic") && {},
+      underline: allows("underline") && {},
+      strike: allows("strikethrough") && {},
+      code: allows("code") && {},
+      bulletList: allows("ul") && {},
+      orderedList: allows("ol") && {},
+      listItem: lists,
+      listKeymap: lists,
+      blockquote: allows("blockquote") && {},
+      horizontalRule: allows("hr") && {},
     }),
-    Link.extend({ addAttributes: () => ({ href: { default: null }, title: { default: null } }) }).configure({
-      autolink: false,
-      openOnClick: false,
-      defaultProtocol: "https",
-      HTMLAttributes: { target: null, rel: null },
-      isAllowedUri: (url, { defaultValidate }) => REFERENCE.test(url) || !!defaultValidate(url),
-    }),
-    // The title of the page is its first heading.
-    Heading.extend({
-      parseHTML: () => ["h1", "h2", "h3", "h4", "h5", "h6"].map((tag, i) => ({ tag, attrs: { level: Math.min(4, Math.max(2, i + 1)) } })),
-    }).configure({ levels: [2, 3, 4] }),
-    CodeBlock.extend({ addAttributes: () => ({}) }),
-    Subscript,
-    Superscript,
-    Table.extend({ renderHTML: () => ["table", ["tbody", 0]] }),
-    TableRow,
-    TableHeader,
-    TableCell,
-    Image.extend({
-      addAttributes: () => ({ src: { default: null }, alt: { default: null }, width: { default: null }, height: { default: null } }),
-      addNodeView: () => ({ node }) => {
-        const dom = document.createElement("img");
-        let shown = "";
-        const show = ({ src, alt }: Doc["attrs"]) => {
-          dom.alt = alt ?? "";
-          if (src === shown) return;
-          shown = src;
-          void lookUp(src).then((found) => {
-            if (shown !== src) return;
-            dom.classList.toggle("is-gone", !found);
-            dom.title = found ? found.title : "This image was deleted";
-            if (found?.url) dom.src = found.url;
-            else dom.removeAttribute("src");
-          });
-        };
-        show(node.attrs);
-        return { dom, update: (next) => next.type === node.type && (show(next.attrs), true) };
-      },
-    }).configure({ inline: true }),
+    ...optional.flatMap(([isOn, make]) => (isOn ? make() : [])),
   ];
 }
 
+const linkOf = () =>
+  Link.extend({ addAttributes: () => ({ href: { default: null }, title: { default: null } }) }).configure({
+    autolink: false,
+    openOnClick: false,
+    defaultProtocol: "https",
+    HTMLAttributes: { target: null, rel: null },
+    isAllowedUri: (url, { defaultValidate }) => REFERENCE.test(url) || !!defaultValidate(url),
+  });
+
+// The title of the page is its first heading.
+const headingOf = (levels: (2 | 3 | 4)[], nearest: (level: number) => number) =>
+  Heading.extend({
+    parseHTML: () => ["h1", "h2", "h3", "h4", "h5", "h6"].map((tag, i) => ({ tag, attrs: { level: nearest(Math.min(4, Math.max(2, i + 1))) } })),
+  }).configure({ levels });
+
+const imageOf = (lookUp: RichTextContext["lookUp"]) =>
+  Image.extend({
+    addAttributes: () => ({ src: { default: null }, alt: { default: null }, width: { default: null }, height: { default: null } }),
+    addNodeView: () => ({ node }) => {
+      const dom = document.createElement("img");
+      let shown = "";
+      const show = ({ src, alt }: Doc["attrs"]) => {
+        dom.alt = alt ?? "";
+        if (src === shown) return;
+        shown = src;
+        void lookUp(src).then((found) => {
+          if (shown !== src) return;
+          dom.classList.toggle("is-gone", !found);
+          dom.title = found ? found.title : "This image was deleted";
+          if (found?.url) dom.src = found.url;
+          else dom.removeAttribute("src");
+        });
+      };
+      show(node.attrs);
+      return { dom, update: (next) => next.type === node.type && (show(next.attrs), true) };
+    },
+  }).configure({ inline: true });
+
+// parse makes each cell a paragraph where tables are not allowed, or its words would stick to the next.
+function parse(html: string, allows: Allows): HTMLElement {
+  const { body } = new DOMParser().parseFromString(`<body>${html}`, "text/html");
+  if (allows("table")) return body;
+  for (const cell of body.querySelectorAll("td, th")) {
+    const box = document.createElement("div");
+    box.append(...cell.childNodes);
+    cell.replaceWith(box);
+  }
+  return body;
+}
+
 // read drops the line breaks at the end of blocks. A browser does not show them, the editor would.
-export function read(html: string): string {
-  const { body } = new DOMParser().parseFromString(html, "text/html");
+export function read(html: string, allows: Allows): string {
+  const body = parse(html, allows);
   for (const br of body.querySelectorAll("br")) if (!br.nextSibling && br.parentElement!.matches("body, p, li, td, th, h1, h2, h3, h4, h5, h6")) br.remove();
   return body.innerHTML;
 }
 
 // piece makes content of HTML that goes into a text. The spaces of " and " count, those around blocks do not.
-export function piece(html: string, schema: Schema): Fragment {
-  const parse = (html: string, preserveWhitespace: boolean) => {
-    const { body } = new DOMParser().parseFromString(`<body>${html}`, "text/html");
-    return Parser.fromSchema(schema).parseSlice(body, { preserveWhitespace }).content;
-  };
-  const content = parse(html, false);
-  return content.content.some((node) => node.isBlock) ? content : parse(`<span>${html.replace(/[ \t\r\n\f]+/g, " ")}</span>`, true);
+export function piece(html: string, schema: Schema, allows: Allows): Fragment {
+  const contentOf = (html: string, preserveWhitespace: boolean) => Parser.fromSchema(schema).parseSlice(parse(html, allows), { preserveWhitespace }).content;
+  const content = contentOf(html, false);
+  return content.content.some((node) => node.isBlock) ? content : contentOf(`<span>${html.replace(/[ \t\r\n\f]+/g, " ")}</span>`, true);
 }
 
 // write returns the shortest HTML: no <p> in an item or a cell that has only one.
@@ -103,8 +137,9 @@ export function write(doc: Doc): string {
 }
 
 // clean undoes what Word and Google Docs do in their own way: lists made of paragraphs, underlined links.
-export function clean(html: string): string {
-  return (html.includes("mso-list:") ? wordLists(html) : html).replace(/<a\b[^]*?<\/a>/gi, (link) => link.replace(/text-decoration:\s*underline/g, ""));
+export function clean(html: string, allows: Allows): string {
+  const text = html.includes("mso-list:") ? wordLists(html) : html;
+  return (allows("table") ? text : parse(text, allows).innerHTML).replace(/<a\b[^]*?<\/a>/gi, (link) => link.replace(/text-decoration:\s*underline/g, ""));
 }
 
 function wordLists(html: string): string {

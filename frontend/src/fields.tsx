@@ -210,7 +210,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
       return (
         <div>
           <Label className="block text-sm font-medium">{labelText}</Label>
-          <RichTextEditor html={form.values[field.name] ?? ""} onChange={set} label={field.label} name={field.name} />
+          <RichTextEditor html={form.values[field.name] ?? ""} onChange={set} label={field.label} name={field.name} features={field.features} />
           {help}
           {hint}
         </div>

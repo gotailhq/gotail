@@ -18,10 +18,6 @@ func metaView(b streamfield.Block, kind string) streamfield.BlockView {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Field primitives
-// ---------------------------------------------------------------------------
-
 func (b CharBlock) Describe() streamfield.BlockView {
 	v := metaView(b, "text")
 	v.MaxLength = b.limit()
@@ -78,6 +74,12 @@ func (b RichTextBlock) Describe() streamfield.BlockView {
 	return v
 }
 
+func (r *richTextInstance) Describe() streamfield.BlockView {
+	v := metaView(r, "rich_text")
+	v.Words, v.Features = richtext.Words, r.offers
+	return v
+}
+
 func (b RawHTMLBlock) Describe() streamfield.BlockView {
 	return metaView(b, "raw_html")
 }
@@ -90,10 +92,6 @@ func (b BlockQuoteBlock) Describe() streamfield.BlockView {
 	}
 	return v
 }
-
-// ---------------------------------------------------------------------------
-// Choice blocks (configurable, registered by name)
-// ---------------------------------------------------------------------------
 
 func (c *choiceInstance) Describe() streamfield.BlockView {
 	v := metaView(c, "choice")
@@ -114,10 +112,6 @@ func optionsToBlockOptions(in []ChoiceOption) []streamfield.BlockOption {
 	}
 	return out
 }
-
-// ---------------------------------------------------------------------------
-// Composition blocks (configurable, registered by name)
-// ---------------------------------------------------------------------------
 
 func (s *structInstance) Describe() streamfield.BlockView {
 	v := metaView(s, "struct")
@@ -146,10 +140,6 @@ func (s *streamInstance) Describe() streamfield.BlockView {
 	}
 	return v
 }
-
-// ---------------------------------------------------------------------------
-// Chooser blocks
-// ---------------------------------------------------------------------------
 
 func (b PageChooserBlock) Describe() streamfield.BlockView {
 	return metaView(b, "page_chooser")

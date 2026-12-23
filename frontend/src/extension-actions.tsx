@@ -291,7 +291,7 @@ export function BlockActions({ block }: { block: ActionTarget }) {
   return <ActionControls layout="row" actions={items} />;
 }
 
-export function RichTextActions({ build }: { build: () => RichText }) {
+export function RichTextActions({ build, allows }: { build: () => RichText; allows: (key: string) => boolean }) {
   const scope = useContext(FormScopeContext);
   // The selection is not React state, and a when or why may depend on it.
   const [, setTick] = useState(0);
@@ -307,7 +307,8 @@ export function RichTextActions({ build }: { build: () => RichText }) {
       document.removeEventListener("selectionchange", look);
     };
   }, []);
-  const items = useActionItems(useRichTextActions(build()), () => scopeContext(scope, { richText: build() }));
+  const offered = useRichTextActions(build()).filter(({ spec }) => allows(spec.key));
+  const items = useActionItems(offered, () => scopeContext(scope, { richText: build() }));
   if (items.length === 0) return null;
   return (
     <>

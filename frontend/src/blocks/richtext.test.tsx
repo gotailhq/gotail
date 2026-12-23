@@ -27,12 +27,12 @@ const plain: RichTextEditorSpec = {
   },
 };
 
-async function openPage() {
+async function openPage(features?: object) {
   let stored = "one two";
   answer("get", "/pages/7", () => ({
     page: { id: 7, title: "About", type: "models.Page", live: false, numchild: 0 },
     crumbs: [],
-    fields: [{ name: "body", label: "Body", kind: "rich_text", value: stored }],
+    fields: [{ name: "body", label: "Body", kind: "rich_text", value: stored, features }],
   }));
   answer("put", "/pages/7", ({ body }) => {
     stored = body.body;
@@ -80,4 +80,16 @@ it("the actions of scripts work on another editor as well", async () => {
   await openAdmin("/pages/new");
   await waitFor(() => expect(area).not.toBeInTheDocument());
   expect(() => late!.insert("too late")).not.toThrow();
+});
+
+it.each([
+  [{ only: ["bold", "late"] }, ["Later"]],
+  [{ without: ["late", "table"] }, ["Shout", "Replace all"]],
+  [undefined, ["Shout", "Replace all", "Later"]],
+])("with the features %j a text has only these actions of scripts: %j", async (features, want) => {
+  const { area } = await openPage(features);
+  area.setSelectionRange(0, 3);
+  act(() => void document.dispatchEvent(new Event("selectionchange")));
+  const names = ["Shout", "Replace all", "Later"];
+  await waitFor(() => expect(names.filter((name) => screen.queryByRole("button", { name }))).toEqual(want));
 });

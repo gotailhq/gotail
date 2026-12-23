@@ -1,15 +1,17 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, expect, it } from "vitest";
-import { clean, extensionsFor, read, write } from "./html";
+import { clean, extensionsFor, read, write, type Allows } from "./html";
 
 let editor: Editor | undefined;
 afterEach(() => editor?.destroy());
 
-function open(html: string) {
-  editor = new Editor({ extensions: extensionsFor(async (address) => ({ title: "", url: address })), content: read(html) });
+const everything = () => true;
+function open(html: string, allows: Allows = everything) {
+  editor?.destroy();
+  editor = new Editor({ extensions: extensionsFor(async (address) => ({ title: "", url: address }), allows), content: read(html, allows) });
   return editor;
 }
-const through = (html: string) => write(open(html).state.doc);
+const through = (html: string, allows?: Allows) => write(open(html, allows).state.doc);
 
 it.each([
   "",
@@ -55,7 +57,26 @@ it("does not try to load an image by its reference", () => {
 it("makes lists of what Word calls lists", () => {
   const item = (level: number, bullet: string, text: string) =>
     `<p class=MsoListParagraph style='mso-list:l0 level${level} lfo1'><span style='mso-list:Ignore'>${bullet}<span>&nbsp;&nbsp;</span></span>${text}</p>`;
-  expect(through(clean(`${item(1, "·", "One")}${item(2, "o", "One a")}${item(1, "·", "Two")}<p>Text</p>${item(1, "1.", "First")}`))).toBe(
+  expect(through(clean(`${item(1, "·", "One")}${item(2, "o", "One a")}${item(1, "·", "Two")}<p>Text</p>${item(1, "1.", "First")}`, everything))).toBe(
     "<ul><li>One<ul><li>One a</li></ul></li><li>Two</li></ul><p>Text</p><ol><li>First</li></ol>"
   );
+});
+
+// The same texts as in core/richtext/features_test.go: the server does it as well.
+it.each([
+  ["table", `<p>a</p><table><thead><tr><th>Day</th><th>Hours</th></tr></thead><tbody><tr><td><p>Mon</p><p>Tue</p></td><td></td></tr></tbody></table><p>b</p>`,
+    `<p>a</p><p>Day</p><p>Hours</p><p>Mon</p><p>Tue</p><p>b</p>`],
+  ["h3 h4", `<h2>2</h2><h3>3</h3><h4>4</h4>`, `<h2>2</h2><h2>3</h2><h2>4</h2>`],
+  ["h2 h3", `<h2>2</h2><h3>3</h3><h4>4</h4>`, `<h4>2</h4><h4>3</h4><h4>4</h4>`],
+  ["h2 h3 h4 code-block", `<h2>2 <em>x</em></h2><pre><code>a</code></pre>`, `<p>2 <em>x</em></p><p><code>a</code></p>`],
+  ["code", `<p>a <code>b</code></p><pre><code>c</code></pre>`, `<p>a b</p><pre><code>c</code></pre>`],
+  ["image hr", `<p>a <img src="image:5">b</p><hr>`, `<p>a b</p>`],
+  ["ul", `<ul><li>a</li><li>b</li></ul>`, `<ol><li>a</li><li>b</li></ol>`],
+  ["ul ol", `<ul><li>a <strong>x</strong><ul><li>b</li></ul></li><li><p>c</p></li></ul>`, `<p>a <strong>x</strong></p><p>b</p><p>c</p>`],
+  ["blockquote link", `<blockquote><p>a <a href="page:7">b</a></p></blockquote>`, `<p>a b</p>`],
+  ["bold italic underline strikethrough superscript subscript", `<p><strong>b</strong> <em>c</em> <u>d</u> <s>e</s> <sub>f</sub> <sup>g</sup></p>`, `<p>b c d e f g</p>`],
+])("without %s keeps the words of %s", (names, html, want) => {
+  const allows = (feature: string) => !names.split(" ").includes(feature);
+  expect(through(html, allows)).toBe(want);
+  expect(through(clean(html, allows), allows)).toBe(want);
 });

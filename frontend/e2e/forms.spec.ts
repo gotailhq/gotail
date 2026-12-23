@@ -372,4 +372,5 @@ test("signing in again keeps what is typed in a dialog, and the kind of session"
   await expect(note).toHaveValue("Please check the times");
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByText("Submitted for review")).toBeVisible();
+  await cms.send("DELETE", path); // or it is counted as waiting in another test
 });

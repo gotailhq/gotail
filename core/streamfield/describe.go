@@ -1,5 +1,7 @@
 package streamfield
 
+import "slices"
+
 // BlockOption is one choice of a choice or multiple_choice block.
 type BlockOption struct {
 	Value string `json:"value"`
@@ -41,9 +43,22 @@ type BlockView struct {
 	Max           *float64 `json:"max,omitempty"`            // number blocks: declared bounds (server-enforced)
 	Step          *float64 `json:"step,omitempty"`           // number blocks: stepper step (UI-only)
 	MaxLength     int      `json:"max_length,omitempty"`     // text blocks: the most characters (server-enforced)
+	Features      Features `json:"features,omitzero"`        // rich text blocks: what the editor offers
 
 	// Words returns what the search finds in a stored text, when that is no plain text.
 	Words func(stored string) string `json:"-"`
+}
+
+// Features is what the editor of a rich text offers: everything, unless Only is set, but nothing of Without.
+type Features struct {
+	Only    []string `json:"only,omitzero"`
+	Without []string `json:"without,omitempty"`
+}
+
+func (f Features) IsAll() bool { return f.Only == nil && len(f.Without) == 0 }
+
+func (f Features) Allows(name string) bool {
+	return (f.Only == nil || slices.Contains(f.Only, name)) && !slices.Contains(f.Without, name)
 }
 
 // Describer is implemented by blocks that describe their own editor for the admin UI.
