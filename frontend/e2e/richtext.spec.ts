@@ -185,7 +185,12 @@ test("an image comes from the library, and gets its own alt text", async ({ page
   await expect(image).toHaveJSProperty("complete", true);
   expect(await image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
   await image.click();
-  await page.getByRole("textbox", { name: "Alt text" }).fill("A crane at dawn");
+  const alt = page.getByRole("textbox", { name: "Alt text" });
+  await alt.click();
+  await page.keyboard.type("crane at dawn");
+  await page.keyboard.press("Home");
+  await page.keyboard.type("A ");
+  await expect(alt).toHaveValue("A crane at dawn");
   await saveDraft(page);
   expect(await cms.field(path, "body")).toBe(`<p>Text<img src="image:${id}" alt="A crane at dawn"></p>`);
 });

@@ -401,14 +401,21 @@ function ImageInfo({ text }: { text: Text }) {
   const { editor, ctx } = text;
   const src = useText(text, () => String(editor.getAttributes("image").src ?? ""));
   const alt = useText(text, () => String(editor.getAttributes("image").alt ?? ""));
+  const [typed, setTyped] = useState<string | null>(null); // alt comes after the paint, too late for the caret
   const found = useFound(text, src);
+  const change = (next: string) => {
+    setTyped(next);
+    const { from } = editor.state.selection;
+    editor.chain().updateAttributes("image", { alt: next || null }).setNodeSelection(from).run(); // or this box would close
+  };
   return (
     <>
       <input
         aria-label="Alt text"
-        value={alt}
+        value={typed ?? alt}
         placeholder={found === null ? "This image was deleted" : found?.alt ? `Alt text: ${found.alt}` : "Alt text: what does it show?"}
-        onChange={(e) => editor.commands.updateAttributes("image", { alt: e.target.value || null })}
+        onChange={(e) => change(e.target.value)}
+        onBlur={() => setTyped(null)}
         className="w-72 min-w-0 bg-transparent px-2.5 py-1 outline-none"
       />
       <IconAction label="Change image" icon={<PencilIcon />} onMouseDown={keepSelection} onPress={() => void image(editor, ctx)} />
