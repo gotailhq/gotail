@@ -72,3 +72,19 @@ test.describe("logging out", () => {
     await expect(page).toHaveURL(/\/admin\/login$/);
   });
 });
+
+test("the profile chooses between light and dark, and the choice stays", async ({ page }) => {
+  const root = page.locator("html");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("./users/1");
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("radio", { name: "Like the system" }).click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "light");
+});

@@ -4,8 +4,9 @@ import { PERM, useAuth, useCan } from "../auth";
 import { formatDateTime, parseServerTime } from "../format";
 import { LogoutIcon } from "../icons";
 import { RecordScreen, SEE_ONLY, useRecordForm } from "../record-form";
+import { Appearance } from "../theme";
 import type { FieldView, UserDetail } from "../types";
-import { ActionButton, MutedText } from "../ui";
+import { ActionButton } from "../ui";
 
 export function UserDetailPage() {
   const { id = "" } = useParams();
@@ -66,13 +67,6 @@ export function UserDetailPage() {
       target={{ resource: "users", label: user?.email ?? "Account" }}
       back={back}
       heading="Account"
-      note={
-        isSelf && (
-          <MutedText>
-            You cannot deactivate, delete or change the superuser access of your own account — ask another superuser to do it.
-          </MutedText>
-        )
-      }
       deletionWarning={
         !isSelf && !readOnly && can(PERM.userManage) && (
           <>
@@ -81,6 +75,8 @@ export function UserDetailPage() {
           </>
         )
       }
-    />
+    >
+      {isSelf && <Appearance />}
+    </RecordScreen>
   );
 }

@@ -127,7 +127,10 @@ func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldVie
 			Kind:     "select",
 			Options:  s.roleOptions(r, u.Role),
 			HelpText: "Decides what the account may do. A superuser may do everything, whatever the group.",
-		}, FieldView{
+		})
+	}
+	if s.can(r, rbac.PermUserManage) && !s.isSelf(r, u.ID) {
+		fields = append(fields, FieldView{
 			Name:     "is_active",
 			Label:    "Account is active",
 			Kind:     "checkbox",
