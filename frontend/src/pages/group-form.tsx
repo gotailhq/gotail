@@ -121,7 +121,7 @@ export function GroupFormPage() {
       title={title}
       description="Tick everything that the accounts of this group may do."
       crumbs={[{ label: "Settings", url: "/settings" }, { label: "Groups", url: "/settings/groups" }, { label: title }]}
-      target={{ resource: "groups", label: form.values["name"] || name || "Group", data: { ...form.data, permissions: selected } }}
+      target={{ resource: "groups", label: () => form.values["name"] || name || "Group", data: { permissions: selected } }}
       back="/settings/groups"
       heading={
         <span className="flex items-center gap-2">

@@ -3,7 +3,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RichTextActions } from "../extension-actions";
-import { extras, guard, useLatest, useRegistry, type RichText, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
+import { extras, guard, useRegistry, type RichText, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
+import { useLatest } from "../hooks";
 import type { Features } from "../types";
 import { ErrorBanner } from "../ui";
 import { ImageDialog, LinkDialog, lookUp } from "./link-dialogs";

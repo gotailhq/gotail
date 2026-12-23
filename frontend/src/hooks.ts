@@ -3,6 +3,23 @@ import { NavigationType, useBlocker, useLocation, useNavigationType, useSearchPa
 import { ApiError } from "./api";
 import { tabTitle } from "./brand";
 
+export function useLatest<T>(value: T) {
+  const ref = useRef(value);
+  ref.current = value;
+  return ref;
+}
+
+// afterPaint runs next once the browser has drawn what is changing now.
+export function afterPaint(next: () => void) {
+  let isDone = false;
+  const run = () => {
+    if (!isDone) next();
+    isDone = true;
+  };
+  requestAnimationFrame(() => setTimeout(run));
+  setTimeout(run, 100); // a tab in the background draws nothing
+}
+
 let lastList = "";
 const isBelow = (pathname: string, list: string) => pathname.startsWith(`${list.split("?")[0]}/`);
 
@@ -106,26 +123,22 @@ export type UnsavedGuard = {
   allow: () => void;
 };
 
-let unsaved = 0;
-export const hasUnsavedEdits = () => unsaved > 0;
+type Ask = { current: () => boolean };
+const forms = new Set<Ask>();
+export const hasUnsavedEdits = () => [...forms].some((ask) => ask.current());
+window.addEventListener("beforeunload", (e) => hasUnsavedEdits() && e.preventDefault());
 
 // Guards unsaved edits: the browser's own prompt on reload or close, and blocked for a
-// dialog on router navigation.
-export function useUnsavedChanges(dirty: boolean): UnsavedGuard {
+// dialog on router navigation. Both ask at that moment, not when the screen was last drawn.
+export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
   const allowRef = useRef(false);
-  const shouldBlock = useCallback(() => dirty && !allowRef.current, [dirty]);
-  const blocker: Blocker = useBlocker(shouldBlock);
+  const ask = useLatest(hasEdits);
+  const blocker: Blocker = useBlocker(useCallback(() => ask.current() && !allowRef.current, []));
 
   useEffect(() => {
-    if (!dirty) return;
-    unsaved++;
-    const handler = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", handler);
-    return () => {
-      unsaved--;
-      window.removeEventListener("beforeunload", handler);
-    };
-  }, [dirty]);
+    forms.add(ask);
+    return () => void forms.delete(ask);
+  }, []);
 
   const allow = useCallback(() => {
     allowRef.current = true;
@@ -149,9 +162,9 @@ export function useUnsavedChanges(dirty: boolean): UnsavedGuard {
 // useOutside counts how often value has become something that the editor itself has not sent.
 export function useOutside(value: unknown): [number, (sent: unknown) => void] {
   const text = JSON.stringify(value);
-  const [known, setKnown] = useState({ text, changes: 0 });
-  if (text !== known.text) setKnown({ text, changes: known.changes + 1 });
-  return [known.changes, (sent) => setKnown((k) => ({ ...k, text: JSON.stringify(sent) }))];
+  const known = useRef({ text, changes: 0 }).current;
+  if (text !== known.text) Object.assign(known, { text, changes: known.changes + 1 });
+  return [known.changes, (sent) => void (known.text = JSON.stringify(sent))];
 }
 
 // useIsOpen tells, also after an await, whether the screen is still there.

@@ -33,7 +33,7 @@ export function RedirectFormPage() {
       record={record}
       title={title}
       crumbs={[{ label: "Settings", url: "/settings" }, { label: "Redirects", url: "/settings/redirects" }, { label: title }]}
-      target={{ resource: "redirects", label: redirect?.old_path ?? "New redirect", type: redirect?.to_kind }}
+      target={{ resource: "redirects", label: () => redirect?.old_path ?? "New redirect", type: redirect?.to_kind }}
       back="/settings/redirects"
       heading={
         <span className="flex items-center gap-2">

@@ -2,6 +2,7 @@
 
 import { Editor } from "@tiptap/core";
 import type { RichTextContext } from "../extensions";
+import { afterPaint } from "../hooks";
 import { clean, extensionsFor, piece, read, write } from "./html";
 
 export class Text {
@@ -14,6 +15,7 @@ export class Text {
   // What the editor makes of value. It differs from HTML that somebody has written.
   private written: string;
   private listeners = new Set<() => void>();
+  private isWaiting = false;
 
   constructor(readonly ctx: RichTextContext) {
     this.value = ctx.value;
@@ -28,7 +30,7 @@ export class Text {
         handleDrop: (_, event) => this.refuseFiles(event.dataTransfer),
         handlePaste: (_, event) => !event.clipboardData?.getData("text/html") && this.refuseFiles(event.clipboardData),
       },
-      onTransaction: () => this.tell(),
+      onTransaction: () => this.tellSoon(),
       onUpdate: () => {
         const next = write(this.editor.state.doc);
         if (next === this.written) return;
@@ -51,6 +53,16 @@ export class Text {
 
   private tell() {
     for (const listener of this.listeners) listener();
+  }
+
+  // The buttons follow when the letter is on the screen, and do not make it wait.
+  private tellSoon() {
+    if (this.isWaiting) return;
+    this.isWaiting = true;
+    afterPaint(() => {
+      this.isWaiting = false;
+      this.tell();
+    });
   }
 
   private refuseFiles(data: DataTransfer | null): boolean {

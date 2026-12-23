@@ -1,13 +1,12 @@
 // Two people at one record. What somebody else has changed comes in by itself, but it waits
 // for unsaved edits, and for a reviewer, who approves only what they have seen.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@heroui/react";
 import { ApiError } from "./api";
 import { ChangesDialog } from "./changes";
-import type { FormState } from "./fields";
 import { andList, parseServerTime, timeAgo } from "./format";
-import { useFormState } from "./formstate";
+import { useFormState, type FormState } from "./formstate";
 import { usePoll } from "./hooks";
 import { answerApi, stopApi, useApiQuery } from "./query";
 import { useToast } from "./toast";
@@ -74,7 +73,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 412)) throw err;
       const { data, error } = await refetch();
-      if (error || data?.version === now.current?.version || !(form.hasEdits() || reviews)) throw err;
+      if (error || data?.version === now.current?.version || !(form.dirty || reviews)) throw err;
       ask(true);
       throw new Asked();
     }
@@ -120,6 +119,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
 export function OthersNotice({ others }: { others: Others }) {
   const { path, noun, form, newer, gone, isAsking, ask, answer } = others;
   const toast = useToast();
+  useSyncExternalStore(form.observe, () => newer && form.values);
   if (!newer && !gone) return null;
   const both = newer ? form.clashes(newer.fields).map((f) => f.label) : [];
   return (
@@ -139,7 +139,7 @@ export function OthersNotice({ others }: { others: Others }) {
         <ChangesDialog
           path={`${path}/changes`}
           version={newer.version}
-          since={form.loaded}
+          since={form.saved}
           title={news(newer, noun)}
           note={
             !form.dirty

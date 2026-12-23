@@ -5,7 +5,7 @@ import { Button, Card, Chip } from "@heroui/react";
 import { api } from "./api";
 import { useCan } from "./auth";
 import { FormActions, ScopedForm } from "./extension-actions";
-import type { ActionResource } from "./extensions";
+import type { ActionResource, FormScope } from "./extensions";
 import { Field, fieldSections } from "./fields";
 import { backTo, useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "./hooks";
 import { TrashIcon } from "./icons";
@@ -64,25 +64,26 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   const toast = useToast();
   const otherEdits = !!data && !!isEdited?.(data);
   const dirty = form.dirty || otherEdits;
-  const guard = useUnsavedChanges(dirty);
+  const guard = useUnsavedChanges(() => form.dirty || otherEdits);
 
   async function save() {
     if (!data || busy || readOnly) return;
-    if (id && !otherEdits && !form.hasEdits()) {
+    if (id && !otherEdits && !form.dirty) {
       toast("ok", "No changes to save");
       return;
     }
-    const missing = whyNotReady?.(form.data);
+    const typed = form.values;
+    const missing = whyNotReady?.(typed);
     if (missing) {
       failure.show(missing);
       return;
     }
     setBusy(true);
-    setLocked(moves(form.data));
+    setLocked(moves(typed));
     failure.clear();
     try {
-      const answer = await submit((typed, version) => (id ? api.put<A>(path + version, body(typed, data)) : api.post<A>(base, body(typed, data))));
-      toast("ok", saved(answer, form.data));
+      const answer = await submit((sent, version) => (id ? api.put<A>(path + version, body(sent, data)) : api.post<A>(base, body(sent, data))));
+      toast("ok", saved(answer, typed));
       await invalidateApi(...invalidates);
       const to = next?.(answer);
       if (to && to !== loc.pathname && isOpen.current) {
@@ -115,7 +116,8 @@ type Props = {
   description?: ReactNode;
   crumbs: Crumb[];
   chips?: ReactNode;
-  target: { resource: ActionResource; label: string; type?: string; data?: Record<string, unknown> };
+  // label is read when an action needs it. data is what the form does not have itself.
+  target: { resource: ActionResource; label: () => string; type?: string; data?: Record<string, unknown> };
   back: string;
   heading: ReactNode;
   saveLabel?: string;
@@ -136,10 +138,10 @@ export function RecordScreen({
   useDocumentTitle(title);
 
   const sections = fieldSections(data?.fields ?? []);
-  const scope = {
+  const scope: FormScope = {
     resource: target.resource,
-    targets: [{ id: id || "new", label: target.label, type: target.type }],
-    data: target.data ?? form.data,
+    form,
+    read: () => ({ targets: [{ id: id || "new", label: target.label(), type: target.type }], data: { ...form.values, ...target.data } }),
     save: readOnly ? undefined : record.save,
   };
 

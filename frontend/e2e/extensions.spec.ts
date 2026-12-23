@@ -123,4 +123,10 @@ test("a script's block action knows the page and the form", async ({ page, cms }
   await page.getByLabel("Headline").fill("Unsaved");
   await describe.click();
   await expect(page.getByText("models.Article / Unsaved / shown")).toBeVisible();
+  const texts = page.getByRole("textbox", { name: "Char" });
+  await texts.first().fill("secret");
+  await expect(describe).toHaveCount(0);
+  await texts.last().fill("open");
+  await describe.click();
+  await expect(page.getByText("models.Article / Unsaved / open")).toBeVisible();
 });

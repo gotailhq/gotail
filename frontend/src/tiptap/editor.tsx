@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { Button, Dropdown, Label, Toolbar as ToolbarRoot } from "@heroui/react";
 import type { ChainedCommands, Editor } from "@tiptap/core";
+import type { Node as Doc } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { RichTextContext, RichTextEditorSpec } from "../extensions";
 import { count } from "../format";
@@ -254,17 +255,30 @@ function Frame({ text }: { text: Text }) {
 }
 
 const segments = new Intl.Segmenter(undefined, { granularity: "word" });
+const counted = new WeakMap<Doc, number>(); // an unchanged block stays the same object
+
+function wordsIn(doc: Doc): number {
+  for (const block of doc.children)
+    if (!counted.has(block)) counted.set(block, [...segments.segment(block.textBetween(0, block.content.size, " "))].filter((s) => s.isWordLike).length);
+  return doc.children.reduce((sum, block) => sum + counted.get(block)!, 0);
+}
 
 function Footer({ text }: { text: Text }) {
   const { editor } = text;
   const isSource = useText(text, () => text.source !== null);
   const inTable = useText(text, () => editor.isActive("table")) && !isSource;
   const [words, setWords] = useState(0);
-  const { doc } = useSyncExternalStore(text.subscribe, () => editor.state);
   useEffect(() => {
-    const t = setTimeout(() => setWords([...segments.segment(doc.textBetween(0, doc.content.size, " "))].filter((s) => s.isWordLike).length), 200);
-    return () => clearTimeout(t);
-  }, [doc]);
+    let timer = setTimeout(() => setWords(wordsIn(editor.state.doc)));
+    const stop = text.subscribe(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setWords(wordsIn(editor.state.doc)), 300);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, []);
   return (
     <div className="flex min-h-9 flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-muted">
       {inTable && TABLE_TOOLS.map(([label, title, step]) => <SmallButton key={label} label={label} title={title} onClick={() => step(editor.chain().focus()).run()} />)}

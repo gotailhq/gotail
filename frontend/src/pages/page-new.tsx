@@ -8,7 +8,7 @@ import { ScopedForm } from "../extension-actions";
 import type { FormScope } from "../extensions";
 import { Field } from "../fields";
 import { joinPath, slugify } from "../format";
-import { useFormState } from "../formstate";
+import { useFieldValue, useFormState } from "../formstate";
 import { backTo, useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "../hooks";
 import { invalidateApi, useApiQuery } from "../query";
 import { useToast } from "../toast";
@@ -29,7 +29,7 @@ export function PageNewPage() {
   const [busy, setBusy] = useState(false);
   const nav = useNavigate();
   const toast = useToast();
-  const guard = useUnsavedChanges(form.dirty);
+  const guard = useUnsavedChanges(() => form.dirty);
   const isOpen = useIsOpen();
   // The slug follows the title until the editor edits it themselves.
   const slugEdited = useRef(false);
@@ -46,7 +46,7 @@ export function PageNewPage() {
 
   const types = data?.fields.find((f) => f.name === "content_type")?.options ?? [];
   const ready = !!data && !isPlaceholderData && types.length > 0;
-  const slug = form.values["slug"] ?? "";
+  const slug = useFieldValue(form, "slug") ?? "";
   const crumbs = data?.crumbs ?? [{ label: "Pages", url: "/pages" }];
 
   useSaveShortcut(save);
@@ -71,7 +71,7 @@ export function PageNewPage() {
     }
   }
 
-  const scope: FormScope = { resource: "pages", targets: [{ id: "new", label: form.values["title"] || "New page", type: form.values["content_type"] }], data: form.data, save };
+  const scope: FormScope = { resource: "pages", form, read: () => ({ targets: [{ id: "new", label: form.values["title"] || "New page", type: form.values["content_type"] }], data: { ...form.values } }), save };
   const back = backTo(crumbs[crumbs.length - 1].url ?? "/pages");
 
   return (

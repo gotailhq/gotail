@@ -12,7 +12,7 @@ function openForm(...fields: FieldView[]) {
     form: () => view.result.current,
     answer: (...next: FieldView[]) => view.rerender(next),
     edit: (name: string, value: string) => act(() => view.result.current.setValue(name, value)),
-    tick: (name: string, on: boolean) => act(() => view.result.current.setCheckedValue(name, on)),
+    tick: (name: string, on: boolean) => act(() => view.result.current.setValue(name, on ? "1" : "")),
   };
 }
 
@@ -40,7 +40,7 @@ describe("what is sent", () => {
       box("hidden", false)
     );
     const body = { title: "Home", notes: "", role: "b", live: "1", hidden: "" };
-    expect(f.form().data).toEqual(body);
+    expect(f.form().values).toEqual(body);
     expect(await save(f)).toEqual(body);
   });
 
@@ -49,7 +49,7 @@ describe("what is sent", () => {
     const send = vi.fn(async () => {});
     await act(async () => {
       f.form().setValue("title", "New");
-      f.form().setCheckedValue("live", true);
+      f.form().setValue("live", "1");
       await f.form().submit(send);
     });
     expect(send).toHaveBeenCalledWith({ title: "New", live: "1" });
@@ -69,15 +69,13 @@ describe("unsaved edits", () => {
       for (const edit of [
         () => f.form().setValue("title", "New"),
         () => f.form().setValue("title", "Old"),
-        () => f.form().setCheckedValue("live", true),
+        () => f.form().setValue("live", "1"),
       ]) {
         edit();
-        seen.push(f.form().hasEdits());
+        seen.push(f.form().dirty);
       }
-      expect(f.form().dirty).toBe(false);
     });
     expect(seen).toEqual([true, false, true]);
-    expect(f.form().dirty).toBe(true);
   });
 
   it("are gone when the old value is back", () => {
@@ -97,9 +95,9 @@ describe("unsaved edits", () => {
     let after;
     await act(async () => {
       await f.form().submit(async () => {});
-      after = [f.form().dirty, f.form().hasEdits()];
+      after = f.form().dirty;
     });
-    expect(after).toEqual([false, false]);
+    expect(after).toBe(false);
   });
 
   it("stay when the save is refused", async () => {
@@ -115,10 +113,10 @@ describe("unsaved edits", () => {
     f.tick("live", true);
     const sent = await save(f, () => {
       f.form().setValue("title", "Newer");
-      f.form().setCheckedValue("hidden", true);
+      f.form().setValue("hidden", "1");
     });
     expect(sent).toEqual({ title: "New", notes: "Note", live: "1", hidden: "" });
-    const now = { values: { title: "Newer", notes: "Note" }, checked: { live: true, hidden: true }, dirty: true };
+    const now = { values: { title: "Newer", notes: "Note", live: "1", hidden: "1" }, dirty: true };
     expect(f.form()).toMatchObject(now);
 
     f.answer(text("title", "New"), text("notes", "Note"), box("live", true), box("hidden", false));
@@ -132,9 +130,9 @@ describe("unsaved edits", () => {
 describe("a new answer of the server", () => {
   it("fills a form that was still loading", () => {
     const f = openForm();
-    expect(f.form().hasEdits()).toBe(false);
+    expect(f.form().dirty).toBe(false);
     f.answer(text("title", "Home"), box("live", true));
-    expect(f.form()).toMatchObject({ values: { title: "Home" }, checked: { live: true }, dirty: false });
+    expect(f.form()).toMatchObject({ values: { title: "Home", live: "1" }, dirty: false });
   });
 
   it("shows the value that the server corrected", async () => {
@@ -151,8 +149,7 @@ describe("a new answer of the server", () => {
     f.tick("live", true);
     f.answer(text("title", "Theirs"), text("notes", "Their note"), box("live", false), box("hidden", true), text("added", "Yes"));
     expect(f.form()).toMatchObject({
-      values: { title: "Mine", notes: "Their note", added: "Yes" },
-      checked: { live: true, hidden: true },
+      values: { title: "Mine", notes: "Their note", added: "Yes", live: "1", hidden: "1" },
       dirty: true,
     });
     f.edit("title", "Theirs");

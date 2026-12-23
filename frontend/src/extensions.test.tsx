@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { startTransition } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { currentPath, openAdmin } from "../test/admin";
 import { answer, signedIn, superuser } from "../test/server";
@@ -314,6 +315,22 @@ describe("a script's own editor", () => {
     await user.click(button("Save draft"));
     await says("Draft saved");
     expect(sent[0].body).toEqual({ shade: stored });
+    expect(render).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["field", "registerFieldEditor", { name: "tone", label: "Tone", kind: "fx.tone", value: "" }],
+    ["block", "registerBlockEditor", { name: "tone", label: "Tone", kind: "stream", value: '{"items":[{"type":"fx.tone","value":""}]}', allowed_blocks: [{ ...view, type: "fx.tone" }] }],
+  ])("of a %s is not drawn again for what it sends in a transition", async (_, name, field) => {
+    const render = vi.fn((el: HTMLElement, { onChange }: { onChange: (v: string) => void }) => {
+      const input = el.appendChild(document.createElement("input"));
+      input.oninput = () => startTransition(() => onChange(input.value));
+      input.className = "tone";
+    });
+    register(name, "fx.tone", { render });
+    const { user } = await openPage("fx.Toned", [field]);
+    await user.type(document.querySelector(".tone")!, "warm");
+    expect(document.querySelector(".tone")).toHaveValue("warm");
     expect(render).toHaveBeenCalledOnce();
   });
 });

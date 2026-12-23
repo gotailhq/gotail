@@ -77,7 +77,7 @@ export function PageEditPage() {
   const failure = useFailure(null, "");
   const nav = useNavigate();
   const toast = useToast();
-  const guard = useUnsavedChanges(form.dirty);
+  const guard = useUnsavedChanges(() => form.dirty);
 
   useSaveShortcut(save);
 
@@ -93,17 +93,18 @@ export function PageEditPage() {
 
   async function save() {
     if (!data || busy || readOnly) return;
-    if (!form.hasEdits()) {
+    if (!form.dirty) {
       // Save stays enabled, because HeroUI's disabled style is hard to read.
       toast("ok", "No changes to save");
       return;
     }
     setBusy(true);
     failure.clear();
+    const saved = { ...form.values };
     try {
       await submit((body, version) => api.put(`/pages/${id}${version}`, body));
       toast("ok", "Draft saved");
-      publishEvent("save", { id, type: data.page.type, data: form.data });
+      publishEvent("save", { id, type: data.page.type, data: saved });
       setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
@@ -120,7 +121,7 @@ export function PageEditPage() {
     failure.clear();
     try {
       if (isAboutContent) {
-        if (form.hasEdits()) await submit((edited, version) => api.put(`/pages/${id}${version}`, edited));
+        if (form.dirty) await submit((edited, version) => api.put(`/pages/${id}${version}`, edited));
         await send((version) => api.post(`/pages/${id}/${path}${version}`, body));
       } else await api.post(`/pages/${id}/${path}`, body);
       toast("ok", done);
@@ -170,8 +171,8 @@ export function PageEditPage() {
 
   const scope: FormScope = {
     resource: "pages",
-    targets: [{ id: Number(id), label: title, type: page.type, live: isLive }],
-    data: form.data,
+    form,
+    read: () => ({ targets: [{ id: Number(id), label: title, type: page.type, live: isLive }], data: { ...form.values } }),
     save: readOnly ? undefined : save,
   };
 

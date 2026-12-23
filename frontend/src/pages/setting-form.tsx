@@ -24,7 +24,7 @@ export function SettingFormPage() {
       record={record}
       title={name}
       crumbs={[{ label: "Settings", url: "/settings" }, { label: name }]}
-      target={{ resource: "settings", label: name, type: table }}
+      target={{ resource: "settings", label: () => name, type: table }}
       back="/settings"
       heading="Details"
       intro={description && <MutedText className="mb-4 block max-w-3xl">{description}</MutedText>}

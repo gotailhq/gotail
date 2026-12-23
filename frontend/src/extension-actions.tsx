@@ -1,5 +1,5 @@
 // The buttons and menus for actions that scripts registered (see extensions.tsx).
-import { useContext, useEffect, useRef, useState, type Key, type ReactNode } from "react";
+import { useContext, useEffect, useReducer, useRef, useState, type Key, type ReactNode } from "react";
 import { Button, ButtonGroup, Description, Dropdown, Label } from "@heroui/react";
 
 import {
@@ -10,7 +10,9 @@ import {
   invokeAction,
   scopeContext,
   useActions,
+  useFormActions,
   useBlockActions,
+  useRegistry,
   useRichTextActions,
   type ActionContext,
   type ActionResource,
@@ -265,7 +267,7 @@ export function RowActions({
 }
 
 export function FormActions(scope: FormScope) {
-  const items = useActionItems(useActions({ ...scope, place: "form" }), () => scopeContext(scope));
+  const items = useActionItems(useFormActions(scope), () => scopeContext(scope));
   return <ActionControls layout="buttons" limit={2} actions={items} />;
 }
 
@@ -285,28 +287,32 @@ export function ScopedForm({ id, scope, locked, children }: { id: string; scope:
   );
 }
 
-export function BlockActions({ block }: { block: ActionTarget }) {
+export function BlockActions({ read }: { read: () => ActionTarget }) {
   const scope = useContext(FormScopeContext);
-  const items = useActionItems(useBlockActions(block), () => scopeContext(scope, { blocks: [block] }));
+  const items = useActionItems(useBlockActions(read()), () => scopeContext(scope, { blocks: [read()] }));
   return <ActionControls layout="row" actions={items} />;
+}
+
+// The editor hears of a new selection as well, and has to know it first.
+function onSelection(listener: () => void) {
+  let frame = 0;
+  const later = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(listener);
+  };
+  document.addEventListener("selectionchange", later);
+  return () => {
+    cancelAnimationFrame(frame);
+    document.removeEventListener("selectionchange", later);
+  };
 }
 
 export function RichTextActions({ build, allows }: { build: () => RichText; allows: (key: string) => boolean }) {
   const scope = useContext(FormScopeContext);
-  // The selection is not React state, and a when or why may depend on it.
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    let frame = 0;
-    const look = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setTick((n) => n + 1)); // by then the editor knows it too
-    };
-    document.addEventListener("selectionchange", look);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener("selectionchange", look);
-    };
-  }, []);
+  const isUsed = useRegistry().richTextActions.length > 0;
+  const [, askAgain] = useReducer((n: number) => n + 1, 0);
+  // A when or why may depend on the selected text, or on where the caret is.
+  useEffect(() => (isUsed ? onSelection(askAgain) : undefined), [isUsed]);
   const offered = useRichTextActions(build()).filter(({ spec }) => allows(spec.key));
   const items = useActionItems(offered, () => scopeContext(scope, { richText: build() }));
   if (items.length === 0) return null;

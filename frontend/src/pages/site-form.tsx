@@ -20,7 +20,7 @@ export function SiteFormPage() {
       record={record}
       title={title}
       crumbs={[{ label: "Settings", url: "/settings" }, { label: "Sites", url: "/settings/sites" }, { label: title }]}
-      target={{ resource: "sites", label: record.form.values["hostname"] || "Site" }}
+      target={{ resource: "sites", label: () => record.form.values["hostname"] || "Site" }}
       back="/settings/sites"
       heading="Site"
     />

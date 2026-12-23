@@ -1,34 +1,14 @@
 // The control for one FieldView, the API's description of a form field.
 
-import { memo, type ReactNode } from "react";
+import { memo, useMemo, useRef, type ReactNode } from "react";
 import { Description, Input, Label, ListBox, Select, Switch, TextArea, TextField } from "@heroui/react";
-import type { FieldView } from "./types";
+import { useFieldValue, type FormState } from "./formstate";
+import type { BlockView, FieldView } from "./types";
 import { DateControl, NumberControl } from "./lazy-controls";
-import { StreamEditor, parseStreamValue, serializeStreamItems } from "./blocks";
+import { StreamEditor, parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks";
 import { MediaChooser, PageChooser, SnippetPicker } from "./blocks/choosers";
 import { ReadOnly, RichTextEditor } from "./blocks/richtext";
 import { LengthHint } from "./ui";
-
-export type FormState = {
-  values: Record<string, string>;
-  checked: Record<string, boolean>;
-  // Whether the form differs from the loaded record: as drawn, and at the moment of the call.
-  dirty: boolean;
-  hasEdits: () => boolean;
-  setValue: (name: string, value: string) => void;
-  setCheckedValue: (name: string, checked: boolean) => void;
-  data: Record<string, string>; // as submit sends it: a checkbox is "1" or ""
-  loaded: Record<string, string>; // the same without the unsaved edits
-  // The fields that a newer version changes as well, in the same place.
-  clashes: (newer: FieldView[]) => FieldView[];
-  join: (newer: FieldView[]) => void;
-  discard: () => void;
-  // Edits made while send is running stay unsaved edits.
-  submit: <T>(send: (body: Record<string, string>) => Promise<T>) => Promise<T>;
-  // The page being edited, which its own blocks' page choosers leave out.
-  excludePageId?: number;
-  readOnly?: boolean;
-};
 
 export type FieldSection = { title: string; fields: FieldView[] };
 
@@ -77,32 +57,35 @@ function autoCompleteFor(kind: string): string {
 
 import { ExtensionFieldEditor, useFieldEditor } from "./extensions";
 
-// Field is drawn again only for what it shows. The older form it then calls reads the newest state itself.
-export const Field = memo(
-  function Field(props: FieldProps) {
-    if (!props.form.readOnly) return <FieldControl {...props} />;
-    return (
-      <ReadOnly.Provider value={true}>
-        <fieldset disabled className="min-w-0">
-          <FieldControl {...props} />
-        </fieldset>
-      </ReadOnly.Provider>
-    );
-  },
-  (was, now) => {
-    const { name } = now.field;
-    return (
-      was.field === now.field && was.hint === now.hint && was.onValueChange === now.onValueChange &&
-      was.form.values[name] === now.form.values[name] && was.form.checked[name] === now.form.checked[name] &&
-      was.form.readOnly === now.form.readOnly && was.form.excludePageId === now.form.excludePageId
-    );
-  }
-);
+// Field is drawn again for its own value only, and not for every key in another field.
+export const Field = memo(function Field(props: FieldProps) {
+  const { field, form } = props;
+  useFieldValue(form, field.name);
+  if (!form.readOnly) return <FieldControl {...props} />;
+  return (
+    <ReadOnly.Provider value={true}>
+      <fieldset disabled className="min-w-0">
+        <FieldControl {...props} />
+      </fieldset>
+    </ReadOnly.Provider>
+  );
+});
+
+// StreamField does not parse again what its own editor has sent.
+function StreamField({ value, onChange, ...props }: { allowed: BlockView[]; value: string; onChange: (value: string) => void; excludePageId?: number }) {
+  const sent = useRef({ value: "", items: [] as StreamItem[] });
+  const items = useMemo(() => (sent.current.value === value ? sent.current.items : parseStreamValue(value)), [value]);
+  const send = (items: StreamItem[]) => {
+    sent.current = { value: serializeStreamItems(items), items };
+    onChange(sent.current.value);
+  };
+  return <StreamEditor {...props} items={items} onChange={send} />;
+}
 
 type FieldProps = {
   field: FieldView;
   form: FormState;
-  // Called after an edit, but not for a checkbox.
+  // Called after an edit.
   onValueChange?: (name: string, value: string) => void;
   hint?: ReactNode;
 };
@@ -141,8 +124,8 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
         <ExtensionFieldEditor
           spec={custom}
           view={field}
-          value={form.data[field.name] ?? ""}
-          onChange={(v) => (field.kind === "checkbox" ? form.setCheckedValue(field.name, v === "1") : set(v as string))}
+          value={form.values[field.name] ?? ""}
+          onChange={(v) => set(v as string)}
         />
         {help}
         {hint}
@@ -177,7 +160,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
     case "checkbox":
       return (
         <div>
-          <Switch isSelected={!!form.checked[field.name]} onChange={(b) => form.setCheckedValue(field.name, b)}>
+          <Switch isSelected={form.values[field.name] === "1"} onChange={(isOn) => set(isOn ? "1" : "")}>
             <Switch.Content>
               <Switch.Control>
                 <Switch.Thumb />
@@ -191,16 +174,10 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
       );
     case "stream": {
       if (field.allowed_blocks && field.allowed_blocks.length > 0) {
-        const items = parseStreamValue(form.values[field.name]);
         return (
           <div>
             <Label className="block text-sm font-medium">{labelText}</Label>
-            <StreamEditor
-              allowed={field.allowed_blocks}
-              items={items}
-              onChange={(next) => set(serializeStreamItems(next))}
-              excludePageId={form.excludePageId}
-            />
+            <StreamField allowed={field.allowed_blocks} value={form.values[field.name] ?? ""} onChange={set} excludePageId={form.excludePageId} />
             {help}
             {hint}
           </div>

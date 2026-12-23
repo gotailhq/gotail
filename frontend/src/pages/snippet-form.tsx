@@ -36,7 +36,7 @@ export function SnippetFormPage() {
           </ActionButton>
         )
       }
-      target={{ resource: "snippets", label: title, type: table }}
+      target={{ resource: "snippets", label: () => title, type: table }}
       back={list}
       heading="Details"
       links={

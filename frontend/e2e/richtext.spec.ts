@@ -268,6 +268,21 @@ test("the bubble at a selected text formats it, and goes when the text loses the
   await expect(bubble).toHaveCount(0);
 });
 
+test("a script's action that looks where the caret is follows it", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ body: "<p>Text</p><table><tbody><tr><td>Cell</td></tr></tbody></table>" })}`);
+  const cell = editor(page).getByText("Cell");
+  await expect(cell).toBeVisible();
+  await page.evaluate(() => {
+    const when = () => !!getSelection()?.anchorNode?.parentElement?.closest("table");
+    (window as any).gotailAdmin.registerRichTextAction({ key: "sort", label: "Sort the table", when, run() {} });
+  });
+  const menu = button(toolbar(page), "More actions"); // for more than two
+  await cell.click();
+  await expect(menu).toBeVisible();
+  await editor(page).getByText("Text", { exact: true }).click();
+  await expect(menu).toHaveCount(0);
+});
+
 test("a dropped file does not take the browser away from the unsaved text", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
   const isHandled = await editor(page).evaluate((el) => {

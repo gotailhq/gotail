@@ -27,7 +27,7 @@ export function MediaDetailPage() {
       title={title}
       description={image && `${image.width}×${image.height} · ${fileSize(image.size)} · ${image.mime}`}
       crumbs={[{ label: "Images", url: "/media" }, { label: title }]}
-      target={{ resource: "media", label: record.form.values["title"] || "Image", type: image?.mime }}
+      target={{ resource: "media", label: () => record.form.values["title"] || "Image", type: image?.mime }}
       back="/media"
       heading="Details"
       aside={image && <Preview image={image} />}

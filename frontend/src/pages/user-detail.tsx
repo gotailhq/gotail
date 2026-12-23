@@ -64,7 +64,7 @@ export function UserDetailPage() {
           )}
         </>
       }
-      target={{ resource: "users", label: user?.email ?? "Account" }}
+      target={{ resource: "users", label: () => user?.email ?? "Account" }}
       back={back}
       heading="Account"
       deletionWarning={

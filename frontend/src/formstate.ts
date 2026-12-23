@@ -1,98 +1,135 @@
 // The state of a form that the API describes as a list of FieldView.
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { afterPaint } from "./hooks";
 import type { FieldView } from "./types";
-import type { FormState } from "./fields";
 import { mergeBlocks } from "./mergeblocks";
 
 type Values = Record<string, string>;
-type Flags = Record<string, boolean>;
-type Content = { values: Values; checked: Flags };
+type State = { fields: FieldView[]; values: Values; saved: Values }; // saved is what the server holds
 
-function contentOf(fields: FieldView[]): Content {
-  const out: Content = { values: {}, checked: {} };
-  for (const f of fields) {
-    out.values[f.name] = (f.kind === "select" ? f.options?.find((o) => o.selected)?.value : f.value) ?? "";
-    out.checked[f.name] = !!f.checked;
-  }
-  return out;
+// A value is the text that is sent: "1" is a ticked box, and "" another one.
+function valueOf(f: FieldView): string {
+  if (f.kind === "checkbox") return f.checked ? "1" : "";
+  return (f.kind === "select" ? f.options?.find((o) => o.selected)?.value : f.value) ?? "";
 }
+
+const valuesOf = (fields: FieldView[]): Values => Object.fromEntries(fields.map((f) => [f.name, valueOf(f)]));
+
+const isEdited = ({ values, saved }: State) => Object.keys(values).some((name) => values[name] !== saved[name]);
 
 // merge takes the new values, but keeps what was edited since base.
-function merge<T>(edited: Record<string, T>, base: Record<string, T>, next: Record<string, T>): Record<string, T> {
-  return Object.fromEntries(Object.entries(next).map(([name, v]) => [name, edited[name] === base[name] ? v : edited[name]]));
-}
-
-const differs = <T,>(a: Record<string, T>, b: Record<string, T>) => Object.keys(a).some((name) => a[name] !== b[name]);
-
-// saved is what the server holds.
-type State = Content & { fields: FieldView[]; saved: Content };
-
-const edited = (s: State) => differs(s.values, s.saved.values) || differs(s.checked, s.saved.checked);
-
-function dataOf(s: State): Values {
-  const text = (f: FieldView) => (f.kind === "checkbox" ? (s.checked[f.name] ? "1" : "") : (s.values[f.name] ?? ""));
-  return Object.fromEntries(s.fields.map((f) => [f.name, text(f)]));
-}
+const merge = (edited: Values, base: Values, next: Values): Values =>
+  Object.fromEntries(Object.entries(next).map(([name, v]) => [name, edited[name] === base[name] ? v : edited[name]]));
 
 // load takes a newer record and keeps what was edited. joins also merges lists of blocks.
 function load(s: State, fields: FieldView[], joins = false): State {
-  const saved = contentOf(fields);
-  if (s.fields.length === 0) return { ...saved, fields, saved };
-  const values = merge(s.values, s.saved.values, saved.values);
+  const saved = valuesOf(fields);
+  if (s.fields.length === 0) return { fields, values: saved, saved };
+  const values = merge(s.values, s.saved, saved);
   // A choice that is no longer offered is gone.
   for (const f of fields) {
-    if (f.kind === "select" && !f.options?.some((o) => o.value === values[f.name])) values[f.name] = saved.values[f.name];
-    if (f.kind === "stream" && joins) values[f.name] = mergeBlocks(s.saved.values[f.name], s.values[f.name], saved.values[f.name]).value;
+    if (f.kind === "select" && !f.options?.some((o) => o.value === values[f.name])) values[f.name] = saved[f.name];
+    if (f.kind === "stream" && joins) values[f.name] = mergeBlocks(s.saved[f.name], s.values[f.name], saved[f.name]).value;
   }
-  return { fields, saved, values, checked: merge(s.checked, s.saved.checked, saved.checked) };
+  return { fields, values, saved };
 }
 
-const EMPTY: State = { fields: [], values: {}, checked: {}, saved: { values: {}, checked: {} } };
+type Listener = () => void;
 
-export function useFormState(fields: FieldView[], opts: { excludePageId?: number; readOnly?: boolean } = {}): FormState {
-  const [state, setState] = useState(() => load(EMPTY, fields));
-  const now = fields.length > 0 && fields !== state.fields ? load(state, fields) : state;
-  if (now !== state) setState(now);
+// Store holds what is in a form. It always has the newest state. A field hears of a change at once,
+// and the rest of the screen when the change is on it: a key must not wait for that.
+class Store {
+  state: State = { fields: [], values: {}, saved: {} };
+  private fields = new Map<string, Set<Listener>>();
+  private others = new Set<Listener>();
+  private isWaiting = false;
 
-  // The newest state, also before React has rendered it: a script may edit and save at once.
-  const latest = useRef(now);
-  useLayoutEffect(() => {
-    latest.current = now;
-  }, [now]);
-  const change = (next: (s: State) => State) => setState((latest.current = next(latest.current)));
-  const edit = (next: (s: State) => State) => void (opts.readOnly || change(next));
+  watch(name: string, listener: Listener) {
+    const all = this.fields.get(name) ?? new Set();
+    this.fields.set(name, all.add(listener));
+    return () => void all.delete(listener);
+  }
 
-  return {
-    values: now.values,
-    checked: now.checked,
-    dirty: edited(now),
-    hasEdits: () => edited(latest.current),
-    setValue: (name, value) => edit((s) => ({ ...s, values: { ...s.values, [name]: value } })),
-    setCheckedValue: (name, b) => edit((s) => ({ ...s, checked: { ...s.checked, [name]: b } })),
-    data: dataOf(now),
-    loaded: dataOf({ ...now, ...now.saved }),
-    clashes: (newer) => {
-      const next = contentOf(newer);
-      return newer.filter(({ name, kind }) => {
-        const [base, mine, theirs] = [now.saved.values[name], now.values[name], next.values[name]];
-        if (kind === "stream") return mergeBlocks(base, mine, theirs).clash;
-        return mine !== base && theirs !== base && mine !== theirs; // a checkbox has only two values
-      });
-    },
-    join: (newer) => change((s) => load(s, newer, true)),
-    discard: () => change((s) => ({ ...s, ...s.saved })),
-    submit: async (send) => {
-      const before = latest.current;
-      const answer = await send(dataOf(before));
-      // A password is not shown again, unless a new one was typed meanwhile.
-      const sent = { ...before.values };
-      for (const f of before.fields) if (f.kind === "password") sent[f.name] = "";
-      // At once, so that a navigation right after it does not find unsaved edits.
-      flushSync(() => change((s) => ({ ...s, saved: { values: sent, checked: before.checked }, values: merge(s.values, before.values, sent) })));
-      return answer;
-    },
-    ...opts,
+  observe = (listener: Listener) => {
+    this.others.add(listener);
+    return () => void this.others.delete(listener);
   };
+
+  set(state: State, name?: string) {
+    this.state = state;
+    if (name === undefined) return this.tell();
+    for (const listener of this.fields.get(name) ?? []) listener();
+    if (this.isWaiting) return;
+    this.isWaiting = true;
+    afterPaint(() => {
+      this.isWaiting = false;
+      for (const listener of this.others) listener();
+    });
+  }
+
+  tell() {
+    for (const all of this.fields.values()) for (const listener of all) listener();
+    for (const listener of this.others) listener();
+  }
+}
+
+// FormState is what a screen has of its form. values and all the others are as new as the last key.
+export class FormState {
+  constructor(private store: Store, readonly readOnly?: boolean, readonly excludePageId?: number) {}
+
+  get values() { return this.store.state.values; } // another object after every change
+  get saved() { return this.store.state.saved; }
+  get dirty() { return isEdited(this.store.state); }
+
+  watch = (name: string, listener: Listener) => this.store.watch(name, listener);
+  observe = (listener: Listener) => this.store.observe(listener);
+
+  setValue = (name: string, value: string) => {
+    const { state } = this.store;
+    if (!this.readOnly && state.values[name] !== value) this.store.set({ ...state, values: { ...state.values, [name]: value } }, name);
+  };
+
+  // clashes returns the fields that a newer version changes as well, in the same place.
+  clashes(newer: FieldView[]): FieldView[] {
+    const { values, saved } = this;
+    const next = valuesOf(newer);
+    return newer.filter(({ name, kind }) => {
+      const [base, mine, theirs] = [saved[name], values[name], next[name]];
+      if (kind === "stream") return mergeBlocks(base, mine, theirs).clash;
+      return mine !== base && theirs !== base && mine !== theirs;
+    });
+  }
+
+  join(newer: FieldView[]) { this.store.set(load(this.store.state, newer, true)); }
+  discard() { this.store.set({ ...this.store.state, values: this.saved }); }
+
+  // Edits made while send is running stay unsaved edits.
+  async submit<T>(send: (body: Values) => Promise<T>): Promise<T> {
+    const { fields, values } = this.store.state;
+    const answer = await send(values);
+    // A password is not shown again, unless a new one was typed meanwhile.
+    const saved = { ...values };
+    for (const f of fields) if (f.kind === "password") saved[f.name] = "";
+    const { state } = this.store;
+    // At once, so that a navigation right after it does not find unsaved edits.
+    flushSync(() => this.store.set({ ...state, saved, values: merge(state.values, values, saved) }));
+    return answer;
+  }
+}
+
+// useFormState draws its component again when unsaved edits appear or are gone, and not for every key.
+export function useFormState(fields: FieldView[], { excludePageId, readOnly }: { excludePageId?: number; readOnly?: boolean } = {}): FormState {
+  const [store] = useState(() => new Store());
+  if (fields.length > 0 && fields !== store.state.fields) store.state = load(store.state, fields);
+  useLayoutEffect(() => store.tell(), [fields]);
+  useSyncExternalStore(store.observe, () => isEdited(store.state));
+  return useMemo(() => new FormState(store, readOnly, excludePageId), [readOnly, excludePageId]);
+}
+
+// useFieldValue follows one field.
+export function useFieldValue(form: FormState, name: string): string | undefined {
+  const watch = useCallback((listener: Listener) => form.watch(name, listener), [form, name]);
+  return useSyncExternalStore(watch, () => form.values[name]);
 }

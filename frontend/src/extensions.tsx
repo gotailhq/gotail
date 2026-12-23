@@ -8,7 +8,8 @@ import { Card, toast } from "@heroui/react";
 
 import { api } from "./api";
 import { hasPermission, useAuth, useCan, type User } from "./auth";
-import { useOutside } from "./hooks";
+import type { FormState } from "./formstate";
+import { useLatest, useOutside } from "./hooks";
 import { NotFoundPage } from "./pages/not-found";
 import type { FieldView } from "./types";
 
@@ -368,34 +369,43 @@ export function useActions({ resource, place, targets, ...opts }: ActionQuery): 
     .flatMap((spec) => viewOf(spec, ctx, held, targets, place === "toolbar"));
 }
 
-// FormScope is the form on screen, as its blocks and rich text fields see it.
+// FormScope is the form on screen, as its actions see it. read gives what is in it now.
 export type FormScope = {
   resource: ActionResource;
-  targets: ActionTarget[];
-  data?: Record<string, unknown>;
+  read: () => { targets: ActionTarget[]; data?: Record<string, unknown> };
+  form?: Pick<FormState, "observe" | "values">;
   save?: () => Promise<void>;
 };
 
-export const FormScopeContext = createContext<FormScope>({ resource: "pages", targets: [] });
+export const FormScopeContext = createContext<FormScope>({ resource: "pages", read: () => ({ targets: [] }) });
 
-export const scopeContext = (scope: FormScope, extra: Partial<ActionContext> = {}): ActionContext => ({
-  ...actionContext(scope.resource, "form", scope.targets, scope),
-  ...extra,
-});
-
-export function useBlockActions(block: ActionTarget): ActionView[] {
-  const reg = useRegistry();
-  const held = useCan();
-  const ctx = scopeContext(useContext(FormScopeContext), { blocks: [block] });
-  return reg.blockActions.flatMap((spec) => viewOf(spec, ctx, held, [block]));
+export function scopeContext({ resource, read, save }: FormScope, extra: Partial<ActionContext> = {}): ActionContext {
+  const { targets, data } = read();
+  return { ...actionContext(resource, "form", targets, { data, save }), ...extra };
 }
 
-export function useRichTextActions(richText: RichText): ActionView[] {
-  const reg = useRegistry();
+const still = () => () => {};
+
+// useScopedActions asks the actions again whenever the form changes. Without any it does nothing.
+function useScopedActions(scope: FormScope, specs: ActionSpecBase[], extra: Partial<ActionContext>, targetsOf: (ctx: ActionContext) => ActionTarget[] | undefined): ActionView[] {
   const held = useCan();
-  const ctx = scopeContext(useContext(FormScopeContext), { richText });
-  return reg.richTextActions.flatMap((spec) => viewOf(spec, ctx, held));
+  const isUsed = specs.length > 0;
+  useSyncExternalStore((isUsed && scope.form?.observe) || still, () => isUsed && scope.form?.values);
+  if (!isUsed) return [];
+  const ctx = scopeContext(scope, extra);
+  return specs.flatMap((spec) => viewOf(spec, ctx, held, targetsOf(ctx)));
 }
+
+export function useFormActions(scope: FormScope): ActionView[] {
+  const specs = useRegistry().actions.filter((spec) => spec.resource === scope.resource && placesOf(spec).includes("form"));
+  return useScopedActions(scope, specs, {}, (ctx) => ctx[scope.resource]);
+}
+
+export const useBlockActions = (block: ActionTarget) =>
+  useScopedActions(useContext(FormScopeContext), useRegistry().blockActions, { blocks: [block] }, () => [block]);
+
+export const useRichTextActions = (richText: RichText) =>
+  useScopedActions(useContext(FormScopeContext), useRegistry().richTextActions, { richText }, () => undefined);
 
 // A when or why that throws counts as missing, so the action is still offered.
 function askWhen(spec: ActionSpecBase, ctx: ActionContext): boolean {
@@ -566,12 +576,6 @@ export function ExtensionFieldEditor({
   onChange: (v: unknown) => void;
 }) {
   return <div ref={useEditorHost("field editor", spec, value, onChange, view)} />;
-}
-
-export function useLatest<T>(value: T) {
-  const ref = useRef(value);
-  ref.current = value;
-  return ref;
 }
 
 export function useScreenWatch() {

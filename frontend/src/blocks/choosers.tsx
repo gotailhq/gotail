@@ -254,7 +254,7 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
     }
   }
 
-  const scope: FormScope = { resource: "snippets", targets: [{ id: "new", label: "New entry", type: table }], data: form.data, save };
+  const scope: FormScope = { resource: "snippets", form, read: () => ({ targets: [{ id: "new", label: "New entry", type: table }], data: { ...form.values } }), save };
 
   return (
     <form

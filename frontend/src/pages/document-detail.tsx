@@ -26,7 +26,7 @@ export function DocumentDetailPage() {
       title={title}
       description={doc && `${fileSize(doc.size)} · ${doc.mime}`}
       crumbs={[{ label: "Documents", url: "/documents" }, { label: title }]}
-      target={{ resource: "documents", label: record.form.values["title"] || "Document", type: doc?.mime }}
+      target={{ resource: "documents", label: () => record.form.values["title"] || "Document", type: doc?.mime }}
       back="/documents"
       heading="Details"
       intro={
