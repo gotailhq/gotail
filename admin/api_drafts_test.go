@@ -37,7 +37,7 @@ func TestRestoreDoesNotPublish(t *testing.T) {
 		}
 		return p
 	}
-	first := fmt.Sprint(ok("GET", api+"/revisions", env.admin, nil)["latest_revision_id"])
+	first := fmt.Sprint(revisionsOf(t, env, api)[0]["id"])
 
 	ok("POST", api+"/revisions/"+first+"/restore", env.editor, nil)
 	if stored().Live {
@@ -54,9 +54,7 @@ func TestRestoreDoesNotPublish(t *testing.T) {
 	if title := fieldByName(t, out, "title")["value"]; title != "First" {
 		t.Errorf("the editor shows title %v, want First", title)
 	}
-	out = ok("GET", api+"/revisions", env.editor, nil)
-	newest := out["revisions"].([]any)[0].(map[string]any)
-	if newest["status"] != "published + draft" || newest["created_by"] != "Ed Itor" || out["latest_revision_id"] != newest["id"] {
+	if newest := revisionsOf(t, env, api)[0]; newest["status"] != "published + draft" || newest["created_by"] != "Ed Itor" {
 		t.Errorf("the restore is not the newest entry of the history: %v", newest)
 	}
 	if w, _ := doJSON(t, env, "POST", api+"/publish", env.editor, nil); w.Code != http.StatusForbidden {

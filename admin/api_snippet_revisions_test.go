@@ -23,126 +23,6 @@ func viewerCookie(t *testing.T, env *testEnv) string {
 	return tok
 }
 
-func TestSnippetRevisionsFlow(t *testing.T) {
-	env := newEnv(t)
-
-	if w, _ := doJSON(t, env, "GET", "/admin/api/snippets/test_authors/1/revisions", "", nil); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauth revisions: %d", w.Code)
-	}
-
-	w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Jane", "bio": "Writer"})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create: %d %s", w.Code, w.Body.String())
-	}
-	id := fmt.Sprint(out["id"])
-	base := "/admin/api/snippets/test_authors/" + id
-
-	w, out = doJSON(t, env, "GET", base+"/revisions", env.admin, nil)
-	rows, _ := out["revisions"].([]any)
-	if len(rows) != 1 {
-		t.Fatalf("after create: %d revisions, want 1", len(rows))
-	}
-
-	if w, _ := doJSON(t, env, "PUT", base, env.admin, map[string]string{"name": "Janet", "bio": "Writer"}); w.Code != http.StatusOK {
-		t.Fatalf("save: %d %s", w.Code, w.Body.String())
-	}
-	if w, _ := doJSON(t, env, "PUT", base, env.admin, map[string]string{"name": "Janet", "bio": "Writer"}); w.Code != http.StatusOK {
-		t.Fatalf("re-save: %d %s", w.Code, w.Body.String())
-	}
-
-	w, out = doJSON(t, env, "GET", base+"/revisions", env.admin, nil)
-	rows, _ = out["revisions"].([]any)
-	if len(rows) != 2 {
-		t.Fatalf("after two saves: %d revisions, want 2 (an identical save records nothing)", len(rows))
-	}
-	newest := rows[0].(map[string]any)
-	oldest := rows[1].(map[string]any)
-	if got := fmt.Sprint(newest["created_by"]); got != "Admin User" {
-		t.Errorf("author = %q", got)
-	}
-	if got := fmt.Sprint(newest["status"]); got != "published" {
-		t.Errorf("status = %q, want published (a snippet save is live)", got)
-	}
-	newestID := fmt.Sprint(newest["id"])
-	if fmt.Sprint(out["latest_revision_id"]) != newestID {
-		t.Errorf("latest_revision_id = %v, newest = %v", out["latest_revision_id"], newestID)
-	}
-
-	w, out = doJSON(t, env, "GET", base+"/revisions/diff?from="+fmt.Sprint(oldest["id"])+"&to="+newestID, env.admin, nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("diff: %d %s", w.Code, w.Body.String())
-	}
-	fields, _ := out["fields"].([]any)
-	if len(fields) != 1 || fmt.Sprint(fields[0].(map[string]any)["field"]) != "name" {
-		t.Fatalf("diff fields = %v", fields)
-	}
-	if got := fields[0].(map[string]any)["old"]; got != "Jane" {
-		t.Errorf("diff old = %v, want Jane", got)
-	}
-
-	w, out = doJSON(t, env, "GET", base+"/revisions/"+fmt.Sprint(oldest["id"])+"/compare", env.admin, nil)
-	if w.Code != http.StatusOK || out["has_changes"] != true {
-		t.Fatalf("compare: %d %v", w.Code, out)
-	}
-
-	// A revision of another snippet must not be readable through this one.
-	if w, other := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Someone", "bio": "Else"}); w.Code == http.StatusCreated {
-		w, list := doJSON(t, env, "GET", "/admin/api/snippets/test_authors/"+fmt.Sprint(other["id"])+"/revisions", env.admin, nil)
-		if w.Code == http.StatusOK {
-			foreign := list["revisions"].([]any)[0].(map[string]any)["id"]
-			if w, _ := doJSON(t, env, "GET", base+"/revisions/"+fmt.Sprint(foreign)+"/compare", env.admin, nil); w.Code != http.StatusBadRequest {
-				t.Errorf("foreign revision compare = %d, want 400", w.Code)
-			}
-		}
-	}
-
-	if w, _ := doJSON(t, env, "GET", "/admin/api/snippets/nope/1/revisions", env.admin, nil); w.Code != http.StatusNotFound {
-		t.Errorf("unknown type = %d, want 404", w.Code)
-	}
-}
-
-// Reading the history needs snippet:view, restoring needs snippet:edit.
-func TestSnippetRevisionRestorePermissions(t *testing.T) {
-	env := newEnv(t)
-
-	w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Jane", "bio": "Writer"})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create: %d %s", w.Code, w.Body.String())
-	}
-	id := fmt.Sprint(out["id"])
-	base := "/admin/api/snippets/test_authors/" + id
-	if w, _ := doJSON(t, env, "PUT", base, env.admin, map[string]string{"name": "Janet", "bio": "Writer"}); w.Code != http.StatusOK {
-		t.Fatalf("save: %d", w.Code)
-	}
-
-	w, out = doJSON(t, env, "GET", base+"/revisions", env.admin, nil)
-	rows, _ := out["revisions"].([]any)
-	oldestID := fmt.Sprint(rows[len(rows)-1].(map[string]any)["id"])
-
-	if w, _ := doJSON(t, env, "GET", base+"/revisions", env.editor, nil); w.Code != http.StatusOK {
-		t.Errorf("editor list = %d, want 200", w.Code)
-	}
-	if w, _ := doJSON(t, env, "POST", base+"/revisions/"+oldestID+"/restore", env.editor, nil); w.Code != http.StatusOK {
-		t.Fatalf("editor restore = %d, want 200: %s", w.Code, w.Body.String())
-	}
-
-	var a author
-	if err := env.db.First(&a, id).Error; err != nil {
-		t.Fatal(err)
-	}
-	if a.Name != "Jane" {
-		t.Errorf("after restore name = %q, want Jane", a.Name)
-	}
-
-	viewer := viewerCookie(t, env)
-	if w, _ := doJSON(t, env, "GET", base+"/revisions", viewer, nil); w.Code != http.StatusOK {
-		t.Errorf("viewer list = %d, want 200", w.Code)
-	}
-	if w, _ := doJSON(t, env, "POST", base+"/revisions/"+oldestID+"/restore", viewer, nil); w.Code != http.StatusForbidden {
-		t.Errorf("viewer restore = %d, want 403", w.Code)
-	}
-}
-
 func TestSnippetRevisionCap(t *testing.T) {
 	env := newEnv(t)
 	env.server.SetRevisionMaxPerObject(2)
@@ -159,7 +39,7 @@ func TestSnippetRevisionCap(t *testing.T) {
 	}
 
 	w, out = doJSON(t, env, "GET", base+"/revisions", env.admin, nil)
-	rows, _ := out["revisions"].([]any)
+	rows, _ := out["rows"].([]any)
 	if len(rows) != 2 {
 		t.Fatalf("kept %d revisions, want the configured 2", len(rows))
 	}

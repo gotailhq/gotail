@@ -68,10 +68,7 @@ func TestSearchFindsWhatAListShows(t *testing.T) {
 		}
 	}
 
-	history := func() int {
-		_, out := doJSON(t, env, "GET", "/admin/api/snippets/test_events/1/revisions", env.admin, nil)
-		return len(out["revisions"].([]any))
-	}
+	history := func() int { return len(revisionsOf(t, env, "/admin/api/snippets/test_events/1")) }
 	_, out = doJSON(t, env, "GET", "/admin/api/snippets/test_events/1", env.admin, nil)
 	fair["config"] = fieldByName(t, out, "config")["value"].(string)
 	if w, out := doJSON(t, env, "PUT", "/admin/api/snippets/test_events/1", env.admin, fair); w.Code != http.StatusOK || history() != 1 {

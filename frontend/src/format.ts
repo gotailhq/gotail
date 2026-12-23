@@ -56,22 +56,6 @@ export function initials(value: string): string {
   return letters.toUpperCase();
 }
 
-// asText is a stored value the way a person reads it.
-export function asText(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-// excerpts cuts two long texts to the part where they start to differ.
-export function excerpts(before: string, after: string, length = 160): [string, string] {
-  let same = 0;
-  while (same < before.length && before[same] === after[same]) same++;
-  const start = Math.max(before.length, after.length) > length ? Math.max(0, same - 40) : 0;
-  const cut = (text: string) => (start ? "…" : "") + text.slice(start, start + length) + (text.length > start + length ? "…" : "");
-  return [cut(before), cut(after)];
-}
-
 const latin = (pairs: string) => Object.fromEntries(pairs.split(" ").map((pair) => pair.split(":")));
 // What a slug makes of the letters that are more than an a to z with an accent.
 const LETTERS: Record<string, string> = latin(

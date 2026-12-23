@@ -1,43 +1,42 @@
-import { expect, saveKey, test } from "./site";
+import { expect, saveDraft, test } from "./site";
 
 test("an older version can be compared and brought back", async ({ page, cms }) => {
   const path = await cms.page();
+  await cms.send("POST", `${path}/publish`);
   await page.goto(`.${path}`);
   const headline = page.getByRole("textbox", { name: "Headline" });
-  const unsaved = page.getByText("Unsaved edits", { exact: true });
-  for (const text of ["First", "Second"]) {
+  const dialog = page.getByRole("dialog");
+  const change = dialog.getByRole("listitem").filter({ hasText: "Headline" });
+  for (const text of ["The first ferry", "The last ferry"]) {
     await headline.fill(text);
-    await expect(unsaved).toBeVisible();
-    await saveKey(page);
-    await expect(unsaved).toBeHidden();
+    await saveDraft(page);
+    await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
+    await expect(page.getByText("Draft saved")).toBeHidden();
   }
+  await page.getByRole("button", { name: "Unpublished changes" }).click();
+  await expect(change.locator("del")).toHaveText("Old");
+  await expect(change.locator("ins")).toHaveText("The last ferry");
+  await dialog.getByRole("button", { name: "Close" }).last().click();
 
   await page.getByRole("button", { name: "History" }).click();
-  const versions = page.getByRole("grid", { name: "Revisions" }).getByRole("row").filter({ has: page.getByRole("gridcell") });
+  const versions = page.getByRole("grid", { name: "Versions" }).getByRole("row").filter({ has: page.getByRole("gridcell") });
   await expect(versions).toHaveCount(4);
-  const [second, first, old] = [versions.nth(0), versions.nth(1), versions.nth(2)];
-  await expect(second).toContainText("Latest");
-  await expect(first).toContainText("Ada Admin");
+  await expect(versions.first()).toContainText("Current");
+  await expect(versions.first()).toContainText("Ada Admin");
+  await expect(versions.nth(2)).toContainText("Published");
 
-  const change = page.getByRole("grid", { name: "Diff" }).getByRole("row").filter({ hasText: "headline" }).getByRole("gridcell");
-  await first.getByRole("button", { name: "Compare with current" }).click();
-  await expect(change).toHaveText(["changed", "Second", "First"]);
-
-  for (const [side, version] of [["Older", old], ["Newer", first]] as const) {
-    const id = (await version.getByRole("rowheader").innerText()).trim();
-    await page.getByRole("button", { name: `— ${side} revision —` }).click();
-    await page.getByRole("option", { name: `${id} ·` }).click();
-    await expect(page.getByRole("listbox")).toHaveCount(0);
-  }
+  await versions.first().getByRole("button", { name: "Changes" }).click();
+  await expect(change).toHaveText("HeadlineThe firstlast ferry");
+  await dialog.getByRole("button", { name: "Close" }).last().click();
+  for (const i of [2, 0]) await versions.nth(i).getByRole("checkbox").check({ force: true });
   await page.getByRole("button", { name: "Compare", exact: true }).click();
-  await expect(change).toHaveText(["changed", "Old", "First"]);
+  await expect(change.locator("del")).toHaveText("Old");
+  await dialog.getByRole("button", { name: "Close" }).last().click();
 
-  await first.getByRole("button", { name: "Restore" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText("is now the page's draft")).toBeVisible();
-  await expect(versions).toHaveCount(5);
-
-  await page.getByRole("button", { name: "Back to page" }).click();
-  await expect(headline).toHaveValue("First");
-  expect(await cms.field(path, "headline")).toBe("First");
+  await versions.nth(1).getByRole("button", { name: "Restore" }).click();
+  await expect(change).toHaveText("HeadlineThe lastfirst ferry");
+  await dialog.getByRole("button", { name: "Restore this version" }).click();
+  await expect(page).toHaveURL(new RegExp(`${path}$`));
+  await expect(headline).toHaveValue("The first ferry");
+  expect(await cms.field(path, "headline")).toBe("The first ferry");
 });

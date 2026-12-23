@@ -334,12 +334,6 @@ export function PageStatus({ live, changed }: { live: boolean; changed?: boolean
   );
 }
 
-export function RevisionStatus({ status }: { status: string }) {
-  if (status === "published") return <Chip color="success" variant="soft">Published</Chip>;
-  if (status === "unpublished") return <Chip color="default" variant="soft">Unpublished</Chip>;
-  return <Chip color="warning" variant="soft">Draft</Chip>;
-}
-
 export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
     <nav aria-label="Breadcrumbs" className="breadcrumbs mb-3">

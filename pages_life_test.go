@@ -86,7 +86,7 @@ func TestTheHistoryKeepsAnUnpublishing(t *testing.T) {
 		env.must(t, "POST", "pages/2/"+step, "")
 	}
 	var history []string
-	for _, r := range env.must(t, "GET", "pages/2/revisions", "")["revisions"].([]any) {
+	for _, r := range env.must(t, "GET", "pages/2/revisions", "")["rows"].([]any) {
 		history = append(history, fmt.Sprint(r.(map[string]any)["status"]))
 	}
 	if !slices.Equal(history, []string{"published", "unpublished", "published"}) {

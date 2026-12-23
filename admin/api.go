@@ -135,10 +135,9 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	// The permission depends on the action, so the handler checks it (see bulkPagePerms).
 	s.api("POST", "/admin/api/pages/bulk", s.apiPagesBulk)
 
-	s.api("GET", "/admin/api/pages/{id}/revisions", s.apiPageRevisions, rbac.PermPageView)
-	s.api("GET", "/admin/api/pages/{id}/revisions/diff", s.apiPageRevisionDiff, rbac.PermPageView)
-	s.api("GET", "/admin/api/pages/{id}/revisions/{revId}/compare", s.apiPageRevisionCompare, rbac.PermPageView)
-	s.api("POST", "/admin/api/pages/{id}/revisions/{revId}/restore", s.apiPageRevisionRestore, rbac.PermPageEdit)
+	s.api("GET", "/admin/api/pages/{id}/revisions", s.apiRevisions(s.pageHistory), rbac.PermPageView)
+	s.api("GET", "/admin/api/pages/{id}/revisions/diff", s.apiRevisionDiff(s.pageHistory), rbac.PermPageView)
+	s.api("POST", "/admin/api/pages/{id}/revisions/{revId}/restore", s.apiRevisionRestore(s.pageHistory), rbac.PermPageEdit)
 
 	// The choosers read these lists too, so embedding needs the view permission.
 	s.api("GET", "/admin/api/snippet-types", s.apiSnippetTypes, rbac.PermSnippetView)
@@ -149,10 +148,9 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("PUT", "/admin/api/snippets/{table}/{id}", s.apiSnippetUpdate, rbac.PermSnippetEdit)
 	s.api("DELETE", "/admin/api/snippets/{table}/{id}", s.apiSnippetDelete, rbac.PermSnippetDelete)
 
-	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions", s.apiSnippetRevisions, rbac.PermSnippetView)
-	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/diff", s.apiSnippetRevisionDiff, rbac.PermSnippetView)
-	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/{revId}/compare", s.apiSnippetRevisionCompare, rbac.PermSnippetView)
-	s.api("POST", "/admin/api/snippets/{table}/{id}/revisions/{revId}/restore", s.apiSnippetRevisionRestore, rbac.PermSnippetEdit)
+	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions", s.apiRevisions(s.snippetHistory), rbac.PermSnippetView)
+	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/diff", s.apiRevisionDiff(s.snippetHistory), rbac.PermSnippetView)
+	s.api("POST", "/admin/api/snippets/{table}/{id}/revisions/{revId}/restore", s.apiRevisionRestore(s.snippetHistory), rbac.PermSnippetEdit)
 
 	s.api("GET", "/admin/api/media", s.apiMediaList, rbac.PermMediaView)
 	s.api("GET", "/admin/api/media/{id}", s.apiMediaGet, rbac.PermMediaView)

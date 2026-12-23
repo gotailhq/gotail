@@ -1,0 +1,211 @@
+package admin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"gorm.io/gorm"
+
+	"github.com/gotailhq/gotail/core/versioning"
+)
+
+// history is what the screens about earlier versions need of a page or a snippet.
+type history struct {
+	contentType string
+	id          uint
+	title       string
+	crumbs      []crumb
+	live        bool
+	fields      []FieldView // of the content as it is now
+	published   func() (map[string]any, error)
+	restore     func(content map[string]any) error
+	record      func(comment string)
+}
+
+type historyOf func(w http.ResponseWriter, r *http.Request) (history, bool)
+
+func (s *Server) pageHistory(w http.ResponseWriter, r *http.Request) (history, bool) {
+	_, obj, ok := s.loadPage(w, r)
+	if !ok {
+		return history{}, false
+	}
+	ctx, p := r.Context(), obj.GetBasePage()
+	crumbs, err := s.pageCrumbs(ctx, p)
+	if err != nil {
+		s.fail(w, r, "reading the pages above", err)
+		return history{}, false
+	}
+	crumbs[len(crumbs)-1].URL = fmt.Sprintf("/pages/%d", p.ID)
+	return history{
+		contentType: p.ContentType,
+		id:          p.ID,
+		title:       p.Title,
+		crumbs:      crumbs,
+		live:        p.Live,
+		fields:      pageFormFields(obj),
+		published: func() (map[string]any, error) {
+			if !p.Live {
+				return nil, nil
+			}
+			online, err := s.pages.GetMaterialized(ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			return contentSnapshot(pageFormFields(online)), nil
+		},
+		restore: func(content map[string]any) error { return s.restorePage(ctx, obj, content) },
+		record:  func(comment string) { s.recordPageRevision(ctx, obj, comment, pageStatus(p)) },
+	}, true
+}
+
+func (s *Server) snippetHistory(w http.ResponseWriter, r *http.Request) (history, bool) {
+	reg, inst, ok := s.loadSnippet(w, r)
+	if !ok {
+		return history{}, false
+	}
+	table, id := reg.Proto.TableName(), reg.ID(inst.Interface())
+	list, title := "/snippets/"+table, snippetTitle(reg, inst)
+	crumbs := []crumb{{Label: reg.DisplayName, URL: list}, {Label: title, URL: fmt.Sprintf("%s/%d", list, id)}}
+	if !reg.Meta.Direct {
+		crumbs = append([]crumb{{Label: "Snippets", URL: "/snippets"}}, crumbs...)
+	}
+	fields := snippetFormFields(reg, inst)
+	return history{
+		contentType: snippetContentType(table),
+		id:          id,
+		title:       title,
+		crumbs:      crumbs,
+		live:        true,
+		fields:      fields,
+		published:   func() (map[string]any, error) { return contentSnapshot(fields), nil },
+		restore:     func(content map[string]any) error { return s.restoreSnippet(r.Context(), reg, inst, content) },
+		record:      func(comment string) { s.recordSnippetRevision(r.Context(), reg, id, comment) },
+	}, true
+}
+
+type revisionRow struct {
+	ID        uint   `json:"id"`
+	CreatedBy string `json:"created_by"`
+	CreatedAt string `json:"created_at"`
+	Status    string `json:"status"` // published | draft | published + draft | unpublished
+	Comment   string `json:"comment,omitempty"`
+}
+
+// apiRevisions lists the revisions, newest first. It takes page and per_page.
+func (s *Server) apiRevisions(of historyOf) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h, ok := of(w, r)
+		if !ok {
+			return
+		}
+		ctx, p := r.Context(), parseListPaging(r)
+		revs, total, err := s.revisions.ListRevisions(ctx, h.contentType, h.id, p.PerPage, (p.Page-1)*p.PerPage)
+		if err != nil {
+			s.fail(w, r, "listing revisions", err)
+			return
+		}
+		authors, err := s.revisionAuthors(ctx, revs)
+		if err != nil {
+			s.fail(w, r, "reading the authors", err)
+			return
+		}
+		rows := make([]revisionRow, len(revs))
+		for i, rev := range revs {
+			rows[i] = revisionRow{rev.ID, authors[rev.CreatedBy], fmtTime(&rev.CreatedAt), rev.Status, rev.Comment}
+		}
+		out := H{"title": h.title, "crumbs": h.crumbs, "rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
+		if h.live {
+			online, err := s.revisions.LatestPublished(ctx, h.contentType, h.id)
+			if err != nil {
+				s.fail(w, r, "looking for the published revision", err)
+				return
+			}
+			out["published_id"] = online
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// revisionOf loads a revision, but only one of h: any other would be readable through it.
+func (s *Server) revisionOf(ctx context.Context, h history, id uint) (*versioning.Revision, error) {
+	rev, err := s.revisions.GetRevision(ctx, id)
+	if err == nil && (rev.ContentType != h.contentType || rev.ObjectID != h.id) {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return rev, err
+}
+
+// apiRevisionDiff compares ?from= with ?to=. Each is a revision, "current" for the content
+// of the edit form, or "published". from may also be "previous": the revision before to.
+func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h, ok := of(w, r)
+		if !ok {
+			return
+		}
+		var to *versioning.Revision
+		side := func(name string) (content map[string]any, err error) {
+			switch {
+			case name == "current":
+				return contentSnapshot(h.fields), nil
+			case name == "published":
+				return h.published()
+			case name == "previous" && to != nil:
+				before, err := s.revisions.RevisionBefore(r.Context(), to)
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil, nil // the first one changed everything
+				}
+				if err != nil {
+					return nil, err
+				}
+				return before.Content()
+			}
+			rev, err := s.revisionOf(r.Context(), h, parseID(name))
+			if err != nil {
+				return nil, err
+			}
+			to = rev
+			return rev.Content()
+		}
+		new, err := side(r.URL.Query().Get("to"))
+		if err != nil {
+			s.loadError(w, r, err, "version")
+			return
+		}
+		old, err := side(r.URL.Query().Get("from"))
+		if err != nil {
+			s.loadError(w, r, err, "version")
+			return
+		}
+		writeJSON(w, http.StatusOK, H{"changes": s.changes(r.Context(), h.fields, old, new)})
+	}
+}
+
+// apiRevisionRestore brings a revision back: as the draft of a page, which it does not
+// publish, or as the content of a snippet.
+func (s *Server) apiRevisionRestore(of historyOf) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h, ok := of(w, r)
+		if !ok {
+			return
+		}
+		rev, err := s.revisionOf(r.Context(), h, parseID(r.PathValue("revId")))
+		if err != nil {
+			s.loadError(w, r, err, "version")
+			return
+		}
+		content, err := rev.Content()
+		if err != nil {
+			s.fail(w, r, "reading a version", err)
+			return
+		}
+		if err := h.restore(content); err != nil {
+			s.saveError(w, r, err)
+			return
+		}
+		h.record(fmt.Sprintf("Restored version #%d", rev.ID))
+		writeJSON(w, http.StatusOK, H{"message": "Version restored"})
+	}
+}

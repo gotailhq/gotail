@@ -87,7 +87,10 @@ func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	authors := s.revisionAuthorNames(ctx, revisionAuthorIDs(revs))
+	authors, err := s.revisionAuthors(ctx, revs)
+	if err != nil {
+		return nil, err
+	}
 	rows := []editedPage{}
 	for _, rev := range revs {
 		if p, ok := pages[rev.ObjectID]; ok && len(rows) < 5 {

@@ -18,7 +18,7 @@ import { ScreenErrorPage } from "./pages/screen-error";
 import { PageEditPage } from "./pages/page-edit";
 import { PageNewPage } from "./pages/page-new";
 import { PagesListPage } from "./pages/pages-list";
-import { PageRevisionsPage, SnippetRevisionsPage } from "./pages/revisions";
+import { PageHistoryPage, SnippetHistoryPage } from "./pages/history";
 import { RedirectFormPage } from "./pages/redirect-form";
 import { RedirectsPage } from "./pages/redirects";
 import { SettingFormPage } from "./pages/setting-form";
@@ -72,12 +72,12 @@ export const router = createBrowserRouter(
             { path: "pages", element: gate(PERM.pageView, <PagesListPage />) },
             { path: "pages/new", element: gate(PERM.pageCreate, <PageNewPage />) },
             { path: "pages/:id", element: gate(PERM.pageView, <PageEditPage />) },
-            { path: "pages/:id/revisions", element: gate(PERM.pageView, <PageRevisionsPage />) },
+            { path: "pages/:id/revisions", element: gate(PERM.pageView, <PageHistoryPage />) },
             { path: "snippets", element: gate(PERM.snippetView, <SnippetsIndexPage />) },
             { path: "snippets/:table", element: gate(PERM.snippetView, <SnippetsListPage />) },
             { path: "snippets/:table/new", element: gate(PERM.snippetCreate, <SnippetFormPage />) },
             { path: "snippets/:table/:id", element: gate(PERM.snippetView, <SnippetFormPage />) },
-            { path: "snippets/:table/:id/revisions", element: gate(PERM.snippetView, <SnippetRevisionsPage />) },
+            { path: "snippets/:table/:id/revisions", element: gate(PERM.snippetView, <SnippetHistoryPage />) },
             { path: "media", element: gate(PERM.mediaView, <MediaListPage />) },
             { path: "media/:id", element: gate(PERM.mediaView, <MediaDetailPage />) },
             { path: "documents", element: gate(PERM.mediaView, <DocumentsListPage />) },

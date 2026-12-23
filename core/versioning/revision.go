@@ -51,36 +51,19 @@ type Revision struct {
 	Comment     string    `gorm:"type:text"` // User-provided note
 	CreatedBy   uint      `gorm:"not null"`
 	CreatedAt   time.Time `gorm:"index;not null;index:idx_revisions_object,priority:3,sort:desc"`
-	IsPublished bool      `gorm:"default:false"` // Was this revision ever published?
 	Status      string    // draft | published | published + draft | unpublished
 }
 
 // TableName pins the table name.
 func (Revision) TableName() string { return "revisions" }
 
-// LiveReader fetches the current live data for an object as a JSON map.
-type LiveReader func(ctx context.Context, contentType string, objectID uint) (map[string]interface{}, error)
-
-// LiveWriter applies a snapshot map to the live object.
-type LiveWriter func(ctx context.Context, contentType string, objectID uint, data map[string]interface{}) error
-
 // Store manages revisions for content objects.
-type Store struct {
-	db         *gorm.DB
-	liveReader LiveReader
-	liveWriter LiveWriter
-}
+type Store struct{ db *gorm.DB }
 
 // NewStore builds a revision store over db.
 func NewStore(db *gorm.DB) *Store {
 	return &Store{db: db}
 }
-
-// SetLiveReader sets the function CompareWithLive reads the live object with.
-func (s *Store) SetLiveReader(fn LiveReader) { s.liveReader = fn }
-
-// SetLiveWriter sets the function RestoreRevision writes the live object with.
-func (s *Store) SetLiveWriter(fn LiveWriter) { s.liveWriter = fn }
 
 // CreateRevision stores data as a new JSON revision of the object.
 func (s *Store) CreateRevision(ctx context.Context, contentType string, objectID uint, data interface{}, userID uint, comment, status string) (*Revision, error) {
@@ -103,29 +86,57 @@ func (s *Store) CreateRevision(ctx context.Context, contentType string, objectID
 	return rev, nil
 }
 
-// ListRevisions returns revisions for (contentType, objectID), newest first.
-func (s *Store) ListRevisions(ctx context.Context, contentType string, objectID uint) ([]Revision, error) {
-	var out []Revision
-	err := s.db.WithContext(ctx).
-		Where("content_type = ? AND object_id = ?", contentType, objectID).
-		Order("created_at DESC, id DESC").
-		Find(&out).Error
-	if err != nil {
-		return nil, fmt.Errorf("versioning: listing revisions: %w", err)
+func (s *Store) of(ctx context.Context, contentType string, objectID uint) *gorm.DB {
+	return s.db.WithContext(ctx).Model(&Revision{}).Where("content_type = ? AND object_id = ?", contentType, objectID)
+}
+
+// ListRevisions returns the revisions of an object without their Data, newest first, and
+// how many there are. A limit of 0 returns them all.
+func (s *Store) ListRevisions(ctx context.Context, contentType string, objectID uint, limit, offset int) ([]Revision, int, error) {
+	var total int64
+	if err := s.of(ctx, contentType, objectID).Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("versioning: counting revisions: %w", err)
 	}
-	return out, nil
+	q := s.of(ctx, contentType, objectID).Omit("data").Order("created_at DESC, id DESC").Offset(offset)
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	var out []Revision
+	if err := q.Find(&out).Error; err != nil {
+		return nil, 0, fmt.Errorf("versioning: listing revisions: %w", err)
+	}
+	return out, int(total), nil
 }
 
 // LatestRevision returns the newest revision, or gorm.ErrRecordNotFound.
 func (s *Store) LatestRevision(ctx context.Context, contentType string, objectID uint) (*Revision, error) {
 	var rev Revision
-	q := s.db.WithContext(ctx).
-		Where("content_type = ? AND object_id = ?", contentType, objectID).
-		Order("created_at DESC, id DESC")
-	if err := lookup.First(q, &rev); err != nil {
+	if err := lookup.First(s.of(ctx, contentType, objectID).Order("created_at DESC, id DESC"), &rev); err != nil {
 		return nil, err
 	}
 	return &rev, nil
+}
+
+// LatestPublished returns the id of the newest published revision, or 0.
+func (s *Store) LatestPublished(ctx context.Context, contentType string, objectID uint) (uint, error) {
+	var ids []uint
+	err := s.of(ctx, contentType, objectID).Where("status = ?", "published").Order("created_at DESC, id DESC").Limit(1).Pluck("id", &ids).Error
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	return ids[0], nil
+}
+
+// RevisionBefore returns the revision that rev replaced, or gorm.ErrRecordNotFound.
+func (s *Store) RevisionBefore(ctx context.Context, rev *Revision) (*Revision, error) {
+	var found Revision
+	q := s.of(ctx, rev.ContentType, rev.ObjectID).
+		Where("created_at < ? OR created_at = ? AND id < ?", rev.CreatedAt, rev.CreatedAt, rev.ID).
+		Order("created_at DESC, id DESC")
+	if err := lookup.First(q, &found); err != nil {
+		return nil, err
+	}
+	return &found, nil
 }
 
 // GetRevision loads a revision by ID.
@@ -140,5 +151,5 @@ func (s *Store) GetRevision(ctx context.Context, revisionID uint) (*Revision, er
 // MarkPublished marks a revision as published.
 func (s *Store) MarkPublished(ctx context.Context, revisionID uint) error {
 	return s.db.WithContext(ctx).Model(&Revision{}).Where("id = ?", revisionID).
-		Updates(map[string]any{"is_published": true, "status": "published"}).Error
+		Update("status", "published").Error
 }

@@ -1,11 +1,9 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
-	"net/http"
-	"reflect"
 	"strings"
 
 	"github.com/gotailhq/gotail/core/auth"
@@ -37,42 +35,8 @@ func contentSnapshot(fields []FieldView) map[string]interface{} {
 // snippetContentType is a snippet type's revision key, prefixed to tell it from a page's.
 func snippetContentType(table string) string { return "snippet:" + table }
 
-// snippetTableFromContentType is the reverse, or false when the key is not a snippet's.
-func snippetTableFromContentType(contentType string) (string, bool) {
-	table, ok := strings.CutPrefix(contentType, "snippet:")
-	return table, ok && table != ""
-}
-
-// liveReader returns the current content of a page or snippet, for CompareWithLive.
-func (s *Server) liveReader(ctx context.Context, contentType string, objectID uint) (map[string]interface{}, error) {
-	if table, ok := snippetTableFromContentType(contentType); ok {
-		return s.snippetLiveReader(ctx, table, objectID)
-	}
-	return s.pageLiveReader(ctx, contentType, objectID)
-}
-
-// liveWriter applies a restored revision to a page or snippet.
-func (s *Server) liveWriter(ctx context.Context, contentType string, objectID uint, data map[string]interface{}) error {
-	if table, ok := snippetTableFromContentType(contentType); ok {
-		return s.snippetRestoreWriter(ctx, table, objectID, data)
-	}
-	return s.pageRestoreWriter(ctx, contentType, objectID, data)
-}
-
-func (s *Server) pageLiveReader(ctx context.Context, contentType string, objectID uint) (map[string]interface{}, error) {
-	obj, err := s.pages.GetDraft(ctx, objectID)
-	if err != nil {
-		return nil, err
-	}
-	return contentSnapshot(pageFormFields(obj)), nil
-}
-
-// pageRestoreWriter makes a revision snapshot the page's draft.
-func (s *Server) pageRestoreWriter(ctx context.Context, contentType string, objectID uint, data map[string]interface{}) error {
-	obj, err := s.pages.GetDraft(ctx, objectID)
-	if err != nil {
-		return err
-	}
+// restorePage makes the content of a revision the page's draft.
+func (s *Server) restorePage(ctx context.Context, obj page.PageInterface, data map[string]any) error {
 	b := obj.GetBasePage()
 	vals := snapshotStrings(data)
 	// A revision without a title or slug keeps the page's current one.
@@ -153,179 +117,20 @@ func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageI
 	_ = s.revisions.MarkPublished(ctx, latest.ID)
 }
 
-type revisionRow struct {
-	ID        uint   `json:"id"`
-	CreatedBy string `json:"created_by"`
-	CreatedAt string `json:"created_at"`
-	Status    string `json:"status"` // published | draft | published + draft | unpublished
-}
-
-// revisionAuthorNames returns display names by account id, without deleted accounts.
-func (s *Server) revisionAuthorNames(ctx context.Context, ids []uint) map[uint]string {
-	out := make(map[uint]string, len(ids))
-	wanted := make([]uint, 0, len(ids))
-	seen := make(map[uint]bool, len(ids))
-	for _, id := range ids {
-		if id != 0 && !seen[id] {
-			seen[id] = true
-			wanted = append(wanted, id)
-		}
+// revisionAuthors returns the names of the accounts that saved revs, by id.
+func (s *Server) revisionAuthors(ctx context.Context, revs []versioning.Revision) (map[uint]string, error) {
+	ids := make([]uint, len(revs))
+	for i, rev := range revs {
+		ids[i] = rev.CreatedBy
 	}
-	if len(wanted) == 0 {
-		return out
+	var users []struct {
+		ID                         uint
+		FirstName, LastName, Email string
 	}
-	// The registered account model, so a project's own table resolves.
-	proto := auth.NewUser()
-	t := reflect.TypeOf(proto)
-	if t.Kind() == reflect.Pointer {
-		t = t.Elem()
+	err := s.db.WithContext(ctx).Model(auth.NewUser()).Where("id IN ?", ids).Find(&users).Error
+	names := map[uint]string{}
+	for _, u := range users {
+		names[u.ID] = cmp.Or(strings.TrimSpace(u.FirstName+" "+u.LastName), u.Email)
 	}
-	slicePtr := reflect.New(reflect.SliceOf(t))
-	if err := s.db.WithContext(ctx).Model(proto).Select("id", "first_name", "last_name", "email").
-		Where("id IN ?", wanted).Find(slicePtr.Interface()).Error; err != nil {
-		return out
-	}
-	slice := slicePtr.Elem()
-	for i := 0; i < slice.Len(); i++ {
-		e := slice.Index(i).Addr().Interface()
-		u, ok := e.(auth.UserModel)
-		if !ok {
-			continue
-		}
-		name := strings.TrimSpace(u.Base().FirstName + " " + u.Base().LastName)
-		if name == "" {
-			name = u.Base().Email
-		}
-		out[u.Base().ID] = name
-	}
-	return out
-}
-
-// revisionAuthorName is revisionAuthorNames for one account.
-func (s *Server) revisionAuthorName(ctx context.Context, userID uint) string {
-	return s.revisionAuthorNames(ctx, []uint{userID})[userID]
-}
-
-func revisionAuthorIDs(revs []versioning.Revision) []uint {
-	out := make([]uint, 0, len(revs))
-	for _, r := range revs {
-		out = append(out, r.CreatedBy)
-	}
-	return out
-}
-
-// revisionDisplayStatus returns the stored status. Older rows only have IsPublished.
-func (s *Server) revisionDisplayStatus(r versioning.Revision) string {
-	if r.Status != "" {
-		return r.Status
-	}
-	if r.IsPublished {
-		return "published"
-	}
-	return "draft"
-}
-
-// apiPageRevisions lists the page's revisions, newest first, with author names.
-func (s *Server) apiPageRevisions(w http.ResponseWriter, r *http.Request) {
-	base, obj, ok := s.loadPage(w, r)
-	if !ok {
-		return
-	}
-	ctx := r.Context()
-	revs, err := s.revisions.ListRevisions(ctx, base.ContentType, base.ID)
-	if err != nil {
-		s.fail(w, r, "listing revisions", err)
-		return
-	}
-	rows := make([]revisionRow, 0, len(revs))
-	authors := s.revisionAuthorNames(ctx, revisionAuthorIDs(revs))
-	for _, r := range revs {
-		rows = append(rows, revisionRow{
-			ID:        r.ID,
-			CreatedBy: authors[r.CreatedBy],
-			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-			Status:    s.revisionDisplayStatus(r),
-		})
-	}
-	writeJSON(w, http.StatusOK, H{"title": obj.GetBasePage().Title, "page_id": base.ID, "latest_revision_id": base.LatestRevisionID, "revisions": rows})
-}
-
-// apiPageRevisionDiff diffs two revisions of the same page (from = older side).
-func (s *Server) apiPageRevisionDiff(w http.ResponseWriter, r *http.Request) {
-	base, _, ok := s.loadPage(w, r)
-	if !ok {
-		return
-	}
-	fromID, toID := parseID(r.URL.Query().Get("from")), parseID(r.URL.Query().Get("to"))
-	if fromID == 0 || toID == 0 {
-		apiError(w, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
-		return
-	}
-	ctx := r.Context()
-	for _, id := range []uint{fromID, toID} {
-		rev, err := s.revisions.GetRevision(ctx, id)
-		if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
-			apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
-			return
-		}
-	}
-	diffs, err := s.revisions.DiffRevisions(ctx, fromID, toID)
-	if err != nil {
-		s.fail(w, r, "comparing revisions", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": diffs})
-}
-
-// apiPageRevisionCompare diffs one revision against the page's current content.
-func (s *Server) apiPageRevisionCompare(w http.ResponseWriter, r *http.Request) {
-	base, _, ok := s.loadPage(w, r)
-	if !ok {
-		return
-	}
-	revID, ok := pathID(r, "revId")
-	if !ok {
-		apiError(w, http.StatusBadRequest, "invalid revision id")
-		return
-	}
-	ctx := r.Context()
-	rev, err := s.revisions.GetRevision(ctx, revID)
-	if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
-		apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
-		return
-	}
-	res, err := s.revisions.CompareWithLive(ctx, revID)
-	if err != nil {
-		s.fail(w, r, "comparing revisions", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": res.Fields})
-}
-
-// apiPageRevisionRestore makes a revision the page's draft. It does not publish: the route
-// asks only for the permission to edit.
-func (s *Server) apiPageRevisionRestore(w http.ResponseWriter, r *http.Request) {
-	base, _, ok := s.loadPage(w, r)
-	if !ok {
-		return
-	}
-	revID, ok := pathID(r, "revId")
-	if !ok {
-		apiError(w, http.StatusBadRequest, "invalid revision id")
-		return
-	}
-	ctx := r.Context()
-	rev, err := s.revisions.GetRevision(ctx, revID)
-	if err != nil || rev.ContentType != base.ContentType || rev.ObjectID != base.ID {
-		apiError(w, http.StatusBadRequest, "Revision does not belong to this page.")
-		return
-	}
-	if err := s.revisions.RestoreRevision(ctx, revID); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
-	if _, obj, err := s.findPage(ctx, base.ID); err == nil {
-		s.recordPageRevision(ctx, obj, fmt.Sprintf("Restored revision #%d", rev.ID), pageStatus(obj.GetBasePage()))
-	}
-	writeJSON(w, http.StatusOK, H{"message": "Revision restored as a draft"})
+	return names, err
 }

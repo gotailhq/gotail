@@ -2,226 +2,252 @@ package versioning
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
-	"sort"
+	"strings"
 
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// Diff statuses used in the diff display.
+// The statuses of a difference.
 const (
 	DiffAdded     = "added"
 	DiffRemoved   = "removed"
 	DiffChanged   = "changed"
-	DiffReordered = "blocks_reordered"
+	DiffReordered = "reordered" // the blocks of a StreamField are in another order
 )
 
-// FieldDiff is one changed field. Old and New are nil when absent.
+// FieldDiff is one changed field, or one changed block of a StreamField: Block is then the
+// type of the block that Old and New hold the value of.
 type FieldDiff struct {
-	Field  string          `json:"field"`
-	Status string          `json:"status"`
-	Old    json.RawMessage `json:"old"`
-	New    json.RawMessage `json:"new"`
+	Field  string
+	Block  string
+	Status string
+	Old    any
+	New    any
 }
 
-// DiffResult aggregates the differences for display.
-type DiffResult struct {
-	Fields     []FieldDiff
-	HasChanges bool
-}
-
-func decodeSnapshot(s Snapshot) (map[string]interface{}, error) {
-	if len(s) == 0 {
-		return nil, fmt.Errorf("versioning: empty snapshot")
-	}
-	var m map[string]interface{}
-	if err := json.Unmarshal(s, &m); err != nil {
-		return nil, fmt.Errorf("versioning: decoding snapshot: %w", err)
+// Content decodes the stored object.
+func (r Revision) Content() (map[string]any, error) {
+	var m map[string]any
+	if err := json.Unmarshal(r.Data, &m); err != nil {
+		return nil, fmt.Errorf("versioning: decoding revision %d: %w", r.ID, err)
 	}
 	return m, nil
 }
 
-// DiffRevisions compares two revisions field by field, with rev1ID as the old side.
-func (s *Store) DiffRevisions(ctx context.Context, rev1ID, rev2ID uint) ([]FieldDiff, error) {
-	rev1, err := s.GetRevision(ctx, rev1ID)
-	if err != nil {
-		return nil, err
+// Diff compares two contents field by field, by name.
+func Diff(old, new map[string]any) []FieldDiff {
+	names := make([]string, 0, len(old)+len(new))
+	for name := range old {
+		names = append(names, name)
 	}
-	rev2, err := s.GetRevision(ctx, rev2ID)
-	if err != nil {
-		return nil, err
+	for name := range new {
+		names = append(names, name)
 	}
-	m1, err := decodeSnapshot(rev1.Data)
-	if err != nil {
-		return nil, err
-	}
-	m2, err := decodeSnapshot(rev2.Data)
-	if err != nil {
-		return nil, err
-	}
-	return diffMaps(m1, m2), nil
-}
+	slices.Sort(names)
 
-// CompareWithLive returns what restoring a revision would change in the live object.
-func (s *Store) CompareWithLive(ctx context.Context, revisionID uint) (*DiffResult, error) {
-	if s.liveReader == nil {
-		return nil, fmt.Errorf("versioning: no live reader configured")
-	}
-	rev, err := s.GetRevision(ctx, revisionID)
-	if err != nil {
-		return nil, err
-	}
-	live, err := s.liveReader(ctx, rev.ContentType, rev.ObjectID)
-	if err != nil {
-		return nil, err
-	}
-	res := &DiffResult{Fields: diffMaps(live, decodeOrEmpty(rev.Data))}
-	res.HasChanges = len(res.Fields) > 0
-	return res, nil
-}
-
-func decodeOrEmpty(s Snapshot) map[string]interface{} {
-	m, _ := decodeSnapshot(s)
-	if m == nil {
-		return map[string]interface{}{}
-	}
-	return m
-}
-
-func diffMaps(old, new map[string]interface{}) []FieldDiff {
-	keys := make(map[string]bool, len(old)+len(new))
-	for k := range old {
-		keys[k] = true
-	}
-	for k := range new {
-		keys[k] = true
-	}
-	sorted := make([]string, 0, len(keys))
-	for k := range keys {
-		sorted = append(sorted, k)
-	}
-	sort.Strings(sorted)
-
-	out := []FieldDiff{}
-	for _, key := range sorted {
-		ov, inOld := old[key]
-		nv, inNew := new[key]
+	var out []FieldDiff
+	for _, name := range slices.Compact(names) {
+		was, inOld := old[name]
+		is, inNew := new[name]
+		oldBlocks, wasStream := streamBlocks(was)
+		newBlocks, isStream := streamBlocks(is)
 		switch {
 		case !inNew:
-			oldJSON, _ := json.Marshal(ov)
-			out = append(out, FieldDiff{Field: key, Status: DiffRemoved, Old: oldJSON})
+			out = append(out, FieldDiff{Field: name, Status: DiffRemoved, Old: was})
 		case !inOld:
-			newJSON, _ := json.Marshal(nv)
-			out = append(out, FieldDiff{Field: key, Status: DiffAdded, New: newJSON})
-		default:
-			oldJSON, e1 := json.Marshal(ov)
-			newJSON, e2 := json.Marshal(nv)
-			if e1 != nil || e2 != nil || bytes.Equal(oldJSON, newJSON) {
-				continue
-			}
-			oldItems, oldIsStream := streamItems(ov)
-			newItems, newIsStream := streamItems(nv)
-			if oldIsStream && newIsStream {
-				out = append(out, diffStreamBlocks(key, oldItems, newItems)...)
-				continue
-			}
-			out = append(out, FieldDiff{Field: key, Status: DiffChanged, Old: oldJSON, New: newJSON})
+			out = append(out, FieldDiff{Field: name, Status: DiffAdded, New: is})
+		case wasStream && isStream:
+			out = append(out, diffBlocks(name, oldBlocks, newBlocks)...)
+		case !bytes.Equal(asJSON(was), asJSON(is)):
+			out = append(out, FieldDiff{Field: name, Status: DiffChanged, Old: was, New: is})
 		}
 	}
 	return out
 }
 
-// streamItems returns the blocks of a StreamField value, each in canonical shape.
-func streamItems(v interface{}) ([]map[string]interface{}, bool) {
-	obj, ok := v.(map[string]interface{})
+func asJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+type block struct {
+	typ   string
+	value any
+	json  string
+	words map[string]int
+	size  int // how many words
+}
+
+// streamBlocks returns the blocks of a StreamField value.
+func streamBlocks(v any) ([]block, bool) {
+	obj, ok := v.(map[string]any)
 	if !ok {
 		return nil, false
 	}
-	itemsRaw, ok := obj["items"].([]interface{})
+	items, ok := obj["items"].([]any)
 	if !ok {
 		return nil, false
 	}
-	items := make([]map[string]interface{}, 0, len(itemsRaw))
-	for _, it := range itemsRaw {
-		m, ok := it.(map[string]interface{})
+	blocks := make([]block, len(items))
+	for i, it := range items {
+		item, ok := it.(map[string]any)
 		if !ok {
 			return nil, false
 		}
-		items = append(items, canonicalItem(m))
+		b := &blocks[i]
+		b.typ, _ = item["type"].(string)
+		b.value = canonicalValue(b.typ, item["value"])
+		b.json = b.typ + string(asJSON(b.value))
 	}
-	return items, true
+	return blocks, true
 }
 
-// canonicalItem gives old and new payload shapes the same form, so they compare equal.
-func canonicalItem(item map[string]interface{}) map[string]interface{} {
-	typeID, _ := item["type"].(string)
-	b, ok := streamfield.LookupBlock(typeID)
+// canonicalValue gives both stored shapes of a value the same form, so they compare equal.
+func canonicalValue(typ string, value any) any {
+	b, ok := streamfield.LookupBlock(typ)
 	if !ok {
-		return item
+		return value
 	}
-	raw, err := json.Marshal(item["value"])
-	if err != nil {
-		return item
+	var flat any
+	if json.Unmarshal(streamfield.FlatPayload(b, asJSON(value)), &flat) != nil {
+		return value
 	}
-	flat := streamfield.FlatPayload(b, raw)
-	if string(flat) == string(raw) {
-		return item
-	}
-	var value interface{}
-	if err := json.Unmarshal(flat, &value); err != nil {
-		return item
-	}
-	canonical := make(map[string]interface{}, len(item))
-	for k, v := range item {
-		canonical[k] = v
-	}
-	canonical["value"] = value
-	return canonical
+	return flat
 }
 
-// diffStreamBlocks reports added and removed blocks, else a changed order as one entry.
-func diffStreamBlocks(field string, oldItems, newItems []map[string]interface{}) []FieldDiff {
-	oldJSON, newJSON := itemsJSON(oldItems), itemsJSON(newItems)
-	var out []FieldDiff
-	for _, i := range unmatched(oldJSON, newJSON) {
-		out = append(out, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffRemoved, Old: json.RawMessage(oldJSON[i])})
+// diffBlocks finds the old version of every block: the equal one, the one that shares the
+// most words, or the one in the same place.
+func diffBlocks(field string, old, new []block) []FieldDiff {
+	partner := make([]int, len(old)) // the index in new, or -1
+	taken := make([]bool, len(new))
+	pair := func(i, j int) { partner[i], taken[j] = j, true }
+	equal := map[string][]int{}
+	for j, b := range new {
+		equal[b.json] = append(equal[b.json], j)
 	}
-	for _, i := range unmatched(newJSON, oldJSON) {
-		out = append(out, FieldDiff{Field: fmt.Sprintf("%s[%d]", field, i), Status: DiffAdded, New: json.RawMessage(newJSON[i])})
-	}
-	if len(out) == 0 && !slices.Equal(oldJSON, newJSON) {
-		oldAll, _ := json.Marshal(oldItems)
-		newAll, _ := json.Marshal(newItems)
-		out = []FieldDiff{{Field: field, Status: DiffReordered, Old: oldAll, New: newAll}}
-	}
-	return out
-}
-
-func itemsJSON(items []map[string]interface{}) []string {
-	out := make([]string, len(items))
-	for i, it := range items {
-		b, _ := json.Marshal(it)
-		out[i] = string(b)
-	}
-	return out
-}
-
-// unmatched returns the indexes of the items that have no equal partner in others.
-func unmatched(items, others []string) []int {
-	left := map[string]int{}
-	for _, o := range others {
-		left[o]++
-	}
-	var out []int
-	for i, it := range items {
-		if left[it] > 0 {
-			left[it]--
+	var lost []int
+	for i, b := range old {
+		partner[i] = -1
+		if at := equal[b.json]; len(at) > 0 {
+			pair(i, at[0])
+			equal[b.json] = at[1:]
 		} else {
-			out = append(out, i)
+			lost = append(lost, i)
 		}
 	}
+	for _, m := range likely(old, new, lost, taken) {
+		if partner[m.i] < 0 && !taken[m.j] {
+			pair(m.i, m.j)
+		}
+	}
+	for _, i := range lost {
+		next := 0
+		if i > 0 {
+			next = partner[i-1] + 1
+		}
+		if partner[i] < 0 && (i == 0 || next > 0) && next < len(new) && !taken[next] && old[i].typ == new[next].typ {
+			pair(i, next)
+		}
+	}
+
+	was := make([]int, len(new)) // the reverse of partner
+	for j := range was {
+		was[j] = -1
+	}
+	removed := map[int][]FieldDiff{} // by the block of new that comes before
+	before, reordered := -1, false
+	for i, j := range partner {
+		if j < 0 {
+			removed[before] = append(removed[before], FieldDiff{Field: field, Block: old[i].typ, Status: DiffRemoved, Old: old[i].value})
+			continue
+		}
+		was[j] = i
+		reordered = reordered || j < before
+		before = max(before, j)
+	}
+	out := removed[-1]
+	for j, b := range new {
+		if i := was[j]; i < 0 {
+			out = append(out, FieldDiff{Field: field, Block: b.typ, Status: DiffAdded, New: b.value})
+		} else if old[i].json != b.json {
+			out = append(out, FieldDiff{Field: field, Block: b.typ, Status: DiffChanged, Old: old[i].value, New: b.value})
+		}
+		out = append(out, removed[j]...)
+	}
+	if reordered {
+		out = append(out, FieldDiff{Field: field, Status: DiffReordered})
+	}
 	return out
+}
+
+type match struct {
+	i, j  int
+	alike float64
+}
+
+// likely pairs the lost blocks with new ones of their type that share at least a third of
+// the words, the most alike first.
+func likely(old, new []block, lost []int, taken []bool) []match {
+	var matches []match
+	if len(lost)*len(new) > 100_000 {
+		return nil // too many to compare
+	}
+	for _, i := range lost {
+		for j := range new {
+			if taken[j] || old[i].typ != new[j].typ {
+				continue
+			}
+			if alike := likeness(&old[i], &new[j]); alike > 0.33 {
+				matches = append(matches, match{i, j, alike})
+			}
+		}
+	}
+	slices.SortStableFunc(matches, func(a, b match) int {
+		switch {
+		case a.alike > b.alike:
+			return -1
+		case a.alike < b.alike:
+			return 1
+		}
+		return 0
+	})
+	return matches
+}
+
+func likeness(a, b *block) float64 {
+	for _, x := range []*block{a, b} {
+		if x.words == nil {
+			x.words = map[string]int{}
+			x.count(x.value)
+		}
+	}
+	shared := 0
+	for word, n := range a.words {
+		shared += min(n, b.words[word])
+	}
+	return 2 * float64(shared) / float64(max(1, a.size+b.size))
+}
+
+var tag = regexp.MustCompile(`<[^>]*>`)
+
+func (b *block) count(value any) {
+	switch v := value.(type) {
+	case string:
+		for word := range strings.FieldsSeq(tag.ReplaceAllString(v, " ")) {
+			b.words[word]++
+			b.size++
+		}
+	case []any:
+		for _, inner := range v {
+			b.count(inner)
+		}
+	case map[string]any:
+		for _, inner := range v {
+			b.count(inner)
+		}
+	}
 }

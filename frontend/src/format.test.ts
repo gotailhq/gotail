@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  asText,
-  excerpts,
   fileSize,
   formatDateTime,
   humanizeContentType,
@@ -82,24 +80,6 @@ it.each([
   ["!?", ""],
 ])("the slug of %s is %s", (title, slug) => {
   expect(slugify(title)).toBe(slug);
-});
-
-it.each([
-  ["Old", "Old"],
-  [true, "Yes"],
-  [null, ""],
-  [undefined, ""],
-  [3, "3"],
-  [{ type: "char", value: "<b>" }, '{"type":"char","value":"<b>"}'],
-])("the stored value %j reads %s", (value, text) => {
-  expect(asText(value)).toBe(text);
-});
-
-it("two long texts are cut to where they differ", () => {
-  const same = "a".repeat(200);
-  expect(excerpts("Old", "New")).toEqual(["Old", "New"]);
-  expect(excerpts(`${same}Old`, `${same}New`)).toEqual([`…${"a".repeat(40)}Old`, `…${"a".repeat(40)}New`]);
-  expect(excerpts(same, "")).toEqual([`${"a".repeat(160)}…`, ""]);
 });
 
 it.each([

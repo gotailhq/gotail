@@ -286,7 +286,7 @@ func TestDisableAuditConfig(t *testing.T) {
 	if w := get("/admin/api/me"); w.Code != http.StatusOK {
 		t.Errorf("the admin is not usable with auditing off: /me = %d %s", w.Code, w.Body.String())
 	}
-	if w := get("/admin/api/settings"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"show_audit":false`) {
+	if w := get("/admin/api/settings"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"audit":false`) {
 		t.Errorf("Settings still offers the audit log: %d %s", w.Code, w.Body.String())
 	}
 	for _, path := range []string{"/admin/api/audit", "/admin/api/audit/actions", "/admin/api/audit/export.csv"} {

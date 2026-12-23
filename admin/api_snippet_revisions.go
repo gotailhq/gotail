@@ -3,13 +3,10 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"net/http"
 	"reflect"
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/versioning"
 	"github.com/gotailhq/gotail/internal/lookup"
 )
 
@@ -30,28 +27,7 @@ func (s *Server) snippetInstance(ctx context.Context, reg *snippet.Registration,
 	return inst, nil
 }
 
-func (s *Server) snippetLiveReader(ctx context.Context, table string, id uint) (map[string]interface{}, error) {
-	reg, ok := snippet.LookupSnippet(table)
-	if !ok {
-		return nil, fmt.Errorf("unknown snippet type %q", table)
-	}
-	inst, err := s.snippetInstance(ctx, reg, id)
-	if err != nil {
-		return nil, err
-	}
-	return contentSnapshot(snippetFormFields(reg, inst)), nil
-}
-
-// snippetRestoreWriter saves a revision as the snippet's content.
-func (s *Server) snippetRestoreWriter(ctx context.Context, table string, id uint, data map[string]interface{}) error {
-	reg, ok := snippet.LookupSnippet(table)
-	if !ok {
-		return fmt.Errorf("unknown snippet type %q", table)
-	}
-	inst, err := s.snippetInstance(ctx, reg, id)
-	if err != nil {
-		return err
-	}
+func (s *Server) restoreSnippet(ctx context.Context, reg *snippet.Registration, inst reflect.Value, data map[string]any) error {
 	if err := setFields(inst, snapshotStrings(data), nil); err != nil {
 		return err
 	}
@@ -86,125 +62,4 @@ func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, 
 	a, errA := json.Marshal(stored)
 	b, errB := json.Marshal(data)
 	return errA == nil && errB == nil && string(a) == string(b)
-}
-
-// snippetRevision loads a revision and checks that it belongs to this snippet. Without
-// the check any revision could be read or restored through this route.
-func (s *Server) snippetRevision(w http.ResponseWriter, r *http.Request, contentType string, id uint, revID uint) (*versioning.Revision, bool) {
-	rev, err := s.revisions.GetRevision(r.Context(), revID)
-	if err != nil || rev.ContentType != contentType || rev.ObjectID != id {
-		apiError(w, http.StatusBadRequest, "Revision does not belong to this snippet.")
-		return nil, false
-	}
-	return rev, true
-}
-
-// apiSnippetRevisions lists a snippet's revisions, newest first.
-func (s *Server) apiSnippetRevisions(w http.ResponseWriter, r *http.Request) {
-	reg, inst, ok := s.loadSnippet(w, r)
-	if !ok {
-		return
-	}
-	ctx := r.Context()
-	contentType, id := snippetContentType(reg.Proto.TableName()), reg.ID(inst.Interface())
-	revs, err := s.revisions.ListRevisions(ctx, contentType, id)
-	if err != nil {
-		s.fail(w, r, "listing revisions", err)
-		return
-	}
-	rows := make([]revisionRow, 0, len(revs))
-	for _, r := range revs {
-		rows = append(rows, revisionRow{
-			ID:        r.ID,
-			CreatedBy: s.revisionAuthorName(ctx, r.CreatedBy),
-			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-			Status:    s.revisionDisplayStatus(r),
-		})
-	}
-	var latest uint
-	if len(revs) > 0 {
-		latest = revs[0].ID
-	}
-	writeJSON(w, http.StatusOK, H{
-		"title":              snippetTitle(reg, inst),
-		"type_name":          reg.DisplayName,
-		"snippet_id":         id,
-		"snippet_table":      reg.Proto.TableName(),
-		"latest_revision_id": latest,
-		"revisions":          rows,
-	})
-}
-
-// apiSnippetRevisionDiff diffs two revisions of the same snippet.
-func (s *Server) apiSnippetRevisionDiff(w http.ResponseWriter, r *http.Request) {
-	reg, inst, ok := s.loadSnippet(w, r)
-	if !ok {
-		return
-	}
-	fromID, toID := parseID(r.URL.Query().Get("from")), parseID(r.URL.Query().Get("to"))
-	if fromID == 0 || toID == 0 {
-		apiError(w, http.StatusBadRequest, "Query parameters 'from' and 'to' (revision ids) are required.")
-		return
-	}
-	ctx := r.Context()
-	contentType, id := snippetContentType(reg.Proto.TableName()), reg.ID(inst.Interface())
-	for _, rid := range []uint{fromID, toID} {
-		if _, ok := s.snippetRevision(w, r, contentType, id, rid); !ok {
-			return
-		}
-	}
-	diffs, err := s.revisions.DiffRevisions(ctx, fromID, toID)
-	if err != nil {
-		s.fail(w, r, "comparing revisions", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, H{"from": fromID, "to": toID, "fields": diffs})
-}
-
-// apiSnippetRevisionCompare diffs one revision against the snippet's current content.
-func (s *Server) apiSnippetRevisionCompare(w http.ResponseWriter, r *http.Request) {
-	reg, inst, ok := s.loadSnippet(w, r)
-	if !ok {
-		return
-	}
-	revID, ok := pathID(r, "revId")
-	if !ok {
-		apiError(w, http.StatusBadRequest, "invalid revision id")
-		return
-	}
-	contentType, id := snippetContentType(reg.Proto.TableName()), reg.ID(inst.Interface())
-	if _, ok := s.snippetRevision(w, r, contentType, id, revID); !ok {
-		return
-	}
-	res, err := s.revisions.CompareWithLive(r.Context(), revID)
-	if err != nil {
-		s.fail(w, r, "comparing revisions", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, H{"revision_id": revID, "has_changes": res.HasChanges, "fields": res.Fields})
-}
-
-// apiSnippetRevisionRestore makes a revision the snippet's content again.
-func (s *Server) apiSnippetRevisionRestore(w http.ResponseWriter, r *http.Request) {
-	reg, inst, ok := s.loadSnippet(w, r)
-	if !ok {
-		return
-	}
-	revID, ok := pathID(r, "revId")
-	if !ok {
-		apiError(w, http.StatusBadRequest, "invalid revision id")
-		return
-	}
-	ctx := r.Context()
-	contentType, id := snippetContentType(reg.Proto.TableName()), reg.ID(inst.Interface())
-	rev, ok := s.snippetRevision(w, r, contentType, id, revID)
-	if !ok {
-		return
-	}
-	if err := s.revisions.RestoreRevision(ctx, revID); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
-	s.recordSnippetRevision(ctx, reg, id, fmt.Sprintf("Restored revision #%d", rev.ID))
-	writeJSON(w, http.StatusOK, H{"message": "Revision restored"})
 }

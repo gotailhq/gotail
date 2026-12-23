@@ -61,11 +61,11 @@ func TestDraftStaysOffThePublicSite(t *testing.T) {
 	call("POST", api+"/publish", "")
 	visitorSees("draft published", "secondbody")
 
-	revisions := call("GET", api+"/revisions", "")["revisions"].([]any)
+	revisions := call("GET", api+"/revisions", "")["rows"].([]any)
 	first := ""
 	for _, r := range revisions {
 		id := fmt.Sprint(r.(map[string]any)["id"])
-		if d := call("GET", api+"/revisions/"+id+"/compare", ""); strings.Contains(fmt.Sprint(d["fields"]), "firstbody") {
+		if d := call("GET", api+"/revisions/diff?from=current&to="+id, ""); strings.Contains(fmt.Sprint(d["changes"]), "firstbody") {
 			first = id
 		}
 	}

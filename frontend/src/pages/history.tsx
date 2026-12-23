@@ -1,0 +1,181 @@
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Button, Checkbox, Chip } from "@heroui/react";
+import { api } from "../api";
+import { PERM, useCan } from "../auth";
+import { ChangesDialog } from "../changes";
+import { formatDateTime, parseServerTime, timeAgo } from "../format";
+import { useDocumentTitle } from "../hooks";
+import { HistoryIcon } from "../icons";
+import { ListPager, ListTable, useSearchList } from "../list";
+import { invalidateApi } from "../query";
+import { useToast } from "../toast";
+import type { Crumb, Version } from "../types";
+import { ActionButton, EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
+
+type Data = { title: string; crumbs: Crumb[]; published_id?: number; rows: Version[]; total: number };
+
+type Compared = { from: string; to: number; title: string; restores?: boolean };
+
+const when = (v: Version) => formatDateTime(parseServerTime(v.created_at));
+
+export function PageHistoryPage() {
+  const { id } = useParams();
+  return <HistoryPage record={`/pages/${id}`} noun="page" list="/pages" />;
+}
+
+export function SnippetHistoryPage() {
+  const { table, id } = useParams();
+  return <HistoryPage record={`/snippets/${table}/${id}`} noun="entry" list="/snippets" />;
+}
+
+function HistoryPage({ record, noun, list: stale }: { record: string; noun: "page" | "entry"; list: string }) {
+  const list = useSearchList<Data>(`${record}/revisions`, "the history", { staleTime: 0 });
+  const { data, failure, page } = list;
+  const mayRestore = useCan()(noun === "page" ? PERM.pageEdit : PERM.snippetEdit);
+  const nav = useNavigate();
+  const toast = useToast();
+  const [picked, setPicked] = useState<Version[]>([]);
+  const [compared, setCompared] = useState<Compared | null>(null);
+  const [busy, setBusy] = useState(false);
+  useDocumentTitle(data && `History of ${data.title}`);
+
+  const newest = page === 1 ? data?.rows[0]?.id : undefined;
+
+  async function restore(id: number) {
+    setBusy(true);
+    failure.clear();
+    try {
+      await api.post(`${record}/revisions/${id}/restore`);
+      await invalidateApi(stale);
+      toast("ok", noun === "page" ? "Version restored as the draft" : "Version restored");
+      nav(record);
+    } catch (err) {
+      failure.show(err, "The version could not be restored");
+      setCompared(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function comparePicked() {
+    const [older, newer] = [...picked].sort((a, b) => a.id - b.id);
+    setCompared({ from: String(older.id), to: newer.id, title: `From ${when(older)} to ${when(newer)}` });
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="History"
+        description={data && `Every save of “${data.title}” is kept. See what it changed, or bring a version back.`}
+        crumbs={[...(data?.crumbs ?? []), { label: "History" }]}
+      >
+        <ActionButton to={record} variant="outline">
+          {`Back to the ${noun}`}
+        </ActionButton>
+      </PageHeader>
+      <FailureBanner failure={failure} retry={list.refetch} />
+
+      {data?.total === 0 ? (
+        <EmptyState icon={<HistoryIcon className="size-5" />} title="No versions yet" description={`The first one is kept when somebody saves this ${noun}.`} />
+      ) : (
+        <>
+          <div className="mb-3 flex min-h-9 flex-wrap items-center gap-2 text-sm">
+            {picked.length === 0 ? (
+              <MutedText>Tick two versions to compare them.</MutedText>
+            ) : (
+              <>
+                <span className="font-medium">{picked.length === 1 ? "1 version ticked" : "2 versions ticked"}</span>
+                <Button size="sm" isDisabled={picked.length < 2} onPress={comparePicked}>
+                  Compare
+                </Button>
+                <Button size="sm" variant="ghost" onPress={() => setPicked([])}>
+                  Clear
+                </Button>
+              </>
+            )}
+          </div>
+          <ListTable
+            label="Versions"
+            rows={data?.rows}
+            error={list.error}
+            id={(v) => v.id}
+            columns={[
+              {
+                key: "pick",
+                title: <span className="sr-only">Compare</span>,
+                min: 44,
+                cell: (v) => {
+                  const isPicked = picked.some((p) => p.id === v.id);
+                  return (
+                    <Checkbox
+                      slot={null}
+                      aria-label={`Compare the version of ${when(v)}`}
+                      isSelected={isPicked}
+                      isDisabled={!isPicked && picked.length === 2}
+                      onChange={(on) => setPicked(on ? [...picked, v] : picked.filter((p) => p.id !== v.id))}
+                    >
+                      <Checkbox.Content>
+                        <Checkbox.Control>
+                          <Checkbox.Indicator />
+                        </Checkbox.Control>
+                      </Checkbox.Content>
+                    </Checkbox>
+                  );
+                },
+              },
+              {
+                title: "Version",
+                min: 230,
+                names: true,
+                cell: (v) => (
+                  <>
+                    <span className="flex flex-wrap items-center gap-x-2 font-medium">
+                      {when(v)}
+                      {v.id === newest && <Chip color="accent" variant="soft">Current</Chip>}
+                    </span>
+                    <MutedText className="block text-xs">{[`#${v.id}`, v.comment || "Saved", timeAgo(parseServerTime(v.created_at))].join(" · ")}</MutedText>
+                  </>
+                ),
+              },
+              { title: "Saved by", min: 140, className: "text-muted", cell: (v) => v.created_by || "—" },
+              {
+                title: "On the site",
+                min: 120,
+                className: "text-muted",
+                cell: (v) => (v.id === data?.published_id ? <Chip color="success" variant="soft">Published</Chip> : v.status === "published" ? "Earlier" : ""),
+              },
+            ]}
+            actions={(v) => (
+              <>
+                <Button size="sm" variant="ghost" onPress={() => setCompared({ from: "previous", to: v.id, title: `What changed on ${when(v)}` })}>
+                  Changes
+                </Button>
+                {v.id !== newest && (
+                  <Button size="sm" variant="ghost" onPress={() => setCompared({ from: "current", to: v.id, title: mayRestore ? `Restore the version of ${when(v)}?` : `The current version, compared with ${when(v)}`, restores: mayRestore })}>
+                    {mayRestore ? "Restore" : "Compare with current"}
+                  </Button>
+                )}
+              </>
+            )}
+          />
+          <ListPager list={list} />
+        </>
+      )}
+
+      {compared && (
+        <ChangesDialog
+          path={`${record}/revisions/diff?from=${compared.from}&to=${compared.to}`}
+          title={compared.title}
+          note={
+            compared.restores &&
+            (noun === "page" ? "It becomes the draft of this page. Visitors see it once the page is published. This is what changes in the draft:" : "Every page that uses this entry shows it at once. This is what changes:")
+          }
+          same={compared.from === "current" ? `This is what the ${noun} holds now.` : "The two versions are the same."}
+          onClose={() => setCompared(null)}
+          action={compared.restores ? { label: "Restore this version", isBusy: busy, run: () => void restore(compared.to) } : undefined}
+        />
+      )}
+    </div>
+  );
+}

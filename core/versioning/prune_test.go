@@ -39,14 +39,14 @@ func TestPruneToMaxPerObject(t *testing.T) {
 	if gone != 3 { // two from the page, one from the snippet
 		t.Errorf("trimmed %d revisions, want 3", gone)
 	}
-	page, _ := store.ListRevisions(ctx, "test.Page", 1)
+	page, _, _ := store.ListRevisions(ctx, "test.Page", 1, 0, 0)
 	if len(page) != 2 {
 		t.Fatalf("page kept %d revisions, want 2", len(page))
 	}
-	if got := strings.ReplaceAll(string(page[0].Data), " ", ""); got != `{"n":3}` {
-		t.Errorf("newest page revision = %s, want the last written", got)
+	if newest, err := store.LatestRevision(ctx, "test.Page", 1); err != nil || strings.ReplaceAll(string(newest.Data), " ", "") != `{"n":3}` {
+		t.Errorf("newest page revision = %+v (error %v), want the last written", newest, err)
 	}
-	snip, _ := store.ListRevisions(ctx, "snippet:authors", 2)
+	snip, _, _ := store.ListRevisions(ctx, "snippet:authors", 2, 0, 0)
 	if len(snip) != 2 {
 		t.Errorf("snippet kept %d revisions, want 2", len(snip))
 	}
@@ -77,10 +77,10 @@ func TestPruneObject(t *testing.T) {
 	if gone != 2 {
 		t.Errorf("trimmed %d revisions, want 2", gone)
 	}
-	if list, _ := store.ListRevisions(ctx, "snippet:authors", 7); len(list) != 1 {
+	if list, _, _ := store.ListRevisions(ctx, "snippet:authors", 7, 0, 0); len(list) != 1 {
 		t.Errorf("object 7 kept %d revisions, want 1", len(list))
 	}
-	if list, _ := store.ListRevisions(ctx, "snippet:authors", 8); len(list) != 3 {
+	if list, _, _ := store.ListRevisions(ctx, "snippet:authors", 8, 0, 0); len(list) != 3 {
 		t.Errorf("object 8 kept %d revisions, want 3 (untouched)", len(list))
 	}
 }

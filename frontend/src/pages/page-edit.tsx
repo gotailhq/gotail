@@ -3,12 +3,13 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Tabs } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { PERM, useCan } from "../auth";
+import { ChangesDialog } from "../changes";
 import { invalidateApi, useApiQuery } from "../query";
 import { Field, fieldSections } from "../fields";
 import { useFormState } from "../formstate";
 import type { Crumb, FieldView, PageRow } from "../types";
 import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, UnsavedChangesDialog } from "../ui";
-import { ChevronDownIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
+import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 import { publish as publishEvent, Slot, type FormScope } from "../extensions";
@@ -41,6 +42,7 @@ export function PageEditPage() {
   const can = useCan();
   const readOnly = !can(PERM.pageEdit);
   const [busy, setBusy] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const [openTab, setOpenTab] = useState("");
   // The tab strip, and the scroll position before a tab switch.
   const strip = useRef<HTMLDivElement>(null);
@@ -203,7 +205,15 @@ export function PageEditPage() {
           </span>
         }
       >
-        <PageStatus live={page.live} changed={page.has_unpublished_changes} />
+        <PageStatus live={page.live} />
+        {page.has_unpublished_changes && (
+          <button type="button" title="See what publishing would change" onClick={() => setComparing(true)} className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+            <Chip color="warning" variant="soft">
+              Unpublished changes
+              <ChevronRightIcon className="size-3" />
+            </Chip>
+          </button>
+        )}
         {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
         <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
@@ -350,6 +360,15 @@ export function PageEditPage() {
         </ActionButton>
       </FormActionBar>
 
+      {comparing && (
+        <ChangesDialog
+          path={`/pages/${id}/revisions/diff?from=published&to=current`}
+          title="Not published yet"
+          note={`This is what publishing would change on the site.${form.dirty ? " Your unsaved edits are not in it." : ""}`}
+          same="The saved draft is the same as the published page."
+          onClose={() => setComparing(false)}
+        />
+      )}
       <UnsavedChangesDialog guard={guard} />
     </div>
   );

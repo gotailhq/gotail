@@ -207,33 +207,18 @@ export type SiteRow = {
   root_page_title?: string;
 };
 
-export type RevisionRow = {
+export type Version = {
   id: number;
   created_by: string;
   created_at: string;
   status: "published" | "draft" | "published + draft" | "unpublished";
+  comment?: string;
 };
 
-export type FieldDiff = {
-  field: string;
-  status: "added" | "removed" | "changed" | "blocks_reordered";
-  old: unknown;
-  new: unknown;
-};
-
-// Either page_id or the two snippet fields are set.
-export type RevisionListData = {
-  page_id?: number;
-  snippet_id?: number;
-  snippet_table?: string;
-  latest_revision_id?: number;
-  revisions: RevisionRow[];
-};
-
-export type DiffResult = {
-  from?: number;
-  to?: number;
-  revision_id?: number;
-  has_changes?: boolean;
-  fields: FieldDiff[];
+// One difference between two versions. The texts are ready to be read.
+export type Change = {
+  label: string;
+  status: "added" | "removed" | "changed" | "reordered";
+  old?: string;
+  new?: string;
 };

@@ -12,19 +12,6 @@ import (
 	"github.com/gotailhq/gotail/core/search"
 )
 
-func revisionsOf(t *testing.T, env *testEnv, path string) []map[string]any {
-	t.Helper()
-	w, out := doJSON(t, env, "GET", path+"/revisions", env.admin, nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("revisions of %s: %d %v", path, w.Code, out)
-	}
-	var rows []map[string]any
-	for _, r := range out["revisions"].([]any) {
-		rows = append(rows, r.(map[string]any))
-	}
-	return rows
-}
-
 func TestSnippetRestoreIsASave(t *testing.T) {
 	env := newEnv(t)
 	var saved []string
@@ -123,8 +110,7 @@ func TestPublishingWhatCodeHasChanged(t *testing.T) {
 	if len(rows) != versions+1 {
 		t.Fatalf("%d versions, want one more than %d", len(rows), versions)
 	}
-	_, out := doJSON(t, env, "GET", fmt.Sprintf("%s/revisions/%v/compare", path, rows[0]["id"]), env.admin, nil)
-	if out["has_changes"] != false {
-		t.Errorf("the newest version differs from the live page: %v", out)
+	if got := changesOf(t, env, path, "current", rows[0]["id"]); got != "" {
+		t.Errorf("the newest version differs from the live page:\n%s", got)
 	}
 }
