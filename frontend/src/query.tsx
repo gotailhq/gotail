@@ -23,7 +23,6 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
-// apiKey is the cache key of a GET path.
 export function apiKey(path: string): QueryKey {
   return ["api", path];
 }
@@ -40,16 +39,18 @@ export function useApiQuery<T>(
   });
 }
 
+export const forgetApi = (path: string) => queryClient.removeQueries({ queryKey: apiKey(path) });
+
 // fetchApiQuery is useApiQuery for an event handler.
 export function fetchApiQuery<T>(path: string): Promise<T> {
   return queryClient.fetchQuery({ queryKey: apiKey(path), queryFn: () => api.get<T>(path) });
 }
 
 // invalidateApi marks every cached path with one of these prefixes as stale, and reloads
-// the ones on screen. invalidateApi("/pages") covers the tree and every single page.
+// the ones on screen. invalidateApi("/pages") covers the tree, every page and the search.
 export function invalidateApi(...prefixes: string[]): Promise<void> {
   return Promise.all(
-    prefixes.map((prefix) =>
+    [...prefixes, "/search"].map((prefix) =>
       queryClient.invalidateQueries({
         predicate: (q) => typeof q.queryKey[1] === "string" && (q.queryKey[1] as string).startsWith(prefix),
       })

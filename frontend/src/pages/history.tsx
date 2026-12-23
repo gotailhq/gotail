@@ -178,7 +178,15 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
           }
           same={compared.from === "current" ? `This is what the ${noun} holds now.` : "The two versions are the same."}
           onClose={() => setCompared(null)}
-          action={compared.restores ? { label: "Restore this version", isBusy: busy, run: () => void restore(compared.to) } : undefined}
+          actions={
+            compared.restores
+              ? (changes) => (
+                  <Button isPending={busy} isDisabled={!changes?.length} onPress={() => void restore(compared.to)}>
+                    Restore this version
+                  </Button>
+                )
+              : undefined
+          }
         />
       )}
     </div>

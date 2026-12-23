@@ -647,11 +647,13 @@ export function useActionBarSlot() {
 // edge. Without a shell it renders in place.
 export function FormActionBar({
   children,
+  notice,
   hint,
   secondary,
   destructive,
 }: {
   children: ReactNode;
+  notice?: ReactNode;
   hint?: ReactNode;
   secondary?: ReactNode;
   destructive?: ReactNode;
@@ -683,12 +685,14 @@ export function FormActionBar({
   if (!slot) {
     return (
       <div className="action-bar mt-6 border-t border-border">
+        {notice}
         <div className="flex w-full flex-wrap items-center gap-2 py-3">{row}</div>
       </div>
     );
   }
   return createPortal(
     <div className="action-bar border-t border-border">
+      {notice}
       <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-2 px-4 py-3 sm:px-6 lg:px-8">
         {row}
       </div>

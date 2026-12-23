@@ -85,17 +85,19 @@ func TestReviewWorkflow(t *testing.T) {
 		t.Fatalf("the reviewer opens version %v, want %v", got, seen)
 	}
 	newer := save(editor, "Third") // while it waits
-	refused(moderator, "POST", path+"/approve", map[string]string{"version": seen}, http.StatusConflict, "has changed since you opened it")
-	ok(moderator, "POST", path+"/approve", map[string]string{"version": newer})
+	refused(moderator, "POST", path+"/approve", nil, http.StatusBadRequest, "which version")
+	refused(moderator, "POST", path+"/approve?version="+seen, nil, http.StatusPreconditionFailed, "has changed since you opened it")
+	refused(moderator, "POST", path+"/send-back?version="+seen, map[string]string{"comment": "No"}, http.StatusPreconditionFailed, "has changed since you opened it")
+	ok(moderator, "POST", path+"/approve?version="+newer, nil)
 	if out := ok(editor, "GET", path, nil); out["review"] != nil || out["page"].(map[string]any)["live"] != true {
 		t.Errorf("after the approval: %v, %v", out["review"], out["page"])
 	}
-	refused(moderator, "POST", path+"/approve", map[string]string{"version": newer}, http.StatusBadRequest, "not waiting")
+	refused(moderator, "POST", path+"/approve?version="+newer, nil, http.StatusBadRequest, "not waiting")
 	refused(editor, "POST", path+"/submit", map[string]string{}, http.StatusBadRequest, "nothing to review")
 
 	own := save(moderator, "Fourth")
 	ok(moderator, "POST", path+"/submit", map[string]string{})
-	refused(moderator, "POST", path+"/approve", map[string]string{"version": own}, http.StatusBadRequest, "Somebody else")
+	refused(moderator, "POST", path+"/approve?version="+own, nil, http.StatusBadRequest, "Somebody else")
 	ok(moderator, "POST", path+"/publish", nil)
 	if got := reviews(env.admin); got != "" {
 		t.Errorf("publishing leaves a request open: %s", got)

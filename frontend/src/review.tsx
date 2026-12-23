@@ -3,6 +3,7 @@ import { Button, Label, Modal, TextArea, TextField } from "@heroui/react";
 import { ApiError } from "./api";
 import { PERM, useCan } from "./auth";
 import { formatDateTime, parseServerTime, timeAgo } from "./format";
+import { usePoll } from "./hooks";
 import { CheckIcon, HistoryIcon, ReturnIcon } from "./icons";
 import { useApiQuery } from "./query";
 import type { PageRow, Review } from "./types";
@@ -11,7 +12,9 @@ type Reviewed = PageRow & { request: Review };
 
 // useReviews asks again every minute, so that a new request shows up by itself.
 export function useReviews() {
-  const { data } = useApiQuery<{ waiting: Reviewed[]; sent_back: Reviewed[] }>("/reviews", { enabled: useCan()(PERM.pageView), refetchInterval: 60_000 });
+  const enabled = useCan()(PERM.pageView);
+  const { data, refetch } = useApiQuery<{ waiting: Reviewed[]; sent_back: Reviewed[] }>("/reviews", { enabled });
+  usePoll(() => enabled && refetch(), 60);
   return data;
 }
 

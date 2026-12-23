@@ -7,10 +7,10 @@ import { useCan } from "./auth";
 import { FormActions, ScopedForm } from "./extension-actions";
 import type { ActionResource } from "./extensions";
 import { Field, fieldSections } from "./fields";
-import { useFormState } from "./formstate";
 import { useDocumentTitle, useFailure, useSaveShortcut, useUnsavedChanges } from "./hooks";
 import { TrashIcon } from "./icons";
-import { invalidateApi, useApiQuery } from "./query";
+import { Asked, OthersNotice, useShared } from "./parallel";
+import { forgetApi, invalidateApi } from "./query";
 import { useToast } from "./toast";
 import type { Crumb, FieldView } from "./types";
 import { ActionButton, ConfirmAction, FailureBanner, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "./ui";
@@ -49,12 +49,12 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
 }) {
   const path = id ? `${base}/${id}` : `${base}/new${query}`;
   const can = useCan();
-  const { data, error, refetch } = useApiQuery<D>(path);
+  const lock = (d?: D) => (!id || !d ? "" : perm && !can(perm) ? SEE_ONLY : (whyReadOnly?.(d) ?? ""));
+  const { data, error, refetch, form, submit, others } = useShared<D>(path, noun, (d) => ({ readOnly: lock(d) !== "" }));
+  const readOnly = lock(data);
   const failure = useFailure(null, "");
   const nav = useNavigate();
   const loc = useLocation();
-  const readOnly = !id || !data ? "" : perm && !can(perm) ? SEE_ONLY : (whyReadOnly?.(data) ?? "");
-  const form = useFormState(data?.fields ?? [], { readOnly: readOnly !== "" });
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const otherEdits = !!data && !!isEdited?.(data);
@@ -75,7 +75,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
     setBusy(true);
     failure.clear();
     try {
-      const answer = await form.submit((typed) => (id ? api.put<A>(path, body(typed, data)) : api.post<A>(base, body(typed, data))));
+      const answer = await submit((typed, version) => (id ? api.put<A>(path + version, body(typed, data)) : api.post<A>(base, body(typed, data))));
       toast("ok", saved(answer, form.data));
       await invalidateApi(...invalidates);
       const to = next?.(answer);
@@ -84,7 +84,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
         nav(to, { replace: true });
       }
     } catch (err) {
-      failure.show(err, `Failed to save the ${noun}`);
+      if (!(err instanceof Asked)) failure.show(err, `Failed to save the ${noun}`);
     } finally {
       setBusy(false);
     }
@@ -94,11 +94,12 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   async function remove() {
     await api.del(path);
     toast("ok", `The ${noun} was deleted`);
-    await invalidateApi(...invalidates);
     guard.allow();
+    forgetApi(path);
+    void invalidateApi(...invalidates);
   }
 
-  return { id, noun, data, error, refetch, failure, form, busy, dirty, readOnly, guard, save, remove };
+  return { id, noun, data, error, refetch, failure, form, busy, dirty, readOnly, guard, others, save, remove };
 }
 
 type Props = {
@@ -183,6 +184,7 @@ export function RecordScreen({
           {children}
 
           <FormActionBar
+            notice={<OthersNotice others={record.others} />}
             hint={readOnly ? undefined : dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
             secondary={
               <>

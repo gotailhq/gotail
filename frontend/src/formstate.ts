@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { FieldView } from "./types";
 import type { FormState } from "./fields";
+import { mergeBlocks } from "./mergeblocks";
 
 type Values = Record<string, string>;
 type Flags = Record<string, boolean>;
@@ -35,12 +36,16 @@ function dataOf(s: State): Values {
   return Object.fromEntries(s.fields.map((f) => [f.name, text(f)]));
 }
 
-function load(s: State, fields: FieldView[]): State {
+// load takes a newer record and keeps what was edited. joins also merges lists of blocks.
+function load(s: State, fields: FieldView[], joins = false): State {
   const saved = contentOf(fields);
   if (s.fields.length === 0) return { ...saved, fields, saved };
   const values = merge(s.values, s.saved.values, saved.values);
   // A choice that is no longer offered is gone.
-  for (const f of fields) if (f.kind === "select" && !f.options?.some((o) => o.value === values[f.name])) values[f.name] = saved.values[f.name];
+  for (const f of fields) {
+    if (f.kind === "select" && !f.options?.some((o) => o.value === values[f.name])) values[f.name] = saved.values[f.name];
+    if (f.kind === "stream" && joins) values[f.name] = mergeBlocks(s.saved.values[f.name], s.values[f.name], saved.values[f.name]).value;
+  }
   return { fields, saved, values, checked: merge(s.checked, s.saved.checked, saved.checked) };
 }
 
@@ -67,6 +72,17 @@ export function useFormState(fields: FieldView[], opts: { excludePageId?: number
     setValue: (name, value) => edit((s) => ({ ...s, values: { ...s.values, [name]: value } })),
     setCheckedValue: (name, b) => edit((s) => ({ ...s, checked: { ...s.checked, [name]: b } })),
     data: dataOf(now),
+    loaded: dataOf({ ...now, ...now.saved }),
+    clashes: (newer) => {
+      const next = contentOf(newer);
+      return newer.filter(({ name, kind }) => {
+        const [base, mine, theirs] = [now.saved.values[name], now.values[name], next.values[name]];
+        if (kind === "stream") return mergeBlocks(base, mine, theirs).clash;
+        return mine !== base && theirs !== base && mine !== theirs; // a checkbox has only two values
+      });
+    },
+    join: (newer) => change((s) => load(s, newer, true)),
+    discard: () => change((s) => ({ ...s, ...s.saved })),
     submit: async (send) => {
       const before = latest.current;
       const answer = await send(dataOf(before));

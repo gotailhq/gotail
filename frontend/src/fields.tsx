@@ -18,6 +18,11 @@ export type FormState = {
   setValue: (name: string, value: string) => void;
   setCheckedValue: (name: string, checked: boolean) => void;
   data: Record<string, string>; // as submit sends it: a checkbox is "1" or ""
+  loaded: Record<string, string>; // the same without the unsaved edits
+  // The fields that a newer version changes as well, in the same place.
+  clashes: (newer: FieldView[]) => FieldView[];
+  join: (newer: FieldView[]) => void;
+  discard: () => void;
   // Edits made while send is running stay unsaved edits.
   submit: <T>(send: (body: Record<string, string>) => Promise<T>) => Promise<T>;
   // The page being edited, which its own blocks' page choosers leave out.

@@ -2,9 +2,6 @@ package admin
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"net/http"
 
 	"github.com/gotailhq/gotail/core/page"
@@ -61,13 +58,6 @@ func (s *Server) addReviews(ctx context.Context, rows []pageRow) error {
 	return err
 }
 
-// versionOf tells one content from another, so that a request can say which one it is about.
-func versionOf(fields []FieldView) string {
-	content, _ := json.Marshal(contentSnapshot(fields))
-	sum := sha256.Sum256(content)
-	return hex.EncodeToString(sum[:8])
-}
-
 func (s *Server) apiPageSubmit(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Note string `json:"note"`
@@ -76,6 +66,9 @@ func (s *Server) apiPageSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
+		if err := unchanged(r, pageFormFields(obj)); err != nil {
+			return err
+		}
 		if err := checkPublishable(obj); err != nil {
 			return err
 		}
@@ -97,22 +90,21 @@ func (s *Server) apiPageSendBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
+		if err := unchanged(r, pageFormFields(obj)); err != nil {
+			return err
+		}
 		return s.pages.SendBack(ctx, obj, accountID(ctx), in.Comment)
 	})
 }
 
-// apiPageApprove publishes a waiting page. version names the content that the reviewer
-// has seen: another one is refused.
+// apiPageApprove publishes a waiting page. The version that the reviewer has seen is required.
 func (s *Server) apiPageApprove(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Version string `json:"version"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
-		if in.Version != versionOf(pageFormFields(obj)) {
-			return refusal.Taken("", "The page has changed since you opened it. Please look at it again.")
+		if !r.URL.Query().Has("version") {
+			return refusal.New("Say which version you have looked at.")
+		}
+		if err := unchanged(r, pageFormFields(obj)); err != nil {
+			return err
 		}
 		if err := checkPublishable(obj); err != nil {
 			return err

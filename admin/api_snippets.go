@@ -209,7 +209,13 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"id": reg.ID(inst.Interface()), "title": snippetTitle(reg, inst), "type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
+	id, fields := reg.ID(inst.Interface()), snippetFormFields(reg, inst)
+	changed, err := s.lastChangeOf(r.Context(), snippetContentType(reg.Proto.TableName()), id)
+	if err != nil {
+		s.fail(w, r, "reading the last change", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, H{"id": id, "title": snippetTitle(reg, inst), "type_name": reg.DisplayName, "fields": fields, "version": versionOf(fields), "changed": changed})
 }
 
 func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
@@ -290,7 +296,11 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &vals) {
 		return
 	}
-	if err := bindForm(inst, vals, nil, false); err != nil {
+	err := unchanged(r, snippetFormFields(reg, inst))
+	if err == nil {
+		err = bindForm(inst, vals, nil, false)
+	}
+	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -299,7 +309,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst.Interface()), "")
-	writeJSON(w, http.StatusOK, H{"message": "Snippet saved"})
+	writeJSON(w, http.StatusOK, H{"message": "Snippet saved", "version": versionOf(snippetFormFields(reg, inst))})
 }
 
 func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {

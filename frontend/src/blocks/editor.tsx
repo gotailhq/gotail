@@ -27,7 +27,6 @@ export function BlockEditor({
   onChange: (v: any) => void;
   excludePageId?: number;
 }) {
-  // A script's editor replaces the built-in one.
   const custom = useBlockEditor(view.type);
   if (custom) return <ExtensionBlockEditor spec={custom} value={value} onChange={onChange} />;
 
@@ -205,7 +204,6 @@ export function StreamEditor({
   // The card being dragged. Pointer events are used instead of HTML5 drag-and-drop, whose
   // drag image cannot be styled and is unreliable.
   const [dragUid, setDragUid] = useState<number | null>(null);
-  // The dragged card's size, for the card and its placeholder.
   const [dragSize, setDragSize] = useState<{ w: number; h: number } | null>(null);
   // Cards playing their exit animation, before they are removed.
   const [leaving, setLeaving] = useState<Set<number>>(new Set());
@@ -242,12 +240,10 @@ export function StreamEditor({
   const collapseToken = useRef(0);
 
   // The list was changed from outside, for example by loading the form.
-  useEffect(() => {
-    if (uids.length !== items.length) {
-      setUids(items.map(() => ++uidCounter.current));
-      setCollapsed(new Set());
-    }
-  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (uids.length !== items.length) {
+    setUids(items.map(() => ++uidCounter.current));
+    setCollapsed(new Set());
+  }
 
   const toggleCollapsed = (uid: number) => {
     // A CSS transition moves the cards below, and FLIP would measure them halfway. So it
@@ -282,7 +278,6 @@ export function StreamEditor({
     const seen = new Set<number>();
     const entries: [number, HTMLLIElement][] = [];
     for (const [uid, el] of cardEls.current) {
-      // The pointer places the dragged card.
       if (uid === dragUid) continue;
       entries.push([uid, el]);
     }
@@ -309,7 +304,6 @@ export function StreamEditor({
             })
           );
         } else if (prev === undefined) {
-          // A new card.
           el.classList.add("block-enter");
           el.addEventListener("animationend", () => el.classList.remove("block-enter"), { once: true });
         }
@@ -324,7 +318,6 @@ export function StreamEditor({
     firstPass.current = false;
   });
 
-  // Put the dragged card back under the pointer after every render.
   useLayoutEffect(() => {
     const el = floatRef.current;
     const s = dragStart.current;
@@ -333,7 +326,6 @@ export function StreamEditor({
     el.style.transform = `translate3d(${p.x - s.dx}px, ${p.y - s.dy}px, 0)`;
   });
 
-  // Record the current positions without animating.
   const resyncPrevTops = () => {
     flipOrigins.current.clear();
     if (notOnScreen()) {
@@ -372,7 +364,6 @@ export function StreamEditor({
     captureFlipOrigins();
     setUids((prev) => [...prev, uid]);
     onChange([...items, { type: view.type, value: initialBlockValue(view) }]);
-    // Focus the new block's first input.
     requestAnimationFrame(() => {
       cardEls.current.get(uid)?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select")?.focus();
     });
@@ -381,7 +372,6 @@ export function StreamEditor({
   const removeAt = (uid: number) => {
     if (leaving.has(uid)) return;
     setLeaving((prev) => new Set(prev).add(uid));
-    // Remove it once the exit animation has played.
     window.setTimeout(() => {
       setLeaving((prev) => {
         const next = new Set(prev);

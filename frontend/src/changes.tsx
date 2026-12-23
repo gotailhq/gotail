@@ -2,7 +2,9 @@
 
 import type { ReactNode } from "react";
 import { Button, Chip, Modal } from "@heroui/react";
-import { useApiQuery } from "./query";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api";
+import { apiKey } from "./query";
 import type { Change } from "./types";
 import { ErrorBanner, MutedText } from "./ui";
 import { wordDiff, type Part } from "./worddiff";
@@ -51,17 +53,17 @@ export function ChangeList({ changes }: { changes: Change[] }) {
   );
 }
 
-// ChangesDialog compares two versions. path is the answer of the server's comparison.
-export function ChangesDialog({ path, title, note, same, onClose, action }: {
+// ChangesDialog shows the server's comparison at path, which since gives the older values to.
+export function ChangesDialog({ path, since, title, note, same, onClose, actions }: {
   path: string;
+  since?: Record<string, string>;
   title: string;
   note?: ReactNode;
-  // Said when there is no difference.
   same: string;
   onClose: () => void;
-  action?: { label: string; isBusy: boolean; run: () => void };
+  actions?: (changes?: Change[]) => ReactNode;
 }) {
-  const { data, error } = useApiQuery<{ changes: Change[] }>(path, { staleTime: 0 });
+  const { data, error } = useQuery<{ changes: Change[] }>({ queryKey: [...apiKey(path), since], queryFn: () => (since ? api.post(path, since) : api.get(path)), staleTime: 0 });
   const changes = data?.changes;
   return (
     <Modal isOpen onOpenChange={onClose}>
@@ -80,14 +82,10 @@ export function ChangesDialog({ path, title, note, same, onClose, action }: {
               {changes && changes.length > 0 && <ChangeList changes={changes} />}
             </Modal.Body>
             <Modal.Footer>
-              <Button variant={action ? "ghost" : "primary"} onPress={onClose}>
-                {action ? "Cancel" : "Close"}
+              <Button variant={actions ? "ghost" : "primary"} className={actions && "max-sm:hidden"} onPress={onClose}>
+                {actions ? "Cancel" : "Close"}
               </Button>
-              {action && (
-                <Button isPending={action.isBusy} isDisabled={!changes?.length} onPress={action.run}>
-                  {action.label}
-                </Button>
-              )}
+              {actions?.(changes)}
             </Modal.Footer>
           </Modal.Dialog>
         </Modal.Container>

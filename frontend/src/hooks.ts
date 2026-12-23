@@ -97,6 +97,23 @@ export function useUnsavedChanges(dirty: boolean): UnsavedGuard {
   };
 }
 
+let lastInput = Date.now();
+for (const kind of ["pointerdown", "pointermove", "keydown"]) window.addEventListener(kind, () => (lastInput = Date.now()), true);
+
+// usePoll repeats run while somebody is at the screen: an open tab alone must not keep the session.
+export function usePoll(run: () => unknown, seconds: number) {
+  const latest = useRef(run);
+  useEffect(() => {
+    latest.current = run;
+  });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden && Date.now() - lastInput < 5 * 60_000) latest.current();
+    }, seconds * 1000);
+    return () => clearInterval(timer);
+  }, [seconds]);
+}
+
 // Runs save on Ctrl/Cmd+S. save does not need to be memoized.
 export function useSaveShortcut(save: () => void | Promise<void>) {
   const ref = useRef(save);

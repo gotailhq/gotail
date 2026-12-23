@@ -142,6 +142,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	// The permission depends on the action, so the handler checks it (see bulkPagePerms).
 	s.api("POST", "/admin/api/pages/bulk", s.apiPagesBulk)
 
+	s.api("POST", "/admin/api/pages/{id}/changes", s.apiChangedSince(s.pageHistory), rbac.PermPageView)
 	s.api("GET", "/admin/api/pages/{id}/revisions", s.apiRevisions(s.pageHistory), rbac.PermPageView)
 	s.api("GET", "/admin/api/pages/{id}/revisions/diff", s.apiRevisionDiff(s.pageHistory), rbac.PermPageView)
 	s.api("POST", "/admin/api/pages/{id}/revisions/{revId}/restore", s.apiRevisionRestore(s.pageHistory), rbac.PermPageEdit)
@@ -155,6 +156,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("PUT", "/admin/api/snippets/{table}/{id}", s.apiSnippetUpdate, rbac.PermSnippetEdit)
 	s.api("DELETE", "/admin/api/snippets/{table}/{id}", s.apiSnippetDelete, rbac.PermSnippetDelete)
 
+	s.api("POST", "/admin/api/snippets/{table}/{id}/changes", s.apiChangedSince(s.snippetHistory), rbac.PermSnippetView)
 	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions", s.apiRevisions(s.snippetHistory), rbac.PermSnippetView)
 	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions/diff", s.apiRevisionDiff(s.snippetHistory), rbac.PermSnippetView)
 	s.api("POST", "/admin/api/snippets/{table}/{id}/revisions/{revId}/restore", s.apiRevisionRestore(s.snippetHistory), rbac.PermSnippetEdit)

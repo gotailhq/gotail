@@ -244,8 +244,13 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "reading the review", err)
 		return
 	}
+	changed, err := s.lastChangeOf(r.Context(), draft.ContentType, draft.ID)
+	if err != nil {
+		s.fail(w, r, "reading the last change", err)
+		return
+	}
 	fields := pageFormFields(obj)
-	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": fields, "version": versionOf(fields), "review": review})
+	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": fields, "version": versionOf(fields), "changed": changed, "review": review})
 }
 
 // apiPageUpdate saves a page from raw form values keyed by field name.
@@ -256,6 +261,10 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	var vals map[string]string
 	if !readJSON(w, r, &vals) {
+		return
+	}
+	if err := unchanged(r, pageFormFields(obj)); err != nil {
+		s.saveError(w, r, err)
 		return
 	}
 	b := obj.GetBasePage()
@@ -291,7 +300,11 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.publish(r.Context(), obj); err != nil {
+	err := unchanged(r, pageFormFields(obj))
+	if err == nil {
+		err = s.publish(r.Context(), obj)
+	}
+	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}

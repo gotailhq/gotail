@@ -4,9 +4,9 @@ import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Tabs } f
 import { api, ApiError } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChangesDialog } from "../changes";
-import { invalidateApi, useApiQuery } from "../query";
+import { Asked, OthersNotice, useShared } from "../parallel";
+import { forgetApi, invalidateApi } from "../query";
 import { Field, fieldSections } from "../fields";
-import { useFormState } from "../formstate";
 import { NoteDialog, ReviewBanner } from "../review";
 import type { Crumb, FieldView, PageRow, Review } from "../types";
 import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FailureBanner, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, UnsavedChangesDialog } from "../ui";
@@ -17,7 +17,6 @@ import { publish as publishEvent, Slot, type FormScope } from "../extensions";
 import { FormActions, ScopedForm } from "../extension-actions";
 import { SEE_ONLY } from "../record-form";
 
-// version names the content, so that an approval is about what the reviewer has seen.
 type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null };
 
 // tabsOf groups the fields by tab, in order. The open tab is not in the URL, because
@@ -25,7 +24,6 @@ type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: 
 function tabsOf(fields: FieldView[]): FieldTab[] {
   const tabs: FieldTab[] = [];
   for (const field of fields) {
-    // A field without a tab joins the first one.
     const name = field.tab || tabs[0]?.name || "";
     const existing = tabs.find((t) => t.name === name);
     if (existing) existing.fields.push(field);
@@ -50,7 +48,6 @@ export function PageEditPage() {
   // The tab strip, and the scroll position before a tab switch.
   const strip = useRef<HTMLDivElement>(null);
   const wasAt = useRef<number | null>(null);
-  // The tab with a field that the last failed save blamed.
   const [blamedTab, setBlamedTab] = useState("");
 
   // A shorter tab can clamp the scroll position and leave the tab strip above the screen.
@@ -71,11 +68,9 @@ export function PageEditPage() {
     setOpenTab(name);
   }
 
-  const { data, error, refetch } = useApiQuery<EditData>(`/pages/${id}`);
-  const failure = useFailure(null, "");
-
   // This page cannot be chosen in its own blocks, where it would link to itself.
-  const form = useFormState(data?.fields ?? [], { excludePageId: Number(id) || 0, readOnly });
+  const { data, error, refetch, form, submit, others } = useShared<EditData>(`/pages/${id}`, "page", () => ({ excludePageId: Number(id) || 0, readOnly }));
+  const failure = useFailure(null, "");
   const nav = useNavigate();
   const toast = useToast();
   const guard = useUnsavedChanges(form.dirty);
@@ -102,42 +97,44 @@ export function PageEditPage() {
     setBusy(true);
     failure.clear();
     try {
-      await form.submit((body) => api.put(`/pages/${id}`, body));
+      await submit((body, version) => api.put(`/pages/${id}${version}`, body));
       toast("ok", "Draft saved");
       publishEvent("save", { id, type: data.page.type, data: form.data });
       setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
-      failure.show(err, "Failed to save the draft");
-      if (err instanceof ApiError) openBlamedTab(err.fields);
+      refused("Failed to save the draft")(err);
     } finally {
       setBusy(false);
     }
   }
 
   // act changes the state of the stored draft, so unsaved edits are saved first.
-  async function act(path: string, done: string, body?: (version: string) => unknown) {
+  async function act(path: string, done: string, body?: unknown) {
     if (!data) return;
     setBusy(true);
     failure.clear();
     try {
       let version = data.version;
-      if (form.hasEdits()) ({ version } = await form.submit((edited) => api.put<{ version: string }>(`/pages/${id}`, edited)));
-      await api.post(`/pages/${id}/${path}`, body?.(version) ?? {});
+      if (form.hasEdits()) ({ version } = await submit((edited, seen) => api.put<{ version: string }>(`/pages/${id}${seen}`, edited)));
+      await api.post(`/pages/${id}/${path}?version=${version}`, body ?? {});
       toast("ok", done);
       setBlamedTab("");
+    } catch (err) {
+      if (!(err instanceof Asked)) throw err;
     } finally {
       await invalidateApi("/pages", "/reviews"); // also after a refusal: the draft may be saved
       setBusy(false);
     }
   }
   const refused = (fallback: string) => (err: unknown) => {
+    if (err instanceof Asked) return;
     failure.show(err, fallback);
     if (err instanceof ApiError) openBlamedTab(err.fields);
   };
   const publish = () => act("publish", isLive ? "Changes published" : "Page published").catch(refused("Failed to publish"));
   const unpublish = () => act("unpublish", "Page unpublished").catch(refused("Failed to unpublish"));
-  const approve = () => act("approve", "Approved and published", (version) => ({ version })).catch(refused("Failed to approve"));
+  const approve = () => act("approve", "Approved and published").catch(refused("Failed to approve"));
   const withdraw = () => act("withdraw", "Review withdrawn").catch(refused("Failed to withdraw"));
 
   async function del() {
@@ -145,7 +142,8 @@ export function PageEditPage() {
     await api.del(`/pages/${id}`);
     toast("ok", "Page deleted");
     guard.allow();
-    await invalidateApi("/pages");
+    forgetApi(`/pages/${id}`);
+    void invalidateApi("/pages");
     nav(list);
   }
 
@@ -174,7 +172,6 @@ export function PageEditPage() {
     save: readOnly ? undefined : save,
   };
 
-  // openBlamedTab opens the tab with a field that the API refused.
   function openBlamedTab(names: string[]) {
     const tab = tabs.find((t) => t.fields.some((f) => names.includes(f.name)));
     setBlamedTab(tab?.name ?? "");
@@ -265,6 +262,7 @@ export function PageEditPage() {
       </Tabs>
 
       <FormActionBar
+        notice={<OthersNotice others={others} />}
         hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
         secondary={
           <>
@@ -389,7 +387,7 @@ export function PageEditPage() {
           label="Note for the reviewer (optional)"
           confirmLabel="Submit"
           onClose={() => setAsking(null)}
-          action={(note) => act("submit", "Submitted for review", () => ({ note }))}
+          action={(note) => act("submit", "Submitted for review", { note })}
         />
       )}
       {asking === "send-back" && (
@@ -400,7 +398,7 @@ export function PageEditPage() {
           confirmLabel="Send back"
           required
           onClose={() => setAsking(null)}
-          action={(comment) => act("send-back", "Sent back", () => ({ comment }))}
+          action={(comment) => act("send-back", "Sent back", { comment })}
         />
       )}
       <UnsavedChangesDialog guard={guard} />
