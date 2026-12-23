@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useSettingTypes } from "../blocks/chooserdata";
-import { CardGrid, LinkCard, TypeCard } from "../cards";
+import { CardGrid, LinkCard, typeIcon } from "../cards";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { GlobeIcon, GroupsIcon, HistoryIcon, LinkIcon, SettingsIcon } from "../icons";
 import { useApiQuery } from "../query";
@@ -26,7 +26,9 @@ export function SettingsPage() {
       {types.length > 0 && (
         <CardGrid title="General">
           {types.map((t) => (
-            <TypeCard key={t.table} type={t} to={`/settings/${t.table}`} fallback={<SettingsIcon className="size-4" />} />
+            <LinkCard key={t.table} to={`/settings/${t.table}`} icon={typeIcon(t.icon, <SettingsIcon className="size-4" />)} title={t.display_name}>
+              {t.description}
+            </LinkCard>
           ))}
         </CardGrid>
       )}

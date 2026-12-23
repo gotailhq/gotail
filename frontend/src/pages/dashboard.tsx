@@ -9,7 +9,6 @@ import { useApiQuery } from "../query";
 import { useReviews } from "../review";
 import type { PageRow, Review } from "../types";
 import { ActionButton, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader, PageStatus, SectionTitle } from "../ui";
-import { SnippetCards, useCountedSnippets } from "./snippets-index";
 
 // The API leaves out what the account may not see.
 type Dash = { live_pages?: number; images?: number; documents?: number; edited?: (PageRow & { edited_by: string; edited_at: string })[] };
@@ -20,7 +19,6 @@ export function DashboardPage() {
   useDocumentTitle("Dashboard");
   const { data, error, refetch } = useApiQuery<Dash>("/dashboard", { staleTime: 0 });
   const failure = useFailure(error, "Failed to load the dashboard");
-  const { types } = useCountedSnippets(can(PERM.snippetView));
   const reviews = useReviews();
   return (
     <div>
@@ -79,8 +77,6 @@ export function DashboardPage() {
           )}
         </section>
       )}
-
-      {types && types.length > 0 && <SnippetCards title="Snippets" types={types} />}
     </div>
   );
 }
