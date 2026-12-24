@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"reflect"
 	"sort"
 	"strings"
@@ -179,7 +178,7 @@ func HasPublicTemplate(p PageInterface) bool {
 	if p == nil {
 		return false
 	}
-	_, answers := p.(http.Handler)
+	_, answers := reflect.TypeOf(p).MethodByName("GetContext")
 	return answers || strings.TrimSpace(p.TemplatePath()) != ""
 }
 

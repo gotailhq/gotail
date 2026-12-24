@@ -502,6 +502,7 @@ func (a *App) Config() Config {
 // RegisterPageType registers a page type. All types have to be registered before Setup.
 func (a *App) RegisterPageType(p page.PageInterface) {
 	formfield.CheckMethods(p, reflect.TypeFor[withContext]())
+	formfield.CheckMethods(p, reflect.TypeFor[withPost]())
 	page.RegisterPageType(p)
 }
 

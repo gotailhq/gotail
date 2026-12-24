@@ -10,7 +10,8 @@ import (
 // Visit is a request as the app shows it to page types and blocks.
 type Visit interface {
 	In(ctx context.Context) context.Context
-	Context(p page.PageInterface) (any, error)
+	// Answer is what p does for an HTTP method, or nil. It returns what the template gets.
+	Answer(p page.PageInterface, method string) func() (any, error)
 	Audience() Audience
 }
 
@@ -44,6 +45,11 @@ func (h *Handler) visit(r *http.Request, site page.SiteTree) Visit {
 
 type anybody struct{}
 
-func (anybody) In(ctx context.Context) context.Context    { return ctx }
-func (anybody) Context(p page.PageInterface) (any, error) { return p, nil }
-func (anybody) Audience() Audience                        { return Everybody }
+func (anybody) In(ctx context.Context) context.Context { return ctx }
+func (anybody) Audience() Audience                     { return Everybody }
+func (anybody) Answer(p page.PageInterface, method string) func() (any, error) {
+	if method != http.MethodGet && method != http.MethodHead {
+		return nil
+	}
+	return func() (any, error) { return p, nil }
+}

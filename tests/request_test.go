@@ -235,16 +235,56 @@ func TestARouteHasTheRequest(t *testing.T) {
 	}
 }
 
-type mistaken struct{ front }
+type feed struct {
+	page.BasePage `gorm:"embedded"`
+}
 
-func (mistaken) GetContext(context.Context) any { return nil }
+func (feed) ContentType() string          { return "news.Feed" }
+func (feed) TemplatePath() string         { return "" }
+func (feed) AllowedParentTypes() []string { return nil }
+func (feed) AllowedChildTypes() []string  { return nil }
 
-func TestAWrongGetContextIsRefused(t *testing.T) {
+func (f feed) GetContext(request *gotail.Request) (any, error) {
+	if request.HTTP().FormValue("old") != "" {
+		return gotail.Redirect("/elsewhere"), nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<rss>", f.Title) }), nil
+}
+
+func TestAPageWithoutATemplateAnswers(t *testing.T) {
+	project := newProject(t, gotail.Config{}, nil, &section{}, &feed{})
+	project.publish(project.home, "feed", &feed{})
+	if code, body := project.visit("/feed"); code != 200 || body != "<rss>FEED" {
+		t.Errorf("a visitor gets %d %q", code, body)
+	}
+	w := httptest.NewRecorder()
+	project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/feed?old=1", nil))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/elsewhere" {
+		t.Errorf("a redirect is %d to %q", w.Code, w.Header().Get("Location"))
+	}
+	if _, body := project.visit("/sitemap.xml"); !strings.Contains(body, "/feed<") {
+		t.Errorf("the sitemap lacks the page: %s", body)
+	}
+}
+
+type (
+	wrongContext struct{ front }
+	wrongPost    struct{ front }
+)
+
+func (wrongContext) GetContext(context.Context) any       { return nil }
+func (wrongPost) Post(http.ResponseWriter, *http.Request) {}
+
+func TestAWrongMethodIsRefused(t *testing.T) {
 	project := newProject(t, gotail.Config{Custom: tools{}}, nil, &section{})
-	defer func() {
-		if got := fmt.Sprint(recover()); !strings.Contains(got, "GetContext has to be func(*gotail.Request)") {
-			t.Errorf("registering gives %q", got)
-		}
-	}()
-	project.RegisterPageType(&mistaken{})
+	for want, p := range map[string]page.PageInterface{"GetContext has to be func(*gotail.Request)": &wrongContext{}, "Post has to be func(*gotail.Request)": &wrongPost{}} {
+		func() {
+			defer func() {
+				if got := fmt.Sprint(recover()); !strings.Contains(got, want) {
+					t.Errorf("registering gives %q, want %q", got, want)
+				}
+			}()
+			project.RegisterPageType(p)
+		}()
+	}
 }

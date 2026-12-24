@@ -513,20 +513,26 @@ func (contact) TemplatePath() string         { return "templates/contact.html" }
 func (contact) AllowedParentTypes() []string { return nil }
 func (contact) AllowedChildTypes() []string  { return nil }
 
-func (c *contact) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	form := struct {
-		*contact
-		Sent  bool
-		Error string
-	}{contact: c, Sent: r.FormValue("sent") != ""}
-	if r.Method == http.MethodPost {
-		if r.FormValue("message") != "" {
-			http.Redirect(w, r, c.URL()+"?sent=1", http.StatusSeeOther)
-			return
-		}
-		form.Error = "Say something."
+type contactContext struct {
+	contact
+	Sent  bool
+	Error string
+}
+
+func (c contact) GetContext(request *gotail.Request) (any, error) {
+	return contactContext{contact: c, Sent: request.HTTP().FormValue("sent") != ""}, nil
+}
+
+func (c contact) Post(request *gotail.Request) (any, error) {
+	switch request.HTTP().FormValue("message") {
+	case "":
+		return contactContext{contact: c, Error: "Say something."}, nil
+	case "vcard":
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "BEGIN:VCARD") }), nil
+	case "lost":
+		return nil, page.ErrNotFound
 	}
-	site.Render(w, r, c.TemplatePath(), form)
+	return gotail.Redirect(c.URL() + "?sent=1"), nil
 }
 
 func TestAPageAnswersItsForm(t *testing.T) {
@@ -550,6 +556,8 @@ func TestAPageAnswersItsForm(t *testing.T) {
 		{"POST", "/contact", "message=Ahoy", "same-origin", 303, ""},
 		{"GET", "/contact?sent=1", "", "", 200, `CONTACT: Thank you!`},
 		{"POST", "/contact", "message=Ahoy", "cross-site", 403, "This form was sent from another site.\n"},
+		{"POST", "/contact", "message=vcard", "same-origin", 200, "BEGIN:VCARD"},
+		{"PUT", "/contact", "message=Ahoy", "same-origin", 405, "Method Not Allowed\n"},
 		{"POST", "/news", "message=Ahoy", "same-origin", 405, "Method Not Allowed\n"},
 		{"HEAD", "/news", "", "", 200, "NEWS"},
 		{"GET", "/search", "", "", 200, "3 found"},

@@ -27,7 +27,7 @@ type Request struct {
 	asked atomic.Uint32 // for whom the answer is, as bits of site.Audience
 }
 
-// RequestOf is for a route of your own, and for the ServeHTTP of a page.
+// RequestOf is for a route of your own.
 func RequestOf(r *http.Request) *Request {
 	app := GetApp()
 	where, err := app.pages.SiteForHost(r.Context(), r.Host)
@@ -77,8 +77,19 @@ type withContext interface {
 	GetContext(request *Request) (any, error)
 }
 
-func contextOf(own withContext, r *Request) (any, error) {
-	out, err := own.GetContext(r)
+type withPost interface {
+	Post(request *Request) (any, error)
+}
+
+// Redirect is for GetContext and Post. They can return any other http.Handler too.
+type Redirect string
+
+func (to Redirect) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, string(to), http.StatusSeeOther)
+}
+
+func contextOf(method func(*Request) (any, error), r *Request) (any, error) {
+	out, err := method(r)
 	if v := reflect.ValueOf(out); err == nil && v.Kind() == reflect.Struct {
 		at := reflect.New(v.Type())
 		at.Elem().Set(v)
@@ -101,13 +112,28 @@ func (v visit) In(ctx context.Context) context.Context {
 
 func (v visit) Audience() site.Audience { return site.Audience(v.asked.Load()) }
 
-func (v visit) Context(p page.PageInterface) (any, error) {
-	if own, ok := p.(withContext); ok {
-		if out, err := contextOf(own, v.Request); out != nil || err != nil {
+func (v visit) Answer(p page.PageInterface, method string) func() (any, error) {
+	ask := func(*Request) (any, error) { return nil, nil }
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		if own, ok := p.(withContext); ok {
+			ask = own.GetContext
+		}
+	case http.MethodPost:
+		own, ok := p.(withPost)
+		if !ok {
+			return nil
+		}
+		ask = own.Post
+	default:
+		return nil
+	}
+	return func() (any, error) {
+		if out, err := contextOf(ask, v.Request); out != nil || err != nil {
 			return out, err
 		}
+		return p, nil
 	}
-	return p, nil
 }
 
 func (a *App) blockContext(ctx context.Context, b streamfield.Block) (any, bool, error) {
@@ -120,6 +146,6 @@ func (a *App) blockContext(ctx context.Context, b streamfield.Block) (any, bool,
 		nobody, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
 		r = RequestOf(nobody)
 	}
-	out, err := contextOf(own, r)
+	out, err := contextOf(own.GetContext, r)
 	return out, true, err
 }

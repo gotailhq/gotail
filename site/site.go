@@ -136,7 +136,7 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) { h.servePag
 
 // servePage answers with a live page, or else with a redirect.
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
-	asked, ctx := r, context.WithoutCancel(r.Context()) // the next visitor gets the page from the cache
+	asked, ctx := r, context.WithoutCancel(r.Context())
 	r = r.WithContext(ctx)
 	site, err := h.site(r)
 	if err != nil {
@@ -166,38 +166,59 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	visit := h.visit(asked, site)
 	streamfield.Bind(visit.In(page.Showing(context.Background(), base.ID)), obj)
-	if own, ok := obj.(http.Handler); ok {
+	if !page.HasPublicTemplate(obj) {
+		h.notFound(w, r)
+		return
+	}
+	answer := visit.Answer(obj, r.Method)
+	if answer == nil {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	if r.Method == http.MethodPost {
 		if err := fromSameSite(asked, site); err != nil {
 			h.log().Warn("gotail: site: a form was refused", "path", asked.URL.Path, "origin", asked.Header.Get("Origin"), "error", err)
 			http.Error(w, "This form was sent from another site.", http.StatusForbidden)
 			return
 		}
-		own.ServeHTTP(w, asked)
-		return
+		if limit := h.mediaStore.MaxUploadSize(); limit > 0 {
+			asked.Body = http.MaxBytesReader(w, asked.Body, limit)
+		}
 	}
-	templatePath := strings.TrimSpace(obj.TemplatePath())
-	if templatePath == "" {
-		h.notFound(w, r)
-		return
+	h.writeAnswer(w, asked, site, obj, visit, answer)
+}
+
+// writeAnswer sends what a page answers: its template, or what an http.Handler does instead.
+func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, site page.SiteTree, p page.PageInterface, visit Visit, answer func() (any, error)) {
+	ctx := context.WithoutCancel(r.Context()) // the next visitor gets the page from the cache
+	var tmpl *pageSet
+	var key string
+	if path := strings.TrimSpace(p.TemplatePath()); path != "" {
+		var err error
+		if tmpl, err = h.pageTemplate(path); err != nil {
+			h.serverError(w, r, err)
+			return
+		}
+		if r.Method != http.MethodPost {
+			key = h.pageKey(ctx, p, tmpl, site)
+		}
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
-		return
-	}
-	tmpl, err := h.pageTemplate(templatePath)
-	if err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	key := h.pageKey(ctx, obj, tmpl, site)
-	if body, who, ok := h.cachedPage(asked, key); ok {
+	if body, who, ok := h.cachedPage(r, key); ok {
 		writePage(w, body, who)
 		return
 	}
-	data, err := visit.Context(obj)
+	data, err := answer()
 	if err != nil {
-		h.failed(w, r, fmt.Errorf("%s: GetContext: %w", base.ContentType, err))
+		h.failed(w, r, fmt.Errorf("%s: %w", p.ContentType(), err))
+		return
+	}
+	if own, ok := data.(http.Handler); ok {
+		own.ServeHTTP(w, r)
+		return
+	}
+	if tmpl == nil {
+		h.notFound(w, r)
 		return
 	}
 	body, err := tmpl.render(data)
@@ -205,8 +226,12 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
-	h.storePage(ctx, key, body, visit.Audience())
-	writePage(w, body, visit.Audience())
+	who := visit.Audience()
+	if r.Method == http.MethodPost {
+		who = OneVisitor
+	}
+	h.storePage(ctx, key, body, who)
+	writePage(w, body, who)
 }
 
 // pageCacheTTL is for what code changes in the database, which the key does not see.
@@ -270,7 +295,7 @@ var defaultHandler atomic.Pointer[Handler]
 
 func UseDefault(h *Handler) { defaultHandler.Store(h) }
 
-// Render answers with a template, for a page type with ServeHTTP or a route of your own.
+// Render answers with a template, for a route of your own.
 func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
 	h := defaultHandler.Load()
 	if h == nil {
@@ -290,7 +315,6 @@ func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
 	writePage(w, body, Everybody)
 }
 
-// serveRedirect answers with the path's redirect, and reports whether there was one.
 func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID uint) bool {
 	if h.redirects == nil || siteID == 0 {
 		return false
@@ -315,7 +339,6 @@ func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID u
 func (h *Handler) site(r *http.Request) (page.SiteTree, error) {
 	site, err := h.pages.SiteForHost(r.Context(), r.Host)
 	if errors.Is(err, page.ErrNoSite) || err == nil && (site.RootPath == "" || site.RootPath == page.RootPath) {
-		// The top of the tree is no page, so a site cannot serve it.
 		return site, page.ErrNotFound
 	}
 	return site, err
@@ -380,7 +403,6 @@ func attachment(name, ext string) string {
 	return mime.FormatMediaType("attachment", map[string]string{"filename": name})
 }
 
-// sitemap lists the live pages of the site that have a template.
 func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 	site, err := h.site(r)
 	if err != nil {
