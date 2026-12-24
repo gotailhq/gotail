@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"log/slog"
+	"reflect"
 	"sync/atomic"
 
 	"gorm.io/gorm"
@@ -23,6 +25,9 @@ var defaultDB atomic.Pointer[*gorm.DB]
 
 // Get is the snippet, an empty one when none is chosen: {{.Author.Get.Name}}.
 func (r Ref[T]) Get() (out T, err error) {
+	if t := reflect.TypeFor[T](); t.Kind() == reflect.Pointer {
+		out = reflect.New(t.Elem()).Interface().(T)
+	}
 	db := defaultDB.Load()
 	if r == 0 || db == nil {
 		return out, nil
@@ -59,7 +64,7 @@ func (r Ref[T]) SnippetTable() string {
 	return t.TableName()
 }
 
-// HTML renders the referenced snippet, or nothing when it is unset or fails to render.
+// HTML renders the referenced snippet, or nothing when it is unset. It logs a failure.
 func (r Ref[T]) HTML() template.HTML {
 	if r == 0 {
 		return ""
@@ -71,7 +76,7 @@ func (r Ref[T]) HTML() template.HTML {
 	}
 	out, err := renderer(ctx, r.SnippetTable(), uint(r))
 	if err != nil {
-		return ""
+		slog.Error("gotail: snippet left out", "table", r.SnippetTable(), "id", uint(r), "error", err)
 	}
 	return out
 }

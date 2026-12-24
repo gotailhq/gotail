@@ -170,6 +170,52 @@ func TestTemplatePrintsOneFieldOfASnippet(t *testing.T) {
 	}
 }
 
+type editor struct {
+	ID   uint   `gorm:"primarykey"`
+	Name string `json:"name"`
+}
+
+func (*editor) TableName() string   { return "editors" }
+func (*editor) DisplayName() string { return "Editors" }
+
+type edited struct {
+	page.BasePage `gorm:"embedded"`
+	Editor        snippet.Ref[*editor] `json:"editor"`
+}
+
+func (edited) ContentType() string          { return "news.Edited" }
+func (edited) TemplatePath() string         { return "templates/edited.html" }
+func (edited) AllowedParentTypes() []string { return nil }
+func (edited) AllowedChildTypes() []string  { return nil }
+
+func TestASnippetWithPointerMethods(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&editor{})
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"edited.html":           `by {{.Editor.Get.Name}}, {{.Editor.HTML}}`,
+		"snippets/editors.html": `<b>{{.Nmae}}</b>`,
+	}, &edited{})
+	ada := editor{Name: "Ada"}
+	if err := project.DB().Create(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	for slug, want := range map[string]struct {
+		id   uint
+		text string
+	}{"ada": {ada.ID, "by Ada, "}, "gone": {99, "by , "}, "nobody": {0, "by , "}} {
+		project.publish(project.home, slug, &edited{Editor: snippet.Ref[*editor](want.id)})
+		if code, body := project.visit("/" + slug); code != 200 || body != want.text {
+			t.Errorf("%s: a visitor gets %d %q, want %q", slug, code, body, want.text)
+		}
+	}
+	if !strings.Contains(log.String(), "Nmae") {
+		t.Errorf("the log does not name the mistake in the template: %s", &log)
+	}
+}
+
 type section struct {
 	page.BasePage `gorm:"embedded"`
 	Intro         string `json:"intro"`
