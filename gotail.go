@@ -246,6 +246,7 @@ func New(cfg Config) (*App, error) {
 	snippet.UseDefaultDB(db)
 	page.UseDefaultCache(appCache)
 	rbac.UseDefaultCache(appCache)
+	auth.UseDefaultStore(sessions)
 	page.SetDefaultBaseURL(cfg.BaseURL)
 	richtext.UseDefaultBackend(cfg.RichText)
 	storage := cfg.MediaStorage()

@@ -338,9 +338,8 @@ var (
 Then check the permission in your code:
 
 ```go
-// user is the signed-in *auth.User — or &account.User, where account is your
-// own model embedding it.
-if permissions.PermProductPublish.Allows(user) {
+account, err := auth.UserOf(r) // who is signed in, or nil
+if account != nil && permissions.PermProductPublish.Allows(account.Base()) {
 	// publish the product
 }
 ```

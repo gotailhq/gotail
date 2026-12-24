@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -10,12 +12,10 @@ type contextKey int
 
 const sessionContextKey contextKey = iota
 
-// WithSession returns a context carrying the signed-in session.
 func WithSession(ctx context.Context, s *Session) context.Context {
 	return context.WithValue(ctx, sessionContextKey, s)
 }
 
-// SessionFrom returns the session stored in the request context, or nil.
 func SessionFrom(ctx context.Context) *Session {
 	s, _ := ctx.Value(sessionContextKey).(*Session)
 	return s
@@ -50,4 +50,26 @@ func ClearSessionCookie(w http.ResponseWriter, secure bool) {
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+var defaultStore atomic.Pointer[Store]
+
+// UseDefaultStore sets the process-wide sessions that UserOf asks.
+func UseDefaultStore(s *Store) { defaultStore.Store(s) }
+
+// UserOf is the account that is signed in to the admin, or nil. It is for your own routes.
+func UserOf(r *http.Request) (UserModel, error) {
+	s := defaultStore.Load()
+	cookie, err := r.Cookie(SessionCookieName)
+	if s == nil || err != nil {
+		return nil, nil
+	}
+	sess, err := s.Get(cookie.Value)
+	if errors.Is(err, ErrNoSession) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.users.ByID(r.Context(), sess.UserID)
 }

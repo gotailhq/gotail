@@ -19,8 +19,10 @@ import (
 	"testing"
 
 	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
@@ -252,6 +254,7 @@ func TestBlocksWithTemplates(t *testing.T) {
 	card := blocks.RegisterStructBlock("struct.card",
 		blocks.StructField{Name: "text", Block: blocks.CharBlock{}},
 		blocks.StructField{Name: "big", Block: blocks.BooleanBlock{}},
+		blocks.StructField{Name: "stars", Block: blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Max: blocks.F64(5)})},
 		blocks.StructField{Name: "day", Block: blocks.DateBlock{}},
 		blocks.StructField{Name: "by", Block: byline},
 		blocks.StructField{Name: "photo", Block: blocks.ImageChooserBlock{}},
@@ -263,7 +266,7 @@ func TestBlocksWithTemplates(t *testing.T) {
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"longread.html":             `{{.Body.HTML}}`,
 		"blocks/block_quote.html":   `<q>{{shout .Content}}</q>`,
-		"blocks/struct.card.html":   `<i{{if .big}} big{{end}}>{{.text}} {{.day.Format "2 January"}} {{.by.Name}} {{with .more}}{{.URL}}{{end}}{{.photo.HTML "width-10"}}</i>`,
+		"blocks/struct.card.html":   `<i{{if .big}} big{{end}}>{{.text}} {{if gt .stars 3}}{{.stars}} {{end}}{{.day.Format "2 January"}} {{.by.Name}} {{with .more}}{{.URL}}{{end}}{{.photo.HTML "width-10"}}</i>`,
 		"snippets/authors.html":     `<b>{{.Name}}</b>`,
 		"blocks/image_chooser.html": `<figure>{{.HTML}}</figure>`,
 	}, &longread{})
@@ -277,14 +280,14 @@ func TestBlocksWithTemplates(t *testing.T) {
 		{"type":"char","value":"a & b"},
 		{"type":"image_chooser","value":0},
 		{"type":"byline","value":{"snippet_type":"authors","snippet_id":%d}},
-		{"type":"struct.card","value":{"text":"<Hi>","big":true,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
+		{"type":"struct.card","value":{"text":"<Hi>","big":true,"stars":4,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
 		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31"}},
 		{"type":"struct.fact","value":{"text":"42 & more","big":true}}
 	]}`, ada.ID, ada.ID, project.home.ID), &story.Body); err != nil {
 		t.Fatal(err)
 	}
 	project.publish(project.home, "long", story)
-	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 30 October Ada /</i>` + `<i>Ho 31 October  </i>` +
+	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 4 30 October Ada /</i>` + `<i>Ho 31 October  </i>` +
 		`<div class="fact"><div class="text">42 &amp; more</div></div>`
 	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
@@ -349,6 +352,36 @@ func TestAPageAnswersItsForm(t *testing.T) {
 		project.Handler().ServeHTTP(w, r)
 		if w.Code != tc.code || w.Body.String() != tc.want {
 			t.Errorf("%s %s %q: %d %q, want %d %q", tc.method, tc.path, tc.body, w.Code, w.Body.String(), tc.code, tc.want)
+		}
+	}
+}
+
+func TestARouteKnowsWhoIsSignedIn(t *testing.T) {
+	project := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
+	if _, err := project.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
+		t.Fatal(err)
+	}
+	project.Mux().HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
+		user, err := auth.UserOf(r)
+		if err != nil {
+			t.Error(err)
+		}
+		if user == nil {
+			fmt.Fprint(w, "nobody")
+			return
+		}
+		fmt.Fprint(w, user.Base().FirstName, " ", rbac.PermPageEdit.Allows(user.Base()))
+	})
+	cookie := signIn(t, project.App, "ada@test.dev", "pw-ada-123")
+	for value, want := range map[string]string{"": "nobody", "made-up": "nobody", cookie: "Ada true"} {
+		r := httptest.NewRequest("GET", "/hello", nil)
+		if value != "" {
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: value})
+		}
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, r)
+		if w.Body.String() != want {
+			t.Errorf("with the cookie %q: %q, want %q", value, w.Body.String(), want)
 		}
 	}
 }

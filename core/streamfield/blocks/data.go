@@ -34,6 +34,13 @@ func (b DateTimeBlock) TemplateData(context.Context) (any, error) {
 	return timeIn(b.Value, dateTimeLayouts), nil
 }
 
+func (n *numberInstance) TemplateData(context.Context) (any, error) {
+	if n.Value == nil {
+		return zeroNumberValue(n.kind), nil
+	}
+	return n.Value, nil
+}
+
 var (
 	dateLayouts     = []string{"2006-01-02"}
 	timeLayouts     = []string{"15:04:05", "15:04"}
