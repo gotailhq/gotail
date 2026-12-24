@@ -327,6 +327,58 @@ func TestBlocksWithTemplates(t *testing.T) {
 	}
 }
 
+func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	link := blocks.StructField{Name: "link", Block: blocks.RegisterPageChooser("page_chooser.any", &section{})}
+	stream := blocks.RegisterStreamBlock("stream.all", blocks.CharBlock{}, link.Block, blocks.ImageChooserBlock{})
+	text := blocks.StructField{Name: "text", Block: blocks.CharBlock{}}
+	longreadBlocks = []streamfield.Block{
+		blocks.RegisterStructBlock("struct.careful", text, link),
+		blocks.RegisterStructBlock("struct.careless", text, link),
+		blocks.RegisterStructBlock("struct.typo", text),
+		blocks.RegisterStructBlock("struct.all", text, blocks.StructField{Name: "content", Block: stream}),
+	}
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"section.html":                `{{.Title}}`,
+		"longread.html":               `<main>{{.Body.HTML}}</main>`,
+		"blocks/struct.careful.html":  `<p>{{.text}}{{with .link}} {{.URL}}{{end}}</p>`,
+		"blocks/struct.careless.html": `<p>{{.text}} <a href="{{.link.URL}}">more</a></p>`,
+		"blocks/struct.typo.html":     `<p>{{.txet}}</p>`,
+		"blocks/struct.all.html":      `<div>{{.text}} {{.content}}</div>`,
+	}, &longread{}, &section{})
+	other := &section{}
+	project.publish(project.home, "other", other)
+	story := &longread{}
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[
+		{"type":"struct.careful","value":{"text":"A","link":%[1]d}},
+		{"type":"struct.careless","value":{"text":"B","link":%[1]d}},
+		{"type":"struct.typo","value":{"text":"C"}},
+		{"type":"struct.all","value":{"text":"D","content":{"items":[{"type":"char","value":"E"},{"type":"page_chooser.any","value":%[1]d},{"type":"image_chooser","value":99}]}}}
+	]}`, other.ID), &story.Body); err != nil {
+		t.Fatal(err)
+	}
+	project.publish(project.home, "long", story)
+
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	want := `<main><p>A /other</p><p>B <a href="/other">more</a></p><div>D E<a class="page-link" href="/other">View page</a></div></main>`
+	if code, body := project.visit("/long"); code != 200 || body != want {
+		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
+	}
+	if !strings.Contains(log.String(), "txet") {
+		t.Errorf("the log does not name the wrong field:\n%s", &log)
+	}
+	if err := project.Pages().Unpublish(context.Background(), other); err != nil {
+		t.Fatal(err)
+	}
+	want = `<main><p>A</p><div>D E</div></main>`
+	if code, body := project.visit("/long"); code != 200 || body != want {
+		t.Errorf("with a link to a page that went offline a visitor gets %d\n%s, want\n%s", code, body, want)
+	}
+}
+
 type contact struct {
 	page.BasePage `gorm:"embedded"`
 	Thanks        string `json:"thanks"`

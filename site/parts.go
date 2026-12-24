@@ -11,9 +11,11 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
+const blockTemplates = "templates/blocks/"
+
 // RenderBlock renders a block with templates/blocks/TYPE.html, and reports whether it is there.
 func (h *Handler) RenderBlock(ctx context.Context, b streamfield.Block) (template.HTML, bool, error) {
-	return h.renderPart("templates/blocks/"+b.Type()+".html", func() (any, error) { return streamfield.Data(ctx, b) })
+	return h.renderPart(blockTemplates+b.Type()+".html", func() (any, error) { return streamfield.Data(ctx, b) })
 }
 
 // RenderSnippet does the same with templates/snippets/TABLE.html.
@@ -35,7 +37,10 @@ func (h *Handler) renderPart(path string, data func() (any, error)) (template.HT
 		return "", true, err // nothing is chosen
 	}
 	body, err := set.render(dot)
-	return template.HTML(body), true, err
+	if err != nil {
+		return "", true, err // half of it could leave a tag open
+	}
+	return template.HTML(body), true, nil
 }
 
 type partsState struct {

@@ -3,7 +3,7 @@ package blocks
 import (
 	"context"
 	"errors"
-	"fmt"
+	"log/slog"
 	"time"
 
 	"gorm.io/gorm"
@@ -59,7 +59,11 @@ func timeIn(value string, layouts []string) time.Time {
 func (b RichTextBlock) TemplateData(ctx context.Context) (any, error) { return b.RenderPublic(ctx) }
 func (b RawHTMLBlock) TemplateData(ctx context.Context) (any, error)  { return b.RenderPublic(ctx) }
 func (s *streamInstance) TemplateData(ctx context.Context) (any, error) {
-	return s.RenderPublic(ctx)
+	out, err := s.RenderPublic(ctx)
+	if err != nil {
+		slog.Error("gotail: streamfield: blocks left out", "in", s.typeID, "error", err)
+	}
+	return out, nil
 }
 
 func (c *choiceInstance) TemplateData(context.Context) (any, error) {
@@ -87,19 +91,22 @@ func (c *multiChoiceInstance) TemplateData(context.Context) (any, error) {
 	return chosen, nil
 }
 
+// TemplateData has every field. One that fails is as if it had not been filled in.
 func (s *structInstance) TemplateData(ctx context.Context) (any, error) {
 	data := make(map[string]any, len(s.fields))
 	for _, f := range s.fields {
 		b, err := streamfield.Decode(f.Block, s.vals[f.Name])
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f.Name, err)
+			b = f.Block
 		}
-		if data[f.Name], err = streamfield.Data(ctx, b); err != nil {
-			return nil, fmt.Errorf("%s: %w", f.Name, err)
+		value, failed := streamfield.Data(ctx, b)
+		if err = errors.Join(err, failed); err != nil {
+			slog.Error("gotail: streamfield: a field left out", "in", s.typeID, "field", f.Name, "error", err)
 		}
-		if ref, ok := b.(*snippetRefInstance); ok && data[f.Name] == nil {
-			data[f.Name] = snippet.Empty(ref.Table) // so that {{.author.Name}} prints nothing
+		if ref, ok := b.(*snippetRefInstance); ok && value == nil {
+			value = snippet.Empty(ref.Table) // so that {{.author.Name}} prints nothing
 		}
+		data[f.Name] = value
 	}
 	return data, nil
 }

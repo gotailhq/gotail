@@ -9,6 +9,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"text/template/parse"
 	"time"
 )
@@ -36,25 +37,28 @@ func (h *Handler) isCurrent(s *pageSet) bool {
 	return true
 }
 
-// pageTemplate returns the parsed template of a page, and reads it again after an edit. A
-// file can use any other by name, relative to itself. It extends one by invoking it at its
-// own top level:
+// pageTemplate returns the parsed template of a page, and reads it again after an edit. A file
+// can use any other by name, relative to itself, and extends one by using it at its top level:
 //
 //	{{define "title"}}{{.Title}}{{end}}{{template "layout.html" .}}
 //
-// Every page has its own copy of the files it uses, so its blocks never reach other pages.
+// Its blocks never reach other pages, because every page has its own copy of the files.
 func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	if set, ok := h.templates.Load(path); ok && h.isCurrent(set.(*pageSet)) {
 		return set.(*pageSet), nil
 	}
-	l := loader{h: h, set: template.New("").Funcs(h.funcs), paths: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
+	set := template.New("").Funcs(h.funcs)
+	if strings.HasPrefix(path, blockTemplates) {
+		set.Option("missingkey=error") // {{.}} is a map there, which does not mind a wrong name
+	}
+	l := loader{h: h, set: set, paths: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
 	name := filepath.Base(path)
 	if err := l.load(name, path); err != nil {
 		return nil, err
 	}
-	set := &pageSet{tmpl: l.set.Lookup(name), files: l.files, stamp: fmt.Sprintf("%x", l.content.Sum(nil)[:8])}
-	h.templates.Store(path, set)
-	return set, nil
+	parsed := &pageSet{tmpl: l.set.Lookup(name), files: l.files, stamp: fmt.Sprintf("%x", l.content.Sum(nil)[:8])}
+	h.templates.Store(path, parsed)
+	return parsed, nil
 }
 
 // loader collects the files of one pageSet.
