@@ -100,6 +100,9 @@ func TestEmbeddedStaticFiles(t *testing.T) {
 	if w.Code != http.StatusOK || w.Body.String() != "body{}" || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/css") {
 		t.Errorf("style.css: %d %q %q", w.Code, w.Body, w.Header().Get("Content-Type"))
 	}
+	if kept := w.Header().Get("Cache-Control"); kept != "no-cache" {
+		t.Errorf("a browser may keep a style that has changed: Cache-Control %q", kept)
+	}
 	tag := w.Header().Get("ETag")
 	if again := get("/static/css/style.css", "If-None-Match", tag); tag == "" || again.Code != http.StatusNotModified {
 		t.Errorf("asked again with the tag %q: %d", tag, again.Code)
@@ -113,8 +116,8 @@ func TestEmbeddedStaticFiles(t *testing.T) {
 		}
 	}
 	onDisk(t, "static/css/style.css", "edited")
-	if w := get("/static/css/style.css", "If-None-Match", tag); w.Body.String() != "edited" {
-		t.Errorf("after an edit on the disk: %d %q", w.Code, w.Body)
+	if w := get("/static/css/style.css", "If-None-Match", tag); w.Body.String() != "edited" || w.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("after an edit on the disk: %d %q %v", w.Code, w.Body, w.Header())
 	}
 }
 

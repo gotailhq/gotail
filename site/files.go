@@ -46,7 +46,9 @@ func (h *Handler) readFile(path string) ([]byte, error) {
 
 // serveStaticFile serves a file of the static directory, and reports whether there is one.
 func (h *Handler) serveStaticFile(w http.ResponseWriter, r *http.Request, name string) bool {
+	const askAgain = "no-cache" // or an edited style would show days later
 	if full, ok := h.staticFile(name); ok {
+		w.Header().Set("Cache-Control", askAgain)
 		http.ServeFile(w, r, full)
 		return true
 	}
@@ -72,6 +74,7 @@ func (h *Handler) serveStaticFile(w http.ResponseWriter, r *http.Request, name s
 		}
 		w.Header().Set("ETag", tag.(string))
 	}
+	w.Header().Set("Cache-Control", askAgain)
 	http.ServeFileFS(w, r, static, name)
 	return true
 }
