@@ -7,7 +7,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Card, toast } from "@heroui/react";
 
 import { api } from "./api";
-import { hasPermission, useAuth, useCan, type User } from "./auth";
+import { useAuth, useCan, type User } from "./auth";
 import type { FormState } from "./formstate";
 import { useLatest, useOutside } from "./hooks";
 import { NotFoundPage } from "./pages/not-found";
@@ -294,13 +294,14 @@ for (const [resource, name] of ACTION_NAMES) {
 }
 
 let account: User | null = null;
+let held: (perm?: string) => boolean = () => false;
 let go: (to: string) => void = () => {};
 
 let waiting: ((extras: Extras) => void)[] = [];
 
 export const extras: Extras = {
   api,
-  hasPerm: (perm) => !perm || hasPermission(account, perm),
+  hasPerm: (perm) => held(perm),
   navigate: (to) => go(to),
   toast: (kind, text) => (kind === "ok" ? toast.success(text) : toast.danger(text)),
   ui: { mount: mountReact, react: React },
@@ -321,8 +322,9 @@ export function install(navigate: (to: string) => void) {
   g.queue = [];
 }
 
-export function accountChanged(user: User | null) {
+export function accountChanged(user: User | null, can: (perm?: string) => boolean) {
   account = user;
+  held = can;
   changed(); // hasPerm answers differently now
   if (!user) return;
   const fns = waiting;

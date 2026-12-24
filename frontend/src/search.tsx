@@ -115,7 +115,7 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
                   </div>
                 ) : results.length === 0 ? (
                   <div className="py-8 text-center text-sm text-muted">
-                    {q ? `No matches for “${q}”.` : "Type to search pages, snippets, images and documents."}
+                    {q ? `No matches for “${q}”.` : "Type to search your content, images and documents."}
                   </div>
                 ) : (
                   results.map((r, i) => (

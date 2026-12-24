@@ -2,7 +2,7 @@ import { Component, useEffect, type ReactNode } from "react";
 import { RouterProvider } from "react-router-dom";
 import { Alert, Toast } from "@heroui/react";
 
-import { AuthProvider, useAuth } from "./auth";
+import { AuthProvider, useAuth, useCan } from "./auth";
 import { accountChanged, install } from "./extensions";
 import { Start } from "./opening";
 import { QueryProvider } from "./query";
@@ -39,7 +39,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 
 function Extensions() {
   const { user } = useAuth();
-  useEffect(() => accountChanged(user), [user]);
+  const can = useCan();
+  useEffect(() => accountChanged(user, can), [user]);
   return null;
 }
 

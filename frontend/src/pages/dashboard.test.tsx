@@ -45,4 +45,9 @@ it("shows the project's own types where there are no pages", async () => {
   expect(cards).toEqual(["3Products", "1Orders", "2Images", "0Documents"]);
   const sections = within(screen.getByRole("navigation", { name: "Admin sections" })).getAllByRole("link").map((l) => l.textContent);
   expect(sections).toEqual(["Products", "Orders", "Images", "Documents", "Users", "Settings"]);
+
+  const { hasPerm } = (window as any).gotailAdmin;
+  expect([hasPerm("page:view"), hasPerm("snippet:view")]).toEqual([false, true]);
+  await act(() => router.navigate("/pages"));
+  expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
 });

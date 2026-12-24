@@ -59,13 +59,16 @@ func permissionGroups() []rbac.PermissionGroup {
 
 func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 	groups := permissionGroups()
-	sections := make([]string, 0, len(groups))
+	sections, held := make([]string, 0, len(groups)), 0
 	for _, g := range groups {
+		before := held
 		for _, p := range g.Permissions {
 			if s.enforcer.HasPerm(role.Name, rbac.Perm(p.Key)) {
-				sections = append(sections, g.Label)
-				break
+				held++
 			}
+		}
+		if held > before {
+			sections = append(sections, g.Label)
 		}
 	}
 	return roleRow{
@@ -75,7 +78,7 @@ func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 		Description:     role.Description,
 		IsBuiltIn:       role.IsBuiltIn,
 		UserCount:       users,
-		PermissionCount: len(role.Permissions),
+		PermissionCount: held,
 		SectionCount:    len(sections),
 		Sections:        sections,
 	}

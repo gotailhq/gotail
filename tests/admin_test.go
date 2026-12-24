@@ -681,8 +681,18 @@ func TestAProjectWithoutPages(t *testing.T) {
 	if out := ask("GET", "/settings", ""); out["sites"] != false || out["redirects"] != false || out["groups"] != true {
 		t.Errorf("settings: %v", out)
 	}
+	for _, raw := range ask("GET", "/roles", "")["roles"].([]any) {
+		role := raw.(map[string]any)
+		offered := 0
+		for _, g := range ask("GET", fmt.Sprint("/roles/", role["name"]), "")["permissions"].(map[string]any)["groups"].([]any) {
+			offered += len(g.(map[string]any)["permissions"].([]any))
+		}
+		if role["name"] == "admin" && role["permission_count"] != float64(offered) {
+			t.Errorf("admins have %v permissions of %d", role["permission_count"], offered)
+		}
+	}
 	form := ask("GET", "/roles/editor", "")["permissions"].(map[string]any)
-	if shown := fmt.Sprint(form["groups"]); strings.Contains(shown, "page:") || !strings.Contains(shown, "snippet:edit") {
+	if shown := fmt.Sprint(form["groups"]); strings.Contains(shown, "page") || !strings.Contains(shown, "snippet:edit") {
 		t.Errorf("the form of a group offers %s", shown)
 	}
 	if held := fmt.Sprint(form["selected"]); !strings.Contains(held, "page:edit") {

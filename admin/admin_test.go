@@ -881,8 +881,8 @@ func TestUserProfileRolesAndGuards(t *testing.T) {
 	}
 	role := findUserField(t, out, "role")
 	opts, _ := role["options"].([]any)
-	if len(opts) != len(rbac.RoleNames())+1 {
-		t.Fatalf("role options = %d, want %d (groups + none)", len(opts), len(rbac.RoleNames())+1)
+	if len(opts) != 5 {
+		t.Fatalf("role options = %d, want 4 groups and none", len(opts))
 	}
 	first, _ := opts[0].(map[string]any)
 	if fmt.Sprint(first["value"]) != "" {

@@ -174,7 +174,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
           title={compared.title}
           note={
             compared.restores &&
-            (noun === "page" ? "It becomes the draft of this page. Visitors see it once the page is published. This is what changes in the draft:" : "Every page that uses this entry shows it at once. This is what changes:")
+            (noun === "page" ? "It becomes the draft of this page. Visitors see it once the page is published. This is what changes in the draft:" : "It shows at once wherever the entry is used. This is what changes:")
           }
           same={compared.from === "current" ? `This is what the ${noun} holds now.` : "The two versions are the same."}
           onClose={() => setCompared(null)}

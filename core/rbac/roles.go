@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/cache"
@@ -75,20 +77,6 @@ type roleSeed struct {
 
 func (roleSeed) TableName() string { return "gotail_role_seed_state" }
 
-// seeded reports whether GoTail has already seeded its default groups.
-func (s *Store) seeded() (bool, error) {
-	var n int64
-	if err := s.db.Model(&roleSeed{}).Count(&n).Error; err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
-// markSeeded records that seeding is done, permanently.
-func (s *Store) markSeeded() error {
-	return s.db.Create(&roleSeed{Name: "built-in", CreatedAt: time.Now().UTC()}).Error
-}
-
 var roleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 const MaxRoleNameLength = 50
@@ -111,14 +99,13 @@ func ValidateRoleName(name string) string {
 	return ""
 }
 
-// RoleNames returns the names of the groups GoTail seeds.
-func RoleNames() []string {
-	return []string{RoleViewer, RoleEditor, RoleModerator, RoleAdmin}
-}
-
 // builtInRoles describes the groups seeded into a fresh store.
-func builtInRoles() []Role {
-	return []Role{
+func builtInRoles(pages bool) []Role {
+	editor, viewer := "Looks after content, images and documents.", "Read-only access to content, media and settings."
+	if pages {
+		editor, viewer = "Writes pages and submits them for a review. Looks after snippets, images and documents.", "Read-only access to pages, snippets, media and settings."
+	}
+	roles := []Role{
 		{
 			Name:        RoleAdmin,
 			DisplayName: "Admin",
@@ -129,7 +116,7 @@ func builtInRoles() []Role {
 		{
 			Name:        RoleEditor,
 			DisplayName: "Editor",
-			Description: "Writes pages and submits them for a review. Looks after snippets, images and documents.",
+			Description: editor,
 			IsBuiltIn:   true,
 			Permissions: []Perm{
 				PermAdminAccess,
@@ -154,7 +141,7 @@ func builtInRoles() []Role {
 		{
 			Name:        RoleViewer,
 			DisplayName: "Viewer",
-			Description: "Read-only access to pages, snippets, media and settings.",
+			Description: viewer,
 			IsBuiltIn:   true,
 			Permissions: []Perm{
 				PermAdminAccess,
@@ -163,6 +150,7 @@ func builtInRoles() []Role {
 			},
 		},
 	}
+	return slices.DeleteFunc(roles, func(r Role) bool { return r.Name == RoleModerator && !pages })
 }
 
 // Store reads and writes groups. A write also updates the enforcer, so that it takes
@@ -232,47 +220,35 @@ func (s *Store) policiesChanged() error {
 }
 
 // EnsureStorage migrates the group tables, seeds the default groups on the first run and
-// loads the policies.
-func (s *Store) EnsureStorage() error {
+// loads the policies. Moderators are for a project with pages.
+func (s *Store) EnsureStorage(pages bool) error {
 	if s.db == nil {
 		return errors.New("rbac: no database")
 	}
 	if err := s.db.AutoMigrate(&Role{}, &RolePermission{}, &roleSeed{}); err != nil {
 		return fmt.Errorf("rbac: migrating roles: %w", err)
 	}
-	already, err := s.seeded()
-	if err != nil {
-		return fmt.Errorf("rbac: reading seed state: %w", err)
-	}
-	if !already {
-		if err := s.seedBuiltIns(); err != nil {
-			return err
-		}
-		if err := s.markSeeded(); err != nil {
-			return fmt.Errorf("rbac: recording seed state: %w", err)
+	for _, role := range builtInRoles(pages) {
+		if err := s.seed(role); err != nil {
+			return fmt.Errorf("rbac: seeding role %q: %w", role.Name, err)
 		}
 	}
 	return s.Reload()
 }
 
-// seedBuiltIns inserts the default groups with their permissions.
-func (s *Store) seedBuiltIns() error {
-	for _, want := range builtInRoles() {
-		role := want
-		if err := s.db.Create(&role).Error; err != nil {
-			return fmt.Errorf("rbac: seeding role %q: %w", want.Name, err)
-		}
-		rows := make([]RolePermission, 0, len(want.Permissions))
-		for _, p := range want.Permissions {
-			rows = append(rows, RolePermission{RoleName: want.Name, Permission: p.Key()})
-		}
-		if len(rows) > 0 {
-			if err := s.db.Create(&rows).Error; err != nil {
-				return fmt.Errorf("rbac: seeding permissions of %q: %w", want.Name, err)
+func (s *Store) seed(role Role) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		for _, row := range []any{&roleSeed{Name: role.Name}, &role} {
+			if made := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(row); made.Error != nil || made.RowsAffected == 0 {
+				return made.Error
 			}
 		}
-	}
-	return nil
+		rows := make([]RolePermission, len(role.Permissions))
+		for i, p := range role.Permissions {
+			rows[i] = RolePermission{RoleName: role.Name, Permission: p.Key()}
+		}
+		return tx.Create(&rows).Error
+	})
 }
 
 // Reload rebuilds the enforcer's policies from the stored groups.

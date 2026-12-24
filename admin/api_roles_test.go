@@ -55,7 +55,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Fatalf("roles list: %d %s", w.Code, w.Body.String())
 	}
 	byName := roleNamesOf(t, out)
-	for _, name := range rbac.RoleNames() {
+	for _, name := range []string{rbac.RoleViewer, rbac.RoleEditor, rbac.RoleModerator, rbac.RoleAdmin} {
 		row, ok := byName[name]
 		if !ok {
 			t.Fatalf("seeded group %q missing from the list: %v", name, out)
@@ -67,8 +67,8 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 			t.Errorf("group %q lacks a label/description: %v", name, row)
 		}
 	}
-	if len(byName) != len(rbac.RoleNames()) {
-		t.Fatalf("groups list has %d entries, want %d: %v", len(byName), len(rbac.RoleNames()), byName)
+	if len(byName) != 4 {
+		t.Fatalf("groups list has %d entries, want 4: %v", len(byName), byName)
 	}
 
 	w, out = doJSON(t, env, "GET", "/admin/api/permissions", env.admin, nil)

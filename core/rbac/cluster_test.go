@@ -18,7 +18,7 @@ func TestPermissionChangeReachesAnotherInstance(t *testing.T) {
 	a := NewStore(db, enA).UseCache(shared)
 	b := NewStore(db, enB).UseCache(shared)
 	for _, s := range []*Store{a, b} {
-		if err := s.EnsureStorage(); err != nil {
+		if err := s.EnsureStorage(true); err != nil {
 			t.Fatal(err)
 		}
 	}

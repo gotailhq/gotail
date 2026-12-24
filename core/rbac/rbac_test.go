@@ -3,6 +3,7 @@ package rbac_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func setup(t *testing.T) *storeEnv {
 	db := testutil.NewTestDB(t, &auth.User{})
 	en := rbac.NewEnforcer()
 	sto := rbac.NewStore(db, en)
-	if err := sto.EnsureStorage(); err != nil {
+	if err := sto.EnsureStorage(true); err != nil {
 		t.Fatal(err)
 	}
 	return &storeEnv{db: db, en: en, sto: sto}
@@ -51,8 +52,8 @@ func TestBuiltInRolesSeeded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(roles) != len(rbac.RoleNames()) {
-		t.Fatalf("seeded %d groups, want %d", len(roles), len(rbac.RoleNames()))
+	if len(roles) != 4 {
+		t.Fatalf("seeded %d groups, want 4", len(roles))
 	}
 	for _, r := range roles {
 		if !r.IsBuiltIn {
@@ -66,7 +67,7 @@ func TestBuiltInRolesSeeded(t *testing.T) {
 		}
 	}
 
-	if err := env.sto.EnsureStorage(); err != nil {
+	if err := env.sto.EnsureStorage(true); err != nil {
 		t.Fatal(err)
 	}
 	again, err := env.sto.Roles()
@@ -265,7 +266,7 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 	}
 
 	// A server restart runs the seeding path again.
-	if err := env.sto.EnsureStorage(); err != nil {
+	if err := env.sto.EnsureStorage(true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.sto.Role(rbac.RoleViewer); !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -291,6 +292,32 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 	}
 	if again.IsBuiltIn || len(again.Permissions) != 1 {
 		t.Errorf("recreated group = %+v, want a plain group with one permission", again)
+	}
+}
+
+func TestModeratorsComeWithThePages(t *testing.T) {
+	sto := rbac.NewStore(testutil.NewTestDB(t, &auth.User{}), nil)
+	for _, c := range []struct {
+		pages bool
+		want  string
+	}{{false, "admin editor viewer"}, {true, "admin editor moderator viewer"}} {
+		if err := sto.EnsureStorage(c.pages); err != nil {
+			t.Fatal(err)
+		}
+		roles, err := sto.Roles()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range roles {
+			got = append(got, r.Name)
+			if !c.pages && strings.Contains(r.Description, "page") {
+				t.Errorf("without pages, %s: %s", r.Name, r.Description)
+			}
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("groups with pages %v: %v, want %s", c.pages, got, c.want)
+		}
 	}
 }
 
@@ -381,7 +408,7 @@ func TestDeletedAccountsDoNotCount(t *testing.T) {
 	defer auth.ResetUserModel()
 	db := testutil.NewTestDB(t, &softAccount{})
 	sto := rbac.NewStore(db, rbac.NewEnforcer())
-	if err := sto.EnsureStorage(); err != nil {
+	if err := sto.EnsureStorage(true); err != nil {
 		t.Fatal(err)
 	}
 	last := &softAccount{User: auth.User{Email: "last@test.dev", PasswordHash: "x", Role: rbac.RoleModerator}}

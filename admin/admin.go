@@ -62,7 +62,7 @@ type Server struct {
 // search and nil redirects means no redirects: their routes are not registered.
 func NewServer(db *gorm.DB, sessions *auth.Store, enforcer *rbac.Enforcer, pages *page.Store, mediaStore *media.Store, siteName string, indexer *search.Indexer, redirects *redirect.Store) *Server {
 	roleStore := rbac.NewStore(db, enforcer)
-	if err := roleStore.EnsureStorage(); err != nil {
+	if err := roleStore.EnsureStorage(page.AnyPageType()); err != nil {
 		panic("gotail: " + err.Error())
 	}
 	s := &Server{

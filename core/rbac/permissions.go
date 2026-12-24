@@ -54,10 +54,10 @@ var (
 	SectionAdmin    = RegisterGroupsSection("admin", "Admin", "Whether an account may use this admin at all.")
 	SectionAudit    = RegisterGroupsSection("audit", "Audit", "The history of who changed what.")
 	SectionPages    = RegisterGroupsSection("pages", "Pages", "The page tree: creating, editing, publishing and deleting pages.")
-	SectionSnippets = RegisterGroupsSection("snippets", "Snippets", "Reusable content managed outside the page tree.")
+	SectionSnippets = RegisterGroupsSection("snippets", "Snippets", "The entries of your own types, such as authors or products.")
 	SectionMedia    = RegisterGroupsSection("media", "Media", "The image and document libraries.")
 	SectionUsers    = RegisterGroupsSection("users", "Users", "Accounts that can sign in to this admin.")
-	SectionSettings = RegisterGroupsSection("settings", "Settings", "Project settings, groups and sites.")
+	SectionSettings = RegisterGroupsSection("settings", "Settings", "Groups, and the settings of the project.")
 )
 
 // The permissions that GoTail declares.
@@ -92,8 +92,8 @@ var (
 	PermUserView   = SectionUsers.Add("user:view", "See the list of accounts.")
 	PermUserManage = SectionUsers.Add("user:manage", "Create accounts, and change their names, groups and access.")
 
-	PermSettingsView = SectionSettings.Add("settings:view", "Open Settings, including groups and sites.")
-	PermSettingsEdit = SectionSettings.Add("settings:edit", "Change groups, sites and project settings.")
+	PermSettingsView = SectionSettings.Add("settings:view", "Open Settings, including the groups.")
+	PermSettingsEdit = SectionSettings.Add("settings:edit", "Change groups and everything else in Settings.")
 )
 
 // AllPermissions lists every registered permission, in catalog order.

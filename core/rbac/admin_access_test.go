@@ -9,7 +9,7 @@ import (
 
 func TestDefaultGroupsCanUseTheAdmin(t *testing.T) {
 	env := setup(t)
-	for _, name := range rbac.RoleNames() {
+	for _, name := range []string{rbac.RoleViewer, rbac.RoleEditor, rbac.RoleModerator, rbac.RoleAdmin} {
 		role, err := env.sto.Role(name)
 		if err != nil {
 			t.Fatal(err)

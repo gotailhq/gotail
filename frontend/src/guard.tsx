@@ -6,7 +6,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { EmptyState, PageHeader } from "./ui";
 import { LockIcon } from "./icons";
-import { hasPermission, PERM, useAuth } from "./auth";
+import { hasPermission, PERM, useAuth, useCan } from "./auth";
+import { NotFoundPage } from "./pages/not-found";
 import { useDocumentTitle } from "./hooks";
 
 const reasons: Record<string, string> = {
@@ -96,7 +97,8 @@ export function ForbiddenPage({ perm }: { perm?: string }) {
 
 export function RequirePermission({ perm, children }: { perm: string; children: ReactNode }) {
   const { user, loading } = useAuth();
+  const can = useCan();
   if (loading) return null;
-  if (!hasPermission(user, perm)) return <ForbiddenPage perm={perm} />;
-  return children;
+  if (can(perm)) return children;
+  return hasPermission(user, perm) ? <NotFoundPage /> : <ForbiddenPage perm={perm} />;
 }
