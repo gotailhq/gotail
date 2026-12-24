@@ -42,9 +42,13 @@ describe("the sign-in screen", () => {
   });
 });
 
+const here = window.location.origin;
+
 it.each([
-  ["?next=/archive", "/archive"],
-  ["?next=%2Farchive%3Fpage%3D2%23old", "/archive?page=2#old"],
+  ["?next=/archive", here + "/archive"],
+  ["?next=%2Farchive%3Fpage%3D2%23old", here + "/archive?page=2#old"],
+  ["?next=/.//evil.example/", here + "//evil.example/"],
+  ["?next=/x/..//evil.example/", here + "//evil.example/"],
   ["?next=https://evil.example/", ""],
   ["?next=//evil.example/", ""],
   ["?next=/%5Cevil.example/", ""],

@@ -16,7 +16,7 @@ export function siteAddress(search: string): string {
   const next = new URLSearchParams(search).get("next");
   if (!next || !URL.canParse(next, window.location.origin)) return "";
   const url = new URL(next, window.location.origin);
-  return url.origin === window.location.origin ? url.pathname + url.search + url.hash : "";
+  return url.origin === window.location.origin ? url.href : "";
 }
 
 export function LoginPage() {
