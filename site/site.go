@@ -27,6 +27,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/redirect"
 	"github.com/gotailhq/gotail/core/seo"
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 // Handler serves public content.
@@ -164,6 +165,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
+	streamfield.Bind(page.Showing(context.Background(), base.ID), obj)
 	if own, ok := obj.(http.Handler); ok {
 		if err := fromSameSite(asked, site); err != nil {
 			h.log().Warn("gotail: site: a form was refused", "path", asked.URL.Path, "origin", asked.Header.Get("Origin"), "error", err)

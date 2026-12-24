@@ -2,6 +2,8 @@ package page
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -41,6 +43,20 @@ func (p BasePage) Home() (PageInterface, error) {
 // FindLive is the page with an ID, of its own type, or nil when it is not online.
 func FindLive(id uint) (PageInterface, error) {
 	return livePage(func(q *gorm.DB) *gorm.DB { return q.Where("id = ?", id) })
+}
+
+type showing struct{} // the key of the pages that are being shown, one inside the other
+
+// Showing is ctx for the blocks on a page. It is done already when that page would be shown
+// inside itself.
+func Showing(ctx context.Context, id uint) context.Context {
+	outer, _ := ctx.Value(showing{}).([]uint)
+	if slices.Contains(outer, id) {
+		ctx, stop := context.WithCancelCause(ctx)
+		stop(fmt.Errorf("page %d would be shown inside itself", id))
+		return ctx
+	}
+	return context.WithValue(ctx, showing{}, append(slices.Clone(outer), id))
 }
 
 func livePage(which func(q *gorm.DB) *gorm.DB) (PageInterface, error) {

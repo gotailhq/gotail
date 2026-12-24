@@ -2,8 +2,10 @@ package site
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +30,9 @@ func (h *Handler) renderPart(path string, data func() (any, error)) (template.HT
 	if h.modTime(path).IsZero() {
 		return "", false, nil
 	}
+	if runtime.Callers(maxFrames, make([]uintptr, 1)) > 0 {
+		return "", true, fmt.Errorf("%s: too much inside each other", path)
+	}
 	set, err := h.pageTemplate(path)
 	if err != nil {
 		return "", true, err
@@ -42,6 +47,9 @@ func (h *Handler) renderPart(path string, data func() (any, error)) (template.HT
 	}
 	return template.HTML(body), true, nil
 }
+
+// maxFrames ends templates that show each other forever. One takes some 30 frames.
+const maxFrames = 600
 
 type partsState struct {
 	at    time.Time

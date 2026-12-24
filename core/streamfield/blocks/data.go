@@ -138,7 +138,9 @@ func (d *documentChooserInstance) TemplateData(ctx context.Context) (any, error)
 }
 
 // TemplateData is the page, of its own type, or nil when it is not online.
-func (b PageChooserBlock) TemplateData(context.Context) (any, error) { return livePage(b.PageID) }
+func (b PageChooserBlock) TemplateData(ctx context.Context) (any, error) {
+	return livePage(ctx, b.PageID)
+}
 
 func (p *pageChooserInstance) TemplateData(ctx context.Context) (any, error) {
 	if p.PageID != 0 {
@@ -146,23 +148,28 @@ func (p *pageChooserInstance) TemplateData(ctx context.Context) (any, error) {
 			return nil, refusal(err)
 		}
 	}
-	return livePage(p.PageID)
+	return livePage(ctx, p.PageID)
 }
 
-func livePage(id uint) (any, error) {
-	if p, err := page.FindLive(id); p != nil || err != nil {
-		return p, err
+func livePage(ctx context.Context, id uint) (any, error) {
+	p, err := page.FindLive(id)
+	if p == nil || err != nil {
+		return nil, err
 	}
-	return nil, nil
+	streamfield.Bind(page.Showing(ctx, id), p)
+	return p, nil
 }
 
-func (c *snippetRefInstance) TemplateData(context.Context) (any, error) {
+func (c *snippetRefInstance) TemplateData(ctx context.Context) (any, error) {
 	if c.SnippetID == 0 {
 		return nil, nil
 	}
 	row, err := snippet.Find(c.Table, c.SnippetID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
+	}
+	if err == nil {
+		streamfield.Bind(ctx, row)
 	}
 	return row, err
 }

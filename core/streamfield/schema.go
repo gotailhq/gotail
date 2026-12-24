@@ -1,6 +1,7 @@
 package streamfield
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -21,8 +22,8 @@ type BlockList interface {
 type Schema[T BlockList] struct {
 	Items []TypedBlock `json:"items"`
 
-	// Caches derived from T; not serialized.
-	allowedList []Block `json:"-"`
+	allowedList []Block // cached from T
+	ctx         context.Context
 }
 
 // TypedBlock is one stored item: a block type and its raw JSON payload.
@@ -30,8 +31,7 @@ type TypedBlock struct {
 	Type  string          `json:"type"`
 	Value json.RawMessage `json:"value"`
 
-	// resolved caches the decoded block.
-	resolved Block `json:"-"`
+	resolved Block // cached
 }
 
 // Resolved lazily deserializes and returns the concrete block for this item.
@@ -62,8 +62,7 @@ func decodeBlock(b Block, raw json.RawMessage) (Block, error) {
 	return b, nil
 }
 
-// Decode reads a stored payload into a copy of declared, so that a declared
-// blocks.CharBlock{MaxLength: 5} keeps its limit.
+// Decode reads a payload into a copy of declared, which keeps limits such as MaxLength.
 func Decode(declared Block, payload json.RawMessage) (Block, error) {
 	return decodeBlock(cloneBlock(declared), payload)
 }
@@ -89,8 +88,7 @@ func blockOf(list []Block, blockType string) (Block, bool) {
 	return nil, false
 }
 
-// cloneBlock copies a prototype, so that decoding never writes into one that is
-// shared across requests.
+// cloneBlock copies a prototype, so that decoding never writes into a shared one.
 func cloneBlock(proto Block) Block {
 	t := concreteType(proto)
 	if reflect.TypeOf(proto).Kind() == reflect.Pointer {
@@ -111,8 +109,7 @@ func (s *Schema[T]) allowedBlocks() []Block {
 	return s.allowedList
 }
 
-// AllowedBlocks returns the schema's allowed block prototypes. The value receiver
-// lets forms call it on fields that are not pointers.
+// AllowedBlocks returns the prototypes of the blocks that the schema allows.
 func (s Schema[T]) AllowedBlocks() []Block { return s.allowedBlocks() }
 
 // Rewrite puts what fn returns in place of the payload of every block.

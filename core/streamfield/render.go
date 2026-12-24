@@ -7,6 +7,7 @@ import (
 	"html"
 	"html/template"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync/atomic"
 )
@@ -54,9 +55,34 @@ func Data(ctx context.Context, b Block) (any, error) {
 	return b, nil
 }
 
+// In sets the context that HTML gives to the blocks. HTML is empty once that is done.
+func (s *Schema[T]) In(ctx context.Context) { s.ctx = ctx }
+
+// Bind does so for every StreamField in v, a pointer to a struct.
+func Bind(ctx context.Context, v any) { bind(ctx, reflect.ValueOf(v).Elem()) }
+
+func bind(ctx context.Context, v reflect.Value) {
+	for i := range v.NumField() {
+		if f := v.Type().Field(i); !f.IsExported() {
+			continue
+		} else if s, ok := v.Field(i).Addr().Interface().(interface{ In(context.Context) }); ok {
+			s.In(ctx)
+		} else if f.Anonymous && f.Type.Kind() == reflect.Struct {
+			bind(ctx, v.Field(i))
+		}
+	}
+}
+
 // HTML is RenderPublic for templates: {{.Body.HTML}}. It logs the blocks that fail.
-func (s Schema[T]) HTML() template.HTML {
-	out, err := s.RenderPublic(context.Background())
+func (s Schema[T]) HTML() (out template.HTML) {
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	err := context.Cause(ctx)
+	if err == nil {
+		out, err = s.RenderPublic(ctx)
+	}
 	if err != nil {
 		slog.Error("gotail: streamfield: blocks left out", "error", err)
 	}

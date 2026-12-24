@@ -431,6 +431,70 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 	}
 }
 
+type friend struct {
+	ID     uint                `gorm:"primarykey"`
+	Name   string              `json:"name"`
+	Friend snippet.Ref[friend] `json:"friend"`
+}
+
+func (friend) TableName() string   { return "friends" }
+func (friend) DisplayName() string { return "Friends" }
+
+func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&friend{})
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	longreadBlocks = []streamfield.Block{
+		blocks.CharBlock{},
+		blocks.RegisterPageChooser("page_chooser.show", &longread{}),
+		blocks.RegisterSnippetChooser("friend", &friend{}),
+	}
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"longread.html":                 `{{.Title}}: {{.Body.HTML}}`,
+		"blocks/page_chooser.show.html": `<a href="{{.URL}}">{{.Body.HTML}}</a>`,
+		"snippets/friends.html":         `{{.Name}}{{.Friend.HTML}}`,
+	}, &longread{})
+	one, two, three := &longread{}, &longread{}, &longread{}
+	for slug, p := range map[string]*longread{"one": one, "two": two, "three": three} {
+		project.publish(project.home, slug, p)
+	}
+	ada := friend{Name: "A"}
+	if err := project.DB().Create(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	ada.Friend = snippet.Ref[friend](ada.ID)
+	if err := project.DB().Save(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[*longread]string{
+		one:   fmt.Sprintf(`{"items":[{"type":"char","value":"1"},{"type":"page_chooser.show","value":%[1]d},{"type":"page_chooser.show","value":%[1]d},{"type":"page_chooser.show","value":%[2]d}]}`, one.ID, two.ID),
+		two:   fmt.Sprintf(`{"items":[{"type":"char","value":"2"},{"type":"page_chooser.show","value":%d}]}`, one.ID),
+		three: fmt.Sprintf(`{"items":[{"type":"friend","value":{"snippet_type":"friends","snippet_id":%d}}]}`, ada.ID),
+	} {
+		if err := json.Unmarshal([]byte(body), &p.Body); err != nil {
+			t.Fatal(err)
+		}
+		if err := project.Pages().Publish(context.Background(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	want := `ONE: 1<a href="/one"></a><a href="/one"></a><a href="/two">2<a href="/one"></a></a>`
+	if code, body := project.visit("/one"); code != 200 || body != want {
+		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
+	}
+	if !strings.Contains(log.String(), "inside itself") {
+		t.Errorf("the log does not say what is missing: %s", &log)
+	}
+	if code, body := project.visit("/three"); code != 200 || !strings.HasPrefix(body, "THREE: AAAA") {
+		t.Errorf("a visitor gets %d %.200s", code, body)
+	}
+}
+
 type contact struct {
 	page.BasePage `gorm:"embedded"`
 	Thanks        string `json:"thanks"`
