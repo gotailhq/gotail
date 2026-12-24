@@ -43,16 +43,22 @@
 .command code { flex: 1; min-width: 0; padding: .8rem .2rem .8rem 1rem; font: 500 max(15px, .9375rem)/1.3 var(--code); white-space: nowrap; }
 .command code:last-child { padding-right: 1rem; }
 
-.copy { flex: none; display: grid; place-items: center; width: 44px; height: 42px; padding: 0; border: 0; border-radius: .7rem; background: none; color: inherit; }
-.copy svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
-.copy:hover { background: var(--pale); }
+.copy { flex: none; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; color: inherit; }
+.copy::before { content: ""; grid-area: 1 / 1; width: 36px; height: 36px; border-radius: 8px; }
+.copy svg { grid-area: 1 / 1; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.copy:hover { color: var(--blue); }
+.copy:hover::before { background: var(--pale); }
+.copy:focus-visible { outline: 0; }
+.copy:focus-visible::before { outline: 3px solid var(--blue); }
 
 .code { position: relative; border: 5px solid var(--bright); border-radius: 1.1rem; background: var(--deepest); color: var(--white); }
 .code pre { overflow-x: auto; padding: 1rem 1.4rem 1.1rem; border-radius: 1rem; font: 500 max(15px, .9375rem)/1.75 var(--code); tab-size: 4; scrollbar-width: thin; scrollbar-color: var(--sky) transparent; }
 .code code { font: inherit; }
 .code .k { color: var(--sky); }
-.code .copy { position: absolute; right: .4rem; bottom: .4rem; background: var(--deepest); }
-.code .copy:hover { background: var(--navy); }
+.code .copy { position: absolute; right: .2rem; bottom: .2rem; border-radius: 1rem; background: var(--deepest); }
+.code .copy:hover { color: var(--light); }
+.code .copy:hover::before { background: var(--navy); }
+.code .copy:focus-visible::before { outline-color: var(--pink); }
 
 /* 2  The drawing --------------------------------------------------------- */
 
@@ -375,7 +381,7 @@ button.line, label.line { cursor: pointer; }
   .surface .bar { gap: 18px; }
   .surface .bar > a:nth-child(3), .surface .bar > a:nth-child(4) { display: none; }
   .command code { padding: .6rem 0 .6rem .8rem; letter-spacing: -.02em; line-height: 1.45; white-space: normal; }
-  .command .copy { width: 42px; }
+  .command .copy { width: 46px; }
   .card { justify-self: stretch; width: auto; margin-inline: -.75rem; }
   .shot figcaption { letter-spacing: -.03em; }
   /* The form right below the struct: one sees a field close. */
