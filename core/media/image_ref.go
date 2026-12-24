@@ -36,10 +36,13 @@ func (r ImageRef) Get() (ImageModel, error) {
 		return NewImage(), nil
 	}
 	m, err := s.ImageByID(context.Background(), uint(r))
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return NewImage(), nil
+	if err == nil {
+		return m, nil
 	}
-	return m, err
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = nil
+	}
+	return NewImage(), err
 }
 
 // picture fails only for a filter that is not one.

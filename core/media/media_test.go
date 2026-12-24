@@ -444,3 +444,24 @@ func TestRenditionsManySpecs(t *testing.T) {
 		t.Errorf("%d rows, want %d", n, len(specs))
 	}
 }
+
+func TestAReferenceNeverGivesNothing(t *testing.T) {
+	db := testutil.NewTestDB(t, &media.Image{}, &media.Document{})
+	media.UseDefaultStore(media.NewStore(db, media.NewLocalBackend(t.TempDir())))
+	defer media.UseDefaultStore(nil)
+	for _, broken := range []bool{false, true} {
+		if broken {
+			if err := db.Migrator().DropTable(&media.Image{}, &media.Document{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		image, err := media.ImageRef(7).Get()
+		if image == nil || image.Base().ID != 0 || (err != nil) != broken {
+			t.Errorf("broken %v: image %v, %v", broken, image, err)
+		}
+		document, err := media.DocumentRef(7).Get()
+		if document == nil || document.Base().ID != 0 || (err != nil) != broken {
+			t.Errorf("broken %v: document %v, %v", broken, document, err)
+		}
+	}
+}

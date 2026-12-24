@@ -44,8 +44,11 @@ func (r DocumentRef) Get() (DocumentModel, error) {
 		return NewDocument(), nil
 	}
 	m, err := s.DocumentByID(context.Background(), uint(r))
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return NewDocument(), nil
+	if err == nil {
+		return m, nil
 	}
-	return m, err
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = nil
+	}
+	return NewDocument(), err
 }
