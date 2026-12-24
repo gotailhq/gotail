@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -615,6 +616,23 @@ func TestAPageAnswersItsForm(t *testing.T) {
 		project.Handler().ServeHTTP(w, r)
 		if w.Code != tc.code || w.Body.String() != tc.want {
 			t.Errorf("%s %s %q: %d %q, want %d %q", tc.method, tc.path, tc.body, w.Code, w.Body.String(), tc.code, tc.want)
+		}
+		if allowed := map[string]string{"/contact": "GET, HEAD, POST", "/news": "GET, HEAD"}[tc.path]; tc.code == 405 && w.Header().Get("Allow") != allowed {
+			t.Errorf("%s %s: Allow is %q, want %q", tc.method, tc.path, w.Header().Get("Allow"), allowed)
+		}
+	}
+}
+
+func TestAFormThatIsTooLarge(t *testing.T) {
+	project := newProject(t, gotail.Config{MaxUploadSize: 20}, map[string]string{"contact.html": `{{.Error}}`}, &contact{})
+	project.publish(project.home, "contact", &contact{})
+	for message, want := range map[string]int{"Ahoy": 303, "Ahoy, is anybody there?": 413} {
+		r := httptest.NewRequest("POST", "/contact", strings.NewReader("message="+url.QueryEscape(message)))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%q gets %d %q, want %d", message, w.Code, w.Body, want)
 		}
 	}
 }

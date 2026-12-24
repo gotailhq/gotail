@@ -172,7 +172,11 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	answer := visit.Answer(obj, r.Method)
 	if answer == nil {
-		w.Header().Set("Allow", "GET, HEAD")
+		allowed := "GET, HEAD"
+		if visit.Answer(obj, http.MethodPost) != nil {
+			allowed += ", POST"
+		}
+		w.Header().Set("Allow", allowed)
 		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
@@ -183,6 +187,10 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if limit := h.mediaStore.MaxUploadSize(); limit > 0 {
+			if asked.ContentLength > limit {
+				http.Error(w, "This form is too large.", http.StatusRequestEntityTooLarge)
+				return
+			}
 			asked.Body = http.MaxBytesReader(w, asked.Body, limit)
 		}
 	}
