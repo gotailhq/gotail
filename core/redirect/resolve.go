@@ -124,5 +124,5 @@ func (s *Store) urlFrom(ctx context.Context, siteID uint, target *page.BasePage)
 			return url
 		}
 	}
-	return target.GetURL()
+	return target.URL()
 }

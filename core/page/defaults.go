@@ -13,7 +13,7 @@ import (
 // These process-wide defaults give a URL to pages that no Store stamped, such as those
 // read with plain GORM.
 
-// UseDefaultDB sets the database GetURL asks when a page has no URL base.
+// UseDefaultDB sets the database URL asks when a page has no URL base.
 func UseDefaultDB(db *gorm.DB) { defaultDB.Store(&db) }
 
 // SetDefaultBaseURL sets the public base URL for pages that have no URL base.
@@ -22,7 +22,7 @@ func SetDefaultBaseURL(baseURL string) {
 	defaultSites.Store(nil)
 }
 
-// UseDefaultCache sets the cache that tells new Stores and GetURL about site changes.
+// UseDefaultCache sets the cache that tells new Stores and URL about site changes.
 func UseDefaultCache(c cache.Cache) { defaultGens.Store(cache.NewGenerations(c)) }
 
 // defaultSiteStamp is SiteStamp without a Store.

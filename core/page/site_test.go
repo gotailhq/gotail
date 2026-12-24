@@ -231,7 +231,7 @@ func TestEnsureDefaultSiteChangesURLs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return p.GetURL()
+		return p.URL()
 	}
 	if got := url(); got != "/home" {
 		t.Fatalf("URL without a site = %q", got)

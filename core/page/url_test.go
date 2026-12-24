@@ -9,7 +9,7 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-func TestGetURL(t *testing.T) {
+func TestURL(t *testing.T) {
 	store, root := newTestStore(t)
 	ctx := context.Background()
 	store.SetBaseURL("https://example.com")
@@ -32,11 +32,11 @@ func TestGetURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetURL() != "/blog" {
-		t.Errorf("GetURL = %q, want /blog", got.GetURL())
+	if got.URL() != "/blog" {
+		t.Errorf("URL = %q, want /blog", got.URL())
 	}
-	if got.GetAbsoluteURL() != "https://example.com/blog" {
-		t.Errorf("GetAbsoluteURL = %q", got.GetAbsoluteURL())
+	if got.AbsoluteURL() != "https://example.com/blog" {
+		t.Errorf("AbsoluteURL = %q", got.AbsoluteURL())
 	}
 
 	kids := []*SectionPage{}
@@ -60,29 +60,29 @@ func TestGetURL(t *testing.T) {
 	}
 	for _, c := range children {
 		want := "/blog/" + c.Slug
-		if c.GetURL() != want {
-			t.Errorf("child %s GetURL = %q, want %q", c.Slug, c.GetURL(), want)
+		if c.URL() != want {
+			t.Errorf("child %s URL = %q, want %q", c.Slug, c.URL(), want)
 		}
 	}
 
 	// A hand-built page falls back to the cached site root.
 	var handMade page.BasePage
 	handMade.Path = page.Path("root.blog")
-	if got := handMade.GetURL(); got != "/blog" {
+	if got := handMade.URL(); got != "/blog" {
 		t.Errorf("a hand-built page reports URL %q, want /blog (the fallback "+
 			"should resolve the default site's root)", got)
 	}
-	if got := handMade.GetAbsoluteURL(); got != "https://example.com/blog" {
-		t.Errorf("GetAbsoluteURL = %q, want the configured base URL prefixed", got)
+	if got := handMade.AbsoluteURL(); got != "https://example.com/blog" {
+		t.Errorf("AbsoluteURL = %q, want the configured base URL prefixed", got)
 	}
 
 	outside := page.BasePage{Path: page.Path("elsewhere.page")}
-	if got := outside.GetURL(); got != "" {
+	if got := outside.URL(); got != "" {
 		t.Errorf("a page outside the site root reports %q, want empty", got)
 	}
 }
 
-func TestGetURLInTemplate(t *testing.T) {
+func TestURLInTemplate(t *testing.T) {
 	store, root := newTestStore(t)
 	ctx := context.Background()
 
@@ -102,7 +102,7 @@ func TestGetURLInTemplate(t *testing.T) {
 	}
 
 	tmpl, err := template.New("menu").Parse(
-		`{{range .}}<a href="{{.GetURL}}">{{.Title}}</a>{{end}}`)
+		`{{range .}}<a href="{{.URL}}">{{.Title}}</a>{{end}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestGetURLInTemplate(t *testing.T) {
 	}
 }
 
-func TestGetURLFollowsSiteChange(t *testing.T) {
+func TestURLFollowsSiteChange(t *testing.T) {
 	store, root := newTestStore(t)
 	ctx := context.Background()
 
@@ -146,8 +146,8 @@ func TestGetURLFollowsSiteChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetURL() != "/child" {
-		t.Fatalf("URL under the home site = %q, want /child", got.GetURL())
+	if got.URL() != "/child" {
+		t.Fatalf("URL under the home site = %q, want /child", got.URL())
 	}
 
 	// Re-point the default site at the child itself: it now serves "/".
@@ -164,8 +164,8 @@ func TestGetURLFollowsSiteChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetURL() != "/" {
+	if got.URL() != "/" {
 		t.Errorf("URL after re-pointing the site = %q, want / (the cached "+
-			"site root was not invalidated)", got.GetURL())
+			"site root was not invalidated)", got.URL())
 	}
 }

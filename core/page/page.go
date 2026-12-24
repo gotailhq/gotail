@@ -59,9 +59,9 @@ type urlBase struct {
 	absolute bool
 }
 
-// GetURL returns the page's public URL: its path on the site ("/" for the root page), or
+// URL returns the page's public URL: its path on the site ("/" for the root page), or
 // the whole address in a project with several sites. A page outside every site has none.
-func (p BasePage) GetURL() string {
+func (p BasePage) URL() string {
 	from := p.urlSource()
 	path := RelativeURL(from.root, p.Path)
 	if path == "" || !from.absolute {
@@ -70,8 +70,8 @@ func (p BasePage) GetURL() string {
 	return from.base + path
 }
 
-// GetAbsoluteURL returns the page's whole address, or GetURL when no base URL is set.
-func (p BasePage) GetAbsoluteURL() string {
+// AbsoluteURL returns the page's whole address, or URL when no base URL is set.
+func (p BasePage) AbsoluteURL() string {
 	from := p.urlSource()
 	path := RelativeURL(from.root, p.Path)
 	if path == "" {

@@ -23,9 +23,9 @@ type scaffoldPageData struct {
 	NoIndex         bool
 }
 
-func (p scaffoldPageData) GetAbsoluteURL() string { return "http://localhost:8080/" }
+func (p scaffoldPageData) AbsoluteURL() string { return "http://localhost:8080/" }
 
-func (p scaffoldPageData) GetURL() string { return "/" }
+func (p scaffoldPageData) URL() string { return "/" }
 
 func TestParseInitArgs(t *testing.T) {
 	for _, tc := range []struct {
@@ -319,7 +319,7 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 		`{{if .NoIndex}}`,
 		`{{.OGTitle}}`,
 		`{{.OGDescription}}`,
-		`{{.GetAbsoluteURL}}`,
+		`{{.AbsoluteURL}}`,
 		`rel="canonical"`,
 		`content="noindex, follow"`,
 		`property="og:`,

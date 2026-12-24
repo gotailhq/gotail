@@ -94,7 +94,7 @@ func (s *Store) URLs(ctx context.Context, ids ...uint) (map[uint]string, error) 
 	}
 	s.stampURLs(ctx, pages)
 	for _, p := range pages {
-		urls[p.ID] = p.GetURL()
+		urls[p.ID] = p.URL()
 	}
 	return urls, nil
 }

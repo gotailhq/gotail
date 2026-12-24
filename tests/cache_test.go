@@ -55,7 +55,7 @@ func TestPageURLReflectsSiteChange(t *testing.T) {
 	other := mkPage(t, store, home, "Other", "other")
 
 	// Prime the cache.
-	if got := other.GetURL(); got != "/other" {
+	if got := other.URL(); got != "/other" {
 		t.Fatalf("initial URL = %q, want /other", got)
 	}
 
@@ -72,7 +72,7 @@ func TestPageURLReflectsSiteChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reloaded.GetURL(); got != "/" {
+	if got := reloaded.URL(); got != "/" {
 		t.Errorf("URL after re-pointing the default site = %q, want / â€” the "+
 			"cached site was not invalidated", got)
 	}

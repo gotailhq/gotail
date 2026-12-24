@@ -133,7 +133,7 @@ func rowOf(p *page.BasePage) pageRow {
 		Title:                 p.Title,
 		Type:                  p.ContentType,
 		TypeLabel:             page.TypeLabel(p.ContentType),
-		URL:                   p.GetURL(),
+		URL:                   p.URL(),
 		Live:                  p.Live,
 		HasUnpublishedChanges: p.HasUnpublishedChanges,
 		NumChild:              p.NumChild,
@@ -173,7 +173,7 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, H{
 		"crumbs":     crumbs,
-		"parent_url": parent.GetURL(),
+		"parent_url": parent.URL(),
 		"fields": []FieldView{
 			{Name: "parent", Label: "Parent page", Kind: "page", Value: strconv.FormatUint(uint64(id), 10), Required: true, IsParent: true},
 			{Name: "content_type", Label: "Page type", Kind: "select", Options: types, Required: true},

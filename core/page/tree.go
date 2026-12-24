@@ -452,12 +452,12 @@ func (s *Store) urlOf(ctx context.Context, id uint) string {
 	if err != nil {
 		return ""
 	}
-	return p.GetURL()
+	return p.URL()
 }
 
 // reportMove runs the after_move hooks when p's URL is no longer oldURL.
 func (s *Store) reportMove(ctx context.Context, p PageInterface, oldURL string) {
-	if newURL := p.GetBasePage().GetURL(); newURL != oldURL {
+	if newURL := p.GetBasePage().URL(); newURL != oldURL {
 		RunAfterMove(s.hookContext(ctx), p, oldURL, newURL)
 	}
 }

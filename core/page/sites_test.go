@@ -25,11 +25,11 @@ func TestURLsWithSeveralSites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := stored.GetURL(); got != url {
-			t.Errorf("GetURL of %s = %q, want %q", p.Slug, got, url)
+		if got := stored.URL(); got != url {
+			t.Errorf("URL of %s = %q, want %q", p.Slug, got, url)
 		}
-		if got := stored.GetAbsoluteURL(); got != absolute {
-			t.Errorf("GetAbsoluteURL of %s = %q, want %q", p.Slug, got, absolute)
+		if got := stored.AbsoluteURL(); got != absolute {
+			t.Errorf("AbsoluteURL of %s = %q, want %q", p.Slug, got, absolute)
 		}
 	}
 	check(about.GetBasePage(), "/about", "https://main.example/about")

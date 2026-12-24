@@ -21,7 +21,7 @@ func TestAfterMove(t *testing.T) {
 
 	var moves []string
 	hooks.AfterMove(func(_ context.Context, p *SectionPage, from, to string) error {
-		moves = append(moves, p.Intro+": "+from+" -> "+to+" = "+p.GetURL())
+		moves = append(moves, p.Intro+": "+from+" -> "+to+" = "+p.URL())
 		return nil
 	})
 	expect := func(step string, want ...string) {
@@ -75,7 +75,7 @@ func TestURLsFollowTheSiteRoot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return p.GetURL()
+		return p.URL()
 	}
 	if got := url(); got != "/child" {
 		t.Fatalf("before: %q", got)

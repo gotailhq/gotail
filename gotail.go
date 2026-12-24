@@ -745,7 +745,7 @@ func (a *App) resolvePageURL(ctx context.Context, id uint) (string, error) {
 	if err != nil || !base.Live {
 		return "", fmt.Errorf("page %d is not live", id)
 	}
-	return base.GetURL(), nil
+	return base.URL(), nil
 }
 
 // ensureRootAndSite gives an empty page tree its abstract root, a published homepage and

@@ -347,8 +347,8 @@ func TestAPIOnlyMode(t *testing.T) {
 	if home.ContentType != "webtest.APIOnlyPage" {
 		t.Errorf("homepage type = %q, want the registered API-only type", home.ContentType)
 	}
-	if got := home.GetURL(); got != "/" {
-		t.Errorf("homepage GetURL() = %q, want /", got)
+	if got := home.URL(); got != "/" {
+		t.Errorf("homepage URL() = %q, want /", got)
 	}
 
 	if w := doGet("/admin/"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<div id="root">`) {

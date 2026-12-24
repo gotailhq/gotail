@@ -101,7 +101,7 @@ func newRedirectRow(site page.Site, rd redirect.Redirect, pages map[uint]page.Ba
 			row.Broken = true
 			return row
 		}
-		row.ToURL = p.GetURL()
+		row.ToURL = p.URL()
 		return row
 	}
 	row.ToKind = "url"
