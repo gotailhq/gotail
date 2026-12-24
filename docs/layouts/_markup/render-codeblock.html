@@ -1,4 +1,5 @@
 {{- /* ```go {file="models/story.go"} puts the name of the file above the code; `at` says where in it the lines belong.
+       for="Gin" is an example for one router. The same example for the others stands right beside it.
        Four colours are enough: k keyword or tag, t type or template field, s string, c comment. */ -}}
 {{- $raw := strings.TrimRight "\n" .Inner }}{{ range seq 3 }}{{ if not (findRE `(?m)^[^\t\n]` $raw 1) }}{{ $raw = replaceRE `(?m)^\t` "" $raw }}{{ end }}{{ end -}}
 {{- $code := transform.Highlight $raw (.Type | default "text") | string -}}
@@ -15,6 +16,6 @@
   {{- $code = replaceRE (index . 0) (index . 1) $code -}}
 {{- end -}}
 {{- if eq .Type "sh" }}{{ $code = replaceRE `(?m)^([\w./-]+)` `<span class="k">$1</span>` (htmlEscape $raw) }}{{ end -}}
-<figure class="code{{ if not .Attributes.file }} bare{{ end }}">{{ with .Attributes.file }}<figcaption>{{ . }}{{ with $.Attributes.at }} <span>{{ . }}</span>{{ end }}</figcaption>{{ end }}
+<figure class="code{{ if not .Attributes.file }} bare{{ end }}"{{ with index .Attributes "for" }} data-for="{{ . }}"{{ end }}>{{ with index .Attributes "for" }}{{ partial "routers.html" (dict "on" .) }}{{ end }}{{ with .Attributes.file }}<figcaption>{{ . }}{{ with $.Attributes.at }} <span>{{ . }}</span>{{ end }}</figcaption>{{ end }}
 <pre tabindex="0"><code>{{ strings.TrimRight "\n" $code | safeHTML }}</code></pre>
 {{ if .Type }}<button class="copy" type="button">Copy</button>{{ end }}</figure>

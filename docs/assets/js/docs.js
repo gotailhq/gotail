@@ -20,6 +20,28 @@ for (const button of $$(".copy")) button.addEventListener("click", async () => {
 });
 
 
+/* Examples for several routers. One click shows all of them for another one, and the example that was clicked stays where it is. */
+
+if ($(".which")) {
+  const page = document.documentElement, press = () => $$(".which button").forEach((b) => b.setAttribute("aria-pressed", b.value === page.dataset.router));
+  const same = (box, name) => {
+    while (box.previousElementSibling?.dataset.for) box = box.previousElementSibling;
+    while (box.dataset.for !== name) box = box.nextElementSibling;
+    return box;
+  };
+  for (const button of $$(".routers button")) button.addEventListener("click", () => {
+    if (button.value === page.dataset.router) return;
+    const before = button.getBoundingClientRect().top, box = button.closest("[data-for]");
+    page.dataset.router = button.value; press();
+    try { localStorage.router = button.value; } catch { /* then it is for this visit */ }
+    if (!box) return;
+    const now = $(`button[value="${button.value}"]`, same(box, button.value));
+    scrollBy({ top: now.getBoundingClientRect().top - before, behavior: "instant" }); now.focus({ preventScroll: true });
+  });
+  press();
+}
+
+
 /* The list of all pages: the bite is in view, also when the window is lower than the list */
 
 {

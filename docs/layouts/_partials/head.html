@@ -16,6 +16,8 @@
 <link rel="icon" href="{{ "gotail-mark.svg" | relURL }}">
 {{ range slice "fredoka" "figtree" }}<link rel="preload" href="{{ printf "fonts/%s.woff2" . | relURL }}" as="font" type="font/woff2" crossorigin>
 {{ end }}
+{{- if .Params.routers }}<script>{ const known = ["net/http", "Gin", "chi", "Echo"], one = (r) => known.find((k) => k.toLowerCase() === r?.toLowerCase()); let kept; try { kept = localStorage.router; } catch {} document.documentElement.dataset.router = one(new URLSearchParams(location.search).get("router")) ?? one(kept) ?? "net/http"; }</script>
+{{ end }}
 {{- $name := cond .IsHome "landing" "docs" -}}
 {{- $css := slice (resources.Get "css/base.css") -}}
 {{- if .IsHome }}{{ $css = $css | append (resources.Get "css/landing.css") }}{{ else }}{{ range resources.Match "css/docs/*.css" }}{{ $css = $css | append . }}{{ end }}{{ end -}}

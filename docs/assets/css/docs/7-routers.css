@@ -1,0 +1,37 @@
+/* Examples for several routers. The script in the head says which one is shown; without scripts all of them are there. */
+html[data-router="net/http"] [data-for]:not([data-for="net/http"]),
+html[data-router="Gin"] [data-for]:not([data-for="Gin"]),
+html[data-router="chi"] [data-for]:not([data-for="chi"]),
+html[data-router="Echo"] [data-for]:not([data-for="Echo"]),
+[data-for="net/http"] + [data-for="net/http"] > .routers,
+[data-for="Gin"] + [data-for="Gin"] > .routers,
+[data-for="chi"] + [data-for="chi"] > .routers,
+[data-for="Echo"] + [data-for="Echo"] > .routers { display: none; }
+.docs [data-for="net/http"] + [data-for="net/http"],
+.docs [data-for="Gin"] + [data-for="Gin"],
+.docs [data-for="chi"] + [data-for="chi"],
+.docs [data-for="Echo"] + [data-for="Echo"] { margin-top: 10px; }
+
+.routers { display: inline-flex; gap: 2px; }
+.routers button { padding: 5px 13px; border: 0; border-radius: 30px; background: none; color: inherit; font: 600 15px/1.5 var(--text); }
+.docs .code > .routers { margin: 13px 100px 0 13px; color: var(--sky); }
+.docs .code > .routers button:hover { color: var(--white); }
+.docs .code > .routers [aria-pressed=true] { background: var(--blue); color: var(--white); }
+.docs .code[data-for] figcaption { padding-top: 11px; }
+
+.which { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 26px; font-size: 17px; }
+.which .routers { padding: 4px; border-radius: 30px; background: var(--pale); }
+.which .routers button { padding: 6px 16px; }
+.which .routers button:hover { background: var(--light); }
+.which .routers [aria-pressed=true], .which .routers [aria-pressed=true]:hover { background: var(--navy); color: var(--white); }
+@media (scripting: none) { .which { display: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-router] [data-for] pre { animation: example .22s ease-out; }
+}
+@keyframes example { from { opacity: 0; transform: translateY(5px); } }
+
+@media (max-width: 860px) {
+  .docs .code > .routers { gap: 0; margin: 13px 86px 0 9px; }
+  .docs .routers button { padding-inline: clamp(8px, 3vw, 13px); }
+}

@@ -4,6 +4,9 @@
 {{- with .CurrentSection.Params.book }}<p class="book"><a href="{{ $.CurrentSection.RelPermalink }}">{{ . }}</a></p>{{ end }}
     <h1>{{ .Title }}</h1>
     <div class="intro">{{ index $parts 0 | safeHTML }}</div>
+{{- if .Params.routers }}
+    <p class="which">Examples for {{ partial "routers.html" (dict "on" "net/http") }}</p>
+{{- end }}
 {{ range $i, $part := after 1 $parts }}{{ $two := split $part "</h2>" }}
     <section class="step">
       {{- if lt $i (len $things) }}

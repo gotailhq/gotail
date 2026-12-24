@@ -40,6 +40,7 @@ var (
 	fences = regexp.MustCompile("(?ms)^```[\\w-]* *(\\{[^\\n]*\\})?\\n(.*?)^```$")
 	file   = regexp.MustCompile(`file="([^"]+)"`)
 	place  = regexp.MustCompile(`at="((?:[^"\\]|\\.)*)"`)
+	router = regexp.MustCompile(`for="([^"]+)"`)
 	weight = regexp.MustCompile(`(?m)^weight: (\d+)$`)
 )
 
@@ -89,10 +90,24 @@ func (f fence) write(t *testing.T, dir string) {
 	}
 }
 
-func follow(t *testing.T, dir string, pages ...string) {
+// routers are those that some examples are for, with what they need.
+var routers = []struct {
+	name    string
+	modules []string
+}{
+	{"net/http", nil},
+	{"Gin", []string{"github.com/gin-gonic/gin@v1.12.0", "github.com/gin-contrib/cors@v1.7.12"}},
+	{"chi", []string{"github.com/go-chi/chi/v5@v5.5.0", "github.com/go-chi/cors@v1.2.2"}},
+	{"Echo", []string{"github.com/labstack/echo/v5@v5.5.0"}},
+}
+
+func follow(t *testing.T, dir, with string, pages ...string) {
 	t.Helper()
 	for _, page := range pages {
 		for _, m := range fences.FindAllStringSubmatch(read(t, page), -1) {
+			if is := router.FindStringSubmatch(m[1]); is != nil && is[1] != with {
+				continue
+			}
 			if name := file.FindStringSubmatch(m[1]); name != nil {
 				f := fence{from: page, file: name[1], code: m[2]}
 				if at := place.FindStringSubmatch(m[1]); at != nil {
@@ -139,18 +154,69 @@ func TestTheCodeInTheDocsWorks(t *testing.T) {
 	dir := cmp.Or(os.Getenv("TUTORIAL_DIR"), filepath.Join(t.TempDir(), "harbour"))
 	goIn(t, "..", "run", "./cmd/gotail", "init", dir, "--site-name", "The Harbour Post")
 	until, _ := strconv.Atoi(cmp.Or(os.Getenv("TUTORIAL_UNTIL"), "99"))
+	with := cmp.Or(os.Getenv("TUTORIAL_ROUTER"), "net/http")
 	chapters := inOrder(t, "tutorial/[a-z]*")
 	for _, chapter := range chapters[:min(until, len(chapters))] {
-		follow(t, dir, chapter)
+		follow(t, dir, with, chapter)
+	}
+	for _, r := range routers {
+		if until < 99 && r.name != with {
+			continue
+		}
+		copied := dir
+		if r.name != with {
+			copied = filepath.Join(t.TempDir(), "harbour")
+			if err := os.CopyFS(copied, os.DirFS(dir)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r.modules != nil {
+			goIn(t, copied, append([]string{"get"}, r.modules...)...)
+		}
+		if r.name != with {
+			follow(t, copied, r.name, docs+"guides/api.md")
+		}
 	}
 	if until < 99 {
 		if also := os.Getenv("TUTORIAL_ALSO"); also != "" {
-			follow(t, dir, strings.Split(also, ",")...)
+			follow(t, dir, with, strings.Split(also, ",")...)
 		}
 		return
 	}
-	follow(t, dir, append(inOrder(t, "guides/*"), inOrder(t, "reference/[a-z]*.md")...)...)
-	follow(t, dir, docs+"start/install.md")
+	follow(t, dir, with, append(inOrder(t, "guides/*"), inOrder(t, "reference/[a-z]*.md")...)...)
+	follow(t, dir, with, docs+"start/install.md")
+}
+
+// The switch above an example shows one router at a time, so every example needs all of them.
+func TestExamplesForEveryRouter(t *testing.T) {
+	text := read(t, docs+"guides/api.md")
+	var names []string
+	for _, r := range routers {
+		names = append(names, r.name)
+	}
+	var has []string
+	end, examples := 0, 0
+	check := func() {
+		if has != nil && !slices.Equal(has, names) {
+			t.Errorf("an example is for %v, want %v", has, names)
+		}
+		has = nil
+	}
+	for _, m := range fences.FindAllStringSubmatchIndex(text, -1) {
+		if strings.TrimSpace(text[end:m[0]]) != "" {
+			check()
+		}
+		end = m[1]
+		if is := router.FindStringSubmatch(text[m[0]:m[1]]); is == nil {
+			check()
+		} else if len(has) == 0 || has[len(has)-1] != is[1] {
+			has, examples = append(has, is[1]), examples+1
+		}
+	}
+	check()
+	if examples == 0 {
+		t.Error("there are no examples for a router")
+	}
 }
 
 func headings(t *testing.T, page string) []string {

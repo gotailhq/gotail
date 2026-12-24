@@ -2,24 +2,22 @@
 title: An API of your own
 description: JSON next to your pages, for an app, a front end or somebody else's program.
 weight: 6
-also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith
+also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith nethttp servemux middleware
 thing: braces
 things: [paper, stamp, frame, block, pencil, key, braces, radish]
+routers: true
 ---
 
-An API is a few routes of your own next to your pages, on `app.Mux()`. That is Go's own `http.ServeMux`, so there is nothing new to learn. The addresses below `/admin/api/` belong to the admin and change with it: build yours beside them.
+An API is a few routes of your own next to your pages. Write them with the router you like: GoTail takes any `http.Handler`. The addresses below `/admin/api/` belong to the admin and change with it, so build yours beside them.
 
 ## Decide what others see
 
 Don't send your models as they are. A story has fields that are nobody's business, its picture is only a number in it, and an app breaks when you rename a field. A struct of its own is the promise you give:
 
-```go {file="api.go"}
+```go {file="stories.go"}
 package main
 
 import (
-	"encoding/json"
-	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,27 +35,6 @@ type storyJSON struct {
 	Cover   string    `json:"cover"`
 	Address string    `json:"address"`
 	Body    string    `json:"body,omitempty"`
-}
-
-func registerAPI(app *gotail.App) {
-	app.Mux().HandleFunc("GET /api/stories", listStories)
-}
-
-func listStories(w http.ResponseWriter, r *http.Request) {
-	request := gotail.RequestOf(r)
-	page, _ := strconv.Atoi(r.FormValue("page"))
-	newest := request.DB().Where("live").Order("date DESC, id DESC")
-	var stories []models.Story
-	err := newest.Limit(20).Offset(20 * max(page-1, 0)).Find(&stories).Error
-	if err != nil {
-		refuse(w, http.StatusInternalServerError, "Please try again later.")
-		return
-	}
-	answer := []storyJSON{}
-	for _, s := range stories {
-		answer = append(answer, public(request, s))
-	}
-	send(w, http.StatusOK, answer)
 }
 
 func public(request *gotail.Request, s models.Story) storyJSON {
@@ -83,14 +60,204 @@ func whole(request *gotail.Request, text string) string {
 	return strings.ReplaceAll(text, `="/`, `="`+origin+`/`)
 }
 
+func newest(request *gotail.Request, page int) ([]storyJSON, error) {
+	var stories []models.Story
+	online := request.DB().Where("live").Order("date DESC, id DESC")
+	err := online.Limit(20).Offset(20 * max(page-1, 0)).Find(&stories).Error
+	answer := []storyJSON{}
+	for _, s := range stories {
+		answer = append(answer, public(request, s))
+	}
+	return answer, err
+}
+
+func find(request *gotail.Request, id string) (storyJSON, error) {
+	var story models.Story
+	err := request.DB().Where("live AND id = ?", id).First(&story).Error
+	if err != nil {
+		return storyJSON{}, err
+	}
+	answer := public(request, story)
+	answer.Body = whole(request, string(story.Body.HTML()))
+	return answer, nil
+}
+
+func problem(why string) map[string]string {
+	return map[string]string{"error": why}
+}
+```
+
+`live` is the important word in both queries: without it, your drafts are public.
+
+An app is not on your site, so `/media/crane.jpg` leads nowhere there. `whole` puts your address in front, as soon as your program knows its [BaseURL](../reference/configuration.md#baseurl).
+
+## Answer with it
+
+`gotail.RequestOf` makes the request of GoTail out of the one that your router has. The rest is up to the router:
+
+```go {file="api.go" for="net/http"}
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/gotailhq/gotail"
+)
+
+func registerAPI(app *gotail.App) {
+	router := http.NewServeMux()
+	router.HandleFunc("GET /api/stories", listStories)
+	router.HandleFunc("GET /api/stories/{id}", showStory)
+	app.Mux().Handle("/api/", router)
+}
+
+func listStories(w http.ResponseWriter, r *http.Request) {
+	page, _ := strconv.Atoi(r.FormValue("page"))
+	stories, err := newest(gotail.RequestOf(r), page)
+	if err != nil {
+		send(w, http.StatusInternalServerError, problem("Please try again later."))
+		return
+	}
+	send(w, http.StatusOK, stories)
+}
+
+func showStory(w http.ResponseWriter, r *http.Request) {
+	story, err := find(gotail.RequestOf(r), r.PathValue("id"))
+	if err != nil {
+		send(w, http.StatusNotFound, problem("There is no such story."))
+		return
+	}
+	send(w, http.StatusOK, story)
+}
+
 func send(w http.ResponseWriter, status int, answer any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(answer)
 }
+```
 
-func refuse(w http.ResponseWriter, status int, why string) {
-	send(w, status, map[string]string{"error": why})
+```go {file="api.go" for="Gin"}
+package main
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/gotailhq/gotail"
+)
+
+func registerAPI(app *gotail.App) {
+	router := gin.Default()
+	router.GET("/api/stories", listStories)
+	router.GET("/api/stories/:id", showStory)
+	app.Mux().Handle("/api/", router)
+}
+
+func listStories(c *gin.Context) {
+	page, _ := strconv.Atoi(c.Query("page"))
+	stories, err := newest(gotail.RequestOf(c.Request), page)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, problem("Please try again later."))
+		return
+	}
+	c.JSON(http.StatusOK, stories)
+}
+
+func showStory(c *gin.Context) {
+	story, err := find(gotail.RequestOf(c.Request), c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, problem("There is no such story."))
+		return
+	}
+	c.JSON(http.StatusOK, story)
+}
+```
+
+```go {file="api.go" for="chi"}
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/gotailhq/gotail"
+)
+
+func registerAPI(app *gotail.App) {
+	router := chi.NewRouter()
+	router.Get("/api/stories", listStories)
+	router.Get("/api/stories/{id}", showStory)
+	app.Mux().Handle("/api/", router)
+}
+
+func listStories(w http.ResponseWriter, r *http.Request) {
+	page, _ := strconv.Atoi(r.FormValue("page"))
+	stories, err := newest(gotail.RequestOf(r), page)
+	if err != nil {
+		send(w, http.StatusInternalServerError, problem("Please try again later."))
+		return
+	}
+	send(w, http.StatusOK, stories)
+}
+
+func showStory(w http.ResponseWriter, r *http.Request) {
+	story, err := find(gotail.RequestOf(r), chi.URLParam(r, "id"))
+	if err != nil {
+		send(w, http.StatusNotFound, problem("There is no such story."))
+		return
+	}
+	send(w, http.StatusOK, story)
+}
+
+func send(w http.ResponseWriter, status int, answer any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(answer)
+}
+```
+
+```go {file="api.go" for="Echo"}
+package main
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/gotailhq/gotail"
+)
+
+func registerAPI(app *gotail.App) {
+	router := echo.New()
+	router.GET("/api/stories", listStories)
+	router.GET("/api/stories/:id", showStory)
+	app.Mux().Handle("/api/", router)
+}
+
+func listStories(c *echo.Context) error {
+	page, _ := strconv.Atoi(c.QueryParam("page"))
+	stories, err := newest(gotail.RequestOf(c.Request()), page)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, problem("Please try again later."))
+	}
+	return c.JSON(http.StatusOK, stories)
+}
+
+func showStory(c *echo.Context) error {
+	story, err := find(gotail.RequestOf(c.Request()), c.Param("id"))
+	if err != nil {
+		return c.JSON(http.StatusNotFound, problem("There is no such story."))
+	}
+	return c.JSON(http.StatusOK, story)
 }
 ```
 
@@ -99,62 +266,53 @@ func refuse(w http.ResponseWriter, status int, why string) {
 
 ```
 
-`http://localhost:8080/api/stories` lists the newest twenty, and `?page=2` the next ones. `live` is the important word: without it, your drafts are public.
-
-An app is not on your site, so `/media/crane.jpg` leads nowhere there. `whole` puts your address in front, as soon as your program knows its [BaseURL](../reference/configuration.md#baseurl).
-
-## Show one with its text
-
-`Body.HTML()` is the finished text of a story, with everything that its blocks and their templates make of it:
-
-```go {file="api.go" at="at the end"}
-func showStory(w http.ResponseWriter, r *http.Request) {
-	request := gotail.RequestOf(r)
-	var story models.Story
-	online := request.DB().Where("live AND id = ?", r.PathValue("id"))
-	if online.First(&story).Error != nil {
-		refuse(w, http.StatusNotFound, "There is no such story.")
-		return
-	}
-	answer := public(request, story)
-	answer.Body = whole(request, string(story.Body.HTML()))
-	send(w, http.StatusOK, answer)
-}
-```
-
-```go {file="api.go" at="below listStories)"}
-	app.Mux().HandleFunc("GET /api/stories/{id}", showStory)
-```
+`http://localhost:8080/api/stories` lists the newest twenty, `?page=2` the next ones, and `/api/stories/7` is a single story with its text. Your router sees the whole address, so its routes begin with `/api` as well.
 
 ## Open it to other websites
 
 An app or a server may call you from anywhere. Only browsers are careful: a page on another website gets your answer, but may not read it. For content that everybody may see anyway, tell them that it is fine:
 
-```go {file="api.go" at="in place of func registerAPI"}
-func registerAPI(app *gotail.App) {
-	app.Mux().HandleFunc("GET /api/stories", open(listStories))
-	app.Mux().HandleFunc("GET /api/stories/{id}", open(showStory))
-	app.Mux().HandleFunc("OPTIONS /api/", open(mayAsk))
-	app.Mux().HandleFunc("/api/", open(nothingHere))
-}
+```go {file="api.go" at="in place of app.Mux().Handle" for="net/http"}
+	app.Mux().Handle("/api/", open(router))
+```
 
-func open(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+```go {file="api.go" at="at the end" for="net/http"}
+func open(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		next(w, r)
-	}
-}
-
-func mayAsk(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-}
-
-func nothingHere(w http.ResponseWriter, r *http.Request) {
-	refuse(w, http.StatusNotFound, "There is nothing at this address.")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		if r.Method != http.MethodOptions {
+			next.ServeHTTP(w, r)
+		}
+	})
 }
 ```
 
-`*` never sends anybody's cookies along, so no other website can ask in the name of your reader. Before a browser sends a key or some JSON it asks whether it may, and that is the `OPTIONS` route. The last one is for typos, which would get your page for errors otherwise.
+```go {file="api.go" at="below gin.Default()" for="Gin"}
+	router.Use(cors.Default())
+```
+
+```go {file="api.go" at="above gin-gonic/gin" for="Gin"}
+	"github.com/gin-contrib/cors"
+```
+
+```go {file="api.go" at="below chi.NewRouter()" for="chi"}
+	router.Use(cors.AllowAll().Handler)
+```
+
+```go {file="api.go" at="below go-chi/chi" for="chi"}
+	"github.com/go-chi/cors"
+```
+
+```go {file="api.go" at="below echo.New()" for="Echo"}
+	router.Use(middleware.CORS("*"))
+```
+
+```go {file="api.go" at="below labstack/echo" for="Echo"}
+	"github.com/labstack/echo/v5/middleware"
+```
+
+That never sends anybody's cookies along, so no other website can ask in the name of your reader. Browsers also ask with `OPTIONS` before they send some JSON, and this is the answer to that, too.
 
 ## Send blocks instead of HTML
 
@@ -203,7 +361,7 @@ func blocksOf(request *gotail.Request, s models.Story) []blockJSON {
 }
 ```
 
-Give `storyJSON` a field `Blocks []blockJSON`, and fill it in `showStory`. A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`.
+Give `storyJSON` a field `Blocks []blockJSON`, and fill it in `find`. A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`.
 
 ## Take something in
 
@@ -226,7 +384,17 @@ func (Letter) DisplayName() string  { return "Letters" }
 func (Letter) ListFields() []string { return []string{"Name", "Received"} }
 ```
 
-```go {file="letters.go"}
+```go {file="main.go" at="below registerAPI(app)"}
+	app.RegisterSnippet(&models.Letter{})
+```
+
+The route goes to the others in `registerAPI`, and its function into a file of its own:
+
+```go {file="api.go" at="below showStory)" for="net/http"}
+	router.HandleFunc("POST /api/letters", takeLetter)
+```
+
+```go {file="letters.go" for="net/http"}
 package main
 
 import (
@@ -243,32 +411,123 @@ func takeLetter(w http.ResponseWriter, r *http.Request) {
 	var letter models.Letter
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&letter)
 	if err != nil || letter.Name == "" || letter.Message == "" {
-		refuse(w, http.StatusBadRequest, "A letter has a name and a message.")
+		send(w, http.StatusBadRequest, problem("A letter has a name and a message."))
 		return
 	}
 	letter.ID, letter.Received = 0, time.Now() // whatever was sent
 	if gotail.RequestOf(r).DB().Create(&letter).Error != nil {
-		refuse(w, http.StatusInternalServerError, "Please try again later.")
+		send(w, http.StatusInternalServerError, problem("Please try again later."))
 		return
 	}
 	send(w, http.StatusCreated, letter)
 }
 ```
 
-```go {file="main.go" at="below registerAPI(app)"}
-	app.Mux().HandleFunc("POST /api/letters", open(takeLetter))
-	app.RegisterSnippet(&models.Letter{})
+```go {file="api.go" at="below showStory)" for="Gin"}
+	router.POST("/api/letters", takeLetter)
 ```
 
-A route that acts for somebody who is signed in must not be open. It also has to make sure that it was your own page that asked, as GoTail does for the [forms](forms.md) on pages. Go brings that along:
+```go {file="letters.go" for="Gin"}
+package main
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/gotailhq/gotail"
+
+	"harbour/models"
+)
+
+func takeLetter(c *gin.Context) {
+	var letter models.Letter
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+	if c.ShouldBindJSON(&letter) != nil || letter.Name == "" || letter.Message == "" {
+		c.JSON(http.StatusBadRequest, problem("A letter has a name and a message."))
+		return
+	}
+	letter.ID, letter.Received = 0, time.Now() // whatever was sent
+	if gotail.RequestOf(c.Request).DB().Create(&letter).Error != nil {
+		c.JSON(http.StatusInternalServerError, problem("Please try again later."))
+		return
+	}
+	c.JSON(http.StatusCreated, letter)
+}
+```
+
+```go {file="api.go" at="below showStory)" for="chi"}
+	router.Post("/api/letters", takeLetter)
+```
+
+```go {file="letters.go" for="chi"}
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/gotailhq/gotail"
+
+	"harbour/models"
+)
+
+func takeLetter(w http.ResponseWriter, r *http.Request) {
+	var letter models.Letter
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&letter)
+	if err != nil || letter.Name == "" || letter.Message == "" {
+		send(w, http.StatusBadRequest, problem("A letter has a name and a message."))
+		return
+	}
+	letter.ID, letter.Received = 0, time.Now() // whatever was sent
+	if gotail.RequestOf(r).DB().Create(&letter).Error != nil {
+		send(w, http.StatusInternalServerError, problem("Please try again later."))
+		return
+	}
+	send(w, http.StatusCreated, letter)
+}
+```
+
+```go {file="api.go" at="below showStory)" for="Echo"}
+	router.POST("/api/letters", takeLetter, middleware.BodyLimit(64<<10))
+```
+
+```go {file="letters.go" for="Echo"}
+package main
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/gotailhq/gotail"
+
+	"harbour/models"
+)
+
+func takeLetter(c *echo.Context) error {
+	var letter models.Letter
+	if c.Bind(&letter) != nil || letter.Name == "" || letter.Message == "" {
+		return c.JSON(http.StatusBadRequest, problem("A letter has a name and a message."))
+	}
+	letter.ID, letter.Received = 0, time.Now() // whatever was sent
+	if gotail.RequestOf(c.Request()).DB().Create(&letter).Error != nil {
+		return c.JSON(http.StatusInternalServerError, problem("Please try again later."))
+	}
+	return c.JSON(http.StatusCreated, letter)
+}
+```
+
+What acts for somebody who is signed in must not be open. Put such routes on a router of their own, and let Go make sure that it was your own page that asked, as GoTail does for the [forms](forms.md) on pages:
 
 ```go
-own := http.NewCrossOriginProtection()
-add := own.Handler(http.HandlerFunc(addBookmark))
-app.Mux().Handle("POST /api/bookmarks", add)
+app.Mux().Handle("/office/", http.NewCrossOriginProtection().Handler(office))
 ```
 
-There, `gotail.RequestOf(r).User()` says who it is.
+There, `gotail.RequestOf(r).User()` is who has signed in to the admin, or `nil`. So your editors need no second account.
 
 ## Only for partners
 
@@ -295,11 +554,14 @@ func (Partner) Defaults() map[string]any {
 }
 ```
 
+```go {file="main.go" at="below registerAPI(app)"}
+	app.RegisterSnippet(&models.Partner{})
+```
+
 ```go {file="partners.go"}
 package main
 
 import (
-	"net/http"
 	"strings"
 
 	"github.com/gotailhq/gotail"
@@ -307,86 +569,168 @@ import (
 	"harbour/models"
 )
 
-func partnersOnly(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		var partner []models.Partner
-		gotail.RequestOf(r).DB().Where("key = ?", key).Limit(1).Find(&partner)
-		if key == "" || len(partner) == 0 {
-			refuse(w, http.StatusUnauthorized, "This key is not known.")
+func isPartner(request *gotail.Request, authorization string) bool {
+	key, _ := strings.CutPrefix(authorization, "Bearer ")
+	var found []models.Partner
+	request.DB().Where("key = ?", key).Limit(1).Find(&found)
+	return key != "" && len(found) > 0
+}
+```
+
+A middleware asks for the key, and the route has it in front:
+
+```go {file="api.go" at="below showStory)" for="net/http"}
+	partners := partnersOnly(http.HandlerFunc(listStories))
+	router.Handle("GET /api/partners/stories", partners)
+```
+
+```go {file="api.go" at="at the end" for="net/http"}
+func partnersOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isPartner(gotail.RequestOf(r), r.Header.Get("Authorization")) {
+			send(w, http.StatusUnauthorized, problem("This key is not known."))
 			return
 		}
-		next(w, r)
+		next.ServeHTTP(w, r)
+	})
+}
+```
+
+```go {file="api.go" at="below showStory)" for="Gin"}
+	router.GET("/api/partners/stories", partnersOnly, listStories)
+```
+
+```go {file="api.go" at="at the end" for="Gin"}
+func partnersOnly(c *gin.Context) {
+	if !isPartner(gotail.RequestOf(c.Request), c.GetHeader("Authorization")) {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, problem("This key is not known."))
 	}
 }
 ```
 
-```go {file="main.go" at="below registerAPI(app)"}
-	app.Mux().HandleFunc("GET /api/partners/stories", partnersOnly(listStories))
-	app.RegisterSnippet(&models.Partner{})
+```go {file="api.go" at="below showStory)" for="chi"}
+	router.With(partnersOnly).Get("/api/partners/stories", listStories)
+```
+
+```go {file="api.go" at="at the end" for="chi"}
+func partnersOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isPartner(gotail.RequestOf(r), r.Header.Get("Authorization")) {
+			send(w, http.StatusUnauthorized, problem("This key is not known."))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+```
+
+```go {file="api.go" at="below showStory)" for="Echo"}
+	router.GET("/api/partners/stories", listStories, partnersOnly)
+```
+
+```go {file="api.go" at="at the end" for="Echo"}
+func partnersOnly(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		authorization := c.Request().Header.Get("Authorization")
+		if !isPartner(gotail.RequestOf(c.Request()), authorization) {
+			return c.JSON(http.StatusUnauthorized, problem("This key is not known."))
+		}
+		return next(c)
+	}
+}
 ```
 
 ```sh
 curl -H "Authorization: Bearer KEY" http://localhost:8080/api/partners/stories
 ```
 
-Everybody who may see snippets in the admin can read the keys there. And keep such a route closed to browsers: a key in a web page is a key for the whole world.
+Everybody who may see snippets in the admin can read the keys there. And don't put one into a web page: there it is a key for the whole world.
 
-## Use Gin, or another router
+## Leave your router in front
 
-Do you write your routes with Gin? Go on, it fits in as it is. So do chi and Echo, because all of them are an `http.Handler`. Give it an address of its own, and use what is above inside of it:
+So far GoTail stands in front and passes on `/api/`. When your program already has a router with routes everywhere, it can be the other way round. The router hands over what it does not know, and the admin, the pictures and your pages come from GoTail:
 
-```go
-func ginAPI() http.Handler {
-	router := gin.Default()
-	v2 := router.Group("/api/v2")
+```go {file="front.go" for="net/http"}
+package main
 
-	v2.GET("/stories/:id", func(c *gin.Context) {
-		request := gotail.RequestOf(c.Request)
-		var story models.Story
-		online := request.DB().Where("live AND id = ?", c.Param("id"))
-		if online.First(&story).Error != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "There is no such story."})
-			return
-		}
-		c.JSON(http.StatusOK, public(request, story))
-	})
+import (
+	"net/http"
 
-	office := v2.Group("/office", editorsOnly)
-	office.GET("/drafts", listDrafts)
+	"github.com/gotailhq/gotail"
+)
+
+func front(app *gotail.App) http.Handler {
+	router := http.NewServeMux()
+	// your own routes
+	router.Handle("/", app.Handler())
 	return router
 }
+```
 
-func editorsOnly(c *gin.Context) {
-	if gotail.RequestOf(c.Request).User() == nil {
-		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Please sign in."})
-	}
+```go {file="front.go" for="Gin"}
+package main
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/gotailhq/gotail"
+)
+
+func front(app *gotail.App) http.Handler {
+	router := gin.Default()
+	// your own routes
+	router.NoRoute(func(c *gin.Context) {
+		c.Status(http.StatusOK) // or Gin sends its 404 along
+		app.Handler().ServeHTTP(c.Writer, c.Request)
+	})
+	return router
 }
 ```
 
-```go
-app.Mux().Handle("/api/v2/", ginAPI())
+```go {file="front.go" for="chi"}
+package main
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/gotailhq/gotail"
+)
+
+func front(app *gotail.App) http.Handler {
+	router := chi.NewRouter()
+	// your own routes
+	router.NotFound(app.Handler().ServeHTTP)
+	return router
+}
 ```
 
-Gin sees the whole address, so its group begins with the same `/api/v2`. And `User()` is who is signed in to the admin, so your editors need no second account.
+```go {file="front.go" for="Echo"}
+package main
 
-Is Gin there already, with routes everywhere? Then leave it in front, and let it hand over whatever it does not know. The admin, the pictures and your pages come from GoTail:
+import (
+	"net/http"
 
-```go
-router.NoRoute(func(c *gin.Context) {
-	c.Status(http.StatusOK) // or Gin sends its 404 along
-	app.Handler().ServeHTTP(c.Writer, c.Request)
-})
-log.Fatal(app.RunWith("localhost:8080", router))
+	"github.com/labstack/echo/v5"
+
+	"github.com/gotailhq/gotail"
+)
+
+func front(app *gotail.App) http.Handler {
+	router := echo.New()
+	// your own routes
+	router.Any("/*", echo.WrapHandler(app.Handler()))
+	return router
+}
 ```
 
-`RunWith` is `Run` with your own router in front.
+In `main.go`, `app.RunWith("localhost:8080", front(app))` takes the place of `app.Run`. It does the same, with your router in front.
 
-[Huma](https://huma.rocks/) describes an API as OpenAPI, with a page to try it out, all from your Go types. It works on GoTail's mux and on Gin:
-
-```go
-api := humago.New(app.Mux(), huma.DefaultConfig("The Harbour Post", "1.0.0"))
-```
+> [!TIP]
+> **Do you want a description of your API?** [Huma](https://huma.rocks/) writes it as OpenAPI from your Go types, with a page to try it out. It works on all of these routers, and on `app.Mux()`.
 
 ## When the website is somewhere else
 
