@@ -54,7 +54,7 @@ Signs the sessions. Changing it signs everybody out.
 
 `*gorm.DB`
 
-The database, SQLite or PostgreSQL. To try something out it can live in memory, and it is empty again after every restart: `gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})`.
+The database, SQLite or PostgreSQL. If it has tables of your own already, [make a backup first](../guides/without-pages/index.md#use-the-database-that-you-have). To try something out it can live in memory, and it is empty again after every restart: `gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})`.
 
 Default: SQLite in `gotail.db`
 

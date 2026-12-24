@@ -4,7 +4,7 @@ description: For a shop, a booking tool, or any Go program that needs a place to
 weight: 7
 also: pageless snippets only crud back office backoffice dashboard models tables existing database sidebar menu icon direct django admin
 thing: key
-things: [block, frame, pencil, paper, braces, key]
+things: [block, frame, pencil, paper, braces, radish, key]
 ---
 
 Not everything is a page. A shop has products and orders, a harbour has berths. If that is all you have, register only [snippets](../../tutorial/authors/index.md), and GoTail is the admin for your tables.
@@ -52,7 +52,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -68,7 +67,7 @@ func main() {
 	app, err := gotail.New(gotail.Config{
 		DB:        db,
 		SiteName:  "The Rope Shop",
-		SecretKey: os.Getenv("SECRET_KEY"),
+		SecretKey: "change me to a long random text of your own",
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -89,6 +88,20 @@ func listProducts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 ```
+
+The icon belongs into `static/icons`, beside your program. Take this one for a start:
+
+[box.svg](box.svg)
+
+Then run it:
+
+```sh
+go mod init shop
+go mod tidy
+go run .
+```
+
+The program prints a link that works once. Open it and create your account.
 
 There is no page type, and that is the whole trick. Pages, sites and redirects are gone from the admin, and the dashboard counts your products and lists who changed what:
 
@@ -113,14 +126,39 @@ These methods are optional as well:
 | `EditFields() []snippet.FieldGroup` | Groups of fields in the form, each with a title |
 | `Defaults() map[string]any` | What a new entry starts with |
 
-Which field gets which control is in [Fields and tags](../../reference/fields-and-tags.md). An entry can also have [blocks](../../guides/blocks.md), and refer to entries of another type with a `snippet.Ref`.
+Which field gets which control is in [Fields and tags](../../reference/fields-and-tags.md). An entry can also have [blocks](../../guides/blocks.md).
+
+When an entry belongs to another one, as a product to its maker, write a `snippet.Ref` in place of the bare id. The column stays the same, but in the form it becomes a chooser, and the list shows the name:
+
+```go
+MakerID snippet.Ref[Maker] `json:"maker_id" label:"Maker"`
+```
 
 ## Show something at /
 
-`/` and everything else that is not below `/admin/`, `/media/` or `/static/` is yours. Write HTML with a template, as a site does:
+`/` and everything else that is not below `/admin/`, `/media/` or `/static/` is yours. The list above is plain text. With a template it becomes a page:
 
-```go
-site.Render(w, r, "templates/shop.html", products)
+```go {file="shop/main.go" at="in place of func listProducts"}
+func listProducts(w http.ResponseWriter, r *http.Request) {
+	var products []Product
+	gotail.GetApp().DB().Where("in_stock").Order("name").Find(&products)
+	site.Render(w, r, "templates/shop.html", products)
+}
+```
+
+```go {file="shop/main.go" at="in place of \"fmt\""}
+	"github.com/gotailhq/gotail/site"
+```
+
+In the template, `{{.}}` is what you hand over, here the list of products:
+
+```go-html-template {file="shop/templates/shop.html"}
+<h1>The Rope Shop</h1>
+<ul>
+{{range .}}
+<li>{{.Picture.HTML "fill-80x80"}} {{.Name}}, {{printf "%.2f" .Price}}</li>
+{{end}}
+</ul>
 ```
 
 Or answer with JSON: [An API of your own](../../guides/api.md) works the same way, only that `request.Site()` is empty without pages. Take the start of an address from `request.Config().BaseURL`.
@@ -144,9 +182,33 @@ log.Fatal(app.RunWith("localhost:8080", mux))
 
 How Gin, chi and Echo do that is in [An API of your own](../../guides/api.md#leave-your-router-in-front).
 
-It can use your database, too. GoTail's own tables all start with `gotail_`, so it does not mind that you have `users` already. For a table of yours, `Setup` adds the columns that your model has and the table has not, and gives the others the types of the model. It never deletes one.
+`/admin/` and `/media/` have to be free. If your program has a `/static/` of its own, name that folder in [StaticDir](../../reference/configuration.md#staticdir), and GoTail serves it, `/favicon.ico` included.
 
-People sign in to the admin with accounts of its own. Your customers stay in your table.
+## Use the database that you have
+
+> [!WARNING]
+> **Make a backup first.** The first start changes tables. For SQLite, copy the file while no program uses it. For PostgreSQL, take `pg_dump`.
+
+GoTail's own tables all start with `gotail_`, so it does not mind that you have `users` already. People sign in to the admin with accounts of its own, and your customers stay in your table.
+
+A table of yours is touched only when you register its model. Then it follows the model, as with GORM's `AutoMigrate`. Missing columns are added, and none is ever deleted. But a column gets the type of its field, and it loses what the model does not say, such as a default or `not null`.
+
+To keep a column exactly as it is, tell GORM so. This model adds a picture to a table and leaves the rest alone:
+
+```go
+type Product struct {
+	ID      uint
+	Name    string         `json:"name" gorm:"-:migration"`
+	Price   float64        `json:"price" gorm:"-:migration"`
+	InStock bool           `json:"in_stock" gorm:"-:migration"`
+	Picture media.ImageRef `json:"picture"`
+}
+```
+
+Two things about the models that you have:
+
+- The primary key has to be a whole number, such as `ID uint`. With any other, the program says so and stops.
+- The form shows texts, numbers, switches, times, and the types of GoTail. Other fields, such as a `sql.NullTime` or a list, keep their value, but nobody can edit them there.
 
 ## Decide who may do what
 
