@@ -37,13 +37,13 @@ In PowerShell the first line is `$env:SECRET_KEY = "..."`.
 ## Build the program
 
 ```sh
-go build -o harbour .
+go build -ldflags="-s -w" -o harbour .
 ```
 
-That is all there is to deploy. The admin, your templates and your styles are in that file. If your server runs Linux and your own computer does not, say so:
+That is all there is to deploy. The admin, your templates and your styles are in that file, and it is about 20 MB. `-s -w` leaves out what only a debugger needs. If your server runs Linux and your own computer does not, say so:
 
 ```sh
-GOOS=linux GOARCH=amd64 go build -o harbour .
+GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o harbour .
 ```
 
 What is not in it is your content: that is in `gotail.db` and in the folder `media`. Take both with you if you want to go on with the stories you have.
