@@ -18,8 +18,8 @@ import (
 // ContentIndex is the table of searchable text, with one row per object.
 type ContentIndex struct {
 	ID          uint   `gorm:"primarykey"`
-	ContentType string `gorm:"uniqueIndex:idx_content_index_object;not null"`
-	ObjectID    uint   `gorm:"uniqueIndex:idx_content_index_object;not null"`
+	ContentType string `gorm:"uniqueIndex:idx_gotail_content_index_object;not null"`
+	ObjectID    uint   `gorm:"uniqueIndex:idx_gotail_content_index_object;not null"`
 	Title       string
 	BodyText    string `gorm:"type:text"`
 	URL         string

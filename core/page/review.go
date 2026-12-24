@@ -24,7 +24,7 @@ const (
 // request at most: a waiting one, or one that was sent back.
 type Review struct {
 	ID          uint      `gorm:"primaryKey"`
-	PageID      uint      `gorm:"not null;index;uniqueIndex:idx_page_reviews_waiting,where:status = 'waiting'"`
+	PageID      uint      `gorm:"not null;index;uniqueIndex:idx_gotail_page_reviews_waiting,where:status = 'waiting'"`
 	Status      string    `gorm:"not null;index"`
 	SubmittedBy uint      `gorm:"not null"` // an account
 	SubmittedAt time.Time `gorm:"not null"`

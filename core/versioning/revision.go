@@ -45,12 +45,12 @@ func (s *Snapshot) Scan(v any) error {
 // Revision is the version history record.
 type Revision struct {
 	ID          uint      `gorm:"primarykey"`
-	ContentType string    `gorm:"not null;index:idx_revisions_object,priority:1"`       // "blog.BlogPage"
-	ObjectID    uint      `gorm:"index;not null;index:idx_revisions_object,priority:2"` // ID of the page/snippet
+	ContentType string    `gorm:"not null;index:idx_gotail_revisions_object,priority:1"`       // "blog.BlogPage"
+	ObjectID    uint      `gorm:"index;not null;index:idx_gotail_revisions_object,priority:2"` // ID of the page/snippet
 	Data        Snapshot  `gorm:"type:jsonb;not null"`
 	Comment     string    `gorm:"type:text"` // User-provided note
 	CreatedBy   uint      `gorm:"not null"`
-	CreatedAt   time.Time `gorm:"index;not null;index:idx_revisions_object,priority:3,sort:desc"`
+	CreatedAt   time.Time `gorm:"index;not null;index:idx_gotail_revisions_object,priority:3,sort:desc"`
 	Status      string    // draft | published | published + draft | unpublished
 }
 

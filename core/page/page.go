@@ -27,7 +27,7 @@ const RootPath = "root"
 // the type's own fields go in a second table per type.
 type BasePage struct {
 	ID          uint   `gorm:"primarykey" json:"id"`
-	Path        Path   `gorm:"not null;uniqueIndex:idx_pages_live_path,where:deleted_at IS NULL" json:"path"`
+	Path        Path   `gorm:"not null;uniqueIndex:idx_gotail_pages_live_path,where:deleted_at IS NULL" json:"path"`
 	Depth       int    `gorm:"not null;default:0" json:"depth"`
 	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
 	Title       string `gorm:"not null" json:"title"`

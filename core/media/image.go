@@ -98,8 +98,8 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, erro
 // Rendition is a derived image variant for a filter spec.
 type Rendition struct {
 	ID         uint   `gorm:"primarykey"`
-	ImageID    uint   `gorm:"uniqueIndex:idx_renditions_image_spec;not null"`
-	FilterSpec string `gorm:"uniqueIndex:idx_renditions_image_spec;not null"`
+	ImageID    uint   `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"`
+	FilterSpec string `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"`
 	File       string `gorm:"not null"`
 	Width      int
 	Height     int

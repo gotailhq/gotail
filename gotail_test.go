@@ -75,6 +75,15 @@ func TestOwnTablesAreComplete(t *testing.T) {
 		if !strings.HasPrefix(name, "gotail_") {
 			t.Errorf("another program may have a table %s in the same database", name)
 		}
+		indexes, err := db.Migrator().GetIndexes(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, index := range indexes {
+			if !strings.Contains(index.Name(), "gotail_") {
+				t.Errorf("another program may have an index %s in the same database", index.Name())
+			}
+		}
 	}
 }
 

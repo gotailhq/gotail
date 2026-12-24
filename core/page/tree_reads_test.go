@@ -276,7 +276,7 @@ func TestSubtreeReadIsIndexed(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := explain(t, db, cap.only(t))
-	if !strings.Contains(plan, "idx_pages_live_path") {
+	if !strings.Contains(plan, "idx_gotail_pages_live_path") {
 		t.Errorf("children read is not a range on the path index: %s", plan)
 	}
 
@@ -285,7 +285,7 @@ func TestSubtreeReadIsIndexed(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan = explain(t, db, cap.only(t))
-	if !strings.Contains(plan, "idx_pages_live_path") {
+	if !strings.Contains(plan, "idx_gotail_pages_live_path") {
 		t.Errorf("descendants read is not a range on the path index: %s", plan)
 	}
 }

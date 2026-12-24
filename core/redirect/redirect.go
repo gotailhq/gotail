@@ -25,9 +25,9 @@ import (
 // follows the page when it moves.
 type Redirect struct {
 	ID     uint `gorm:"primaryKey" json:"id"`
-	SiteID uint `gorm:"uniqueIndex:idx_redirect_target;not null" json:"site_id"`
+	SiteID uint `gorm:"uniqueIndex:idx_gotail_redirects_target;not null" json:"site_id"`
 	// OldPath is the site-relative path that no longer resolves ("/about-us").
-	OldPath string `gorm:"uniqueIndex:idx_redirect_target;not null" json:"old_path"`
+	OldPath string `gorm:"uniqueIndex:idx_gotail_redirects_target;not null" json:"old_path"`
 	// PageID is the page to send visitors to, when the destination is a page.
 	PageID *uint `gorm:"index" json:"page_id"`
 	// URL is the address to send visitors to, when it is not a page.
