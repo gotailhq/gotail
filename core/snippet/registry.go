@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"sort"
 	"sync"
 
 	"github.com/gotailhq/gotail/internal/formfield"
@@ -127,6 +126,7 @@ func (r *Registration) Defaults() map[string]any {
 var (
 	regMu    sync.RWMutex
 	snippets = map[string]*Registration{}
+	inOrder  []*Registration
 )
 
 // RegisterSnippet registers a snippet model under its table name.
@@ -175,7 +175,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	if _, exists := snippets[table]; exists {
 		panic(fmt.Sprintf("snippet: table %q already registered", table))
 	}
-	snippets[table] = reg
+	snippets[table], inOrder = reg, append(inOrder, reg)
 	return reg
 }
 
@@ -186,21 +186,16 @@ func LookupSnippet(table string) (*Registration, bool) {
 	return r, ok
 }
 
-// AllSnippets returns all registrations sorted by display name.
+// AllSnippets returns the types in the order in which they were registered, as the admin shows them.
 func AllSnippets() []*Registration {
 	regMu.RLock()
 	defer regMu.RUnlock()
-	out := make([]*Registration, 0, len(snippets))
-	for _, r := range snippets {
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].DisplayName < out[j].DisplayName })
-	return out
+	return slices.Clone(inOrder)
 }
 
 // ResetSnippets clears the registry. Intended for tests.
 func ResetSnippets() {
 	regMu.Lock()
 	defer regMu.Unlock()
-	snippets = map[string]*Registration{}
+	snippets, inOrder = map[string]*Registration{}, nil
 }

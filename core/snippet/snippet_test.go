@@ -253,3 +253,23 @@ func TestTwoMethodsAreEnough(t *testing.T) {
 		}()
 	}
 }
+
+type (
+	zebra struct{ ID uint }
+	ant   struct{ ID uint }
+)
+
+func (zebra) TableName() string   { return "zebras" }
+func (zebra) DisplayName() string { return "Zebras" }
+func (ant) TableName() string     { return "ants" }
+func (ant) DisplayName() string   { return "Ants" }
+
+func TestTypesKeepTheirOrder(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&zebra{})
+	snippet.RegisterSnippet(&ant{})
+	if all := snippet.AllSnippets(); len(all) != 2 || all[0].DisplayName != "Zebras" {
+		t.Errorf("the order is %v first", all[0].DisplayName)
+	}
+}

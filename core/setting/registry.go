@@ -4,7 +4,7 @@ package setting
 import (
 	"fmt"
 	"reflect"
-	"sort"
+	"slices"
 	"sync"
 
 	"github.com/gotailhq/gotail/internal/formfield"
@@ -61,6 +61,7 @@ func (r *Registration) Defaults() map[string]any {
 var (
 	regMu    sync.RWMutex
 	settings = map[string]*Registration{}
+	inOrder  []*Registration
 )
 
 // RegisterSetting registers a setting model under its table name.
@@ -93,7 +94,7 @@ func RegisterSetting(model SettingInterface) *Registration {
 	if _, exists := settings[table]; exists {
 		panic(fmt.Sprintf("setting: table %q already registered", table))
 	}
-	settings[table] = reg
+	settings[table], inOrder = reg, append(inOrder, reg)
 	return reg
 }
 
@@ -104,21 +105,16 @@ func LookupSetting(table string) (*Registration, bool) {
 	return r, ok
 }
 
-// AllSettings returns all registrations sorted by display name.
+// AllSettings returns the types in the order in which they were registered, as the admin shows them.
 func AllSettings() []*Registration {
 	regMu.RLock()
 	defer regMu.RUnlock()
-	out := make([]*Registration, 0, len(settings))
-	for _, r := range settings {
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Proto.DisplayName() < out[j].Proto.DisplayName() })
-	return out
+	return slices.Clone(inOrder)
 }
 
 // ResetSettings clears the registry. Intended for tests.
 func ResetSettings() {
 	regMu.Lock()
 	defer regMu.Unlock()
-	settings = map[string]*Registration{}
+	settings, inOrder = map[string]*Registration{}, nil
 }
