@@ -1,9 +1,10 @@
 name: Tests
 
+# In a private repository GitHub counts the minutes. In a public one they are free: add push and pull_request then.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
