@@ -443,6 +443,7 @@ urls, err := img.Renditions(r.Context(), "width-400", "width-800", "width-1600")
 | `StaticDir` | Project static assets, served at `/static/*` | `static` |
 | `Embed` | `fs.FS` with your templates and static folder, packed into the program with `go:embed`; files on disk go first | — |
 | `TemplateFuncs` | `template.FuncMap` with functions of your own for the templates | — |
+| `Custom` | Anything of your own, such as a mail client. `gotail.GetApp().Config().Custom` returns it in any method | — |
 | `BaseURL` | Public base URL, used for sitemap and robots | — |
 | `AuditRetentionDays` | How long the audit log is kept | `7` (`-1` keeps everything) |
 | `DisableAudit` | Records nothing, hides the screen, answers 404 on the audit API | `false` |

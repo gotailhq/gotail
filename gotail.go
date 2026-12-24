@@ -66,16 +66,13 @@ type Config struct {
 	MediaDir string
 	// Storage stores uploaded files and builds their public URLs. Unset uses MediaDir.
 	Storage media.StorageBackend
-	// Search indexes content and answers the admin's search. Unset uses
-	// search.NewSimpleBackend.
+	// Search answers the admin's search. Unset uses search.NewSimpleBackend.
 	Search search.SearchBackend
-	// Cache holds derived state and is shared by the app's instances. Unset uses memory
-	// local to the process.
+	// Cache is shared by the app's instances. Unset uses the memory of this process.
 	Cache cache.Cache
 	// RichText is the editor for rich text. Unset uses richtext.TiptapBackend.
 	RichText richtext.Backend
-	// AdminScripts and AdminStyles are URLs loaded on every admin page: a path this app
-	// serves, or an absolute URL.
+	// AdminScripts and AdminStyles are URLs that every admin page loads.
 	AdminScripts []string
 	AdminStyles  []string
 	// MaxUploadSize is the largest upload in bytes. 0 means 32 MiB, negative means no
@@ -92,8 +89,10 @@ type Config struct {
 	// Embed holds the project's templates and its StaticDir, packed into the program with
 	// go:embed. A file on the disk goes first, so that an edit shows at once.
 	Embed fs.FS
-	// TemplateFuncs are functions for the templates: {{range latest 5}}.
+	// TemplateFuncs are functions for every template: {{upper .Title}}.
 	TemplateFuncs template.FuncMap
+	// Custom is for things of your own, such as a mail client. See GetApp.
+	Custom any
 	// BaseURL is the site's public base URL, such as "https://example.com".
 	BaseURL string
 	// AuditRetentionDays is how long the audit log is kept. 0 means
@@ -124,6 +123,17 @@ const DefaultAuditRetentionDays = 7
 
 // DefaultRevisionMaxPerObject is used when Config.RevisionMaxPerObject is 0.
 const DefaultRevisionMaxPerObject = 50
+
+var running atomic.Pointer[App]
+
+// GetApp is the running app, for a method of a page, a snippet or a block. Your own things
+// are in GetApp().Config().Custom.
+func GetApp() *App {
+	if app := running.Load(); app != nil {
+		return app
+	}
+	panic("gotail: GetApp needs gotail.New first")
+}
 
 // App is a running GoTail application.
 type App struct {
@@ -280,6 +290,7 @@ func New(cfg Config) (*App, error) {
 		logger:     defaultLogger(cfg.Debug),
 	}
 	app.warnSecretKey(cfg.SecretKey)
+	running.Store(app)
 	return app, nil
 }
 
@@ -445,7 +456,7 @@ func (a *App) pruneSessions() {
 	}
 }
 
-func (a *App) DB() *gorm.DB { return a.cfg.DB }
+func (a *App) DB() *gorm.DB { return a.db }
 
 // Pages creates, changes and publishes pages from your own code, as the admin does.
 func (a *App) Pages() *page.Store { return a.pages }
@@ -480,17 +491,20 @@ func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func (a *App) Config() Config { return a.cfg }
+// Config is the configuration, with the defaults filled in and without the SecretKey.
+func (a *App) Config() Config {
+	cfg := a.cfg
+	cfg.SecretKey = ""
+	return cfg
+}
 
-// RegisterPageType registers a page type. Call it before Setup.
+// RegisterPageType registers a page type. All types have to be registered before Setup.
 func (a *App) RegisterPageType(p page.PageInterface) { page.RegisterPageType(p) }
 
-// RegisterSnippet registers a snippet type. Call it before Setup.
 func (a *App) RegisterSnippet(s snippet.SnippetInterface) {
 	snippet.RegisterSnippet(s)
 }
 
-// RegisterSetting registers a setting type. Call it before Setup.
 func (a *App) RegisterSetting(s setting.SettingInterface) {
 	setting.RegisterSetting(s)
 }

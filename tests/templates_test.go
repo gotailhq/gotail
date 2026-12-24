@@ -212,6 +212,39 @@ func TestTemplateListsOtherPages(t *testing.T) {
 	}
 }
 
+func (section) Latest(n int) (found []section, err error) {
+	err = gotail.GetApp().DB().Where("live").Order("id DESC").Limit(n).Find(&found).Error
+	return found, err
+}
+
+type tools struct{ weather func(place string) string }
+
+func (s section) Weather() string {
+	return gotail.GetApp().Config().Custom.(tools).weather(s.Title)
+}
+
+func TestMethodsReachTheApp(t *testing.T) {
+	custom := tools{weather: func(place string) string { return "Fog over " + place }}
+	project := newProject(t, gotail.Config{Custom: custom}, map[string]string{
+		"section.html": `{{range .Latest 2}}{{.Title}} {{.URL}} {{.Intro}}{{range .Latest 1}}, not {{.Title}}{{end}}; {{end}}{{.Weather}}`,
+	}, &section{})
+	if key := gotail.GetApp().Config().SecretKey; key != "" {
+		t.Errorf("a method gets the SecretKey %q", key)
+	}
+	for _, slug := range []string{"one", "two", "three"} {
+		project.publish(project.home, slug, &section{Intro: "No " + slug})
+	}
+	draft := &section{}
+	draft.Title, draft.Slug = "Draft", "draft"
+	if err := project.Pages().CreatePage(context.Background(), project.home, draft); err != nil {
+		t.Fatal(err)
+	}
+	want := "THREE /three No three, not THREE; TWO /two No two, not THREE; Fog over ONE"
+	if code, body := project.visit("/one"); code != 200 || body != want {
+		t.Errorf("a visitor gets %d %q, want %q", code, body, want)
+	}
+}
+
 func TestTemplateFuncs(t *testing.T) {
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"section.html": `{{template "base.html" .}}{{define "main"}}{{shout .Intro}}{{end}}`,
