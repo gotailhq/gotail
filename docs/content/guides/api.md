@@ -59,41 +59,64 @@ func whole(request *gotail.Request, text string) string {
 	}
 	return strings.ReplaceAll(text, `="/`, `="`+origin+`/`)
 }
+```
 
-func newest(request *gotail.Request, page int) ([]storyJSON, error) {
-	var stories []models.Story
+An app is not on your site, so `/media/crane.jpg` leads nowhere there. `whole` puts your address in front, as soon as your program knows its [BaseURL](../reference/configuration.md#baseurl).
+
+What there is to answer has nothing to do with the router. So this file only says what comes back, and with which status:
+
+```go {file="answers.go"}
+package main
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/gotailhq/gotail"
+
+	"harbour/models"
+)
+
+func newest(request *gotail.Request) (int, any) {
+	page, _ := strconv.Atoi(request.HTTP().FormValue("page"))
+	var found []models.Story
 	online := request.DB().Where("live").Order("date DESC, id DESC")
-	err := online.Limit(20).Offset(20 * max(page-1, 0)).Find(&stories).Error
-	answer := []storyJSON{}
-	for _, s := range stories {
-		answer = append(answer, public(request, s))
-	}
-	return answer, err
-}
-
-func find(request *gotail.Request, id string) (storyJSON, error) {
-	var story models.Story
-	err := request.DB().Where("live AND id = ?", id).First(&story).Error
+	err := online.Limit(20).Offset(20 * max(page-1, 0)).Find(&found).Error
 	if err != nil {
-		return storyJSON{}, err
+		return problem(http.StatusInternalServerError, "Please try again later.")
 	}
-	answer := public(request, story)
-	answer.Body = whole(request, string(story.Body.HTML()))
-	return answer, nil
+	stories := []storyJSON{}
+	for _, s := range found {
+		stories = append(stories, public(request, s))
+	}
+	return http.StatusOK, stories
 }
 
-func problem(why string) map[string]string {
-	return map[string]string{"error": why}
+func single(request *gotail.Request, id string) (int, any) {
+	number, _ := strconv.Atoi(id)
+	var found []models.Story
+	err := request.DB().Limit(1).Find(&found, "live AND id = ?", number).Error
+	if err != nil {
+		return problem(http.StatusInternalServerError, "Please try again later.")
+	}
+	if len(found) == 0 {
+		return problem(http.StatusNotFound, "There is no such story.")
+	}
+	story := public(request, found[0])
+	story.Body = whole(request, string(found[0].Body.HTML()))
+	return http.StatusOK, story
+}
+
+func problem(status int, why string) (int, any) {
+	return status, map[string]string{"error": why}
 }
 ```
 
 `live` is the important word in both queries: without it, your drafts are public.
 
-An app is not on your site, so `/media/crane.jpg` leads nowhere there. `whole` puts your address in front, as soon as your program knows its [BaseURL](../reference/configuration.md#baseurl).
-
 ## Answer with it
 
-`gotail.RequestOf` makes the request of GoTail out of the one that your router has. The rest is up to the router:
+The rest is up to the router. `gotail.RequestOf` makes the request of GoTail out of the one that it has:
 
 ```go {file="api.go" for="net/http"}
 package main
@@ -101,7 +124,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 
 	"github.com/gotailhq/gotail"
 )
@@ -114,22 +136,13 @@ func registerAPI(app *gotail.App) {
 }
 
 func listStories(w http.ResponseWriter, r *http.Request) {
-	page, _ := strconv.Atoi(r.FormValue("page"))
-	stories, err := newest(gotail.RequestOf(r), page)
-	if err != nil {
-		send(w, http.StatusInternalServerError, problem("Please try again later."))
-		return
-	}
-	send(w, http.StatusOK, stories)
+	status, answer := newest(gotail.RequestOf(r))
+	send(w, status, answer)
 }
 
 func showStory(w http.ResponseWriter, r *http.Request) {
-	story, err := find(gotail.RequestOf(r), r.PathValue("id"))
-	if err != nil {
-		send(w, http.StatusNotFound, problem("There is no such story."))
-		return
-	}
-	send(w, http.StatusOK, story)
+	status, answer := single(gotail.RequestOf(r), r.PathValue("id"))
+	send(w, status, answer)
 }
 
 func send(w http.ResponseWriter, status int, answer any) {
@@ -143,9 +156,6 @@ func send(w http.ResponseWriter, status int, answer any) {
 package main
 
 import (
-	"net/http"
-	"strconv"
-
 	"github.com/gin-gonic/gin"
 
 	"github.com/gotailhq/gotail"
@@ -159,22 +169,11 @@ func registerAPI(app *gotail.App) {
 }
 
 func listStories(c *gin.Context) {
-	page, _ := strconv.Atoi(c.Query("page"))
-	stories, err := newest(gotail.RequestOf(c.Request), page)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, problem("Please try again later."))
-		return
-	}
-	c.JSON(http.StatusOK, stories)
+	c.JSON(newest(gotail.RequestOf(c.Request)))
 }
 
 func showStory(c *gin.Context) {
-	story, err := find(gotail.RequestOf(c.Request), c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusNotFound, problem("There is no such story."))
-		return
-	}
-	c.JSON(http.StatusOK, story)
+	c.JSON(single(gotail.RequestOf(c.Request), c.Param("id")))
 }
 ```
 
@@ -184,7 +183,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
@@ -199,22 +197,13 @@ func registerAPI(app *gotail.App) {
 }
 
 func listStories(w http.ResponseWriter, r *http.Request) {
-	page, _ := strconv.Atoi(r.FormValue("page"))
-	stories, err := newest(gotail.RequestOf(r), page)
-	if err != nil {
-		send(w, http.StatusInternalServerError, problem("Please try again later."))
-		return
-	}
-	send(w, http.StatusOK, stories)
+	status, answer := newest(gotail.RequestOf(r))
+	send(w, status, answer)
 }
 
 func showStory(w http.ResponseWriter, r *http.Request) {
-	story, err := find(gotail.RequestOf(r), chi.URLParam(r, "id"))
-	if err != nil {
-		send(w, http.StatusNotFound, problem("There is no such story."))
-		return
-	}
-	send(w, http.StatusOK, story)
+	status, answer := single(gotail.RequestOf(r), chi.URLParam(r, "id"))
+	send(w, status, answer)
 }
 
 func send(w http.ResponseWriter, status int, answer any) {
@@ -228,9 +217,6 @@ func send(w http.ResponseWriter, status int, answer any) {
 package main
 
 import (
-	"net/http"
-	"strconv"
-
 	"github.com/labstack/echo/v5"
 
 	"github.com/gotailhq/gotail"
@@ -244,20 +230,11 @@ func registerAPI(app *gotail.App) {
 }
 
 func listStories(c *echo.Context) error {
-	page, _ := strconv.Atoi(c.QueryParam("page"))
-	stories, err := newest(gotail.RequestOf(c.Request()), page)
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, problem("Please try again later."))
-	}
-	return c.JSON(http.StatusOK, stories)
+	return c.JSON(newest(gotail.RequestOf(c.Request())))
 }
 
 func showStory(c *echo.Context) error {
-	story, err := find(gotail.RequestOf(c.Request()), c.Param("id"))
-	if err != nil {
-		return c.JSON(http.StatusNotFound, problem("There is no such story."))
-	}
-	return c.JSON(http.StatusOK, story)
+	return c.JSON(single(gotail.RequestOf(c.Request()), c.Param("id")))
 }
 ```
 
@@ -267,6 +244,8 @@ func showStory(c *echo.Context) error {
 ```
 
 `http://localhost:8080/api/stories` lists the newest twenty, `?page=2` the next ones, and `/api/stories/7` is a single story with its text. Your router sees the whole address, so its routes begin with `/api` as well.
+
+The first list has to make the small copies of all its pictures, and that can take some seconds. Ask for it once yourself. After that it takes milliseconds. If a great many apps ask, let them and everything on the way keep it for a minute, with the header `Cache-Control: public, max-age=60`.
 
 ## Open it to other websites
 
@@ -312,7 +291,10 @@ func open(next http.Handler) http.Handler {
 	"github.com/labstack/echo/v5/middleware"
 ```
 
-That never sends anybody's cookies along, so no other website can ask in the name of your reader. Browsers also ask with `OPTIONS` before they send some JSON, and this is the answer to that, too.
+Browsers also ask with `OPTIONS` before they send some JSON, and this is the answer to that, too.
+
+> [!WARNING]
+> **This opens the answers, and it stops nobody.** A page on another website can still send a request, and sometimes the cookie of your reader comes with it. So nothing on this router may act for somebody who is signed in. How to do that safely is [further down](#take-something-in).
 
 ## Send blocks instead of HTML
 
@@ -361,7 +343,17 @@ func blocksOf(request *gotail.Request, s models.Story) []blockJSON {
 }
 ```
 
-Give `storyJSON` a field `Blocks []blockJSON`, and fill it in `find`. A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`.
+`storyJSON` gets a field for them, and `single` fills it:
+
+```go {file="stories.go" at="below omitempty"}
+	Blocks  []blockJSON `json:"blocks,omitempty"`
+```
+
+```go {file="answers.go" at="below story.Body ="}
+	story.Blocks = blocksOf(request, found[0])
+```
+
+A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`.
 
 ## Take something in
 
@@ -382,23 +374,22 @@ type Letter struct {
 func (Letter) TableName() string    { return "letters" }
 func (Letter) DisplayName() string  { return "Letters" }
 func (Letter) ListFields() []string { return []string{"Name", "Received"} }
+
+func (Letter) SearchFields() []string { return []string{"Name", "Message"} }
 ```
 
 ```go {file="main.go" at="below registerAPI(app)"}
 	app.RegisterSnippet(&models.Letter{})
 ```
 
-The route goes to the others in `registerAPI`, and its function into a file of its own:
+This is the answer to a letter:
 
-```go {file="api.go" at="below showStory)" for="net/http"}
-	router.HandleFunc("POST /api/letters", takeLetter)
-```
-
-```go {file="letters.go" for="net/http"}
+```go {file="letters.go"}
 package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
 
@@ -407,19 +398,31 @@ import (
 	"harbour/models"
 )
 
-func takeLetter(w http.ResponseWriter, r *http.Request) {
+func take(request *gotail.Request) (int, any) {
 	var letter models.Letter
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&letter)
+	body := io.LimitReader(request.HTTP().Body, 64<<10)
+	err := json.NewDecoder(body).Decode(&letter)
 	if err != nil || letter.Name == "" || letter.Message == "" {
-		send(w, http.StatusBadRequest, problem("A letter has a name and a message."))
-		return
+		return problem(http.StatusBadRequest, "A letter has a name and a message.")
 	}
 	letter.ID, letter.Received = 0, time.Now() // whatever was sent
-	if gotail.RequestOf(r).DB().Create(&letter).Error != nil {
-		send(w, http.StatusInternalServerError, problem("Please try again later."))
-		return
+	if request.DB().Create(&letter).Error != nil {
+		return problem(http.StatusInternalServerError, "Please try again later.")
 	}
-	send(w, http.StatusCreated, letter)
+	return http.StatusCreated, letter
+}
+```
+
+And this is its route, beside the others in `registerAPI`:
+
+```go {file="api.go" at="below showStory)" for="net/http"}
+	router.HandleFunc("POST /api/letters", takeLetter)
+```
+
+```go {file="api.go" at="at the end" for="net/http"}
+func takeLetter(w http.ResponseWriter, r *http.Request) {
+	status, answer := take(gotail.RequestOf(r))
+	send(w, status, answer)
 }
 ```
 
@@ -427,33 +430,9 @@ func takeLetter(w http.ResponseWriter, r *http.Request) {
 	router.POST("/api/letters", takeLetter)
 ```
 
-```go {file="letters.go" for="Gin"}
-package main
-
-import (
-	"net/http"
-	"time"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gotailhq/gotail"
-
-	"harbour/models"
-)
-
+```go {file="api.go" at="at the end" for="Gin"}
 func takeLetter(c *gin.Context) {
-	var letter models.Letter
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
-	if c.ShouldBindJSON(&letter) != nil || letter.Name == "" || letter.Message == "" {
-		c.JSON(http.StatusBadRequest, problem("A letter has a name and a message."))
-		return
-	}
-	letter.ID, letter.Received = 0, time.Now() // whatever was sent
-	if gotail.RequestOf(c.Request).DB().Create(&letter).Error != nil {
-		c.JSON(http.StatusInternalServerError, problem("Please try again later."))
-		return
-	}
-	c.JSON(http.StatusCreated, letter)
+	c.JSON(take(gotail.RequestOf(c.Request)))
 }
 ```
 
@@ -461,73 +440,48 @@ func takeLetter(c *gin.Context) {
 	router.Post("/api/letters", takeLetter)
 ```
 
-```go {file="letters.go" for="chi"}
-package main
-
-import (
-	"encoding/json"
-	"net/http"
-	"time"
-
-	"github.com/gotailhq/gotail"
-
-	"harbour/models"
-)
-
+```go {file="api.go" at="at the end" for="chi"}
 func takeLetter(w http.ResponseWriter, r *http.Request) {
-	var letter models.Letter
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&letter)
-	if err != nil || letter.Name == "" || letter.Message == "" {
-		send(w, http.StatusBadRequest, problem("A letter has a name and a message."))
-		return
-	}
-	letter.ID, letter.Received = 0, time.Now() // whatever was sent
-	if gotail.RequestOf(r).DB().Create(&letter).Error != nil {
-		send(w, http.StatusInternalServerError, problem("Please try again later."))
-		return
-	}
-	send(w, http.StatusCreated, letter)
+	status, answer := take(gotail.RequestOf(r))
+	send(w, status, answer)
 }
 ```
 
 ```go {file="api.go" at="below showStory)" for="Echo"}
-	router.POST("/api/letters", takeLetter, middleware.BodyLimit(64<<10))
+	router.POST("/api/letters", takeLetter)
 ```
 
-```go {file="letters.go" for="Echo"}
-package main
-
-import (
-	"net/http"
-	"time"
-
-	"github.com/labstack/echo/v5"
-
-	"github.com/gotailhq/gotail"
-
-	"harbour/models"
-)
-
+```go {file="api.go" at="at the end" for="Echo"}
 func takeLetter(c *echo.Context) error {
-	var letter models.Letter
-	if c.Bind(&letter) != nil || letter.Name == "" || letter.Message == "" {
-		return c.JSON(http.StatusBadRequest, problem("A letter has a name and a message."))
-	}
-	letter.ID, letter.Received = 0, time.Now() // whatever was sent
-	if gotail.RequestOf(c.Request()).DB().Create(&letter).Error != nil {
-		return c.JSON(http.StatusInternalServerError, problem("Please try again later."))
-	}
-	return c.JSON(http.StatusCreated, letter)
+	return c.JSON(take(gotail.RequestOf(c.Request())))
 }
 ```
+
+```sh
+curl -d '{"name":"Tomas","message":"I saw a whale."}' \
+  http://localhost:8080/api/letters
+```
+
+The whole world can write now, programs included. Before you go live, limit how often one address may do it. Your proxy can, and there is a middleware for most routers, such as [httprate](https://github.com/go-chi/httprate) for chi and Go's own.
 
 What acts for somebody who is signed in must not be open. Put such routes on a router of their own, and let Go make sure that it was your own page that asked, as GoTail does for the [forms](forms.md) on pages:
 
 ```go
-app.Mux().Handle("/office/", http.NewCrossOriginProtection().Handler(office))
+protected := http.NewCrossOriginProtection().Handler(office)
+app.Mux().Handle("/office/", protected)
 ```
 
-There, `gotail.RequestOf(r).User()` is who has signed in to the admin, or `nil`. So your editors need no second account.
+There, `gotail.RequestOf(r).User()` is who has signed in, or `nil`. Your editors need no second account for it. But the [members](forms.md) of your site sign in the same way, so always ask what somebody may do:
+
+```go
+user := gotail.RequestOf(r).User()
+if user == nil || !rbac.PermSnippetEdit.Allows(user.Base()) {
+	http.Error(w, "This is for the office.", http.StatusForbidden)
+	return
+}
+```
+
+Your own permissions work here, too: see [Check it anywhere else](permissions.md#check-it-anywhere-else).
 
 ## Only for partners
 
@@ -562,6 +516,7 @@ func (Partner) Defaults() map[string]any {
 package main
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/gotailhq/gotail"
@@ -569,11 +524,18 @@ import (
 	"harbour/models"
 )
 
-func isPartner(request *gotail.Request, authorization string) bool {
-	key, _ := strings.CutPrefix(authorization, "Bearer ")
+func isKnown(request *gotail.Request) (int, any) {
+	sent := request.HTTP().Header.Get("Authorization")
+	key, _ := strings.CutPrefix(sent, "Bearer ")
 	var found []models.Partner
-	request.DB().Where("key = ?", key).Limit(1).Find(&found)
-	return key != "" && len(found) > 0
+	err := request.DB().Limit(1).Find(&found, "key = ?", key).Error
+	if err != nil {
+		return problem(http.StatusInternalServerError, "Please try again later.")
+	}
+	if key == "" || len(found) == 0 {
+		return problem(http.StatusUnauthorized, "This key is not known.")
+	}
+	return http.StatusOK, nil
 }
 ```
 
@@ -587,8 +549,9 @@ A middleware asks for the key, and the route has it in front:
 ```go {file="api.go" at="at the end" for="net/http"}
 func partnersOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isPartner(gotail.RequestOf(r), r.Header.Get("Authorization")) {
-			send(w, http.StatusUnauthorized, problem("This key is not known."))
+		status, answer := isKnown(gotail.RequestOf(r))
+		if answer != nil {
+			send(w, status, answer)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -602,8 +565,9 @@ func partnersOnly(next http.Handler) http.Handler {
 
 ```go {file="api.go" at="at the end" for="Gin"}
 func partnersOnly(c *gin.Context) {
-	if !isPartner(gotail.RequestOf(c.Request), c.GetHeader("Authorization")) {
-		c.AbortWithStatusJSON(http.StatusUnauthorized, problem("This key is not known."))
+	status, answer := isKnown(gotail.RequestOf(c.Request))
+	if answer != nil {
+		c.AbortWithStatusJSON(status, answer)
 	}
 }
 ```
@@ -615,8 +579,9 @@ func partnersOnly(c *gin.Context) {
 ```go {file="api.go" at="at the end" for="chi"}
 func partnersOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isPartner(gotail.RequestOf(r), r.Header.Get("Authorization")) {
-			send(w, http.StatusUnauthorized, problem("This key is not known."))
+		status, answer := isKnown(gotail.RequestOf(r))
+		if answer != nil {
+			send(w, status, answer)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -631,9 +596,9 @@ func partnersOnly(next http.Handler) http.Handler {
 ```go {file="api.go" at="at the end" for="Echo"}
 func partnersOnly(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		authorization := c.Request().Header.Get("Authorization")
-		if !isPartner(gotail.RequestOf(c.Request()), authorization) {
-			return c.JSON(http.StatusUnauthorized, problem("This key is not known."))
+		status, answer := isKnown(gotail.RequestOf(c.Request()))
+		if answer != nil {
+			return c.JSON(status, answer)
 		}
 		return next(c)
 	}
@@ -641,7 +606,8 @@ func partnersOnly(next echo.HandlerFunc) echo.HandlerFunc {
 ```
 
 ```sh
-curl -H "Authorization: Bearer KEY" http://localhost:8080/api/partners/stories
+curl -H "Authorization: Bearer KEY" \
+  http://localhost:8080/api/partners/stories
 ```
 
 Everybody who may see snippets in the admin can read the keys there. And don't put one into a web page: there it is a key for the whole world.
@@ -727,23 +693,23 @@ func front(app *gotail.App) http.Handler {
 }
 ```
 
-In `main.go`, `app.RunWith("localhost:8080", front(app))` takes the place of `app.Run`. It does the same, with your router in front.
+In `main.go`, `app.RunWith("localhost:8080", front(app))` takes the place of `app.Run`. It does the same, with your router in front. The routes of `registerAPI` can then move to your own, and the line `registerAPI(app)` goes.
 
 > [!TIP]
 > **Do you want a description of your API?** [Huma](https://huma.rocks/) writes it as OpenAPI from your Go types, with a page to try it out. It works on all of these routers, and on `app.Mux()`.
 
 ## When the website is somewhere else
 
-A front end in Next.js or Nuxt can show everything, and GoTail only keeps the content. Then no page type needs a template: `TemplatePath` returns `""`, and `/` is free.
+A front end in Next.js or Nuxt can show everything, and GoTail only keeps the content. Then no page type needs a template: `TemplatePath` returns `""`, `GetContext` goes, and `/` is free.
 
 Give both one address, and there are no other websites to open anything for. [Caddy](https://caddyserver.com/) passes on what is GoTail's:
 
 ```caddy
 harbour.example {
-	@gotail path /admin* /media/* /api/*
+	@gotail path /admin* /media/* /static/* /api/*
 	reverse_proxy @gotail localhost:8080
 	reverse_proxy localhost:3000
 }
 ```
 
-A front end that is built ahead of time has to hear about news. A [signal](../reference/signals.md#afterpublish) can call it whenever a page goes online.
+A front end that is built ahead of time has to hear about news. [Signals](../reference/signals.md) can call it: `AfterPublish`, and also `AfterUnpublish`, `AfterMove` and `AfterDelete`, or a story that you took back stays there.
