@@ -24,7 +24,7 @@ for (const button of $$(".copy")) button.addEventListener("click", async () => {
 
 {
   const list = $("#pages"), here = $("[aria-current]", list), close = () => list.matches(":popover-open") && list.hidePopover();
-  const show = () => { const low = Math.min(list.getBoundingClientRect().bottom, innerHeight) - 24; list.scrollTop += Math.max(0, here.getBoundingClientRect().bottom - low); };
+  const show = () => { if (!here) return; const low = Math.min(list.getBoundingClientRect().bottom, innerHeight) - 24; list.scrollTop += Math.max(0, here.getBoundingClientRect().bottom - low); };
   show(); list.addEventListener("toggle", (e) => e.newState === "open" && show());
   const cut = () => list.classList.toggle("cut", list.scrollTop > 0); // then it fades out at the top
   list.addEventListener("scroll", cut, { passive: true }); new ResizeObserver(cut).observe(list);

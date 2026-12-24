@@ -95,3 +95,12 @@
 }
 
 @media (max-width: 350px) { .docs { --corner: 33vw; } .docs .brand img { display: none; } }
+
+/* The page for an address that leads nowhere: a dark room and a lantern */
+.lost { position: relative; display: flex; align-items: center; gap: 44px; margin-top: 44px; padding: 40px 44px 0 48px; border-radius: 28px; background: radial-gradient(circle 330px at 100px 128px, #4598fa, #0144a6 45%, #012a6b 72%, #001f52); color: var(--white); overflow: hidden; }
+.lost img { flex: none; width: 296px; height: auto; }
+.page .lost ul { margin: 0 0 40px; padding: 0; list-style: none; }
+.lost li + li { margin-top: 14px; }
+.lost :is(a, .ask) { display: inline; width: auto; height: auto; margin: 0; padding: 0; border: 0; border-radius: 6px; color: var(--white); font: 600 27px/1.2 var(--head); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
+.lost :is(a, .ask):hover { color: var(--light); }
+@media (max-width: 860px) { .lost { flex-direction: column-reverse; align-items: start; gap: 34px; margin-inline: -20px; padding: 36px 24px 0; border-radius: 0; background: radial-gradient(circle 320px at 92px calc(100% - 218px), #4598fa, #0144a6 45%, #012a6b 72%, #001f52); } .page .lost ul { margin: 0; } .lost img { width: 260px; } }

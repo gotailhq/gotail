@@ -1,6 +1,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ if .IsHome }}GoTail: a content management system for Go{{ else }}{{ .Title }}{{ with .CurrentSection }}{{ if ne . $ }}. GoTail {{ .Title | lower }}{{ else }}. GoTail{{ end }}{{ end }}{{ end }}</title>
+<title>{{ if .IsHome }}GoTail: a content management system for Go{{ else if eq .Kind "404" }}Not found. GoTail{{ else }}{{ .Title }}{{ with .CurrentSection }}{{ if ne . $ }}. GoTail {{ .Title | lower }}{{ else }}. GoTail{{ end }}{{ end }}{{ end }}</title>
 <meta name="description" content="{{ .Description | default site.Params.description }}">
 <link rel="icon" href="{{ "gotail-mark.svg" | relURL }}">
 {{ range slice "fredoka" "figtree" }}<link rel="preload" href="{{ printf "fonts/%s.woff2" . | relURL }}" as="font" type="font/woff2" crossorigin>

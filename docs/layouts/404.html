@@ -1,0 +1,13 @@
+{{ define "main" }}
+    <h1>There is nothing down here.</h1>
+    <div class="intro"><p>This page has moved, or it never was. Perhaps the one with the lantern can help you out.</p></div>
+    <div class="lost">
+      <img src="{{ "family/fog.svg" | relURL }}" alt="A rabbit with a lantern looks around for the way." width="330" height="380">
+      <ul>
+        <li><button class="ask" type="button">Search the docs</button></li>
+        <li><a href="{{ "tutorial/" | relURL }}">The tutorial</a></li>
+        <li><a href="{{ "reference/" | relURL }}">The reference</a></li>
+        <li><a href="{{ site.Home.RelPermalink }}">Back up to the meadow</a></li>
+      </ul>
+    </div>
+{{ end }}
