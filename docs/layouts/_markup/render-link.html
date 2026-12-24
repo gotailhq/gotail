@@ -1,11 +1,16 @@
-{{- /* Links go from file to file, as on GitHub: ../guides/permissions.md#groups. A page that is not there stops the build. */ -}}
-{{- $url := urls.Parse .Destination }}{{ $to := .Destination -}}
+{{- /* Links go from file to file, as on GitHub: ../guides/permissions.md#groups. A page that is not there stops the build.
+       A link to a picture beside the page offers it to take home. */ -}}
+{{- $url := urls.Parse .Destination }}{{ $to := .Destination }}{{ $page := .PageInner -}}
+{{- with $page.Resources.Get .Destination -}}
+{{- $small := . }}{{ $size := "" }}{{ if ne .MediaType.SubType "svg" }}{{ $small = .Fit "240x150 q90" }}{{ $size = printf "%d x %d, " .Width .Height }}{{ end -}}
+<a class="take" href="{{ .RelPermalink }}" download><img src="{{ $small.RelPermalink }}" alt="" width="{{ $small.Width }}" height="{{ $small.Height }}" loading="lazy"><span><b>{{ $.Text }}</b> {{ $size }}{{ math.Ceil (div (os.Stat (path.Join "content" $page.File.Dir .Name)).Size 1024.0) }} KB</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-4.5 5 5 5-5M5 20h14"/></svg></a>
+{{- else -}}
 {{- if and (not $url.IsAbs) $url.Path -}}
-  {{- with .PageInner.GetPage (strings.TrimSuffix ".md" $url.Path) -}}
+  {{- with $page.GetPage (strings.TrimSuffix ".md" $url.Path) -}}
     {{- $to = printf "%s%s" .RelPermalink (cond (ne $url.Fragment "") (printf "#%s" $url.Fragment) "") -}}
   {{- else -}}
-    {{- errorf "%s: there is no page %s" .Page.File.Path .Destination -}}
+    {{- errorf "%s: there is no page %s" $.Page.File.Path $.Destination -}}
   {{- end -}}
 {{- end -}}
 <a href="{{ $to | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text }}</a>
-{{- /**/ -}}
+{{- end -}}

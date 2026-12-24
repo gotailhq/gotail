@@ -80,6 +80,11 @@ Stop the program with Ctrl+C, run `go run .` again, and open the admin. In **Pag
 
 ![The form for a story in the admin: title, summary, cover, date, featured and body.](admin-story.webp)
 
+> [!NOTE]
+> **Don't have an image to use?** Take ours, and your story will look just like the one below.
+>
+> [harbour-at-dawn.jpg](harbour-at-dawn.jpg)
+
 Fill it in, choose **Publish** in the menu beside **Save draft**, and open it on the site.
 
 ![The finished story on the site of The Harbour Post.](site-story.webp)

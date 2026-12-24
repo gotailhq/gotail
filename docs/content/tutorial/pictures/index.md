@@ -86,6 +86,12 @@ Inside `{{range .Latest}}`, everything belongs to one of the stories: its title,
 
 Start the program again, write two or three more stories, and look at the front page.
 
+> [!NOTE]
+> **Out of images?** Here are two more: one for a story about the fog, and one for Yann, who mends his nets.
+>
+> [ferry-in-the-fog.jpg](ferry-in-the-fog.jpg)
+> [nets-drying.jpg](nets-drying.jpg)
+
 ![The front page with three stories, each with a small picture, a title and a summary.](front.webp)
 
 ## What you have now

@@ -39,7 +39,7 @@ A switch.
 
 ### time.Time
 
-A date and a time, in the time zone of the server. It has to be filled in; a `*time.Time` may stay empty. With `gotail:"date"` it is only a day, with `gotail:"time"` only a time of day.
+A date and a time, in the time zone of the server. It has to be filled in, unless the column has a `default:`; a `*time.Time` may stay empty. What GORM sets by itself, with `autoCreateTime` or `autoUpdateTime`, is not in the form. With `gotail:"date"` it is only a day, with `gotail:"time"` only a time of day.
 
 ## Pictures and other content
 

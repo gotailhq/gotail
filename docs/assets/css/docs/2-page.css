@@ -38,7 +38,7 @@
 
 /* The rabbit looks over the edge when he has something to say, and holds on to it. */
 .note { position: relative; margin-top: 206px; padding: 30px 32px; border-radius: 24px; background: var(--pale); }
-.note svg { position: absolute; left: 30px; bottom: calc(100% - 28px); width: 176px; height: auto; }
+.note > svg { position: absolute; left: 30px; bottom: calc(100% - 28px); width: 176px; height: auto; }
 .page .note p { margin: 0; font-size: 19px; }
 .note strong { font-weight: 700; }
 

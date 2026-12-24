@@ -77,6 +77,11 @@ What `"fill-128x128"` does is the subject of the next chapter.
 
 Start the program again. In the admin there is a new entry in **Snippets**: Authors. Add Ada Marsh, who knows every ship in the harbour by its horn. Then open your story, choose her, and publish.
 
+> [!NOTE]
+> **Need a portrait?** This is Ada.
+>
+> [portrait-of-ada.jpg](portrait-of-ada.jpg)
+
 ![The form for an author: a name, a line about her, and a portrait.](author.webp)
 
 When Ada gets a new portrait, you change it in one place, and all her stories have it.

@@ -26,6 +26,11 @@ GoTail sends no e-mail. Give Yann the address of the admin and his password your
 
 Sign in as Yann, in a private window for example. He sees less than you do: no users, no settings, and below his story no way to publish. What he has is **Submit for review**, with room for a note.
 
+> [!NOTE]
+> **Yann needs an image, too.** He has been at the fish market this morning.
+>
+> [fish-market.jpg](fish-market.jpg)
+
 ![Yann submits his story, with the note: The picture is from Tuesday. Is the title too long?](submit.webp)
 
 ## Ada decides
