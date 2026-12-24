@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"html/template"
 	"log/slog"
 	"strings"
@@ -51,21 +50,12 @@ func (p *pageChooserInstance) Meta() streamfield.BlockMeta {
 func (p *pageChooserInstance) Validate() error { return nil }
 
 func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if p.PageID == 0 {
-		return "", nil
+	if p.PageID != 0 {
+		if err := p.check(ctx); err != nil {
+			return "", refusal(err)
+		}
 	}
-	if err := p.check(ctx); err != nil {
-		return "", refusal(err)
-	}
-	resolver := streamfield.ResolversFrom(ctx).Page
-	if resolver == nil {
-		return "", errors.New("page chooser requires a page resolver in the render context")
-	}
-	href, err := resolver(ctx, p.PageID)
-	if err != nil {
-		return "", err
-	}
-	return template.HTML(fmt.Sprintf(`<a class="page-link" href="%s">View page</a>`, html.EscapeString(href))), nil
+	return PageChooserBlock{p.PageID}.RenderPublic(ctx)
 }
 
 // check verifies the reference against the allowed types and the publish rule. It
@@ -114,25 +104,12 @@ func (d *documentChooserInstance) Meta() streamfield.BlockMeta {
 func (d *documentChooserInstance) Validate() error { return nil }
 
 func (d *documentChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if d.DocumentID == 0 {
-		return "", nil
+	if d.DocumentID != 0 {
+		if err := d.check(ctx); err != nil {
+			return "", refusal(err)
+		}
 	}
-	if err := d.check(ctx); err != nil {
-		return "", refusal(err)
-	}
-	resolver := streamfield.ResolversFrom(ctx).Document
-	if resolver == nil {
-		return "", errors.New("document chooser requires a document resolver in the render context")
-	}
-	href, title, err := resolver(ctx, d.DocumentID)
-	if err != nil {
-		return "", err
-	}
-	link := strings.TrimSpace(title)
-	if link == "" {
-		link = "Download document"
-	}
-	return template.HTML(fmt.Sprintf(`<a class="document-link" href="%s">%s</a>`, html.EscapeString(href), html.EscapeString(link))), nil
+	return DocumentChooserBlock{d.DocumentID}.RenderPublic(ctx)
 }
 
 // check verifies the reference against the allowed extensions.
@@ -179,21 +156,12 @@ func (i *imageChooserInstance) Meta() streamfield.BlockMeta {
 func (i *imageChooserInstance) Validate() error { return nil }
 
 func (i *imageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if i.ImageID == 0 {
-		return "", nil
+	if i.ImageID != 0 {
+		if err := i.check(ctx); err != nil {
+			return "", refusal(err)
+		}
 	}
-	if err := i.check(ctx); err != nil {
-		return "", refusal(err)
-	}
-	resolver := streamfield.ResolversFrom(ctx).Media
-	if resolver == nil {
-		return "", errors.New("image chooser requires a media resolver in the render context")
-	}
-	p, err := resolver(ctx, i.ImageID, "")
-	if err != nil {
-		return "", err
-	}
-	return p.HTML(), nil
+	return ImageChooserBlock{i.ImageID}.RenderPublic(ctx)
 }
 
 // check verifies the reference against the allowed formats.

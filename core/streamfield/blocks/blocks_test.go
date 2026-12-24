@@ -354,11 +354,11 @@ func TestChooserBlocks(t *testing.T) {
 		t.Error("page chooser without resolver should fail")
 	}
 
-	pageCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Page: func(_ context.Context, id uint) (string, error) {
-		return "/pages/" + itoa(id), nil
+	pageCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Page: func(_ context.Context, id uint) (string, string, error) {
+		return "/pages/" + itoa(id), "Fish & Chips", nil
 	}})
 	out, err := p.RenderPublic(pageCtx)
-	if err != nil || !strings.Contains(string(out), `href="/pages/7"`) {
+	if err != nil || string(out) != `<a class="page-link" href="/pages/7">Fish &amp; Chips</a>` {
 		t.Errorf("page chooser render = %q, %v", out, err)
 	}
 

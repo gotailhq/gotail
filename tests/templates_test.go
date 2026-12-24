@@ -423,7 +423,7 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 
 	var log bytes.Buffer
 	defer captureDefaultLog(&log)()
-	want := `<main><p>A /other</p><p>B <a href="/other">more</a></p><div>D E<a class="page-link" href="/other">View page</a></div></main>`
+	want := `<main><p>A /other</p><p>B <a href="/other">more</a></p><div>D E<a class="page-link" href="/other">OTHER</a></div></main>`
 	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
 	}

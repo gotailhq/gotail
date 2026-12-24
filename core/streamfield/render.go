@@ -113,7 +113,7 @@ type Resolvers struct {
 	Media    func(ctx context.Context, imageID uint, filter string) (Picture, error)
 	Document func(ctx context.Context, documentID uint) (url, title string, err error)
 	Snippet  func(ctx context.Context, snippetType string, id uint) (template.HTML, error)
-	Page     func(ctx context.Context, pageID uint) (url string, err error)
+	Page     func(ctx context.Context, pageID uint) (url, title string, err error)
 	// PageInfo, DocumentType and ImageType let a constrained chooser check a reference.
 	PageInfo     func(ctx context.Context, pageID uint) (contentType string, live bool, err error)
 	DocumentType func(ctx context.Context, documentID uint) (mimeType string, err error)

@@ -55,11 +55,11 @@ func TestSanitizeKeepsWhatTheEditorMakes(t *testing.T) {
 func library() context.Context {
 	gone := errors.New("not online")
 	return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
-		Page: func(_ context.Context, id uint) (string, error) {
+		Page: func(_ context.Context, id uint) (string, string, error) {
 			if id != 7 {
-				return "", gone
+				return "", "", gone
 			}
-			return "/about & co", nil
+			return "/about & co", "About", nil
 		},
 		Document: func(_ context.Context, id uint) (string, string, error) {
 			if id != 3 {

@@ -106,7 +106,7 @@ func address(ctx context.Context, kind string, id uint) (url, alt string) {
 	r, err := streamfield.ResolversFrom(ctx), error(nil)
 	switch {
 	case kind == "page" && r.Page != nil:
-		url, err = r.Page(ctx, id)
+		url, _, err = r.Page(ctx, id)
 	case kind == "document" && r.Document != nil:
 		url, _, err = r.Document(ctx, id)
 	case kind == "image" && r.Media != nil:

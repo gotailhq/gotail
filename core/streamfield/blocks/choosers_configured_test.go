@@ -84,7 +84,9 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 	}
 }
 
-func productURL(_ context.Context, id uint) (string, error) { return "/shop/product-" + itoa(id), nil }
+func productURL(_ context.Context, id uint) (string, string, error) {
+	return "/shop/product-" + itoa(id), "Product", nil
+}
 
 func TestPageChooserRefusesWhatItDoesNotAllow(t *testing.T) {
 	setup(t)

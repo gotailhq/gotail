@@ -694,7 +694,7 @@ func (a *App) mountPublicSite() {
 		Media:        a.mediaStore.Picture,
 		Document:     a.resolveDocument,
 		Snippet:      a.renderSnippet,
-		Page:         a.resolvePageURL,
+		Page:         a.resolvePage,
 		PageInfo:     a.resolvePageInfo,
 		DocumentType: a.resolveDocumentType,
 		ImageType:    a.resolveImageType,
@@ -767,12 +767,12 @@ func (a *App) SiteRoot(ctx context.Context) (*page.Site, *page.BasePage, error) 
 	return site, root, nil
 }
 
-func (a *App) resolvePageURL(ctx context.Context, id uint) (string, error) {
+func (a *App) resolvePage(ctx context.Context, id uint) (url, title string, err error) {
 	base, err := a.pages.GetPage(ctx, id)
 	if err != nil || !base.Live {
-		return "", fmt.Errorf("page %d is not live", id)
+		return "", "", fmt.Errorf("page %d is not live", id)
 	}
-	return base.URL(), nil
+	return base.URL(), base.Title, nil
 }
 
 // ensureRootAndSite gives an empty page tree its abstract root, a published homepage and

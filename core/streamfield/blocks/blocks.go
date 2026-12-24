@@ -883,11 +883,11 @@ func (b PageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, erro
 	if resolver == nil {
 		return "", errors.New("page chooser requires a page resolver in the render context")
 	}
-	href, err := resolver(ctx, b.PageID)
+	href, title, err := resolver(ctx, b.PageID)
 	if err != nil {
 		return "", err
 	}
-	return template.HTML(fmt.Sprintf(`<a class="page-link" href="%s">View page</a>`, html.EscapeString(href))), nil
+	return template.HTML(fmt.Sprintf(`<a class="page-link" href="%s">%s</a>`, html.EscapeString(href), html.EscapeString(title))), nil
 }
 
 type DocumentChooserBlock struct {
