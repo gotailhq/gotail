@@ -1,4 +1,4 @@
-baseURL = "https://gotailhq.github.io/gotail/"
+baseURL = "https://gotail.org/"
 title = "GoTail"
 locale = "en"
 disableKinds = ["rss", "taxonomy", "term"]
