@@ -245,8 +245,11 @@ func (feed) AllowedParentTypes() []string { return nil }
 func (feed) AllowedChildTypes() []string  { return nil }
 
 func (f feed) GetContext(request *gotail.Request) (any, error) {
-	if request.HTTP().FormValue("old") != "" {
+	switch request.HTTP().FormValue("as") {
+	case "elsewhere":
 		return gotail.Redirect("/elsewhere"), nil
+	case "page":
+		return nil, nil
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<rss>", f.Title) }), nil
 }
@@ -258,12 +261,17 @@ func TestAPageWithoutATemplateAnswers(t *testing.T) {
 		t.Errorf("a visitor gets %d %q", code, body)
 	}
 	w := httptest.NewRecorder()
-	project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/feed?old=1", nil))
+	project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/feed?as=elsewhere", nil))
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/elsewhere" {
 		t.Errorf("a redirect is %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	if _, body := project.visit("/sitemap.xml"); !strings.Contains(body, "/feed<") {
 		t.Errorf("the sitemap lacks the page: %s", body)
+	}
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	if code, _ := project.visit("/feed?as=page"); code != 500 || !strings.Contains(log.String(), "no template") {
+		t.Errorf("a page that has neither gives %d, and the log %s", code, &log)
 	}
 }
 

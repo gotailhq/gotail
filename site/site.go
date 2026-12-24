@@ -218,7 +218,7 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, site page.
 		return
 	}
 	if tmpl == nil {
-		h.notFound(w, r)
+		h.serverError(w, r, fmt.Errorf("%s has no template, and it returned %T instead of an http.Handler", p.ContentType(), data))
 		return
 	}
 	body, err := tmpl.render(data)
