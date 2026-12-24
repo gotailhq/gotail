@@ -279,6 +279,44 @@ func TestTemplateFuncs(t *testing.T) {
 	}
 }
 
+type leaflet struct {
+	page.BasePage `gorm:"embedded"`
+	Subtitle      *string `json:"subtitle"`
+	Price         *int    `json:"price"`
+}
+
+func (leaflet) ContentType() string          { return "news.Leaflet" }
+func (leaflet) TemplatePath() string         { return "templates/leaflet.html" }
+func (leaflet) AllowedParentTypes() []string { return nil }
+func (leaflet) AllowedChildTypes() []string  { return nil }
+
+func TestAnEmptyFieldPrintsNothing(t *testing.T) {
+	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"same": func(v any) any { return v }}}, map[string]string{
+		"leaflet.html": `<p title="{{.Subtitle}}">{{.Subtitle}}|{{.Price}}|{{same .Price}}|{{with $s := .Subtitle}}{{$s}}{{end}}|{{.Subtitle | html}}</p><script>let p = {{.Price}}</script>`,
+	}, &leaflet{})
+	subtitle, price := "A & B", 0
+	project.publish(project.home, "empty", &leaflet{})
+	project.publish(project.home, "full", &leaflet{Subtitle: &subtitle, Price: &price})
+	for path, want := range map[string]string{
+		"/empty": `<p title="">||||</p><script>let p =  null </script>`,
+		"/full":  `<p title="A &amp; B">A &amp; B|0|0|A &amp; B|A &amp; B</p><script>let p =  0 </script>`,
+	} {
+		if code, body := project.visit(path); code != 200 || body != want {
+			t.Errorf("%s gives %d\n%s, want\n%s", path, code, body, want)
+		}
+	}
+}
+
+func TestAWrongFunctionStopsTheStart(t *testing.T) {
+	defer func() {
+		if got := fmt.Sprint(recover()); !strings.Contains(got, "up-per") {
+			t.Errorf("the start gives %q", got)
+		}
+	}()
+	newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"up-per": strings.ToUpper}}, nil, &section{})
+	t.Error("the app has started")
+}
+
 type longread struct {
 	page.BasePage `gorm:"embedded"`
 	Body          streamfield.Schema[longreadBody] `json:"body"`
@@ -313,12 +351,13 @@ func TestBlocksWithTemplates(t *testing.T) {
 		blocks.StructField{Name: "more", Block: blocks.PageChooserBlock{}},
 	)
 	plain := blocks.RegisterStructBlock("struct.fact", blocks.StructField{Name: "text", Block: blocks.CharBlock{}}, blocks.StructField{Name: "big", Block: blocks.BooleanBlock{}})
-	longreadBlocks = []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.CharBlock{}, blocks.ImageChooserBlock{}, byline, card, plain}
+	longreadBlocks = []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.CharBlock{}, blocks.ImageChooserBlock{}, byline, card, plain, blocks.DateBlock{}}
 
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"longread.html":             `{{.Body.HTML}}`,
 		"blocks/block_quote.html":   `<q>{{shout .Content}}</q>`,
 		"blocks/struct.card.html":   `<i{{if .big}} big{{end}}>{{.text}} {{if gt .stars 3}}{{.stars}} {{end}}{{.day.Format "2 January"}} {{.by.Name}} {{with .more}}{{.URL}}{{end}}{{.photo.HTML "width-10"}}</i>`,
+		"blocks/date.html":          `[{{with .}}{{.}} {{.Format "2 January"}} {{.Time.Year}}{{end}}{{.Format "2006"}}]`,
 		"snippets/authors.html":     `<b>{{.Name}}</b>`,
 		"blocks/image_chooser.html": `<figure>{{.HTML}}</figure>`,
 	}, &longread{})
@@ -334,13 +373,15 @@ func TestBlocksWithTemplates(t *testing.T) {
 		{"type":"byline","value":{"snippet_type":"authors","snippet_id":%d}},
 		{"type":"struct.card","value":{"text":"<Hi>","big":true,"stars":4,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
 		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31"}},
-		{"type":"struct.fact","value":{"text":"42 & more","big":true}}
+		{"type":"struct.fact","value":{"text":"42 & more","big":true}},
+		{"type":"date","value":"2026-10-30"},
+		{"type":"date","value":""}
 	]}`, ada.ID, ada.ID, project.home.ID), &story.Body); err != nil {
 		t.Fatal(err)
 	}
 	project.publish(project.home, "long", story)
 	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 4 30 October Ada /</i>` + `<i>Ho 31 October  </i>` +
-		`<div class="fact"><div class="text">42 &amp; more</div></div>`
+		`<div class="fact"><div class="text">42 &amp; more</div></div>` + `[2026-10-30 30 October 20262026][]`
 	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
 	}

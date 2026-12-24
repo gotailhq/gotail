@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -14,7 +15,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// TemplateData gives a template the value alone: {{.}} is a text, a number, a time.Time.
+// TemplateData gives a template the value alone: {{.}} is a text, a number, a Moment.
 func (b CharBlock) TemplateData(context.Context) (any, error)    { return b.Value, nil }
 func (b TextBlock) TemplateData(context.Context) (any, error)    { return b.Value, nil }
 func (b EmailBlock) TemplateData(context.Context) (any, error)   { return b.Value, nil }
@@ -24,14 +25,10 @@ func (b DecimalBlock) TemplateData(context.Context) (any, error) { return b.Valu
 func (b RegexBlock) TemplateData(context.Context) (any, error)   { return b.Value, nil }
 func (b URLBlock) TemplateData(context.Context) (any, error)     { return b.Value, nil }
 func (b BooleanBlock) TemplateData(context.Context) (any, error) { return b.Value, nil }
-func (b DateBlock) TemplateData(context.Context) (any, error) {
-	return timeIn(b.Value, dateLayouts), nil
-}
-func (b TimeBlock) TemplateData(context.Context) (any, error) {
-	return timeIn(b.Value, timeLayouts), nil
-}
+func (b DateBlock) TemplateData(context.Context) (any, error)    { return Moment(b.Value), nil }
+func (b TimeBlock) TemplateData(context.Context) (any, error)    { return Moment(b.Value), nil }
 func (b DateTimeBlock) TemplateData(context.Context) (any, error) {
-	return timeIn(b.Value, dateTimeLayouts), nil
+	return Moment(b.Value), nil
 }
 
 func (n *numberInstance) TemplateData(context.Context) (any, error) {
@@ -54,6 +51,20 @@ func timeIn(value string, layouts []string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// Moment is a day, a time or both, such as "2026-10-30". An empty one is false and prints nothing.
+type Moment string
+
+func (m Moment) Time() time.Time {
+	return timeIn(string(m), slices.Concat(dateLayouts, timeLayouts, dateTimeLayouts))
+}
+
+func (m Moment) Format(layout string) string {
+	if t := m.Time(); !t.IsZero() {
+		return t.Format(layout)
+	}
+	return ""
 }
 
 func (b RichTextBlock) TemplateData(ctx context.Context) (any, error) { return b.RenderPublic(ctx) }

@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"text/template/parse"
@@ -47,7 +48,7 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	if set, ok := h.templates.Load(path); ok && h.isCurrent(set.(*pageSet)) {
 		return set.(*pageSet), nil
 	}
-	set := template.New("").Funcs(h.funcs)
+	set := template.New("").Funcs(h.funcs).Funcs(template.FuncMap{shown: orNothing})
 	if strings.HasPrefix(path, blockTemplates) {
 		set.Option("missingkey=error") // {{.}} is a map there, which does not mind a wrong name
 	}
@@ -56,19 +57,64 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	if err := l.load(name, path); err != nil {
 		return nil, err
 	}
+	for _, t := range l.set.Templates() {
+		if t.Tree != nil {
+			printNothing(t.Tree.Root)
+		}
+	}
 	parsed := &pageSet{tmpl: l.set.Lookup(name), files: l.files, stamp: fmt.Sprintf("%x", l.content.Sum(nil)[:8])}
 	h.templates.Store(path, parsed)
 	return parsed, nil
 }
 
+const shown = "_gotail_shown"
+
+// printNothing lets {{.Subtitle}} print nothing, and not "<nil>", for an optional field that is empty.
+func printNothing(node parse.Node) {
+	branch := func(b *parse.BranchNode) { printNothing(b.List); printNothing(b.ElseList) }
+	switch n := node.(type) {
+	case *parse.ListNode:
+		if n != nil {
+			for _, child := range n.Nodes {
+				printNothing(child)
+			}
+		}
+	case *parse.IfNode:
+		branch(&n.BranchNode)
+	case *parse.RangeNode:
+		branch(&n.BranchNode)
+	case *parse.WithNode:
+		branch(&n.BranchNode)
+	case *parse.ActionNode:
+		at := len(n.Pipe.Cmds)
+		if last, ok := n.Pipe.Cmds[at-1].Args[0].(*parse.IdentifierNode); ok && (last.Ident == "html" || last.Ident == "urlquery") {
+			at-- // html/template wants these to stay the last
+		}
+		if at > 0 && len(n.Pipe.Decl) == 0 {
+			call := &parse.CommandNode{NodeType: parse.NodeCommand, Pos: n.Pos, Args: []parse.Node{parse.NewIdentifier(shown).SetPos(n.Pos)}}
+			n.Pipe.Cmds = slices.Insert(n.Pipe.Cmds, at, call)
+		}
+	}
+}
+
+type nothing struct{}
+
+func (nothing) String() string               { return "" }
+func (nothing) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
+
+func orNothing(v any) any {
+	if p := reflect.ValueOf(v); p.Kind() == reflect.Pointer && p.IsNil() {
+		return nothing{}
+	}
+	return v
+}
+
 // loader collects the files of one pageSet.
 type loader struct {
-	h   *Handler
-	set *template.Template
-	// paths maps each loaded template name to its file.
-	paths map[string]string
-	// open holds the files whose own templates are being loaded.
-	open    map[string]bool
+	h       *Handler
+	set     *template.Template
+	paths   map[string]string // template name -> its file
+	open    map[string]bool   // the files whose own templates are being loaded
 	files   map[string]time.Time
 	content hash.Hash
 }

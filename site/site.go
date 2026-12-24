@@ -69,6 +69,7 @@ func (h *Handler) WithRedirects(store *redirect.Store) *Handler {
 
 // UseFuncs gives every template these functions.
 func (h *Handler) UseFuncs(funcs template.FuncMap) *Handler {
+	template.New("").Funcs(funcs) // panics now, and not when a visitor comes
 	h.funcs = funcs
 	return h
 }
