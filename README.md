@@ -393,6 +393,15 @@ A rendition is a derived copy of an image — a size, a crop, or a format — ma
 | `format-webp\|jpeg\|png` | convert (jpeg flattens transparency onto white) |
 | `quality-70` | jpeg and webp quality (png ignores it) |
 
+In a template you ask the field for it:
+
+```html
+{{.Cover.HTML "fill-800x450|format-webp"}}
+<div style="background-image: url({{.Cover.URL "width-1600"}})">
+```
+
+And in Go:
+
 ```go
 var img media.Image
 app.DB().First(&img, imageID)

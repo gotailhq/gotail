@@ -89,7 +89,7 @@ func TestCustomStorageBackendIsUsed(t *testing.T) {
 	defer func() {
 		app.Close()
 		// The backend is process-wide: reset it for the next test.
-		media.UseDefaultStorage(nil)
+		media.UseDefaultStore(nil)
 	}()
 	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestMediaDirRootsTheDefaultStorage(t *testing.T) {
 	}
 	defer func() {
 		app.Close()
-		media.UseDefaultStorage(nil) // process-wide: reset it for the next test
+		media.UseDefaultStore(nil) // process-wide: reset it for the next test
 	}()
 	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
 		t.Fatal(err)

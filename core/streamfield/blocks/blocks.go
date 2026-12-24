@@ -935,11 +935,11 @@ func (b ImageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, err
 	if resolver == nil {
 		return "", errors.New("image chooser requires a media resolver in the render context")
 	}
-	src, alt, err := resolver(ctx, b.ImageID)
+	p, err := resolver(ctx, b.ImageID, "")
 	if err != nil {
 		return "", err
 	}
-	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s">`, html.EscapeString(src), html.EscapeString(alt))), nil
+	return p.HTML(), nil
 }
 
 // snippetRefInstance references one snippet of a type fixed at registration.

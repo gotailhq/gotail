@@ -189,11 +189,11 @@ func (i *imageChooserInstance) RenderPublic(ctx context.Context) (template.HTML,
 	if resolver == nil {
 		return "", errors.New("image chooser requires a media resolver in the render context")
 	}
-	src, alt, err := resolver(ctx, i.ImageID)
+	p, err := resolver(ctx, i.ImageID, "")
 	if err != nil {
 		return "", err
 	}
-	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s" loading="lazy">`, html.EscapeString(src), html.EscapeString(alt))), nil
+	return p.HTML(), nil
 }
 
 // check verifies the reference against the allowed formats.

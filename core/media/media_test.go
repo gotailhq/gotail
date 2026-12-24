@@ -342,7 +342,9 @@ func TestOneRowPerSpec(t *testing.T) {
 func TestRenditionsInOneCall(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
 	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	ctx := media.WithStore(context.Background(), s)
+	media.UseDefaultStore(s)
+	defer media.UseDefaultStore(nil)
+	ctx := context.Background()
 
 	img, err := s.UploadImage(ctx, media.Image{Title: "Photo", UploadedBy: 1}, bytes.NewReader(makeJPEG(t, 400, 300)))
 	if err != nil {
@@ -403,7 +405,9 @@ func TestRenditionsInOneCall(t *testing.T) {
 func TestRenditionsManySpecs(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
 	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	ctx := media.WithStore(context.Background(), s)
+	media.UseDefaultStore(s)
+	defer media.UseDefaultStore(nil)
+	ctx := context.Background()
 
 	img, err := s.UploadImage(ctx, media.Image{Title: "Photo", UploadedBy: 1}, bytes.NewReader(makeJPEG(t, 200, 200)))
 	if err != nil {

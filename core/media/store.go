@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gotailhq/gotail/core/hooks"
+	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
 	"github.com/gotailhq/gotail/internal/unique"
@@ -75,19 +76,6 @@ func (s *Store) logf(format string, args ...any) {
 // NewStore builds a media store over db with the given storage backend.
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, logger: slog.Default()}
-}
-
-type storeKey struct{}
-
-// WithStore puts the store in ctx for Image.Rendition. The app does this per request.
-func WithStore(ctx context.Context, s *Store) context.Context {
-	return context.WithValue(ctx, storeKey{}, s)
-}
-
-// StoreFrom returns the store in ctx, or nil when there is none.
-func StoreFrom(ctx context.Context) *Store {
-	s, _ := ctx.Value(storeKey{}).(*Store)
-	return s
 }
 
 // SetMaxUploadSize limits a single upload, in bytes; zero or negative means no limit.
@@ -349,6 +337,25 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
 	return &rd, nil
+}
+
+// Picture is an image for a page, as the copy that filter describes unless that is empty.
+func (s *Store) Picture(ctx context.Context, id uint, filter string) (streamfield.Picture, error) {
+	img, err := s.GetImage(ctx, id)
+	if err != nil {
+		return streamfield.Picture{}, err
+	}
+	p := streamfield.Picture{URL: s.FileURL(img.File), Alt: img.AltText, Width: img.Width, Height: img.Height}
+	if filter == "" {
+		return p, nil
+	}
+	rd, err := s.Rendition(ctx, id, filter)
+	if err != nil {
+		s.logf("image %d stays in its original size, not %s: %v", id, filter, err)
+		return p, nil
+	}
+	p.URL, p.Width, p.Height = s.FileURL(rd.File), rd.Width, rd.Height
+	return p, nil
 }
 
 // storedRendition returns nil when the rendition has not been made yet.

@@ -380,8 +380,8 @@ func TestChooserBlocks(t *testing.T) {
 	}
 
 	img := blocks.ImageChooserBlock{ImageID: 9}
-	imgCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Media: func(_ context.Context, id uint) (string, string, error) {
-		return "/media/9.jpg", "Alt from the media record", nil
+	imgCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Media: func(context.Context, uint, string) (streamfield.Picture, error) {
+		return streamfield.Picture{URL: "/media/9.jpg", Alt: "Alt from the media record"}, nil
 	}})
 	out3, err := img.RenderPublic(imgCtx)
 	if err != nil || !strings.Contains(string(out3), `src="/media/9.jpg"`) || !strings.Contains(string(out3), `alt="Alt from the media record"`) {

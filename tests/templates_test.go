@@ -1,0 +1,121 @@
+package tests
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/png"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/media"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/internal/testutil"
+)
+
+// project is an app in a folder of its own, with templates.
+type project struct {
+	*gotail.App
+	t    *testing.T
+	home *page.BasePage
+}
+
+func newProject(t *testing.T, cfg gotail.Config, templates map[string]string, types ...page.PageInterface) *project {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	for name, text := range templates {
+		file := filepath.Join("templates", name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page.ResetPageTypes()
+	for _, p := range types {
+		page.RegisterPageType(p)
+	}
+	cfg.DB, cfg.SecretKey = testutil.NewTestDB(t), testutil.SecretKey
+	app, err := gotail.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close(); media.UseDefaultStore(nil); media.ResetModels() })
+	app.Setup()
+	_, home, err := app.SiteRoot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &project{App: app, t: t, home: home}
+}
+
+func (s *project) publish(parent *page.BasePage, slug string, p page.PageInterface) *page.BasePage {
+	s.t.Helper()
+	base, store := p.GetBasePage(), page.NewStore(s.DB())
+	base.Title, base.Slug = strings.ToUpper(slug), slug
+	if err := store.CreatePage(context.Background(), parent, p); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := store.Publish(context.Background(), p); err != nil {
+		s.t.Fatal(err)
+	}
+	return base
+}
+
+func (s *project) visit(path string) (int, string) {
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	return w.Code, w.Body.String()
+}
+
+type photo struct {
+	media.Image `gorm:"embedded"`
+	Credit      string `json:"credit"`
+}
+
+func (photo) TableName() string { return "photos" }
+
+type gallery struct {
+	page.BasePage `gorm:"embedded"`
+	Cover         media.ImageRef    `json:"cover"`
+	Program       media.DocumentRef `json:"program"`
+}
+
+func (gallery) ContentType() string          { return "news.Gallery" }
+func (gallery) TemplatePath() string         { return "templates/gallery.html" }
+func (gallery) AllowedParentTypes() []string { return nil }
+func (gallery) AllowedChildTypes() []string  { return nil }
+
+func TestTemplateAsksForPictures(t *testing.T) {
+	site := newProject(t, gotail.Config{ImageModel: &photo{}}, map[string]string{
+		"gallery.html": `{{.Cover.HTML "fill-40x30|format-webp"}} {{.Cover.URL "width-20"}} {{.Cover.HTML}} by {{.Cover.Get.Credit}} {{.Program.Get.Title}}!`,
+	}, &gallery{})
+	store := media.NewStore(site.DB(), site.Config().MediaStorage())
+	var file bytes.Buffer
+	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.UploadImage(context.Background(), media.Image{Title: "Crane", AltText: "A crane", OriginalFilename: "crane.png"}, &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := site.DB().Model(&photo{}).Where("id = ?", stored.ID).Update("credit", "Ada").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	site.publish(site.home, "with", &gallery{Cover: media.ImageRef(stored.ID)})
+	want := regexp.MustCompile(`^<img src="/media/\S+\.webp" alt="A crane" width="40" height="30"> /media/\S+width-20\.png <img src="/media/\S+crane\S*\.png" alt="A crane" width="80" height="40"> by Ada !$`)
+	if code, body := site.visit("/with"); code != 200 || !want.MatchString(body) {
+		t.Errorf("a visitor gets %d %s", code, body)
+	}
+	site.publish(site.home, "without", &gallery{})
+	if code, body := site.visit("/without"); code != 200 || strings.TrimSpace(body) != "by  !" {
+		t.Errorf("without a picture a visitor gets %d %q", code, body)
+	}
+}

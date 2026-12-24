@@ -246,8 +246,8 @@ func New(cfg Config) (*App, error) {
 	page.SetDefaultBaseURL(cfg.BaseURL)
 	richtext.UseDefaultBackend(cfg.RichText)
 	storage := cfg.MediaStorage()
-	media.UseDefaultStorage(storage)
 	mediaStore := media.NewStore(db, storage)
+	media.UseDefaultStore(mediaStore)
 
 	searchBackend := cfg.Search
 	if searchBackend == nil {
@@ -450,14 +450,7 @@ func (a *App) DB() *gorm.DB { return a.cfg.DB }
 func (a *App) Mux() *http.ServeMux { return a.mux }
 
 // Handler returns the whole app as an http.Handler, for serving it from your own server.
-func (a *App) Handler() http.Handler { return a.withSecurityHeaders(a.withStore(a.mux)) }
-
-// withStore puts the media store in the request context, where renditions need it.
-func (a *App) withStore(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(media.WithStore(r.Context(), a.mediaStore)))
-	})
-}
+func (a *App) Handler() http.Handler { return a.withSecurityHeaders(a.mux) }
 
 // withSecurityHeaders adds the security headers to every response. It sets no content
 // security policy, because only the project knows what its templates load.
@@ -656,7 +649,7 @@ func (a *App) rebuildSearchIndex() {
 func (a *App) mountPublicSite() {
 	// Process-wide: {{.Body.Content}} in a template cannot carry a request context.
 	streamfield.SetDefaultResolvers(streamfield.Resolvers{
-		Media:        a.resolveMedia,
+		Media:        a.mediaStore.Picture,
 		Document:     a.resolveDocument,
 		Snippet:      a.renderSnippet,
 		Page:         a.resolvePageURL,
@@ -681,14 +674,6 @@ func (a *App) mountPublicSite() {
 // HasPublicSite reports whether Setup mounted the public site, which it does when a
 // registered page type has a template.
 func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
-
-func (a *App) resolveMedia(ctx context.Context, id uint) (string, string, error) {
-	img, err := a.mediaStore.GetImage(ctx, id)
-	if err != nil {
-		return "", "", err
-	}
-	return img.URL(), img.AltText, nil
-}
 
 func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, error) {
 	doc, err := a.mediaStore.GetDocument(ctx, id)

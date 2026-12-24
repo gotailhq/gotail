@@ -6,15 +6,9 @@ import (
 	"sync/atomic"
 )
 
-// storageHolder gives atomic.Value one concrete type, whatever the backend is.
-type storageHolder struct {
-	storage StorageBackend
-}
-
 // URL is the public URL of an image, or an empty string when it has no file.
 func (i Image) URL() string { return storedURL(i.File) }
 
-// URL is the public URL of a document.
 func (d Document) URL() string { return storedURL(d.File) }
 
 // storedURL asks the backend the app installed, or uses localURL when there is none.
@@ -22,8 +16,8 @@ func storedURL(storedPath string) string {
 	if storedPath == "" {
 		return ""
 	}
-	if b := storageForURLs(); b != nil {
-		return b.URL(storedPath)
+	if s := defaultStore.Load(); s != nil {
+		return s.FileURL(storedPath)
 	}
 	return localURL(storedPath)
 }
@@ -33,21 +27,10 @@ func localURL(storedPath string) string {
 	return "/media/" + strings.TrimPrefix(strings.TrimSpace(storedPath), "/")
 }
 
-// UseDefaultStorage makes b the backend that builds public URLs; nil restores localURL.
-func UseDefaultStorage(b StorageBackend) {
-	defaultStorage.Store(storageHolder{storage: b})
-}
+// UseDefaultStore sets the process-wide store: a field knows only the ID of its image.
+func UseDefaultStore(s *Store) { defaultStore.Store(s) }
 
-func storageForURLs() StorageBackend {
-	holder, ok := defaultStorage.Load().(storageHolder)
-	if !ok {
-		return nil
-	}
-	return holder.storage
-}
-
-// defaultStorage is process-wide because a record builds its URL without a store.
-var defaultStorage atomic.Value // storageHolder
+var defaultStore atomic.Pointer[Store]
 
 // slug reduces a name to lower-case ASCII letters and digits, with dashes between them.
 func slug(name string) string {

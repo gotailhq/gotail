@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"html/template"
 	"log/slog"
 	"strings"
@@ -22,9 +23,9 @@ func RenderItems(ctx context.Context, items []TypedBlock, decode func(TypedBlock
 	for i, item := range items {
 		b, err := decode(item)
 		if err == nil {
-			var html template.HTML
-			html, err = b.RenderPublic(ctx)
-			sb.WriteString(string(html))
+			var out template.HTML
+			out, err = b.RenderPublic(ctx)
+			sb.WriteString(string(out))
 		}
 		if err != nil {
 			failed = append(failed, fmt.Errorf("item %d (%s): %w", i, item.Type, err))
@@ -42,9 +43,23 @@ func (s Schema[T]) Content() template.HTML {
 	return out
 }
 
+// Picture is an image as a page shows it, in its original size or as a copy.
+type Picture struct {
+	URL, Alt      string
+	Width, Height int
+}
+
+func (p Picture) HTML() template.HTML {
+	size := ""
+	if p.Width > 0 && p.Height > 0 {
+		size = fmt.Sprintf(` width="%d" height="%d"`, p.Width, p.Height)
+	}
+	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s"%s>`, html.EscapeString(p.URL), html.EscapeString(p.Alt), size))
+}
+
 // Resolvers turn the ids in blocks into addresses, texts and HTML. Each may be nil.
 type Resolvers struct {
-	Media    func(ctx context.Context, imageID uint) (url, altText string, err error)
+	Media    func(ctx context.Context, imageID uint, filter string) (Picture, error)
 	Document func(ctx context.Context, documentID uint) (url, title string, err error)
 	Snippet  func(ctx context.Context, snippetType string, id uint) (template.HTML, error)
 	Page     func(ctx context.Context, pageID uint) (url string, err error)

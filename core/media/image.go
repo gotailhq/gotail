@@ -32,13 +32,14 @@ func (Image) TableName() string { return "images" }
 // Base returns the image record itself; a project's model gets it by embedding Image.
 func (i *Image) Base() *Image { return i }
 
+var errNoStore = errors.New("media: gotail.New has to run first")
+
 // Rendition returns the public URL of this image at a given size, making the rendition on
 // first use. The spec is a filter chain (see ParseFilter): "fill-300x200|format-webp".
-// ctx must carry a store (see WithStore).
 func (i *Image) Rendition(ctx context.Context, spec string) (string, error) {
-	s := StoreFrom(ctx)
+	s := defaultStore.Load()
 	if s == nil {
-		return "", errors.New("media: no store in context (see media.WithStore)")
+		return "", errNoStore
 	}
 	rd, err := s.Rendition(ctx, i.ID, spec)
 	if err != nil {
@@ -51,9 +52,9 @@ func (i *Image) Rendition(ctx context.Context, spec string) (string, error) {
 //
 //	urls, err := img.Renditions(ctx, "width-400", "width-800", "width-1600")
 func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, error) {
-	s := StoreFrom(ctx)
+	s := defaultStore.Load()
 	if s == nil {
-		return nil, errors.New("media: no store in context (see media.WithStore)")
+		return nil, errNoStore
 	}
 
 	wanted := make([]string, 0, len(specs))
@@ -104,5 +105,4 @@ type Rendition struct {
 	Height     int
 }
 
-// TableName pins the table name.
 func (Rendition) TableName() string { return "renditions" }
