@@ -109,7 +109,7 @@ import (
 	"log"
 	"unicode/utf8"
 
-	"github.com/gotailhq/gotail/core/hooks"
+	"gotail.org/core/hooks"
 
 	"harbour/models"
 )

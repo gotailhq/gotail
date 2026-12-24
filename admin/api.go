@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/lookup"
 )
 
 // listPaging is the parsed query of a list endpoint. Without page or per_page the whole

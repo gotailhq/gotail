@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/versioning"
+	"gotail.org/core/page"
+	"gotail.org/core/versioning"
 )
 
 // Several people may have the same page or snippet open. The answers with its content name

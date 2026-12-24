@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/versioning"
-	"github.com/gotailhq/gotail/internal/samejson"
+	"gotail.org/core/auth"
+	"gotail.org/core/page"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/samejson"
 )
 
 // contentSnapshot builds a revision from form fields. Stream values are stored parsed, so

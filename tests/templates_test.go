@@ -21,16 +21,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
-	"github.com/gotailhq/gotail/internal/testutil"
-	"github.com/gotailhq/gotail/site"
+	"gotail.org"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/testutil"
+	"gotail.org/site"
 )
 
 // project is an app in a folder of its own, with templates.

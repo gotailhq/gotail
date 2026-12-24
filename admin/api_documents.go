@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org/core/media"
 )
 
 type documentRow struct {

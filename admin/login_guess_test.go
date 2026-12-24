@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/gotailhq/gotail/admin"
+	"gotail.org/admin"
 )
 
 // tryLogin signs in from a browser that already has some cookies.

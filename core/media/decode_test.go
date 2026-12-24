@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org/core/media"
 )
 
 // turnedJPEG is a 40x20 JPEG, red in its stored top left quarter, that asks to be shown in

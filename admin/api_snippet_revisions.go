@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"reflect"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/versioning"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/core/auth"
+	"gotail.org/core/snippet"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/lookup"
 )
 
 // accountID is the signed-in account's id, or 0 when there is no session.

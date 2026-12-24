@@ -8,9 +8,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/internal/migrate"
+	"gotail.org/internal/migrate"
 
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/internal/lookup"
 )
 
 // PostgresFTSBackend is SimpleBackend with PostgreSQL's full-text search, which stays fast

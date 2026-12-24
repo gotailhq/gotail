@@ -18,12 +18,12 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/versioning"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org"
+	"gotail.org/core/audit"
+	"gotail.org/core/auth"
+	"gotail.org/core/page"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/testutil"
 )
 
 func TestAppEndToEnd(t *testing.T) {

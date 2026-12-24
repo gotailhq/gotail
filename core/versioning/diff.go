@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/samejson"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/samejson"
 )
 
 // The statuses of a difference.

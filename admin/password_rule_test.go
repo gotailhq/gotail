@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
+	"gotail.org/core/auth"
 )
 
 func TestPasswordRule(t *testing.T) {

@@ -8,12 +8,12 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/internal/formfield"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/core/hooks"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/core/setting"
+	"gotail.org/internal/formfield"
+	"gotail.org/internal/lookup"
 )
 
 // settingReg looks up the setting registration for :table, answering 404.

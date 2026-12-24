@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/auth"
+	"gotail.org/core/rbac"
 )
 
 // viewerCookie signs in an account that may read snippets but not write them.

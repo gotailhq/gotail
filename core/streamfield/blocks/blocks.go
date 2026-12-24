@@ -22,9 +22,9 @@ import (
 
 	"github.com/microcosm-cc/bluemonday"
 
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/richtext"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
 )
 
 // All returns every built-in block that needs no configuration.

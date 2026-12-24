@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/rbac"
 )
 
 func TestDashboardCountsLivePages(t *testing.T) {

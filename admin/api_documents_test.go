@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
 )
 
 func TestDocumentsCRUD(t *testing.T) {

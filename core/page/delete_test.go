@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/hooks"
+	"gotail.org/core/page"
 )
 
 func TestDeletedSlugCanBeUsedAgain(t *testing.T) {

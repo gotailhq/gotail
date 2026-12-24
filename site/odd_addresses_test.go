@@ -10,7 +10,7 @@ import (
 
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/page"
 )
 
 func TestAddressesThatNoPageCanHaveAreNotFound(t *testing.T) {

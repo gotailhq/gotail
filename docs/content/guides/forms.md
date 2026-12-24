@@ -19,8 +19,8 @@ package models
 import (
 	"strings"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org"
+	"gotail.org/core/page"
 )
 
 type ContactPage struct {
@@ -103,8 +103,8 @@ A form can bring a file along, and `request.Media()` puts it into the library. T
 package models
 
 import (
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org"
+	"gotail.org/core/media"
 )
 
 func uploaded(request *gotail.Request, field string) (media.ImageRef, error) {
@@ -155,8 +155,8 @@ import (
 	"encoding/xml"
 	"net/http"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org"
+	"gotail.org/core/page"
 )
 
 type FeedPage struct {

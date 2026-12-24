@@ -7,8 +7,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/gotailhq/gotail/internal/formfield"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/internal/formfield"
+	"gotail.org/internal/lookup"
 )
 
 // FieldGroup is one panel of the edit form: a heading and the fields under it, named by

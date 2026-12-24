@@ -1,8 +1,8 @@
 package blocks
 
 import (
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/richtext"
+	"gotail.org/core/streamfield"
 )
 
 type adder = func(kind string, id uint)

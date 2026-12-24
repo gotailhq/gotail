@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/rbac"
 )
 
 func TestExtensionRouteIsGuarded(t *testing.T) {

@@ -5,11 +5,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/search"
-	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/core/search"
+	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
 )
 
 // searchLimit caps an answer: the box is for finding something, not for browsing.

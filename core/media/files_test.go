@@ -16,8 +16,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/media"
+	"gotail.org/internal/testutil"
 )
 
 // recordingStorage records the path of every write.

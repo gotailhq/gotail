@@ -33,7 +33,7 @@ func canCopy(t reflect.Type, seen map[reflect.Type]bool) bool {
 	case reflect.Map:
 		return canCopy(t.Key(), seen) && canCopy(t.Elem(), seen)
 	case reflect.Struct:
-		own := strings.HasPrefix(t.PkgPath(), "github.com/gotailhq/gotail/core/") // sets such fields itself
+		own := strings.HasPrefix(t.PkgPath(), "gotail.org/core/") // sets such fields itself
 		for i := range t.NumField() {
 			if f := t.Field(i); f.IsExported() && !canCopy(f.Type, seen) || !f.IsExported() && !own && leadsOn(f.Type) {
 				return false

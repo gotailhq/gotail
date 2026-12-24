@@ -3,7 +3,7 @@ package rbac
 import (
 	"sync/atomic"
 
-	"github.com/gotailhq/gotail/core/auth"
+	"gotail.org/core/auth"
 )
 
 // defaultEnforcer is the enforcer that Perm.Allows consults.

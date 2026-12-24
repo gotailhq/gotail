@@ -9,8 +9,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/redirect"
+	"gotail.org/core/page"
+	"gotail.org/core/redirect"
 )
 
 type dataPage struct {

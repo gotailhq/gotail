@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 )
 
 const blockTemplates = "templates/blocks/"

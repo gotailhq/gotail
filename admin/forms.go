@@ -16,12 +16,12 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/formfield"
-	"github.com/gotailhq/gotail/internal/refusal"
-	"github.com/gotailhq/gotail/internal/unique"
+	"gotail.org/core/media"
+	"gotail.org/core/richtext"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
+	"gotail.org/internal/refusal"
+	"gotail.org/internal/unique"
 )
 
 // FieldView describes one form field for the admin's React app. Kind is the control to

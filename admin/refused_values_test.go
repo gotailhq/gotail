@@ -13,10 +13,10 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/snippet"
 )
 
 type book struct {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/gotailhq/gotail/core/cache"
 	"gorm.io/gorm"
+	"gotail.org/core/cache"
 )
 
 // These process-wide defaults give a URL to pages that no Store stamped, such as those

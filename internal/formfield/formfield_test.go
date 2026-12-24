@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/gotailhq/gotail/internal/formfield"
+	"gotail.org/internal/formfield"
 )
 
 type label string

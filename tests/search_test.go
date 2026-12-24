@@ -15,14 +15,14 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/search"
-	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org"
+	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
+	"gotail.org/core/page"
+	"gotail.org/core/richtext"
+	"gotail.org/core/search"
+	"gotail.org/core/setting"
+	"gotail.org/internal/testutil"
 )
 
 func TestPageSavesReachTheSearchIndex(t *testing.T) {

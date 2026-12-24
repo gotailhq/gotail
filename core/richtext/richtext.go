@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 )
 
 // RichText is what the editor in the admin has stored.

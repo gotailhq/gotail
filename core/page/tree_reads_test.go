@@ -11,8 +11,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/page"
+	"gotail.org/internal/testutil"
 )
 
 // sqlCapture is a GORM logger that records the statements it sees.

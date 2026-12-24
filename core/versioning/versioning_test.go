@@ -7,8 +7,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/versioning"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/testutil"
 )
 
 const ct = "blog.BlogPage"

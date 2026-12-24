@@ -10,9 +10,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
+	"gotail.org/core/media"
 )
 
 // The hooks are shared by every test, so these only answer to titles of their own.

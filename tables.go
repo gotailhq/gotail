@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
 )
 
 func ownTables() []string {

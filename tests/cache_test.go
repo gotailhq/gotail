@@ -11,13 +11,13 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/cache"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org"
+	"gotail.org/core/cache"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/richtext"
+	"gotail.org/core/snippet"
+	"gotail.org/internal/testutil"
 )
 
 func newCacheEnv(t *testing.T) (*gotail.App, *page.Store, *page.BasePage) {

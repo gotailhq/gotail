@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/audit"
+	"gotail.org/core/auth"
+	"gotail.org/core/rbac"
 )
 
 // doRaw is doJSON for a response that is not JSON.

@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
 )
 
 type roleRow struct {

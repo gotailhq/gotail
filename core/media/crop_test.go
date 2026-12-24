@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org/core/media"
 )
 
 // rampPNG is an image whose red value is each pixel's share of the way across.

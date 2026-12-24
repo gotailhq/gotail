@@ -7,10 +7,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/internal/formfield"
+	"gotail.org/core/media"
+	"gotail.org/core/rbac"
+	"gotail.org/core/snippet"
+	"gotail.org/internal/formfield"
 )
 
 // refersTo returns the model behind a field of references, and its columns for the key and the name.

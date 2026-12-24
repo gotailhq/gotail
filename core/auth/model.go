@@ -13,8 +13,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/unique"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/unique"
 )
 
 // UserModel is the account model. A project may bring its own: embed User, name the table

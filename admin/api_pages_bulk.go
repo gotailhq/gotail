@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/audit"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
 )
 
 // bulkPageIn is the body of a bulk action.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/internal/testutil"
 )
 
 func TestStoppingWaitsForRunningRequests(t *testing.T) {

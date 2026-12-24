@@ -3,10 +3,10 @@ package search
 import (
 	"strings"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
 )
 
 // The keys objects are indexed under. A page uses its own content type instead.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 )
 
 type testSchema struct{}

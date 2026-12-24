@@ -9,15 +9,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/search"
-	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/richtext"
+	"gotail.org/core/search"
+	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/testutil"
 )
 
 // idxBodySchema has one text block, which is indexed, and one chooser, which is not.

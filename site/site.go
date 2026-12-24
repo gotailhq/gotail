@@ -22,13 +22,13 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/cache"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/redirect"
-	"github.com/gotailhq/gotail/core/seo"
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/auth"
+	"gotail.org/core/cache"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/redirect"
+	"gotail.org/core/seo"
+	"gotail.org/core/streamfield"
 )
 
 // Handler serves public content.

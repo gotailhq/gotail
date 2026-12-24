@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"unicode/utf8"
 
-	"github.com/gotailhq/gotail/core/auth"
+	"gotail.org/core/auth"
 )
 
 const noEmail = "Enter an email address such as ada@example.com."

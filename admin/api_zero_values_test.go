@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/snippet"
 )
 
 // shelf has columns whose default differs from the zero value.

@@ -17,10 +17,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/refusal"
+	"gotail.org/core/hooks"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/internal/refusal"
 )
 
 // H is a JSON object, the shape the API answers with.

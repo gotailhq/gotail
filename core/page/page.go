@@ -15,10 +15,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/seo"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/formfield"
-	"github.com/gotailhq/gotail/internal/together"
+	"gotail.org/core/seo"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
+	"gotail.org/internal/together"
 )
 
 // RootPath is the path of the synthetic root node.

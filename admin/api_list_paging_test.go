@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/auth"
+	"gotail.org/core/page"
 )
 
 func TestListSearchAndPaging(t *testing.T) {

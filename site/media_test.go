@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/testutil"
-	"github.com/gotailhq/gotail/site"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/internal/testutil"
+	"gotail.org/site"
 )
 
 func newMediaEnv(t *testing.T, storage media.StorageBackend) (*media.Store, func(path string, header ...string) *httptest.ResponseRecorder) {

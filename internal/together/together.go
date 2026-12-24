@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/callbacks"
 
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/internal/lookup"
 )
 
 const (

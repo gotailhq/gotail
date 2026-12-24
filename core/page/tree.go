@@ -9,14 +9,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gotailhq/gotail/core/cache"
 	"gorm.io/gorm"
+	"gotail.org/core/cache"
 
-	"github.com/gotailhq/gotail/core/seo"
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/refusal"
-	"github.com/gotailhq/gotail/internal/rowlock"
-	"github.com/gotailhq/gotail/internal/txctx"
+	"gotail.org/core/seo"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/refusal"
+	"gotail.org/internal/rowlock"
+	"gotail.org/internal/txctx"
 )
 
 // ErrNotFound is returned when a page or site does not exist.

@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 )
 
 func TestValuesInWords(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/internal/testutil"
 )
 
 func newStore(t *testing.T) (*Store, context.Context) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/cache"
+	"gotail.org/core/cache"
 )
 
 // runContract is the behaviour every Cache implementation must have.

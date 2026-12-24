@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/search"
+	"gotail.org/core/hooks"
+	"gotail.org/core/page"
+	"gotail.org/core/search"
 )
 
 func TestSnippetRestoreIsASave(t *testing.T) {

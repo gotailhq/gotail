@@ -4,9 +4,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/audit"
+	"gotail.org/core/auth"
+	"gotail.org/core/rbac"
 )
 
 // currentSession returns the authenticated session on the request, or nil.

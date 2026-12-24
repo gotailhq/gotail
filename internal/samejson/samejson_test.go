@@ -3,7 +3,7 @@ package samejson_test
 import (
 	"testing"
 
-	"github.com/gotailhq/gotail/internal/samejson"
+	"gotail.org/internal/samejson"
 )
 
 func TestCanonical(t *testing.T) {

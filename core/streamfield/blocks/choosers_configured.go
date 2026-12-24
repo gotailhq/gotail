@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/page"
+	"gotail.org/core/streamfield"
 )
 
 // Configured choosers accept only certain pages, documents or images. Each set of

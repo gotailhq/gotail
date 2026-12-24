@@ -15,8 +15,8 @@ import (
 
 	"github.com/deepteams/webp"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/media"
+	"gotail.org/internal/testutil"
 )
 
 // makeJPEG returns a solid red w×h JPEG.

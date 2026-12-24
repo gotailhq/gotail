@@ -4,10 +4,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/media"
+	"gotail.org/core/richtext"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
 )
 
 type testRef struct{}

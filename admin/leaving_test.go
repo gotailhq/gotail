@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
+	"gotail.org/core/auth"
 )
 
 func TestAnActionIsFinishedWhenTheBrowserLeaves(t *testing.T) {

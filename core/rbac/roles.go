@@ -15,10 +15,10 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/cache"
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/refusal"
+	"gotail.org/core/auth"
+	"gotail.org/core/cache"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/refusal"
 )
 
 // Built-in role names: the groups seeded on the first run. After that they are ordinary

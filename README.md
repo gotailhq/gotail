@@ -46,7 +46,7 @@
 Install the CLI, which starts new projects. Go 1.26 or newer is required:
 
 ```sh
-go install github.com/gotailhq/gotail/cmd/gotail@latest
+go install gotail.org/cmd/gotail@latest
 ```
 
 Then:
@@ -69,8 +69,8 @@ import (
 	"log"
 
 	"github.com/glebarez/sqlite"
-	"github.com/gotailhq/gotail"
 	"gorm.io/gorm"
+	"gotail.org"
 
 	"mysite/models"
 )

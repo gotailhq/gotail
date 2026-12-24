@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/gotailhq/gotail/internal/together"
+	"gotail.org/internal/together"
 )
 
 // RenderPublic renders the blocks in order. It leaves out those that fail and returns why.

@@ -17,8 +17,8 @@ A new file lists what a story may be made of. Three of the blocks come with GoTa
 package models
 
 import (
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 )
 
 type StoryBody struct{}
@@ -60,7 +60,7 @@ type Story struct {
 And the import changes with it:
 
 ```go {file="models/story.go" at="in place of core/richtext"}
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 ```
 
 Start the program again and open your first story: in **Pages**, the small link beside your front page leads to what is below it. Nothing is lost: the text you wrote is the first block now.

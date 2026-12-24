@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/page"
 )
 
 // Visit is a request as the app shows it to page types and blocks.

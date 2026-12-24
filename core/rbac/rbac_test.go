@@ -9,9 +9,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/auth"
+	"gotail.org/core/rbac"
+	"gotail.org/internal/testutil"
 )
 
 // storeEnv is a role store on a fresh, seeded test database.

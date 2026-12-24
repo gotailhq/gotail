@@ -10,8 +10,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/testutil"
 )
 
 type thing struct {

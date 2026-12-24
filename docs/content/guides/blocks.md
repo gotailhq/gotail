@@ -22,7 +22,7 @@ import (
 	"html/template"
 	"time"
 
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 )
 
 type Countdown struct {
@@ -108,8 +108,8 @@ import (
 	"errors"
 	"html/template"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org"
+	"gotail.org/core/streamfield"
 )
 
 type NewestStories struct {

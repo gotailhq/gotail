@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/hooks"
+	"gotail.org/core/page"
+	"gotail.org/core/snippet"
 )
 
 type articlePage struct {

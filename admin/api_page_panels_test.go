@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/page"
 )
 
 // panelledPage lays out both of its tabs, with a framework field in Content.

@@ -11,7 +11,7 @@ import (
 	"github.com/deepteams/webp/animation"
 	xwebp "golang.org/x/image/webp"
 
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/internal/testutil"
 )
 
 // Read with another decoder, because one library can make the same mistake twice.

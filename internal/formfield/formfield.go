@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm/schema"
 	"gorm.io/gorm/utils"
 
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 )
 
 var timeType = reflect.TypeOf(time.Time{})

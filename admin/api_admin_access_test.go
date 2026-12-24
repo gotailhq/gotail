@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/rbac"
 )
 
 // A group without admin:access may only sign in, ask who it is and sign out. That has to

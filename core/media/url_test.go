@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/media"
+	"gotail.org/internal/testutil"
 )
 
 func newURLStore(t *testing.T) (*media.Store, media.StorageBackend) {

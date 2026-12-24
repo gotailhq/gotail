@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/page"
+	"gotail.org/core/richtext"
+	"gotail.org/internal/testutil"
 )
 
 // DraftFieldsPage has one field of every kind a draft must give back unchanged.

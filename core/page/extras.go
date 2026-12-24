@@ -14,8 +14,8 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
-	"github.com/gotailhq/gotail/internal/migrate"
-	"github.com/gotailhq/gotail/internal/unique"
+	"gotail.org/internal/migrate"
+	"gotail.org/internal/unique"
 )
 
 // extrasModel is the table of one page type's own fields: BaseID (the page ID), then the

@@ -15,11 +15,11 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/testutil"
-	"github.com/gotailhq/gotail/internal/together"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/testutil"
+	"gotail.org/internal/together"
 )
 
 type writerRef uint

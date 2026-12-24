@@ -40,8 +40,8 @@ import (
 	"encoding/csv"
 	"net/http"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org"
+	"gotail.org/core/rbac"
 
 	"harbour/models"
 )

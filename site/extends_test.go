@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/internal/testutil"
 )
 
 // A layout, a partial it uses, and two pages that extend it.

@@ -12,8 +12,8 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
-	"github.com/gotailhq/gotail/internal/formfield"
-	"github.com/gotailhq/gotail/internal/refusal"
+	"gotail.org/internal/formfield"
+	"gotail.org/internal/refusal"
 )
 
 var notDeleted = regexp.MustCompile(`(?i)^\W*deleted_at\W+is\s+null\W*$`)

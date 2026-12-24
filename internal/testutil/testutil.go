@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail/internal/migrate"
+	"gotail.org/internal/migrate"
 )
 
 // SecretKey is a gotail.Config.SecretKey for tests.

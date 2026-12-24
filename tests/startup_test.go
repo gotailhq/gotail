@@ -23,15 +23,15 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org"
+	"gotail.org/core/auth"
+	"gotail.org/core/page"
+	"gotail.org/core/richtext"
+	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/testutil"
 )
 
 type oldCar struct {

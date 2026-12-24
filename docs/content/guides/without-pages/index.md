@@ -17,8 +17,8 @@ A model becomes a part of the admin with two methods, `TableName` and `DisplayNa
 package main
 
 import (
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/media"
+	"gotail.org/core/snippet"
 )
 
 type Product struct {
@@ -56,7 +56,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func main() {
@@ -147,7 +147,7 @@ func listProducts(w http.ResponseWriter, r *http.Request) {
 ```
 
 ```go {file="shop/main.go" at="in place of \"fmt\""}
-	"github.com/gotailhq/gotail/site"
+	"gotail.org/site"
 ```
 
 In the template, `{{.}}` is what you hand over, here the list of products:

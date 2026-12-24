@@ -8,8 +8,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/search"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/search"
+	"gotail.org/internal/testutil"
 )
 
 func setup(t *testing.T) *search.SimpleBackend {

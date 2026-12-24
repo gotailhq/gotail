@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/snippet"
 )
 
 // Author is a fixture snippet model.

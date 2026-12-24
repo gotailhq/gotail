@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 )
 
 // customBlock is a block without a Describer: it must fall back to raw_json.

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/auth"
+	"gotail.org/core/rbac"
 )
 
 func account(t *testing.T, env *testEnv, email string) *auth.User {

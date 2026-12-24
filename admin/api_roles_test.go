@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/auth"
+	"gotail.org/core/rbac"
 )
 
 func roleNamesOf(t *testing.T, out map[string]any) map[string]map[string]any {

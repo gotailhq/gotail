@@ -3,7 +3,7 @@ package page
 import (
 	"context"
 
-	"github.com/gotailhq/gotail/core/hooks"
+	"gotail.org/core/hooks"
 )
 
 // RunBeforeSave runs the before_save hooks. An error refuses the save.

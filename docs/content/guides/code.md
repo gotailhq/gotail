@@ -51,7 +51,7 @@ Every page may want to show them, so this is a case for a function that all temp
 package main
 
 import (
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 
 	"harbour/models"
 )
@@ -87,9 +87,9 @@ The search of the admin can also serve your visitors. It knows every text on a p
 package models
 
 import (
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/search"
+	"gotail.org"
+	"gotail.org/core/page"
+	"gotail.org/core/search"
 )
 
 type SearchPage struct {
@@ -153,9 +153,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"gotail.org"
+	"gotail.org/core/page"
+	"gotail.org/core/streamfield/blocks"
 
 	"harbour/models"
 )

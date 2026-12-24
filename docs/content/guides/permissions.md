@@ -51,7 +51,7 @@ The Harbour Post has a newsletter, and not everybody should be able to send it. 
 ```go {file="permissions/permissions.go"}
 package permissions
 
-import "github.com/gotailhq/gotail/core/rbac"
+import "gotail.org/core/rbac"
 
 var newsletter = rbac.RegisterGroupsSection("newsletter", "Newsletter", "The letter to our readers.")
 
@@ -70,8 +70,8 @@ package main
 import (
 	"net/http"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/admin"
+	"gotail.org"
+	"gotail.org/admin"
 
 	"harbour/permissions"
 )
@@ -104,7 +104,7 @@ package main
 import (
 	"net/http"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 
 	"harbour/permissions"
 )

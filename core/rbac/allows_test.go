@@ -3,8 +3,8 @@ package rbac_test
 import (
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/auth"
+	"gotail.org/core/rbac"
 )
 
 func TestPermAllows(t *testing.T) {

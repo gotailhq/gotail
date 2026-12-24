@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/media"
+	"gotail.org/core/rbac"
 )
 
 func newPoster(t *testing.T, env *testEnv, slug string) string {

@@ -10,12 +10,12 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/setting"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/txctx"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/txctx"
 )
 
 // Indexer keeps a backend in step with the content, and searches it.

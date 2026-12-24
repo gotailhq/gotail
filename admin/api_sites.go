@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/core/page"
+	"gotail.org/internal/lookup"
 )
 
 type siteRow struct {

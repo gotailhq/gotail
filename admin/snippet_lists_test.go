@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/media"
+	"gotail.org/core/snippet"
 )
 
 type event struct {

@@ -3,8 +3,8 @@ package admin
 import (
 	"context"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/search"
+	"gotail.org/core/page"
+	"gotail.org/core/search"
 )
 
 // page.Store does this for pages. Snippets, settings, images and documents have no common

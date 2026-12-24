@@ -1,8 +1,8 @@
 package blocks
 
 import (
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/richtext"
+	"gotail.org/core/streamfield"
 )
 
 // metaView builds a BlockView from a block's metadata and its editor kind.

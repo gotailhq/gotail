@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org/core/media"
 )
 
 // SQLite ignores the length of a column, PostgreSQL refuses what does not fit.

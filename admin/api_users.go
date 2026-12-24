@@ -10,9 +10,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
+	"gotail.org/core/rbac"
 )
 
 type userRow struct {

@@ -7,8 +7,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/search"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/search"
+	"gotail.org/internal/testutil"
 )
 
 func newFullText(t *testing.T, language string) (*search.PostgresFTSBackend, *gorm.DB) {

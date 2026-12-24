@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 )
 
 func TestSanitizeStripsScriptsAndUnsafeSchemes(t *testing.T) {

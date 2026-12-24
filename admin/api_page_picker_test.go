@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/page"
 )
 
 // The chooser sends 0 for the root of the tree, which no listing offers.

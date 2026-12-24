@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 
 	"harbour/models"
 )
@@ -72,7 +72,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 
 	"harbour/models"
 )
@@ -125,7 +125,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func registerAPI(app *gotail.App) {
@@ -158,7 +158,7 @@ package main
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func registerAPI(app *gotail.App) {
@@ -186,7 +186,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func registerAPI(app *gotail.App) {
@@ -219,7 +219,7 @@ package main
 import (
 	"github.com/labstack/echo/v5"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func registerAPI(app *gotail.App) {
@@ -306,9 +306,9 @@ package main
 import (
 	"encoding/json"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/richtext"
+	"gotail.org"
+	"gotail.org/core/media"
+	"gotail.org/core/richtext"
 
 	"harbour/models"
 )
@@ -393,7 +393,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 
 	"harbour/models"
 )
@@ -519,7 +519,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 
 	"harbour/models"
 )
@@ -622,7 +622,7 @@ package main
 import (
 	"net/http"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func front(app *gotail.App) http.Handler {
@@ -641,7 +641,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func front(app *gotail.App) http.Handler {
@@ -663,7 +663,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func front(app *gotail.App) http.Handler {
@@ -682,7 +682,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func front(app *gotail.App) http.Handler {

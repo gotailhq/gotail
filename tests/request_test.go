@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"gotail.org"
+	"gotail.org/core/auth"
+	"gotail.org/core/page"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 )
 
 type front struct {

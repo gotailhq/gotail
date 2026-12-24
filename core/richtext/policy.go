@@ -11,8 +11,8 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 	"golang.org/x/net/html"
 
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/together"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/together"
 )
 
 // Policy says which HTML a rich text may hold.

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/rbac"
 )
 
 // HandleExtension mounts h under /admin/api/ext/<name>, or for one method: "POST <name>". Like the

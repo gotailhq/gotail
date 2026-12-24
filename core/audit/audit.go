@@ -15,8 +15,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/migrate"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/migrate"
 )
 
 // Entry is one recorded action. UserID is nil when nobody was signed in, as in a failed

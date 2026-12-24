@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org/core/media"
 )
 
 func TestCharactersThatCannotBeStored(t *testing.T) {

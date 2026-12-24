@@ -8,7 +8,7 @@ import (
 	"html/template"
 	"strconv"
 
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 )
 
 // NumberParams is the optional range of a number block. Min and Max are validated;

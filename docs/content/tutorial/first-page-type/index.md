@@ -19,9 +19,9 @@ package models
 import (
 	"time"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/richtext"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/richtext"
 )
 
 type Story struct {

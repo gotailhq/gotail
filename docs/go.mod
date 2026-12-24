@@ -1,3 +1,3 @@
-module github.com/gotailhq/gotail/docs
+module gotail.org/docs
 
 go 1.26

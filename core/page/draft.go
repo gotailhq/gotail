@@ -14,8 +14,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
-	"github.com/gotailhq/gotail/core/seo"
-	"github.com/gotailhq/gotail/internal/samejson"
+	"gotail.org/core/seo"
+	"gotail.org/internal/samejson"
 )
 
 // pageDraft holds the unpublished changes of a page, apart from the row visitors see.

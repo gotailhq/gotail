@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/setting"
+	"gotail.org/core/page"
+	"gotail.org/core/setting"
 )
 
 // hidingPage has two fields that its panels do not show.

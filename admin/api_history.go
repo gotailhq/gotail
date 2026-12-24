@@ -9,8 +9,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/versioning"
+	"gotail.org/core/page"
+	"gotail.org/core/versioning"
 )
 
 // history is what the screens about earlier versions need of a page or a snippet.

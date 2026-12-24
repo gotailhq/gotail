@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/rbac"
 )
 
 // A group that may not see a section must not be able to list it either. The choosers

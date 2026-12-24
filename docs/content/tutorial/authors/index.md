@@ -14,7 +14,7 @@ Every story needs an author, with a portrait and a line about them. Nobody wants
 ```go {file="models/author.go"}
 package models
 
-import "github.com/gotailhq/gotail/core/media"
+import "gotail.org/core/media"
 
 type Author struct {
 	ID       uint           `gorm:"primarykey"`
@@ -55,7 +55,7 @@ type Story struct {
 It needs one more import:
 
 ```go {file="models/story.go" at="above core/streamfield"}
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/snippet"
 ```
 
 ## Show the author

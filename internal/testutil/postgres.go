@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail/internal/migrate"
+	"gotail.org/internal/migrate"
 )
 
 // postgresServer is the variable that makes the tests run on PostgreSQL instead of SQLite.

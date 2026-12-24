@@ -10,8 +10,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/auth"
+	"gotail.org/internal/testutil"
 )
 
 func setup(t *testing.T) *gorm.DB {

@@ -9,11 +9,11 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/internal/formfield"
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/rowlock"
+	"gotail.org/core/hooks"
+	"gotail.org/core/snippet"
+	"gotail.org/internal/formfield"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/rowlock"
 )
 
 func (s *Server) snippetReg(w http.ResponseWriter, r *http.Request) (*snippet.Registration, bool) {

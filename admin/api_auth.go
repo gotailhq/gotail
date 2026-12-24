@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/core/audit"
+	"gotail.org/core/auth"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/internal/lookup"
 )
 
 // apiLogin checks the credentials and sets the session cookie. A failed sign-in has no

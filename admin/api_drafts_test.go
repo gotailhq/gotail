@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
 )
 
 // Restoring needs only the permission to edit, so it must not publish.

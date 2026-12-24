@@ -8,9 +8,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/refusal"
+	"gotail.org/core/page"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/refusal"
 )
 
 // Resolution is where a path leads: either a page or a literal address.

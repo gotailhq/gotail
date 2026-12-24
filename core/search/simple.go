@@ -11,8 +11,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/txctx"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/txctx"
 )
 
 // ContentIndex is the table of searchable text, with one row per object.

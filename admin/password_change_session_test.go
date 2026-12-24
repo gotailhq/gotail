@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/auth"
+	"gotail.org/core/audit"
+	"gotail.org/core/auth"
 )
 
 func accountID(t *testing.T, env *testEnv, email string) uint {

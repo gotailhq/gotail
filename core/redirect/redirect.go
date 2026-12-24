@@ -15,10 +15,10 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/migrate"
-	"github.com/gotailhq/gotail/internal/refusal"
+	"gotail.org/core/page"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/migrate"
+	"gotail.org/internal/refusal"
 )
 
 // Redirect sends a path of a site to a page or to a URL, never both. A page destination

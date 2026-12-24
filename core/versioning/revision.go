@@ -11,7 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/internal/lookup"
 )
 
 // Snapshot is a full serialized object, stored as JSON.

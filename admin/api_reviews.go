@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/internal/refusal"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/internal/refusal"
 )
 
 type reviewView struct {

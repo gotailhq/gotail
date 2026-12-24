@@ -9,8 +9,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/gotailhq/gotail/internal/migrate"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/internal/migrate"
+	"gotail.org/internal/testutil"
 )
 
 type event struct {

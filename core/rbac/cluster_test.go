@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/cache"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/auth"
+	"gotail.org/core/cache"
+	"gotail.org/internal/testutil"
 )
 
 func TestPermissionChangeReachesAnotherInstance(t *testing.T) {

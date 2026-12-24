@@ -4,8 +4,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/snippet"
+	"gotail.org/core/media"
+	"gotail.org/core/snippet"
 )
 
 // testProduct has columns whose names do not follow from the field names alone.

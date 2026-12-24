@@ -30,8 +30,8 @@ func (s Story) GetContext(request *gotail.Request) (any, error) {
 }
 ```
 
-```go {file="models/story.go" at="above gotail/core/media"}
-	"github.com/gotailhq/gotail"
+```go {file="models/story.go" at="above gotail.org/core/media"}
+	"gotail.org"
 ```
 
 What the method returns is `{{.}}` in the template. The struct has the story in it, so `{{.Title}}` and everything else is still there, and `{{.More}}` is new:
@@ -87,8 +87,8 @@ package models
 import (
 	"strconv"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org"
+	"gotail.org/core/page"
 )
 
 type ArchivePage struct {
@@ -193,7 +193,7 @@ GoTail hands it back as it is, but it cannot know its type. So name that once, i
 package models
 
 import (
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 
 	"harbour/mail"
 )

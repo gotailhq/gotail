@@ -6,10 +6,10 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/formfield"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
 )
 
 type mediaRow struct {

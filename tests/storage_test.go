@@ -19,10 +19,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/internal/testutil"
 )
 
 // fakeStorage is a storage backend in memory, with its own public URLs.

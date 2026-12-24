@@ -3,7 +3,7 @@ package page_test
 import (
 	"testing"
 
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/page"
 )
 
 type LabelledPage struct {

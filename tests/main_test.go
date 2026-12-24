@@ -15,11 +15,11 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org"
+	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
+	"gotail.org/core/page"
+	"gotail.org/internal/testutil"
 )
 
 // e2eTemplatePath is the template file that TestMain writes.

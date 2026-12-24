@@ -31,7 +31,7 @@ func die(err error) {
 }
 
 // frameworkModule is GoTail's module path.
-const frameworkModule = "github.com/gotailhq/gotail"
+const frameworkModule = "gotail.org"
 
 func printUsage(w *os.File) {
 	fmt.Fprint(w, `GoTail CMS command-line tool

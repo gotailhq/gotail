@@ -7,7 +7,7 @@ import (
 	"html"
 	"strings"
 
-	"github.com/gotailhq/gotail/internal/samejson"
+	"gotail.org/internal/samejson"
 )
 
 // GormDataType declares the column type. SQLite accepts jsonb as well as Postgres.

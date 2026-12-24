@@ -7,7 +7,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/gotailhq/gotail/internal/formfield"
+	"gotail.org/internal/formfield"
 )
 
 // checkDefaults panics on a wrong Defaults entry, so a mistake fails at registration.

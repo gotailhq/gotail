@@ -7,13 +7,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gotailhq/gotail/admin"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/search"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/admin"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/core/search"
+	"gotail.org/internal/testutil"
 )
 
 func searchRows(t *testing.T, out map[string]any) []map[string]any {

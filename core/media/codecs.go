@@ -13,7 +13,7 @@ import (
 
 	"github.com/deepteams/webp"
 
-	"github.com/gotailhq/gotail/internal/refusal"
+	"gotail.org/internal/refusal"
 )
 
 // MaxImagePixels is the largest image accepted, width times height. A small file can

@@ -10,11 +10,11 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/site"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/streamfield"
+	"gotail.org/site"
 )
 
 // Request is a visit, with all that the app has. The GetContext of a page type or a block gets

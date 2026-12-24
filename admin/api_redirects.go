@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/redirect"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/core/page"
+	"gotail.org/core/redirect"
+	"gotail.org/internal/lookup"
 )
 
 // Redirects are only added by hand: changing a slug does not create one.

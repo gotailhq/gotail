@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/auth"
+	"gotail.org/internal/testutil"
 )
 
 // projectAccount is a project's own account model.

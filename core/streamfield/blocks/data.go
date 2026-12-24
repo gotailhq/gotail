@@ -9,10 +9,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
 )
 
 // TemplateData gives a template the value alone: {{.}} is a text, a number, a Moment.

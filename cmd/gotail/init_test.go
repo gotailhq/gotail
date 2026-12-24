@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/page"
 )
 
 func TestParseInitArgs(t *testing.T) {
@@ -284,7 +284,7 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 		`class="topbar__github" href="https://github.com/gotailhq/gotail"`,
 		`<img class="landing__mark" src="/static/gotail-mark.svg"`,
 		`<span class="landing__here">My Site</span>`,
-		`<a href="https://github.com/gotailhq/gotail#readme">documentation</a>`,
+		`<a href="https://gotail.org">documentation</a>`,
 		`<a href="/admin/">/admin/</a>`,
 		`href="/static/style.css"`,
 		"<!doctype html>",

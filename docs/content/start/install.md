@@ -24,7 +24,7 @@ You don't need a C compiler, Node, or a database server. The admin comes ready i
 ## The gotail command
 
 ```sh
-go install github.com/gotailhq/gotail/cmd/gotail@latest
+go install gotail.org/cmd/gotail@latest
 ```
 
 Then try it:
@@ -37,7 +37,7 @@ If your terminal does not know `gotail`, the folder where Go puts its programs i
 
 ## Without the command
 
-The command only writes a few files. In a project of your own, `go get github.com/gotailhq/gotail` and a `main.go` like this are enough:
+The command only writes a few files. In a project of your own, `go get gotail.org` and a `main.go` like this are enough:
 
 ```go {file="main.go"}
 package main
@@ -45,7 +45,7 @@ package main
 import (
 	"log"
 
-	"github.com/gotailhq/gotail"
+	"gotail.org"
 )
 
 func main() {

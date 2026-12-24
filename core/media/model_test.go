@@ -5,8 +5,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/media"
+	"gotail.org/internal/testutil"
 )
 
 // projectImage and projectDocument are a project's own media models.

@@ -9,12 +9,12 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/versioning"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/core/snippet"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/lookup"
 )
 
 // apiDashboard returns the counts and the recently edited pages, as far as the account may see.

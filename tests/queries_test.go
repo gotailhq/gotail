@@ -16,13 +16,13 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"gotail.org"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/richtext"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 )
 
 type sender struct {

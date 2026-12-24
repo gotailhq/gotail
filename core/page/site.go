@@ -10,11 +10,11 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/gotailhq/gotail/core/cache"
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/refusal"
-	"github.com/gotailhq/gotail/internal/together"
 	"gorm.io/gorm"
+	"gotail.org/core/cache"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/refusal"
+	"gotail.org/internal/together"
 )
 
 // ErrNoSite is returned when no site matches the host and there is no default site.

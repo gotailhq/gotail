@@ -3,8 +3,8 @@ package unique_test
 import (
 	"testing"
 
-	"github.com/gotailhq/gotail/internal/testutil"
-	"github.com/gotailhq/gotail/internal/unique"
+	"gotail.org/internal/testutil"
+	"gotail.org/internal/unique"
 )
 
 type profile struct {

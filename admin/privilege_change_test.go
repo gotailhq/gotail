@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/auth"
+	"gotail.org/core/rbac"
 )
 
 func setSuperuser(t *testing.T, env *testEnv, email string, value bool) {

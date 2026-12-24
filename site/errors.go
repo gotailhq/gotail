@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/gotailhq/gotail/core/page"
+	"gotail.org/core/page"
 )
 
 // ErrorData is what the error templates get. It has all that a page has, so that they can use

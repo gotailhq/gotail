@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
 )
 
 // uploadStatus uploads a file as the superuser and returns the response unchecked.

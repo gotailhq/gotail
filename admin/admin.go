@@ -10,15 +10,15 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/ratelimit"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/redirect"
-	"github.com/gotailhq/gotail/core/search"
-	"github.com/gotailhq/gotail/core/versioning"
+	"gotail.org/core/audit"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/ratelimit"
+	"gotail.org/core/rbac"
+	"gotail.org/core/redirect"
+	"gotail.org/core/search"
+	"gotail.org/core/versioning"
 )
 
 // Server is the admin application.

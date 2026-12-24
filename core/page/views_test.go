@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/core/page"
+	"gotail.org/internal/testutil"
 )
 
 func blogView() string { return page.ViewName("blog.BlogPostPage") }

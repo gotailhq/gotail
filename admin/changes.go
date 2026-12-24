@@ -12,12 +12,12 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/richtext"
-	"github.com/gotailhq/gotail/core/snippet"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/versioning"
-	"github.com/gotailhq/gotail/internal/formfield"
+	"gotail.org/core/rbac"
+	"gotail.org/core/richtext"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/formfield"
 )
 
 // change is one difference between two versions, in the words of the edit form.

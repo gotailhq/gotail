@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/auth"
+	"gotail.org/core/auth"
 )
 
 func cookieNamed(t *testing.T, w *httptest.ResponseRecorder, name string) *http.Cookie {

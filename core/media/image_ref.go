@@ -8,8 +8,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/together"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/together"
 )
 
 // ImageRef is an image field: it stores the image's ID.

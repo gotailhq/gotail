@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gotailhq/gotail/core/audit"
+	"gotail.org/core/audit"
 )
 
 // One middleware records every state-changing request with a session, so no handler can

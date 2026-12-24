@@ -12,7 +12,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/internal/lookup"
 )
 
 // SessionCookieName is the HttpOnly cookie carrying the session token.

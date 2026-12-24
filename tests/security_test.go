@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/admin"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org"
+	"gotail.org/admin"
+	"gotail.org/core/media"
+	"gotail.org/internal/testutil"
 )
 
 func TestSecretKeyIsRequired(t *testing.T) {

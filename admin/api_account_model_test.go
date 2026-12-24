@@ -6,14 +6,14 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/gotailhq/gotail/admin"
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/core/media"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/versioning"
-	"github.com/gotailhq/gotail/internal/testutil"
+	"gotail.org/admin"
+	"gotail.org/core/audit"
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/testutil"
 )
 
 // accountFixture is a project's own account model, with a required and an optional field.

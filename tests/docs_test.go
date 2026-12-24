@@ -16,10 +16,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail"
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
+	"gotail.org"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
+	"gotail.org/core/streamfield/blocks"
 )
 
 var docs = cmp.Or(os.Getenv("DOCS_CONTENT"), "../docs/content/")

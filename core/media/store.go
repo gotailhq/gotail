@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gotailhq/gotail/core/hooks"
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/lookup"
-	"github.com/gotailhq/gotail/internal/refusal"
-	"github.com/gotailhq/gotail/internal/together"
-	"github.com/gotailhq/gotail/internal/unique"
 	"gorm.io/gorm"
+	"gotail.org/core/hooks"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/refusal"
+	"gotail.org/internal/together"
+	"gotail.org/internal/unique"
 )
 
 // Renditions can be made again from the original, so they are kept apart from it.

@@ -3,7 +3,7 @@ package streamfield_test
 import (
 	"testing"
 
-	"github.com/gotailhq/gotail/core/streamfield"
+	"gotail.org/core/streamfield"
 )
 
 func TestExtOfMime(t *testing.T) {

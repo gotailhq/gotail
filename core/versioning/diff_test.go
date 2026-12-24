@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/core/streamfield/blocks"
-	"github.com/gotailhq/gotail/core/versioning"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
+	"gotail.org/core/versioning"
 )
 
 // written is a difference on one line, such as "body/char changed one > two".

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gotailhq/gotail/core/audit"
-	"github.com/gotailhq/gotail/core/auth"
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/core/audit"
+	"gotail.org/core/auth"
+	"gotail.org/internal/lookup"
 )
 
 // auditRow is one entry in the Audit log list. User is empty when nobody was signed in.

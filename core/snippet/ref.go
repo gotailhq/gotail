@@ -11,8 +11,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/together"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/together"
 )
 
 // Ref is a reference to one snippet of type T, stored as its ID.

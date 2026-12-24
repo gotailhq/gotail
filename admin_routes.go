@@ -3,7 +3,7 @@ package gotail
 import (
 	"net/http"
 
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/rbac"
 )
 
 // RegisterAdminRoute mounts h under /admin/api/ext/<name>/, for accounts that have perm. name is one

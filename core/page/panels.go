@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/gotailhq/gotail/internal/formfield"
+	"gotail.org/internal/formfield"
 )
 
 // FieldGroup is one panel of an edit form: a heading and the fields under it, named by Go

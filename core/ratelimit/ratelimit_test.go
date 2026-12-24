@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/ratelimit"
+	"gotail.org/core/ratelimit"
 )
 
 const key = "a@b.test"

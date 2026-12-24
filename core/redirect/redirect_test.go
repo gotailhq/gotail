@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/redirect"
-	"github.com/gotailhq/gotail/internal/testutil"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	"gotail.org/core/page"
+	"gotail.org/core/redirect"
+	"gotail.org/internal/testutil"
 )
 
 // newEnv builds a database with a home page and one site.

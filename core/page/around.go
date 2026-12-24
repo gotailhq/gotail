@@ -8,8 +8,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/core/streamfield"
-	"github.com/gotailhq/gotail/internal/together"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/together"
 )
 
 // Children are the live pages right below p, as editors ordered them: {{range .Children}}.

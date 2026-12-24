@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/internal/testutil"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	"gotail.org/core/page"
+	"gotail.org/internal/testutil"
 )
 
 func newSiteStore(t *testing.T) (*page.Store, *page.BasePage) {

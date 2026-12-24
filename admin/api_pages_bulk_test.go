@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotailhq/gotail/core/page"
-	"github.com/gotailhq/gotail/core/rbac"
+	"gotail.org/core/page"
+	"gotail.org/core/rbac"
 )
 
 const testPageType = "test.TestPage"

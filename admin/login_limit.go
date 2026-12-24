@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gotailhq/gotail/core/auth"
+	"gotail.org/core/auth"
 )
 
 // LoginRateLimitMax is the default number of failed sign-ins in a row before a wait.

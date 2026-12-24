@@ -51,8 +51,8 @@ func (p HomePage) GetContext(request *gotail.Request) (any, error) {
 
 And one more import:
 
-```go {file="models/page.go" at="above gotail/core/page"}
-	"github.com/gotailhq/gotail"
+```go {file="models/page.go" at="above gotail.org/core/page"}
+	"gotail.org"
 ```
 
 `homeContext` has the page in it, so `{{.Title}}` and everything else goes on working. The `request` knows the database you opened in `main.go`, the site, and who is signed in. A story is a GORM model, so the rest is a query like any other. `live` is true for the pages that are online.

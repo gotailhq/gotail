@@ -7,7 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/gotailhq/gotail/internal/lookup"
+	"gotail.org/internal/lookup"
 )
 
 // PageQuery filters and pages PageList. The zero value lists the whole tree.

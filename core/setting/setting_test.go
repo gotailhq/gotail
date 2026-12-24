@@ -3,7 +3,7 @@ package setting_test
 import (
 	"testing"
 
-	"github.com/gotailhq/gotail/core/setting"
+	"gotail.org/core/setting"
 )
 
 type demoSettings struct {
