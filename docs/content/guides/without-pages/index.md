@@ -127,19 +127,22 @@ Or answer with JSON: [An API of your own](../../guides/api.md) works the same wa
 
 ## Move into a program that is already there
 
-The router that you have can go on as before, with GoTail in front of it:
+The router that you have can go on as before, with GoTail in front of it. That works with Go's own mux, with Gin, chi and Echo:
 
 ```go
 app.Mux().Handle("/", router)
 ```
 
-Or the other way round, when something else has to stay in front:
+Or the other way round, when your router has to stay in front:
 
 ```go
 for _, path := range []string{"/admin/", "/media/", "/static/"} {
 	mux.Handle(path, app.Handler())
 }
+log.Fatal(app.RunWith("localhost:8080", mux))
 ```
+
+How to do that with Gin is in [An API of your own](../../guides/api.md#use-gin-or-another-router).
 
 It can use your database, too. GoTail's own tables all start with `gotail_`, so it does not mind that you have `users` already. For a table of yours, `Setup` adds the columns that your model has and the table has not, and gives the others the types of the model. It never deletes one.
 

@@ -2,7 +2,7 @@
 title: An API of your own
 description: JSON next to your pages, for an app, a front end or somebody else's program.
 weight: 6
-also: rest json public endpoint headless decoupled cors preflight openapi swagger react vue next mobile token bearer key router chi gin echo
+also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith
 thing: braces
 things: [paper, stamp, frame, block, pencil, key, braces, radish]
 ---
@@ -332,17 +332,57 @@ curl -H "Authorization: Bearer KEY" http://localhost:8080/api/partners/stories
 
 Everybody who may see snippets in the admin can read the keys there. And keep such a route closed to browsers: a key in a web page is a key for the whole world.
 
-## Your own router
+## Use Gin, or another router
 
-Any router is an `http.Handler`, and so is a library that describes your API as OpenAPI. Mount it below an address of its own:
+Do you write your routes with Gin? Go on, it fits in as it is. So do chi and Echo, because all of them are an `http.Handler`. Give it an address of its own, and use what is above inside of it:
 
 ```go
-router := chi.NewRouter()
-router.Get("/api/v2/stories", listStories)
-app.Mux().Handle("/api/v2/", router)
+func ginAPI() http.Handler {
+	router := gin.Default()
+	v2 := router.Group("/api/v2")
+
+	v2.GET("/stories/:id", func(c *gin.Context) {
+		request := gotail.RequestOf(c.Request)
+		var story models.Story
+		online := request.DB().Where("live AND id = ?", c.Param("id"))
+		if online.First(&story).Error != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "There is no such story."})
+			return
+		}
+		c.JSON(http.StatusOK, public(request, story))
+	})
+
+	office := v2.Group("/office", editorsOnly)
+	office.GET("/drafts", listDrafts)
+	return router
+}
+
+func editorsOnly(c *gin.Context) {
+	if gotail.RequestOf(c.Request).User() == nil {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Please sign in."})
+	}
+}
 ```
 
-[Huma](https://huma.rocks/) writes the description, and a page to try it out, from your Go types:
+```go
+app.Mux().Handle("/api/v2/", ginAPI())
+```
+
+Gin sees the whole address, so its group begins with the same `/api/v2`. And `User()` is who is signed in to the admin, so your editors need no second account.
+
+Is Gin there already, with routes everywhere? Then leave it in front, and let it hand over whatever it does not know. The admin, the pictures and your pages come from GoTail:
+
+```go
+router.NoRoute(func(c *gin.Context) {
+	c.Status(http.StatusOK) // or Gin sends its 404 along
+	app.Handler().ServeHTTP(c.Writer, c.Request)
+})
+log.Fatal(app.RunWith("localhost:8080", router))
+```
+
+`RunWith` is `Run` with your own router in front.
+
+[Huma](https://huma.rocks/) describes an API as OpenAPI, with a page to try it out, all from your Go types. It works on GoTail's mux and on Gin:
 
 ```go
 api := humago.New(app.Mux(), huma.DefaultConfig("The Harbour Post", "1.0.0"))
