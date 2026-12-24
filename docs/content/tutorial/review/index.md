@@ -2,6 +2,7 @@
 title: Let somebody else publish
 description: Yann writes, Ada decides. Nobody has to hand over their password.
 weight: 6
+also: workflow approval moderation roles draft
 thing: stamp
 things: [key, pencil, stamp, paper]
 ---

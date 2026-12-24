@@ -3,6 +3,7 @@ title: Admin scripts
 description: Everything a script of yours can add to the admin.
 layout: reference
 weight: 5
+also: javascript plugin extension customize
 thing: paper
 things: [braces, frame, pencil, stamp, paper, key]
 find:

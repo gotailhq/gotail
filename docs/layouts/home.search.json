@@ -1,0 +1,16 @@
+{{- /* What the search looks through: every page, cut into its headlines. `also` in the front matter of a page are words that
+       people search for and that it does not have. */ -}}
+{{- $all := slice -}}
+{{- range site.Sections.ByWeight }}{{ $part := .Title }}{{ range .RegularPages -}}
+  {{- $page := . -}}
+  {{- $html := .Content | replaceRE `(?s)<(button|svg)\b.*?</(button|svg)>` "" -}}
+  {{- range $i, $piece := split (replaceRE `<h([23]) ` "§§<h$1 " $html) "§§" -}}
+    {{- $head := findRESubmatch `(?s)^<h[23] id="?([^">]+)"?[^>]*>(.*?)</h[23]>(.*)$` $piece 1 -}}
+    {{- $id := "" }}{{ $name := "" }}{{ $text := $piece -}}
+    {{- with $head }}{{ $id = index . 0 1 }}{{ $name = index . 0 2 }}{{ $text = index . 0 3 }}{{ end -}}
+    {{- $text = $text | replaceRE `</(p|li|td|th|pre|figcaption|dd|div)>` " " | plainify | htmlUnescape | replaceRE `\s+` " " | strings.TrimSpace -}}
+    {{- if and (eq $i 0) $page.Description }}{{ $text = printf "%s %s" $page.Description $text }}{{ end -}}
+    {{- $all = $all | append (dict "part" $part "page" $page.Title "url" (printf "%s%s" $page.RelPermalink (cond (eq $id "") "" (printf "#%s" $id))) "head" ($name | plainify | htmlUnescape) "text" $text "also" (cond (eq $i 0) ($page.Params.also | default "") "")) -}}
+  {{- end -}}
+{{- end }}{{ end -}}
+{{- $all | jsonify -}}

@@ -2,6 +2,7 @@
 title: Forms
 description: A contact page that takes what readers send.
 weight: 3
+also: csrf submit contact upload redirect rss feed json file download
 thing: pencil
 things: [braces, frame, stamp, key, paper]
 ---

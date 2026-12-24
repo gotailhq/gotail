@@ -2,6 +2,7 @@
 title: What a template gets
 description: Its page, and whatever else you give it.
 weight: 1
+also: getcontext get_context pagination paging view query custom email mail logged in user cookies session cache
 thing: braces
 things: [block, key, pencil, paper, braces, frame]
 ---

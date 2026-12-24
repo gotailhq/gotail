@@ -3,6 +3,7 @@ title: Signals
 description: Run your own code when something happens to your content.
 layout: reference
 weight: 4
+also: hooks events webhook
 thing: stamp
 things: [stamp, pencil, paper, key, braces]
 ---

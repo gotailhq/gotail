@@ -2,6 +2,7 @@
 title: Your content in Go
 description: Read it, serve it to an app, and create pages from your own code.
 weight: 5
+also: api json rest headless import migration script react vue mobile
 thing: block
 things: [braces, frame, pencil, stamp]
 ---

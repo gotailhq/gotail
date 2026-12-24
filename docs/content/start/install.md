@@ -2,6 +2,7 @@
 title: Install
 description: One command, and Go is all you need for it.
 weight: 1
+also: installation download setup requirements version windows mac linux
 thing: key
 things: [key, pencil, paper]
 ---

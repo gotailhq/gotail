@@ -2,6 +2,7 @@
 title: Several sites
 description: One program and one admin, for more than one address.
 weight: 4
+also: multisite multi-site domain subdomain hostname tenant
 thing: frame
 things: [radish, paper, braces, block]
 ---

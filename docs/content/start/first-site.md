@@ -2,6 +2,7 @@
 title: Your first site
 description: From an empty folder to a page you have changed yourself.
 weight: 2
+also: init new project quick start quickstart superuser password
 thing: radish
 things: [radish, key, pencil, braces]
 ---

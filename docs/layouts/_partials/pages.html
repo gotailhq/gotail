@@ -21,6 +21,7 @@
 {{- end -}}
 <nav class="depth" id="pages" aria-label="Documentation" popover>
   <div class="depth-top">All pages<button class="close" type="button" popovertarget="pages" popovertargetaction="hide">Close</button></div>
+  <button class="ask" type="button"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.7"/><path d="m12 12 4.6 4.6"/></svg>Search <kbd aria-hidden="true">Ctrl K</kbd></button>
   <div>
     <svg class="carrot" viewBox="0 0 44 {{ $long }}" preserveAspectRatio="none" aria-hidden="true"{{ with $bite.y }} style="--x:{{ printf "%.1f" (partial "inline/edge" (dict "y" . "all" $all)) }}px;--y:{{ . }}px"{{ end }}>
       {{- partial "art/carrot-body.html" (dict "scale" (div $all 842)) -}}

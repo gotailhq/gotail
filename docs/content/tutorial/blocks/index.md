@@ -2,6 +2,7 @@
 title: Blocks for longer stories
 description: Text, pictures, quotes and boxes, in any order the editor likes.
 weight: 3
+also: streamfield page builder layout
 thing: block
 things: [block, braces, paper, pencil]
 ---

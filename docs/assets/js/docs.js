@@ -1,5 +1,7 @@
 // GoTail docs. Everything on the pages is there without it.
 
+import "./search.js";
+
 const $ = (what, from = document) => from.querySelector(what);
 const $$ = (what, from = document) => [...from.querySelectorAll(what)];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");

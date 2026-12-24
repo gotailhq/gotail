@@ -2,6 +2,7 @@
 title: Authors, written once
 description: Ada writes twenty stories, but her portrait is uploaded only once.
 weight: 4
+also: snippets reusable category tags relation reference
 thing: paper
 things: [paper, braces, frame, pencil]
 ---
