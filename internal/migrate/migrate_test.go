@@ -126,3 +126,62 @@ func TestIDsAfterCopiedRows(t *testing.T) {
 		t.Errorf("the id of a deleted row was used again: %d", id)
 	}
 }
+
+type stockItem struct {
+	ID      uint `gorm:"primarykey"`
+	Name    string
+	Price   float64
+	InStock bool
+}
+
+type keptItem struct {
+	ID      uint    `gorm:"primarykey"`
+	Name    string  `gorm:"-:migration"`
+	Price   float64 `gorm:"-:migration"`
+	InStock bool    `gorm:"-:migration"`
+	Picture *uint
+}
+
+func (stockItem) TableName() string { return "stock" }
+func (keptItem) TableName() string  { return "stock" }
+
+func TestATableThatWasThereBefore(t *testing.T) {
+	const table = "CREATE TABLE stock (id integer primary key, name varchar(80) not null, price real not null check (price >= 0), in_stock boolean not null default true)"
+	extras := []string{
+		"CREATE INDEX stock_price ON stock (price)",
+		"CREATE UNIQUE INDEX stock_name ON stock (lower(name))",
+		"CREATE TRIGGER stock_log AFTER INSERT ON stock BEGIN UPDATE stock SET price = price; END",
+	}
+	for _, model := range []any{&stockItem{}, &keptItem{}} {
+		db := testutil.NewTestDB(t)
+		sqlite := db.Dialector.Name() == "sqlite"
+		db.Exec(table)
+		for _, sql := range extras {
+			if sqlite || !strings.Contains(sql, "TRIGGER") {
+				db.Exec(sql)
+			}
+		}
+		if err := migrate.Tables(db, model); err != nil {
+			t.Fatal(err)
+		}
+		for name, table := range map[string]string{"stock_price": "stock", "stock_name": "stock"} {
+			if !db.Migrator().HasIndex(table, name) {
+				t.Errorf("%T: the index %s is gone", model, name)
+			}
+		}
+		if sqlite {
+			var triggers int64
+			if db.Raw("SELECT count(*) FROM sqlite_master WHERE type = 'trigger'").Scan(&triggers); triggers != 1 {
+				t.Errorf("%T: the trigger is gone", model)
+			}
+		}
+		if _, kept := model.(*keptItem); kept {
+			if err := db.Exec("INSERT INTO stock (id, name, price) VALUES (1, 'Hemp rope', -5)").Error; err == nil {
+				t.Error("the table lost its check")
+			}
+			if err := db.Exec("INSERT INTO stock (id, name, price, picture) VALUES (1, 'Hemp rope', 5, 1)").Error; err != nil {
+				t.Errorf("the default is gone, or the new column is missing: %v", err)
+			}
+		}
+	}
+}

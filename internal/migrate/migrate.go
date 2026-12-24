@@ -52,7 +52,14 @@ func Tables(db *gorm.DB, models ...any) error {
 		}
 		schemas = append(schemas, stmt.Schema)
 	}
-	if err := db.AutoMigrate(models...); err != nil || !postgres || db.Statement.Table != "" {
+	before, err := indexesAndTriggers(db)
+	if err != nil {
+		return err
+	}
+	if err := db.AutoMigrate(models...); err != nil {
+		return err
+	}
+	if err := bringBack(db, before); err != nil || !postgres || db.Statement.Table != "" {
 		return err
 	}
 	for _, s := range schemas {
@@ -61,6 +68,31 @@ func Tables(db *gorm.DB, models ...any) error {
 		}
 	}
 	return nil
+}
+
+// indexesAndTriggers returns the SQL behind those of an SQLite database, by their names.
+func indexesAndTriggers(db *gorm.DB) (map[string]string, error) {
+	if db.Dialector.Name() != "sqlite" {
+		return nil, nil
+	}
+	var rows []struct{ Name, SQL string }
+	err := db.Raw("SELECT name, sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL").Scan(&rows).Error
+	found := map[string]string{}
+	for _, row := range rows {
+		found[row.Name] = row.SQL
+	}
+	return found, err
+}
+
+// bringBack makes again what got lost when GORM replaced a table by a changed copy.
+func bringBack(db *gorm.DB, before map[string]string) error {
+	now, err := indexesAndTriggers(db)
+	for name, sql := range before {
+		if _, there := now[name]; !there && err == nil {
+			err = db.Exec(sql).Error
+		}
+	}
+	return err
 }
 
 // textToJSON keeps what is in a text column that is JSON now. PostgreSQL would refuse it.
@@ -75,7 +107,7 @@ func textToJSON(db *gorm.DB, s *schema.Schema) error {
 		if err != nil {
 			return err
 		}
-		if f.DataType == "jsonb" && slices.Contains(texts, f.DBName) {
+		if f.DataType == "jsonb" && !f.IgnoreMigration && slices.Contains(texts, f.DBName) {
 			column := db.Statement.Quote(f.DBName)
 			err = db.Exec("ALTER TABLE " + db.Statement.Quote(s.Table) + " ALTER COLUMN " + column + " TYPE jsonb USING to_jsonb(" + column + ")").Error
 		}
