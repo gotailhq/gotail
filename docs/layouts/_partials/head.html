@@ -1,5 +1,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{{/* The go command asks this site where the code of gotail.org is. Every page has to answer, also the one for wrong
+addresses, because it asks for each package. It reads the head like XML, so this stands before the first script. */}}
+{{- with site.Params.repo -}}
+<meta name="go-import" content="gotail.org git {{ . }}">
+<meta name="go-source" content="gotail.org {{ . }} {{ . }}/tree/main{/dir} {{ . }}/blob/main{/dir}/{file}#L{line}">
+{{ end -}}
 <title>{{ if .IsHome }}GoTail: a content management system for Go{{ else if eq .Kind "404" }}Not found. GoTail{{ else }}{{ .Title }}{{ with .CurrentSection }}{{ if ne . $ }}. GoTail {{ .Title | lower }}{{ else }}. GoTail{{ end }}{{ end }}{{ end }}</title>
 <meta name="description" content="{{ .Description | default site.Params.description }}">
 <link rel="canonical" href="{{ .Permalink }}">
