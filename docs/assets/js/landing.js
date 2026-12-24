@@ -82,6 +82,7 @@ function frame(time) {
 // Somebody has taken hold of the page in another way: it stays where it is.
 function halt() {
   flight = soft = expected = null;
+  if (ground.dir) tell("lean", 0, ground.room, 0);
   ground.rest();
 }
 
@@ -166,7 +167,7 @@ function onWheel(e) {
     if (Math.abs(edge - soft) < 4) { soft = edge; spent = true; }
     return run();
   }
-  if (!beyond(here, way)) return ground.dir && ground.empty();
+  if (!beyond(here, way)) return ground.dir && ground.empty(Math.abs(by));
   ground.push(way, Math.abs(by), edge, here);
 }
 
@@ -189,6 +190,7 @@ function onKey(e) {
     if (!e.repeat && beyond(flight.room, way)) glide(next, { from: way, speed: flight.now });
     return;
   }
+  if (ground.until) return e.repeat || (way === ground.dir ? ground.break() : ground.empty());
   ground.rest();
   const y = soft ?? scrollY, here = restsIn(y);
   if (here < 0) return onwards(y, way);
@@ -197,7 +199,7 @@ function onKey(e) {
     soft = clamp(y + way * (e.key.startsWith("Arrow") ? 90 : innerHeight * .85), first, last);
     return run();
   }
-  if (beyond(here, way)) glide(here + way, { from: way });
+  if (beyond(here, way)) ground.leave(way, edge, here);
 }
 
 // Links to a room glide there.
@@ -220,11 +222,14 @@ function onFocus(e) {
   setTimeout(() => { if (room >= 0 && stops[room][0] === stops[room][1] && Math.abs(stops[room][0] - scrollY) > 3 && document.activeElement === e.target) glide(room); });
 }
 
-/* The ground one leans on. Nothing of it is drawn; one feels it, because the page gives way. */
+/* The ground one leans on. Nothing of it is drawn; one feels it, because the page gives way. Somebody in the room may
+   need a moment before the page leaves (ready, in ms): so long it stays bent, and a push against it calls the whole thing off. */
+let ready = () => 0;
 const ground = {
-  dir: 0, base: 0, sum: 0, bent: 0, last: 0, against: 0, give: 0, speed: 0, moves: false,
+  dir: 0, base: 0, sum: 0, bent: 0, last: 0, against: 0, give: 0, speed: 0, moves: false, until: 0,
 
   push(dir, by, base, room) {
+    if (this.until && dir === this.dir) { this.against = 0; return; }
     if (this.dir && dir !== this.dir) {
       this.against += by;
       if (this.against < 12) return;      // a finger that trembles
@@ -239,7 +244,8 @@ const ground = {
   },
 
   frame(time, dt) {
-    const need = this.dir > 0 ? DOWN : UP, waits = time - this.last < HOLD && this.sum > 0;
+    if (this.until && time >= this.until) { this.break(); return true; }
+    const need = this.dir > 0 ? DOWN : UP, waits = this.until || (time - this.last < HOLD && this.sum > 0);
     if (!waits && this.sum) { this.sum = 0; tell("lean", 0, this.room, 0); }
     this.bent += (this.sum / need - this.bent) * (1 - Math.exp(-dt / (waits ? 48 : 130)));
     for (let i = 0; i < 4; i++) { this.speed += ((GIVE * this.bent - this.give) * 420 - this.speed * 24) * dt / 4000; this.give += this.speed * dt / 4000; }
@@ -249,11 +255,18 @@ const ground = {
     return !over;
   },
 
-  empty() { this.sum = 0; run(); },
-  rest() { Object.assign(this, { dir: 0, sum: 0, bent: 0, against: 0, give: 0, speed: 0, moves: false }); },
+  empty(by = 12) {
+    this.against += by;
+    if (this.against >= 12) { this.until = this.sum = this.against = 0; tell("lean", 0, this.room, 0); }
+    run();
+  },
+  rest() { Object.assign(this, { dir: 0, sum: 0, bent: 0, against: 0, give: 0, speed: 0, moves: false, until: 0 }); },
+
+  leave(dir, base, room) { Object.assign(this, { dir, base, room, moves: true }); this.break(); },
 
   break() {
-    const { dir, room } = this, speed = clamp(dir * this.speed / 1000, -.4, .4);
+    const { dir, room } = this, speed = clamp(dir * this.speed / 1000, -.4, .4), wait = this.until ? 0 : ready(room, dir);
+    if (wait) { this.sum = dir > 0 ? DOWN : UP; this.until = now() + wait; return run(); }
     this.rest();
     glide(room + dir, { from: dir, speed });
   },
@@ -406,11 +419,12 @@ awake.listeners.push((yes) => {
 });
 
 
-/* 3a  The surface: he leaps into the hole, and we follow him down the tunnel */
+/* 3a  The surface: he ducks, wiggles, and leaps into the hole, and we follow him down the tunnel */
 
 {
   const surface = $("#surface"), hero = $(".hero", surface), sky = $(".sky", surface), faller = $(".faller");
-  let leap = 0;
+  const DUCK = 710, AHEAD = 200;      // ms he gets ready before he leaps, and ms he is ahead of the page
+  let back = 0, ducked = 0;
 
   // He lives while he sits, until the page falls asleep.
   const idle = heroRabbit($(".hero__sits", hero));
@@ -418,31 +432,36 @@ awake.listeners.push((yes) => {
   function pose(name) {
     if ((hero.dataset.pose ?? "sits") === name) return;
     hero.dataset.pose = name;
+    if (name === "crouches") ducked = now();
     if (name !== "sits") idle.stop(); else if (awake.yes) idle.start();
   }
 
   // Down the tunnel to his place in the second room, and up again. He stays in the window, and the tunnel rushes past him.
-  // Each line: ms after the start of the glide, where he is, seen from his place in px of the drawing, his size and his turn.
-  const FALL = [[320, 126, -703, .55, 0], [400, 119, -528, .64, 6], [500, 70, -311, .76, 13], [600, 20, -141, .88, 10], [700, 4, -35, .96, 4], [800, -2, 12, 1.01, -1], [1000, 0, 0, 1, 0]];
-  const RISE = [[0, 0, 0, 1, 0], [100, 8, -68, .98, 3], [200, 45, -226, .88, 9], [300, 98, -419, .74, 12], [400, 121, -602, .62, 5], [470, 126, -705, .55, 0], [820, 126, -705, .55, 0]];
+  // Each line: ms after his leap or after the start of the glide, where he is, seen from his place in px of the drawing, his size and his turn.
+  const FALL = [[430, 132, -703, .5, 0], [600, 122, -388, .62, 9], [700, 80, -211, .82, 12], [800, 34, -88, .94, 8], [900, 8, -20, .99, 3], [1000, 0, 4, 1.01, -1], [1200, 0, 0, 1, 0]];
+  const RISE = [[0, 0, 0, 1, 0], [100, 26, -68, .95, 4], [200, 84, -226, .8, 11], [300, 126, -419, .62, 9], [400, 132, -602, .55, 3], [470, 132, -705, .5, 0], [820, 132, -705, .5, 0]];
   function falls(way) {
+    if (!drawn.matches) return;      // there he already sits further down
     const u = faller.offsetWidth / 460, delay = way[0][0], duration = way.at(-1)[0] - delay;
     faller.animate(way.map(([at, x, y, size, turn]) => ({ offset: (at - delay) / duration, transform: `translate(${x * u}px, ${y * u}px) rotate(${turn}deg) scale(${size})` })), { delay, duration, fill: "backwards" });
   }
 
-  // He gets ready while one leans on the ground, and leaps when it breaks.
-  on("lean", (dir, room, part) => { if (room === 0 && !leap) pose(dir > 0 && part > 0 ? "crouches" : "sits"); });
+  // He gets ready while one leans on the ground, and nobody leaves before he is.
+  on("lean", (dir, room, part) => { if (room === 0) pose(dir > 0 && part > 0 ? "crouches" : "sits"); });
+  ready = (room, way) => {
+    if (room || way < 0) return 0;
+    pose("crouches");
+    return Math.max(0, ducked + DUCK - now());
+  };
   on("leave", (from, to) => {
-    if (calm.matches || !drawn.matches) return;
+    if (calm.matches) return;
     if (from === 0 && to > 0 && scrollY < innerHeight * .3) {
-      const ready = hero.dataset.pose === "crouches";
-      pose("crouches"); clearTimeout(leap);
-      leap = setTimeout(() => pose("leaps"), ready ? 0 : 50);
+      pose("leaps"); flight.began += AHEAD;
       if (to === 1) falls(FALL);
-    } else if (from === 1 && to === 0) { pose("away"); falls(RISE); clearTimeout(leap); leap = setTimeout(() => pose("returns"), 480); }
+    } else if (from === 1 && to === 0) { pose("away"); falls(RISE); clearTimeout(back); back = setTimeout(() => pose("returns"), 480); }
   });
-  on("arrive", (room) => { clearTimeout(leap); leap = 0; if (room === 0) pose("sits"); else if (hero.dataset.pose === "leaps") pose("away"); });
-  on("here", (room) => { if (room === 0 && !flight) { clearTimeout(leap); leap = 0; pose("sits"); } });
+  on("arrive", (room) => { clearTimeout(back); if (room === 0) pose("sits"); else if (hero.dataset.pose === "leaps") pose("away"); });
+  on("here", (room) => { if (room === 0 && !flight) { clearTimeout(back); pose("sits"); } });
 
   // On the way down the sky stays behind, the far clouds most of all.
   let last = -1;
