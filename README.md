@@ -33,7 +33,7 @@
 - **Pages**: where your content lives, tree-structured, with a revision history and publishing workflow.
 - **Snippets**: reusable content, something that appears in more than one place. Authors, books, movies, and everything in between.
 - **Settings**: site-wide values, like contact details, footer text, and feature flags. Things you would otherwise hardcode.
-- **Media library**: images and documents, with file pickers & drag-and-drop uploads. Resize, crop and convert images on the fly, without storing a dozen copies (Renditions). No more URL pasting from shady file hosts.
+- **Media library**: images and documents, with file pickers & drag-and-drop uploads. Resize, crop and convert images on the fly, without making a dozen copies yourself (Renditions). No more URL pasting from shady file hosts.
 - **Accounts and groups**: sign-in, user management, and permissions.
 - **Audit log**: every change in the admin is recorded — content, accounts, groups, sites, settings — with who, when, from where, and whether it succeeded. Sign-ins, failed sign-ins and refused attempts ("tried to publish, was not allowed") are in there too. Passwords are never written. Can be disabled.
 - **Signals**: run your own code whenever something changes in the admin: pages get published, snippets created, etc.
@@ -268,7 +268,7 @@ In a template it is printed with `{{.Body.HTML}}`. To give a block HTML of your 
 
 On by default, every change in the admin is recorded — content, accounts, groups, sites, settings — with who, when, from where, and whether it succeeded. Helpful for debugging, compliance, and security audits.
 
-Read it under **Settings → Audit log**, or write an entry from your own code:
+Read it under **Settings → Audit log**. In an admin route of yours, you can say what the entry is about:
 
 ```go
 admin.Audit(r, "Published “Home”")
@@ -314,6 +314,9 @@ func audit(ctx context.Context, m any) error {
 | `AfterPublish` | runs after a page goes live. |
 | `AfterUnpublish` | runs after a page is taken offline. |
 | `AfterMove` | runs after a page's URL changes, by a move or a new slug, with the URL it left behind. |
+| `AfterSubmit` | runs after a page is submitted for review. |
+| `AfterApprove` | runs after a submitted page is approved, which publishes it. |
+| `AfterSendBack` | runs after a submitted page is sent back to its editor. |
 
 Publishing a page that has unsaved edits saves them first, so that publish runs
 `BeforeSave`, `AfterSave` and `AfterPublish`.
@@ -408,8 +411,7 @@ In a template you ask the field for it:
 And in Go:
 
 ```go
-var img media.Image
-app.DB().First(&img, imageID)
+img, err := app.Media().GetImage(r.Context(), imageID)
 
 url, err := img.Rendition(r.Context(), "fill-300x200|format-webp|quality-70")
 // /media/images/renditions/team-photo.fill-300x200.format-webp.quality-70.webp
@@ -429,14 +431,14 @@ urls, err := img.Renditions(r.Context(), "width-400", "width-800", "width-1600")
 | `DB` | `*gorm.DB`, the database the app runs on: SQLite or PostgreSQL | SQLite at `gotail.db` |
 | `Storage` | `media.StorageBackend`, for uploaded files | `media.LocalBackend` |
 | `Search` | `search.SearchBackend`, for indexing and search inside the admin | `search.SimpleBackend` |
-| `Cache` | `cache.Cache`, for site lookups and rendered pages | `cache.Memory` |
+| `Cache` | `cache.Cache`, for rendered pages and a few counters | `cache.Memory` |
 | `RichText` | `richtext.Backend`, for editing rich text and showing it on the site | `richtext.TiptapBackend` |
 | `AdminScripts` | URLs the admin loads on every page | — |
 | `AdminStyles` | Style sheet URLs the admin loads | — |
 | `MaxUploadSize` | Largest file that can be uploaded, in bytes | 32 MiB (`-1` for no limit) |
 | `LoginRateLimitMax` | Failed sign-ins before an account has to wait | `5` |
 | `DisableLoginRateLimit` | Never makes an account wait | `false` |
-| `SiteName` | Name shown across the admin | `GoTail` |
+| `SiteName` | Name shown across the admin | `AdminName`, or `GoTail` |
 | `AdminName` | Your own name for the admin, in place of "GoTail" | — |
 | `AdminLogo` | URL of your own logo for the admin, such as `/static/logo.svg` | — |
 | `MediaDir` | Upload directory on disk | `media` |
@@ -490,7 +492,7 @@ gotailAdmin.on("screen", ({ path }) => { … });
 gotailAdmin.ready(({ api, hasPerm, navigate, toast, ui }) => { … });
 ```
 
-`api`, `hasPerm`, `navigate` and `toast` are the ones the admin's own screens use, and `ui.mount(el, element)` renders with the admin's React and its components — a script that brings its own React breaks hooks and context. None of it authorizes anything: the API decides, and `hasPerm` only keeps the UI honest.
+`api`, `hasPerm`, `navigate` and `toast` are the ones the admin's own screens use, and `ui.mount(el, element)` renders with the admin's React — a script that brings its own React breaks hooks and context. None of it authorizes anything: the API decides, and `hasPerm` only keeps the UI honest.
 
 Actions can be registered for any screen, in any of three places — the toolbar above a selection (on the Pages screen), a row's own icons, and the action bar of a form. Each screen has its own function — `registerPageAction`, `registerMediaAction`, `registerDocumentAction`, `registerSnippetAction`, `registerRedirectAction`, `registerSiteAction`, `registerGroupAction`, `registerUserAction`, `registerSettingAction` — so a script says which screen it means by the name it calls:
 
@@ -533,7 +535,7 @@ app.RegisterAdminRoute("charts", chartsView, http.HandlerFunc(func(w http.Respon
 ```sh
 go test ./...                                      # everything
 go test ./core/streamfield/...                     # one package tree, while working in it
-go test ./admin -run TestDescribeFieldRichText -v  # one test, verbose
+go test ./admin -run TestFormDefaults -v           # one test, verbose
 go test ./core/page -run TestValidateSlug -v       # another one
 go test ./... -race                                # with the race detector
 go test ./... -count=1                             # ignore cached results
