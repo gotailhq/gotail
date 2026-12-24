@@ -57,7 +57,8 @@ func (fieldSettings) TableName() string         { return "field_settings" }
 func (fieldSettings) DisplayName() string       { return "Fields" }
 func (fieldSettings) Meta() setting.SettingMeta { return setting.SettingMeta{} }
 func (fieldSettings) Defaults() map[string]any {
-	return map[string]any{"Name": "New", "count": 3, "score": 2, "ratio": 1.5, "size": 2, "tagged": "yes"}
+	day := time.Date(2026, 10, 30, 9, 0, 0, 0, time.Local)
+	return map[string]any{"Name": "New", "count": 3, "score": 2, "ratio": 1.5, "size": 2, "tagged": "yes", "opens": day, "starts": day, "day": day}
 }
 
 // formValues is what the admin sends for an untouched form.
@@ -175,7 +176,8 @@ func TestFormOffersOnlyFieldsItCanEdit(t *testing.T) {
 			t.Errorf("the form offers %q with the value %q", name, v)
 		}
 	}
-	env.db.Create(&fieldSettings{Name: "x", Labels: []string{"a"}, Size: 1})
+	now := time.Now()
+	env.db.Create(&fieldSettings{Name: "x", Labels: []string{"a"}, Size: 1, Opens: now, Starts: now, Day: now})
 	if row := saveFields(t, env, nil); len(row.Labels) != 1 {
 		t.Errorf("labels = %v after a save, want them kept", row.Labels)
 	}
@@ -221,6 +223,7 @@ func TestFormRefusesValuesThatDoNotFit(t *testing.T) {
 		{"small", "1.5", "Small must be a whole number."},
 		{"ratio", "NaN", "Ratio must be a number."},
 		{"starts", "tomorrow", "Starts must be a date and time."},
+		{"day", "", "Day is required."},
 	} {
 		w, out := doJSON(t, env, "PUT", fieldSettingsURL, env.admin, map[string]string{c.name: c.value})
 		if w.Code != http.StatusBadRequest || out["error"] != c.want || fmt.Sprint(out["fields"]) != "["+c.name+"]" {
@@ -237,7 +240,7 @@ func TestTimesKeepTheirValueInAnyZone(t *testing.T) {
 	env := newEnv(t)
 	east := time.FixedZone("east", 5*3600)
 	ends := time.Date(2026, 3, 14, 2, 0, 0, 123456000, east)
-	env.db.Create(&fieldSettings{Name: "x", Size: 1, Starts: ends, Ends: &ends})
+	env.db.Create(&fieldSettings{Name: "x", Size: 1, Opens: ends, Starts: ends, Day: ends, Ends: &ends})
 	row := saveFields(t, env, nil)
 	if !row.Starts.Equal(ends) || !row.Ends.Equal(ends) {
 		t.Errorf("a save moved %v to %v and %v", ends.UTC(), row.Starts.UTC(), row.Ends.UTC())

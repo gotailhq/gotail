@@ -176,7 +176,7 @@ func FindAny(t reflect.Type, name string) (reflect.StructField, bool) {
 
 // Required reports whether a field must not be empty. A *string may, unless it is "not null".
 func Required(f reflect.StructField) bool {
-	return f.Type.Kind() == reflect.String ||
+	return f.Type.Kind() == reflect.String || f.Type == timeType ||
 		f.Type.Kind() == reflect.Pointer && strings.Contains(strings.ToLower(f.Tag.Get("gorm")), "not null")
 }
 
