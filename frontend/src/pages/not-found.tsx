@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { Button } from "@heroui/react";
+import { Allowed, PERM } from "../auth";
 import { EmptyState, PageHeader } from "../ui";
 import { WarningIcon } from "../icons";
 import { useDocumentTitle } from "../hooks";
@@ -20,11 +21,13 @@ export function NotFoundPage() {
                 Back to the dashboard
               </Button>
             </Link>
-            <Link to="/pages">
-              <Button size="sm" variant="outline">
-                Browse pages
-              </Button>
-            </Link>
+            <Allowed perm={PERM.pageView}>
+              <Link to="/pages">
+                <Button size="sm" variant="outline">
+                  Browse pages
+                </Button>
+              </Link>
+            </Allowed>
           </div>
         }
       />

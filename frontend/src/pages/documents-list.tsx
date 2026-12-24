@@ -25,13 +25,13 @@ export function DocumentsListPage() {
 
   return (
     <div>
-      <PageHeader title="Documents" description="Upload a file once, and link to it from any page." />
+      <PageHeader title="Documents" description="Upload a file once, and link to it wherever you need it." />
       <FailureBanner failure={failure} retry={list.refetch} />
       <Allowed perm={PERM.mediaUpload}>
         <UploadPanel kind="document" />
       </Allowed>
       {data && total === 0 && !q ? (
-        <EmptyState icon={<FileIcon className="size-5" />} title="No documents yet" description="The files you upload can be linked on every page." />
+        <EmptyState icon={<FileIcon className="size-5" />} title="No documents yet" description="The files you upload are listed here." />
       ) : (
         <>
           <ListSearch list={list} placeholder="Search by title" noun="document" />

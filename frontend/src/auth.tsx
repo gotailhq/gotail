@@ -19,7 +19,7 @@ export type User = {
   permissions?: string[];
 };
 
-type Me = { user: User; site_name: string; max_upload_size?: number };
+type Me = { user: User; site_name: string; has_pages?: boolean; max_upload_size?: number };
 
 // The server writes the site's name into index.html (Go: theShell in web.go), because the
 // sign-in screen needs it before /me can answer. Vite's dev server leaves it empty.
@@ -27,13 +27,13 @@ function shellSiteName(): string {
   return document.querySelector('meta[name="gotail-site"]')?.getAttribute("content")?.trim() ?? "";
 }
 
-type AuthState = { user: User | null; siteName: string; loading: boolean; failure: Error | null };
+type AuthState = { user: User | null; siteName: string; hasPages: boolean; loading: boolean; failure: Error | null };
 
 // refresh asks /me again. Without it RequireAuth would send a user who has just signed in
 // back to /login.
 type AuthValue = AuthState & { refresh: () => Promise<void> };
 
-const AuthContext = createContext<AuthValue>({ user: null, siteName: "", loading: true, failure: null, refresh: async () => {} });
+const AuthContext = createContext<AuthValue>({ user: null, siteName: "", hasPages: true, loading: true, failure: null, refresh: async () => {} });
 
 export function useAuth() {
   return useContext(AuthContext);
@@ -47,10 +47,10 @@ export function hasPermission(user: User | null, perm: string): boolean {
   return (user.permissions ?? []).includes(perm);
 }
 
-// useCan allows what needs no permission, such as a script's entry that names none.
+// useCan allows what needs no permission, and nothing about pages where there are none.
 export function useCan(): (perm?: string) => boolean {
-  const { user } = useAuth();
-  return (perm) => !perm || hasPermission(user, perm);
+  const { user, hasPages } = useAuth();
+  return (perm) => !perm || (hasPermission(user, perm) && (hasPages || !perm.startsWith("page:")));
 }
 
 export function Allowed({ perm, children }: { perm: string; children: ReactNode }) {
@@ -101,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user: me.data?.user ?? null,
       siteName: shellSiteName() || me.data?.site_name || "",
+      hasPages: me.data?.has_pages ?? true,
       loading: me.isPending,
       failure: me.error instanceof ApiError && me.error.status === 401 ? null : me.error,
     }),

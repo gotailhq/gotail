@@ -884,10 +884,13 @@ func (a *App) setupNoRoute() {
 	a.mux.HandleFunc("/admin", spa)
 }
 
-// printStartup prints the site and admin URLs and how to stop the server.
 func (a *App) printStartup(w io.Writer, addr string) {
-	base := a.publicBase(addr)
-	fmt.Fprintf(w, "%s is running at %s/ — the admin is at %s/admin/\n", a.cfg.SiteName, base, base)
+	base, at := a.publicBase(addr), ""
+	front, _ := http.NewRequest(http.MethodGet, "/", nil)
+	if _, answers := a.mux.Handler(front); answers != "" {
+		at = " at " + base + "/"
+	}
+	fmt.Fprintf(w, "%s is running%s — the admin is at %s/admin/\n", a.cfg.SiteName, at, base)
 	fmt.Fprintln(w, "Press Ctrl+C to stop.")
 }
 

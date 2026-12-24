@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
@@ -52,8 +53,12 @@ type permissionView struct {
 	Unavailable bool   `json:"unavailable,omitempty"`
 }
 
+func permissionGroups() []rbac.PermissionGroup {
+	return slices.DeleteFunc(rbac.PermissionGroups(), func(g rbac.PermissionGroup) bool { return g.Slug == "pages" && !page.AnyPageType() })
+}
+
 func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
-	groups := rbac.PermissionGroups()
+	groups := permissionGroups()
 	sections := make([]string, 0, len(groups))
 	for _, g := range groups {
 		for _, p := range g.Permissions {
@@ -83,7 +88,7 @@ func (s *Server) rolePermissionMatrix(r *http.Request, selected []rbac.Perm) rol
 	for _, p := range selected {
 		held[p.Key()] = true
 	}
-	groups := rbac.PermissionGroups()
+	groups := permissionGroups()
 	views := make([]permissionGroupView, 0, len(groups))
 	for _, g := range groups {
 		perms := make([]permissionView, 0, len(g.Permissions))

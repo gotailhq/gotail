@@ -1,5 +1,5 @@
 import { useParams } from "react-router-dom";
-import { Allowed, PERM } from "../auth";
+import { Allowed, PERM, useAuth } from "../auth";
 import { api } from "../api";
 import { useSnippetTypes } from "../blocks/chooserdata";
 import { RowActions } from "../extension-actions";
@@ -15,6 +15,7 @@ type ListData = { type_name: string; description?: string; headers: string[]; ro
 
 export function SnippetsListPage() {
   const { table = "" } = useParams();
+  const { hasPages } = useAuth();
   const path = `/snippets/${table}`;
   const list = useSearchList<ListData>(path, "the entries");
   const { data, failure, q, total } = list;
@@ -41,7 +42,7 @@ export function SnippetsListPage() {
     <div>
       <PageHeader
         title={name}
-        description={data?.description || "Used on any number of pages. A change shows on all of them."}
+        description={data?.description || (hasPages ? "Used on any number of pages. A change shows on all of them." : undefined)}
         crumbs={type && !type.direct ? [{ label: "Snippets", url: "/snippets" }, { label: name }] : undefined}
       >
         {newEntry}
@@ -51,7 +52,7 @@ export function SnippetsListPage() {
         <EmptyState
           icon={<SnippetIcon className="size-5" />}
           title={`No ${name.toLowerCase()} yet`}
-          description="An entry is written once and can be picked on every page."
+          description={hasPages ? "An entry is written once and can be picked on every page." : "The entries are listed here."}
           action={newEntry}
         />
       ) : (

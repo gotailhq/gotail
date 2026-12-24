@@ -102,7 +102,7 @@ const NARROW = "gotail.sidebar";
 
 // contentWidth becomes a CSS variable, because the action bar has to line up with it.
 export function Shell({ children, contentWidth = "72rem" }: { children: ReactNode; contentWidth?: string }) {
-  const { user, siteName } = useAuth();
+  const { user, siteName, hasPages } = useAuth();
   useScreenWatch();
   useLastList();
   const loc = useLocation();
@@ -150,12 +150,12 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   }, []);
 
   // Hiding an entry is a convenience: the API checks the permission itself.
-  const contentItems: NavItem[] = [
+  const contentItems: NavItem[] = [];
+  const standard: NavItem[] = [
     { to: "/pages", label: "Pages", icon: <PagesIcon className="size-4" />, perm: PERM.pageView, badge: (reviews?.waiting.length ?? 0) + (reviews?.sent_back.length ?? 0) },
     { to: "/media", label: "Images", icon: <ImageIcon className="size-4" />, perm: PERM.mediaView },
     { to: "/documents", label: "Documents", icon: <FileIcon className="size-4" />, perm: PERM.mediaView },
   ];
-  // Direct types get their own entry, the others share the Snippets one.
   for (const t of snippetTypes) {
     if (t.direct) {
       contentItems.push({
@@ -169,6 +169,8 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   if (snippetTypes.some((t) => !t.direct)) {
     contentItems.push({ to: "/snippets", label: "Snippets", icon: <SnippetIcon className="size-4" />, perm: PERM.snippetView });
   }
+  if (hasPages) contentItems.unshift(...standard);
+  else contentItems.push(...standard); // there the project's own types come first
 
   const siteItems: NavItem[] = [{ to: "/settings", label: "Settings", icon: <SettingsIcon className="size-4" />, perm: PERM.settingsView }];
   for (const t of settingTypes) {

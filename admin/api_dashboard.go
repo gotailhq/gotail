@@ -2,6 +2,8 @@ package admin
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -10,7 +12,9 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/versioning"
+	"github.com/gotailhq/gotail/internal/lookup"
 )
 
 // apiDashboard returns the counts and the recently edited pages, as far as the account may see.
@@ -18,7 +22,15 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	out := H{}
 	counted := map[string]*gorm.DB{}
-	if s.can(r, rbac.PermPageView) {
+	if !page.AnyPageType() && s.can(r, rbac.PermSnippetView) {
+		edited, err := s.recentlyEditedEntries(ctx)
+		if err != nil {
+			s.fail(w, r, "reading the recently edited entries", err)
+			return
+		}
+		out["edited_entries"] = edited
+	}
+	if page.AnyPageType() && s.can(r, rbac.PermPageView) {
 		counted["live_pages"] = s.db.Model(&page.BasePage{}).Where("live = ? AND path <> ?", true, page.RootPath)
 		edited, err := s.recentlyEdited(ctx)
 		if err != nil {
@@ -71,12 +83,21 @@ type editedPage struct {
 	EditedAt string `json:"edited_at"`
 }
 
-// recentlyEdited returns the five pages that were saved last, out of the last 100 saves.
-func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
+func (s *Server) lastSaves(ctx context.Context, contentTypes string) ([]versioning.Revision, map[uint]string, error) {
 	var revs []versioning.Revision
-	if err := s.db.WithContext(ctx).Select("object_id", "created_by", "created_at").
-		Where("content_type NOT LIKE ?", "snippet:%").
+	if err := s.db.WithContext(ctx).Select("content_type", "object_id", "created_by", "created_at").
+		Where("content_type "+contentTypes+" ?", snippetContentType("%")).
 		Order("created_at DESC, id DESC").Limit(100).Find(&revs).Error; err != nil {
+		return nil, nil, err
+	}
+	authors, err := s.revisionAuthors(ctx, revs)
+	return revs, authors, err
+}
+
+// recentlyEdited returns the five pages that were saved last.
+func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
+	revs, authors, err := s.lastSaves(ctx, "NOT LIKE")
+	if err != nil {
 		return nil, err
 	}
 	ids := make([]uint, len(revs))
@@ -87,16 +108,45 @@ func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	authors, err := s.revisionAuthors(ctx, revs)
-	if err != nil {
-		return nil, err
-	}
 	rows := []editedPage{}
 	for _, rev := range revs {
 		if p, ok := pages[rev.ObjectID]; ok && len(rows) < 5 {
 			rows = append(rows, editedPage{rowOf(&p), authors[rev.CreatedBy], fmtTime(&rev.CreatedAt)})
 			delete(pages, rev.ObjectID)
 		}
+	}
+	return rows, nil
+}
+
+type editedEntry struct {
+	Title     string `json:"title"`
+	URL       string `json:"url"`
+	TypeLabel string `json:"type_label"`
+	EditedBy  string `json:"edited_by"`
+	EditedAt  string `json:"edited_at"`
+}
+
+func (s *Server) recentlyEditedEntries(ctx context.Context) ([]editedEntry, error) {
+	revs, authors, err := s.lastSaves(ctx, "LIKE")
+	if err != nil {
+		return nil, err
+	}
+	rows, seen := []editedEntry{}, map[string]bool{}
+	for _, rev := range revs {
+		table := strings.TrimPrefix(rev.ContentType, snippetContentType(""))
+		url := fmt.Sprintf("/snippets/%s/%d", table, rev.ObjectID)
+		reg, ok := snippet.LookupSnippet(table)
+		if !ok || seen[url] || len(rows) == 5 {
+			continue
+		}
+		seen[url] = true
+		inst := freshInstance(reg)
+		if err := lookup.First(s.db.WithContext(ctx), inst.Interface(), rev.ObjectID); errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		rows = append(rows, editedEntry{snippetTitle(reg, inst), url, reg.DisplayName, authors[rev.CreatedBy], fmtTime(&rev.CreatedAt)})
 	}
 	return rows, nil
 }

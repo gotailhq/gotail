@@ -6,6 +6,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +22,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
+	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/internal/testutil"
@@ -622,5 +625,67 @@ func TestPublicFavicon(t *testing.T) {
 	}
 	if got := get(); got.Body.String() != string(own) {
 		t.Errorf("served %q, want the project's own icon", got.Body.String())
+	}
+}
+
+type rope struct {
+	ID   uint
+	Name string `json:"name"`
+}
+
+func (rope) TableName() string   { return "ropes" }
+func (rope) DisplayName() string { return "Ropes" }
+
+func TestAProjectWithoutPages(t *testing.T) {
+	snippet.RegisterSnippet(&rope{})
+	defer snippet.ResetSnippets()
+	page.ResetPageTypes()
+	app := adminExtrasApp(t, gotail.Config{})
+	if _, err := app.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
+		t.Fatal(err)
+	}
+	cookie := signIn(t, app, "ada@test.dev", "pw-ada-123")
+	ask := func(method, path, body string) map[string]any {
+		r := httptest.NewRequest(method, "/admin/api"+path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, r)
+		var out map[string]any
+		if w.Code >= 300 || (w.Body.Len() > 0 && json.Unmarshal(w.Body.Bytes(), &out) != nil) {
+			t.Errorf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		return out
+	}
+	for _, name := range []string{"Hemp", "Sisal", "Steel"} {
+		ask("POST", "/snippets/ropes", `{"name":"`+name+`"}`)
+	}
+	ask("PUT", "/snippets/ropes/1", `{"name":"Hemp, tarred"}`)
+	ask("DELETE", "/snippets/ropes/2", "")
+
+	if me := ask("GET", "/me", ""); me["has_pages"] != false {
+		t.Errorf("the admin does not hear that there are no pages: %v", me)
+	}
+	dashboard := ask("GET", "/dashboard", "")
+	if dashboard["live_pages"] != nil || dashboard["edited"] != nil {
+		t.Errorf("the dashboard has pages: %v", dashboard)
+	}
+	var edited []string
+	for _, e := range dashboard["edited_entries"].([]any) {
+		row := e.(map[string]any)
+		edited = append(edited, fmt.Sprint(row["type_label"], " ", row["title"], " ", row["url"], " by ", row["edited_by"]))
+	}
+	if got, want := strings.Join(edited, "; "), "Ropes Hemp, tarred /snippets/ropes/1 by Ada Marsh; Ropes Steel /snippets/ropes/3 by Ada Marsh"; got != want {
+		t.Errorf("edited last:\n%s, want\n%s", got, want)
+	}
+	if out := ask("GET", "/settings", ""); out["sites"] != false || out["redirects"] != false || out["groups"] != true {
+		t.Errorf("settings: %v", out)
+	}
+	form := ask("GET", "/roles/editor", "")["permissions"].(map[string]any)
+	if shown := fmt.Sprint(form["groups"]); strings.Contains(shown, "page:") || !strings.Contains(shown, "snippet:edit") {
+		t.Errorf("the form of a group offers %s", shown)
+	}
+	if held := fmt.Sprint(form["selected"]); !strings.Contains(held, "page:edit") {
+		t.Errorf("the group lost what it may do with pages: %s", held)
 	}
 }

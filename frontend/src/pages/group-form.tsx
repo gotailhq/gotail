@@ -100,10 +100,11 @@ export function GroupFormPage() {
   const stored = data?.permissions.selected ?? [];
   const selected = ticked ?? stored;
   const groups = data?.permissions.groups ?? [];
+  const shown = groups.flatMap((g) => g.permissions);
 
   // Everything about an object needs the permission to see it: "page:edit" needs "page:view".
   function toggle(keys: string[], on: boolean) {
-    const all = groups.flatMap((g) => g.permissions).map((p) => p.key);
+    const all = shown.map((p) => p.key);
     const viewOf = (key: string) => key.replace(/:.*/, ":view");
     const changed = on ? all.filter((k) => keys.includes(k) || keys.some((key) => viewOf(key) === k)) : all.filter((k) => keys.includes(k) || keys.includes(viewOf(k)));
     setTicked((now) => [...(now ?? stored).filter((k) => !changed.includes(k)), ...(on ? changed : [])]);
@@ -135,7 +136,7 @@ export function GroupFormPage() {
       <div className="mt-6">
         <h3 className="mb-1 text-base font-semibold">Permissions</h3>
         <Description className="mb-4 block">
-          {selected.length} of {groups.reduce((n, g) => n + g.permissions.length, 0)} permissions selected.
+          {shown.filter((p) => selected.includes(p.key)).length} of {shown.length} permissions selected.
         </Description>
         <div className="grid gap-4 lg:grid-cols-2">
           {groups.map((g) => (

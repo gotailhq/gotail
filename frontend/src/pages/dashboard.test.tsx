@@ -1,7 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { openAdmin } from "../../test/admin";
-import { answer, superuser } from "../../test/server";
+import { answer, signedIn, superuser } from "../../test/server";
+import { App } from "../app";
+import { router } from "../router";
 
 it("shows the counts and the recently edited pages", async () => {
   answer("get", "/dashboard", {
@@ -25,4 +27,22 @@ it("shows only what the account may see", async () => {
   expect(await page.findByText("Document")).toBeInTheDocument();
   expect(page.queryByText("Recently edited")).not.toBeInTheDocument();
   expect(page.queryByText(/Published page/)).not.toBeInTheDocument();
+});
+
+it("shows the project's own types where there are no pages", async () => {
+  signedIn(superuser, { has_pages: false });
+  answer("get", "/dashboard", { images: 2, documents: 0, edited_entries: [{ title: "Lantern", url: "/snippets/products/2", type_label: "Products", edited_by: "Ada Marsh", edited_at: new Date().toISOString() }] });
+  answer("get", "/snippet-types", { types: [
+    { table: "products", display_name: "Products", icon: null, direct: true, count: 3 },
+    { table: "orders", display_name: "Orders", icon: null, direct: true, count: 1 },
+  ] });
+  await act(() => router.navigate("/"));
+  render(<App />);
+  const page = within(await screen.findByRole("main"));
+  const row = (await page.findByRole("link", { name: "Lantern" })).closest("tr")!;
+  expect(row).toHaveTextContent("LanternProductsAda Marshjust now");
+  const cards = page.getAllByRole("link").filter((l) => !row.contains(l)).map((l) => l.textContent);
+  expect(cards).toEqual(["3Products", "1Orders", "2Images", "0Documents"]);
+  const sections = within(screen.getByRole("navigation", { name: "Admin sections" })).getAllByRole("link").map((l) => l.textContent);
+  expect(sections).toEqual(["Products", "Orders", "Images", "Documents", "Users", "Settings"]);
 });

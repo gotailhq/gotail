@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -195,6 +196,10 @@ func HasPublicTemplate(p PageInterface) bool {
 	}
 	_, answers := reflect.TypeOf(p).MethodByName("GetContext")
 	return answers || strings.TrimSpace(p.TemplatePath()) != ""
+}
+
+func AnyPageType() bool {
+	return slices.ContainsFunc(AllPageTypes(), func(ct string) bool { return ct != RootPageContentType })
 }
 
 // AnyPublicTemplate reports whether any registered type has a template.

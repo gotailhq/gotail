@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/hooks"
+	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/internal/formfield"
@@ -64,9 +65,9 @@ func (s *Server) apiSettingTypes(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	canView := s.can(r, rbac.PermSettingsView)
 	writeJSON(w, http.StatusOK, H{
-		"sites":     canView,
+		"sites":     canView && page.AnyPageType(),
 		"groups":    canView,
-		"redirects": canView && s.redirects != nil,
+		"redirects": canView && page.AnyPageType() && s.redirects != nil,
 		"audit":     s.can(r, rbac.PermAuditView) && !s.auditOff,
 	})
 }

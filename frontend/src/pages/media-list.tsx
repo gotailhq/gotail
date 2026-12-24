@@ -67,13 +67,13 @@ export function MediaListPage() {
 
   return (
     <div>
-      <PageHeader title="Images" description="Upload an image once, and use it on any page." />
+      <PageHeader title="Images" description="Upload an image once, and use it wherever you need it." />
       <FailureBanner failure={failure} retry={list.refetch} />
       <Allowed perm={PERM.mediaUpload}>
         <UploadPanel kind="image" />
       </Allowed>
       {data && total === 0 && !q ? (
-        <EmptyState icon={<ImageIcon className="size-5" />} title="No images yet" description="The images you upload can be picked on every page." />
+        <EmptyState icon={<ImageIcon className="size-5" />} title="No images yet" description="The images you upload are listed here." />
       ) : (
         <>
           <ListSearch list={list} placeholder="Search by title or alt text" noun="image">

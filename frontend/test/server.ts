@@ -9,9 +9,9 @@ const API = "http://gotail.test/admin/api";
 
 export const superuser: User = { id: 1, email: "admin@example.com", first_name: "Ada", last_name: "Admin", is_superuser: true };
 
-export function signedIn(user: User | null | "away" = superuser) {
+export function signedIn(user: User | null | "away" = superuser, more = {}) {
   if (user === "away") answer("get", "/me", { error: "The database does not answer." }, 503);
-  else if (user) answer("get", "/me", { user, site_name: "Test site" });
+  else if (user) answer("get", "/me", { user, site_name: "Test site", ...more });
   else answer("get", "/me", { error: "not signed in" }, 401);
 }
 

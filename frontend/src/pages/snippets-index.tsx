@@ -1,4 +1,4 @@
-import { Allowed, PERM } from "../auth";
+import { Allowed, PERM, useAuth } from "../auth";
 import { typeIcon } from "../cards";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { PlusIcon, SnippetIcon } from "../icons";
@@ -14,7 +14,7 @@ export function SnippetsIndexPage() {
   useDocumentTitle("Snippets");
   return (
     <div>
-      <PageHeader title="Snippets" description="Content that several pages share. A change shows on every page that uses it." />
+      <PageHeader title="Snippets" description={useAuth().hasPages ? "Content that several pages share. A change shows on every page that uses it." : undefined} />
       <FailureBanner failure={failure} retry={refetch} />
       {types?.length === 0 ? (
         <EmptyState icon={<SnippetIcon className="size-5" />} title="This site has no snippets" description="The developers of the site decide which kinds there are." />

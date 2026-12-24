@@ -1,22 +1,32 @@
 import { PERM, useAuth, useCan } from "../auth";
-import { StatCard } from "../cards";
+import { StatCard, typeIcon } from "../cards";
 import { ExtensionCards, Slot } from "../extensions";
 import { formatDateTime, parseServerTime, timeAgo } from "../format";
 import { useDocumentTitle, useFailure } from "../hooks";
-import { FileIcon, HistoryIcon, ImageIcon, PagesIcon } from "../icons";
+import { FileIcon, HistoryIcon, ImageIcon, PagesIcon, SnippetIcon } from "../icons";
 import { ListTable } from "../list";
 import { useApiQuery } from "../query";
 import { useReviews } from "../review";
-import type { PageRow, Review } from "../types";
+import type { PageRow, Review, TypeEntry } from "../types";
 import { ActionButton, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader, PageStatus, SectionTitle } from "../ui";
 
-// The API leaves out what the account may not see.
-type Dash = { live_pages?: number; images?: number; documents?: number; edited?: (PageRow & { edited_by: string; edited_at: string })[] };
+type Edit = { edited_by: string; edited_at: string };
+type EditedEntry = Edit & { title: string; url: string; type_label: string };
+
+// The API leaves out what the account may not see. Entries take the place of pages where there are none.
+type Dash = { live_pages?: number; images?: number; documents?: number; edited?: (PageRow & Edit)[]; edited_entries?: EditedEntry[] };
+
+const lastEdit = [
+  { title: "Edited by", className: "text-muted", cell: (row: Edit) => row.edited_by },
+  { title: "When", className: "text-muted", cell: (row: Edit) => <span title={formatDateTime(parseServerTime(row.edited_at))}>{timeAgo(parseServerTime(row.edited_at))}</span> },
+];
 
 export function DashboardPage() {
-  const { user } = useAuth();
+  const { user, hasPages } = useAuth();
   const can = useCan();
   useDocumentTitle("Dashboard");
+  const counted = !hasPages && can(PERM.snippetView);
+  const types = useApiQuery<{ types: TypeEntry[] }>("/snippet-types?counts=true", { enabled: counted, staleTime: 0 }).data?.types.filter((t) => t.direct) ?? [];
   const { data, error, refetch } = useApiQuery<Dash>("/dashboard", { staleTime: 0 });
   const failure = useFailure(error, "Failed to load the dashboard");
   const reviews = useReviews();
@@ -25,8 +35,11 @@ export function DashboardPage() {
       <PageHeader title="Dashboard" description={user?.first_name ? `Welcome back, ${user.first_name}.` : "Welcome back."} />
       <FailureBanner failure={failure} retry={refetch} />
 
-      {(can(PERM.pageView) || can(PERM.mediaView)) && (
+      {(can(PERM.pageView) || can(PERM.mediaView) || types.length > 0) && (
         <div className="mb-8 grid gap-4 sm:grid-cols-3">
+          {types.map((t) => (
+            <StatCard key={t.table} label={t.display_name} value={t.count} to={`/snippets/${t.table}`} icon={typeIcon(t.icon, <SnippetIcon className="size-6" />)} />
+          ))}
           {can(PERM.pageView) && <StatCard label={data?.live_pages === 1 ? "Published page" : "Published pages"} value={data?.live_pages} to="/pages" icon={<PagesIcon className="size-6" />} />}
           {can(PERM.mediaView) && <StatCard label={data?.images === 1 ? "Image" : "Images"} value={data?.images} to="/media" icon={<ImageIcon className="size-6" />} />}
           {can(PERM.mediaView) && <StatCard label={data?.documents === 1 ? "Document" : "Documents"} value={data?.documents} to="/documents" icon={<FileIcon className="size-6" />} />}
@@ -64,15 +77,33 @@ export function DashboardPage() {
                   ),
                 },
                 { title: "Status", cell: (p) => <PageStatus live={p.live} changed={p.has_unpublished_changes} /> },
-                { title: "Edited by", className: "text-muted", cell: (p) => p.edited_by },
-                {
-                  title: "When",
-                  className: "text-muted",
-                  cell: (p) => <span title={formatDateTime(parseServerTime(p.edited_at))}>{timeAgo(parseServerTime(p.edited_at))}</span>,
-                },
+                ...lastEdit,
               ]}
             />
           )}
+        </section>
+      )}
+      {!!data?.edited_entries?.length && (
+        <section className="mb-8">
+          <SectionTitle>Recently edited</SectionTitle>
+          <ListTable
+            label="Recently edited entries"
+            rows={data.edited_entries}
+            error={null}
+            id={(e) => e.url}
+            columns={[
+              {
+                title: "Name",
+                cell: (e) => (
+                  <LinkButton to={e.url} className="font-medium">
+                    {e.title || "(untitled)"}
+                  </LinkButton>
+                ),
+              },
+              { title: "Kind", className: "text-muted", cell: (e) => e.type_label },
+              ...lastEdit,
+            ]}
+          />
         </section>
       )}
     </div>

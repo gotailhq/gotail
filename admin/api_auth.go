@@ -8,6 +8,7 @@ import (
 
 	"github.com/gotailhq/gotail/core/audit"
 	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/internal/lookup"
 )
@@ -156,6 +157,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 			"permissions":  s.currentPermissions(sess),
 		},
 		"site_name":       s.siteName,
+		"has_pages":       page.AnyPageType(),
 		"max_upload_size": max(s.maxUploadSize, 0), // 0 means no limit
 	})
 }
