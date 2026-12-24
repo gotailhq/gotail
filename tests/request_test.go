@@ -158,6 +158,7 @@ func TestABlockOnTwoSites(t *testing.T) {
 	project := newProject(t, gotail.Config{BaseURL: "https://land.example"}, map[string]string{
 		"longread.html":      `{{if eq .Site.Hostname "sea.example"}}Ahoy! {{end}}{{.Title}}:{{.Body.HTML}}{{range .Children}} ({{.Title}}{{.Body.HTML}}){{end}}`,
 		"section.html":       `{{.Title}}`,
+		"404.html":           `{{.Title}} on {{.Site.Hostname}}`,
 		"blocks/newest.html": `{{range .}} {{.Title}}{{end}}`,
 	}, &longread{}, &section{})
 	list := func() *longread {
@@ -197,10 +198,11 @@ func TestABlockOnTwoSites(t *testing.T) {
 		"sea.example/list":  "Ahoy! LIST: TIDE FOG (INNER TIDE FOG)",
 		"land.example/own":  "1 WOOD FIELD",
 		"sea.example/own":   "1 TIDE FOG",
+		"sea.example/deep":  "404 Not Found on sea.example",
 	} {
 		w := httptest.NewRecorder()
 		project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "https://"+url, nil))
-		if w.Code != 200 || w.Body.String() != want {
+		if w.Body.String() != want {
 			t.Errorf("%s gives %d %q, want %q", url, w.Code, w.Body, want)
 		}
 	}

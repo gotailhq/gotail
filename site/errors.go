@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+
+	"github.com/gotailhq/gotail/core/page"
 )
 
 // ErrorData is what the error templates are executed with.
@@ -19,10 +21,10 @@ type ErrorData struct {
 	StatusText string
 	// Title is the status and its wording, such as "404 Not Found".
 	Title string
-	// Path is the URL path that was asked for.
-	Path string
+	Path  string // that was asked for
 	// SiteName is the site's name, or "" when there is none.
 	SiteName string
+	Site     page.SiteTree
 }
 
 // A project replaces a shipped error page by writing its own at one of these paths.
@@ -151,7 +153,7 @@ func (h *Handler) errorData(r *http.Request, status int) ErrorData {
 		Path:       r.URL.Path,
 	}
 	if site, err := h.pages.SiteForHost(r.Context(), r.Host); err == nil {
-		data.SiteName = site.SiteName
+		data.SiteName, data.Site = site.SiteName, site
 	}
 	return data
 }
