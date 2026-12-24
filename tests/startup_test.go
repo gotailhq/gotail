@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -456,5 +458,36 @@ func TestATextThatBecomesBlocksIsTheFirstOne(t *testing.T) {
 	}
 	if got := draft.(*blockStory).Body.HTML(); got != "<p>Three</p>" {
 		t.Errorf("the draft reads %s", got)
+	}
+}
+
+func TestARouterInFront(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	app := adminExtrasApp(t, gotail.Config{})
+	front := http.NewServeMux()
+	front.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "mine") })
+	front.Handle("/admin/", app.Handler())
+	go app.RunWith(addr, front)
+	for path, want := range map[string]string{"/": "mine", "/admin/api/me": `{"error":"authentication required"}` + "\n"} {
+		var res *http.Response
+		for range 100 {
+			if res, err = http.Get("http://" + addr + path); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if string(body) != want {
+			t.Errorf("%s: %d %q, want %q", path, res.StatusCode, body, want)
+		}
 	}
 }

@@ -947,9 +947,12 @@ func (w *statusRecorder) Write(b []byte) (int, error) {
 func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // Run serves the app on addr until SIGINT or SIGTERM. Call Setup first.
-func (a *App) Run(addr string) error {
+func (a *App) Run(addr string) error { return a.RunWith(addr, a.Handler()) }
+
+// RunWith is Run with a router of your own in front, which passes on to Handler what is GoTail's.
+func (a *App) RunWith(addr string, handler http.Handler) error {
 	if !a.setupDone.Load() {
-		panic("gotail: Run needs a prepared app; call app.Setup() before app.Run()")
+		panic("gotail: the app is not prepared: call app.Setup() before app.Run()")
 	}
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -963,7 +966,6 @@ func (a *App) Run(addr string) error {
 	if link != "" {
 		fmt.Println("No account exists yet: create the first admin at " + link)
 	}
-	handler := a.Handler()
 	if a.cfg.Debug {
 		handler = logRequests(handler, os.Stdout)
 	}
