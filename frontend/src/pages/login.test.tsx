@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { currentPath, openAdmin } from "../../test/admin";
 import { answer, signedIn, superuser } from "../../test/server";
+import { siteAddress } from "./login";
 
 const dashboard = () => answer("get", "/dashboard", { stats: [], recent_pages: [], activity: [] });
 
@@ -39,4 +40,17 @@ describe("the sign-in screen", () => {
     await openAdmin("/login");
     await waitFor(() => expect(currentPath()).toBe("/"));
   });
+});
+
+it.each([
+  ["?next=/archive", "/archive"],
+  ["?next=%2Farchive%3Fpage%3D2%23old", "/archive?page=2#old"],
+  ["?next=https://evil.example/", ""],
+  ["?next=//evil.example/", ""],
+  ["?next=/%5Cevil.example/", ""],
+  ["?next=javascript:alert(1)", ""],
+  ["?next=http://[", ""],
+  ["", ""],
+])("leads back to the site with %s", (search, want) => {
+  expect(siteAddress(search)).toBe(want);
 });

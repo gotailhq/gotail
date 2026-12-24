@@ -328,6 +328,19 @@ test("without unsaved edits the sign-in screen opens when the session has ended"
   await expect(page).toHaveURL(/\/pages\/\d+\/revisions$/);
 });
 
+test("a page of the site that asks for an account is shown after the sign-in", async ({ page, context }) => {
+  const signIn = async () => {
+    await page.goto("./login?next=/archive");
+    await page.getByLabel("Email").fill("admin@example.com");
+    await page.getByLabel("Password", { exact: true }).fill("secret123");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/:\d+\/archive$/);
+  };
+  await signIn(); // with an account that the page may have refused
+  await context.clearCookies();
+  await signIn();
+});
+
 test("signing in again keeps what is typed in a dialog, and the kind of session", async ({ page, context, cms }) => {
   const path = await cms.page();
   await context.clearCookies();

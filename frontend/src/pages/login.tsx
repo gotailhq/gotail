@@ -11,6 +11,14 @@ const REMEMBER_DAYS = 30;
 
 export const REMEMBER = "gotail.remember";
 
+// siteAddress is the page of the site that asked for a sign-in with ?next=/archive. Any other site is refused.
+export function siteAddress(search: string): string {
+  const next = new URLSearchParams(search).get("next");
+  if (!next || !URL.canParse(next, window.location.origin)) return "";
+  const url = new URL(next, window.location.origin);
+  return url.origin === window.location.origin ? url.pathname + url.search + url.hash : "";
+}
+
 export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,12 +29,14 @@ export function LoginPage() {
   const nav = useNavigate();
   const loc = useLocation();
   const from = (loc.state as { from?: string } | null)?.from ?? "/";
+  const next = siteAddress(loc.search);
   const { refresh, siteName, user, loading } = useAuth();
   useDocumentTitle("Sign in");
 
   // Wait for the session, so that the form does not flash before the redirect.
   if (loading) return null;
-  if (user) return <Navigate to={from} replace />;
+  // A page of the site that sends a signed-in account here wants another one.
+  if (user && !next) return <Navigate to={from} replace />;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -36,6 +46,7 @@ export function LoginPage() {
       // The API reads a checkbox as "1" or "".
       await api.post("/login", { email, password, remember: remember ? "1" : "" });
       localStorage.setItem(REMEMBER, remember ? "1" : "");
+      if (next) return window.location.replace(next);
       // Refresh first: RequireAuth would still see no user and go back to /login.
       await refresh();
       nav(from, { replace: true });
