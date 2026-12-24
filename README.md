@@ -409,9 +409,6 @@ urls, err := img.Renditions(r.Context(), "width-400", "width-800", "width-1600")
 
 ## Configuration
 
-
-Everything is explicit, in your code — the framework reads no environment variables of its own:
-
 | Field | Meaning | Default |
 |---|---|---|
 | `SecretKey` | Signing secret for session authentication; changing it ends every session | — |
