@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/snippet"
 )
 
@@ -81,6 +82,39 @@ func TestSearchFindsWhatAListShows(t *testing.T) {
 	}
 	if w := doRaw(t, env, "DELETE", "/admin/api/snippets/test_events/1", env.admin); w.Code != http.StatusNoContent || len(list("")) != 1 {
 		t.Errorf("deleting: %d, and %v is left", w.Code, list(""))
+	}
+}
+
+type loan struct {
+	ID       uint
+	By       snippet.Ref[author] `json:"by"`
+	Photo    media.ImageRef      `json:"photo"`
+	Contract *media.DocumentRef  `json:"contract"`
+}
+
+func (loan) TableName() string      { return "test_loans" }
+func (loan) DisplayName() string    { return "Loans" }
+func (loan) ListFields() []string   { return []string{"By", "Photo", "Contract"} }
+func (loan) SearchFields() []string { return []string{"by", "photo"} }
+
+func TestAListNamesWhatItRefersTo(t *testing.T) {
+	env := newEnv(t)
+	contract := media.DocumentRef(1)
+	env.db.Create(&[]author{{Name: "Ada"}, {Name: "Yann"}})
+	env.db.Create(&media.Image{Title: "Harbour"})
+	env.db.Create(&media.Document{Title: "Terms"})
+	env.db.Create(&[]loan{{By: 2, Photo: 1, Contract: &contract}, {By: 1}, {By: 9}})
+	ask := func(query, session string) string {
+		_, out := doJSON(t, env, "GET", "/admin/api/snippets/test_loans"+query, session, nil)
+		return fmt.Sprint(out["rows"])
+	}
+	if got, want := ask("", env.admin), "[map[cells:[Yann Harbour Terms] id:1] map[cells:[Ada  ] id:2] map[cells:[9  ] id:3]]"; got != want {
+		t.Errorf("the list shows %s\nwant %s", got, want)
+	}
+	for text, want := range map[string]string{"yann": "[map[cells:[Yann Harbour Terms] id:1]]", "harb": "[map[cells:[Yann Harbour Terms] id:1]]", "ada": "[map[cells:[Ada  ] id:2]]", "nobody": "[]"} {
+		if got := ask("?q="+text, env.admin); got != want {
+			t.Errorf("%q finds %s, want %s", text, got, want)
+		}
 	}
 }
 

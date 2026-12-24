@@ -119,8 +119,14 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	slice := slicePtr.Elem()
 
 	headers := make([]string, len(listFields))
+	names := make([]map[uint]string, len(listFields))
 	for i, f := range listFields {
 		headers[i] = formfield.Label(f)
+		var err error
+		if names[i], err = s.namesIn(r, slice, f); err != nil {
+			s.fail(w, r, "listing snippets", err)
+			return
+		}
 	}
 	type row struct {
 		ID    uint     `json:"id"`
@@ -130,8 +136,12 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	for i := 0; i < slice.Len(); i++ {
 		e := slice.Index(i)
 		r := row{ID: reg.ID(e.Interface())}
-		for _, f := range listFields {
-			r.Cells = append(r.Cells, cellText(f, e.FieldByIndex(f.Index)))
+		for i, f := range listFields {
+			text := cellText(f, e.FieldByIndex(f.Index))
+			if name, found := names[i][parseID(text)]; found {
+				text = name
+			}
+			r.Cells = append(r.Cells, text)
 		}
 		rows = append(rows, r)
 	}
@@ -162,6 +172,10 @@ func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
 		f, _ := formfield.FindAny(stmt.Schema.ModelType, name)
 		col := stmt.Schema.LookUpField(f.Name)
 		if col == nil || col.DBName == "" {
+			continue
+		}
+		if model, key, name := s.refersTo(f); model != nil {
+			found = found.Or("? IN (?)", clause.Column{Name: col.DBName}, s.db.Model(model).Select(key).Where(lookup.Contains(text, name)))
 			continue
 		}
 		switch kind, mode := controlOf(f), dateMode(f); {
@@ -274,7 +288,6 @@ func snippetName(reg *snippet.Registration, inst reflect.Value) string {
 	return strings.TrimSuffix(reg.DisplayName+": "+snippetTitle(reg, inst), ": ")
 }
 
-// saveSnippet stores a snippet, tells the hooks and updates the search index.
 func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst reflect.Value) error {
 	ctx := r.Context()
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
