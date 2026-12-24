@@ -444,8 +444,13 @@ func (a *App) pruneSessions() {
 	}
 }
 
-// DB returns the app's database.
 func (a *App) DB() *gorm.DB { return a.cfg.DB }
+
+// Pages creates, changes and publishes pages from your own code, as the admin does.
+func (a *App) Pages() *page.Store { return a.pages }
+
+// Media is the library of images and documents.
+func (a *App) Media() *media.Store { return a.mediaStore }
 
 // Mux returns the app's router, for the project's own routes:
 //
@@ -474,7 +479,6 @@ func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// Config returns the configuration the App was built with.
 func (a *App) Config() Config { return a.cfg }
 
 // RegisterPageType registers a page type. Call it before Setup.

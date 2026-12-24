@@ -67,7 +67,7 @@ func newProject(t *testing.T, cfg gotail.Config, templates map[string]string, ty
 
 func (s *project) publish(parent *page.BasePage, slug string, p page.PageInterface) *page.BasePage {
 	s.t.Helper()
-	base, store := p.GetBasePage(), page.NewStore(s.DB())
+	base, store := p.GetBasePage(), s.Pages()
 	base.Title, base.Slug = strings.ToUpper(slug), slug
 	if err := store.CreatePage(context.Background(), parent, p); err != nil {
 		s.t.Fatal(err)
@@ -106,7 +106,7 @@ func TestTemplateAsksForPictures(t *testing.T) {
 	project := newProject(t, gotail.Config{ImageModel: &photo{}}, map[string]string{
 		"gallery.html": `{{.Cover.HTML "fill-40x30|format-webp"}} {{.Cover.URL "width-20"}} {{.Cover.HTML}} by {{.Cover.Get.Credit}} {{.Program.Get.Title}}!`,
 	}, &gallery{})
-	store := media.NewStore(project.DB(), project.Config().MediaStorage())
+	store := project.Media()
 	var file bytes.Buffer
 	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestTemplateListsOtherPages(t *testing.T) {
 	project.publish(port, "deep", &section{})
 	draft := &section{}
 	draft.Title, draft.Slug = "Draft", "draft"
-	if err := page.NewStore(project.DB()).CreatePage(context.Background(), news, draft); err != nil {
+	if err := project.Pages().CreatePage(context.Background(), news, draft); err != nil {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{
@@ -207,7 +207,7 @@ func TestTemplateListsOtherPages(t *testing.T) {
 			t.Errorf("%s gives %d\n%s, want\n%s", path, code, body, want)
 		}
 	}
-	if err := page.NewStore(project.DB()).Publish(context.Background(), draft); err != nil {
+	if err := project.Pages().Publish(context.Background(), draft); err != nil {
 		t.Fatal(err)
 	}
 	if _, body := project.visit("/news"); !strings.Contains(body, "DRAFT") && !strings.Contains(body, "Draft /news/draft") {
