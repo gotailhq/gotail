@@ -195,6 +195,9 @@ func TestModuleName(t *testing.T) {
 		{"/home/me/acme", "acme"},
 		{"acme/", "acme"},
 	} {
+		if strings.Contains(tc.dir, `\`) && filepath.Separator == '/' {
+			continue // a path on Windows only
+		}
 		got, err := moduleName(tc.dir)
 		if err != nil {
 			t.Errorf("moduleName(%q): %v", tc.dir, err)
