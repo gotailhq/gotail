@@ -63,12 +63,12 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   const isOpen = useIsOpen();
   const toast = useToast();
   const otherEdits = !!data && !!isEdited?.(data);
-  const dirty = form.dirty || otherEdits;
-  const guard = useUnsavedChanges(() => form.dirty || otherEdits);
+  const hasEdits = () => form.dirty || otherEdits;
+  const guard = useUnsavedChanges(hasEdits);
 
   async function save() {
     if (!data || busy || readOnly) return;
-    if (id && !otherEdits && !form.dirty) {
+    if (id && !hasEdits()) {
       toast("ok", "No changes to save");
       return;
     }
@@ -89,15 +89,15 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
       if (to && to !== loc.pathname && isOpen.current) {
         guard.allow();
         nav(to, { replace: true });
+        return; // still busy, or one more Ctrl+S would create another record before the next screen is there
       }
     } catch (err) {
       if (!(err instanceof Asked)) failure.show(err, `Failed to save the ${noun}`);
-    } finally {
-      setBusy(false);
-      setLocked(false);
     }
+    setBusy(false);
+    setLocked(false);
   }
-  useSaveShortcut(save);
+  useSaveShortcut(save, busy, hasEdits);
 
   async function remove() {
     await api.del(path);
@@ -107,7 +107,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
     void invalidateApi(...invalidates);
   }
 
-  return { id, noun, data, error, refetch, failure, form, busy, locked, dirty, readOnly, guard, others, save, remove };
+  return { id, noun, data, error, refetch, failure, form, busy, locked, dirty: hasEdits(), readOnly, guard, others, save, remove };
 }
 
 type Props = {

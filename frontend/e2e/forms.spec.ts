@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, holdSaves, parts, PNG, saveDraft, saveKey, stored, test, type CMS } from "./site";
+import { expect, holdAnswers, holdSaves, parts, PNG, saveDraft, saveKey, stored, test, waitForScreens, type CMS } from "./site";
 
 const title = (page: Page) => page.getByRole("textbox", { name: /^Title/ });
 const number = (page: Page, name: string) => page.getByRole("textbox", { name });
@@ -21,6 +21,42 @@ test("text typed while a save is running is kept", async ({ page, cms }) => {
   await expect(headline).toHaveValue("Newer");
   await expect(unsaved(page)).toBeVisible();
   expect(await cms.field(path, "headline")).toBe("New");
+});
+
+for (const [kind, make, label] of [
+  ["page", (cms: CMS) => cms.page(), "Headline"],
+  ["entry", (cms: CMS) => cms.snippet("authors", { Name: "Old" }), "Name"],
+] as const) {
+  test(`Ctrl+S while a save is running saves what was typed since, for a ${kind}`, async ({ page, cms }) => {
+    const path = await make(cms);
+    await page.goto(`.${path}`);
+    const { held, release } = await holdSaves(page);
+    const field = page.getByLabel(label);
+    await field.fill("New");
+    await saveKey(page);
+    await held;
+    await field.fill("Newer");
+    await saveKey(page);
+    release();
+    await expect(unsaved(page)).toBeHidden();
+    await page.reload();
+    await expect(field).toHaveValue("Newer");
+  });
+}
+
+test("Ctrl+S twice creates one entry", async ({ page }) => {
+  await waitForScreens(page);
+  await page.goto("./snippets/authors/new");
+  await page.getByLabel("Name").fill("Once");
+  let created = 0;
+  page.on("request", (request) => void (request.method() === "POST" && created++));
+  const go = await holdAnswers(page, /api\/snippets\/authors\/\d+$/);
+  await saveKey(page);
+  await expect(page).toHaveURL(/authors\/\d+$/);
+  await saveKey(page); // the form of the new entry is still on its way
+  go();
+  await expect(page.getByRole("heading", { name: "Once" })).toBeVisible();
+  expect(created).toBe(1);
 });
 
 test("a saved form never shows the old text again", async ({ page, cms }) => {

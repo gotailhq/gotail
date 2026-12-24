@@ -49,7 +49,7 @@ export function PageNewPage() {
   const slug = useFieldValue(form, "slug") ?? "";
   const crumbs = data?.crumbs ?? [{ label: "Pages", url: "/pages" }];
 
-  useSaveShortcut(save);
+  useSaveShortcut(save, busy, () => form.dirty);
 
   async function save() {
     if (!ready || busy) return;

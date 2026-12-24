@@ -202,17 +202,30 @@ export function usePoll(run: () => unknown, seconds: number) {
   }, [seconds]);
 }
 
-export function useSaveShortcut(save: () => void | Promise<void>) {
-  const ref = useLatest(save);
+// useSaveShortcut runs save on Ctrl+S. During a save it waits for the end of that one, and
+// then saves what was typed meanwhile.
+export function useSaveShortcut(save: () => void | Promise<void>, busy: boolean, hasEdits: () => boolean) {
+  const latest = useLatest({ save, busy, hasEdits });
+  const again = useRef(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
       e.preventDefault();
+      if (e.repeat) return; // the keys are held down
       passOn();
-      setTimeout(() => void ref.current());
+      setTimeout(() => {
+        again.current = latest.current.busy;
+        if (!again.current) void latest.current.save();
+      });
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+
+  useEffect(() => {
+    if (busy || !again.current) return;
+    again.current = false;
+    if (latest.current.hasEdits()) void latest.current.save();
+  }, [busy]);
 }

@@ -79,7 +79,7 @@ export function PageEditPage() {
   const toast = useToast();
   const guard = useUnsavedChanges(() => form.dirty);
 
-  useSaveShortcut(save);
+  useSaveShortcut(save, busy, () => form.dirty);
 
   const title = data?.page.title || "Page";
   const list = backTo(data?.crumbs.at(-2)?.url ?? "/pages");

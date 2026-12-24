@@ -112,6 +112,24 @@ export async function saveDraft(page: Page) {
 
 export const editor = (page: Page) => page.getByRole("textbox", { name: "Body" });
 
+// holdAnswers lets the requests of an open page wait until the returned function is called.
+export async function holdAnswers(page: Page, path: string | RegExp = "**/admin/api/**") {
+  let go = () => {};
+  const gate = new Promise<void>((open) => (go = open));
+  await page.route(path, async (route) => {
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  return () => go();
+}
+
+// waitForScreens leaves the old screen up until the next one is complete, and not for 300 ms at most: on a slow
+// machine that is too short. The admin measures it with performance.now.
+export const waitForScreens = (page: Page) =>
+  page.addInitScript(() => {
+    performance.now = () => 0;
+  });
+
 // holdSaves keeps the answers to PUT requests back until release is called.
 export async function holdSaves(page: Page) {
   let release = () => {};
