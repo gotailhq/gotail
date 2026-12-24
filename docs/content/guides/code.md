@@ -1,10 +1,10 @@
 ---
 title: Your content in Go
-description: Read it, serve it to an app, and create pages from your own code.
+description: Read it, search it, and create pages from your own code.
 weight: 5
-also: api json rest headless import migration script react vue mobile
+also: import migration script job cron settings setting opening hours search page full text find query gorm models
 thing: block
-things: [braces, frame, pencil, stamp]
+things: [braces, key, frame, pencil, stamp]
 ---
 
 Your page types, snippets and settings are GORM models. Whatever you know about GORM works with them, in your own routes, jobs and services.
@@ -20,57 +20,130 @@ err := app.DB().Where("live").Order("date DESC").Limit(20).Find(&stories).Error
 
 Each story has all of its fields, its address in `story.URL()`, and the pictures and blocks that a template would have.
 
-## Serve it to an app
+A route of your own has no page, but it can have a [request](request.md#what-the-request-knows) as well: `gotail.RequestOf(r)` says who is signed in, and on which site. JSON for an app or a front end has a guide of its own: [An API of your own](api.md).
 
-Routes of your own go to `app.Mux()`. This one is for the app of The Harbour Post:
+## Keep one of a kind
 
-```go {file="api.go"}
+Opening hours, a phone number, the line at the bottom of every page: there is only one of each, so it is neither a page nor a snippet. It is a setting, a model with a single row and a form of its own under **Settings**:
+
+```go {file="models/hours.go"}
+package models
+
+type OpeningHours struct {
+	ID       uint
+	Weekdays string `json:"weekdays"`
+	Sundays  string `json:"sundays"`
+}
+
+func (OpeningHours) TableName() string   { return "opening_hours" }
+func (OpeningHours) DisplayName() string { return "Opening hours" }
+```
+
+```go {file="main.go" at="below app.RegisterSnippet(&models.Author"}
+	app.RegisterSetting(&models.OpeningHours{})
+```
+
+Every page may want to show them, so this is a case for a function that all templates have:
+
+```go {file="hours.go"}
 package main
 
 import (
-	"encoding/json"
-	"net/http"
-	"time"
-
 	"github.com/gotailhq/gotail"
 
 	"harbour/models"
 )
 
-type storyInApp struct {
-	Title   string    `json:"title"`
-	Summary string    `json:"summary"`
-	Date    time.Time `json:"date"`
-	Address string    `json:"address"`
-}
-
-func registerAPI(app *gotail.App) {
-	app.Mux().HandleFunc("GET /api/stories", func(w http.ResponseWriter, r *http.Request) {
-		var stories []models.Story
-		if err := app.DB().Where("live").Order("date DESC").Limit(20).Find(&stories).Error; err != nil {
-			http.Error(w, "Please try again later.", http.StatusInternalServerError)
-			return
-		}
-		answer := []storyInApp{}
-		for _, s := range stories {
-			answer = append(answer, storyInApp{s.Title, s.Summary, s.Date, s.AbsoluteURL()})
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(answer)
-	})
+func hours() (models.OpeningHours, error) {
+	var hours models.OpeningHours
+	err := gotail.GetApp().DB().Limit(1).Find(&hours).Error
+	return hours, err
 }
 ```
 
-```go {file="main.go" at="above // Setup creates"}
-	registerAPI(app)
-
+```go {file="main.go" at="below BaseURL:"}
+		TemplateFuncs: template.FuncMap{"hours": hours},
 ```
 
-A route has no page, but it can have a [request](request.md#what-the-request-knows) as well: `gotail.RequestOf(r)` says who is signed in, and on which site.
+```go {file="main.go" at="above \"log\""}
+	"html/template"
+```
+
+```go-html-template
+{{with hours}}<p>Weekdays {{.Weekdays}}, Sundays {{.Sundays}}</p>{{end}}
+```
+
+Until somebody has saved the form there is no row, and the fields are empty.
+
+## Let visitors search
+
+The search of the admin can also serve your visitors. It knows every text on a page, blocks included, and it finds drafts, too. So show only what is `Live`:
+
+```go {file="models/search.go"}
+package models
+
+import (
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/search"
+)
+
+type SearchPage struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (SearchPage) ContentType() string          { return "models.SearchPage" }
+func (SearchPage) TemplatePath() string         { return "templates/search.html" }
+func (SearchPage) AllowedParentTypes() []string { return nil }
+func (SearchPage) AllowedChildTypes() []string  { return page.NoTypes }
+
+type searchContext struct {
+	SearchPage
+	Words string
+	Found []search.SearchResult
+}
+
+func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
+	visit := request.HTTP()
+	context := searchContext{SearchPage: s, Words: visit.FormValue("q")}
+	if context.Words == "" {
+		return context, nil
+	}
+	stories := search.SearchOptions{ContentTypes: []string{"models.Story"}, Limit: 20}
+	found, err := gotail.GetApp().Search().Search(visit.Context(), context.Words, stories)
+	for _, hit := range found {
+		if hit.Live {
+			context.Found = append(context.Found, hit)
+		}
+	}
+	return context, err
+}
+```
+
+```go-html-template {file="templates/search.html"}
+{{define "body"}}
+<main class="front">
+<h1>{{.Title}}</h1>
+<form><input name="q" value="{{.Words}}" aria-label="Words"> <button>Search</button></form>
+{{range .Found}}
+<h2><a href="{{.URL}}">{{.Title}}</a></h2>
+<p>{{.Snippet}}</p>
+{{else}}
+{{with .Words}}<p>There is nothing about {{.}}.</p>{{end}}
+{{end}}
+</main>
+{{end}}
+
+{{template "base.html" .}}
+```
+
+```go {file="main.go" at="below app.RegisterPageType(&models.Story"}
+	app.RegisterPageType(&models.SearchPage{})
+```
 
 ## Create a page
 
-A page has a place in the tree, a history and drafts, so GORM only reads it. `app.Pages()` does the rest. This is how old stories could come from somewhere else:
+A page has a place in the tree and may have a draft, so GORM only reads it. `app.Pages()` does the rest. This is how old stories could come from somewhere else:
 
 ```go {file="import.go"}
 package main
@@ -84,14 +157,19 @@ import (
 	"harbour/models"
 )
 
-func importStory(app *gotail.App, title, slug, summary string, date time.Time) error {
+type oldStory struct {
+	Title, Slug, Summary string
+	Date                 time.Time
+}
+
+func importStory(app *gotail.App, old oldStory) error {
 	ctx := context.Background()
 	_, home, err := app.SiteRoot(ctx)
 	if err != nil {
 		return err
 	}
-	story := &models.Story{Summary: summary, Date: date}
-	story.Title, story.Slug = title, slug
+	story := &models.Story{Summary: old.Summary, Date: old.Date}
+	story.Title, story.Slug = old.Title, old.Slug
 	if err := app.Pages().CreatePage(ctx, home, story); err != nil {
 		return err
 	}
@@ -99,10 +177,10 @@ func importStory(app *gotail.App, title, slug, summary string, date time.Time) e
 }
 ```
 
-Call it after `app.Setup()`. Without `Publish` the story is a draft, and somebody can look at it first.
+Call it after `app.Setup()`. Without `Publish` the story is a draft, and somebody can look at it first. Its history begins with the first save in the admin.
 
-Snippets and settings have no such rules, so there you use GORM for everything. After a change from your own code, `app.ReloadSite()` shows it to visitors at once. Otherwise it takes up to a minute.
+Snippets and settings have no such rules, so there you use GORM for everything. Afterwards, `app.ReloadSite()` shows the change to visitors at once, otherwise it takes up to a minute. And `app.Search().IndexSnippet(ctx, "authors", author.ID)` lets the search find an author that is new.
 
 ## Notice a change
 
-When a page is published or a snippet is saved, a [signal](../reference/signals.md) runs a function of yours, no matter where the change came from.
+A [signal](../reference/signals.md) runs a function of yours when a page goes online or somebody saves an author. Pages from your own code count as well. Only snippets and settings that you save with GORM don't: call your function yourself there.

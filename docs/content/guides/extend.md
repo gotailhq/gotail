@@ -1,7 +1,7 @@
 ---
 title: Extend the admin
 description: Your name on it, a button of yours in it, and an answer from your own Go code.
-weight: 7
+weight: 9
 also: theme brand white label colours colors css button plugin
 thing: braces
 things: [stamp, block, braces, frame, paper]

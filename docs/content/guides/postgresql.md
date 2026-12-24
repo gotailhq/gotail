@@ -1,7 +1,7 @@
 ---
 title: Go live with PostgreSQL
 description: For a site with many editors, or more than one server.
-weight: 8
+weight: 10
 also: postgres database scale backup redis load balancer
 thing: frame
 things: [radish, braces, block, frame, paper]
