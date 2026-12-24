@@ -417,12 +417,15 @@ func TestChooserBlocks(t *testing.T) {
 		t.Error("snippet type outside the registered table should be invalid")
 	}
 
-	noID, _ := streamfield.LookupBlock("snippet_ref.author")
-	if err := json.Unmarshal([]byte(`{"snippet_type":"author_snippets","snippet_id":0}`), noID); err != nil {
-		t.Fatal(err)
-	}
-	if err := noID.Validate(); err == nil {
-		t.Error("missing snippet id should be invalid")
+	for _, empty := range []string{`{}`, `{"snippet_type":"","snippet_id":0}`, `{"snippet_type":"author_snippets","snippet_id":0}`} {
+		none, _ := streamfield.LookupBlock("snippet_ref.author")
+		if err := json.Unmarshal([]byte(empty), none); err != nil {
+			t.Fatal(err)
+		}
+		out, err := none.RenderPublic(snCtx)
+		if invalid := none.Validate(); invalid != nil || out != "" || err != nil {
+			t.Errorf("an empty chooser %s: %v, renders %q, %v", empty, invalid, out, err)
+		}
 	}
 }
 

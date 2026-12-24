@@ -958,15 +958,15 @@ func (c *snippetRefInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "boxes", Description: "Reference to one snippet of the registered type", Category: "Chooser"}
 }
 func (c *snippetRefInstance) Validate() error {
-	if c.SnippetType != c.Table {
+	if c.SnippetID != 0 && c.SnippetType != c.Table {
 		return fmt.Errorf("the snippet has to be one of “%s”", c.Table)
-	}
-	if c.SnippetID == 0 {
-		return errors.New("no snippet is chosen")
 	}
 	return nil
 }
 func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
+	if c.SnippetID == 0 {
+		return "", nil
+	}
 	renderer := streamfield.ResolversFrom(ctx).Snippet
 	if renderer == nil {
 		return "", errors.New("snippet ref requires a snippet renderer in the render context")
