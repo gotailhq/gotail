@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -10,9 +11,10 @@ import (
 	"html/template"
 	"image"
 	"image/png"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -624,15 +626,22 @@ func TestAPageAnswersItsForm(t *testing.T) {
 }
 
 func TestAFormThatIsTooLarge(t *testing.T) {
-	project := newProject(t, gotail.Config{MaxUploadSize: 20}, map[string]string{"contact.html": `{{.Error}}`}, &contact{})
+	project := newProject(t, gotail.Config{MaxUploadSize: 1 << 20}, map[string]string{"contact.html": `{{.Error}}`}, &contact{})
 	project.publish(project.home, "contact", &contact{})
-	for message, want := range map[string]int{"Ahoy": 303, "Ahoy, is anybody there?": 413} {
-		r := httptest.NewRequest("POST", "/contact", strings.NewReader("message="+url.QueryEscape(message)))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		w := httptest.NewRecorder()
-		project.Handler().ServeHTTP(w, r)
-		if w.Code != want {
-			t.Errorf("%q gets %d %q, want %d", message, w.Code, w.Body, want)
+	server := httptest.NewServer(project.Handler())
+	defer server.Close()
+	for size, want := range map[int]int{4: 303, 10 << 20: 413} {
+		conn, err := net.Dial("tcp", server.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		// Like a browser: in small pieces, and all of it before the answer is read.
+		fmt.Fprintf(conn, "POST /contact HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\n\r\nmessage=", 8+size)
+		if _, err := io.Copy(conn, struct{ io.Reader }{strings.NewReader(strings.Repeat("a", size))}); err != nil {
+			t.Errorf("a form of %d bytes cannot be sent: %v", size, err)
+		} else if answer, err := http.ReadResponse(bufio.NewReader(conn), nil); err != nil || answer.StatusCode != want {
+			t.Errorf("a form of %d bytes gets %v (%v), want %d", size, answer, err, want)
 		}
 	}
 }

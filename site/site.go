@@ -188,6 +188,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		}
 		if limit := h.mediaStore.MaxUploadSize(); limit > 0 {
 			if asked.ContentLength > limit {
+				_, _ = io.Copy(io.Discard, io.LimitReader(asked.Body, 16*limit)) // a browser sends it all before it listens
 				http.Error(w, "This form is too large.", http.StatusRequestEntityTooLarge)
 				return
 			}
