@@ -100,8 +100,7 @@ func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// staticFile returns the full path of an existing file in the static directory. It
-// refuses a path that leaves the directory.
+// staticFile is the full path of a file in the static directory. It refuses any other path.
 func (h *Handler) staticFile(rel string) (string, bool) {
 	root, err := filepath.Abs(h.staticDir)
 	if err != nil {
@@ -118,7 +117,6 @@ func (h *Handler) staticFile(rel string) (string, bool) {
 	return full, true
 }
 
-// serveFavicon serves the project's static/favicon.ico, or else the icon from UseFavicon.
 func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
 	if h.serveStaticFile(w, r, "favicon.ico") {
 		return
@@ -167,7 +165,8 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if own, ok := obj.(http.Handler); ok {
-		if err := sameOrigin.Check(asked); err != nil {
+		if err := fromSameSite(asked, site); err != nil {
+			h.log().Warn("gotail: site: a form was refused", "path", asked.URL.Path, "origin", asked.Header.Get("Origin"), "error", err)
 			http.Error(w, "This form was sent from another site.", http.StatusForbidden)
 			return
 		}
@@ -241,7 +240,16 @@ func writePage(w http.ResponseWriter, body []byte) {
 	_, _ = w.Write(body)
 }
 
-var sameOrigin http.CrossOriginProtection // refuses the forms of other sites
+var sameOrigin http.CrossOriginProtection
+
+// fromSameSite refuses the forms of other sites. A proxy may have changed the host, so the
+// address of the site counts too.
+func fromSameSite(r *http.Request, site page.SiteTree) error {
+	if origin := r.Header.Get("Origin"); origin != "" && strings.HasPrefix(site.Origin+"/", origin+"/") {
+		return nil
+	}
+	return sameOrigin.Check(r)
+}
 
 var defaultHandler atomic.Pointer[Handler]
 
@@ -324,8 +332,7 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 	contentType := mimeForExt(filepath.Ext(path))
 	w.Header().Set("Content-Type", contentType)
-	// Uploads are untrusted: an SVG opened on its own would run its scripts on this
-	// origin. The sandbox stops that and does not affect <img>.
+	// An uploaded SVG could run scripts on this origin. The sandbox stops that, not an <img>.
 	w.Header().Set("Content-Security-Policy", "sandbox")
 	if !strings.HasPrefix(contentType, "image/") {
 		w.Header().Set("Content-Disposition", attachment(h.mediaStore.DownloadNameForFile(ctx, path), filepath.Ext(path)))

@@ -487,6 +487,29 @@ func TestAPageAnswersItsForm(t *testing.T) {
 	}
 }
 
+// A proxy that passes on its own host, and a browser that sends no more than the origin.
+func TestAFormBehindAProxy(t *testing.T) {
+	project := newProject(t, gotail.Config{BaseURL: "http://www.example.com"}, map[string]string{"contact.html": `{{.Error}}`}, &contact{})
+	project.publish(project.home, "contact", &contact{})
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	for origin, want := range map[string]int{"http://www.example.com": 303, "http://elsewhere.example": 403, "null": 403, "": 303} {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:8080/contact", strings.NewReader("message=Ahoy"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("a form from %q gets %d %q, want %d", origin, w.Code, w.Body, want)
+		}
+	}
+	if !strings.Contains(log.String(), "http://elsewhere.example") {
+		t.Errorf("the log does not say why a form was refused: %s", &log)
+	}
+}
+
 func TestARouteKnowsWhoIsSignedIn(t *testing.T) {
 	project := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
 	if _, err := project.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
