@@ -2,7 +2,7 @@
 title: Blocks
 description: Every block that comes with GoTail, and what its template gets.
 layout: reference
-weight: 3
+weight: 4
 thing: block
 things: [pencil, radish, frame, key, block, braces]
 find:

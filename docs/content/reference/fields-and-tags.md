@@ -2,7 +2,7 @@
 title: Fields and tags
 description: Which Go type becomes which field in the admin, and the tags that change it.
 layout: reference
-weight: 2
+weight: 3
 also: types required optional validation
 thing: braces
 things: [pencil, radish, frame, braces, stamp, paper]

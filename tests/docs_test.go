@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/rbac"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 )
@@ -119,6 +120,11 @@ func inOrder(t *testing.T, pattern string) []string {
 	if err != nil || len(pages) == 0 {
 		t.Fatalf("no pages at %s: %v", pattern, err)
 	}
+	for i, page := range pages {
+		if !strings.HasSuffix(page, ".md") {
+			pages[i] = filepath.Join(page, "index.md") // it has pictures
+		}
+	}
 	order := map[string]int{}
 	for _, page := range pages {
 		if m := weight.FindStringSubmatch(read(t, page)); m != nil {
@@ -133,7 +139,7 @@ func TestTheCodeInTheDocsWorks(t *testing.T) {
 	dir := cmp.Or(os.Getenv("TUTORIAL_DIR"), filepath.Join(t.TempDir(), "harbour"))
 	goIn(t, "..", "run", "./cmd/gotail", "init", dir, "--site-name", "The Harbour Post")
 	until, _ := strconv.Atoi(cmp.Or(os.Getenv("TUTORIAL_UNTIL"), "99"))
-	chapters := inOrder(t, "tutorial/*/index.md")
+	chapters := inOrder(t, "tutorial/[a-z]*")
 	for _, chapter := range chapters[:min(until, len(chapters))] {
 		follow(t, dir, chapter)
 	}
@@ -143,7 +149,7 @@ func TestTheCodeInTheDocsWorks(t *testing.T) {
 		}
 		return
 	}
-	follow(t, dir, append(inOrder(t, "guides/[a-z]*.md"), inOrder(t, "reference/[a-z]*.md")...)...)
+	follow(t, dir, append(inOrder(t, "guides/*"), inOrder(t, "reference/[a-z]*.md")...)...)
 	follow(t, dir, docs+"start/install.md")
 }
 
@@ -185,6 +191,15 @@ func TestTheReferenceIsComplete(t *testing.T) {
 	for _, b := range blocks.All() {
 		if !slices.Contains(names, b.Type()) {
 			t.Errorf("the blocks lack %s", b.Type())
+		}
+	}
+
+	names = headings(t, "reference/page-types.md")
+	for _, what := range []reflect.Type{reflect.TypeFor[*gotail.Request](), reflect.TypeFor[page.PageInterface]()} {
+		for i := range what.NumMethod() {
+			if name := what.Method(i).Name; name != "GetBasePage" && !slices.Contains(names, name) {
+				t.Errorf("the page types lack %s", name)
+			}
 		}
 	}
 

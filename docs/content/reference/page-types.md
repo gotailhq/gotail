@@ -1,0 +1,178 @@
+---
+title: Page types
+description: What a page type says about itself, and what its template can use.
+layout: reference
+weight: 2
+also: basepage methods template base layout extends partial include block 404 error page menu navigation breadcrumbs
+thing: paper
+things: [paper, braces, radish, key, frame]
+find:
+  label: Find a method or a field
+  like: menu, address, 404
+---
+
+A page type is a struct that embeds `page.BasePage`. Four methods say what it is, two more what it can do, and its template finds the rest.
+
+## What every type says
+
+### ContentType
+
+`ContentType() string`
+
+The name that is stored with every page, such as `"models.Story"`. Once there are pages, it has to stay the same.
+
+### TemplatePath
+
+`TemplatePath() string`
+
+The file with its template, such as `"templates/story.html"`. When it is empty and there is no `GetContext` either, its pages have no address.
+
+### AllowedParentTypes
+
+`AllowedParentTypes() []string`
+
+Below which types its pages may stand, such as `[]string{"models.HomePage"}`. With `nil` they may stand anywhere.
+
+### AllowedChildTypes
+
+`AllowedChildTypes() []string`
+
+Which types may stand below it. `nil` allows all of them, `page.NoTypes` none.
+
+## What it can do
+
+### GetContext
+
+`GetContext(request *gotail.Request) (any, error)`
+
+Decides what the template gets when somebody opens the page: [What a template gets](../guides/request.md).
+
+### Post
+
+`Post(request *gotail.Request) (any, error)`
+
+Takes what somebody has sent with a form on the page: [Forms](../guides/forms.md).
+
+### EditFields, PromoteFields, DisplayName
+
+`EditFields() []page.FieldGroup`
+
+How the type looks in the admin: [The form](fields-and-tags.md#the-form).
+
+## In its template
+
+### Title, Slug
+
+`string`
+
+The title, and the last part of the address.
+
+### URL, AbsoluteURL
+
+`string`
+
+The address of the page, such as `/the-last-crossing`, or with the address of its site in front. When there are several sites, both are the whole address.
+
+### Children, Parent, Ancestors, Home
+
+`page.PageInterface`
+
+The pages below it, the one above it, all those above it from the front page down, and the front page. Each has the fields of its own type, and only pages that are online are among them. This is a menu:
+
+```go-html-template
+{{range .Home.Children}}<a href="{{.URL}}">{{.Title}}</a>{{end}}
+```
+
+### Site
+
+`page.SiteTree`
+
+The site it belongs to, with its `Hostname`, `SiteName` and `Origin`: [Several sites](../guides/sites.md).
+
+### FirstPublishedAt, LastPublishedAt
+
+`*time.Time`
+
+When it went online for the first time, and when it was published last: `{{.LastPublishedAt.Format "2 January 2006"}}`.
+
+### MetaTitle, MetaDescription
+
+`string`
+
+What an editor wrote in the tab **Promote** for search engines. Both may be empty, so ask for `{{or .MetaTitle .Title}}`.
+
+### OGTitle, OGDescription, OGImageURL
+
+`string`
+
+The same for people who share the page. The picture comes in 1200 x 630 pixels, with its whole address.
+
+### CanonicalURL, NoIndex
+
+`string, bool`
+
+The address that search engines should use instead, and whether they should leave the page out. A page they should leave out is not in the sitemap either.
+
+## The request
+
+### User
+
+`request.User() auth.UserModel`
+
+Who is signed in to the admin, or `nil`. The fields that all accounts have are in `Base()`, such as `request.User().Base().FirstName`.
+
+### Site
+
+`request.Site() page.SiteTree`
+
+The site the visitor is on. `db.Scopes(request.Site().Pages)` narrows a query to its pages.
+
+### HTTP
+
+`request.HTTP() *http.Request`
+
+Go's own request, with the address, the form, the cookies and the context of the visit.
+
+### DB
+
+`request.DB() *gorm.DB`
+
+The database.
+
+### Pages, Media
+
+`request.Pages() *page.Store`
+
+Create, change and publish [pages](../guides/code.md#create-a-page), and store pictures and documents, from your own code.
+
+### Config
+
+`request.Config() gotail.Config`
+
+The [settings](configuration.md) from `main.go`, but for the secret key. Your own things are in `Custom`.
+
+## Files with a name of their own
+
+### base.html
+
+`{{template "base.html" .}}`
+
+A template uses any other file by its name, seen from its own folder. When it does that at its top level, it extends the other one: what it defines, such as `{{define "body"}}`, takes the place of the block with that name.
+
+### 404.html, 500.html
+
+`templates/404.html`
+
+For an address without a page, and for errors. They get everything a page has, so they can use your `base.html`, and `{{.Path}}` is the address somebody asked for. Without these files GoTail shows plain ones of its own.
+
+### blocks
+
+`templates/blocks/TYPE.html`
+
+The HTML of a block, for each type: [Blocks](blocks.md).
+
+### snippets
+
+`templates/snippets/TABLE.html`
+
+How a snippet looks where a page prints it as a whole: `{{.Author.HTML}}`. `{{.}}` is the snippet.
