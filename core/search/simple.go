@@ -33,7 +33,7 @@ type ContentIndex struct {
 }
 
 // TableName pins the table name.
-func (ContentIndex) TableName() string { return "content_index" }
+func (ContentIndex) TableName() string { return "gotail_content_index" }
 
 func (c ContentIndex) result(query string, score float64) SearchResult {
 	return SearchResult{

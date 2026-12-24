@@ -104,7 +104,7 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 	env := newMediaModelEnv(t)
 	ctx := context.Background()
 
-	if !env.db.Migrator().HasTable("test_media_images") || env.db.Migrator().HasTable("images") {
+	if !env.db.Migrator().HasTable("test_media_images") || env.db.Migrator().HasTable("gotail_images") {
 		t.Fatal("images should live in test_media_images only")
 	}
 

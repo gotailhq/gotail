@@ -1,4 +1,4 @@
-// Package page implements the page tree: one "pages" table with materialized paths, and
+// Package page implements the page tree: one table for all pages, with materialized paths, and
 // the registry of page types.
 package page
 
@@ -23,7 +23,7 @@ import (
 // RootPath is the path of the synthetic root node.
 const RootPath = "root"
 
-// BasePage is embedded by every page type. Its fields are stored in the "pages" table;
+// BasePage is embedded by every page type. Its fields are stored in one table for all;
 // the type's own fields go in a second table per type.
 type BasePage struct {
 	ID          uint   `gorm:"primarykey" json:"id"`
@@ -108,7 +108,7 @@ func (p BasePage) urlSource() urlBase {
 }
 
 // TableName is the single shared table for all page types.
-func (BasePage) TableName() string { return "pages" }
+func (BasePage) TableName() string { return "gotail_pages" }
 
 // GetBasePage returns the embedded BasePage itself, not a copy.
 func (b *BasePage) GetBasePage() *BasePage {

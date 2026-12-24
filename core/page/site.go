@@ -31,7 +31,7 @@ type Site struct {
 }
 
 // TableName is the shared table for all sites.
-func (Site) TableName() string { return "sites" }
+func (Site) TableName() string { return "gotail_sites" }
 
 // localSiteVersion counts the site changes made by every Store in this process.
 var localSiteVersion atomic.Int64

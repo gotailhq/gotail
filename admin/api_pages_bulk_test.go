@@ -17,7 +17,7 @@ const testPageType = "test.TestPage"
 func homePageID(t *testing.T, env *testEnv) uint {
 	t.Helper()
 	var root page.BasePage
-	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
+	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
 		t.Fatalf("no abstract root: %v", err)
 	}
 	_, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{

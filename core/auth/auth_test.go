@@ -173,7 +173,7 @@ func TestSessionSurvivesADatabaseError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.Exec("ALTER TABLE users RENAME TO away").Error; err != nil {
+	if err := f.db.Exec("ALTER TABLE gotail_users RENAME TO away").Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Get(token); err == nil || errors.Is(err, auth.ErrNoSession) {
@@ -182,7 +182,7 @@ func TestSessionSurvivesADatabaseError(t *testing.T) {
 	if _, err := auth.Authenticate(f.db, f.user.Email, "pw"); err == nil || errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("without the accounts, Authenticate = %v, want the error of the database", err)
 	}
-	if err := f.db.Exec("ALTER TABLE away RENAME TO users").Error; err != nil {
+	if err := f.db.Exec("ALTER TABLE away RENAME TO gotail_users").Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Get(token); err != nil {
@@ -222,7 +222,7 @@ func TestSessionTokenIsStoredHashed(t *testing.T) {
 	}
 
 	var stored []string
-	if err := f.db.Table("sessions").Pluck("token_hash", &stored).Error; err != nil {
+	if err := f.db.Table("gotail_sessions").Pluck("token_hash", &stored).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(stored) != 1 {
@@ -295,7 +295,7 @@ func TestRememberedSessionKeepsItsOwnLifetime(t *testing.T) {
 	}
 
 	// Close to expiry, so that the next Get extends it.
-	if err := f.db.Table("sessions").Where("user_id = ?", other.ID).
+	if err := f.db.Table("gotail_sessions").Where("user_id = ?", other.ID).
 		Update("expires_at", time.Now().Add(time.Minute)).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -180,7 +180,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 	var root struct {
 		ID uint
 	}
-	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
+	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
 		t.Fatalf("root page lookup: %d %v", root.ID, err)
 	}
 	w, out = doJSON(t, env, "POST", "/admin/api/pages", writer, map[string]string{

@@ -71,6 +71,11 @@ func TestOwnTablesAreComplete(t *testing.T) {
 	if !slices.Equal(tables, own) {
 		t.Errorf("the database has %v\nand ownTables says %v", tables, own)
 	}
+	for _, name := range own {
+		if !strings.HasPrefix(name, "gotail_") {
+			t.Errorf("another program may have a table %s in the same database", name)
+		}
+	}
 }
 
 func TestScriptsGoBeforeTheBundleAndStylesAfterIt(t *testing.T) {

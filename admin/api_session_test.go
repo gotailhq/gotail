@@ -100,7 +100,7 @@ func TestLoginRememberMe(t *testing.T) {
 	var stored struct {
 		ExpiresAt time.Time
 	}
-	if err := env.db.Table("sessions").Where("remembered = ?", true).First(&stored).Error; err != nil {
+	if err := env.db.Table("gotail_sessions").Where("remembered = ?", true).First(&stored).Error; err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Until(stored.ExpiresAt); d < 29*24*time.Hour {
@@ -188,7 +188,7 @@ func TestDeactivatedAccountLosesSessionAcrossRestart(t *testing.T) {
 		t.Fatalf("the account itself = %d rows, err %v", rows, err)
 	}
 	var sessions int64
-	if err := env.db.Table("sessions").Count(&sessions).Error; err != nil {
+	if err := env.db.Table("gotail_sessions").Count(&sessions).Error; err != nil {
 		t.Fatal(err)
 	}
 	if sessions != 2 { // the fixture's admin and editor, and not the temp account

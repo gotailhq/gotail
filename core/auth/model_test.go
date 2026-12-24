@@ -99,7 +99,7 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 		t.Errorf("a word that no account has finds %d of %d, %v", len(list), total, err)
 	}
 
-	if db.Migrator().HasTable("users") {
+	if db.Migrator().HasTable("gotail_users") {
 		t.Error("the built-in users table was migrated alongside the project's model")
 	}
 }
@@ -117,7 +117,7 @@ func TestAccountModelRegistrationGuards(t *testing.T) {
 
 	// Registering the built-in model is allowed.
 	auth.RegisterUserModel(&auth.User{})
-	if auth.UserTable() != "users" {
+	if auth.UserTable() != "gotail_users" {
 		t.Errorf("UserTable = %q", auth.UserTable())
 	}
 }

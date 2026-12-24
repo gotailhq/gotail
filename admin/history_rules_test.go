@@ -76,7 +76,7 @@ func TestRestoringSaysOnlyWhatItDoes(t *testing.T) {
 	savePoster(t, env, path, map[string]string{"cover": "2"})
 	older := revisionsOf(t, env, path)[1]["id"]
 	// As saved before the project renamed a field.
-	if err := env.db.Exec("UPDATE revisions SET data = ? WHERE id = ?", `{"title": "Older", "slug": "poster", "kicker": "Gone"}`, older).Error; err != nil {
+	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Older", "slug": "poster", "kicker": "Gone"}`, older).Error; err != nil {
 		t.Fatal(err)
 	}
 	if got := changesOf(t, env, path, "current", older); got != "Title changed: Poster > Older" {

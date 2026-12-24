@@ -12,8 +12,9 @@ import (
 
 func ownTables() []string {
 	return []string{
-		"audit_log", "content_index", "pages", "pages_drafts", "page_reviews", "redirects", "renditions", "revisions", "role_permissions",
-		"role_seed_state", "roles", "sessions", "sites", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
+		"gotail_audit_log", "gotail_content_index", "gotail_pages", "gotail_page_drafts", "gotail_page_reviews", "gotail_redirects",
+		"gotail_renditions", "gotail_revisions", "gotail_role_permissions", "gotail_role_seed_state", "gotail_roles", "gotail_sessions",
+		"gotail_sites", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
 	}
 }
 

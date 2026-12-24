@@ -536,8 +536,8 @@ func TestPlainGormReadsPageTypes(t *testing.T) {
 		t.Errorf("Take gives %q, %v", taken.Summary, err)
 	}
 	var b story
-	notes := db.Table("pages AS other").Where("other.id = pages.id AND other.title = ?", "b")
-	if err := db.Joins("JOIN pages above ON above.id < pages.id").Where("EXISTS (?)", notes.Select("1")).Order("pages.title").First(&b).Error; err != nil || b.Summary != "about b" {
+	notes := db.Table("gotail_pages AS other").Where("other.id = gotail_pages.id AND other.title = ?", "b")
+	if err := db.Joins("JOIN gotail_pages above ON above.id < gotail_pages.id").Where("EXISTS (?)", notes.Select("1")).Order("gotail_pages.title").First(&b).Error; err != nil || b.Summary != "about b" {
 		t.Errorf("a query with the name of the table gives %q, %v", b.Summary, err)
 	}
 	var names []string
@@ -592,7 +592,7 @@ func TestPlainGormChangesNoPages(t *testing.T) {
 	}
 	stored := func() string {
 		var rows []map[string]any
-		if err := db.Table("pages").Order("id").Find(&rows).Error; err != nil {
+		if err := db.Table("gotail_pages").Order("id").Find(&rows).Error; err != nil {
 			t.Fatal(err)
 		}
 		return fmt.Sprint(rows)

@@ -30,7 +30,7 @@ type User struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-func (User) TableName() string { return "users" }
+func (User) TableName() string { return "gotail_users" }
 
 // Base returns the account record itself. A model that embeds User inherits it.
 func (u *User) Base() *User { return u }

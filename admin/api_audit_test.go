@@ -66,7 +66,7 @@ func TestAuditRecordsAdminActions(t *testing.T) {
 	env := newEnv(t)
 
 	var root struct{ ID uint }
-	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
+	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
 		t.Fatalf("root page lookup: %d %v", root.ID, err)
 	}
 
@@ -157,7 +157,7 @@ func TestAuditRecordsSignInAndRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	var root struct{ ID uint }
-	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
+	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
 		t.Fatal(err)
 	}
 	w, _ := doJSON(t, env, "POST", "/admin/api/pages", env.editor, map[string]string{
@@ -235,7 +235,7 @@ func TestAuditAPIFiltersAndPermission(t *testing.T) {
 	env := newEnv(t)
 
 	var root struct{ ID uint }
-	_ = env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error
+	_ = env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error
 	if w, _ := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
 		"parent": fmt.Sprint(root.ID), "content_type": "test.TestPage", "title": "One", "slug": "one",
 	}); w.Code != http.StatusCreated {
@@ -302,7 +302,7 @@ func TestAuditExportCSV(t *testing.T) {
 	env := newEnv(t)
 
 	var root struct{ ID uint }
-	_ = env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error
+	_ = env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error
 	if w, _ := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
 		"parent": fmt.Sprint(root.ID), "content_type": "test.TestPage", "title": "Exported", "slug": "exported",
 	}); w.Code != http.StatusCreated {
@@ -558,7 +558,7 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 	env.server.SetAuditEnabled(false)
 
 	var root struct{ ID uint }
-	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
+	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
 		t.Fatalf("root page lookup: %d %v", root.ID, err)
 	}
 	ctx := context.Background()

@@ -17,7 +17,7 @@ type Document struct {
 }
 
 // TableName pins the table name.
-func (Document) TableName() string { return "documents" }
+func (Document) TableName() string { return "gotail_documents" }
 
 // Base returns the document record itself, promoted into a project's own model.
 func (d *Document) Base() *Document { return d }

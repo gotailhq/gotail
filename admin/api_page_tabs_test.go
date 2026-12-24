@@ -40,7 +40,7 @@ func fieldValues(t *testing.T, env *testEnv, pageID string) map[string]map[strin
 func newTestPage(t *testing.T, env *testEnv, slug string) string {
 	t.Helper()
 	var root struct{ ID uint }
-	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
+	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
 		t.Fatal(err)
 	}
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{
@@ -156,7 +156,7 @@ func TestPageSEOFieldsRoundTrip(t *testing.T) {
 	var stored struct {
 		OGImageID *uint
 	}
-	if err := env.db.Table("pages").Where("id = ?", id).Scan(&stored).Error; err != nil {
+	if err := env.db.Table("gotail_pages").Where("id = ?", id).Scan(&stored).Error; err != nil {
 		t.Fatal(err)
 	}
 	if stored.OGImageID != nil {
@@ -192,7 +192,7 @@ func TestPageSaveBlamesFields(t *testing.T) {
 
 	// The form name, not the Go name: the editor looks the field up by it.
 	var root struct{ ID uint }
-	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
+	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
 		t.Fatal(err)
 	}
 	w, out = doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{

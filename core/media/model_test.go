@@ -141,7 +141,7 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if db.Migrator().HasTable("images") || db.Migrator().HasTable("documents") {
+	if db.Migrator().HasTable("gotail_images") || db.Migrator().HasTable("gotail_documents") {
 		t.Error("the built-in media tables were migrated alongside the project's models")
 	}
 }
@@ -165,7 +165,7 @@ func TestMediaModelRegistrationGuards(t *testing.T) {
 	// Registering the built-in models is fine.
 	media.RegisterImageModel(&media.Image{})
 	media.RegisterDocumentModel(&media.Document{})
-	if media.ImageTable() != "images" || media.DocumentTable() != "documents" {
+	if media.ImageTable() != "gotail_images" || media.DocumentTable() != "gotail_documents" {
 		t.Errorf("tables = %q, %q", media.ImageTable(), media.DocumentTable())
 	}
 }

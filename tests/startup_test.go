@@ -114,10 +114,10 @@ func TestPagesTableChangesBetweenStarts(t *testing.T) {
 	view := page.ViewName("cars.CarPage")
 	db.Exec("DROP VIEW " + view)
 	if db.Dialector.Name() == "postgres" {
-		db.Exec("ALTER TABLE pages ALTER COLUMN sort_order TYPE text")
+		db.Exec("ALTER TABLE gotail_pages ALTER COLUMN sort_order TYPE text")
 	} else {
-		db.Exec("ALTER TABLE pages DROP COLUMN sort_order")
-		db.Exec("ALTER TABLE pages ADD COLUMN sort_order text NOT NULL DEFAULT '0'")
+		db.Exec("ALTER TABLE gotail_pages DROP COLUMN sort_order")
+		db.Exec("ALTER TABLE gotail_pages ADD COLUMN sort_order text NOT NULL DEFAULT '0'")
 	}
 	if err := page.CreateViews(db); err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestANewerServerAddsColumns(t *testing.T) {
 		}
 	}
 	visit("before")
-	for _, table := range []string{"pages", page.ExtrasTableName("e2e.E2EPage"), "users", "sites", "sessions", "roles"} {
+	for _, table := range []string{"gotail_pages", page.ExtrasTableName("e2e.E2EPage"), "gotail_users", "gotail_sites", "gotail_sessions", "gotail_roles"} {
 		if err := db.Exec("ALTER TABLE " + table + " ADD COLUMN added_later text").Error; err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +237,7 @@ func TestOwnViewOnAPageView(t *testing.T) {
 	if err := db.Exec("CREATE VIEW cheap_cars AS SELECT id, title FROM " + page.ViewName("cars.CarPage") + " WHERE price < 10").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("CREATE VIEW car_prices AS SELECT p.title, x.price FROM pages p JOIN " + page.ExtrasTableName("cars.CarPage") + " x ON x.base_id = p.id").Error; err != nil {
+	if err := db.Exec("CREATE VIEW car_prices AS SELECT p.title, x.price FROM gotail_pages p JOIN " + page.ExtrasTableName("cars.CarPage") + " x ON x.base_id = p.id").Error; err != nil {
 		t.Fatal(err)
 	}
 	start(t, db, &oldCar{})
@@ -298,7 +298,7 @@ func (tableSetting) Defaults() map[string]any { return nil }
 
 func TestATableHasOneKindOfContent(t *testing.T) {
 	t.Cleanup(func() { snippet.ResetSnippets(); setting.ResetSettings() })
-	for _, table := range []string{"roles", "documents", "opening_hours", "cars_car_page"} {
+	for _, table := range []string{"gotail_roles", "gotail_documents", "opening_hours", "cars_car_page"} {
 		page.ResetPageTypes()
 		snippet.ResetSnippets()
 		setting.ResetSettings()

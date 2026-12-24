@@ -12,7 +12,7 @@ import (
 type ImageModel interface {
 	// Base is the embedded image record; embedding Image provides it.
 	Base() *Image
-	// TableName is where images live. A custom model cannot use the built-in "images".
+	// TableName is where images live. A custom model needs one of its own.
 	TableName() string
 }
 

@@ -20,7 +20,7 @@ func TestDatabaseThatIsAwayForAMoment(t *testing.T) {
 		}
 	}
 	signIn := map[string]string{"email": "admin@test.dev", "password": "pw-admin"}
-	for _, table := range []string{"users", "sessions"} {
+	for _, table := range []string{"gotail_users", "gotail_sessions"} {
 		rename(table, "away")
 		log.Reset()
 		for range 8 {

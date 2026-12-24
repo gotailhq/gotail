@@ -34,7 +34,7 @@ type Review struct {
 	Comment     string `gorm:"type:text"`
 }
 
-func (Review) TableName() string { return "page_reviews" }
+func (Review) TableName() string { return "gotail_page_reviews" }
 
 func (r Review) event() hooks.Review {
 	return hooks.Review{SubmittedBy: r.SubmittedBy, Note: r.Note, DecidedBy: r.DecidedBy, Comment: r.Comment}

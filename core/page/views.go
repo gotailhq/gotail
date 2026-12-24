@@ -43,7 +43,7 @@ func AllViewNames() map[string]string {
 	return out
 }
 
-// CreateViews keeps a read-only view per type, which joins "pages" with the type's own table.
+// CreateViews keeps a read-only view per type, which joins the pages with the type's own table.
 func CreateViews(db *gorm.DB) error {
 	existing, err := managedViews(db)
 	if err != nil {
@@ -125,9 +125,9 @@ func (typeReader) read(db *gorm.DB) {
 		return
 	}
 	if view := ViewName(contentType); view != "" {
-		stmt.TableExpr = &clause.Expr{SQL: stmt.Quote(view) + " AS pages"}
+		stmt.TableExpr = &clause.Expr{SQL: stmt.Quote(view) + " AS " + stmt.Table}
 	} else if _, ok := LookupPageType(contentType); ok {
-		stmt.TableExpr = &clause.Expr{SQL: "(SELECT * FROM pages WHERE content_type = ? AND deleted_at IS NULL) AS pages", Vars: []any{contentType}}
+		stmt.TableExpr = &clause.Expr{SQL: "(SELECT * FROM " + stmt.Table + " WHERE content_type = ? AND deleted_at IS NULL) AS " + stmt.Table, Vars: []any{contentType}}
 	}
 	named := *db.Config
 	named.QueryFields = true // PostgreSQL refuses a prepared SELECT * once a newer server has added a column
@@ -277,7 +277,7 @@ func viewQuery(db *gorm.DB, contentType string) (string, error) {
 			columns = append(columns, "x."+db.Statement.Quote(c))
 		}
 	}
-	return "SELECT " + strings.Join(columns, ", ") + " FROM pages p LEFT JOIN " + db.Statement.Quote(own.table) + " x ON " + viewJoin +
+	return "SELECT " + strings.Join(columns, ", ") + " FROM " + (BasePage{}).TableName() + " p LEFT JOIN " + db.Statement.Quote(own.table) + " x ON " + viewJoin +
 		" WHERE p.content_type = " + literal(contentType) + " AND p.deleted_at IS NULL", nil
 }
 

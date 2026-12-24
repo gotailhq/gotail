@@ -52,7 +52,7 @@ func (p promoteOnlyPage) PromoteFields() []page.FieldGroup {
 func formOf(t *testing.T, env *testEnv, contentType, slug string) []map[string]any {
 	t.Helper()
 	var root struct{ ID uint }
-	if err := env.db.Table("pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
+	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil {
 		t.Fatal(err)
 	}
 	w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{

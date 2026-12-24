@@ -124,7 +124,7 @@ func TestPageSaveKeepsHiddenFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	var id uint
-	env.db.Table("pages").Where("slug = ?", "hiding").Select("id").Scan(&id)
+	env.db.Table("gotail_pages").Where("slug = ?", "hiding").Select("id").Scan(&id)
 
 	url := fmt.Sprintf("/admin/api/pages/%d", id)
 	_, out := doJSON(t, env, "GET", url, env.admin, nil)

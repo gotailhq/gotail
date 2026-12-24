@@ -37,7 +37,7 @@ type Entry struct {
 }
 
 // TableName pins the table name.
-func (Entry) TableName() string { return "audit_log" }
+func (Entry) TableName() string { return "gotail_audit_log" }
 
 // Details returns an entry's details: a summary, and whatever else is worth keeping.
 func Details(summary string, fields map[string]any) string {
@@ -86,7 +86,7 @@ func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 // Migrate creates or updates the audit table.
 func Migrate(db *gorm.DB) error {
 	if err := migrate.Tables(db, &Entry{}); err != nil {
-		return fmt.Errorf("audit: migrating audit_log: %w", err)
+		return fmt.Errorf("audit: migrating the log: %w", err)
 	}
 	return nil
 }

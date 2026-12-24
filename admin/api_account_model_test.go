@@ -68,7 +68,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 func TestCustomAccountModelThroughAdmin(t *testing.T) {
 	env := newAccountEnv(t)
 
-	if !env.db.Migrator().HasTable("test_accounts") || env.db.Migrator().HasTable("users") {
+	if !env.db.Migrator().HasTable("test_accounts") || env.db.Migrator().HasTable("gotail_users") {
 		t.Fatalf("accounts should live in test_accounts only")
 	}
 

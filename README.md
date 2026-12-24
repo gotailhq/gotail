@@ -449,9 +449,9 @@ urls, err := img.Renditions(r.Context(), "width-400", "width-800", "width-1600")
 | `DisableAudit` | Records nothing, hides the screen, answers 404 on the audit API | `false` |
 | `DisableRedirects` | Serves no redirects, hides the screen, answers 404 on the redirects API | `false` |
 | `RevisionMaxPerObject` | Revisions kept per page or snippet, newest win | `50` (`-1` keeps all) |
-| `AuthUserModel` | Your account model, embedding `auth.User` | built-in `users` |
-| `ImageModel` | Your image model, embedding `media.Image` | built-in `images` |
-| `DocumentModel` | Your document model, embedding `media.Document` | built-in `documents` |
+| `AuthUserModel` | Your account model, embedding `auth.User` | built-in `gotail_users` |
+| `ImageModel` | Your image model, embedding `media.Image` | built-in `gotail_images` |
+| `DocumentModel` | Your document model, embedding `media.Document` | built-in `gotail_documents` |
 | `Debug` | Prints every request (method, path, status, duration), and informs about what the framework is doing | `false` |
 
 

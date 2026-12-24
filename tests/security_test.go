@@ -229,7 +229,7 @@ func TestFailedSignInsAreAuditedWithThrottlingOff(t *testing.T) {
 	}
 
 	var count int64
-	if err := app.DB().Table("audit_log").
+	if err := app.DB().Table("gotail_audit_log").
 		Where("action = ?", "login.failed").Count(&count).Error; err != nil {
 		t.Fatal(err)
 	}

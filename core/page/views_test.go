@@ -254,13 +254,13 @@ func TestViewWithReservedColumnNames(t *testing.T) {
 func TestCreateViewsLeavesOtherViewsAlone(t *testing.T) {
 	store, _ := seedBlogPost(t)
 	db := store.DB()
-	if err := db.Exec("CREATE VIEW page_stats AS SELECT live, COUNT(*) AS n FROM pages p GROUP BY live").Error; err != nil {
+	if err := db.Exec("CREATE VIEW page_stats AS SELECT live, COUNT(*) AS n FROM gotail_pages p GROUP BY live").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("ALTER TABLE pages ADD COLUMN gone text").Error; err != nil {
+	if err := db.Exec("ALTER TABLE gotail_pages ADD COLUMN gone text").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("CREATE VIEW page_old AS SELECT p.gone FROM pages p JOIN section_section_page x ON x.base_id = p.id").Error; err != nil {
+	if err := db.Exec("CREATE VIEW page_old AS SELECT p.gone FROM gotail_pages p JOIN section_section_page x ON x.base_id = p.id").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := page.CreateViews(db); err != nil {

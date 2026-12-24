@@ -55,7 +55,7 @@ type Revision struct {
 }
 
 // TableName pins the table name.
-func (Revision) TableName() string { return "revisions" }
+func (Revision) TableName() string { return "gotail_revisions" }
 
 // Store manages revisions for content objects.
 type Store struct{ db *gorm.DB }

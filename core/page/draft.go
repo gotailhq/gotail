@@ -25,7 +25,7 @@ type pageDraft struct {
 	UpdatedAt time.Time
 }
 
-func (pageDraft) TableName() string { return "pages_drafts" }
+func (pageDraft) TableName() string { return "gotail_page_drafts" }
 
 // pageContent is everything an editor can change on a page.
 type pageContent struct {

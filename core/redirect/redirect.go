@@ -38,7 +38,7 @@ type Redirect struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-func (Redirect) TableName() string { return "redirects" }
+func (Redirect) TableName() string { return "gotail_redirects" }
 
 // ErrInvalid is returned for a redirect that must not be stored.
 var ErrInvalid = errors.New("redirect: invalid")

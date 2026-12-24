@@ -40,23 +40,23 @@ func (b *PostgresFTSBackend) prepare(tx *gorm.DB) error {
 	}
 	var columns []string
 	if err := tx.Raw(`SELECT column_name FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = 'content_index' AND column_name LIKE 'words\_%'`).Scan(&columns).Error; err != nil {
+		WHERE table_schema = current_schema() AND table_name = 'gotail_content_index' AND column_name LIKE 'words\_%'`).Scan(&columns).Error; err != nil {
 		return err
 	}
 	for _, column := range columns {
 		if column == b.column {
 			return nil
 		}
-		if err := tx.Exec("ALTER TABLE content_index DROP COLUMN " + column).Error; err != nil {
+		if err := tx.Exec("ALTER TABLE gotail_content_index DROP COLUMN " + column).Error; err != nil {
 			return err
 		}
 	}
-	if err := tx.Exec(fmt.Sprintf(`ALTER TABLE content_index ADD COLUMN %s tsvector GENERATED ALWAYS AS (
+	if err := tx.Exec(fmt.Sprintf(`ALTER TABLE gotail_content_index ADD COLUMN %s tsvector GENERATED ALWAYS AS (
 		setweight(to_tsvector('%[2]s', coalesce(title, '')), 'A') || setweight(to_tsvector('%[2]s', coalesce(body_text, '')), 'B')) STORED`,
 		b.column, b.language)).Error; err != nil {
 		return err
 	}
-	return tx.Exec("CREATE INDEX ON content_index USING gin (" + b.column + ")").Error
+	return tx.Exec("CREATE INDEX ON gotail_content_index USING gin (" + b.column + ")").Error
 }
 
 // Search finds the objects with every word of query, best first. A word in a title counts

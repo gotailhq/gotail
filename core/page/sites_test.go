@@ -130,7 +130,7 @@ func TestSiteForHost(t *testing.T) {
 	// Another process, or SQL, changes the table: this one is told, or notices after a while.
 	for i, notice := range []func(){func() { s.ReloadSites(ctx) }, func() { page.SetMaxSiteAge(0) }} {
 		root := []*page.BasePage{home.GetBasePage(), shop.GetBasePage()}[i]
-		if err := s.DB().Exec("UPDATE sites SET root_page_id = ? WHERE hostname = '::1'", root.ID).Error; err != nil {
+		if err := s.DB().Exec("UPDATE gotail_sites SET root_page_id = ? WHERE hostname = '::1'", root.ID).Error; err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := s.SiteForHost(ctx, "localhost"); got.RootPath == root.Path {

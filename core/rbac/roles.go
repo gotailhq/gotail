@@ -46,7 +46,7 @@ type Role struct {
 }
 
 // TableName pins the table name.
-func (Role) TableName() string { return "roles" }
+func (Role) TableName() string { return "gotail_roles" }
 
 // Label is the group's display label, falling back to its name.
 func (r Role) Label() string {
@@ -64,7 +64,7 @@ type RolePermission struct {
 }
 
 // TableName pins the table name.
-func (RolePermission) TableName() string { return "role_permissions" }
+func (RolePermission) TableName() string { return "gotail_role_permissions" }
 
 // roleSeed marks a one-time step as done, so that a restart does not undo what a project
 // has changed since.
@@ -73,7 +73,7 @@ type roleSeed struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-func (roleSeed) TableName() string { return "role_seed_state" }
+func (roleSeed) TableName() string { return "gotail_role_seed_state" }
 
 // seeded reports whether GoTail has already seeded its default groups.
 func (s *Store) seeded() (bool, error) {

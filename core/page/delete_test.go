@@ -80,7 +80,7 @@ func TestDeletingAHugeSection(t *testing.T) {
 	ctx := context.Background()
 	big := mustCreate(t, s, root, "big")
 	const pages = 66_000 // a statement can have 32,766 values on SQLite, and 65,535 on PostgreSQL
-	err := s.DB().Exec(`INSERT INTO pages (path, depth, title, slug, content_type)
+	err := s.DB().Exec(`INSERT INTO gotail_pages (path, depth, title, slug, content_type)
 		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
 		SELECT 'root.big.p' || i, 2, 'Page', 'p' || i, ? FROM n`, pages, big.ContentType()).Error
 	if err != nil {

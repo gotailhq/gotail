@@ -53,7 +53,7 @@ type sessionRow struct {
 	AuthKey string
 }
 
-func (sessionRow) TableName() string { return "sessions" }
+func (sessionRow) TableName() string { return "gotail_sessions" }
 
 // Migrate creates the sessions table.
 func Migrate(db *gorm.DB) error { return db.AutoMigrate(&sessionRow{}) }

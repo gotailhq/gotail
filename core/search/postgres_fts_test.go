@@ -92,7 +92,7 @@ func TestFullTextInAnotherLanguage(t *testing.T) {
 			t.Errorf("the word itself finds %+v", got)
 		}
 	}
-	for _, language := range []string{"klingon", "x'); DROP TABLE pages; --", ""} {
+	for _, language := range []string{"klingon", "x'); DROP TABLE gotail_pages; --", ""} {
 		if _, err := search.NewPostgresFTSBackend(db, language); err == nil {
 			t.Errorf("the language %q is accepted", language)
 		}

@@ -279,7 +279,7 @@ func TestAnEmptyOptionalRichText(t *testing.T) {
 func TestAnUnfinishedIndexIsBuiltAgain(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	start(t, db, &e2ePage{})
-	db.Exec("DELETE FROM content_index")
+	db.Exec("DELETE FROM gotail_content_index")
 	db.Create(&search.ContentIndex{ContentType: "e2e.E2EPage", ObjectID: 99, Title: "A leftover"})
 	if got := found(t, start(t, db, &e2ePage{}), "home"); len(got) != 1 {
 		t.Errorf("after the next start the home page is found as %v", got)

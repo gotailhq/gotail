@@ -132,7 +132,7 @@ func TestTheSessionRowDoesNotHoldThePasswordHash(t *testing.T) {
 	tok := signIn(t, env, "editor@test.dev", "pw-editor")
 
 	var row struct{ AuthKey string }
-	if err := env.db.Raw("SELECT auth_key FROM sessions WHERE user_id = ?", accountID(t, env, "editor@test.dev")).
+	if err := env.db.Raw("SELECT auth_key FROM gotail_sessions WHERE user_id = ?", accountID(t, env, "editor@test.dev")).
 		Scan(&row).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestTheSessionRowDoesNotHoldThePasswordHash(t *testing.T) {
 	}
 	// The token is not stored either, only its hash.
 	var byToken int64
-	_ = env.db.Raw("SELECT COUNT(*) FROM sessions WHERE token_hash = ?", tok).Scan(&byToken).Error
+	_ = env.db.Raw("SELECT COUNT(*) FROM gotail_sessions WHERE token_hash = ?", tok).Scan(&byToken).Error
 	if byToken != 0 {
 		t.Error("the session token is stored in the clear")
 	}

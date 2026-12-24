@@ -27,7 +27,7 @@ type Image struct {
 }
 
 // TableName pins the table name.
-func (Image) TableName() string { return "images" }
+func (Image) TableName() string { return "gotail_images" }
 
 // Base returns the image record itself; a project's model gets it by embedding Image.
 func (i *Image) Base() *Image { return i }
@@ -105,4 +105,4 @@ type Rendition struct {
 	Height     int
 }
 
-func (Rendition) TableName() string { return "renditions" }
+func (Rendition) TableName() string { return "gotail_renditions" }
