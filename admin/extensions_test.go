@@ -30,3 +30,29 @@ func TestExtensionRouteIsGuarded(t *testing.T) {
 		t.Errorf("the bare route: %d, want 200", w.Code)
 	}
 }
+
+func TestExtensionRouteForOneMethod(t *testing.T) {
+	env := newEnv(t)
+	sent := 0
+	env.server.HandleExtension("POST newsletter", rbac.PermPageView, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sent++ }))
+	for _, c := range []struct {
+		method string
+		want   int
+	}{{"GET", 404}, {"POST", 200}, {"PUT", 404}} {
+		if w, _ := doJSON(t, env, c.method, "/admin/api/ext/newsletter", env.admin, nil); w.Code != c.want {
+			t.Errorf("%s: %d, want %d", c.method, w.Code, c.want)
+		}
+	}
+	if sent != 1 {
+		t.Errorf("the newsletter was sent %d times", sent)
+	}
+}
+
+func TestAnUnknownAddressOfTheAPI(t *testing.T) {
+	env := newEnv(t)
+	for _, path := range []string{"/admin/api/", "/admin/api/nope", "/admin/api/ext/nope"} {
+		if w, body := doJSON(t, env, "GET", path, env.admin, nil); w.Code != http.StatusNotFound || body["error"] == nil {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+}

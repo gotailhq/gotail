@@ -109,6 +109,9 @@ func finished(h http.HandlerFunc) http.HandlerFunc {
 // registerRoutes registers the JSON API on mux.
 func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.routes = mux
+	mux.HandleFunc("/admin/api/", func(w http.ResponseWriter, r *http.Request) {
+		apiError(w, http.StatusNotFound, "The admin has no such address.")
+	})
 
 	// These two need no session.
 	mux.Handle("POST /admin/api/login", http.HandlerFunc(s.apiLogin))

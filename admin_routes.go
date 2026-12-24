@@ -6,8 +6,8 @@ import (
 	"github.com/gotailhq/gotail/core/rbac"
 )
 
-// RegisterAdminRoute mounts h under /admin/api/ext/<name>/, behind the admin's session
-// and permission checks. name is one path segment; an account needs perm to reach it.
+// RegisterAdminRoute mounts h under /admin/api/ext/<name>/, for accounts that have perm. name is one
+// path segment. "POST <name>" answers that method only, which is right for whatever changes something.
 func (a *App) RegisterAdminRoute(name string, perm rbac.Perm, h http.Handler) {
 	if a.adminSrv != nil {
 		a.adminSrv.HandleExtension(name, perm, h)
