@@ -2,7 +2,9 @@ package blocks
 
 import (
 	"context"
+	"encoding/json"
 	"html/template"
+	"strings"
 	"testing"
 
 	"github.com/gotailhq/gotail/core/streamfield"
@@ -160,5 +162,12 @@ func TestStructFieldBadDefaultsPanics(t *testing.T) {
 			}()
 			RegisterStructBlock("struct.bad_"+c.name, c.field)
 		}()
+	}
+}
+
+func TestASimpleFieldHasNoBlock(t *testing.T) {
+	out, err := json.Marshal(streamfield.DescribeBlock(BlockQuoteBlock{}).Fields)
+	if err != nil || strings.Contains(string(out), `"block"`) {
+		t.Errorf("fields = %s, %v", out, err)
 	}
 }

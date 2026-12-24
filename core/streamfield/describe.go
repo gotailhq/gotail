@@ -13,7 +13,7 @@ type BlockField struct {
 	Name  string    `json:"name"`
 	Label string    `json:"label"`
 	Kind  string    `json:"kind,omitempty"` // primitive kind; empty = nested block
-	Block BlockView `json:"block,omitempty"`
+	Block BlockView `json:"block,omitzero"`
 	// Default pre-fills this field when a new block is added.
 	Default any `json:"default,omitempty"`
 }

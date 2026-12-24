@@ -20,6 +20,7 @@ export function defaultBlockValue(kind: string): any {
     case "date":
     case "time":
     case "datetime":
+    case "decimal":
       return "";
     case "number":
       return null;
@@ -49,7 +50,7 @@ export function initialBlockValue(view: { kind: string; fields?: BlockField[]; s
     const v: Record<string, any> = {};
     for (const f of view.fields ?? []) {
       if (f.default !== undefined && f.default !== null) v[f.name] = f.default;
-      else if (f.block) v[f.name] = initialBlockValue(f.block);
+      else v[f.name] = f.block ? initialBlockValue(f.block) : defaultBlockValue(f.kind ?? "");
     }
     return v;
   }
