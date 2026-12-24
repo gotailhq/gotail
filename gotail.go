@@ -48,6 +48,7 @@ import (
 	"github.com/gotailhq/gotail/internal/formfield"
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/migrate"
+	"github.com/gotailhq/gotail/internal/together"
 	"github.com/gotailhq/gotail/site"
 )
 
@@ -234,7 +235,7 @@ func New(cfg Config) (*App, error) {
 	if cfg.DB, err = cfg.database(); err != nil {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
-	if err := page.ReadTypes(cfg.DB); err != nil {
+	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, tableOfRef)); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 	// PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
@@ -709,6 +710,7 @@ func (a *App) mountPublicSite() {
 		ImageType:    a.resolveImageType,
 		Block:        h.RenderBlock,
 		Context:      a.blockContext,
+		Announce:     a.readTogether,
 	})
 }
 
@@ -716,11 +718,11 @@ func (a *App) mountPublicSite() {
 func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
 
 func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, error) {
-	doc, err := a.mediaStore.GetDocument(ctx, id)
-	if err != nil {
+	m := media.NewDocument()
+	if err := together.First(a.db.WithContext(ctx), m, id); err != nil {
 		return "", "", err
 	}
-	return doc.URL(), doc.Title, nil
+	return m.Base().URL(), m.Base().Title, nil
 }
 
 func (a *App) renderSnippet(_ context.Context, table string, id uint) (template.HTML, error) {
@@ -734,28 +736,32 @@ func (a *App) renderSnippet(_ context.Context, table string, id uint) (template.
 	return snippet.RenderHTML(row), nil
 }
 
+func (a *App) readTogether(kind string, ids []uint) {
+	table, ok := map[string]string{"page": page.BasePage{}.TableName(), "image": media.ImageTable(), "document": media.DocumentTable()}[kind]
+	if !ok {
+		table = kind // of a snippet
+	}
+	together.Note(a.db, table, ids)
+}
+
 func (a *App) resolvePageInfo(ctx context.Context, id uint) (string, bool, error) {
-	base, err := a.pages.GetPage(ctx, id)
-	if err != nil {
+	var base page.BasePage
+	if err := together.First(a.db.WithContext(ctx), &base, id); err != nil {
 		return "", false, err
 	}
 	return base.ContentType, base.Live, nil
 }
 
 func (a *App) resolveDocumentType(ctx context.Context, id uint) (string, error) {
-	doc, err := a.mediaStore.GetDocument(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	return doc.MimeType, nil
+	m := media.NewDocument()
+	err := together.First(a.db.WithContext(ctx), m, id)
+	return m.Base().MimeType, err
 }
 
 func (a *App) resolveImageType(ctx context.Context, id uint) (string, error) {
-	img, err := a.mediaStore.GetImage(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	return img.MimeType, nil
+	m := media.NewImage()
+	err := together.First(a.db.WithContext(ctx), m, id)
+	return m.Base().MimeType, err
 }
 
 // ReloadSite shows visitors at once what code has changed in the database: a site, a snippet,
@@ -777,8 +783,8 @@ func (a *App) SiteRoot(ctx context.Context) (*page.Site, *page.BasePage, error) 
 }
 
 func (a *App) resolvePage(ctx context.Context, id uint) (url, title string, err error) {
-	base, err := a.pages.GetPage(ctx, id)
-	if err != nil || !base.Live {
+	var base page.BasePage
+	if err := together.First(a.db.WithContext(ctx), &base, id); err != nil || !base.Live {
 		return "", "", fmt.Errorf("page %d is not live", id)
 	}
 	return base.URL(), base.Title, nil

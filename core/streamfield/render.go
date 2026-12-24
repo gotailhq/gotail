@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"sync/atomic"
+
+	"github.com/gotailhq/gotail/internal/together"
 )
 
 // RenderPublic renders the blocks in order. It leaves out those that fail and returns why.
@@ -21,18 +23,40 @@ func (s Schema[T]) RenderPublic(ctx context.Context) (template.HTML, error) {
 func RenderItems(ctx context.Context, items []TypedBlock, decode func(TypedBlock) (Block, error)) (template.HTML, error) {
 	var sb strings.Builder
 	var failed []error
+	fail := func(i int, err error) { failed = append(failed, fmt.Errorf("item %d (%s): %w", i, items[i].Type, err)) }
+	blocks := make([]Block, len(items))
 	for i, item := range items {
 		b, err := decode(item)
-		if err == nil {
-			var out template.HTML
-			out, err = Render(ctx, b)
-			sb.WriteString(string(out))
-		}
 		if err != nil {
-			failed = append(failed, fmt.Errorf("item %d (%s): %w", i, item.Type, err))
+			fail(i, err)
+			continue
+		}
+		blocks[i] = b
+	}
+	ctx = together.Announce(ctx, ResolversFrom(ctx).Announce, func(add func(kind string, id uint)) {
+		for _, b := range blocks {
+			if r, ok := b.(ReferringBlock); ok {
+				r.References(add)
+			}
+		}
+	})
+	for i, b := range blocks {
+		if b == nil {
+			continue
+		}
+		out, err := Render(ctx, b)
+		sb.WriteString(string(out))
+		if err != nil {
+			fail(i, err)
 		}
 	}
 	return template.HTML(sb.String()), errors.Join(failed...)
+}
+
+// ReferringBlock is a block that shows stored records. The kind is "image", "document", "page" or the
+// table of a snippet. The records of all blocks on a page are then read together, and not one by one.
+type ReferringBlock interface {
+	References(add func(kind string, id uint))
 }
 
 // Render is the HTML of a block: from the project's template for its type, or else its own.
@@ -64,7 +88,7 @@ func Data(ctx context.Context, b Block) (any, error) {
 func (s *Schema[T]) In(ctx context.Context) { s.ctx = ctx }
 
 // Bind does so for every StreamField in v, a pointer to a struct.
-func Bind(ctx context.Context, v any) { bind(ctx, reflect.ValueOf(v).Elem()) }
+func Bind(ctx context.Context, v any) { bind(together.NewContent(ctx), reflect.ValueOf(v).Elem()) }
 
 func bind(ctx context.Context, v reflect.Value) {
 	for i := range v.NumField() {
@@ -120,6 +144,8 @@ type Resolvers struct {
 	ImageType    func(ctx context.Context, imageID uint) (mimeType string, err error)
 	Block        func(ctx context.Context, b Block) (html template.HTML, found bool, err error)
 	Context      func(ctx context.Context, b Block) (data any, found bool, err error)
+	// Announce gets the records that the others are going to be asked for, see ReferringBlock.
+	Announce func(kind string, ids []uint)
 }
 
 var defaultResolvers atomic.Pointer[Resolvers]

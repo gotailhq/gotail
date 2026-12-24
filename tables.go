@@ -2,6 +2,7 @@ package gotail
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/media"
@@ -16,6 +17,22 @@ func ownTables() []string {
 		"gotail_renditions", "gotail_revisions", "gotail_role_permissions", "gotail_role_seed_state", "gotail_roles", "gotail_sessions",
 		"gotail_sites", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
 	}
+}
+
+// tableOfRef returns the table that a field of type t refers to, or "".
+func tableOfRef(t reflect.Type) string {
+	if t.Kind() != reflect.Uint {
+		return ""
+	}
+	switch ref := reflect.Zero(t).Interface().(type) {
+	case media.ImageRef:
+		return media.ImageTable()
+	case media.DocumentRef:
+		return media.DocumentTable()
+	case interface{ SnippetTable() string }:
+		return ref.SnippetTable()
+	}
+	return ""
 }
 
 // checkTables refuses a table that two kinds of content would share.

@@ -26,7 +26,6 @@ type Image struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
-// TableName pins the table name.
 func (Image) TableName() string { return "gotail_images" }
 
 // Base returns the image record itself; a project's model gets it by embedding Image.

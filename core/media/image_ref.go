@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/internal/together"
 )
 
 // ImageRef is an image field: it stores the image's ID.
@@ -31,18 +32,15 @@ func (r ImageRef) URL(filter ...string) (string, error) {
 
 // Get is the record, an empty one without an image: {{.Cover.Get.Credit}}.
 func (r ImageRef) Get() (ImageModel, error) {
-	s := defaultStore.Load()
-	if s == nil {
-		return NewImage(), nil
-	}
-	m, err := s.ImageByID(context.Background(), uint(r))
-	if err == nil {
+	m, s := NewImage(), defaultStore.Load()
+	if s == nil || r == 0 {
 		return m, nil
 	}
+	err := together.First(s.db, m, uint(r))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = nil
 	}
-	return NewImage(), err
+	return m, err
 }
 
 // picture fails only for a filter that is not one.

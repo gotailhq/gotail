@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/internal/together"
 )
 
 // DocumentRef is a document field: it stores the ID.
@@ -39,16 +40,13 @@ func (r DocumentRef) HTML() template.HTML {
 
 // Get is the record, an empty one without a document: {{.Program.Get.URL}}.
 func (r DocumentRef) Get() (DocumentModel, error) {
-	s := defaultStore.Load()
-	if s == nil {
-		return NewDocument(), nil
-	}
-	m, err := s.DocumentByID(context.Background(), uint(r))
-	if err == nil {
+	m, s := NewDocument(), defaultStore.Load()
+	if s == nil || r == 0 {
 		return m, nil
 	}
+	err := together.First(s.db, m, uint(r))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = nil
 	}
-	return NewDocument(), err
+	return m, err
 }

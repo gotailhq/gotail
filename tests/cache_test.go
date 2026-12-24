@@ -16,6 +16,7 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/richtext"
+	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
@@ -212,6 +213,47 @@ func TestRenderedPageIsCachedAcrossInstances(t *testing.T) {
 	}
 	if shared.Size() <= rendered {
 		t.Error("a page edit did not make the page be rendered again")
+	}
+}
+
+// The second server has just read the author when the first one changes her name.
+func TestAnotherServerShowsAChangeAtOnce(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&author{})
+	shared := cache.NewMemory()
+	first := newProject(t, gotail.Config{Cache: shared}, map[string]string{"article.html": `by {{.Author.Get.Name}}`}, &article{})
+	ada := author{Name: "Ada"}
+	if err := first.DB().Create(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, slug := range []string{"one", "two"} {
+		first.publish(first.home, slug, &article{Author: snippet.Ref[author](ada.ID)})
+	}
+
+	db, err := gorm.Open(first.DB().Dialector, &gorm.Config{Logger: first.DB().Logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pool, err := db.DB(); err == nil {
+		t.Cleanup(func() { pool.Close() })
+	}
+	app, err := gotail.New(gotail.Config{DB: db, Cache: shared, SecretKey: testutil.SecretKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	app.Setup()
+	second := &project{App: app, t: t}
+	for i, path := range []string{"/one", "/two", "/one"} {
+		want := fmt.Sprint("Ada ", i)
+		if err := first.DB().Model(&ada).Update("name", want).Error; err != nil {
+			t.Fatal(err)
+		}
+		first.ReloadSite()
+		if code, body := second.visit(path); code != 200 || body != "by "+want {
+			t.Errorf("the second server answers %d %q, want %q", code, body, "by "+want)
+		}
 	}
 }
 

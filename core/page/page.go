@@ -18,6 +18,7 @@ import (
 	"github.com/gotailhq/gotail/core/seo"
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/internal/formfield"
+	"github.com/gotailhq/gotail/internal/together"
 )
 
 // RootPath is the path of the synthetic root node.
@@ -107,7 +108,6 @@ func (p BasePage) urlSource() urlBase {
 	return defaultURLBase(p.Path)
 }
 
-// TableName is the single shared table for all page types.
 func (BasePage) TableName() string { return "gotail_pages" }
 
 // GetBasePage returns the embedded BasePage itself, not a copy.
@@ -341,6 +341,11 @@ func MaterializePages(ctx context.Context, db *gorm.DB, bases []BasePage) ([]Pag
 		out = append(out, p)
 		byType[bases[i].ContentType] = append(byType[bases[i].ContentType], p)
 	}
+	paths := make([]Path, len(out))
+	for i, p := range out {
+		paths[i] = p.GetBasePage().Path
+	}
+	together.Note(db, BasePage{}.TableName(), paths)
 	for contentType, pages := range byType {
 		if err := loadExtras(ctx, db, contentType, pages); err != nil {
 			return nil, err
@@ -349,5 +354,4 @@ func MaterializePages(ctx context.Context, db *gorm.DB, bases []BasePage) ([]Pag
 	return out, nil
 }
 
-// IsRoot reports whether p is the root node.
 func IsRoot(p *BasePage) bool { return p.Path == RootPath }

@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/internal/together"
 )
 
 const (
@@ -92,7 +93,21 @@ func (r typeReader) Initialize(db *gorm.DB) error {
 		db.Callback().Create().Before("*").Register(r.Name(), r.refuse),
 		db.Callback().Update().Before("*").Register(r.Name(), r.refuse),
 		db.Callback().Delete().Before("*").Register(r.Name(), r.refuse),
+		db.Callback().Create().After("*").Register(r.Name()+":changed", r.changed),
+		db.Callback().Update().After("*").Register(r.Name()+":changed", r.changed),
+		db.Callback().Delete().After("*").Register(r.Name()+":changed", r.changed),
 	)
+}
+
+// changed is for the tables with the own fields of the types, which are a part of their pages.
+func (typeReader) changed(db *gorm.DB) {
+	typeMu.RLock()
+	defer typeMu.RUnlock()
+	for _, e := range pageTypes {
+		if e.extras != nil && e.extras.table == db.Statement.Table {
+			together.Changed(db, BasePage{}.TableName())
+		}
+	}
 }
 
 func pageTypeOf(s *schema.Schema) (contentType string, ok bool) {
@@ -137,15 +152,23 @@ func (typeReader) read(db *gorm.DB) {
 // bind gives the blocks on the pages that were read what the context of the query knows.
 func (typeReader) bind(db *gorm.DB) {
 	stmt := db.Statement
-	if _, ok := pageTypeOf(stmt.Schema); !ok || db.Error != nil || db.RowsAffected == 0 || stmt.Context == context.Background() {
+	if _, ok := pageTypeOf(stmt.Schema); !ok || db.Error != nil || db.RowsAffected == 0 {
 		return
 	}
 	ctx := context.WithoutCancel(stmt.Context)
+	var paths []Path
 	for row := range rowsOf(stmt) {
-		if row.Kind() == reflect.Struct && row.CanAddr() {
+		if row.Kind() != reflect.Struct || !row.CanAddr() {
+			continue
+		}
+		if stmt.Context != context.Background() {
 			streamfield.Bind(ctx, row.Addr().Interface())
 		}
+		if p, ok := row.Addr().Interface().(PageInterface); ok && len(paths) < together.Most {
+			paths = append(paths, p.GetBasePage().Path)
+		}
 	}
+	together.Note(db, stmt.Schema.Table, paths)
 }
 
 func rowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] {

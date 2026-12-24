@@ -1,0 +1,371 @@
+// Package together remembers which records the rows of one query refer to. What a template asks
+// about one of them, its picture or its author, is then read for all of them at once.
+package together
+
+import (
+	"errors"
+	"maps"
+	"math"
+	"reflect"
+	"slices"
+	"sync"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/callbacks"
+
+	"github.com/gotailhq/gotail/internal/lookup"
+)
+
+const (
+	// fresh is how long an answer is used, for all visitors. Only changes that Lists does not notice
+	// show up that late: those of another program, and those of a transaction that ends without a
+	// new stamp of the site (see Store.SiteStamp in package page).
+	fresh = time.Second
+	// remembered is how long a list is known. It has to be longer than a visit takes on a busy server.
+	// Otherwise every record would cost a query of its own just when there is no time for that.
+	remembered = 10 * time.Second
+	// longest keeps a query from reading much more than a template shows.
+	longest = 100
+	// Most is how many rows of one query are looked at, so that an export of a whole table is not slowed down.
+	Most = 10_000
+
+	pluginName = "gotail:together"
+)
+
+// Lists is the GORM plugin that looks at the rows of every query.
+type Lists struct {
+	tableOf func(t reflect.Type) string
+	plans   sync.Map // reflect.Type -> collect
+
+	mu      sync.Mutex
+	newest  map[record]*list
+	answers map[question]answer // since the last tick
+	before  map[question]answer // since the one before
+	changes map[string]int      // by table, "" for SQL that may have changed any
+	fresh   time.Duration
+	ticking bool
+}
+
+type record struct {
+	table string
+	id    any
+}
+
+// list is the records that came with one query.
+type list struct {
+	ids   any // a slice, of the type of id in record
+	until time.Time
+}
+
+type question struct {
+	record
+	from  string // the table that is read for it
+	about any
+}
+
+type answer struct {
+	value   any // nil when there is none
+	changes int
+	until   time.Time
+}
+
+// Use installs the plugin. tableOf returns the table that a type refers to, "" if it is no reference.
+func Use(db *gorm.DB, tableOf func(t reflect.Type) string) error {
+	if db.Plugins[pluginName] != nil {
+		return nil
+	}
+	return db.Use(&Lists{
+		tableOf: tableOf, newest: map[record]*list{}, answers: map[question]answer{}, changes: map[string]int{}, fresh: fresh,
+	})
+}
+
+func (l *Lists) Name() string { return pluginName }
+
+func (l *Lists) Initialize(db *gorm.DB) error {
+	changed := func(db *gorm.DB) { Changed(db, db.Statement.Table) }
+	anyChange := func(db *gorm.DB) { Changed(db, "") }
+	on := db.Callback()
+	return errors.Join(
+		on.Query().After("gorm:query").Before("gorm:preload").Register(pluginName, l.note),
+		on.Create().After("*").Register(pluginName, changed),
+		on.Update().After("*").Register(pluginName, changed),
+		on.Delete().After("*").Register(pluginName, changed),
+		on.Raw().After("*").Register(pluginName, anyChange),
+		// SQL that a project has written itself may be an UPDATE ... RETURNING.
+		on.Row().After("*").Register(pluginName, func(db *gorm.DB) {
+			if !built(db) {
+				anyChange(db)
+			}
+		}),
+		on.Query().After("*").Register(pluginName+":raw", func(db *gorm.DB) {
+			if !built(db) {
+				anyChange(db)
+			}
+		}),
+	)
+}
+
+// built reports whether GORM has made the query itself.
+func built(db *gorm.DB) bool {
+	_, ok := db.Statement.Clauses["SELECT"]
+	return ok
+}
+
+// First is lookup.First for one ID of a list, and reads the other rows of the list with it. A hook
+// of the model runs on the copy that this visitor gets, because it may do anything with a record.
+func First(db *gorm.DB, dest any, id uint) error {
+	to := reflect.ValueOf(dest).Elem()
+	for to.Kind() == reflect.Pointer {
+		to = to.Elem()
+	}
+	stmt := gorm.Statement{DB: db}
+	if err := stmt.Parse(to.Addr().Interface()); err != nil {
+		return err
+	}
+	key := stmt.Schema.PrioritizedPrimaryField
+	if key == nil || !key.FieldType.ConvertibleTo(reflect.TypeFor[uint]()) || id > math.MaxInt64 || !CanCopy(to.Type()) {
+		return lookup.First(db, dest, id)
+	}
+	others := func() []uint { return Listed(db, stmt.Schema.Table, id) }
+	row, ok, err := Find(db, stmt.Schema.Table, id, others, stmt.Table, to.Type(), func(ids []uint) (map[uint]reflect.Value, error) {
+		rows := reflect.New(reflect.SliceOf(to.Type()))
+		if err := db.Session(&gorm.Session{SkipHooks: true}).Find(rows.Interface(), ids).Error; err != nil {
+			return nil, err
+		}
+		found := make(map[uint]reflect.Value, len(ids))
+		for i := range rows.Elem().Len() {
+			row := rows.Elem().Index(i)
+			found[key.ReflectValueOf(db.Statement.Context, row).Convert(reflect.TypeFor[uint]()).Interface().(uint)] = row
+		}
+		return found, nil
+	})
+	if err == nil && !ok {
+		err = gorm.ErrRecordNotFound
+	}
+	if err != nil {
+		return err
+	}
+	Copy(to, row)
+	if hook, ok := to.Addr().Interface().(callbacks.AfterFindInterface); ok {
+		return hook.AfterFind(db.Session(&gorm.Session{NewDB: true}))
+	}
+	return nil
+}
+
+// Listed returns the other records that a query has brought together with this one.
+func Listed[ID comparable](db *gorm.DB, table string, id ID) (others []ID) {
+	l, _ := db.Plugins[pluginName].(*Lists)
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if all := l.newest[record{table, id}]; all != nil && time.Now().Before(all.until) {
+		others = slices.DeleteFunc(slices.Clone(all.ids.([]ID)), func(other ID) bool { return other == id })
+	}
+	return others
+}
+
+// Find returns what read finds for id, a record of table. When that is not known, it asks read about
+// the others as well. from is the table that read looks at, and about tells its questions apart.
+func Find[ID comparable, V any](db *gorm.DB, table string, id ID, others func() []ID, from string, about any, read func(ids []ID) (map[ID]V, error)) (found V, ok bool, err error) {
+	l, _ := db.Plugins[pluginName].(*Lists)
+	if l == nil {
+		rows, err := read([]ID{id})
+		found, ok = rows[id]
+		return found, ok, err
+	}
+	ask := func(id ID) question { return question{record{table, id}, from, about} }
+	l.mu.Lock()
+	known, ok := l.answer(ask(id))
+	count := l.changes[from] + l.changes[""]
+	l.mu.Unlock()
+	if ok {
+		found, ok = known.value.(V)
+		return found, ok, nil
+	}
+
+	ids, now := []ID{id}, time.Now()
+	wanted := map[ID]bool{id: true}
+	more := others()
+	l.mu.Lock()
+	for _, other := range more {
+		if _, ok := l.answer(ask(other)); !ok && !wanted[other] {
+			wanted[other] = true
+			ids = append(ids, other)
+		}
+	}
+	l.mu.Unlock() // read may ask for other records
+	rows, err := read(ids)
+	if err != nil && len(ids) > 1 { // maybe because of another record
+		ids = ids[:1]
+		rows, err = read(ids)
+	}
+	if err != nil {
+		return found, false, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, id := range ids {
+		a := answer{changes: count, until: now.Add(l.fresh)}
+		if row, ok := rows[id]; ok {
+			a.value = row
+		}
+		l.answers[ask(id)] = a
+	}
+	l.tickLater()
+	found, ok = rows[id]
+	return found, ok, nil
+}
+
+func (l *Lists) answer(q question) (answer, bool) {
+	known, ok := l.answers[q]
+	if !ok {
+		known, ok = l.before[q]
+	}
+	return known, ok && known.changes == l.changes[q.from]+l.changes[""] && time.Now().Before(known.until)
+}
+
+// Changed counts a change of a table that db has just made. "" stands for any table.
+func Changed(db *gorm.DB, table string) {
+	if l, _ := db.Plugins[pluginName].(*Lists); l != nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.changes[table]++
+	}
+}
+
+// Note says that these records are going to be shown together.
+func Note[ID comparable](db *gorm.DB, table string, ids []ID) {
+	l, _ := db.Plugins[pluginName].(*Lists)
+	if l == nil {
+		return
+	}
+	ids = ids[:min(len(ids), Most)]
+	seen := make(map[ID]bool, len(ids))
+	ids = slices.DeleteFunc(ids, func(id ID) bool {
+		again := seen[id]
+		seen[id] = true
+		return again
+	})
+	if len(ids) < 2 {
+		return
+	}
+	for some := range slices.Chunk(ids, longest) {
+		made := &list{ids: some, until: time.Now().Add(remembered)}
+		l.mu.Lock() // not for all of them, because others are waiting
+		for _, id := range some {
+			l.newest[record{table, id}] = made
+		}
+		l.tickLater()
+		l.mu.Unlock()
+	}
+}
+
+func (l *Lists) note(db *gorm.DB) {
+	rows := db.Statement.ReflectValue
+	if db.Error != nil || db.RowsAffected < 2 || rows.Kind() != reflect.Slice {
+		return
+	}
+	if rows.Len() > Most {
+		rows = rows.Slice(0, Most)
+	}
+	refs := map[string][]uint{}
+	if collect := l.plan(rows.Type()); collect != nil {
+		collect(rows, func(table string, id uint) { refs[table] = append(refs[table], id) })
+	}
+	for table, ids := range refs {
+		Note(db, table, ids)
+	}
+}
+
+// tickLater makes sure that what is too old goes, also when nobody comes any more.
+func (l *Lists) tickLater() {
+	if !l.ticking {
+		l.ticking = true
+		time.AfterFunc(l.fresh, l.tick)
+	}
+}
+
+func (l *Lists) tick() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	l.before, l.answers = l.answers, map[question]answer{}
+	maps.DeleteFunc(l.newest, func(_ record, old *list) bool { return now.After(old.until) })
+	if len(l.newest) == 0 {
+		l.newest = map[record]*list{} // the old map keeps the room for all that it ever had
+	}
+	l.ticking = false
+	if len(l.newest)+len(l.before) > 0 {
+		l.tickLater()
+	}
+}
+
+// collect finds the references in a value.
+type collect func(v reflect.Value, add func(table string, id uint))
+
+func (l *Lists) plan(t reflect.Type) collect {
+	if known, ok := l.plans.Load(t); ok {
+		return known.(collect)
+	}
+	made := l.collectorOf(t, nil)
+	l.plans.Store(t, made)
+	return made
+}
+
+// collectorOf returns nil for a type without references. outer are the types around t.
+func (l *Lists) collectorOf(t reflect.Type, outer []reflect.Type) collect {
+	if slices.Contains(outer, t) {
+		return nil
+	}
+	if l.tableOf(t) != "" {
+		return func(v reflect.Value, add func(string, uint)) {
+			if id := v.Uint(); id != 0 {
+				add(l.tableOf(t), uint(id))
+			}
+		}
+	}
+	outer = append(slices.Clip(outer), t)
+	switch t.Kind() {
+	case reflect.Pointer:
+		inside := l.collectorOf(t.Elem(), outer)
+		if inside == nil {
+			return nil
+		}
+		return func(v reflect.Value, add func(string, uint)) {
+			if !v.IsNil() {
+				inside(v.Elem(), add)
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		inside := l.collectorOf(t.Elem(), outer)
+		if inside == nil {
+			return nil
+		}
+		return func(v reflect.Value, add func(string, uint)) {
+			for i := range v.Len() {
+				inside(v.Index(i), add)
+			}
+		}
+	case reflect.Struct:
+		fields := map[int]collect{}
+		for i := range t.NumField() {
+			if f := t.Field(i); f.IsExported() {
+				if inside := l.collectorOf(f.Type, outer); inside != nil {
+					fields[i] = inside
+				}
+			}
+		}
+		if len(fields) == 0 {
+			return nil
+		}
+		return func(v reflect.Value, add func(string, uint)) {
+			for i, inside := range fields {
+				inside(v.Field(i), add)
+			}
+		}
+	}
+	return nil
+}

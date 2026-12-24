@@ -18,6 +18,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
+	"github.com/gotailhq/gotail/internal/together"
 	"github.com/gotailhq/gotail/internal/unique"
 	"gorm.io/gorm"
 )
@@ -33,7 +34,6 @@ const (
 // upload is read into memory.
 const DefaultMaxUploadSize = 32 << 20
 
-// TooLargeError is returned for an upload over the store's limit.
 type TooLargeError struct {
 	Limit int64
 	Size  int64
@@ -51,8 +51,6 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f MB", float64(n)/unit)
 }
 
-// Store is the media library: uploads, rendition generation with caching,
-// and deletion.
 type Store struct {
 	db      *gorm.DB
 	storage StorageBackend
@@ -73,7 +71,6 @@ func (s *Store) logf(format string, args ...any) {
 	s.logger.Error("gotail media: " + fmt.Sprintf(format, args...))
 }
 
-// NewStore builds a media store over db with the given storage backend.
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, logger: slog.Default()}
 }
@@ -81,7 +78,6 @@ func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 // SetMaxUploadSize limits a single upload, in bytes; zero or negative means no limit.
 func (s *Store) SetMaxUploadSize(n int64) { s.maxUploadSize = n }
 
-// MaxUploadSize returns the upload limit in bytes.
 func (s *Store) MaxUploadSize() int64 { return s.maxUploadSize }
 
 // readUpload reads one byte past the limit, so that an upload that is too large is
@@ -165,7 +161,6 @@ func (s *Store) hasRenditionsTable() bool {
 	return s.db.Migrator().HasTable(Rendition{})
 }
 
-// CreateImage stores a new image record of the registered model.
 func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
 		return err
@@ -180,7 +175,6 @@ func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
 	return nil
 }
 
-// SaveImage writes an image record back, base fields and a project's own alike.
 func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
 		return err
@@ -341,15 +335,22 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 
 // Picture is an image for a page, as the copy that filter describes unless that is empty.
 func (s *Store) Picture(ctx context.Context, id uint, filter string) (streamfield.Picture, error) {
-	img, err := s.GetImage(ctx, id)
-	if err != nil {
+	m := NewImage()
+	if err := together.First(s.db.WithContext(ctx), m, id); err != nil {
 		return streamfield.Picture{}, err
 	}
+	img := m.Base()
 	p := streamfield.Picture{URL: s.FileURL(img.File), Alt: img.AltText, Width: img.Width, Height: img.Height}
 	if filter == "" {
 		return p, nil
 	}
-	rd, err := s.Rendition(ctx, id, filter)
+	others := func() []uint { return together.Listed(s.db, ImageTable(), id) }
+	rd, ok, err := together.Find(s.db, ImageTable(), id, others, (Rendition{}).TableName(), filter, func(ids []uint) (map[uint]*Rendition, error) {
+		return s.storedRenditions(ctx, ids, filter)
+	})
+	if !ok || err != nil {
+		rd, err = s.Rendition(ctx, id, filter)
+	}
 	if err != nil {
 		s.logf("image %d stays in its original size, not %s: %v", id, filter, err)
 		return p, nil
@@ -360,12 +361,18 @@ func (s *Store) Picture(ctx context.Context, id uint, filter string) (streamfiel
 
 // storedRendition returns nil when the rendition has not been made yet.
 func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) (*Rendition, error) {
-	var rds []Rendition
-	err := s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", imageID, spec).Limit(1).Find(&rds).Error
-	if err != nil || len(rds) == 0 {
-		return nil, err
+	found, err := s.storedRenditions(ctx, []uint{imageID}, spec)
+	return found[imageID], err
+}
+
+func (s *Store) storedRenditions(ctx context.Context, imageIDs []uint, spec string) (map[uint]*Rendition, error) {
+	var rows []Rendition
+	err := s.db.WithContext(ctx).Where("image_id IN ? AND filter_spec = ?", imageIDs, spec).Find(&rows).Error
+	found := make(map[uint]*Rendition, len(rows))
+	for i := range rows {
+		found[rows[i].ImageID] = &rows[i]
 	}
-	return &rds[0], nil
+	return found, err
 }
 
 const thumbSpec = "max-400x400|format-webp"
@@ -378,20 +385,10 @@ func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*Rendition, error)
 // Thumbnails returns the stored thumbnails of several images, keyed by image id. An
 // image without one is absent from the map.
 func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Rendition, error) {
-	out := make(map[uint]*Rendition, len(imageIDs))
 	if len(imageIDs) == 0 {
-		return out, nil
+		return nil, nil
 	}
-	var rows []Rendition
-	if err := s.db.WithContext(ctx).
-		Where("image_id IN ? AND filter_spec = ?", imageIDs, thumbSpec).
-		Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	for i := range rows {
-		out[rows[i].ImageID] = &rows[i]
-	}
-	return out, nil
+	return s.storedRenditions(ctx, imageIDs, thumbSpec)
 }
 
 // renditionFilename joins the image's filename, the spec and the extension:
@@ -403,7 +400,6 @@ func renditionFilename(img *Image, spec, format string) string {
 	return strings.Trim(stem, "-") + end
 }
 
-// Delete removes an image, its renditions, and their files.
 func (s *Store) Delete(ctx context.Context, id uint) error {
 	record, err := s.ImageByID(ctx, id)
 	if err != nil {
@@ -573,7 +569,6 @@ func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) 
 	return base, nil
 }
 
-// CreateDocument stores a new document record of the registered model.
 func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
 		return err
@@ -588,7 +583,6 @@ func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
 	return nil
 }
 
-// SaveDocument writes a document record back, a project's own fields included.
 func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
 		return err
@@ -651,7 +645,6 @@ func (s *Store) DocumentByID(ctx context.Context, id uint) (DocumentModel, error
 	return m, nil
 }
 
-// GetDocument loads a document record's base fields.
 func (s *Store) GetDocument(ctx context.Context, id uint) (*Document, error) {
 	m, err := s.DocumentByID(ctx, id)
 	if err != nil {
@@ -660,7 +653,6 @@ func (s *Store) GetDocument(ctx context.Context, id uint) (*Document, error) {
 	return m.Base(), nil
 }
 
-// DeleteDocument removes a document and its file.
 func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 	doc, err := s.DocumentByID(ctx, id)
 	if err != nil {
@@ -702,10 +694,8 @@ func (s *Store) DownloadNameForFile(ctx context.Context, path string) string {
 	return s.TitleForFile(ctx, path)
 }
 
-// FileURL returns the public URL for a storage path.
 func (s *Store) FileURL(path string) string { return s.storage.URL(path) }
 
-// Storage exposes the underlying backend (for serving files).
 func (s *Store) Storage() StorageBackend { return s.storage }
 
 var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}

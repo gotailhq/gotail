@@ -35,10 +35,10 @@ type Store struct {
 	baseURL string
 	sites   atomic.Pointer[siteTable]
 	// gens carries the counters of a shared cache, when one is set.
-	gens *cache.Generations
+	gens      *cache.Generations
+	lastStamp atomic.Pointer[string]
 }
 
-// NewStore creates a page Store on db.
 func NewStore(db *gorm.DB) *Store {
 	s := &Store{db: db}
 	if g := defaultGens.Load(); g != nil {
@@ -247,7 +247,6 @@ func (s *Store) changePage(ctx context.Context, id uint, when []Condition, fn fu
 	})
 }
 
-// GetPage loads a BasePage by ID.
 func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
 	p, err := readPage(s.db.WithContext(ctx), id)
 	if err != nil {
@@ -269,7 +268,6 @@ func readPage(tx *gorm.DB, id uint) (*BasePage, error) {
 	return &p, nil
 }
 
-// GetPageByPath loads a BasePage by its materialized path.
 func (s *Store) GetPageByPath(ctx context.Context, path Path) (*BasePage, error) {
 	if path == "" {
 		return nil, ErrNotFound
@@ -721,7 +719,6 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 	return nil
 }
 
-// ReorderPage sets the position of p among its siblings.
 func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) error {
 	defer s.siteChanged(ctx)
 	return s.change(ctx, func(tx *gorm.DB) error {

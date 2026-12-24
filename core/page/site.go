@@ -13,6 +13,7 @@ import (
 	"github.com/gotailhq/gotail/core/cache"
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/refusal"
+	"github.com/gotailhq/gotail/internal/together"
 	"gorm.io/gorm"
 )
 
@@ -39,7 +40,12 @@ var localSiteVersion atomic.Int64
 // SiteStamp changes when a Store of this process, or one that shares its cache, changes a
 // site.
 func (s *Store) SiteStamp(ctx context.Context) string {
-	return strconv.FormatInt(localSiteVersion.Load(), 10) + "." + s.gens.Stamp(ctx, cache.ScopeSites)
+	stamp := strconv.FormatInt(localSiteVersion.Load(), 10) + "." + s.gens.Stamp(ctx, cache.ScopeSites)
+	if last := s.lastStamp.Swap(&stamp); last == nil || *last != stamp {
+		// A page that is made now is kept under this stamp, so nothing older may get into it.
+		together.Changed(s.db, "")
+	}
+	return stamp
 }
 
 // loopbackHosts are the names of the local machine that a site may use.
