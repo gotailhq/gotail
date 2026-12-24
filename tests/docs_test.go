@@ -159,32 +159,34 @@ func TestTheCodeInTheDocsWorks(t *testing.T) {
 	for _, chapter := range chapters[:min(until, len(chapters))] {
 		follow(t, dir, with, chapter)
 	}
-	for _, r := range routers {
-		if until < 99 && r.name != with {
-			continue
-		}
-		copied := dir
-		if r.name != with {
-			copied = filepath.Join(t.TempDir(), "harbour")
-			if err := os.CopyFS(copied, os.DirFS(dir)); err != nil {
-				t.Fatal(err)
+	if until < 99 {
+		for _, r := range routers {
+			if r.name == with && r.modules != nil {
+				goIn(t, dir, append([]string{"get"}, r.modules...)...)
 			}
 		}
-		if r.modules != nil {
-			goIn(t, copied, append([]string{"get"}, r.modules...)...)
-		}
-		if r.name != with {
-			follow(t, copied, r.name, docs+"guides/api.md")
-		}
-	}
-	if until < 99 {
 		if also := os.Getenv("TUTORIAL_ALSO"); also != "" {
 			follow(t, dir, with, strings.Split(also, ",")...)
 		}
 		return
 	}
-	follow(t, dir, with, append(inOrder(t, "guides/*"), inOrder(t, "reference/[a-z]*.md")...)...)
-	follow(t, dir, with, docs+"start/install.md")
+	everything := append(inOrder(t, "guides/*"), inOrder(t, "reference/[a-z]*.md")...)
+	for _, r := range routers {
+		t.Run(r.name, func(t *testing.T) {
+			t.Parallel()
+			copied := filepath.Join(t.TempDir(), "harbour")
+			if err := os.CopyFS(copied, os.DirFS(dir)); err != nil {
+				t.Fatal(err)
+			}
+			if r.modules == nil {
+				follow(t, copied, r.name, everything...)
+				follow(t, copied, r.name, docs+"start/install.md")
+				return
+			}
+			goIn(t, copied, append([]string{"get"}, r.modules...)...)
+			follow(t, copied, r.name, docs+"guides/api.md")
+		})
+	}
 }
 
 // The switch above an example shows one router at a time, so every example needs all of them.
