@@ -296,3 +296,31 @@ func TestAWrongMethodIsRefused(t *testing.T) {
 		}()
 	}
 }
+
+func TestATypeThatComesTooLate(t *testing.T) {
+	project := newProject(t, gotail.Config{}, nil, &section{})
+	for name, register := range map[string]func(){
+		"RegisterPageType": func() { project.RegisterPageType(&feed{}) },
+		"RegisterSnippet":  func() { project.RegisterSnippet(&lateSnippet{}) },
+		"RegisterSetting":  func() { project.RegisterSetting(&lateSetting{}) },
+	} {
+		func() {
+			defer func() {
+				if got := fmt.Sprint(recover()); !strings.Contains(got, name) || !strings.Contains(got, "before app.Setup()") {
+					t.Errorf("%s after Setup gives %q", name, got)
+				}
+			}()
+			register()
+		}()
+	}
+}
+
+type (
+	lateSnippet struct{ ID uint }
+	lateSetting struct{ ID uint }
+)
+
+func (lateSnippet) TableName() string   { return "late_snippets" }
+func (lateSnippet) DisplayName() string { return "Late" }
+func (lateSetting) TableName() string   { return "late_settings" }
+func (lateSetting) DisplayName() string { return "Late" }

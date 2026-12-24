@@ -503,15 +503,24 @@ func (a *App) Config() Config {
 func (a *App) RegisterPageType(p page.PageInterface) {
 	formfield.CheckMethods(p, reflect.TypeFor[withContext]())
 	formfield.CheckMethods(p, reflect.TypeFor[withPost]())
+	a.beforeSetup("RegisterPageType", p)
 	page.RegisterPageType(p)
 }
 
 func (a *App) RegisterSnippet(s snippet.SnippetInterface) {
+	a.beforeSetup("RegisterSnippet", s)
 	snippet.RegisterSnippet(s)
 }
 
 func (a *App) RegisterSetting(s setting.SettingInterface) {
+	a.beforeSetup("RegisterSetting", s)
 	setting.RegisterSetting(s)
+}
+
+func (a *App) beforeSetup(name string, v any) {
+	if a.setupDone.Load() {
+		panic(fmt.Sprintf("gotail: app.%s(%T) has to come before app.Setup(), which makes the tables", name, v))
+	}
 }
 
 // ErrSuperuserExists is returned by CreateSuperuser when a superuser already exists.
