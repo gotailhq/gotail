@@ -45,8 +45,13 @@ func Render(ctx context.Context, b Block) (template.HTML, error) {
 	return b.RenderPublic(ctx)
 }
 
-// Data is {{.}} in that template: the block, or what its method TemplateData makes of it.
+// Data is {{.}} in that template: the block, or what a method of it returns.
 func Data(ctx context.Context, b Block) (any, error) {
+	if own := ResolversFrom(ctx).Context; own != nil {
+		if data, found, err := own(ctx, b); found {
+			return data, err
+		}
+	}
 	if d, ok := b.(interface {
 		TemplateData(ctx context.Context) (any, error)
 	}); ok {
@@ -114,6 +119,7 @@ type Resolvers struct {
 	DocumentType func(ctx context.Context, documentID uint) (mimeType string, err error)
 	ImageType    func(ctx context.Context, imageID uint) (mimeType string, err error)
 	Block        func(ctx context.Context, b Block) (html template.HTML, found bool, err error)
+	Context      func(ctx context.Context, b Block) (data any, found bool, err error)
 }
 
 var defaultResolvers atomic.Pointer[Resolvers]

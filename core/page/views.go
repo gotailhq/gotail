@@ -1,8 +1,10 @@
 package page
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"reflect"
 	"strings"
 
@@ -10,6 +12,8 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
+
+	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 const (
@@ -83,6 +87,7 @@ func (typeReader) Name() string { return "gotail:page_types" }
 func (r typeReader) Initialize(db *gorm.DB) error {
 	return errors.Join(
 		db.Callback().Query().Before("gorm:query").Register(r.Name(), r.read),
+		db.Callback().Query().Before("gorm:preload").Register(r.Name()+":blocks", r.bind),
 		db.Callback().Row().Before("gorm:row").Register(r.Name(), r.read),
 		db.Callback().Create().Before("*").Register(r.Name(), r.refuse),
 		db.Callback().Update().Before("*").Register(r.Name(), r.refuse),
@@ -129,6 +134,35 @@ func (typeReader) read(db *gorm.DB) {
 	db.Config = &named
 }
 
+// bind gives the blocks on the pages that were read what the context of the query knows.
+func (typeReader) bind(db *gorm.DB) {
+	stmt := db.Statement
+	if _, ok := pageTypeOf(stmt.Schema); !ok || db.Error != nil || db.RowsAffected == 0 || stmt.Context == context.Background() {
+		return
+	}
+	ctx := context.WithoutCancel(stmt.Context)
+	for row := range rowsOf(stmt) {
+		if row.Kind() == reflect.Struct && row.CanAddr() {
+			streamfield.Bind(ctx, row.Addr().Interface())
+		}
+	}
+}
+
+func rowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] {
+	return func(yield func(reflect.Value) bool) {
+		rows := stmt.ReflectValue
+		if k := rows.Kind(); k != reflect.Slice && k != reflect.Array {
+			yield(rows)
+			return
+		}
+		for i := range rows.Len() {
+			if !yield(reflect.Indirect(rows.Index(i))) {
+				return
+			}
+		}
+	}
+}
+
 // refuse lets a row through that points to a stored page: GORM inserts it again and gives up.
 func (typeReader) refuse(db *gorm.DB) {
 	stmt := db.Statement
@@ -142,16 +176,8 @@ func (typeReader) refuse(db *gorm.DB) {
 }
 
 func allStored(stmt *gorm.Statement) bool {
-	isNew := func(row reflect.Value) bool {
-		_, zero := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row)
-		return zero
-	}
-	rows := stmt.ReflectValue
-	if rows.Kind() == reflect.Struct {
-		return !isNew(rows)
-	}
-	for i := range rows.Len() {
-		if isNew(rows.Index(i)) {
+	for row := range rowsOf(stmt) {
+		if _, isNew := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row); isNew {
 			return false
 		}
 	}

@@ -81,8 +81,7 @@ func (t *siteTable) find(match func(SiteTree) bool) *SiteTree {
 	return nil
 }
 
-// forHost finds the site for a request host: an exact match, then another name of the
-// loopback host, then the default site. The port is ignored.
+// forHost is the site of that name, or of another name of this computer, or the default one.
 func (t *siteTable) forHost(host string) *SiteTree {
 	host = requestHostname(host)
 	if tree := t.find(func(s SiteTree) bool { return strings.EqualFold(s.Hostname, host) }); tree != nil {
@@ -96,24 +95,30 @@ func (t *siteTable) forHost(host string) *SiteTree {
 	return t.find(func(s SiteTree) bool { return s.IsDefaultSite })
 }
 
-// urlBaseOf returns what the URL of the page at path is measured from: the nearest site
-// root above it. The site of the base URL wins a tie, or without one the default site.
+// siteOf is the site with the nearest root above path. The base URL or the default breaks a tie.
+func (t *siteTable) siteOf(path Path) (best SiteTree) {
+	for _, tree := range t.trees {
+		if tree.RootPath == "" || !tree.RootPath.IsAncestorOf(path) || len(tree.RootPath) < len(best.RootPath) {
+			continue
+		}
+		if tree.RootPath != best.RootPath || tree.Origin == t.baseURL || t.baseURL == "" && tree.IsDefaultSite {
+			best = tree
+		}
+	}
+	return best
+}
+
+// urlBaseOf returns what the URL of the page at path is measured from.
 func (t *siteTable) urlBaseOf(path Path) urlBase {
 	if len(t.trees) == 0 {
 		return urlBase{root: RootPath, base: t.baseURL, known: true}
 	}
-	best := urlBase{known: true}
-	for _, tree := range t.trees {
-		if tree.RootPath == "" || !tree.RootPath.IsAncestorOf(path) || len(tree.RootPath) < len(best.root) {
-			continue
-		}
-		if tree.RootPath != best.root || tree.Origin == t.baseURL || t.baseURL == "" && tree.IsDefaultSite {
-			best.root, best.base = tree.RootPath, tree.Origin
-		}
-	}
-	best.absolute = len(t.trees) > 1
-	return best
+	site := t.siteOf(path)
+	return urlBase{root: site.RootPath, base: site.Origin, known: true, absolute: len(t.trees) > 1}
 }
+
+// Pages narrows a query to the pages of the site: db.Scopes(site.Pages).
+func (s SiteTree) Pages(db *gorm.DB) *gorm.DB { return subtreeWhere(db, s.RootPath, true) }
 
 // origin is the public address of a site. scheme is that of the project's base URL.
 func (s Site) origin(scheme string) string {
@@ -146,8 +151,7 @@ func (s *Store) siteTable(ctx context.Context) (*siteTable, error) {
 	return t, nil
 }
 
-// SiteForHost returns the site that answers a request host, which may carry a port. An
-// unknown host gets the default site, and ErrNoSite means that there is none.
+// SiteForHost is the site that answers a request host. An unknown one gets the default site.
 func (s *Store) SiteForHost(ctx context.Context, host string) (SiteTree, error) {
 	t, err := s.siteTable(ctx)
 	if err != nil {

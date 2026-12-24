@@ -22,6 +22,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/cache"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
@@ -37,16 +38,15 @@ type Handler struct {
 	mediaStore *media.Store
 	staticDir  string
 	favicon    []byte
-	templates  sync.Map // page template path -> *pageSet
-	// redirects is nil when the project does not use them.
-	redirects *redirect.Store
-	// logger falls back to slog.Default when nil.
-	logger *slog.Logger
-	cache  cache.Cache
+	templates  sync.Map        // page template path -> *pageSet
+	redirects  *redirect.Store // may be nil
+	logger     *slog.Logger    // may be nil
+	cache      cache.Cache
 	// embedded holds templates and static files, or nil. The ones on the disk go first.
 	embedded fs.FS
 	tags     sync.Map // name of an embedded static file -> its ETag
 	funcs    template.FuncMap
+	visits   func(r *http.Request, site page.SiteTree) Visit
 	parts    sync.Map // path of a template that a block or snippet asked for
 	partsAt  atomic.Pointer[partsState]
 }
@@ -87,8 +87,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/", h.ServePage)
 }
 
-// RegisterAssets mounts only /media/, /static/ and /favicon.ico. A project without public
-// pages still needs them: the admin's thumbnails come from /media/.
+// RegisterAssets mounts the files alone. The admin needs them in a project without pages too.
 func (h *Handler) RegisterAssets(mux *http.ServeMux) {
 	mux.HandleFunc("GET /media/{path...}", h.serveMedia)
 	mux.HandleFunc("GET /static/{path...}", h.serveStatic)
@@ -134,8 +133,7 @@ func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
 // ServePage serves the live page at the URL. It can be the fallback route of your own router.
 func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) { h.servePage(w, r) }
 
-// servePage walks down from the site's root page to the requested one. A live page always
-// wins over a redirect.
+// servePage answers with a live page, or else with a redirect.
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	asked, ctx := r, context.WithoutCancel(r.Context()) // the next visitor gets the page from the cache
 	r = r.WithContext(ctx)
@@ -165,7 +163,8 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
-	streamfield.Bind(page.Showing(context.Background(), base.ID), obj)
+	visit := h.visit(asked, site)
+	streamfield.Bind(visit.In(page.Showing(context.Background(), base.ID)), obj)
 	if own, ok := obj.(http.Handler); ok {
 		if err := fromSameSite(asked, site); err != nil {
 			h.log().Warn("gotail: site: a form was refused", "path", asked.URL.Path, "origin", asked.Header.Get("Origin"), "error", err)
@@ -175,7 +174,6 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		own.ServeHTTP(w, asked)
 		return
 	}
-	// A type without a template has no public page: a 404, not a server error.
 	templatePath := strings.TrimSpace(obj.TemplatePath())
 	if templatePath == "" {
 		h.notFound(w, r)
@@ -191,61 +189,75 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
-	key := h.pageKey(ctx, obj, tmpl)
-	if body, ok := h.cachedPage(ctx, key); ok {
-		writePage(w, body)
+	key := h.pageKey(ctx, obj, tmpl, site)
+	if body, who, ok := h.cachedPage(asked, key); ok {
+		writePage(w, body, who)
 		return
 	}
-	body, err := tmpl.render(obj)
+	data, err := visit.Context(obj)
+	if err != nil {
+		h.failed(w, r, fmt.Errorf("%s: GetContext: %w", base.ContentType, err))
+		return
+	}
+	body, err := tmpl.render(data)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	h.storePage(ctx, key, body)
-	writePage(w, body)
+	h.storePage(ctx, key, body, visit.Audience())
+	writePage(w, body, visit.Audience())
 }
 
-// pageCacheTTL limits how long a rendered page is reused, because the key does not see what
-// code changes in the database (App.ReloadSite).
+// pageCacheTTL is for what code changes in the database, which the key does not see.
 const pageCacheTTL = time.Minute
 
-// pageKey identifies a rendered page by its content, template files and site stamp.
-func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, tmpl *pageSet) string {
+// pageKey identifies a rendered page by its site, content, template files and site stamp.
+func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, tmpl *pageSet, site page.SiteTree) string {
 	content, err := json.Marshal(obj)
 	if err != nil {
 		return ""
 	}
 	sum := sha256.Sum256(append(content, h.partsStamp()...))
-	return fmt.Sprintf("page:%x:%s:%s", sum[:8], tmpl.stamp, h.pages.SiteStamp(ctx))
+	return fmt.Sprintf("page:%d:%x:%s:%s", site.ID, sum[:8], tmpl.stamp, h.pages.SiteStamp(ctx))
 }
 
-func (h *Handler) cachedPage(ctx context.Context, key string) ([]byte, bool) {
+func (h *Handler) cachedPage(r *http.Request, key string) ([]byte, Audience, bool) {
 	if h.cache == nil || key == "" {
-		return nil, false
+		return nil, Everybody, false
 	}
-	body, ok, err := h.cache.Get(ctx, key)
-	if err != nil || !ok {
-		return nil, false
+	keptFor := []Audience{Everybody}
+	if _, err := r.Cookie(auth.SessionCookieName); err != nil {
+		keptFor = append(keptFor, SignedOut)
 	}
-	return body, true
+	for _, who := range keptFor {
+		if body, ok, err := h.cache.Get(r.Context(), who.key(key)); ok && err == nil {
+			return body, who, true
+		}
+	}
+	return nil, Everybody, false
 }
 
-func (h *Handler) storePage(ctx context.Context, key string, body []byte) {
-	if h.cache == nil || key == "" {
+func (h *Handler) storePage(ctx context.Context, key string, body []byte, who Audience) {
+	if h.cache == nil || key == "" || who > SignedOut {
 		return
 	}
-	_ = h.cache.Set(ctx, key, body, pageCacheTTL)
+	_ = h.cache.Set(ctx, who.key(key), body, pageCacheTTL)
 }
 
-func writePage(w http.ResponseWriter, body []byte) {
+func writePage(w http.ResponseWriter, body []byte, who Audience) {
+	if who > SignedOut {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	}
+	if who != Everybody {
+		w.Header().Add("Vary", "Cookie")
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(body)
 }
 
 var sameOrigin http.CrossOriginProtection
 
-// fromSameSite refuses the forms of other sites. A proxy may have changed the host, so the
-// address of the site counts too.
+// fromSameSite refuses the forms of other sites, also behind a proxy that changes the host.
 func fromSameSite(r *http.Request, site page.SiteTree) error {
 	if origin := r.Header.Get("Origin"); origin != "" && strings.HasPrefix(site.Origin+"/", origin+"/") {
 		return nil
@@ -274,7 +286,7 @@ func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
 		h.serverError(w, r, err)
 		return
 	}
-	writePage(w, body)
+	writePage(w, body, Everybody)
 }
 
 // serveRedirect answers with the path's redirect, and reports whether there was one.
@@ -317,8 +329,7 @@ func (h *Handler) failed(w http.ResponseWriter, r *http.Request, err error) {
 	h.serverError(w, r, err)
 }
 
-// serveMedia serves a stored file by its storage path: images inline, other files as
-// downloads. LocalBackend refuses a path that leaves its root.
+// serveMedia serves a stored file: images inline, all others as downloads.
 func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	path := strings.TrimPrefix(r.PathValue("path"), "/")

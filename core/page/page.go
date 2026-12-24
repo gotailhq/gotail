@@ -47,9 +47,13 @@ type BasePage struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `json:"-"`
 
-	// Unexported, so it is not a column.
+	// Unexported, so they are not columns.
 	urlBase urlBase
+	ctx     context.Context
 }
+
+// In sets the context that blocks get, on p and on the pages that p leads to.
+func (p *BasePage) In(ctx context.Context) { p.ctx = ctx }
 
 // urlBase is what a page's public URL is measured from.
 type urlBase struct {

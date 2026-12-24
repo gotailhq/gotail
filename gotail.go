@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,6 +45,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/core/versioning"
+	"github.com/gotailhq/gotail/internal/formfield"
 	"github.com/gotailhq/gotail/internal/lookup"
 	"github.com/gotailhq/gotail/internal/migrate"
 	"github.com/gotailhq/gotail/site"
@@ -91,7 +93,7 @@ type Config struct {
 	Embed fs.FS
 	// TemplateFuncs are functions for every template: {{upper .Title}}.
 	TemplateFuncs template.FuncMap
-	// Custom is for things of your own, such as a mail client. See GetApp.
+	// Custom is for things of your own, such as a mail client. A Request has them.
 	Custom any
 	// BaseURL is the site's public base URL, such as "https://example.com".
 	BaseURL string
@@ -126,8 +128,7 @@ const DefaultRevisionMaxPerObject = 50
 
 var running atomic.Pointer[App]
 
-// GetApp is the running app, for a method of a page, a snippet or a block. Your own things
-// are in GetApp().Config().Custom.
+// GetApp is the running app, for code that has no Request.
 func GetApp() *App {
 	if app := running.Load(); app != nil {
 		return app
@@ -499,7 +500,10 @@ func (a *App) Config() Config {
 }
 
 // RegisterPageType registers a page type. All types have to be registered before Setup.
-func (a *App) RegisterPageType(p page.PageInterface) { page.RegisterPageType(p) }
+func (a *App) RegisterPageType(p page.PageInterface) {
+	formfield.CheckMethods(p, reflect.TypeFor[withContext]())
+	page.RegisterPageType(p)
+}
 
 func (a *App) RegisterSnippet(s snippet.SnippetInterface) {
 	snippet.RegisterSnippet(s)
@@ -673,6 +677,7 @@ func (a *App) mountPublicSite() {
 		UseFavicon(adminFavicon()).
 		UseEmbedded(a.cfg.Embed).
 		UseFuncs(a.cfg.TemplateFuncs).
+		UseVisits(a.newVisit).
 		WithRedirects(a.redirects()).
 		WithLogger(a.logger)
 	if page.AnyPublicTemplate() {
@@ -693,6 +698,7 @@ func (a *App) mountPublicSite() {
 		DocumentType: a.resolveDocumentType,
 		ImageType:    a.resolveImageType,
 		Block:        h.RenderBlock,
+		Context:      a.blockContext,
 	})
 }
 

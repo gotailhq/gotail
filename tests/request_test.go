@@ -1,0 +1,248 @@
+package tests
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/auth"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
+)
+
+type front struct {
+	page.BasePage `gorm:"embedded"`
+	Greets        bool                             `json:"greets"`
+	Body          streamfield.Schema[longreadBody] `json:"body"`
+}
+
+func (front) ContentType() string          { return "news.Front" }
+func (front) TemplatePath() string         { return "templates/front.html" }
+func (front) AllowedParentTypes() []string { return nil }
+func (front) AllowedChildTypes() []string  { return nil }
+
+type frontContext struct {
+	front
+	Latest []section
+	Name   string
+}
+
+func (c *frontContext) Shout() string { return strings.ToUpper(c.Name) }
+
+type tools struct{ asked func() }
+
+func (f front) GetContext(request *gotail.Request) (any, error) {
+	request.Config().Custom.(tools).asked()
+	switch f.Slug {
+	case "gone":
+		return nil, page.ErrNotFound
+	case "broken":
+		return nil, errors.New("no ink")
+	case "plain":
+		return nil, nil
+	}
+	context := frontContext{front: f, Name: "nobody"}
+	if f.Greets {
+		if user := request.User(); user != nil {
+			context.Name = user.Base().FirstName
+		}
+	}
+	err := request.DB().Scopes(request.Site().Pages).Where("live").Order("id DESC").Limit(2).Find(&context.Latest).Error
+	return context, err
+}
+
+func TestGetContext(t *testing.T) {
+	asked := 0
+	project := newProject(t, gotail.Config{Custom: tools{asked: func() { asked++ }}}, map[string]string{
+		"front.html":   `{{.Title}}, {{with .Name}}{{.}}{{end}}{{range .Latest}} {{.Title}} {{.URL}} {{.Intro}};{{end}}`,
+		"section.html": `{{.Title}}`,
+	}, &front{}, &section{})
+	for _, slug := range []string{"one", "two", "three"} {
+		project.publish(project.home, slug, &section{Intro: "no " + slug})
+	}
+	for _, slug := range []string{"news", "gone", "broken"} {
+		project.publish(project.home, slug, &front{})
+	}
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	for range 2 {
+		if code, body := project.visit("/news"); code != 200 || body != "NEWS, nobody THREE /three no three; TWO /two no two;" {
+			t.Errorf("a visitor gets %d %q", code, body)
+		}
+	}
+	if asked != 1 {
+		t.Errorf("the context of a page that is the same for all was made %d times", asked)
+	}
+	for path, want := range map[string]int{"/gone": 404, "/broken": 500} {
+		if code, _ := project.visit(path); code != want {
+			t.Errorf("%s gives %d, want %d", path, code, want)
+		}
+	}
+	if !strings.Contains(log.String(), "no ink") {
+		t.Errorf("the log does not say why a page failed: %s", &log)
+	}
+	if key := gotail.GetApp().Config().SecretKey; key != "" {
+		t.Errorf("a method gets the SecretKey %q", key)
+	}
+}
+
+func TestAPageForOneIsNotKeptForOthers(t *testing.T) {
+	asked := 0
+	project := newProject(t, gotail.Config{Custom: tools{asked: func() { asked++ }}}, map[string]string{"front.html": `Hello {{.Shout}}!`}, &front{}, &section{})
+	var sessions []string
+	for _, name := range []string{"Ada", "Yann"} {
+		email, password := strings.ToLower(name)+"@test.dev", "a-long-password"
+		if _, err := auth.CreateSuperuser(project.DB(), email, password, name, ""); err != nil {
+			t.Fatal(err)
+		}
+		sessions = append(sessions, signIn(t, project.App, email, password))
+	}
+	project.publish(project.home, "club", &front{Greets: true})
+	for _, step := range []struct {
+		cookie, want, control string
+		asked                 int
+	}{
+		{"", "Hello NOBODY!", "", 1},
+		{"", "Hello NOBODY!", "", 0},
+		{sessions[0], "Hello ADA!", "private, no-cache", 1},
+		{sessions[1], "Hello YANN!", "private, no-cache", 1},
+		{sessions[0], "Hello ADA!", "private, no-cache", 1},
+		{"made-up", "Hello NOBODY!", "", 1},
+		{"", "Hello NOBODY!", "", 0},
+	} {
+		asked = 0
+		r := httptest.NewRequest("GET", "/club", nil)
+		if step.cookie != "" {
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: step.cookie})
+		}
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, r)
+		if w.Body.String() != step.want || asked != step.asked || w.Header().Get("Cache-Control") != step.control || w.Header().Get("Vary") != "Cookie" {
+			t.Errorf("with the cookie %q: %q, made %d times, %v; want %+v", step.cookie, w.Body, asked, w.Header(), step)
+		}
+	}
+}
+
+type newest struct {
+	Count int `json:"count"`
+}
+
+func (newest) Type() string                { return "newest" }
+func (newest) Meta() streamfield.BlockMeta { return streamfield.BlockMeta{Label: "Newest"} }
+func (newest) Validate() error             { return nil }
+func (newest) RenderPublic(context.Context) (template.HTML, error) {
+	return "", nil
+}
+
+func (n newest) GetContext(request *gotail.Request) (any, error) {
+	var found []section
+	err := request.DB().Scopes(request.Site().Pages).Where("live").Order("id DESC").Limit(n.Count).Find(&found).Error
+	return found, err
+}
+
+func TestABlockOnTwoSites(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	streamfield.RegisterBlock(newest{})
+	longreadBlocks = []streamfield.Block{newest{}}
+	project := newProject(t, gotail.Config{BaseURL: "https://land.example"}, map[string]string{
+		"longread.html":      `{{if eq .Site.Hostname "sea.example"}}Ahoy! {{end}}{{.Title}}:{{.Body.HTML}}{{range .Children}} ({{.Title}}{{.Body.HTML}}){{end}}`,
+		"section.html":       `{{.Title}}`,
+		"blocks/newest.html": `{{range .}} {{.Title}}{{end}}`,
+	}, &longread{}, &section{})
+	list := func() *longread {
+		p := &longread{}
+		if err := json.Unmarshal([]byte(`{"items":[{"type":"newest","value":{"count":2}}]}`), &p.Body); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	root, err := project.Pages().GetPageByPath(context.Background(), page.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sea := project.publish(root, "sea", &section{})
+	if err := project.Pages().CreateSite(context.Background(), &page.Site{Hostname: "sea.example", RootPageID: sea.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []struct {
+		parent *page.BasePage
+		names  []string
+	}{{project.home, []string{"field", "wood"}}, {sea, []string{"fog", "tide"}}} {
+		project.publish(project.publish(at.parent, "list", list()), "inner", list())
+		for _, name := range at.names {
+			project.publish(at.parent, name, &section{})
+		}
+	}
+	project.Mux().HandleFunc("GET /own", func(w http.ResponseWriter, r *http.Request) {
+		request := gotail.RequestOf(r)
+		var found []*longread
+		if err := request.DB().Scopes(request.Site().Pages).Where("title = ?", "INNER").Find(&found).Error; err != nil {
+			t.Error(err)
+		}
+		fmt.Fprint(w, len(found), found[0].Body.HTML())
+	})
+	for url, want := range map[string]string{
+		"land.example/list": "LIST: WOOD FIELD (INNER WOOD FIELD)",
+		"sea.example/list":  "Ahoy! LIST: TIDE FOG (INNER TIDE FOG)",
+		"land.example/own":  "1 WOOD FIELD",
+		"sea.example/own":   "1 TIDE FOG",
+	} {
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "https://"+url, nil))
+		if w.Code != 200 || w.Body.String() != want {
+			t.Errorf("%s gives %d %q, want %q", url, w.Code, w.Body, want)
+		}
+	}
+}
+
+func TestARouteHasTheRequest(t *testing.T) {
+	project := newProject(t, gotail.Config{SiteName: "The Harbour Post"}, map[string]string{"section.html": `{{.Title}}`}, &section{})
+	if _, err := project.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
+		t.Fatal(err)
+	}
+	project.Mux().HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
+		request := gotail.RequestOf(r)
+		name := "stranger"
+		if user := request.User(); user != nil {
+			name = user.Base().FirstName
+		}
+		fmt.Fprintf(w, "%s, %s, %s, %d", name, request.Config().SiteName, request.HTTP().FormValue("q"), request.Site().RootPageID)
+	})
+	cookie := signIn(t, project.App, "ada@test.dev", "pw-ada-123")
+	for value, name := range map[string]string{"": "stranger", cookie: "Ada"} {
+		r := httptest.NewRequest("GET", "/hello?q=fog", nil)
+		if value != "" {
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: value})
+		}
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, r)
+		if want := fmt.Sprintf("%s, The Harbour Post, fog, %d", name, project.home.ID); w.Body.String() != want {
+			t.Errorf("a route says %q, want %q", w.Body, want)
+		}
+	}
+}
+
+type mistaken struct{ front }
+
+func (mistaken) GetContext(context.Context) any { return nil }
+
+func TestAWrongGetContextIsRefused(t *testing.T) {
+	project := newProject(t, gotail.Config{Custom: tools{}}, nil, &section{})
+	defer func() {
+		if got := fmt.Sprint(recover()); !strings.Contains(got, "GetContext has to be func(*gotail.Request)") {
+			t.Errorf("registering gives %q", got)
+		}
+	}()
+	project.RegisterPageType(&mistaken{})
+}

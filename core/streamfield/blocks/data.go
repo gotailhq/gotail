@@ -152,12 +152,10 @@ func (p *pageChooserInstance) TemplateData(ctx context.Context) (any, error) {
 }
 
 func livePage(ctx context.Context, id uint) (any, error) {
-	p, err := page.FindLive(id)
-	if p == nil || err != nil {
-		return nil, err
+	if p, err := page.FindLive(ctx, id); p != nil || err != nil {
+		return p, err
 	}
-	streamfield.Bind(page.Showing(ctx, id), p)
-	return p, nil
+	return nil, nil
 }
 
 func (c *snippetRefInstance) TemplateData(ctx context.Context) (any, error) {
