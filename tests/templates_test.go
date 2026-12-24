@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"html/template"
 	"image"
 	"image/png"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -23,6 +25,7 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/internal/testutil"
+	"github.com/gotailhq/gotail/site"
 )
 
 // project is an app in a folder of its own, with templates.
@@ -100,10 +103,10 @@ func (gallery) AllowedParentTypes() []string { return nil }
 func (gallery) AllowedChildTypes() []string  { return nil }
 
 func TestTemplateAsksForPictures(t *testing.T) {
-	site := newProject(t, gotail.Config{ImageModel: &photo{}}, map[string]string{
+	project := newProject(t, gotail.Config{ImageModel: &photo{}}, map[string]string{
 		"gallery.html": `{{.Cover.HTML "fill-40x30|format-webp"}} {{.Cover.URL "width-20"}} {{.Cover.HTML}} by {{.Cover.Get.Credit}} {{.Program.Get.Title}}!`,
 	}, &gallery{})
-	store := media.NewStore(site.DB(), site.Config().MediaStorage())
+	store := media.NewStore(project.DB(), project.Config().MediaStorage())
 	var file bytes.Buffer
 	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
 		t.Fatal(err)
@@ -112,17 +115,17 @@ func TestTemplateAsksForPictures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := site.DB().Model(&photo{}).Where("id = ?", stored.ID).Update("credit", "Ada").Error; err != nil {
+	if err := project.DB().Model(&photo{}).Where("id = ?", stored.ID).Update("credit", "Ada").Error; err != nil {
 		t.Fatal(err)
 	}
 
-	site.publish(site.home, "with", &gallery{Cover: media.ImageRef(stored.ID)})
+	project.publish(project.home, "with", &gallery{Cover: media.ImageRef(stored.ID)})
 	want := regexp.MustCompile(`^<img src="/media/\S+\.webp" alt="A crane" width="40" height="30"> /media/\S+width-20\.png <img src="/media/\S+crane\S*\.png" alt="A crane" width="80" height="40"> by Ada !$`)
-	if code, body := site.visit("/with"); code != 200 || !want.MatchString(body) {
+	if code, body := project.visit("/with"); code != 200 || !want.MatchString(body) {
 		t.Errorf("a visitor gets %d %s", code, body)
 	}
-	site.publish(site.home, "without", &gallery{})
-	if code, body := site.visit("/without"); code != 200 || strings.TrimSpace(body) != "by  !" {
+	project.publish(project.home, "without", &gallery{})
+	if code, body := project.visit("/without"); code != 200 || strings.TrimSpace(body) != "by  !" {
 		t.Errorf("without a picture a visitor gets %d %q", code, body)
 	}
 }
@@ -154,17 +157,17 @@ func TestTemplatePrintsOneFieldOfASnippet(t *testing.T) {
 	snippet.ResetSnippets()
 	defer snippet.ResetSnippets()
 	snippet.RegisterSnippet(&author{})
-	site := newProject(t, gotail.Config{}, map[string]string{"article.html": `{{if .Author}}by {{end}}{{.Author.Get.Name}}`}, &article{})
+	project := newProject(t, gotail.Config{}, map[string]string{"article.html": `{{if .Author}}by {{end}}{{.Author.Get.Name}}`}, &article{})
 	ada := author{Name: "Ada"}
-	if err := site.DB().Create(&ada).Error; err != nil {
+	if err := project.DB().Create(&ada).Error; err != nil {
 		t.Fatal(err)
 	}
 	for slug, want := range map[string]struct {
 		id   uint
 		text string
 	}{"ada": {ada.ID, "by Ada"}, "nobody": {0, ""}, "gone": {99, "by "}} {
-		site.publish(site.home, slug, &article{Author: snippet.Ref[author](want.id)})
-		if code, body := site.visit("/" + slug); code != 200 || body != want.text {
+		project.publish(project.home, slug, &article{Author: snippet.Ref[author](want.id)})
+		if code, body := project.visit("/" + slug); code != 200 || body != want.text {
 			t.Errorf("%s: a visitor gets %d %q, want %q", slug, code, body, want.text)
 		}
 	}
@@ -181,18 +184,18 @@ func (section) AllowedParentTypes() []string { return nil }
 func (section) AllowedChildTypes() []string  { return nil }
 
 func TestTemplateListsOtherPages(t *testing.T) {
-	site := newProject(t, gotail.Config{}, map[string]string{
+	project := newProject(t, gotail.Config{}, map[string]string{
 		"section.html": `{{range .Ancestors}}{{.Title}} > {{end}}{{.Title}}:{{range .Children}} {{.Title}} {{.URL}} "{{.Intro}}"{{end}}` +
 			`; up to {{with .Parent}}{{.URL}}{{end}}; menu{{range .Home.Children}} {{.Title}}{{end}}`,
 	}, &section{})
-	news := site.publish(site.home, "news", &section{Intro: "Fresh"})
-	site.publish(site.home, "about", &section{})
-	port := site.publish(news, "port", &section{Intro: "Ships"})
-	site.publish(news, "arts", &section{})
-	site.publish(port, "deep", &section{})
+	news := project.publish(project.home, "news", &section{Intro: "Fresh"})
+	project.publish(project.home, "about", &section{})
+	port := project.publish(news, "port", &section{Intro: "Ships"})
+	project.publish(news, "arts", &section{})
+	project.publish(port, "deep", &section{})
 	draft := &section{}
 	draft.Title, draft.Slug = "Draft", "draft"
-	if err := page.NewStore(site.DB()).CreatePage(context.Background(), news, draft); err != nil {
+	if err := page.NewStore(project.DB()).CreatePage(context.Background(), news, draft); err != nil {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{
@@ -200,29 +203,29 @@ func TestTemplateListsOtherPages(t *testing.T) {
 		"/news":           `Home > NEWS: PORT /news/port "Ships" ARTS /news/arts ""; up to /; menu NEWS ABOUT`,
 		"/news/port/deep": `Home > NEWS > PORT > DEEP:; up to /news/port; menu NEWS ABOUT`,
 	} {
-		if code, body := site.visit(path); code != 200 || html.UnescapeString(body) != want {
+		if code, body := project.visit(path); code != 200 || html.UnescapeString(body) != want {
 			t.Errorf("%s gives %d\n%s, want\n%s", path, code, body, want)
 		}
 	}
-	if err := page.NewStore(site.DB()).Publish(context.Background(), draft); err != nil {
+	if err := page.NewStore(project.DB()).Publish(context.Background(), draft); err != nil {
 		t.Fatal(err)
 	}
-	if _, body := site.visit("/news"); !strings.Contains(body, "DRAFT") && !strings.Contains(body, "Draft /news/draft") {
+	if _, body := project.visit("/news"); !strings.Contains(body, "DRAFT") && !strings.Contains(body, "Draft /news/draft") {
 		t.Errorf("a page that has just gone online is missing in %s", body)
 	}
 }
 
 func TestTemplateFuncs(t *testing.T) {
-	site := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
+	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"section.html": `{{template "base.html" .}}{{define "main"}}{{shout .Intro}}{{end}}`,
 		"base.html":    `{{shout "news"}}: {{block "main" .}}{{end}}`,
 		"404.html":     `{{shout "gone"}}`,
 	}, &section{})
-	site.publish(site.home, "port", &section{Intro: "ships"})
-	if code, body := site.visit("/port"); code != 200 || body != "NEWS: SHIPS" {
+	project.publish(project.home, "port", &section{Intro: "ships"})
+	if code, body := project.visit("/port"); code != 200 || body != "NEWS: SHIPS" {
 		t.Errorf("a visitor gets %d %q", code, body)
 	}
-	if code, body := site.visit("/nowhere"); code != 404 || body != "GONE" {
+	if code, body := project.visit("/nowhere"); code != 404 || body != "GONE" {
 		t.Errorf("a visitor of a missing page gets %d %q", code, body)
 	}
 }
@@ -262,7 +265,7 @@ func TestBlocksWithTemplates(t *testing.T) {
 	plain := blocks.RegisterStructBlock("struct.fact", blocks.StructField{Name: "text", Block: blocks.CharBlock{}}, blocks.StructField{Name: "big", Block: blocks.BooleanBlock{}})
 	longreadBlocks = []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.CharBlock{}, blocks.ImageChooserBlock{}, byline, card, plain}
 
-	site := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
+	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"longread.html":             `{{.Body.HTML}}`,
 		"blocks/block_quote.html":   `<q>{{shout .Content}}</q>`,
 		"blocks/struct.card.html":   `<i{{if .big}} big{{end}}>{{.text}} {{.day.Format "2 January"}} {{.by.Name}} {{with .more}}{{.URL}}{{end}}{{.photo.HTML "width-10"}}</i>`,
@@ -270,7 +273,7 @@ func TestBlocksWithTemplates(t *testing.T) {
 		"blocks/image_chooser.html": `<figure>{{.HTML}}</figure>`,
 	}, &longread{})
 	ada := author{Name: "Ada"}
-	if err := site.DB().Create(&ada).Error; err != nil {
+	if err := project.DB().Create(&ada).Error; err != nil {
 		t.Fatal(err)
 	}
 	story := &longread{}
@@ -282,13 +285,75 @@ func TestBlocksWithTemplates(t *testing.T) {
 		{"type":"struct.card","value":{"text":"<Hi>","big":true,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
 		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31"}},
 		{"type":"struct.fact","value":{"text":"42 & more","big":true}}
-	]}`, ada.ID, ada.ID, site.home.ID), &story.Body); err != nil {
+	]}`, ada.ID, ada.ID, project.home.ID), &story.Body); err != nil {
 		t.Fatal(err)
 	}
-	site.publish(site.home, "long", story)
+	project.publish(project.home, "long", story)
 	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 30 October Ada /</i>` + `<i>Ho 31 October  </i>` +
 		`<div class="fact"><div class="text">42 &amp; more</div></div>`
-	if code, body := site.visit("/long"); code != 200 || body != want {
+	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
+	}
+}
+
+type contact struct {
+	page.BasePage `gorm:"embedded"`
+	Thanks        string `json:"thanks"`
+}
+
+func (contact) ContentType() string          { return "news.Contact" }
+func (contact) TemplatePath() string         { return "templates/contact.html" }
+func (contact) AllowedParentTypes() []string { return nil }
+func (contact) AllowedChildTypes() []string  { return nil }
+
+func (c *contact) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	form := struct {
+		*contact
+		Sent  bool
+		Error string
+	}{contact: c, Sent: r.FormValue("sent") != ""}
+	if r.Method == http.MethodPost {
+		if r.FormValue("message") != "" {
+			http.Redirect(w, r, c.URL()+"?sent=1", http.StatusSeeOther)
+			return
+		}
+		form.Error = "Say something."
+	}
+	site.Render(w, r, c.TemplatePath(), form)
+}
+
+func TestAPageAnswersItsForm(t *testing.T) {
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"contact.html": `{{.Title}}: {{if .Sent}}{{.Thanks}}{{else}}{{.Error}}<form method="post">{{end}}`,
+		"section.html": `{{.Title}}`,
+		"search.html":  `{{.}} found`,
+	}, &contact{}, &section{})
+	project.publish(project.home, "contact", &contact{Thanks: "Thank you!"})
+	project.publish(project.home, "news", &section{})
+	project.Mux().HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
+		site.Render(w, r, "templates/search.html", 3)
+	})
+	for _, tc := range []struct {
+		method, path, body, from string
+		code                     int
+		want                     string
+	}{
+		{"GET", "/contact", "", "", 200, `CONTACT: <form method="post">`},
+		{"POST", "/contact", "message=", "same-origin", 200, `CONTACT: Say something.<form method="post">`},
+		{"POST", "/contact", "message=Ahoy", "same-origin", 303, ""},
+		{"GET", "/contact?sent=1", "", "", 200, `CONTACT: Thank you!`},
+		{"POST", "/contact", "message=Ahoy", "cross-site", 403, "This form was sent from another site.\n"},
+		{"POST", "/news", "message=Ahoy", "same-origin", 405, "Method Not Allowed\n"},
+		{"HEAD", "/news", "", "", 200, "NEWS"},
+		{"GET", "/search", "", "", 200, "3 found"},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Sec-Fetch-Site", cmp.Or(tc.from, "none"))
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, r)
+		if w.Code != tc.code || w.Body.String() != tc.want {
+			t.Errorf("%s %s %q: %d %q, want %d %q", tc.method, tc.path, tc.body, w.Code, w.Body.String(), tc.code, tc.want)
+		}
 	}
 }

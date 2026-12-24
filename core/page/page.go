@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"sort"
 	"strings"
@@ -174,7 +175,8 @@ func HasPublicTemplate(p PageInterface) bool {
 	if p == nil {
 		return false
 	}
-	return strings.TrimSpace(p.TemplatePath()) != ""
+	_, answers := p.(http.Handler)
+	return answers || strings.TrimSpace(p.TemplatePath()) != ""
 }
 
 // AnyPublicTemplate reports whether any registered type has a template.

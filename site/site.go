@@ -132,14 +132,13 @@ func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(h.favicon)
 }
 
-// ServePage serves the live page at the request URL. An app that mounts the site on its
-// own router can use it as the fallback route.
+// ServePage serves the live page at the URL. It can be the fallback route of your own router.
 func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) { h.servePage(w, r) }
 
 // servePage walks down from the site's root page to the requested one. A live page always
 // wins over a redirect.
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
-	ctx := context.WithoutCancel(r.Context()) // the next visitor gets the page from the cache
+	asked, ctx := r, context.WithoutCancel(r.Context()) // the next visitor gets the page from the cache
 	r = r.WithContext(ctx)
 	site, err := h.site(r)
 	if err != nil {
@@ -167,10 +166,23 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
+	if own, ok := obj.(http.Handler); ok {
+		if err := sameOrigin.Check(asked); err != nil {
+			http.Error(w, "This form was sent from another site.", http.StatusForbidden)
+			return
+		}
+		own.ServeHTTP(w, asked)
+		return
+	}
 	// A type without a template has no public page: a 404, not a server error.
 	templatePath := strings.TrimSpace(obj.TemplatePath())
 	if templatePath == "" {
 		h.notFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
 	tmpl, err := h.pageTemplate(templatePath)
@@ -226,8 +238,33 @@ func (h *Handler) storePage(ctx context.Context, key string, body []byte) {
 
 func writePage(w http.ResponseWriter, body []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
+}
+
+var sameOrigin http.CrossOriginProtection // refuses the forms of other sites
+
+var defaultHandler atomic.Pointer[Handler]
+
+func UseDefault(h *Handler) { defaultHandler.Store(h) }
+
+// Render answers with a template, for a page type with ServeHTTP or a route of your own.
+func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
+	h := defaultHandler.Load()
+	if h == nil {
+		http.Error(w, "gotail: app.Setup has to run first", http.StatusInternalServerError)
+		return
+	}
+	tmpl, err := h.pageTemplate(path)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	body, err := tmpl.render(data)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	writePage(w, body)
 }
 
 // serveRedirect answers with the path's redirect, and reports whether there was one.
