@@ -65,6 +65,32 @@ func TestURLsWithSeveralSites(t *testing.T) {
 	}
 }
 
+func TestSitesShareThePort(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	s.SetBaseURL("http://localhost:8080")
+	home, sea := mustCreate(t, s, root, "home"), mustCreate(t, s, root, "sea")
+	for host, want := range map[string]struct {
+		root uint
+		port int
+		url  string
+	}{
+		"localhost":      {home.ID, 0, "http://localhost:8080/"},
+		"sea.localhost":  {sea.ID, 0, "http://sea.localhost:8080/"},
+		"safe.localhost": {mustCreate(t, s, root, "safe").ID, 443, "https://safe.localhost/"},
+		"own.localhost":  {mustCreate(t, s, root, "own").ID, 9090, "http://own.localhost:9090/"},
+	} {
+		if err := s.CreateSite(ctx, &page.Site{Hostname: host, RootPageID: want.root, Port: want.port}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if p, err := s.GetPage(ctx, want.root); err != nil || p.URL() != want.url {
+				t.Errorf("the address of %s is %q (%v), want %q", host, p.URL(), err, want.url)
+			}
+		}()
+	}
+}
+
 func TestSiteForHost(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()

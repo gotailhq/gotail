@@ -68,7 +68,7 @@ func loadSites(ctx context.Context, db *gorm.DB, stamp, baseURL string) (*siteTa
 		if tree := &t.trees[i]; tree == own && (baseURL != "" || len(t.trees) == 1) {
 			tree.Origin = baseURL
 		} else {
-			tree.Origin = tree.origin(base.Scheme)
+			tree.Origin = tree.origin(base)
 		}
 	}
 	return t, nil
@@ -120,16 +120,20 @@ func (t *siteTable) urlBaseOf(path Path) urlBase {
 // Pages narrows a query to the pages of the site: db.Scopes(site.Pages).
 func (s SiteTree) Pages(db *gorm.DB) *gorm.DB { return subtreeWhere(db, s.RootPath, true) }
 
-// origin is the public address of a site. scheme is that of the project's base URL.
-func (s Site) origin(scheme string) string {
-	usual := s.Port == 0 || s.Port == 80 || s.Port == 443
-	if s.Port == 443 || usual && scheme == "https" {
-		scheme = "https://"
-	} else {
-		scheme = "http://"
+// origin is the public address of a site. A site without a port has that of the base URL.
+func (s Site) origin(base *url.URL) string {
+	scheme, port := "http://", strconv.Itoa(s.Port)
+	switch s.Port {
+	case 443:
+		scheme, port = "https://", ""
+	case 0, 80:
+		port = base.Port()
+		if base.Scheme == "https" {
+			scheme = "https://"
+		}
 	}
-	if !usual {
-		return scheme + net.JoinHostPort(s.Hostname, strconv.Itoa(s.Port))
+	if port != "" {
+		return scheme + net.JoinHostPort(s.Hostname, port)
 	}
 	if strings.Contains(s.Hostname, ":") {
 		return scheme + "[" + s.Hostname + "]"
