@@ -124,7 +124,7 @@ html:has(.landing) { background: var(--navy); scrollbar-color: var(--bright) var
 .hero :is(img, .hero__crouches) { display: block; width: calc(var(--w) * var(--u)); height: auto; visibility: hidden; }
 .hero__crouches { overflow: visible; }
 .crouch-ink { fill: #001f52; stroke: #001f52; stroke-width: 22.1; stroke-linejoin: round; stroke-linecap: round; }
-.hero[data-pose=crouches] .hero__crouches, .hero:is([data-pose=leaps], [data-pose=returns]) .hero__leaps { visibility: visible; }
+.hero:is([data-pose=crouches], [data-pose=turns]) .hero__crouches, .hero:is([data-pose=leaps], [data-pose=returns]) .hero__leaps { visibility: visible; }
 .hero[data-pose]:not([data-pose=sits]) .hero__sits { visibility: hidden; }
 .guest { position: absolute; left: 0; top: 0; display: none; width: 34px; height: 27px; pointer-events: none; }
 .guest.is-out { display: block; }
@@ -144,6 +144,7 @@ html:has(.landing) { background: var(--navy); scrollbar-color: var(--bright) var
 .room { position: relative; overflow: clip; background: var(--earth); }
 .room__in { position: relative; }
 .figure { z-index: 3; pointer-events: none; }
+.still { display: none; }
 .faller { width: calc(var(--he) * 1.6429); height: auto; margin: calc(var(--he) * -.7714) calc(var(--he) * -.3) calc(var(--he) * -.1571) calc(var(--he) * -.3429); transform-origin: 51.3% 64.3%; }      /* he is --he wide, the earth around him does not count */
 
 .words p { line-height: 1.5; text-wrap: pretty; }
@@ -175,6 +176,8 @@ button.line, label.line { cursor: pointer; }
 
 .bubble { position: relative; z-index: 4; width: max-content; max-width: 30.5rem; padding: .8rem 1.2rem .9rem; border: 4px solid var(--navy); border-radius: 1.1rem; background: var(--white); color: var(--navy); font: 600 max(16px, 1.25rem)/1.3 var(--head); text-wrap: balance; }
 .bubble::before { content: ""; position: absolute; right: calc(100% - 1px); bottom: 1rem; width: 28px; height: 24px; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'><path fill='%23f9fbfd' stroke='%23001f52' stroke-width='4' stroke-linejoin='round' d='M30 3C22 12 14 18 3 21C14 22 22 21 30 18'/></svg>"); }
+.onward { color: var(--navy); font-size: max(16px, 1.125rem); line-height: 1.5; text-decoration-color: var(--ink-blue); text-underline-offset: .22em; }
+.onward:hover { text-decoration-thickness: 2px; }
 
 /* What grows from it. The form is made of six pictures, one for each line. */
 .paper { position: relative; overflow: clip; border: 5px solid var(--navy); border-radius: 1.1rem; background: #fff; }
@@ -203,16 +206,18 @@ button.line, label.line { cursor: pointer; }
 @media (scripting: none) { .room--hall:has(.line input:not(:checked)) .roots { visibility: hidden; } }      /* nobody can draw them anew */
 
 /* A real picture of the admin or the site in a frame. */
-.screen { overflow: hidden; aspect-ratio: 1280 / 800; border: 5px solid var(--navy); border-radius: 1.1rem; background: #fff; }
+.screen { overflow: hidden; min-height: 0; aspect-ratio: 1280 / 800; border: 5px solid var(--navy); border-radius: 1.1rem; background: #fff; }
 .screen img { width: 100%; height: auto; }
 
-/* Name plates. On the rooms of the page tree a small flag stands behind the plate: the state of the page. */
+/* Name plates. In the page tree a small flag hangs from the plate, and on the card of the review it stands on the edge: the state of the page. */
 .nook { position: absolute; z-index: 4; translate: -50% 0; width: max-content; }
 .nook b, .plate { display: block; width: max-content; padding: .32rem .8rem .38rem; border: 4px solid var(--navy); border-radius: .75rem; background: var(--white); color: var(--navy); font: 600 1.0625rem/1.1 var(--head); text-align: center; text-wrap: balance; }
 .signs { position: absolute; z-index: -1; right: .8rem; bottom: calc(100% - .55rem); display: flex; gap: .3rem; }
 .sign { padding: .12rem .6rem .7rem; border: 3px solid var(--navy); border-radius: .6rem .6rem 0 0; background: var(--sky); color: var(--navy); font: 500 max(14px, .875rem)/1.3 var(--head); white-space: nowrap; }
+.nook .signs { top: calc(100% - .55rem); bottom: auto; }
+.nook .sign { padding-block: .66rem .1rem; border-radius: 0 0 .6rem .6rem; }
 .sign--ask { background: var(--pink); }
-.sign--draft { background: var(--unlit); color: var(--light); }
+.sign--draft { background: #0b357d; color: var(--light); }
 .sign--do { background: var(--blue); color: var(--white); }
 .sign--do:hover { background: var(--white); color: var(--navy); }
 .tenant { position: absolute; z-index: 3; height: auto; pointer-events: none; }
@@ -222,14 +227,15 @@ button.line, label.line { cursor: pointer; }
 /* The review. --cut-x, --cut-y, --cut-w, --cut-h: the piece of the admin that is shown, in px of the picture (1360 wide). */
 .card { z-index: 2; }
 .card__in { --cut-x: 297; --cut-y: 149; --cut-w: 530; --cut-h: 104; position: relative; border: 5px solid var(--navy); border-radius: 1.1rem; background: #fff; overflow: hidden; }
-.card__in > div { position: relative; overflow: hidden; aspect-ratio: var(--cut-w) / var(--cut-h); }
+.card__in > div { container-type: inline-size; position: relative; overflow: hidden; aspect-ratio: var(--cut-w) / var(--cut-h); }
 .card__in img { width: calc(1360 / var(--cut-w) * 100%); max-width: none; height: auto; margin: calc(var(--cut-y) / var(--cut-w) * -100%) 0 0 calc(var(--cut-x) / var(--cut-w) * -100%); }
+.card__in > div::before { content: ""; position: absolute; left: calc((537 - var(--cut-x)) / var(--cut-w) * 100%); top: calc((211 - var(--cut-y)) / var(--cut-h) * 100%); width: calc(242 / var(--cut-w) * 100%); height: calc(37 / var(--cut-h) * 100%); background: #ffffffa6; }      /* these two only belong to the picture */
 .approve { position: absolute; left: calc((355 - var(--cut-x)) / var(--cut-w) * 100%); top: calc((213 - var(--cut-y)) / var(--cut-h) * 100%); width: calc(176 / var(--cut-w) * 100%); height: calc(32 / var(--cut-h) * 100%); padding: 0; border: 0; border-radius: 99px; background: none; }
 .approve::after { content: ""; position: absolute; inset: 0; border: 4px solid var(--pink); border-radius: 99px; opacity: 0; }
 .approve:hover { background: #001f5226; }
 .approve:active { background: #001f5266; }
 .approve:focus-visible { border-radius: 99px; }
-.stamp { position: absolute; right: 4%; top: 50%; padding: .1em .5em .16em; border: .14em solid var(--pink); border-radius: .3em; color: #d6295a; font: 600 clamp(20px, 2.1rem, 60px)/1.1 var(--head); translate: 0 -50%; rotate: -9deg; opacity: 0; pointer-events: none; }
+.stamp { position: absolute; right: 2.4%; top: 31%; padding: .1em .5em .16em; border: .14em solid var(--pink); border-radius: .3em; color: #d6295a; font: 600 max(14px, 4cqw)/1.1 var(--head); translate: 0 -50%; rotate: -9deg; opacity: 0; pointer-events: none; }
 .is-approved .stamp { opacity: 1; }
 .figure--yann-glad, .figure--ada-stamps { visibility: hidden; }
 .is-approved :is(.figure--yann, .figure--ada) { visibility: hidden; }
@@ -291,7 +297,7 @@ button.line, label.line { cursor: pointer; }
   .room--why .room__in::after, .room--tree .room__in::after { display: none; }
   .words .why { max-width: 47rem; margin: 0; font-size: 1.375rem; line-height: 1.42; }
   .words .punch { margin-top: 1.6rem; font-size: min(3.4rem, 14vw); line-height: .98; white-space: nowrap; }
-  .room__in > .fall { position: absolute; left: calc(446 * var(--u)); top: calc(100% + 108 * var(--u)); }      /* over the next drawing, in the wide place of the tunnel */
+  .room__in > .fall { position: absolute; left: calc(446 * var(--u)); top: calc(100% + 166 * var(--u)); }      /* over the next drawing, in the wide place of the tunnel */
   .faller { --he: calc(190 * var(--u)); }
 
   .sheet { margin-top: 1.4rem; padding: .7rem 0 .8rem; }
@@ -305,10 +311,12 @@ button.line, label.line { cursor: pointer; }
   .room--hall .room__in > :is(.words, .sheet, .paper) { grid-column: 1 / -1; }
   .figure--developer { width: 9rem; margin: 1rem 0 0 -.6rem; }
   .bubble { align-self: center; justify-self: start; width: auto; margin-left: 1.4rem; }
+  .onward { grid-column: 1 / -1; order: 4; justify-self: center; margin-top: 1.1rem; }
   .paper { margin-top: 1.4rem; }
-  .paper__form { padding: 1.1rem 1rem .4rem; }
+  .paper__form { padding: 1.1rem 1rem 0; }
   .paper__form .piece { margin-bottom: 1rem; }
-  .paper__form .piece[data-field=body] > div { aspect-ratio: 433 / 310; }      /* it ends between two lines */
+  .paper__form .piece[data-field=body] { margin-bottom: 0; }      /* it goes on below the edge of the sheet, and ends between two lines */
+  .paper__form .piece[data-field=body] > div { aspect-ratio: 433 / 310; }
   .paper::after { display: none; }
 
   .room--living .screen { margin-top: 1.6rem; }
@@ -329,16 +337,16 @@ button.line, label.line { cursor: pointer; }
   .tree { position: relative; }
   .tenant { left: calc(var(--sx) / var(--across) * 100%); top: calc(var(--sy) * var(--u)); width: calc(var(--sw) * var(--u)); }
 
-  /* Yann asks, Ada approves. */
+  /* Yann asks, Ada approves. Both stand on the floor, with their names above them. */
   .room--review .room__in { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; }
   .room--review .words, .card, .aside { grid-column: 1 / -1; }
   .card { width: 100%; margin-top: 3rem; }
   .card__in { --cut-x: 345; --cut-w: 440; padding: .5rem; }
-  .room--review .figure { grid-row: 3; align-self: end; width: 8.6rem; margin: 1.2rem 0 0; }
+  .room--review .figure { grid-row: 5; align-self: end; width: 8.6rem; margin-top: .5rem; }
   .figure--yann, .figure--yann-glad, .plate--yann { grid-column: 1; }
   .figure--ada, .figure--ada-stamps, .plate--ada { grid-column: 2; }
-  .plate { margin-top: .5rem; }
-  .aside { margin-top: 1.4rem; }
+  .plate { grid-row: 4; margin-top: 1.4rem; }
+  .aside { grid-row: 3; margin-top: 1.4rem; }
 
   /* One picture, three sizes */
   .room--pictures .room__in { display: grid; grid-template-columns: minmax(0, 270fr) minmax(0, 220fr); gap: 0 1.2rem; align-items: end; }
@@ -368,7 +376,12 @@ button.line, label.line { cursor: pointer; }
   .surface .bar > a:nth-child(3), .surface .bar > a:nth-child(4) { display: none; }
   .command code { padding: .6rem 0 .6rem .8rem; letter-spacing: -.02em; line-height: 1.45; white-space: normal; }
   .command .copy { width: 42px; }
-  .card { width: auto; margin-inline: -.75rem; }
+  .card { justify-self: stretch; width: auto; margin-inline: -.75rem; }
+  .shot figcaption { letter-spacing: -.03em; }
+  /* The form right below the struct: one sees a field close. */
+  .room--hall .room__in > :is(.figure--developer, .bubble) { order: 1; }
+  .room--hall .room__in > .sheet { order: 2; margin-top: 1rem; }
+  .room--hall .room__in > .paper { order: 3; margin-top: 1rem; }
 }
 
 /* Small phones */
@@ -400,7 +413,7 @@ button.line, label.line { cursor: pointer; }
   .room--tree .words { padding-left: calc(5% + 2rem); }
   .words .why { font-size: 1.625rem; }
   .words .punch { font-size: 4.5rem; }
-  .room__in > .fall { left: calc(842 * var(--u)); top: calc(100% + 90 * var(--u)); }
+  .room__in > .fall { left: calc(842 * var(--u)); top: calc(100% + 160 * var(--u)); }
   .faller { --he: calc(250 * var(--u)); }
   .nook { left: calc(var(--mx) / var(--across) * 100%); top: calc(var(--my) * var(--u)); }
   .nook b { font-size: clamp(1rem, 2.2vw, 1.1875rem); }
@@ -433,7 +446,8 @@ button.line, label.line { cursor: pointer; }
   .card__in { --cut-x: 297; --cut-w: 530; }
   .room--review .figure { width: 11rem; }
   .figure--ada, .figure--ada-stamps, .plate--ada { grid-column: 3; }
-  .plate { grid-row: 4; }
+  .plate { grid-row: 3; }
+  .room--review .figure { grid-row: 4; }
   .aside { grid-area: 3 / 2 / 5; align-self: center; padding-inline: 1rem; }
 
   .room--pictures .room__in { grid-template-columns: minmax(0, 520fr) minmax(0, 270fr) minmax(0, 220fr); }
@@ -476,7 +490,10 @@ button.line, label.line { cursor: pointer; }
   .room__in .at { position: absolute; z-index: 1; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)); }
   .room__in :is(img, svg, canvas).at { height: auto; }
   .room__in .figure { z-index: 3; }
-  .room__in .bubble { z-index: 4; width: max-content; }
+  :is(.figure, .tenant, .faller) { will-change: transform; }      /* so only who blinks is painted again, not the room */
+  .still { display: block; }
+  [data-room]:not(.is-still) .still, .is-still img:has(+ .still) { visibility: hidden !important; }      /* a picture, or its copy that stands still (landing.js) */
+  .room__in :is(.bubble, .onward) { z-index: 4; width: max-content; }
   .room__in :is(.roots, .card) { z-index: 2; }
 
   .surface { min-height: max(56.25rem, 100svh); }
@@ -505,7 +522,7 @@ button.line, label.line { cursor: pointer; }
   :is(.room--tree, .room--pictures) .words h2 { font-size: 3.75rem; }
   :is(.room--tree, .room--pictures) .words p { margin-top: 1.1rem; }
 
-  .room--hall .words h2 { font-size: 3.25rem; }
+  .room--hall .words h2 { font-size: 3.75rem; }
   .sheet { padding: .7rem 1.1rem .8rem; }
   .sheet__file { height: 1.9rem; }
   .line { height: 2rem; }
@@ -532,19 +549,32 @@ button.line, label.line { cursor: pointer; }
   .way { z-index: 2; height: calc(284 * var(--u)); align-content: end; }
   .way b { font-size: 1.625rem; }
   .way span { min-height: 3.9rem; margin-inline: -.5rem; padding-top: .3rem; color: var(--light); font-size: max(14px, 1.0625rem); line-height: 1.35; }
+}
 
+/* In low windows the drawing goes on shrinking, but the words do not. */
+@media (min-width: 77.5rem) and (max-height: 44.99rem) {
+  .sheet { padding-left: .7rem; }
+  .line { letter-spacing: -.035em; }
+  .room--hall .words { translate: -.25rem .35rem; }      /* still flush with the code */
+  .bubble { max-width: 29rem; }
+  .onward { translate: 0 .9rem; }
+  .room--living .words { translate: 0 -1.4rem; }
+  .room--tree .words { translate: 0 -.35rem; }
+  .aside { translate: 0 -.7rem; }
+  .shot figcaption { display: flex; justify-content: center; white-space: nowrap; }
+  .words .code pre { padding-inline: .7rem; line-height: 1.5; letter-spacing: -.75px; }
 }
 
 /* What stretches with a room on small and middle screens: its side walls, the tunnel beside a text, the edge of
    the floor. Written by landing/passages.py, so that they meet the drawings above and below. */
 .landing {
   /* pieces */
-  --wall-left: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><defs><path id='a' d='M60 -9V0C60 4.2 61.7 8.3 61.9 12.5C62.1 16.7 63.1 20.8 61.2 25C59.3 29.2 52.7 33.3 50.7 37.5C48.7 41.7 47.3 45.8 49.3 50C51.2 54.2 59.4 58.3 62.3 62.5C65.1 66.7 66.6 70.8 66.4 75C66.2 79.2 62.1 83.3 61 87.5C60 91.7 60 95.8 60 100V109'/></defs><g fill='none'><use href='%23a' x='-30.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='-21' stroke='%232b8afb' stroke-width='7'/><use href='%23a' x='-9' stroke='%2374b5fa' stroke-width='19'/><use href='%23a' x='10' stroke='%23a5cffb' stroke-width='21'/></g><path fill='%23d3e7fa' transform='translate(20)' d='M60 -9V0C60 4.2 61.7 8.3 61.9 12.5C62.1 16.7 63.1 20.8 61.2 25C59.3 29.2 52.7 33.3 50.7 37.5C48.7 41.7 47.3 45.8 49.3 50C51.2 54.2 59.4 58.3 62.3 62.5C65.1 66.7 66.6 70.8 66.4 75C66.2 79.2 62.1 83.3 61 87.5C60 91.7 60 95.8 60 100V109H400V-9Z'/></svg>");
-  --wall-right: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><defs><path id='a' d='M60 -9V0C60 4.2 60.3 8.3 59.2 12.5C58.1 16.7 54 20.8 53.5 25C53 29.2 53.5 33.3 56.2 37.5C58.9 41.7 67.3 45.8 69.6 50C71.9 54.2 71.7 58.3 70.1 62.5C68.4 66.7 61.7 70.8 59.7 75C57.7 79.2 58.2 83.3 58.2 87.5C58.3 91.7 60 95.8 60 100V109'/></defs><g fill='none'><use href='%23a' x='30.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='21' stroke='%232b8afb' stroke-width='7'/><use href='%23a' x='9' stroke='%2374b5fa' stroke-width='19'/></g><path fill='%23d3e7fa' d='M60 -9V0C60 4.2 60.3 8.3 59.2 12.5C58.1 16.7 54 20.8 53.5 25C53 29.2 53.5 33.3 56.2 37.5C58.9 41.7 67.3 45.8 69.6 50C71.9 54.2 71.7 58.3 70.1 62.5C68.4 66.7 61.7 70.8 59.7 75C57.7 79.2 58.2 83.3 58.2 87.5C58.3 91.7 60 95.8 60 100V109H-400V-9Z'/></svg>");
-  --hall-left: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><defs><path id='a' d='M60 -9V0C60 4.2 61.7 8.3 61.9 12.5C62.1 16.7 63.1 20.8 61.2 25C59.3 29.2 52.7 33.3 50.7 37.5C48.7 41.7 47.3 45.8 49.3 50C51.2 54.2 59.4 58.3 62.3 62.5C65.1 66.7 66.6 70.8 66.4 75C66.2 79.2 62.1 83.3 61 87.5C60 91.7 60 95.8 60 100V109'/></defs><g fill='none'><use href='%23a' x='-30.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='-21' stroke='%230b49b2' stroke-width='7'/><use href='%23a' x='-9' stroke='%231257c6' stroke-width='19'/><use href='%23a' x='10' stroke='%2307296a' stroke-width='21'/></g><path fill='%2308317c' transform='translate(20)' d='M60 -9V0C60 4.2 61.7 8.3 61.9 12.5C62.1 16.7 63.1 20.8 61.2 25C59.3 29.2 52.7 33.3 50.7 37.5C48.7 41.7 47.3 45.8 49.3 50C51.2 54.2 59.4 58.3 62.3 62.5C65.1 66.7 66.6 70.8 66.4 75C66.2 79.2 62.1 83.3 61 87.5C60 91.7 60 95.8 60 100V109H400V-9Z'/></svg>");
-  --hall-right: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><defs><path id='a' d='M60 -9V0C60 4.2 60.3 8.3 59.2 12.5C58.1 16.7 54 20.8 53.5 25C53 29.2 53.5 33.3 56.2 37.5C58.9 41.7 67.3 45.8 69.6 50C71.9 54.2 71.7 58.3 70.1 62.5C68.4 66.7 61.7 70.8 59.7 75C57.7 79.2 58.2 83.3 58.2 87.5C58.3 91.7 60 95.8 60 100V109'/></defs><g fill='none'><use href='%23a' x='30.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='21' stroke='%230b49b2' stroke-width='7'/><use href='%23a' x='9' stroke='%231257c6' stroke-width='19'/></g><path fill='%2308317c' d='M60 -9V0C60 4.2 60.3 8.3 59.2 12.5C58.1 16.7 54 20.8 53.5 25C53 29.2 53.5 33.3 56.2 37.5C58.9 41.7 67.3 45.8 69.6 50C71.9 54.2 71.7 58.3 70.1 62.5C68.4 66.7 61.7 70.8 59.7 75C57.7 79.2 58.2 83.3 58.2 87.5C58.3 91.7 60 95.8 60 100V109H-400V-9Z'/></svg>");
-  --shaft: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100' preserveAspectRatio='none'><defs><path id='a' d='M100 -9V0C100 4.2 102.3 8.3 102.9 12.5C103.6 16.7 106.3 20.8 103.8 25C101.2 29.2 91.5 33.3 87.8 37.5C84.1 41.7 79.5 45.8 81.6 50C83.6 54.2 95.5 58.3 100.1 62.5C104.7 66.7 108.9 70.8 109.3 75C109.6 79.2 103.6 83.3 102.1 87.5C100.5 91.7 100 95.8 100 100V109'/></defs><g fill='none'><use href='%23a' x='-54.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='54.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='-39' stroke='%23083c9a' stroke-width='19'/><use href='%23a' x='9' stroke='%230a4fc0' stroke-width='79'/></g></svg>");
-  --shaft-behind: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100' preserveAspectRatio='none'><defs><path id='a' d='M100 -9V0C100 4.2 102.3 8.3 102.9 12.5C103.6 16.7 106.3 20.8 103.8 25C101.2 29.2 91.5 33.3 87.8 37.5C84.1 41.7 79.5 45.8 81.6 50C83.6 54.2 95.5 58.3 100.1 62.5C104.7 66.7 108.9 70.8 109.3 75C109.6 79.2 103.6 83.3 102.1 87.5C100.5 91.7 100 95.8 100 100V109'/></defs><g fill='none'><use href='%23a' x='-54.5' stroke='%23062763' stroke-width='14'/><use href='%23a' x='54.5' stroke='%23062763' stroke-width='14'/><use href='%23a' x='0' stroke='%2307307e' stroke-width='97'/></g></svg>");
+  --wall-left: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><path fill='%230a3a8c' d='M22.5 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9h14v-9c0 -4.2 0 -8.3 1 -12.5c1.1 -4.2 5.1 -8.3 5.3 -12.5c0.2 -4.2 -1.3 -8.3 -4.1 -12.5c-2.9 -4.2 -11.1 -8.3 -13 -12.5c-1.9 -4.2 -0.6 -8.3 1.4 -12.5c2 -4.2 8.6 -8.3 10.5 -12.5c1.9 -4.2 0.9 -8.3 0.7 -12.5c-0.2 -4.2 -1.9 -8.3 -1.9 -12.5v-9z'/><path fill='%232b8afb' d='M35.5 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9h7v-9c0 -4.2 0 -8.3 1 -12.5c1.1 -4.2 5.1 -8.3 5.3 -12.5c0.2 -4.2 -1.3 -8.3 -4.1 -12.5c-2.9 -4.2 -11.1 -8.3 -13 -12.5c-1.9 -4.2 -0.6 -8.3 1.4 -12.5c2 -4.2 8.6 -8.3 10.5 -12.5c1.9 -4.2 0.9 -8.3 0.7 -12.5c-0.2 -4.2 -1.9 -8.3 -1.9 -12.5v-9z'/><path fill='%2374b5fa' d='M41.5 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9h19v-9c0 -4.2 0 -8.3 1 -12.5c1.1 -4.2 5.1 -8.3 5.3 -12.5c0.2 -4.2 -1.3 -8.3 -4.1 -12.5c-2.9 -4.2 -11.1 -8.3 -13 -12.5c-1.9 -4.2 -0.6 -8.3 1.4 -12.5c2 -4.2 8.6 -8.3 10.5 -12.5c1.9 -4.2 0.9 -8.3 0.7 -12.5c-0.2 -4.2 -1.9 -8.3 -1.9 -12.5v-9z'/><path fill='%23a5cffb' d='M59.5 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9h21v-9c0 -4.2 0 -8.3 1 -12.5c1.1 -4.2 5.1 -8.3 5.3 -12.5c0.2 -4.2 -1.3 -8.3 -4.1 -12.5c-2.9 -4.2 -11.1 -8.3 -13 -12.5c-1.9 -4.2 -0.6 -8.3 1.4 -12.5c2 -4.2 8.6 -8.3 10.5 -12.5c1.9 -4.2 0.9 -8.3 0.7 -12.5c-0.2 -4.2 -1.9 -8.3 -1.9 -12.5v-9z'/><path fill='%23d3e7fa' d='M80 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9H400V-9Z'/></svg>");
+  --wall-right: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><path fill='%230a3a8c' d='M83.5 -9v9c0 4.2 0.3 8.3 -0.8 12.5c-1.1 4.2 -5.2 8.3 -5.7 12.5c-0.5 4.2 0 8.3 2.7 12.5c2.7 4.2 11.1 8.3 13.4 12.5c2.3 4.2 2.1 8.3 0.5 12.5c-1.6 4.2 -8.4 8.3 -10.3 12.5c-2 4.2 -1.6 8.3 -1.5 12.5c0 4.2 1.8 8.3 1.8 12.5v9h14v-9c0 -4.2 -1.7 -8.3 -1.8 -12.5c0 -4.2 -0.5 -8.3 1.5 -12.5c2 -4.2 8.7 -8.3 10.3 -12.5c1.6 -4.2 1.8 -8.3 -0.5 -12.5c-2.3 -4.2 -10.7 -8.3 -13.4 -12.5c-2.7 -4.2 -3.2 -8.3 -2.7 -12.5c0.5 -4.2 4.6 -8.3 5.7 -12.5c1.1 -4.2 0.8 -8.3 0.8 -12.5v-9z'/><path fill='%232b8afb' d='M77.5 -9v9c0 4.2 0.3 8.3 -0.8 12.5c-1.1 4.2 -5.2 8.3 -5.7 12.5c-0.5 4.2 0 8.3 2.7 12.5c2.7 4.2 11.1 8.3 13.4 12.5c2.3 4.2 2.1 8.3 0.5 12.5c-1.6 4.2 -8.4 8.3 -10.3 12.5c-2 4.2 -1.6 8.3 -1.5 12.5c0 4.2 1.8 8.3 1.8 12.5v9h7v-9c0 -4.2 -1.7 -8.3 -1.8 -12.5c0 -4.2 -0.5 -8.3 1.5 -12.5c2 -4.2 8.7 -8.3 10.3 -12.5c1.6 -4.2 1.8 -8.3 -0.5 -12.5c-2.3 -4.2 -10.7 -8.3 -13.4 -12.5c-2.7 -4.2 -3.2 -8.3 -2.7 -12.5c0.5 -4.2 4.6 -8.3 5.7 -12.5c1.1 -4.2 0.8 -8.3 0.8 -12.5v-9z'/><path fill='%2374b5fa' d='M59.5 -9v9c0 4.2 0.3 8.3 -0.8 12.5c-1.1 4.2 -5.2 8.3 -5.7 12.5c-0.5 4.2 0 8.3 2.7 12.5c2.7 4.2 11.1 8.3 13.4 12.5c2.3 4.2 2.1 8.3 0.5 12.5c-1.6 4.2 -8.4 8.3 -10.3 12.5c-2 4.2 -1.6 8.3 -1.5 12.5c0 4.2 1.8 8.3 1.8 12.5v9h19v-9c0 -4.2 -1.7 -8.3 -1.8 -12.5c0 -4.2 -0.5 -8.3 1.5 -12.5c2 -4.2 8.7 -8.3 10.3 -12.5c1.6 -4.2 1.8 -8.3 -0.5 -12.5c-2.3 -4.2 -10.7 -8.3 -13.4 -12.5c-2.7 -4.2 -3.2 -8.3 -2.7 -12.5c0.5 -4.2 4.6 -8.3 5.7 -12.5c1.1 -4.2 0.8 -8.3 0.8 -12.5v-9z'/><path fill='%23d3e7fa' d='M60 -9v9c0 4.2 0.3 8.3 -0.8 12.5c-1.1 4.2 -5.2 8.3 -5.7 12.5c-0.5 4.2 0 8.3 2.7 12.5c2.7 4.2 11.1 8.3 13.4 12.5c2.3 4.2 2.1 8.3 0.5 12.5c-1.6 4.2 -8.4 8.3 -10.3 12.5c-2 4.2 -1.6 8.3 -1.5 12.5c0 4.2 1.8 8.3 1.8 12.5v9H-400V-9Z'/></svg>");
+  --hall-left: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><path fill='%230a3a8c' d='M22.5 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9h14v-9c0 -4.2 0 -8.3 1 -12.5c1.1 -4.2 5.1 -8.3 5.3 -12.5c0.2 -4.2 -1.3 -8.3 -4.1 -12.5c-2.9 -4.2 -11.1 -8.3 -13 -12.5c-1.9 -4.2 -0.6 -8.3 1.4 -12.5c2 -4.2 8.6 -8.3 10.5 -12.5c1.9 -4.2 0.9 -8.3 0.7 -12.5c-0.2 -4.2 -1.9 -8.3 -1.9 -12.5v-9z'/><path fill='%230b49b2' d='M35.5 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9h7v-9c0 -4.2 0 -8.3 1 -12.5c1.1 -4.2 5.1 -8.3 5.3 -12.5c0.2 -4.2 -1.3 -8.3 -4.1 -12.5c-2.9 -4.2 -11.1 -8.3 -13 -12.5c-1.9 -4.2 -0.6 -8.3 1.4 -12.5c2 -4.2 8.6 -8.3 10.5 -12.5c1.9 -4.2 0.9 -8.3 0.7 -12.5c-0.2 -4.2 -1.9 -8.3 -1.9 -12.5v-9z'/><path fill='%231257c6' d='M41.5 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9h19v-9c0 -4.2 0 -8.3 1 -12.5c1.1 -4.2 5.1 -8.3 5.3 -12.5c0.2 -4.2 -1.3 -8.3 -4.1 -12.5c-2.9 -4.2 -11.1 -8.3 -13 -12.5c-1.9 -4.2 -0.6 -8.3 1.4 -12.5c2 -4.2 8.6 -8.3 10.5 -12.5c1.9 -4.2 0.9 -8.3 0.7 -12.5c-0.2 -4.2 -1.9 -8.3 -1.9 -12.5v-9z'/><path fill='%2307296a' d='M59.5 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9h21v-9c0 -4.2 0 -8.3 1 -12.5c1.1 -4.2 5.1 -8.3 5.3 -12.5c0.2 -4.2 -1.3 -8.3 -4.1 -12.5c-2.9 -4.2 -11.1 -8.3 -13 -12.5c-1.9 -4.2 -0.6 -8.3 1.4 -12.5c2 -4.2 8.6 -8.3 10.5 -12.5c1.9 -4.2 0.9 -8.3 0.7 -12.5c-0.2 -4.2 -1.9 -8.3 -1.9 -12.5v-9z'/><path fill='%2308317c' d='M80 -9v9c0 4.2 1.7 8.3 1.9 12.5c0.2 4.2 1.2 8.3 -0.7 12.5c-1.9 4.2 -8.5 8.3 -10.5 12.5c-2 4.2 -3.4 8.3 -1.4 12.5c1.9 4.2 10.2 8.3 13 12.5c2.9 4.2 4.3 8.3 4.1 12.5c-0.2 4.2 -4.3 8.3 -5.3 12.5c-1.1 4.2 -1 8.3 -1 12.5v9H400V-9Z'/></svg>");
+  --hall-right: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><path fill='%230a3a8c' d='M83.5 -9v9c0 4.2 0.3 8.3 -0.8 12.5c-1.1 4.2 -5.2 8.3 -5.7 12.5c-0.5 4.2 0 8.3 2.7 12.5c2.7 4.2 11.1 8.3 13.4 12.5c2.3 4.2 2.1 8.3 0.5 12.5c-1.6 4.2 -8.4 8.3 -10.3 12.5c-2 4.2 -1.6 8.3 -1.5 12.5c0 4.2 1.8 8.3 1.8 12.5v9h14v-9c0 -4.2 -1.7 -8.3 -1.8 -12.5c0 -4.2 -0.5 -8.3 1.5 -12.5c2 -4.2 8.7 -8.3 10.3 -12.5c1.6 -4.2 1.8 -8.3 -0.5 -12.5c-2.3 -4.2 -10.7 -8.3 -13.4 -12.5c-2.7 -4.2 -3.2 -8.3 -2.7 -12.5c0.5 -4.2 4.6 -8.3 5.7 -12.5c1.1 -4.2 0.8 -8.3 0.8 -12.5v-9z'/><path fill='%230b49b2' d='M77.5 -9v9c0 4.2 0.3 8.3 -0.8 12.5c-1.1 4.2 -5.2 8.3 -5.7 12.5c-0.5 4.2 0 8.3 2.7 12.5c2.7 4.2 11.1 8.3 13.4 12.5c2.3 4.2 2.1 8.3 0.5 12.5c-1.6 4.2 -8.4 8.3 -10.3 12.5c-2 4.2 -1.6 8.3 -1.5 12.5c0 4.2 1.8 8.3 1.8 12.5v9h7v-9c0 -4.2 -1.7 -8.3 -1.8 -12.5c0 -4.2 -0.5 -8.3 1.5 -12.5c2 -4.2 8.7 -8.3 10.3 -12.5c1.6 -4.2 1.8 -8.3 -0.5 -12.5c-2.3 -4.2 -10.7 -8.3 -13.4 -12.5c-2.7 -4.2 -3.2 -8.3 -2.7 -12.5c0.5 -4.2 4.6 -8.3 5.7 -12.5c1.1 -4.2 0.8 -8.3 0.8 -12.5v-9z'/><path fill='%231257c6' d='M59.5 -9v9c0 4.2 0.3 8.3 -0.8 12.5c-1.1 4.2 -5.2 8.3 -5.7 12.5c-0.5 4.2 0 8.3 2.7 12.5c2.7 4.2 11.1 8.3 13.4 12.5c2.3 4.2 2.1 8.3 0.5 12.5c-1.6 4.2 -8.4 8.3 -10.3 12.5c-2 4.2 -1.6 8.3 -1.5 12.5c0 4.2 1.8 8.3 1.8 12.5v9h19v-9c0 -4.2 -1.7 -8.3 -1.8 -12.5c0 -4.2 -0.5 -8.3 1.5 -12.5c2 -4.2 8.7 -8.3 10.3 -12.5c1.6 -4.2 1.8 -8.3 -0.5 -12.5c-2.3 -4.2 -10.7 -8.3 -13.4 -12.5c-2.7 -4.2 -3.2 -8.3 -2.7 -12.5c0.5 -4.2 4.6 -8.3 5.7 -12.5c1.1 -4.2 0.8 -8.3 0.8 -12.5v-9z'/><path fill='%2308317c' d='M60 -9v9c0 4.2 0.3 8.3 -0.8 12.5c-1.1 4.2 -5.2 8.3 -5.7 12.5c-0.5 4.2 0 8.3 2.7 12.5c2.7 4.2 11.1 8.3 13.4 12.5c2.3 4.2 2.1 8.3 0.5 12.5c-1.6 4.2 -8.4 8.3 -10.3 12.5c-2 4.2 -1.6 8.3 -1.5 12.5c0 4.2 1.8 8.3 1.8 12.5v9H-400V-9Z'/></svg>");
+  --shaft: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100' preserveAspectRatio='none'><path fill='%230a3a8c' d='M39 -9v9c0 4.2 2.3 8.3 2.9 12.5c0.6 4.2 3.3 8.3 0.8 12.5c-2.5 4.2 -12.2 8.3 -15.9 12.5c-3.7 4.2 -8.3 8.3 -6.3 12.5c2 4.2 13.9 8.3 18.5 12.5c4.6 4.2 8.8 8.3 9.1 12.5c0.3 4.2 -5.7 8.3 -7.2 12.5c-1.5 4.2 -2.1 8.3 -2.1 12.5v9h14v-9c0 -4.2 0.5 -8.3 2.1 -12.5c1.5 -4.2 7.5 -8.3 7.2 -12.5c-0.3 -4.2 -4.5 -8.3 -9.1 -12.5c-4.6 -4.2 -16.5 -8.3 -18.5 -12.5c-2 -4.2 2.6 -8.3 6.3 -12.5c3.7 -4.2 13.4 -8.3 15.9 -12.5c2.5 -4.2 -0.2 -8.3 -0.8 -12.5c-0.6 -4.2 -2.9 -8.3 -2.9 -12.5v-9z'/><path fill='%230a3a8c' d='M147 -9v9c0 4.2 2.3 8.3 2.9 12.5c0.6 4.2 3.3 8.3 0.8 12.5c-2.5 4.2 -12.2 8.3 -15.9 12.5c-3.7 4.2 -8.3 8.3 -6.3 12.5c2 4.2 13.9 8.3 18.5 12.5c4.6 4.2 8.8 8.3 9.1 12.5c0.3 4.2 -5.7 8.3 -7.2 12.5c-1.5 4.2 -2.1 8.3 -2.1 12.5v9h14v-9c0 -4.2 0.5 -8.3 2.1 -12.5c1.5 -4.2 7.5 -8.3 7.2 -12.5c-0.3 -4.2 -4.5 -8.3 -9.1 -12.5c-4.6 -4.2 -16.5 -8.3 -18.5 -12.5c-2 -4.2 2.6 -8.3 6.3 -12.5c3.7 -4.2 13.4 -8.3 15.9 -12.5c2.5 -4.2 -0.2 -8.3 -0.8 -12.5c-0.6 -4.2 -2.9 -8.3 -2.9 -12.5v-9z'/><path fill='%23083c9a' d='M52 -9v9c0 4.2 2.3 8.3 2.9 12.5c0.6 4.2 3.3 8.3 0.8 12.5c-2.5 4.2 -12.2 8.3 -15.9 12.5c-3.7 4.2 -8.3 8.3 -6.3 12.5c2 4.2 13.9 8.3 18.5 12.5c4.6 4.2 8.8 8.3 9.1 12.5c0.3 4.2 -5.7 8.3 -7.2 12.5c-1.5 4.2 -2.1 8.3 -2.1 12.5v9h19v-9c0 -4.2 0.5 -8.3 2.1 -12.5c1.5 -4.2 7.5 -8.3 7.2 -12.5c-0.3 -4.2 -4.5 -8.3 -9.1 -12.5c-4.6 -4.2 -16.5 -8.3 -18.5 -12.5c-2 -4.2 2.6 -8.3 6.3 -12.5c3.7 -4.2 13.4 -8.3 15.9 -12.5c2.5 -4.2 -0.2 -8.3 -0.8 -12.5c-0.6 -4.2 -2.9 -8.3 -2.9 -12.5v-9z'/><path fill='%230a4fc0' d='M70 -9v9c0 4.2 2.3 8.3 2.9 12.5c0.6 4.2 3.3 8.3 0.8 12.5c-2.5 4.2 -12.2 8.3 -15.9 12.5c-3.7 4.2 -8.3 8.3 -6.3 12.5c2 4.2 13.9 8.3 18.5 12.5c4.6 4.2 8.8 8.3 9.1 12.5c0.3 4.2 -5.7 8.3 -7.2 12.5c-1.5 4.2 -2.1 8.3 -2.1 12.5v9h78v-9c0 -4.2 0.5 -8.3 2.1 -12.5c1.5 -4.2 7.5 -8.3 7.2 -12.5c-0.3 -4.2 -4.5 -8.3 -9.1 -12.5c-4.6 -4.2 -16.5 -8.3 -18.5 -12.5c-2 -4.2 2.6 -8.3 6.3 -12.5c3.7 -4.2 13.4 -8.3 15.9 -12.5c2.5 -4.2 -0.2 -8.3 -0.8 -12.5c-0.6 -4.2 -2.9 -8.3 -2.9 -12.5v-9z'/></svg>");
+  --shaft-behind: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100' preserveAspectRatio='none'><path fill='%23062763' d='M39 -9v9c0 4.2 2.3 8.3 2.9 12.5c0.6 4.2 3.3 8.3 0.8 12.5c-2.5 4.2 -12.2 8.3 -15.9 12.5c-3.7 4.2 -8.3 8.3 -6.3 12.5c2 4.2 13.9 8.3 18.5 12.5c4.6 4.2 8.8 8.3 9.1 12.5c0.3 4.2 -5.7 8.3 -7.2 12.5c-1.5 4.2 -2.1 8.3 -2.1 12.5v9h14v-9c0 -4.2 0.5 -8.3 2.1 -12.5c1.5 -4.2 7.5 -8.3 7.2 -12.5c-0.3 -4.2 -4.5 -8.3 -9.1 -12.5c-4.6 -4.2 -16.5 -8.3 -18.5 -12.5c-2 -4.2 2.6 -8.3 6.3 -12.5c3.7 -4.2 13.4 -8.3 15.9 -12.5c2.5 -4.2 -0.2 -8.3 -0.8 -12.5c-0.6 -4.2 -2.9 -8.3 -2.9 -12.5v-9z'/><path fill='%23062763' d='M147 -9v9c0 4.2 2.3 8.3 2.9 12.5c0.6 4.2 3.3 8.3 0.8 12.5c-2.5 4.2 -12.2 8.3 -15.9 12.5c-3.7 4.2 -8.3 8.3 -6.3 12.5c2 4.2 13.9 8.3 18.5 12.5c4.6 4.2 8.8 8.3 9.1 12.5c0.3 4.2 -5.7 8.3 -7.2 12.5c-1.5 4.2 -2.1 8.3 -2.1 12.5v9h14v-9c0 -4.2 0.5 -8.3 2.1 -12.5c1.5 -4.2 7.5 -8.3 7.2 -12.5c-0.3 -4.2 -4.5 -8.3 -9.1 -12.5c-4.6 -4.2 -16.5 -8.3 -18.5 -12.5c-2 -4.2 2.6 -8.3 6.3 -12.5c3.7 -4.2 13.4 -8.3 15.9 -12.5c2.5 -4.2 -0.2 -8.3 -0.8 -12.5c-0.6 -4.2 -2.9 -8.3 -2.9 -12.5v-9z'/><path fill='%2307307e' d='M52 -9v9c0 4.2 2.3 8.3 2.9 12.5c0.6 4.2 3.3 8.3 0.8 12.5c-2.5 4.2 -12.2 8.3 -15.9 12.5c-3.7 4.2 -8.3 8.3 -6.3 12.5c2 4.2 13.9 8.3 18.5 12.5c4.6 4.2 8.8 8.3 9.1 12.5c0.3 4.2 -5.7 8.3 -7.2 12.5c-1.5 4.2 -2.1 8.3 -2.1 12.5v9h96v-9c0 -4.2 0.5 -8.3 2.1 -12.5c1.5 -4.2 7.5 -8.3 7.2 -12.5c-0.3 -4.2 -4.5 -8.3 -9.1 -12.5c-4.6 -4.2 -16.5 -8.3 -18.5 -12.5c-2 -4.2 2.6 -8.3 6.3 -12.5c3.7 -4.2 13.4 -8.3 15.9 -12.5c2.5 -4.2 -0.2 -8.3 -0.8 -12.5c-0.6 -4.2 -2.9 -8.3 -2.9 -12.5v-9z'/></svg>");
   --wave: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 700 20' preserveAspectRatio='none'><path d='M0 8C11.7 8.9 46.7 12.6 70 13.3C93.3 14.1 116.7 13 140 12.4C163.3 11.9 186.7 10.6 210 10.2C233.3 9.8 256.7 10.5 280 10C303.3 9.5 326.7 8.3 350 7C373.3 5.6 396.7 2.5 420 1.7C443.3 1 466.7 1.3 490 2.3C513.3 3.4 536.7 6.5 560 7.9C583.3 9.2 606.7 9.9 630 10.4C653.3 10.8 688.3 10.4 700 10.5V21H0Z'/></svg>");
   /* end of the pieces */
 }
@@ -556,7 +586,7 @@ button.line, label.line { cursor: pointer; }
 .foot__in { display: flex; flex-direction: column; align-items: center; gap: 1.4rem; text-align: center; }
 .foot a { color: var(--white); text-underline-offset: .22em; }
 .foot__words p { color: var(--white); }
-.foot nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.8rem; }
+.foot nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem clamp(.8rem, 4vw, 1.8rem); }
 .foot nav a { font-weight: 600; }
 .foot__more p { margin-top: .5rem; }
 .sitter { flex: none; width: 7.6rem; height: auto; }
@@ -604,7 +634,8 @@ button.line, label.line { cursor: pointer; }
   .hero[data-pose=crouches] :is(.crouch-near, .crouch-far) { --turn: 3deg; animation: wiggles .147s .31s infinite; }
   .hero[data-pose=leaps] .hero__crouches { animation: sinks .06s ease-out; }
   .hero[data-pose=leaps] .hero__leaps { animation: unseen .06s, leap .36s .06s linear forwards; }
-  .hero[data-pose=returns] .hero__leaps { animation: returns .32s linear both; }
+  .hero[data-pose=returns] .hero__leaps { animation: returns .24s linear both; }
+  .hero[data-pose=turns] .hero__crouches { transform-origin: 50% 96%; animation: turns .13s linear both; }
   .hero[data-pose=sits] .hero__sits { animation: rises .28s; }
 
   .line code::before { transition: width .25s; }
@@ -638,7 +669,8 @@ button.line, label.line { cursor: pointer; }
 @keyframes wiggles { from { transform: none; animation-timing-function: ease-out; } 25% { transform: rotate(var(--turn)); animation-timing-function: ease-in-out; } 75% { transform: rotate(calc(-1 * var(--turn))); animation-timing-function: ease-in; } to { transform: none; } }
 @keyframes sinks { from, to { visibility: visible; } to { transform: scale(1.06, .86); } }
 @keyframes leap { from { transform: translate(3%, 9%) rotate(-34deg) scale(1); } 10% { transform: translate(8.7%, 0.6%) rotate(-32.9deg) scale(1); } 20% { transform: translate(14.4%, -5.2%) rotate(-26.4deg) scale(1); } 30% { transform: translate(20.1%, -8.4%) rotate(-16.4deg) scale(0.999); } 40% { transform: translate(25.8%, -9%) rotate(-3.42deg) scale(0.964); } 50% { transform: translate(31.5%, -7%) rotate(8.3deg) scale(0.872); } 60% { transform: translate(37.2%, -2.4%) rotate(16.3deg) scale(0.737); } 70% { transform: translate(42.9%, 4.8%) rotate(21.4deg) scale(0.582); } 80% { transform: translate(48.6%, 14.6%) rotate(24.7deg) scale(0.434); } 90% { opacity: 1; transform: translate(54.3%, 27%) rotate(26deg) scale(0.323); } to { opacity: 0; transform: translate(60%, 42%) rotate(26deg) scale(0.28); } }
-@keyframes returns { from { opacity: 0; transform: translate(60%, 42%) rotate(24deg) scale(.28); } 14% { opacity: 1; } to { transform: none; animation-timing-function: ease-out; } }
+@keyframes returns { from { opacity: 0; transform: translate(58%, 38%) rotate(66deg) scale(-.3, .3); } 16% { opacity: 1; } 50% { transform: translate(35%, 4%) rotate(48deg) scale(-.64, .64); } 78% { transform: translate(18%, -10%) rotate(34deg) scale(-.86, .86); } to { transform: translate(8%, -12%) rotate(24deg) scale(-.4, .94); } }
+@keyframes turns { from { transform: translate(8%, -12%) rotate(-5deg) scale(.6, .98); } 35% { transform: translate(4%, -8%) rotate(-3deg) scale(.96, 1.03); } to { transform: none; } }
 @keyframes rises { from { transform: scale(1.05, .9); } 60% { transform: scale(.985, 1.02); } }
 @keyframes call { from { opacity: .9; transform: none; } to { opacity: 0; transform: scale(1.12, 1.5); } }
 @keyframes stamp { from { opacity: 0; transform: scale(2.2); } to { opacity: 1; transform: none; } }

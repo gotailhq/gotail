@@ -55,7 +55,7 @@
 {{ partial "burrow/passage_hall.html" . }}
 <div class="room__in" id="hall" data-room>
 {{ partial "burrow/dig_hall.html" . }}
-<div class="at words words--dark" style="--x:128; --y:122; --w:700">
+<div class="at words words--dark" style="--x:118; --y:107; --w:700">
 <h2>You write a struct.<br>The admin grows from it.</h2>
 </div>
 <div class="at sheet" style="--x:96; --y:246; --w:700">
@@ -74,6 +74,7 @@
 </div>
 <img class="at figure figure--developer" src="family/developer.svg" alt="" loading="lazy" width="240" height="270" style="--x:110; --y:540; --w:240">
 <p class="at bubble" role="status" style="--x:384; --y:648">Every line is a field. Switch one off.</p>
+<a class="at onward" href="{{ relref . "/tutorial" }}" style="--x:407; --y:746">Build this one, step by step</a>
 <svg class="at roots" viewBox="0 0 1440 900" style="--x:0; --y:0; --w:1440" aria-hidden="true">{{ partial "burrow/roots.html" . }}</svg>
 <div class="at paper" style="--x:880; --y:120; --w:444">
 <div class="paper__form">
@@ -82,7 +83,7 @@
 <div class="piece is-lit" data-field="cover"><div><img src="burrow/field-cover.webp" width="433" height="94" loading="lazy" alt="The field Cover, with the picture Harbour at dawn and a button to change it"></div></div>
 <div class="piece" data-field="date"><div><img src="burrow/field-date.webp" width="433" height="68" loading="lazy" alt="The field Date with a calendar: 10/30/2026"></div></div>
 <div class="piece" data-field="featured"><div><img src="burrow/field-featured.webp" width="433" height="28" loading="lazy" alt="The switch Featured, turned on"></div></div>
-<div class="piece" data-field="body"><div><img src="burrow/field-body.webp" width="433" height="428" loading="lazy" alt="The field Body: a text editor with a toolbar and the beginning of the story"></div></div>
+<div class="piece" data-field="body"><div><img src="burrow/field-body.webp" width="433" height="453" loading="lazy" alt="The field Body: a text editor with a toolbar and the beginning of the story"></div></div>
 </div>
 <img class="paper__empty" src="family/kid-empty.svg" alt="" loading="lazy" width="220" height="200">
 </div>
@@ -120,12 +121,12 @@
 <ul>
 <li><p class="nook" style="--lx:1266; --ly:448; --mx:180; --my:409; --sx:150; --sy:601"><b>About&nbsp;us</b></p></li>
 <li><p class="nook" style="--lx:942; --ly:457; --mx:1046; --my:522; --sx:572; --sy:588"><b>Contact</b></p></li>
-<li><p class="nook" style="--lx:504; --ly:539; --mx:620; --my:680; --sx:196; --sy:938"><b>Stories</b></p>
+<li><p class="nook" style="--lx:504; --ly:524; --mx:620; --my:664; --sx:196; --sy:922"><b>Stories</b></p>
 <ul>
-<li><p class="nook" style="--lx:190; --ly:775; --mx:172; --my:873; --sx:142; --sy:1234"><b>The&nbsp;last crossing</b> <span class="signs"><span class="sign">Published</span></span></p></li>
-<li><p class="nook" style="--lx:520; --ly:775; --mx:420; --my:1137; --sx:558; --sy:1538"><b>How&nbsp;fog shapes&nbsp;a&nbsp;city</b> <span class="signs"><span class="sign sign--ask">Waiting for review</span></span></p></li>
-<li><p class="nook" style="--lx:850; --ly:775; --mx:782; --my:1137; --sx:142; --sy:1538"><b>A&nbsp;market&nbsp;that never&nbsp;sleeps</b> <span class="signs"><span class="sign sign--draft">Draft</span></span></p></li>
-<li><p class="nook" style="--lx:1180; --ly:775; --mx:1028; --my:873; --sx:558; --sy:1234"><b>Mending&nbsp;nets with&nbsp;Yann</b> <span class="signs"><span class="sign">Published</span></span></p></li>
+<li><p class="nook" style="--lx:190; --ly:762; --mx:172; --my:851; --sx:142; --sy:1213"><b>The&nbsp;last crossing</b> <span class="signs"><span class="sign">Published</span></span></p></li>
+<li><p class="nook" style="--lx:520; --ly:762; --mx:420; --my:1115; --sx:558; --sy:1553"><b>How&nbsp;fog shapes&nbsp;a&nbsp;city</b> <span class="signs"><span class="sign sign--ask">Waiting for review</span></span></p></li>
+<li><p class="nook" style="--lx:850; --ly:762; --mx:782; --my:1115; --sx:142; --sy:1553"><b>A&nbsp;market&nbsp;that never&nbsp;sleeps</b> <span class="signs"><span class="sign sign--draft">Draft</span></span></p></li>
+<li><p class="nook" style="--lx:1180; --ly:762; --mx:1028; --my:851; --sx:558; --sy:1213"><b>Mending&nbsp;nets with&nbsp;Yann</b> <span class="signs"><span class="sign">Published</span></span></p></li>
 </ul></li>
 </ul></li>
 </ul>
@@ -137,11 +138,11 @@
 {{ partial "burrow/passage_review.html" . }}
 <div class="room__in" id="review" data-room>
 {{ partial "burrow/dig_review.html" . }}
-<div class="at words words--dark words--middle" style="--x:380; --y:121; --w:680">
+<div class="at words words--dark words--middle" style="--x:380; --y:115; --w:680">
 <h2>Yann asks.<br>Ada approves.</h2>
 <p style="max-width: 25em; margin-inline: auto">Verify your pages before they go public. Editors submit them for review, and moderators publish them or send them back with a comment.</p>
 </div>
-<div class="at card" style="--x:372; --y:420; --w:696">
+<div class="at card" style="--x:372; --y:432; --w:696">
 <p class="signs"><span class="sign sign--ask" data-state>Waiting for review</span></p>
 <div class="card__in"><div><img src="burrow/admin-review.webp" width="1360" height="880" loading="lazy" alt="In the admin: Yann Le Goff asks for a review, with the note New title and summary. The picture is from Tuesday. The buttons are Approve and publish, See what changes, and Send back"></div></div>
 </div>
@@ -151,7 +152,7 @@
 <img class="at figure figure--ada-stamps" src="family/ada-stamps.svg" alt="" loading="lazy" width="240" height="290" style="--x:1086; --y:516; --w:240">
 <p class="at plate plate--yann" style="--x:358; --y:688">Yann, editor</p>
 <p class="at plate plate--ada" style="--x:1082; --y:688">Ada, moderator</p>
-<p class="at aside" style="--x:470; --y:600; --w:500">Two people on the same page? Both are told. And every save goes into the history: compare, or bring an old version back.</p>
+<p class="at aside" style="--x:470; --y:610; --w:500">Two people on the same page? Both are told. And every save goes into the history: compare, or bring an old version back.</p>
 </div>
 </section>
 
@@ -176,10 +177,10 @@
 {{ partial "burrow/dig_onefile.html" . }}
 <div class="at words words--big" style="--x:120; --y:176; --w:480">
 <h2>One file<br>to deploy.</h2>
-<p>The admin, your templates, your styles: all in one binary, no Node required on the server. Sometimes it’s as little as 20 MB.</p>
+<p>The admin, your templates, your styles: all in one binary, no Node required on the server. Sometimes it’s as little as 20&nbsp;MB.</p>
 <p>GoTail works natively with SQLite and PostgreSQL, can serve several sites at once, and keeps <code>sitemap.xml</code> and <code>robots.txt</code> up to date.</p>
 </div>
-<img class="at figure figure--crate" src="family/crate.svg" alt="" loading="lazy" width="480" height="360" style="--x:824; --y:438; --w:480">
+<img class="at figure figure--crate" src="family/crate.svg" alt="" loading="lazy" width="480" height="360" style="--x:772; --y:366; --w:576">
 </div>
 </section>
 
@@ -190,7 +191,7 @@
 <div class="at words" style="--x:190; --y:104; --w:500">
 <h2>Dig your own.</h2>
 <div class="code"><pre tabindex="0"><code><span class="k">go</span> install github.com/gotailhq/gotail/cmd/gotail@latest
-<span class="k">gotail</span> init mysite
+<span class="k">gotail</span> init mysite --site-name "My site"
 <span class="k">cd</span> mysite
 <span class="k">go</span> mod tidy
 <span class="k">go</span> run .</code></pre></div>
@@ -201,7 +202,7 @@
 <a class="at way" href="{{ relref . "/guides" }}" style="--x:986; --y:300; --w:128"><b>Guides</b> <span>Permissions, your&nbsp;own&nbsp;blocks</span><svg viewBox="0 0 220 320" aria-hidden="true">{{ partial "burrow/door_guides.html" . }}</svg></a>
 <a class="at way" href="{{ relref . "/reference" }}" style="--x:1128; --y:300; --w:128"><b>Reference</b> <span>Every setting, field&nbsp;and&nbsp;tag</span><svg viewBox="0 0 220 320" aria-hidden="true">{{ partial "burrow/door_reference.html" . }}</svg></a>
 <img class="at figure figure--sleeper" src="family/sleeper.svg" alt="" loading="lazy" width="260" height="150" style="--x:190; --y:496; --w:220">
-<img class="at figure figure--mum" src="family/mum.svg" alt="" loading="lazy" width="190" height="280" style="--x:674; --y:380; --w:163">
+<img class="at figure figure--mum" src="family/mum.svg" alt="" loading="lazy" width="190" height="280" style="--x:556; --y:400; --w:149">
 </div>
 {{ partial "burrow/passage_foot.html" . }}
 </section>
@@ -216,7 +217,7 @@
 <a href="#surface">Climb back up</a>
 </div>
 <div class="foot__more">
-<nav aria-label="All pages"><a href="{{ relref . "/tutorial" }}">Tutorial</a><a href="{{ relref . "/reference" }}">Reference</a><a href="{{ site.Params.repo }}">GitHub</a></nav>
+<nav aria-label="All pages"><a href="{{ relref . "/tutorial" }}">Tutorial</a><a href="{{ relref . "/guides" }}">Guides</a><a href="{{ relref . "/reference" }}">Reference</a><a href="{{ site.Params.repo }}">GitHub</a></nav>
 <p>{{ site.Params.needs }}</p>
 </div>
 </div>

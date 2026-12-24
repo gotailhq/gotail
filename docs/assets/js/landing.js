@@ -22,10 +22,12 @@ function make(html) {
    Every room is a stop, and there the page rests. Who pushes the wheel leans on the ground: it gives way a little and
    springs back. After enough of a push it breaks, and the page glides into the next room. ?scroll=free switches that off. */
 
-const DOWN = 280, UP = 140;       // px of wheel travel until the ground breaks; a notch of a mouse wheel is 100
-const GIVE = 14;                  // px it gives way before that
+const DOWN = 240, UP = 120;       // px of wheel travel until the ground breaks; a notch of a mouse wheel is 100, and 80 at 125 % zoom
+const GIVE = 12;                  // px it gives way before that
 const HOLD = 650;                 // ms it waits for the next push before it springs back
+const KEEP = 2500;                // ms it remembers a push after that, less and less
 const GLIDE = 820;                // ms from one room to the next
+const REST = 350;                 // ms after an arrival until a wheel that is still being turned counts again
 const PAUSE = 130;                // ms without an event: the next one is a new push
 const STRONGER = 2;               // or this many times stronger than the dying one before it
 
@@ -103,7 +105,7 @@ function fly(time) {
   f.now = (y - (f.last ?? f.start)) / Math.max(time - (f.when ?? f.began), 1); f.last = y; f.when = time;
   scrollToY(y);
   if (t < 1) return true;
-  flight = null; spent = true; push.low = push.now;
+  flight = null; spent = true; push.low = push.now; push.arrived = time;
   where(); tell("arrive", f.room);
   return false;
 }
@@ -115,8 +117,8 @@ function roll(dt) {
   return !done;
 }
 
-// One px of wheel is one px, also where a wheel counts in lines or pages.
-const pixels = (e) => e.deltaY * (e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? innerHeight : 1);
+// One px of wheel is one px, also where a wheel counts in lines or pages (Firefox tells that only if one asks before deltaY).
+const unit = (e) => (e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? innerHeight : 1);
 
 // Does something under the pointer scroll by itself in this direction?
 function scrollsItself(target, way) {
@@ -127,25 +129,27 @@ function scrollsItself(target, way) {
   return false;
 }
 
-/* A push has been used up once it has moved the page. What is left of it, or of the momentum of a trackpad, is swallowed,
-   until there was a pause, or until it grows clearly stronger again: more px per ms (over the last 50 ms) and larger steps.
-   Only one of the two also happens when the browser is busy and hands over several events late, or as one. */
+/* A push has been used up once it has moved the page. What is left of it, or of the momentum of a trackpad, is swallowed, until there
+   was a pause, until large equal steps show a wheel that is still being turned, or until it grows clearly stronger again: more px per
+   ms (over the last 50 ms) and larger steps. Only one of the two also happens when the browser is busy and hands over events late. */
 let spent = false;
-const push = { last: -1e4, now: 0, low: 0, step: 0 };
+const push = { last: -1e4, now: 0, low: 0, step: 0, before: 0, same: 0, arrived: -1e4 };
 
 function isNew(step, time) {
   const asleep = running ? Math.max(0, time - before - 24) : 0;      // time in which the browser was busy and heard nothing is no pause
   const pause = time - push.last - asleep;
   push.now = push.now * Math.exp(-pause / 50) + step / 50; push.last = time;
-  const fresh = pause > PAUSE || (push.now > push.low * STRONGER + .3 && step > push.step * STRONGER + 3);
+  push.same = step >= 50 && Math.abs(step - push.before) < 1 ? push.same + 1 : 0; push.before = step;
+  const turned = push.same > 2 && !flight && time - push.arrived > REST;
+  const fresh = turned || pause > PAUSE || (push.now > push.low * STRONGER + .3 && step > push.step * STRONGER + 3);
   push.low = fresh ? push.now : Math.min(push.low, push.now);
   push.step = fresh ? step : Math.min(push.step, step);
   return fresh;
 }
 
 function onWheel(e) {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-  const by = pixels(e), way = Math.sign(by);
+  const by = unit(e) * e.deltaY, way = Math.sign(by);
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !by || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   if (isNew(Math.abs(by), now()) && !flight) spent = false;
   if (scrollsItself(e.target, way)) { spent = true; return; }
   e.preventDefault();
@@ -164,7 +168,7 @@ function onWheel(e) {
   const [first, last] = stops[here], edge = way > 0 ? last : first;
   if (Math.abs(edge - y) > 3) {
     soft = clamp(y + by, first, last);
-    if (Math.abs(edge - soft) < 4) { soft = edge; spent = true; }
+    if (Math.abs(edge - soft) < 4) { soft = edge; spent = true; push.arrived = now(); }
     return run();
   }
   if (!beyond(here, way)) return ground.dir && ground.empty(Math.abs(by));
@@ -226,17 +230,19 @@ function onFocus(e) {
    need a moment before the page leaves (ready, in ms): so long it stays bent, and a push against it calls the whole thing off. */
 let ready = () => 0;
 const ground = {
-  dir: 0, base: 0, sum: 0, bent: 0, last: 0, against: 0, give: 0, speed: 0, moves: false, until: 0,
+  dir: 0, base: 0, sum: 0, bent: 0, last: 0, against: 0, give: 0, speed: 0, moves: false, until: 0, kept: null,
 
   push(dir, by, base, room) {
     if (this.until && dir === this.dir) { this.against = 0; return; }
-    if (this.dir && dir !== this.dir) {
+    const kept = this.kept, was = this.dir || kept?.dir;
+    if (was && dir !== was) {
       this.against += by;
       if (this.against < 12) return;      // a finger that trembles
       by = this.against;
     }
-    if (dir !== this.dir || !this.moves) Object.assign(this, { dir, base, sum: 0, bent: 0, room, moves: true });
-    this.against = 0; this.last = now(); this.sum += by;
+    if (dir !== this.dir || !this.moves) Object.assign(this, { dir, base, sum: 0, bent: 0, room, moves: true, until: 0 });
+    if (!this.sum && kept?.dir === dir && kept.room === room) this.sum = kept.sum * (1 - clamp((now() - kept.at) / KEEP) ** 2);
+    this.kept = null; this.against = 0; this.last = now(); this.sum += by;
     const part = this.sum / (dir > 0 ? DOWN : UP);
     if (part >= 1) return this.break();
     tell("lean", dir, room, part);
@@ -246,7 +252,7 @@ const ground = {
   frame(time, dt) {
     if (this.until && time >= this.until) { this.break(); return true; }
     const need = this.dir > 0 ? DOWN : UP, waits = this.until || (time - this.last < HOLD && this.sum > 0);
-    if (!waits && this.sum) { this.sum = 0; tell("lean", 0, this.room, 0); }
+    if (!waits && this.sum) { this.kept = { dir: this.dir, room: this.room, sum: this.sum, at: time }; this.sum = 0; tell("lean", 0, this.room, 0); }
     this.bent += (this.sum / need - this.bent) * (1 - Math.exp(-dt / (waits ? 48 : 130)));
     for (let i = 0; i < 4; i++) { this.speed += ((GIVE * this.bent - this.give) * 420 - this.speed * 24) * dt / 4000; this.give += this.speed * dt / 4000; }
     scrollToY(this.base + this.dir * this.give);
@@ -257,7 +263,7 @@ const ground = {
 
   empty(by = 12) {
     this.against += by;
-    if (this.against >= 12) { this.until = this.sum = this.against = 0; tell("lean", 0, this.room, 0); }
+    if (this.against >= 12) { this.until = this.sum = this.against = 0; this.kept = null; tell("lean", 0, this.room, 0); }
     run();
   },
   rest() { Object.assign(this, { dir: 0, sum: 0, bent: 0, against: 0, give: 0, speed: 0, moves: false, until: 0 }); },
@@ -317,15 +323,15 @@ new ResizeObserver(() => { if (!flight) { measure(); where(); } }).observe(docum
 addEventListener("load", () => { measure(); where(); });
 
 /* So that the first glide into a room is as smooth as the second, everything is prepared while the page rests. The pictures of
-   the rooms below are fetched and unpacked one after the other. Then every room stands behind the present one for a moment,
-   where nobody sees it: the browser paints it there for the first time, and that is what takes long. */
+   the rooms below are fetched, unpacked and copied one after the other. Then every room stands behind the present one for a
+   moment, where nobody sees it: the browser paints it there for the first time, and that is what takes long. */
 const lazy = [...document.images].filter((i) => i.loading === "lazy"), fresh = rooms.slice(1).map((room) => room.closest("section, footer"));
 const whenIdle = window.requestIdleCallback ?? ((f) => setTimeout(f, 60));
 async function prepare() {
   putBack();
   if (!lazy.length && !fresh.length) return;
   if (!flight && !ground.moves) {
-    if (lazy.length) { const next = lazy.shift(); next.loading = "eager"; await next.decode().catch(() => {}); }
+    if (lazy.length) { const next = lazy.shift(); next.loading = "eager"; await next.decode().catch(() => {}); freeze(next); }
     else {
       const next = fresh.shift(), { top, bottom } = next.getBoundingClientRect();
       if (top >= innerHeight || bottom <= 0) { behind = next; next.style.translate = `0 ${-top}px`; next.style.zIndex = -1; }
@@ -375,15 +381,15 @@ const chance = (a, b) => a + Math.random() * (b - a);
 // Nothing moves in a room that nobody sees. A room that only touches the edge of the window is not seen.
 const seen = new Map();
 const watcher = new IntersectionObserver((entries) => {
-  for (const { target, intersectionRatio } of entries) {
-    const is = intersectionRatio > .005;
+  for (const { target, isIntersecting: is } of entries) {
     if (seen.get(target) === is) continue;
     seen.set(target, is); target.classList.toggle("is-away", !is); target.dispatchEvent(new Event(is ? "seen" : "unseen"));
   }
-}, { threshold: [0, .01] });
+  live();
+}, { rootMargin: "-8px 0px" });
 for (const room of rooms) watcher.observe(room);
 
-// Is somebody there? After a while without a sign of life the page sleeps, and wakes with the first one.
+// Is somebody there? After three minutes without a sign of life the page sleeps, and wakes with the first one.
 const awake = { yes: true, timer: 0, listeners: [] };
 function sign() {
   clearTimeout(awake.timer);
@@ -403,20 +409,37 @@ function nowAndThen(room, from, to, f) {
   awake.listeners.push((yes) => (yes && seen.get(room) ? next() : clearTimeout(timer)));
 }
 
-// The family blinks and knits by itself, and nobody can stop a picture. So in a sleeping page a copy that stands still takes its place.
-const stills = [];
-awake.listeners.push((yes) => {
-  for (const [img, still] of stills.splice(0)) { still.replaceWith(); img.style.visibility = ""; }
-  if (yes || !drawn.matches) return;
-  for (const img of $$("img[src^='family/']")) {
-    const box = img.getBoundingClientRect();
-    if (!img.complete || !box.width || box.bottom < -innerHeight || box.top > 2 * innerHeight || getComputedStyle(img).visibility === "hidden") continue;      // the browser also paints what is just outside
-    const still = Object.assign(document.createElement("canvas"), { className: img.className, width: Math.round(box.width * devicePixelRatio), height: Math.round(box.height * devicePixelRatio) });
-    still.style.cssText = img.style.cssText;
-    still.getContext("2d").drawImage(img, 0, 0, still.width, still.height);
-    img.after(still); img.style.visibility = "hidden"; stills.push([img, still]);
-  }
+// The family blinks and knits by itself, and nobody can stop a picture. So a copy that stands still takes its place outside the window,
+// while the page glides, and while it sleeps.
+const family = $$("main img[src^='family/']");
+
+function freeze(img) {
+  const box = img.getBoundingClientRect(), px = (from, to) => Math.round(to * devicePixelRatio) - Math.round(from * devicePixelRatio);
+  if (!drawn.matches || !family.includes(img) || !box.width || getComputedStyle(img).visibility === "hidden" || img.nextElementSibling?.matches(".still")) return;
+  const still = Object.assign(document.createElement("canvas"), { className: `${img.className} still`, width: px(box.left, box.right), height: px(box.top, box.bottom) });
+  still.style.cssText = img.style.cssText;
+  still.getContext("2d").drawImage(img, 0, 0, still.width, still.height);
+  img.after(still);
+}
+
+function live() {
+  if (!flight) for (const room of rooms) room.classList.toggle("is-still", !awake.yes || !seen.get(room));
+}
+on("arrive", live); awake.listeners.push(live);
+on("leave", (from, to) => { if (!from || !to) rooms[1].classList.remove("is-still"); });      // the father slides already on the way
+
+let resized = 0;
+addEventListener("resize", () => {
+  for (const still of $$(".still")) still.replaceWith();
+  clearTimeout(resized); resized = setTimeout(() => { if (free() || lazy.length) return; lazy.push(...family); prepare(); }, 500);
 });
+
+// On small screens one scrolls by hand: there a picture is hidden until it is near.
+const near = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) target.style.visibility = drawn.matches || calm.matches || isIntersecting ? "" : "hidden";
+}, { rootMargin: "30% 0px" });
+const look = () => { for (const img of family) { img.style.visibility = ""; near.unobserve(img); near.observe(img); } };
+look(); drawn.addEventListener("change", look); calm.addEventListener("change", look);
 
 
 /* 3a  The surface: he ducks, wiggles, and leaps into the hole, and we follow him down the tunnel */
@@ -424,7 +447,7 @@ awake.listeners.push((yes) => {
 {
   const surface = $("#surface"), hero = $(".hero", surface), sky = $(".sky", surface), faller = $(".faller");
   const DUCK = 710, AHEAD = 200;      // ms he gets ready before he leaps, and ms he is ahead of the page
-  let back = 0, ducked = 0;
+  let next = 0, ducked = 0;
 
   // He lives while he sits, until the page falls asleep.
   const idle = heroRabbit($(".hero__sits", hero));
@@ -453,15 +476,25 @@ awake.listeners.push((yes) => {
     pose("crouches");
     return Math.max(0, ducked + DUCK - now());
   };
+  // On every way up he runs ahead of us, jumps out of the hole nose first, turns round in the air, and sits before the page stands still.
+  function act([ms, name], ...more) {
+    next = setTimeout(() => { pose(name); if (more.length) act(...more); }, ms);
+  }
   on("leave", (from, to) => {
+    clearTimeout(next);
     if (calm.matches) return;
     if (from === 0 && to > 0 && scrollY < innerHeight * .3) {
       pose("leaps"); flight.began += AHEAD;
       if (to === 1) falls(FALL);
-    } else if (from === 1 && to === 0) { pose("away"); falls(RISE); clearTimeout(back); back = setTimeout(() => pose("returns"), 480); }
+    } else if (to === 0 && (scrollY > innerHeight * .8 || /leaps|away/.test(hero.dataset.pose))) {
+      const later = flight.ms - GLIDE, quick = clamp(1 + later / 400, .3);
+      if (from) falls(RISE.map(([at, ...where]) => [at * quick + Math.max(0, later), ...where]));
+      else for (const slide of faller.getAnimations()) slide.cancel();
+      pose("away"); act([Math.max(from && 245, flight.ms - 420), "returns"], [240, "turns"], [130, "sits"]);
+    }
   });
-  on("arrive", (room) => { clearTimeout(back); if (room === 0) pose("sits"); else if (hero.dataset.pose === "leaps") pose("away"); });
-  on("here", (room) => { if (room === 0 && !flight) { clearTimeout(back); pose("sits"); } });
+  on("arrive", (room) => { clearTimeout(next); if (room === 0) pose("sits"); else if (hero.dataset.pose === "leaps") pose("away"); });
+  on("here", (room) => { if (room === 0 && !flight) { clearTimeout(next); pose("sits"); } });
 
   // On the way down the sky stays behind, the far clouds most of all.
   let last = -1;
@@ -524,7 +557,7 @@ awake.listeners.push((yes) => {
 
   // The loop runs only while something moves: a root grows for a third of a second and is gone in a fifth; the fields need a little longer.
   let until = 0, before = 0, frame = 0;
-  function run() {
+  function stir() {
     until = now() + 550;
     if (frame) return;
     before = now();
@@ -539,7 +572,7 @@ awake.listeners.push((yes) => {
   }
   function grow() {
     for (const t of threads) t.goal = isOn(t) ? 1 : 0;
-    if (!calm.matches) return run();
+    if (!calm.matches) return stir();
     for (const t of threads) t.at = t.goal;
     draw();
   }
@@ -556,7 +589,7 @@ awake.listeners.push((yes) => {
     t.element.addEventListener("pointermove", (e) => e.pointerType !== "touch" && t !== last && light(t));      // not when the page glides below a pointer that rests
     (t.input ?? t.element).addEventListener("focus", () => light(t));
     t.field.addEventListener("pointermove", () => t !== last && light(t));
-    if (t.input) t.input.addEventListener("change", () => { light(t); grow(); });
+    if (t.input) t.input.addEventListener("change", () => { light(t); grow(); setTimeout(freeze, 900, $(".paper__empty", paper)); });
     else t.element.addEventListener("click", () => light(t));
   }
   new ResizeObserver(draw).observe(hall); addEventListener("load", draw); document.fonts.ready.then(draw);
@@ -570,7 +603,7 @@ awake.listeners.push((yes) => {
     on("here", (room) => {
       if (room !== mine || grown) return;
       grown = true;
-      threads.forEach((t, i) => setTimeout(() => { t.goal = isOn(t) ? 1 : 0; run(); }, 120 + i * 90));
+      threads.forEach((t, i) => setTimeout(() => { t.goal = isOn(t) ? 1 : 0; stir(); }, 120 + i * 90));
     });
   }
 }
@@ -587,6 +620,7 @@ awake.listeners.push((yes) => {
     draft.textContent = "Published";
     draft.tabIndex = -1;
     draft.focus({ preventScroll: true });
+    setTimeout(freeze, 900, $(".tenant--digger-done"));
     publish.remove();
   });
   draft.after(publish);
