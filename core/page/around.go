@@ -35,7 +35,16 @@ func (p BasePage) Parent() (PageInterface, error) {
 
 // Home is the page at "/" of the site. {{range .Home.Children}} makes a menu.
 func (p BasePage) Home() (PageInterface, error) {
-	found, err := livePages(func(q *gorm.DB) *gorm.DB { return q.Where("path = ?", p.urlSource().root) })
+	return livePage(func(q *gorm.DB) *gorm.DB { return q.Where("path = ?", p.urlSource().root) })
+}
+
+// FindLive is the page with an ID, of its own type, or nil when it is not online.
+func FindLive(id uint) (PageInterface, error) {
+	return livePage(func(q *gorm.DB) *gorm.DB { return q.Where("id = ?", id) })
+}
+
+func livePage(which func(q *gorm.DB) *gorm.DB) (PageInterface, error) {
+	found, err := livePages(which)
 	if len(found) == 0 {
 		return nil, err
 	}

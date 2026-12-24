@@ -257,6 +257,12 @@ var (
 )
 ```
 
+In a template it is printed with `{{.Body.HTML}}`. To give a block HTML of your own, name a template after its type, such as `templates/blocks/struct.author_card.html`:
+
+```html
+<p class="author">{{.name}}{{if .featured}} ★{{end}}</p>
+```
+
 
 ### Audit log
 

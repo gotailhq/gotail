@@ -110,7 +110,7 @@ func TestRemovedBlockTypeStillLoads(t *testing.T) {
 	if stored, _ := s.Value(); stored != raw {
 		t.Errorf("the content changed: %s", stored)
 	}
-	if out := s.Content(); !strings.Contains(string(out), "Hi") {
+	if out := s.HTML(); !strings.Contains(string(out), "Hi") {
 		t.Errorf("content: %q", out)
 	}
 	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "gone") {
@@ -179,10 +179,10 @@ func TestSchemaAppendAndContent(t *testing.T) {
 		t.Errorf("rejected append changed items: %d", len(s.Items))
 	}
 
-	out := s.Content()
+	out := s.HTML()
 	for _, want := range []string{"<p>Hi</p>", "Q"} {
 		if !strings.Contains(string(out), want) {
-			t.Errorf("Content() missing %q: %s", want, out)
+			t.Errorf("HTML() missing %q: %s", want, out)
 		}
 	}
 }
@@ -221,7 +221,7 @@ func TestPayloadShapes(t *testing.T) {
 	if got := string(bare.Items[0].Value); got != `"Hello"` {
 		t.Errorf("scanned payload = %s", got)
 	}
-	if out := string(bare.Content()); !strings.Contains(out, "Hello") {
+	if out := string(bare.HTML()); !strings.Contains(out, "Hello") {
 		t.Errorf("bare payload did not render: %s", out)
 	}
 	if got := string(s.Items[0].Value); got != `{"value":"Hello"}` {
@@ -265,7 +265,7 @@ func TestOneFailingBlockLeavesTheRest(t *testing.T) {
 	s := streamfield.Schema[brokenSchema]{Items: []streamfield.TypedBlock{
 		item("limited"), item("broken"), item("removed"), item("limited"),
 	}}
-	if got := s.Content(); got != "ok ok " {
+	if got := s.HTML(); got != "ok ok " {
 		t.Errorf("content: %q", got)
 	}
 	_, err := s.RenderPublic(context.Background())

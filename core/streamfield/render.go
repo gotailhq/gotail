@@ -24,7 +24,7 @@ func RenderItems(ctx context.Context, items []TypedBlock, decode func(TypedBlock
 		b, err := decode(item)
 		if err == nil {
 			var out template.HTML
-			out, err = b.RenderPublic(ctx)
+			out, err = Render(ctx, b)
 			sb.WriteString(string(out))
 		}
 		if err != nil {
@@ -34,8 +34,28 @@ func RenderItems(ctx context.Context, items []TypedBlock, decode func(TypedBlock
 	return template.HTML(sb.String()), errors.Join(failed...)
 }
 
-// Content is RenderPublic for templates ({{.Body.Content}}). It logs the blocks that fail.
-func (s Schema[T]) Content() template.HTML {
+// Render is the HTML of a block: from the project's template for its type, or else its own.
+func Render(ctx context.Context, b Block) (template.HTML, error) {
+	if own := ResolversFrom(ctx).Block; own != nil {
+		if out, found, err := own(ctx, b); found {
+			return out, err
+		}
+	}
+	return b.RenderPublic(ctx)
+}
+
+// Data is {{.}} in that template: the block, or what its method TemplateData makes of it.
+func Data(ctx context.Context, b Block) (any, error) {
+	if d, ok := b.(interface {
+		TemplateData(ctx context.Context) (any, error)
+	}); ok {
+		return d.TemplateData(ctx)
+	}
+	return b, nil
+}
+
+// HTML is RenderPublic for templates: {{.Body.HTML}}. It logs the blocks that fail.
+func (s Schema[T]) HTML() template.HTML {
 	out, err := s.RenderPublic(context.Background())
 	if err != nil {
 		slog.Error("gotail: streamfield: blocks left out", "error", err)
@@ -67,12 +87,12 @@ type Resolvers struct {
 	PageInfo     func(ctx context.Context, pageID uint) (contentType string, live bool, err error)
 	DocumentType func(ctx context.Context, documentID uint) (mimeType string, err error)
 	ImageType    func(ctx context.Context, imageID uint) (mimeType string, err error)
+	Block        func(ctx context.Context, b Block) (html template.HTML, found bool, err error)
 }
 
 var defaultResolvers atomic.Pointer[Resolvers]
 
-// SetDefaultResolvers installs the process-wide resolvers. {{.Body.Content}} in a template
-// cannot receive others.
+// SetDefaultResolvers installs the process-wide resolvers, for all that a template prints.
 func SetDefaultResolvers(r Resolvers) { defaultResolvers.Store(&r) }
 
 type resolversKey struct{}

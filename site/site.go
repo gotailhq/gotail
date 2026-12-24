@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -45,6 +46,8 @@ type Handler struct {
 	embedded fs.FS
 	tags     sync.Map // name of an embedded static file -> its ETag
 	funcs    template.FuncMap
+	parts    sync.Map // path of a template that a block or snippet asked for
+	partsAt  atomic.Pointer[partsState]
 }
 
 // New builds the public site handler. staticDir is served at /static/.
@@ -199,7 +202,7 @@ func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, tmpl *pag
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(content)
+	sum := sha256.Sum256(append(content, h.partsStamp()...))
 	return fmt.Sprintf("page:%x:%s:%s", sum[:8], tmpl.stamp, h.pages.SiteStamp(ctx))
 }
 

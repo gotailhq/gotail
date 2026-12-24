@@ -256,8 +256,8 @@ func TestStructBlock(t *testing.T) {
 		t.Errorf("valid struct rejected: %v", err)
 	}
 	out, err := proto.RenderPublic(context.Background())
-	if err != nil || out != "" {
-		t.Errorf("struct should render empty, got %q, %v", out, err)
+	if want := `<div class="blog_card"><div class="title">Hello</div><div class="published">2024-05-01T10:00:00Z</div></div>`; err != nil || string(out) != want {
+		t.Errorf("a struct gives %s, %v", out, err)
 	}
 
 	bad, _ := streamfield.LookupBlock("blog_card")

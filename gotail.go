@@ -650,16 +650,6 @@ func (a *App) rebuildSearchIndex() {
 // mountPublicSite always mounts media and static files. It mounts pages, the sitemap and
 // robots.txt only when a registered page type has a template.
 func (a *App) mountPublicSite() {
-	// Process-wide: {{.Body.Content}} in a template cannot carry a request context.
-	streamfield.SetDefaultResolvers(streamfield.Resolvers{
-		Media:        a.mediaStore.Picture,
-		Document:     a.resolveDocument,
-		Snippet:      a.renderSnippet,
-		Page:         a.resolvePageURL,
-		PageInfo:     a.resolvePageInfo,
-		DocumentType: a.resolveDocumentType,
-		ImageType:    a.resolveImageType,
-	})
 	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir).UseCache(a.appCache).
 		UseFavicon(adminFavicon()).
 		UseEmbedded(a.cfg.Embed).
@@ -673,6 +663,17 @@ func (a *App) mountPublicSite() {
 		h.RegisterAssets(a.mux)
 	}
 	a.siteH = h
+	// Process-wide: what a template prints has no request context.
+	streamfield.SetDefaultResolvers(streamfield.Resolvers{
+		Media:        a.mediaStore.Picture,
+		Document:     a.resolveDocument,
+		Snippet:      a.renderSnippet,
+		Page:         a.resolvePageURL,
+		PageInfo:     a.resolvePageInfo,
+		DocumentType: a.resolveDocumentType,
+		ImageType:    a.resolveImageType,
+		Block:        h.RenderBlock,
+	})
 }
 
 // HasPublicSite reports whether a page type has a template, so that Setup mounted the site.
@@ -686,16 +687,15 @@ func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, err
 	return doc.URL(), doc.Title, nil
 }
 
-func (a *App) renderSnippet(ctx context.Context, typ string, id uint) (template.HTML, error) {
-	reg, ok := snippet.LookupSnippet(typ)
-	if !ok {
-		return "", fmt.Errorf("unknown snippet type %q", typ)
+func (a *App) renderSnippet(_ context.Context, table string, id uint) (template.HTML, error) {
+	row, err := snippet.Find(table, id)
+	if err != nil {
+		return "", err
 	}
-	inst := reg.New()
-	if err := lookup.First(a.db.WithContext(ctx), inst, id); err != nil {
-		return "", fmt.Errorf("loading snippet: %w", err)
+	if out, found, err := a.siteH.RenderSnippet(table, row); found {
+		return out, err
 	}
-	return snippet.RenderHTML(inst), nil
+	return snippet.RenderHTML(row), nil
 }
 
 func (a *App) resolvePageInfo(ctx context.Context, id uint) (string, bool, error) {

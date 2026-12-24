@@ -3,6 +3,7 @@ package snippet
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"sync/atomic"
 
@@ -30,6 +31,24 @@ func (r Ref[T]) Get() (out T, err error) {
 		err = nil
 	}
 	return out, err
+}
+
+// Find loads one snippet of a registered type, as a pointer to it.
+func Find(table string, id uint) (any, error) {
+	reg, ok := LookupSnippet(table)
+	db := defaultDB.Load()
+	if !ok || db == nil {
+		return nil, fmt.Errorf("snippet: no registered type has the table %q", table)
+	}
+	row := reg.New()
+	return row, lookup.First(*db, row, id)
+}
+
+func Empty(table string) any {
+	if reg, ok := LookupSnippet(table); ok {
+		return reg.New()
+	}
+	return nil
 }
 
 func (r Ref[T]) ID() uint { return uint(r) }

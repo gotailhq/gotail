@@ -114,7 +114,7 @@ var blocksTemplatePath string
 
 func TestSavedBlocksReachThePublicPage(t *testing.T) {
 	blocksTemplatePath = filepath.Join(t.TempDir(), "blocks.html")
-	if err := os.WriteFile(blocksTemplatePath, []byte(`<main>{{.Body.Content}}</main>`), 0o644); err != nil {
+	if err := os.WriteFile(blocksTemplatePath, []byte(`<main>{{.Body.HTML}}</main>`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := newEnv(t, &blocksPage{})

@@ -3,6 +3,8 @@ package tests
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"html"
 	"html/template"
 	"image"
@@ -18,6 +20,8 @@ import (
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
 	"github.com/gotailhq/gotail/core/snippet"
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
@@ -220,5 +224,71 @@ func TestTemplateFuncs(t *testing.T) {
 	}
 	if code, body := site.visit("/nowhere"); code != 404 || body != "GONE" {
 		t.Errorf("a visitor of a missing page gets %d %q", code, body)
+	}
+}
+
+type longread struct {
+	page.BasePage `gorm:"embedded"`
+	Body          streamfield.Schema[longreadBody] `json:"body"`
+}
+
+func (longread) ContentType() string          { return "news.Longread" }
+func (longread) TemplatePath() string         { return "templates/longread.html" }
+func (longread) AllowedParentTypes() []string { return nil }
+func (longread) AllowedChildTypes() []string  { return nil }
+
+type longreadBody struct{}
+
+var longreadBlocks []streamfield.Block
+
+func (longreadBody) Blocks() []streamfield.Block { return longreadBlocks }
+
+func TestBlocksWithTemplates(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&author{})
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	byline := blocks.RegisterSnippetChooser("byline", &author{})
+	card := blocks.RegisterStructBlock("struct.card",
+		blocks.StructField{Name: "text", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "big", Block: blocks.BooleanBlock{}},
+		blocks.StructField{Name: "day", Block: blocks.DateBlock{}},
+		blocks.StructField{Name: "by", Block: byline},
+		blocks.StructField{Name: "photo", Block: blocks.ImageChooserBlock{}},
+		blocks.StructField{Name: "more", Block: blocks.PageChooserBlock{}},
+	)
+	plain := blocks.RegisterStructBlock("struct.fact", blocks.StructField{Name: "text", Block: blocks.CharBlock{}}, blocks.StructField{Name: "big", Block: blocks.BooleanBlock{}})
+	longreadBlocks = []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.CharBlock{}, blocks.ImageChooserBlock{}, byline, card, plain}
+
+	site := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
+		"longread.html":             `{{.Body.HTML}}`,
+		"blocks/block_quote.html":   `<q>{{shout .Content}}</q>`,
+		"blocks/struct.card.html":   `<i{{if .big}} big{{end}}>{{.text}} {{.day.Format "2 January"}} {{.by.Name}} {{with .more}}{{.URL}}{{end}}{{.photo.HTML "width-10"}}</i>`,
+		"snippets/authors.html":     `<b>{{.Name}}</b>`,
+		"blocks/image_chooser.html": `<figure>{{.HTML}}</figure>`,
+	}, &longread{})
+	ada := author{Name: "Ada"}
+	if err := site.DB().Create(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	story := &longread{}
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[
+		{"type":"block_quote","value":{"content":"ahoy"}},
+		{"type":"char","value":"a & b"},
+		{"type":"image_chooser","value":0},
+		{"type":"byline","value":{"snippet_type":"authors","snippet_id":%d}},
+		{"type":"struct.card","value":{"text":"<Hi>","big":true,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
+		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31"}},
+		{"type":"struct.fact","value":{"text":"42 & more","big":true}}
+	]}`, ada.ID, ada.ID, site.home.ID), &story.Body); err != nil {
+		t.Fatal(err)
+	}
+	site.publish(site.home, "long", story)
+	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 30 October Ada /</i>` + `<i>Ho 31 October  </i>` +
+		`<div class="fact"><div class="text">42 &amp; more</div></div>`
+	if code, body := site.visit("/long"); code != 200 || body != want {
+		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
 	}
 }

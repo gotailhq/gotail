@@ -18,7 +18,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/microcosm-cc/bluemonday"
@@ -96,7 +95,6 @@ func (b CharBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
 
-// TextBlock is a long text field with no length limit.
 type TextBlock struct {
 	Value string `json:"value"`
 }
@@ -113,7 +111,6 @@ func (b TextBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 
 var emailRe = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 
-// EmailBlock is a validated email address field.
 type EmailBlock struct {
 	Value string `json:"value"`
 }
@@ -136,7 +133,6 @@ func (b EmailBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
 }
 
-// IntegerBlock is a signed 64-bit integer field.
 type IntegerBlock struct {
 	Value int64 `json:"value"`
 }
@@ -151,7 +147,6 @@ func (b IntegerBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(strconv.FormatInt(b.Value, 10)), nil
 }
 
-// FloatBlock is an IEEE-754 float field.
 type FloatBlock struct {
 	Value float64 `json:"value"`
 }
@@ -312,7 +307,6 @@ func (b URLBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(b.Value), html.EscapeString(b.Value))), nil
 }
 
-// BooleanBlock is a true/false field.
 type BooleanBlock struct {
 	Value bool `json:"value"`
 }
@@ -344,7 +338,7 @@ func (b DateBlock) Validate() error {
 	if b.Value == "" {
 		return nil
 	}
-	if _, err := time.Parse("2006-01-02", b.Value); err != nil {
+	if timeIn(b.Value, dateLayouts).IsZero() {
 		return fmt.Errorf("“%s” is not a date such as 2026-01-31", b.Value)
 	}
 	return nil
@@ -367,12 +361,10 @@ func (b TimeBlock) Validate() error {
 	if b.Value == "" {
 		return nil
 	}
-	for _, layout := range []string{"15:04:05", "15:04"} {
-		if _, err := time.Parse(layout, b.Value); err == nil {
-			return nil
-		}
+	if timeIn(b.Value, timeLayouts).IsZero() {
+		return fmt.Errorf("“%s” is not a time such as 14:30", b.Value)
 	}
-	return fmt.Errorf("“%s” is not a time such as 14:30", b.Value)
+	return nil
 }
 func (b TimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
@@ -392,12 +384,10 @@ func (b DateTimeBlock) Validate() error {
 	if b.Value == "" {
 		return nil
 	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04"} {
-		if _, err := time.Parse(layout, b.Value); err == nil {
-			return nil
-		}
+	if timeIn(b.Value, dateTimeLayouts).IsZero() {
+		return fmt.Errorf("“%s” is not a date and time such as 2026-01-31T14:30", b.Value)
 	}
-	return fmt.Errorf("“%s” is not a date and time such as 2026-01-31T14:30", b.Value)
+	return nil
 }
 func (b DateTimeBlock) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(b.Value)), nil
@@ -494,7 +484,6 @@ func (b BlockQuoteBlock) RenderPublic(_ context.Context) (template.HTML, error) 
 	return template.HTML(out + "</blockquote>"), nil
 }
 
-// ChoiceOption is one selectable value of a choice block.
 type ChoiceOption struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
@@ -523,12 +512,7 @@ func (c *choiceInstance) Validate() error {
 	return fmt.Errorf("“%s” is not one of the choices", c.Value)
 }
 func (c *choiceInstance) RenderPublic(_ context.Context) (template.HTML, error) {
-	for _, o := range c.Options {
-		if o.Value == c.Value {
-			return template.HTML(html.EscapeString(o.Label)), nil
-		}
-	}
-	return "", nil
+	return template.HTML(html.EscapeString(c.chosen(c.Value).Label)), nil
 }
 
 // RegisterChoiceBlock registers a single choice block with the given options.
@@ -743,9 +727,27 @@ func (s *structInstance) Validate() error {
 	return nil
 }
 
-// RenderPublic renders nothing: a struct block only holds data.
-func (s *structInstance) RenderPublic(_ context.Context) (template.HTML, error) {
-	return "", nil
+// RenderPublic puts each field but yes and no into an element with its name as the class.
+func (s *structInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
+	var out strings.Builder
+	var failed []error
+	for _, f := range s.fields {
+		b, err := streamfield.Decode(f.Block, s.vals[f.Name])
+		if _, flag := b.(*BooleanBlock); err == nil && !flag {
+			var shown template.HTML
+			if shown, err = streamfield.Render(ctx, b); shown != "" {
+				fmt.Fprintf(&out, `<div class="%s">%s</div>`, html.EscapeString(f.Name), shown)
+			}
+		}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", f.Name, err))
+		}
+	}
+	if out.Len() == 0 {
+		return "", errors.Join(failed...)
+	}
+	name := s.typeID[strings.LastIndexByte(s.typeID, '.')+1:]
+	return template.HTML(fmt.Sprintf(`<div class="%s">%s</div>`, html.EscapeString(name), out.String())), errors.Join(failed...)
 }
 
 // RegisterStructBlock registers a named group of fields. It panics if a field's
@@ -860,7 +862,6 @@ func RegisterStreamBlock(typeID string, allowed ...streamfield.Block) streamfiel
 	return inst
 }
 
-// PageChooserBlock references a page by ID.
 type PageChooserBlock struct {
 	PageID uint `json:"page_id"`
 }
@@ -886,7 +887,6 @@ func (b PageChooserBlock) RenderPublic(ctx context.Context) (template.HTML, erro
 	return template.HTML(fmt.Sprintf(`<a class="page-link" href="%s">View page</a>`, html.EscapeString(href))), nil
 }
 
-// DocumentChooserBlock references a media library document by ID.
 type DocumentChooserBlock struct {
 	DocumentID uint `json:"document_id"`
 }
@@ -916,7 +916,6 @@ func (b DocumentChooserBlock) RenderPublic(ctx context.Context) (template.HTML, 
 	return template.HTML(fmt.Sprintf(`<a class="document-link" href="%s">%s</a>`, html.EscapeString(href), html.EscapeString(label))), nil
 }
 
-// ImageChooserBlock references a media library image by ID.
 type ImageChooserBlock struct {
 	ImageID uint `json:"image_id"`
 }
@@ -1037,8 +1036,14 @@ func embedSrc(raw string) (string, bool) {
 	}
 }
 
+// Player is the address of the video in the player of YouTube or Vimeo, or "".
+func (b EmbedBlock) Player() string {
+	src, _ := embedSrc(b.URL)
+	return src
+}
+
 func (b EmbedBlock) RenderPublic(_ context.Context) (template.HTML, error) {
-	if src, ok := embedSrc(b.URL); ok {
+	if src := b.Player(); src != "" {
 		return template.HTML(fmt.Sprintf(
 			`<iframe class="embed" src="%s" width="560" height="315" frameborder="0" allowfullscreen></iframe>`,
 			html.EscapeString(src))), nil
