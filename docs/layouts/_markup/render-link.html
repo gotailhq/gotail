@@ -2,8 +2,11 @@
        A link to a picture beside the page offers it to take home. */ -}}
 {{- $url := urls.Parse .Destination }}{{ $to := .Destination }}{{ $page := .PageInner -}}
 {{- with $page.Resources.Get .Destination -}}
-{{- $small := . }}{{ $size := "" }}{{ if ne .MediaType.SubType "svg" }}{{ $small = .Fit "240x150 q90" }}{{ $size = printf "%d x %d, " .Width .Height }}{{ end -}}
-<a class="take" href="{{ .RelPermalink }}" download><img src="{{ $small.RelPermalink }}" alt="" width="{{ $small.Width }}" height="{{ $small.Height }}" loading="lazy"><span><b>{{ $.Text }}</b> {{ $size }}{{ math.Ceil (div (os.Stat (path.Join "content" $page.File.Dir .Name)).Size 1024.0) }} KB</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-4.5 5 5 5-5M5 20h14"/></svg></a>
+{{- $about := printf "%v KB" (math.Ceil (div (os.Stat (path.Join "content" $page.File.Dir .Name)).Size 1024.0)) -}}
+<a class="take" href="{{ .RelPermalink }}" download>
+{{- if eq .MediaType.SubType "svg" }}<img src="{{ .RelPermalink }}" alt="" width="150" height="150" loading="lazy">
+{{- else }}{{ $about = printf "%d x %d, %s" .Width .Height $about }}{{ with .Fit "240x150 q90" }}<img src="{{ .RelPermalink }}" alt="" width="{{ .Width }}" height="{{ .Height }}" loading="lazy">{{ end }}
+{{- end }}<span><b>{{ $.Text }}</b> {{ $about }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-4.5 5 5 5-5M5 20h14"/></svg></a>
 {{- else -}}
 {{- if and (not $url.IsAbs) $url.Path -}}
   {{- with $page.GetPage (strings.TrimSuffix ".md" $url.Path) -}}

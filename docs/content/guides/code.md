@@ -72,14 +72,16 @@ func hours() (models.OpeningHours, error) {
 ```
 
 ```go-html-template
-{{with hours}}<p>Weekdays {{.Weekdays}}, Sundays {{.Sundays}}</p>{{end}}
+{{with hours}}{{if .Weekdays}}
+<p>Weekdays {{.Weekdays}}, Sundays {{.Sundays}}</p>
+{{end}}{{end}}
 ```
 
-Until somebody has saved the form there is no row, and the fields are empty.
+Until somebody has saved the form, the fields are empty, and the `if` hides the line.
 
 ## Let visitors search
 
-The search of the admin can also serve your visitors. It knows every text on a page, blocks included, and it finds drafts, too. So show only what is `Live`:
+The search of the admin can also serve your visitors. It knows every text on a page, blocks included. Because it belongs to the admin, it also finds drafts, unless you ask for what is `Live`:
 
 ```go {file="models/search.go"}
 package models
@@ -111,13 +113,9 @@ func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
 	if context.Words == "" {
 		return context, nil
 	}
-	stories := search.SearchOptions{ContentTypes: []string{"models.Story"}, Limit: 20}
+	stories := search.SearchOptions{ContentTypes: []string{"models.Story"}, Live: true, Limit: 20}
 	found, err := gotail.GetApp().Search().Search(visit.Context(), context.Words, stories)
-	for _, hit := range found {
-		if hit.Live {
-			context.Found = append(context.Found, hit)
-		}
-	}
+	context.Found = found
 	return context, err
 }
 ```
@@ -152,16 +150,19 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
 
 	"harbour/models"
 )
 
 type oldStory struct {
-	Title, Slug, Summary string
-	Date                 time.Time
+	Title, Slug, Summary, HTML string
+	Date                       time.Time
 }
 
 func importStory(app *gotail.App, old oldStory) error {
@@ -172,14 +173,21 @@ func importStory(app *gotail.App, old oldStory) error {
 	}
 	story := &models.Story{Summary: old.Summary, Date: old.Date}
 	story.Title, story.Slug = old.Title, old.Slug
-	if err := app.Pages().CreatePage(ctx, home, story); err != nil {
+	if err := story.Body.Append(blocks.RichTextBlock{HTML: old.HTML}); err != nil {
+		return err
+	}
+	err = app.Pages().CreatePage(ctx, home, story)
+	if errors.Is(err, page.ErrSlugTaken) {
+		return nil // it is here already
+	}
+	if err != nil {
 		return err
 	}
 	return app.Pages().Publish(ctx, story)
 }
 ```
 
-Call it after `app.Setup()`. Without `Publish` the story is a draft, and somebody can look at it first. Its history begins with the first save in the admin.
+Call it after `app.Setup()`. A story that is here already stays as it is, so it does no harm when your program starts again. Without `Publish` the story is a draft, and somebody can look at it first. Its history begins with the first save in the admin.
 
 Snippets and settings have no such rules, so there you use GORM for everything. Afterwards, `app.ReloadSite()` shows the change to visitors at once, otherwise it takes up to a minute. And `app.Search().IndexSnippet(ctx, "authors", author.ID)` lets the search find an author that is new.
 

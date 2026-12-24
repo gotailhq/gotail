@@ -34,6 +34,8 @@ if ($(".which")) {
     const before = button.getBoundingClientRect().top, box = button.closest("[data-for]");
     page.dataset.router = button.value; press();
     try { localStorage.router = button.value; } catch { /* then it is for this visit */ }
+    const at = new URL(location);
+    if (at.searchParams.has("router")) { at.searchParams.set("router", button.value); history.replaceState(null, "", at); }
     if (!box) return;
     const now = $(`button[value="${button.value}"]`, same(box, button.value));
     scrollBy({ top: now.getBoundingClientRect().top - before, behavior: "instant" }); now.focus({ preventScroll: true });
