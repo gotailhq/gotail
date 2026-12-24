@@ -7,8 +7,11 @@ import (
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
@@ -35,11 +38,16 @@ func newMediaEnv(t *testing.T, storage media.StorageBackend) (*media.Store, func
 
 // A deleted file's name is free again, so the same URL can come to mean another file.
 func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
-	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
+	dir := t.TempDir()
+	store, get := newMediaEnv(t, media.NewLocalBackend(dir))
 	ctx := context.Background()
 
 	img, err := store.UploadImage(ctx, media.Image{Title: "pic"}, bytes.NewReader(makeJPEG(t, 8, 8)))
 	if err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, img.File), before, before); err != nil {
 		t.Fatal(err)
 	}
 	first := get(img.File)
