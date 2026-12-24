@@ -31,7 +31,7 @@ export function PrimitiveEditor({
             <Switch.Control>
               <Switch.Thumb />
             </Switch.Control>
-            Value
+            {value ? "Yes" : "No"}
           </Switch.Content>
         </Switch>
       );

@@ -1,4 +1,5 @@
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { openAdmin } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
@@ -32,4 +33,14 @@ it("a field does not ask for what the account may not see", async () => {
   expect(screen.getByText("Image #7")).toBeInTheDocument();
   expect(screen.getByText("Snippet #7")).toBeInTheDocument();
   expect(asked.flat()).toEqual([]);
+});
+
+it("the place to drop a file is in proper English", async () => {
+  answer("get", "/media", { images: [], total: 0 });
+  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/pages", { rows: [], total: 0 });
+  answer("get", "/snippets/authors", { rows: [], total: 0 });
+  await openPage();
+  await userEvent.click(await screen.findByRole("button", { name: "Change image" }));
+  expect(await screen.findByText("Drag an image here, or choose a file")).toBeInTheDocument();
 });

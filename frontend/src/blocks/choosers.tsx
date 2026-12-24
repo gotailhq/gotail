@@ -190,9 +190,9 @@ function MediaUploadPanel({
               <span className="text-muted">({fileSize(file.size)})</span>
             </>
           ) : formats.length > 0 ? (
-            `Drag a ${noun} here, or choose a file (${formats.join(", ")} only)`
+            `Drag ${isDoc ? "a" : "an"} ${noun} here, or choose a file (${formats.join(", ")} only)`
           ) : (
-            `Drag a ${noun} here, or choose a file`
+            `Drag ${isDoc ? "a" : "an"} ${noun} here, or choose a file`
           )}
         </p>
         <label htmlFor={`chooser-file-${kind}`} className="cursor-pointer text-sm font-medium text-accent-soft-foreground hover:underline">
