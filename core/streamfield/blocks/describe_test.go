@@ -37,7 +37,7 @@ func TestDescribeBlocks(t *testing.T) {
 		"email":            "email",
 		"integer":          "number",
 		"float":            "number",
-		"decimal":          "number",
+		"decimal":          "decimal",
 		"regex":            "regex",
 		"url":              "url",
 		"boolean":          "checkbox",

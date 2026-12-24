@@ -24,6 +24,10 @@ export function PrimitiveEditor({
       return <TextArea aria-label={name} className="min-h-24 w-full" value={s} onChange={(e) => onChange(e.target.value)} />;
     case "number":
       return <NumberControl value={value} onChange={onChange} min={view?.min} max={view?.max} step={view?.step} name={name} />;
+    case "decimal": { // as text, because a number loses the zeros at its end
+      const point = (text: string) => ((1.5).toLocaleString().includes(",") ? text.replace(",", ".") : text);
+      return <Input aria-label={name} inputMode="decimal" className="w-full" value={String(value ?? "")} onChange={(e) => onChange(point(e.target.value))} />;
+    }
     case "checkbox":
       return (
         <Switch aria-label={name} isSelected={!!value} onChange={(b) => onChange(b)}>

@@ -157,6 +157,9 @@ func (n *numberInstance) RenderPublic(_ context.Context) (template.HTML, error) 
 
 func (n *numberInstance) Describe() streamfield.BlockView {
 	v := metaView(n, "number")
+	if n.kind == NumberDecimal {
+		v.Kind = "decimal"
+	}
 	v.Min = n.Params.Min
 	v.Max = n.Params.Max
 	v.Step = n.Params.Step

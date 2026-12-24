@@ -42,6 +42,7 @@ export function BlockEditor({
     case "regex":
     case "textarea":
     case "number":
+    case "decimal":
     case "checkbox":
     case "date":
     case "time":

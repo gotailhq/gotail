@@ -19,7 +19,7 @@ type BlockField struct {
 }
 
 // BlockView describes one block type for the admin UI. Kind selects the editor:
-// text, email, url, regex, textarea, number, checkbox, date, time, datetime,
+// text, email, url, regex, textarea, number, decimal, checkbox, date, time, datetime,
 // rich_text, raw_html, embed, choice, multi_choice, page_chooser, document_chooser,
 // image_chooser, snippet_chooser, struct, stream or raw_json.
 type BlockView struct {

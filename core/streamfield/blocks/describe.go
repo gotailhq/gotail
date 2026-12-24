@@ -41,7 +41,7 @@ func (b FloatBlock) Describe() streamfield.BlockView {
 }
 
 func (b DecimalBlock) Describe() streamfield.BlockView {
-	return metaView(b, "number")
+	return metaView(b, "decimal")
 }
 
 func (b RegexBlock) Describe() streamfield.BlockView {
