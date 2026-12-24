@@ -5,18 +5,15 @@ const email = "media@example.com";
 type Account = { id: number; session: BrowserContextOptions["storageState"] };
 
 // page is signed in as an account whose group may only see the media.
-const test = base.extend<object, { account: Account }>({
-  account: [
-    async ({ playwright, site, admin }, use) => {
-      const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
-      const cms = new CMS(request);
-      await cms.send("POST", "/roles", { name: "media-only", permissions: ["admin:access", "media:view"] });
-      const { id } = await cms.send("POST", "/users", { email, password: "secret123", role: "media-only", is_active: "1" });
-      await request.dispose();
-      await use({ id, session: await site.signIn(email) });
-    },
-    { scope: "worker" },
-  ],
+const test = base.extend<{ account: Account }>({
+  account: async ({ playwright, site, admin }, use) => {
+    const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
+    const cms = new CMS(request);
+    await cms.send("POST", "/roles", { name: "media-only", permissions: ["admin:access", "media:view"] });
+    const { id } = await cms.send("POST", "/users", { email, password: "secret123", role: "media-only", is_active: "1" });
+    await request.dispose();
+    await use({ id, session: await site.signIn(email) });
+  },
   storageState: async ({ account }, use) => use(account.session),
 });
 
@@ -70,23 +67,19 @@ test("somebody who may publish but not edit gets only the publishing buttons", a
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Page published")).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish changes" })).toBeDisabled();
-  await new CMS(request).send("PUT", "/roles/media-only", { name: "media-only", permissions: ["admin:access", "media:view"] });
   await request.dispose();
 });
 
-const viewer = base.extend<object, { looking: BrowserContextOptions["storageState"] }>({
-  looking: [
-    async ({ playwright, site, admin }, use) => {
-      const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
-      const cms = new CMS(request);
-      await cms.send("POST", "/users", { email: "viewer@example.com", password: "secret123", role: "viewer", is_active: "1" });
-      await cms.send("POST", "/redirects", { site: "1", old_path: "/old", url: "https://example.com" });
-      await cms.snippet("authors", { Name: "Seen" });
-      await request.dispose();
-      await use(await site.signIn("viewer@example.com"));
-    },
-    { scope: "worker" },
-  ],
+const viewer = base.extend<{ looking: BrowserContextOptions["storageState"] }>({
+  looking: async ({ playwright, site, admin }, use) => {
+    const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
+    const cms = new CMS(request);
+    await cms.send("POST", "/users", { email: "viewer@example.com", password: "secret123", role: "viewer", is_active: "1" });
+    await cms.send("POST", "/redirects", { site: "1", old_path: "/old", url: "https://example.com" });
+    await cms.snippet("authors", { Name: "Seen" });
+    await request.dispose();
+    await use(await site.signIn("viewer@example.com"));
+  },
   storageState: async ({ looking }, use) => use(looking),
 });
 

@@ -126,7 +126,7 @@ func main() {
 	flag.Parse()
 	dir, err := os.MkdirTemp("", "gotail-uitest-")
 	check(err)
-	db, err := gorm.Open(sqlite.Open(filepath.Join(dir, "site.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(sqlite.Open(filepath.Join(dir, "site.db")+"?_pragma=synchronous(0)"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	check(err)
 	name, logo := "", ""
 	if *branded {

@@ -3,7 +3,7 @@ import type { SiteOptions } from "./e2e/site";
 
 const patience = process.env.CI ? 3 : 1; // the machines of GitHub have two processors
 
-export default defineConfig<object, SiteOptions>({
+export default defineConfig<SiteOptions>({
   testDir: "e2e",
   outputDir: ".tmp/playwright",
   globalSetup: "./e2e/build-site.ts",

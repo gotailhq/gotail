@@ -1,5 +1,5 @@
-// The test object of the browser tests. Every worker has a site of its own, so a test may
-// change anything. page is signed in as a superuser.
+// The test object of the browser tests. Every test has a site of its own, so it may change
+// anything, and finds nothing that another one has left. page is signed in as a superuser.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { resolve } from "node:path";
@@ -15,34 +15,31 @@ type Site = { url: string; signIn: (email: string, password?: string) => Promise
 
 export const SIGNED_OUT = { cookies: [], origins: [] };
 
-type Fixtures = { cms: CMS; pageErrors: string[] };
+type Fixtures = SiteOptions & { site: Site; admin: Session; cms: CMS; pageErrors: string[] };
 
-export const test = base.extend<Fixtures, SiteOptions & { site: Site; admin: Session }>({
-  siteFlags: [[], { option: true, scope: "worker" }],
+export const test = base.extend<Fixtures>({
+  siteFlags: [[], { option: true }],
 
-  site: [
-    async ({ siteFlags }, use) => {
-      const child = spawn(process.env.GOTAIL_SITE!, siteFlags, { cwd: resolve(import.meta.dirname, "../..") });
-      child.stderr.pipe(process.stderr);
-      const [line] = await once(child.stdout, "data");
-      const url = String(line).trim();
-      await use({
-        url,
-        signIn: async (email, password = "secret123") => {
-          const api = await request.newContext({ baseURL: url });
-          await expect(await api.post("/admin/api/login", { data: { email, password } })).toBeOK();
-          const session = await api.storageState();
-          await api.dispose();
-          return session;
-        },
-      });
-      child.stdin.end(); // the site stops and removes its files
-      await once(child, "exit");
-    },
-    { scope: "worker" },
-  ],
+  site: async ({ siteFlags }, use) => {
+    const child = spawn(process.env.GOTAIL_SITE!, siteFlags, { cwd: resolve(import.meta.dirname, "../..") });
+    child.stderr.pipe(process.stderr);
+    const [line] = await once(child.stdout, "data");
+    const url = String(line).trim();
+    await use({
+      url,
+      signIn: async (email, password = "secret123") => {
+        const api = await request.newContext({ baseURL: url });
+        await expect(await api.post("/admin/api/login", { data: { email, password } })).toBeOK();
+        const session = await api.storageState();
+        await api.dispose();
+        return session;
+      },
+    });
+    child.stdin.end(); // the site stops and removes its files
+    await once(child, "exit");
+  },
 
-  admin: [async ({ site }, use) => use(await site.signIn("admin@example.com")), { scope: "worker" }],
+  admin: async ({ site }, use) => use(await site.signIn("admin@example.com")),
 
   baseURL: async ({ site }, use) => use(`${site.url}/admin/`),
   storageState: async ({ admin }, use) => use(admin),
