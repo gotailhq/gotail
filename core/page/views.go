@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
@@ -14,8 +15,7 @@ const (
 	viewJoin   = "x.base_id = p.id"
 )
 
-// ViewName returns the read view of contentType, e.g. "page_blog_article_page", or "" when
-// the type has no extra fields.
+// ViewName is the read view of a type with fields of its own, such as "page_blog_article_page".
 func ViewName(contentType string) string {
 	m, ok := lookupExtras(contentType)
 	if !ok {
@@ -37,8 +37,7 @@ func AllViewNames() map[string]string {
 	return out
 }
 
-// CreateViews keeps one read-only view per page type with extra fields. The view joins
-// "pages" with the type's own table, so plain GORM can read both as one.
+// CreateViews keeps a read-only view per type, which joins "pages" with the type's own table.
 func CreateViews(db *gorm.DB) error {
 	existing, err := managedViews(db)
 	if err != nil {
@@ -64,6 +63,42 @@ func CreateViews(db *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+// typeReader is a GORM plugin that sends queries on a page type to its view.
+type typeReader struct{}
+
+// ReadTypes lets db read page types with all their fields: db.Find(&stories).
+func ReadTypes(db *gorm.DB) error {
+	if db.Plugins[typeReader{}.Name()] != nil {
+		return nil
+	}
+	return db.Use(typeReader{})
+}
+
+func (typeReader) Name() string { return "gotail:page_types" }
+
+func (r typeReader) Initialize(db *gorm.DB) error {
+	if err := db.Callback().Query().Before("gorm:query").Register(r.Name(), r.read); err != nil {
+		return err
+	}
+	return db.Callback().Row().Before("gorm:row").Register(r.Name(), r.read)
+}
+
+func (typeReader) read(db *gorm.DB) {
+	stmt := db.Statement
+	if stmt.Schema == nil || stmt.TableExpr != nil || stmt.Table != (BasePage{}).TableName() {
+		return
+	}
+	p, ok := reflect.New(stmt.Schema.ModelType).Interface().(PageInterface)
+	if !ok {
+		return
+	}
+	if view := ViewName(p.ContentType()); view != "" {
+		stmt.Table = view
+	} else if _, ok := LookupPageType(p.ContentType()); ok {
+		stmt.TableExpr = &clause.Expr{SQL: "(SELECT * FROM pages WHERE content_type = ?) AS pages", Vars: []any{p.ContentType()}}
+	}
 }
 
 func createView(db *gorm.DB, create, view, query string) error {

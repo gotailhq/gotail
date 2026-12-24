@@ -221,6 +221,9 @@ func New(cfg Config) (*App, error) {
 	if cfg.DB, err = cfg.database(); err != nil {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
+	if err := page.ReadTypes(cfg.DB); err != nil {
+		return nil, fmt.Errorf("gotail: %w", err)
+	}
 	// PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
 	db := cfg.DB.Session(&gorm.Session{QueryFields: true})
 

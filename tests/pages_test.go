@@ -477,3 +477,76 @@ func TestAProjectBringsItsOwnRichText(t *testing.T) {
 		}
 	}
 }
+
+type story struct {
+	page.BasePage `gorm:"embedded"`
+	Summary       string `json:"summary"`
+}
+
+func (story) ContentType() string          { return "news.Story" }
+func (story) TemplatePath() string         { return "" }
+func (story) AllowedParentTypes() []string { return nil }
+func (story) AllowedChildTypes() []string  { return nil }
+
+type plainPage struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (plainPage) ContentType() string          { return "news.Plain" }
+func (plainPage) TemplatePath() string         { return "" }
+func (plainPage) AllowedParentTypes() []string { return nil }
+func (plainPage) AllowedChildTypes() []string  { return nil }
+
+func TestPlainGormReadsPageTypes(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start(t, db, &plainPage{}, &story{}) // the home page is a plain one
+	ctx, pages := context.Background(), page.NewStore(db)
+	root, err := pages.GetPageByPath(ctx, page.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"b", "a", "c"} {
+		s := &story{Summary: "about " + name}
+		s.Title, s.Slug = name, name
+		if err := pages.CreatePage(ctx, root, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := &plainPage{}
+	other.Title, other.Slug = "plain", "plain"
+	if err := pages.CreatePage(ctx, root, other); err != nil {
+		t.Fatal(err)
+	}
+
+	var stories []story
+	if err := db.Where("title <> ?", "c").Order("summary DESC").Find(&stories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(stories) != 2 || stories[0].Title != "b" || stories[0].Summary != "about b" {
+		t.Errorf("Find gives %+v", stories)
+	}
+	var first, taken story
+	if err := db.First(&first, "summary = ?", "about c").Error; err != nil || first.Title != "c" {
+		t.Errorf("First gives %q, %v", first.Title, err)
+	}
+	if err := db.Where(&story{Summary: "about a"}).Take(&taken, "title = ?", "a").Error; err != nil || taken.Summary != "about a" {
+		t.Errorf("Take gives %q, %v", taken.Summary, err)
+	}
+	var names []string
+	if err := db.Model(&story{}).Order("summary").Pluck("summary", &names).Error; err != nil || strings.Join(names, ",") != "about a,about b,about c" {
+		t.Errorf("Pluck gives %v, %v", names, err)
+	}
+	rows, err := db.Model(&story{}).Select("summary").Rows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+
+	var n int64
+	if err := db.Model(&plainPage{}).Where("title = ?", "a").Or("title <> ?", "a").Count(&n).Error; err != nil || n != 2 {
+		t.Errorf("%d plain pages, %v; want 2", n, err)
+	}
+	if err := db.Model(&page.BasePage{}).Where("depth > 0").Count(&n).Error; err != nil || n != 5 {
+		t.Errorf("%d pages of any type, %v; want 5", n, err)
+	}
+}
