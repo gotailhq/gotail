@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"github.com/gotailhq/gotail"
 	"github.com/gotailhq/gotail/core/cache"
 	"github.com/gotailhq/gotail/core/media"
@@ -17,13 +19,18 @@ import (
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
-// newCacheEnv returns an app, a store and the page the default site points at.
 func newCacheEnv(t *testing.T) (*gotail.App, *page.Store, *page.BasePage) {
+	t.Helper()
+	return newEnvOn(t, testutil.NewMemoryDB(t))
+}
+
+// newEnvOn returns an app on db, a store and the page the default site points at.
+func newEnvOn(t *testing.T, db *gorm.DB) (*gotail.App, *page.Store, *page.BasePage) {
 	t.Helper()
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
 
-	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, SiteName: "Cache"})
+	app, err := gotail.New(gotail.Config{DB: db, SecretKey: testutil.SecretKey, SiteName: "Cache"})
 	if err != nil {
 		t.Fatal(err)
 	}

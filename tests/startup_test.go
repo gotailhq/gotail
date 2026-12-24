@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -300,4 +301,34 @@ func TestATableHasOneKindOfContent(t *testing.T) {
 			app.Setup()
 		}()
 	}
+}
+
+func TestDatabaseInMemory(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	app, store, home := newEnvOn(t, db)
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for range 60 {
+				w := httptest.NewRecorder()
+				app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+				if w.Code != http.StatusOK {
+					t.Errorf("a visitor got status %d", w.Code)
+					return
+				}
+			}
+		})
+	}
+	for i := range 20 {
+		mkPage(t, store, home, fmt.Sprint("Page ", i), fmt.Sprint("page-", i))
+	}
+	wg.Wait()
 }
