@@ -12,13 +12,13 @@ This takes a few minutes. At the end you have a site, an admin, and a page that 
 ## Start a project
 
 ```sh
-gotail init mysite
+gotail init mysite --site-name "My site"
 cd mysite
 go mod tidy
 go run .
 ```
 
-The first command asks what the site should be called. The last one starts it, and the very first time that takes a little longer, because Go compiles everything once.
+The last command starts the site. The very first time that takes a little longer, because Go compiles everything once.
 
 ## Create your account
 
@@ -46,7 +46,7 @@ Your site already has a home page. Look at it at [localhost:8080](http://localho
 | `templates/` | The HTML of your pages, plain files. |
 | `static/` | Your styles, scripts and pictures, served at `/static/`. |
 | `gotail.db` | The database. It appears with the first start. |
-| `media/` | What people upload in the admin. |
+| `media/` | What people upload in the admin. It appears with the first picture. |
 
 Change a template or a style, and the next reload shows it. After a change in a `.go` file, stop the program with Ctrl+C and run `go run .` again.
 

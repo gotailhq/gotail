@@ -25,7 +25,7 @@ The secret key signs the sessions of everybody who is signed in. It must not be 
 	"os"
 ```
 
-On your own computer you set the key in the terminal before you start the program. Any long text will do there.
+On your own computer you set the key in the terminal before you start the program. Any text of 32 characters or more will do there, and `BASE_URL` may stay empty. You have to sign in once more, because the key is new.
 
 ```sh
 export SECRET_KEY="only for my own computer, please"
@@ -46,11 +46,37 @@ That is all there is to deploy. The admin, your templates and your styles are in
 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o harbour .
 ```
 
+In PowerShell that is:
+
+```powershell
+$env:GOOS = "linux"; $env:GOARCH = "amd64"
+go build -ldflags="-s -w" -o harbour .
+Remove-Item Env:GOOS, Env:GOARCH
+```
+
 What is not in it is your content: that is in `gotail.db` and in the folder `media`. Take both with you if you want to go on with the stories you have.
 
 ## Start it on the server
 
-Put the program into a folder of its own, such as `/srv/harbour`. On most Linux servers systemd looks after it, starts it again when it stops, and gives it the two values:
+Copy the program to your server. There it gets an account and a folder of its own:
+
+```sh
+sudo useradd --system harbour
+sudo install -d -o harbour -g harbour /srv/harbour
+sudo install -m 755 harbour /srv/harbour/harbour
+```
+
+If you have brought `gotail.db` and `media`, put them beside it. Then `sudo chown -R harbour: /srv/harbour` makes them the program's own.
+
+The two values go into a file that nobody else can read. This also makes a new key:
+
+```sh
+sudo install -m 600 /dev/null /etc/harbour.env
+echo "SECRET_KEY=$(openssl rand -base64 48)" | sudo tee -a /etc/harbour.env > /dev/null
+echo "BASE_URL=https://harbour.example" | sudo tee -a /etc/harbour.env > /dev/null
+```
+
+On most Linux servers systemd looks after the program, and starts it again when it stops:
 
 ```ini
 # /etc/systemd/system/harbour.service
@@ -65,15 +91,9 @@ Restart=always
 WantedBy=multi-user.target
 ```
 
-```ini
-# /etc/harbour.env, for nobody else to read
-SECRET_KEY=paste the output of: openssl rand -base64 48
-BASE_URL=https://harbour.example
-```
-
 ```sh
-systemctl enable --now harbour
-journalctl -u harbour
+sudo systemctl enable --now harbour
+sudo journalctl -u harbour
 ```
 
 The second command shows what the program prints. If you left your database at home, the link for the first account is there.
@@ -98,7 +118,14 @@ Save `gotail.db` and `media` somewhere else, every night. A database that is in 
 sqlite3 gotail.db ".backup backup.db"
 ```
 
-A new version of your site is a new file: copy it over the old one, and restart the service. GoTail changes the tables by itself when a struct has changed.
+A new version of your site is a new file. Put it in place of the old one:
+
+```sh
+sudo install -m 755 harbour /srv/harbour/harbour
+sudo systemctl restart harbour
+```
+
+GoTail changes the tables by itself when a struct has changed.
 
 ## What you have now
 

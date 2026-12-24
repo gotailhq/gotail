@@ -49,7 +49,9 @@ import (
 )
 
 func main() {
-	app, err := gotail.New(gotail.Config{SecretKey: "change-me"})
+	app, err := gotail.New(gotail.Config{
+		SecretKey: "change me to a long random text of your own",
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -58,4 +60,4 @@ func main() {
 }
 ```
 
-That is the admin with a database in `gotail.db`. It has no pages yet, because you haven't said what a page is.
+That is the admin with a database in `gotail.db`. It has no pages yet, because you haven't said what a page is. Maybe you don't even need any: see [The admin without pages](../guides/without-pages/index.md).

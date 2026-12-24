@@ -90,4 +90,4 @@ Start the program again, write two or three more stories, and look at the front 
 
 ## What you have now
 
-A front page that fills itself, and pictures that are only as heavy as they have to be. The same picture is a wide strip in the story and a small card in front of it.
+A front page that fills itself, and pictures that are only as heavy as they have to be. The same picture is a wide strip in the story and a small card on the front page.

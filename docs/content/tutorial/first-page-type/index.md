@@ -35,7 +35,7 @@ type Story struct {
 }
 ```
 
-`page.BasePage` makes it a page: it has a title, an address, a draft and a history. Every other line is a field of your own.
+`page.BasePage` makes it a page: it has a title, an address, a draft and a history. Every other line is a field of your own. What else a field can be is in [Fields and tags](../../reference/fields-and-tags.md).
 
 ## Tell GoTail about it
 
@@ -48,9 +48,9 @@ func (Story) AllowedParentTypes() []string { return nil }
 func (Story) AllowedChildTypes() []string  { return nil }
 ```
 
-The first is the name under which stories are stored, the second is their HTML. The other two say where in the page tree a story may be: `nil` means anywhere.
+The first is the name under which stories are stored, the second is their HTML. The other two say what a story may stand below in the page tree, and what may stand below a story: `nil` means anything, and `[]string{"models.HomePage"}` would mean only the front page.
 
-Then one line in `main.go`:
+Then one line in `main.go`, beside the one that is there already:
 
 ```go {file="main.go" at="below app.RegisterPageType(&models.HomePage{})"}
 	app.RegisterPageType(&models.Story{})

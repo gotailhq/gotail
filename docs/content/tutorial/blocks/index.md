@@ -63,9 +63,9 @@ And the import changes with it:
 	"github.com/gotailhq/gotail/core/streamfield"
 ```
 
-Start the program again and open your first story. Nothing is lost: the text you wrote is the first block now.
+Start the program again and open your first story: in **Pages**, the small link beside your front page leads to what is below it. Nothing is lost: the text you wrote is the first block now.
 
-![The body of the story as blocks, and the list of blocks to add.](blocks.webp)
+![The body of the story as a list of blocks.](blocks.webp)
 
 ## Give a block a face
 
@@ -91,7 +91,7 @@ That works for the blocks of GoTail, too. This is the quote, `block_quote`:
 
 ## Write a longer story
 
-Add a quote and a fact box to your story, move them where you want them, and publish.
+Below the body, choose **Block Quote** in the list and press **Add block**. Add a **Fact box** as well, drag both to where you want them, and publish.
 
 ![The story on the site, with a quote and a box of facts.](site-blocks.webp)
 
