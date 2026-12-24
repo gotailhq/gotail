@@ -4,6 +4,7 @@ package migrate
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -44,6 +45,11 @@ func Tables(db *gorm.DB, models ...any) error {
 		for _, f := range stmt.Schema.Fields {
 			f.DataType = columnType(f, postgres)
 		}
+		if postgres {
+			if err := textToJSON(db, stmt.Schema); err != nil {
+				return err
+			}
+		}
 		schemas = append(schemas, stmt.Schema)
 	}
 	if err := db.AutoMigrate(models...); err != nil || !postgres || db.Statement.Table != "" {
@@ -55,6 +61,26 @@ func Tables(db *gorm.DB, models ...any) error {
 		}
 	}
 	return nil
+}
+
+// textToJSON keeps what is in a text column that is JSON now. PostgreSQL would refuse it.
+func textToJSON(db *gorm.DB, s *schema.Schema) error {
+	if !slices.ContainsFunc(s.Fields, func(f *schema.Field) bool { return f.DataType == "jsonb" }) {
+		return nil
+	}
+	var texts []string
+	err := db.Raw("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() "+
+		"AND table_name = ? AND data_type IN ('text', 'character varying')", s.Table).Scan(&texts).Error
+	for _, f := range s.Fields {
+		if err != nil {
+			return err
+		}
+		if f.DataType == "jsonb" && slices.Contains(texts, f.DBName) {
+			column := db.Statement.Quote(f.DBName)
+			err = db.Exec("ALTER TABLE " + db.Statement.Quote(s.Table) + " ALTER COLUMN " + column + " TYPE jsonb USING to_jsonb(" + column + ")").Error
+		}
+	}
+	return err
 }
 
 // raiseSequence is for rows that were copied with their ids, which PostgreSQL does not count.

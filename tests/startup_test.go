@@ -23,8 +23,11 @@ import (
 	"github.com/gotailhq/gotail"
 	"github.com/gotailhq/gotail/core/auth"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/richtext"
 	"github.com/gotailhq/gotail/core/setting"
 	"github.com/gotailhq/gotail/core/snippet"
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
@@ -368,5 +371,77 @@ func TestTheProgramAloneIsEnough(t *testing.T) {
 		if got := w.Body.String(); got != want {
 			t.Errorf("%s: %d %q, want %q", path, w.Code, got, want)
 		}
+	}
+}
+
+type textStory struct {
+	page.BasePage `gorm:"embedded"`
+	Body          richtext.RichText `json:"body"`
+	Note          string            `json:"note"`
+}
+
+type blockStory struct {
+	page.BasePage `gorm:"embedded"`
+	Body          streamfield.Schema[storyBlocks] `json:"body"`
+	Note          streamfield.Schema[noteBlocks]  `json:"note"`
+}
+
+func (textStory) ContentType() string           { return "news.Growing" }
+func (textStory) TemplatePath() string          { return "" }
+func (textStory) AllowedParentTypes() []string  { return nil }
+func (textStory) AllowedChildTypes() []string   { return nil }
+func (blockStory) ContentType() string          { return "news.Growing" }
+func (blockStory) TemplatePath() string         { return "" }
+func (blockStory) AllowedParentTypes() []string { return nil }
+func (blockStory) AllowedChildTypes() []string  { return nil }
+
+type storyBlocks struct{}
+
+func (storyBlocks) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.RichTextBlock{}}
+}
+
+type noteBlocks struct{}
+
+func (noteBlocks) Blocks() []streamfield.Block { return []streamfield.Block{blocks.TextBlock{}} }
+
+func TestATextThatBecomesBlocksIsTheFirstOne(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	app := start(t, db, &textStory{})
+	ctx := context.Background()
+	_, home, err := app.SiteRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &textStory{Body: "<p>One &amp; two</p>", Note: `a "note"`}
+	old.Title, old.Slug = "Old", "old"
+	if err := app.Pages().CreatePage(ctx, home, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Pages().Publish(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	old.Body = "<p>Three</p>"
+	if err := app.Pages().SavePage(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+
+	if pool, err := db.DB(); err == nil && db.Dialector.Name() == "postgres" {
+		pool.SetMaxIdleConns(0) // a program that starts again has new connections
+	}
+	app = start(t, db, &blockStory{})
+	var live blockStory
+	if err := db.First(&live, old.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := live.Body.HTML() + "|" + live.Note.HTML(); got != "<p>One &amp; two</p>|a &#34;note&#34;" {
+		t.Errorf("online it reads %s", got)
+	}
+	draft, err := app.Pages().GetDraft(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := draft.(*blockStory).Body.HTML(); got != "<p>Three</p>" {
+		t.Errorf("the draft reads %s", got)
 	}
 }

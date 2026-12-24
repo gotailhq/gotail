@@ -4,6 +4,8 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"html"
+	"strings"
 
 	"github.com/gotailhq/gotail/internal/samejson"
 )
@@ -65,14 +67,39 @@ func (s *Schema[T]) Scan(value any) error {
 		Items []TypedBlock `json:"items"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
-		return fmt.Errorf("streamfield: decoding items: %w", err)
+		first, ok := s.fromText(raw)
+		if !ok {
+			return fmt.Errorf("streamfield: decoding items: %w", err)
+		}
+		wire.Items = first
 	}
 	s.Items = wire.Items
 	s.Items = s.canonicalItems()
 	return nil
 }
 
-// MarshalJSON encodes the schema in its stored form.
+// fromText makes the first block of a text, for a field that was one before.
+func (s *Schema[T]) fromText(raw []byte) ([]TypedBlock, bool) {
+	text := string(raw)
+	_ = json.Unmarshal(raw, &text) // it is raw in a text column, and a string in JSON
+	for _, kind := range []string{"rich_text", "textarea", "text"} {
+		for _, b := range s.allowedBlocks() {
+			if DescribeBlock(b).Kind != kind {
+				continue
+			}
+			if text == "" {
+				return nil, true
+			}
+			if kind == "rich_text" && !strings.Contains(text, "<") {
+				text = "<p>" + html.EscapeString(text) + "</p>"
+			}
+			value, err := json.Marshal(text)
+			return []TypedBlock{{Type: b.Type(), Value: value}}, err == nil
+		}
+	}
+	return nil, false
+}
+
 func (s Schema[T]) MarshalJSON() ([]byte, error) {
 	v, err := s.Value()
 	if err != nil {

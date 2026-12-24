@@ -2,7 +2,6 @@ package streamfield
 
 import "slices"
 
-// BlockOption is one choice of a choice or multiple_choice block.
 type BlockOption struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
