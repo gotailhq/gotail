@@ -654,6 +654,23 @@ func TestAPageCannotHideBehindGoTail(t *testing.T) {
 	if err := below(news, "media"); err != nil {
 		t.Errorf("a page at /news/media: %v", err)
 	}
+	for what, save := range map[string]func() error{
+		"a new site": func() error {
+			return store.CreateSite(ctx, &page.Site{Hostname: "news.example.com", RootPageID: news.ID})
+		},
+		"the default site": func() error {
+			site, err := store.FindDefaultSite(ctx)
+			if err != nil {
+				return err
+			}
+			site.RootPageID = news.ID
+			return store.UpdateSite(ctx, *site)
+		},
+	} {
+		if err := save(); err == nil || !strings.Contains(err.Error(), "The page media would be at /media") {
+			t.Errorf("%s starts at /news: %v", what, err)
+		}
+	}
 	if code, body := project.visit("/news/media"); code != 404 {
 		t.Errorf("a draft answers %d %q", code, body)
 	}

@@ -186,6 +186,9 @@ func (s *Store) saveSite(ctx context.Context, site *Site, save func(tx *gorm.DB,
 		if slices.ContainsFunc(others, func(o Site) bool { return o.Hostname == site.Hostname }) {
 			return refusal.Taken("hostname", "Another site already uses the hostname %s.", site.Hostname)
 		}
+		if err := checkFront(tx, site.RootPageID); err != nil {
+			return err
+		}
 		if err := save(tx, int64(len(others))); err != nil || !site.IsDefaultSite {
 			return err
 		}
