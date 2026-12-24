@@ -39,7 +39,7 @@ A button in the toolbar of the text editor. `richText` has the selected text, an
 
 `{ key: "export", label: "Export", place: ["toolbar", "row", "form"] }`
 
-A name for the code, a text for people, and where the button is. `place` is not needed for blocks and texts.
+A name for the code, a text for people, and where the button is: `row` is in every list but that of the settings, `form` below every form, and `toolbar` above the selected rows of the pages. `place` is not needed for blocks and texts.
 
 ### run
 
@@ -111,7 +111,7 @@ Another text editor in place of the one GoTail has. With the setting [RichText](
 
 `await api.get("/ext/tides/today")`
 
-The client of the admin: `get`, `post`, `put` and `del`. It signs the request, and a route of yours is under `/ext/`.
+The client of the admin: `get`, `post`, `put` and `del`. It sends the sign-in along and reads the answer as JSON. A route of yours is under `/ext/`.
 
 ### hasPerm
 

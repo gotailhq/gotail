@@ -11,14 +11,14 @@ The admin is yours, too. It can carry your name and your colours, and a script c
 
 ## Your name and your logo
 
-Two settings, and nobody sees a rabbit any more:
+Two settings, and nobody sees a rabbit in the admin any more:
 
 ```go {file="main.go" at="below BaseURL:"}
 		AdminName: "Harbour Desk",
 		AdminLogo: "/static/anchor.svg",
 ```
 
-The logo is a file in your `static` folder. For more than that, a style sheet of yours is loaded after the admin's own:
+The logo is a file in your `static` folder. So is the icon in the tab of the browser: `static/favicon.ico`. For more than that, a style sheet of yours is loaded after the admin's own:
 
 ```go {file="main.go" at="below AdminLogo:"}
 		AdminStyles:  []string{"/static/admin.css"},
@@ -47,14 +47,15 @@ import (
 )
 
 func registerExport(app *gotail.App) {
-	app.RegisterAdminRoute("stories", rbac.PermPageView, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	app.RegisterAdminRoute("GET stories", rbac.PermPageView, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var stories []models.Story
 		err := app.DB().Where("id IN ?", r.URL.Query()["id"]).Order("date DESC").Find(&stories).Error
 		if err != nil {
 			http.Error(w, "The stories could not be read.", http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "text/csv")
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="stories.csv"`)
 		table := csv.NewWriter(w)
 		table.Write([]string{"Title", "Date", "Address"})
 		for _, s := range stories {

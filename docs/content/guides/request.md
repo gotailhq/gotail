@@ -7,7 +7,7 @@ thing: braces
 things: [block, key, pencil, paper, braces, frame]
 ---
 
-A template gets its page, with all the fields. When it needs more, such as other pages or the name of the reader, the page type gets one more method: `GetContext`.
+A template gets its page, with all the fields. What a page has by itself, such as its address and the pages below it, is in [Page types](../reference/page-types.md#in-its-template). When a template needs more, such as other pages or the name of the reader, the page type gets one more method: `GetContext`.
 
 ## Give it more
 
@@ -21,6 +21,9 @@ type storyContext struct {
 
 func (s Story) GetContext(request *gotail.Request) (any, error) {
 	context := storyContext{Story: s}
+	if s.Author == 0 {
+		return context, nil
+	}
 	others := request.DB().Where("live AND author = ? AND id <> ?", s.Author, s.ID)
 	err := others.Order("date DESC").Limit(2).Find(&context.More).Error
 	return context, err
@@ -37,7 +40,7 @@ What the method returns is `{{.}}` in the template. The struct has the story in 
 {{range .More}}<p><a href="{{.URL}}">{{.Title}}</a></p>{{end}}
 ```
 
-When the method returns an error, the visitor gets the page for errors and the reason is in the log. `page.ErrNotFound` makes it a 404.
+When the method returns an error, the visitor gets the [page for errors](../reference/page-types.md#404html-500html) and the reason is in the log. `page.ErrNotFound` makes it a 404.
 
 ## What the request knows
 
@@ -144,7 +147,12 @@ Your code may need things that GoTail knows nothing about, such as a mail client
 // Package mail sends letters.
 package mail
 
-import "net/smtp"
+import (
+	"mime"
+	"net/smtp"
+	"strings"
+	"time"
+)
 
 type Client struct {
 	Server string // such as "smtp.harbour.example:25"
@@ -152,7 +160,15 @@ type Client struct {
 }
 
 func (c Client) Send(to, subject, text string) error {
-	letter := "To: " + to + "\r\nSubject: " + subject + "\r\n\r\n" + text
+	letter := strings.Join([]string{
+		"From: " + c.From,
+		"To: " + to,
+		"Date: " + time.Now().Format(time.RFC1123Z),
+		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
+		"MIME-Version: 1.0",
+		"Content-Type: text/plain; charset=utf-8",
+		"", text,
+	}, "\r\n")
 	return smtp.SendMail(c.Server, nil, c.From, []string{to}, []byte(letter))
 }
 ```

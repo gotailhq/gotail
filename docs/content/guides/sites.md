@@ -11,22 +11,29 @@ One program can serve several sites, each at an address of its own. They share t
 
 ## Add a site
 
-1. In **Pages**, create the page that visitors of the new site see first. Its parent is the top level, just like that of your first front page.
-2. In **Settings**, open **Sites** and press **New site**. Give it a hostname, such as `sea.harbour.example`, and choose your new page as its root page.
+1. Set [BaseURL](../reference/configuration.md#baseurl), and start the program again. It is the address of your default site, the one that answers when somebody uses a hostname that has no site. On your own computer that is `http://localhost:8080`.
+2. In **Pages**, create the page that visitors of the new site see first. Its parent is the top level, just like that of your first front page.
+3. In **Settings**, open **Sites** and press **New site**. Give it a hostname, such as `sea.harbour.example`, and choose your new page as its root page.
 
-On your own computer take `sea.localhost` as the hostname. Browsers know that this is your computer, so `http://sea.localhost:8080` works without any setup.
+On your own computer take `sea.localhost` as the hostname. Browsers know that this is your computer, so `http://sea.localhost:8080` leads there without any change to it.
 
-The setting [BaseURL](../reference/configuration.md#baseurl) is the address of your default site. That is the one that answers when somebody uses a hostname that has no site.
+On a server the new name needs an entry in your DNS, and the web server in front has to know it, too:
+
+```caddy
+harbour.example, sea.harbour.example {
+	reverse_proxy localhost:8080
+}
+```
 
 ## Ask where you are
 
-Every page knows its site, in every template:
+Every page knows its site, in its own template and in the frame around it:
 
 ```go-html-template
 {{if eq .Site.Hostname "sea.harbour.example"}}<p>High tide at 14:20</p>{{end}}
 ```
 
-`.Site` also has the `SiteName` from the admin, and `Origin`, the whole address such as `https://sea.harbour.example`. In a method it is `request.Site()`.
+`.Site` also has the `SiteName` from the admin, and `Origin`, the whole address such as `https://sea.harbour.example`. In a method it is `request.Site()`, and that is also how a block finds out.
 
 ## Find only its pages
 
@@ -36,12 +43,18 @@ The pages of all sites are in one table. A query for the newest stories finds th
 	newest := request.DB().Scopes(request.Site().Pages).Where("live").Order("date DESC")
 ```
 
-`.Children`, `.Parent` and `.Home` never leave the site of their page.
+Do the same with every query of yours: for the archive, the feed, the other stories by an author. `.Children`, `.Parent` and `.Home` stay on the site of their page by themselves, as long as every front page is at the top level.
 
 ## What belongs to one of them
 
 Snippets and settings are the same on all sites. What only one of them has, such as the line at the bottom, is best a field of its front page. Every other page finds it there:
 
-```go-html-template
+```go {file="models/page.go" at="below page.BasePage"}
+	Imprint *string `json:"imprint"`
+```
+
+```go-html-template {file="templates/base.html" at="above </body>"}
 <footer>{{.Home.Imprint}}</footer>
 ```
+
+The front page of every site has to be of a type that has this field.

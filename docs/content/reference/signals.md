@@ -48,7 +48,7 @@ After a page was taken offline.
 
 `hooks.AfterMove(fn, models...)`
 
-After the address of a page has changed. Your function also gets the old and the new one. It is not called for the pages below.
+After the address of a page has changed. It is not called for the pages below.
 
 ## When somebody asks for a review
 
@@ -68,7 +68,7 @@ The page was approved, and is online.
 
 `hooks.AfterSendBack(fn, models...)`
 
-The page goes back to its editor. The comment is in the `hooks.Review` that your function gets.
+The page goes back to its editor, with a comment.
 
 ## The function
 
@@ -77,6 +77,12 @@ The page goes back to its editor. The comment is in the `hooks.Review` that your
 `func(ctx context.Context, s *models.Story) error`
 
 It is called for stories only, and has all of their fields.
+
+### With more to say
+
+`func(ctx context.Context, s *models.Story, r hooks.Review) error`
+
+The three about reviews also get the review, with its `Note` and `Comment` and with who asked and who decided: `SubmittedBy` and `DecidedBy`. `AfterMove` gets two addresses instead: `from, to string`.
 
 ### Any page
 
@@ -92,7 +98,7 @@ It is called for everything that has this signal, or for the types you name.
 
 ## Example
 
-Register your functions in `main.go`, before `app.Setup()`:
+Two signals of The Harbour Post:
 
 ```go {file="signals.go"}
 package main
@@ -101,6 +107,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"unicode/utf8"
 
 	"github.com/gotailhq/gotail/core/hooks"
 
@@ -108,12 +115,12 @@ import (
 )
 
 func registerSignals() {
-	hooks.BeforeSave(needsSummary)
+	hooks.BeforeSave(shortSummary)
 	hooks.AfterPublish(announce, &models.Story{})
 }
 
-func needsSummary(ctx context.Context, s *models.Story) error {
-	if len(s.Summary) > 200 {
+func shortSummary(ctx context.Context, s *models.Story) error {
+	if utf8.RuneCountInString(s.Summary) > 200 {
 		return errors.New("The summary has to fit on a card: 200 characters at most.")
 	}
 	return nil
@@ -123,6 +130,11 @@ func announce(ctx context.Context, s *models.Story) error {
 	log.Printf("%s is online at %s", s.Title, s.AbsoluteURL())
 	return nil
 }
+```
+
+```go {file="main.go" at="above // Setup creates"}
+	registerSignals()
+
 ```
 
 Signals run one after the other, in the order you registered them. An error from any but `BeforeSave` is only written to the log, because the thing has already happened.

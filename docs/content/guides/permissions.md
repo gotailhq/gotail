@@ -15,7 +15,7 @@ In the admin, open **Settings**, then **Groups**. Every permission is a checkbox
 
 | Group | May |
 |---|---|
-| Viewer | look at pages, media, snippets and settings |
+| Viewer | look at everything, accounts and the audit log included, and change nothing |
 | Editor | write pages and submit them, look after snippets, pictures and documents |
 | Moderator | all that, and review, publish and take offline |
 | Admin | everything, accounts and settings included |
@@ -32,8 +32,8 @@ A **superuser** is outside of all this and may do everything. Your first account
 | `page:edit` | Change pages |
 | `page:publish` | Publish without a review |
 | `page:unpublish` | Take pages offline |
-| `page:delete` | Delete pages |
-| `page:move` | Move pages in the tree |
+| `page:delete` | Delete pages; those that are online only together with `page:unpublish` |
+| `page:move` | Move pages in the tree; those that are online only together with `page:publish` |
 | `page:approve` | Approve what waits for a review |
 | `page:reject` | Send it back |
 | `snippet:view`, `snippet:create`, `snippet:edit`, `snippet:delete` | The same for snippets |
@@ -58,11 +58,11 @@ var newsletter = rbac.RegisterGroupsSection("newsletter", "Newsletter", "The let
 var SendNewsletter = newsletter.Add("newsletter:send", "Send the newsletter.")
 ```
 
-After the next start it is a checkbox in the form of every group.
+As soon as your program uses it, as in the next step, it is a checkbox in the form of every group. No group has it yet, not even **Admin**: a superuser ticks it first.
 
 ## Check it in the admin
 
-An admin route is a piece of your own API behind the sign-in of the admin. It takes the permission as an argument, so there is nothing left to check:
+An admin route is a piece of your own API behind the sign-in of the admin. It takes the permission as an argument, so your function need not check it:
 
 ```go {file="newsletter.go"}
 package main
@@ -77,7 +77,8 @@ import (
 )
 
 func registerNewsletter(app *gotail.App) {
-	app.RegisterAdminRoute("newsletter", permissions.SendNewsletter, http.HandlerFunc(sendNewsletter))
+	send := http.HandlerFunc(sendNewsletter)
+	app.RegisterAdminRoute("POST newsletter", permissions.SendNewsletter, send)
 }
 
 func sendNewsletter(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +87,12 @@ func sendNewsletter(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-It answers at `/admin/api/ext/newsletter`, and without the permission with a 403. Everything but a `GET` is in the audit log, and `admin.Audit` gives the entry a text that people understand.
+```go {file="main.go" at="above // Setup creates"}
+	registerNewsletter(app)
+
+```
+
+It answers at `/admin/api/ext/newsletter`, and without the permission with a 403. The `POST` matters: whatever changes or sends something must not answer a `GET`, or a link on somebody else's website could set it off. Everything but a `GET` is in the audit log, and `admin.Audit` gives the entry a text that people understand.
 
 ## Check it anywhere else
 
@@ -111,6 +117,11 @@ func previewNewsletter(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Write([]byte("Dear readers, ..."))
 }
+```
+
+```go {file="main.go" at="above // Setup creates"}
+	app.Mux().HandleFunc("GET /newsletter", previewNewsletter)
+
 ```
 
 `user` is `nil` when nobody is signed in. In a script of the admin it is `hasPerm("newsletter:send")`, which only decides what is shown: the Go side has to check it as well.

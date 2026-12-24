@@ -64,13 +64,13 @@ Default: SQLite in `gotail.db`
 
 The name shown across the admin.
 
-Default: `"GoTail"`
+Default: `AdminName`, or else `"GoTail"`
 
 ### BaseURL
 
 `string`
 
-The public address of the site, used in the sitemap and in `robots.txt`. A project with several sites needs it.
+The public address of the site, such as `https://harbour.example`. `AbsoluteURL()`, the sitemap and `robots.txt` are built from it, and a project with several sites needs it. With `https://` the sign-in works over HTTPS only, and browsers are told for a year to use nothing but HTTPS for this name and every name below it.
 
 ### Debug
 
@@ -156,7 +156,7 @@ The addresses of scripts that the admin loads. What they can do is in [Admin scr
 
 `auth.UserModel`
 
-Your own type for accounts: a struct that embeds `auth.User`, has more fields, and names its table. Choose it before there are accounts.
+Your own type for accounts: a struct that embeds `auth.User`, has more fields, and names its table. Choose it before there are accounts. GoTail's own tables all start with `gotail_`.
 
 Default: `auth.User`
 

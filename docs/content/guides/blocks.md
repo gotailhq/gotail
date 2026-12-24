@@ -44,13 +44,15 @@ func (c Countdown) Validate() error {
 }
 
 func (c Countdown) RenderPublic(ctx context.Context) (template.HTML, error) {
-	text := fmt.Sprintf("%d days until %s", c.DaysLeft(), c.Event)
+	text := fmt.Sprintf("Days until %s: %d", c.Event, c.DaysLeft())
 	return template.HTML("<p>" + template.HTMLEscapeString(text) + "</p>"), nil
 }
 
 func (c Countdown) DaysLeft() int {
 	day, _ := time.Parse(time.DateOnly, c.Day)
-	return max(0, int(time.Until(day).Hours()/24)+1)
+	year, month, date := time.Now().Date()
+	today := time.Date(year, month, date, 0, 0, 0, 0, time.UTC)
+	return max(0, int(day.Sub(today).Hours()/24))
 }
 ```
 
@@ -73,7 +75,7 @@ A field can be `text`, `textarea`, `number`, `checkbox`, `date`, `time`, `dateti
 
 ## Offer it
 
-Register the block once, and add it to the list of a StreamField:
+Register the block once, and add it to the list in `StoryBody`:
 
 ```go {file="models/countdown.go" at="at the end"}
 func init() { streamfield.RegisterBlock(Countdown{}) }
@@ -90,7 +92,7 @@ Like every block it can have a template. There `{{.}}` is your type, with its fi
 ```go-html-template {file="templates/blocks/countdown.html"}
 <aside class="facts">
 <h2>{{.Event}}</h2>
-<p>{{.DaysLeft}} days to go</p>
+<p>Days to go: {{.DaysLeft}}</p>
 </aside>
 ```
 
@@ -103,6 +105,7 @@ package models
 
 import (
 	"context"
+	"errors"
 	"html/template"
 
 	"github.com/gotailhq/gotail"
@@ -113,8 +116,14 @@ type NewestStories struct {
 	Count int `json:"count"`
 }
 
-func (NewestStories) Type() string    { return "newest_stories" }
-func (NewestStories) Validate() error { return nil }
+func (NewestStories) Type() string { return "newest_stories" }
+
+func (n NewestStories) Validate() error {
+	if n.Count < 1 || n.Count > 20 {
+		return errors.New("choose a number from 1 to 20")
+	}
+	return nil
+}
 
 func (NewestStories) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Newest stories", Description: "A list that fills itself"}
@@ -150,7 +159,7 @@ func init() { streamfield.RegisterBlock(NewestStories{}) }
 </ul>
 ```
 
-`RenderPublic` is empty, because this block always has its template.
+`RenderPublic` is empty, because this block always has its template. `Scopes(request.Site().Pages)` keeps to the pages of the site it is on, which matters as soon as there are [several](sites.md).
 
 > [!NOTE]
 > GoTail keeps a finished page for up to a minute before it renders it again. For a countdown in days that is fine. A block that counts seconds needs a script.

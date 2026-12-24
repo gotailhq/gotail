@@ -4,7 +4,7 @@ description: A contact page that takes what readers send.
 weight: 3
 also: csrf submit contact upload redirect rss feed json file download
 thing: pencil
-things: [braces, frame, stamp, key, paper]
+things: [braces, frame, stamp, block, key, paper]
 ---
 
 A page can have a form. [GetContext](request.md) prepares the page when somebody opens it, and a second method, `Post`, gets what somebody has sent.
@@ -58,7 +58,7 @@ func (c ContactPage) Post(request *gotail.Request) (any, error) {
 
 When something is missing, `Post` returns a context, and the page is shown again with what the reader has already written. When all is well, it returns a `gotail.Redirect`. So nobody sends a message twice by reloading the page.
 
-`customOf(request).Mail` is the mail client from [Something of your own](request.md#something-of-your-own). Without one, save the message with a GORM model of yours and `request.DB()`.
+`customOf(request).Mail` is the mail client from [Something of your own](request.md#something-of-your-own). Without one, save the message as a snippet, like the letters in [An API of your own](api.md#take-something-in). Then it is in the admin.
 
 ## Its template
 
@@ -91,23 +91,60 @@ And the line in `main.go`, as for every page type:
 ## What GoTail does for you
 
 - A form that was sent from somebody else's site is refused before it reaches your code. You don't need a token for that.
-- A page without `Post` takes no forms at all.
-- What somebody sends may be as large as the setting [MaxUploadSize](../reference/configuration.md#maxuploadsize) allows, pictures included.
+- A page without `Post` takes no forms at all, and `PUT` or `DELETE` are never for a page. An [API](api.md) can have them.
+- What somebody sends may be as large as the setting [MaxUploadSize](../reference/configuration.md#maxuploadsize) allows, pictures included. Whatever is larger is refused.
 - The answer to a form is never kept for others.
+
+## Take a picture
+
+A form can bring a file along, and `request.Media()` puts it into the library. This returns what a field like `Cover` needs:
+
+```go {file="models/upload.go"}
+package models
+
+import (
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/media"
+)
+
+func uploaded(request *gotail.Request, field string) (media.ImageRef, error) {
+	visit := request.HTTP()
+	file, about, err := visit.FormFile(field)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	info := media.Image{Title: about.Filename, OriginalFilename: about.Filename}
+	picture, err := request.Media().UploadImage(visit.Context(), info, file)
+	if err != nil {
+		return 0, err
+	}
+	return media.ImageRef(picture.ID), nil
+}
+```
+
+```go-html-template
+<form method="post" enctype="multipart/form-data">
+<input type="file" name="picture" accept="image/*">
+```
+
+What is no picture is refused with an error.
 
 ## Only for members
 
-`GetContext` also decides who sees a page at all. This one sends everybody to the sign-in who has not been there yet:
+`GetContext` also decides who sees a page at all. With these lines at its beginning, everybody has to sign in first, and is then led back to the page:
 
 ```go
-	if request.User() == nil {
-		return gotail.Redirect("/admin/login"), nil
-	}
+if request.User() == nil {
+	return gotail.Redirect("/admin/login?next=" + c.URL()), nil
+}
 ```
+
+If the page has a `Post`, it needs the same lines, or everybody gets in with a form. Members are accounts like yours, only in a group without the permission `admin:access`: they can sign in, but not use the admin.
 
 With `page.ErrNotFound` as the error, the page is not there for them.
 
-## Something else than HTML
+## Something other than HTML
 
 Both methods can return an `http.Handler` in place of a context, and it answers as it likes. A page type for a news feed needs no template then:
 
@@ -135,6 +172,8 @@ type rss struct {
 	XMLName xml.Name `xml:"rss"`
 	Version string   `xml:"version,attr"`
 	Title   string   `xml:"channel>title"`
+	Link    string   `xml:"channel>link"`
+	About   string   `xml:"channel>description"`
 	Items   []item   `xml:"channel>item"`
 }
 
@@ -146,7 +185,8 @@ type item struct {
 func (f FeedPage) GetContext(request *gotail.Request) (any, error) {
 	var stories []Story
 	err := request.DB().Where("live").Order("date DESC").Limit(20).Find(&stories).Error
-	feed := rss{Version: "2.0", Title: f.Title}
+	feed := rss{Version: "2.0", Title: f.Title, About: f.MetaDescription}
+	feed.Link = request.Site().Origin + "/"
 	for _, s := range stories {
 		feed.Items = append(feed.Items, item{Title: s.Title, Link: s.AbsoluteURL()})
 	}

@@ -42,7 +42,7 @@ A quote and who said it: `{{.Content}}` and `{{.Citation}}`.
 
 `blocks.RawHTMLBlock{}`
 
-HTML that an editor writes. Scripts and event handlers are taken out before anybody sees them. `{{.}}` is what remains.
+HTML that an editor writes. Only plain HTML is kept: texts, lists, tables, links, pictures, and boxes with a class. Scripts, frames, styles and forms are taken out before anybody sees them. For a video there is `embed`. `{{.}}` is what remains.
 
 ## Values
 
@@ -108,7 +108,7 @@ A video by its address. `{{.Player}}` is the address for a player, for YouTube a
 
 `blocks.PageChooserBlock{}`
 
-A page of your site. `{{.}}` is that page with all of its fields: `{{.URL}}`, `{{.Title}}`, `{{.Summary}}`. When it is not online, nothing is shown. Only some types: `blocks.RegisterPageChooser("related_story", &models.Story{})`.
+A page of your site. `{{.}}` is that page: `{{.URL}}` and `{{.Title}}` are always there. When it is not online, nothing is shown. For a field that only some types have, such as `{{.Summary}}`, let the editor choose from those types: `blocks.RegisterPageChooser("related_story", &models.Story{})`.
 
 ### snippets
 
