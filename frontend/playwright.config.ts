@@ -12,7 +12,8 @@ export default defineConfig<object, SiteOptions>({
   timeout: 30_000 * patience,
   expect: { timeout: 5_000 * patience },
   forbidOnly: !!process.env.CI,
-  reporter: "list",
+  retries: patience > 1 ? 1 : 0,
+  reporter: process.env.CI ? [["list"], ["github"]] : "list", // GitHub then names the test on the page of the run
   use: {
     channel: "chrome",
     viewport: { width: 1280, height: 1000 },

@@ -175,9 +175,10 @@ test("a record that is not there leads back to its list", async ({ page }) => {
 
 test("a record that did not arrive can be asked for again", async ({ page, cms }) => {
   const path = await cms.snippet("movies", { Name: "Late" });
-  await page.route(`**/admin/api${path}`, (route) => route.abort(), { times: 1 });
+  await page.route(`**/admin/api${path}`, (route) => route.abort()); // also if a slow screen asks twice
   await page.goto(`.${path}`);
   await expect(page.getByText("The entry could not be loaded")).toBeVisible();
+  await page.unroute(`**/admin/api${path}`);
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByLabel("Name")).toHaveValue("Late");
 });
