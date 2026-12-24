@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -264,12 +265,19 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// clientIP is the address of the connection, for the audit log. X-Forwarded-For is not
-// used, because a client could write any address there.
+// clientIP is where a request came from, for the audit log. Anybody can write an X-Forwarded-For,
+// so only a proxy on this computer is believed, and only the address that it added itself.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
+	}
+	if near, err := netip.ParseAddr(host); err == nil && near.IsLoopback() {
+		forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+		last := strings.TrimSpace(forwarded[strings.LastIndexByte(forwarded, ',')+1:])
+		if visitor, err := netip.ParseAddr(last); err == nil {
+			return visitor.String()
+		}
 	}
 	return host
 }
