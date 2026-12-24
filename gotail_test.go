@@ -73,13 +73,17 @@ func TestOwnTablesAreComplete(t *testing.T) {
 	}
 }
 
-func TestAdminTagsPrecedeTheBundle(t *testing.T) {
+func TestScriptsGoBeforeTheBundleAndStylesAfterIt(t *testing.T) {
 	x := newAdminExtras(false)
-	html := []byte(`<head><link rel="modulepreload" href="/admin/assets/index.js">` +
-		`<script type="module" src="/admin/assets/index.js"></script></head><body></body>`)
-	got := string(x.inject(html))
-	i, j := strings.Index(got, "/admin/ext/"), strings.Index(got, `<script type="module" src="/admin/assets/`)
-	if i < 0 || j < 0 || i > j {
-		t.Errorf("the tags are not before the bundle: tags at %d, bundle at %d:\n%s", i, j, got)
+	x.registerStyle("pink.css", []byte(":root { --accent: pink }"))
+	got := string(x.inject([]byte(`<head><link rel="modulepreload" href="/admin/assets/index.js">` +
+		`<script type="module" src="/admin/assets/index.js"></script><link rel="stylesheet" href="/admin/assets/index.css"></head><body></body>`)))
+	last := 0
+	for _, tag := range []string{`src="/admin/ext/`, `src="/admin/assets/index.js"`, `href="/admin/assets/index.css"`, `href="/admin/ext/pink.css`, "</head>"} {
+		at := strings.Index(got, tag)
+		if at < last {
+			t.Errorf("%s is at %d, and what goes before it at %d:\n%s", tag, at, last, got)
+		}
+		last = at
 	}
 }

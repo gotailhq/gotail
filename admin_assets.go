@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -46,8 +47,9 @@ type adminExtras struct {
 	scripts []string         // asset paths and URLs, in load order
 	styles  []string
 	images  []string // URLs whose origins may serve images
-	tags    []byte   // the tags the shell carries
-	digest  string   // of everything the shell depends on, for its cache key
+	first   []byte   // the tags before the bundle's own, and those after it
+	last    []byte
+	digest  string // of everything the shell depends on, for its cache key
 }
 
 func newAdminExtras(dev bool) *adminExtras {
@@ -130,21 +132,20 @@ func (x *adminExtras) addURLs(scripts, styles []string) {
 	x.rebuildLocked()
 }
 
-// rebuildLocked rebuilds the shell's tags, style sheets first.
 func (x *adminExtras) rebuildLocked() {
-	var b strings.Builder
+	var first, last bytes.Buffer
 	h := sha256.New()
 	for _, s := range x.styles {
 		href := x.assetURL(s)
-		b.WriteString(`<link rel="stylesheet" href="` + href + `">` + "\n")
+		last.WriteString(`<link rel="stylesheet" href="` + href + `">` + "\n")
 		h.Write([]byte("css:" + href + "\n"))
 	}
 	for _, s := range x.scripts {
 		src := x.assetURL(s)
-		b.WriteString(`<script type="module" src="` + src + `"></script>` + "\n")
+		first.WriteString(`<script type="module" src="` + src + `"></script>` + "\n")
 		h.Write([]byte("js:" + src + "\n"))
 	}
-	x.tags = []byte(b.String())
+	x.first, x.last = first.Bytes(), last.Bytes()
 	x.digest = hex.EncodeToString(h.Sum(nil)[:6])
 }
 
@@ -159,22 +160,21 @@ func (x *adminExtras) assetURL(s string) string {
 	return "/admin/" + s
 }
 
-// inject puts the tags before the bundle's own script tag, so the bootstrap runs first. A
-// shell without that tag gets them at the end of the head.
+// inject puts the scripts before the bundle's own, so the bootstrap runs first, and the style
+// sheets after its own, so theirs win.
 func (x *adminExtras) inject(html []byte) []byte {
 	x.mu.Lock()
-	tags := append([]byte(nil), x.tags...)
+	first, last := x.first, x.last
 	x.mu.Unlock()
-	if len(tags) == 0 {
+	end := bytes.Index(html, []byte("</head>"))
+	if end < 0 {
 		return html
 	}
-	if start := bundleScriptStart(html); start >= 0 {
-		out := make([]byte, 0, len(html)+len(tags))
-		out = append(out, html[:start]...)
-		out = append(out, tags...)
-		return append(out, html[start:]...)
+	start := bundleScriptStart(html)
+	if start < 0 {
+		start = end
 	}
-	return bytes.Replace(html, []byte("</head>"), append(tags, []byte("</head>")...), 1)
+	return slices.Concat(html[:start], first, html[start:end], last, html[end:])
 }
 
 // bundleScriptStart returns where the SPA bundle's own script tag begins, or -1. A link
