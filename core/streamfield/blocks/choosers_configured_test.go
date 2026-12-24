@@ -151,8 +151,8 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		t.Errorf("a document outside the list rendered %q, %v", out, err)
 	}
 
-	// "JPG" and "jpeg" are one format.
-	imgInst := blocks.RegisterImageChooser("image_chooser.portrait", "JPG", "PNG")
+	// "JPG" and "jpeg" are one format, and "image/png" is "png".
+	imgInst := blocks.RegisterImageChooser("image_chooser.portrait", "JPG", "image/png")
 	iv := streamfield.DescribeBlock(imgInst)
 	if got := strings.Join(iv.ImageTypes, ","); got != "jpeg,png" {
 		t.Errorf("image types = %q, want jpeg,png", got)

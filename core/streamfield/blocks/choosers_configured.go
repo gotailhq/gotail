@@ -236,10 +236,14 @@ func RegisterImageChooser(typeID string, formats ...string) streamfield.Block {
 	return inst
 }
 
-// normalizeList returns the extensions in canonical spelling, without empty ones.
+// normalizeList returns the extensions in canonical spelling, without empty ones. It takes "image/png"
+// for "png".
 func normalizeList(in []string) []string {
 	out := make([]string, 0, len(in))
 	for _, s := range in {
+		if strings.Contains(s, "/") {
+			s = streamfield.ExtOfMime(s)
+		}
 		if s = streamfield.CanonicalExt(strings.TrimSpace(s)); s == "" {
 			continue
 		}
