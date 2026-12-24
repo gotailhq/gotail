@@ -78,6 +78,19 @@ func CheckEmbedded(t reflect.Type) {
 	}
 }
 
+// CheckMethods panics when a method that a model may have is one that would be ignored.
+func CheckMethods(model any, optional reflect.Type) {
+	v := reflect.ValueOf(model)
+	for i := range optional.NumMethod() {
+		want := optional.Method(i)
+		if has := v.MethodByName(want.Name); has.IsValid() && has.Type() != want.Type {
+			panic(fmt.Sprintf("gotail: %T: the method %s has to be %s", model, want.Name, want.Type))
+		} else if _, ok := reflect.PointerTo(v.Type()).MethodByName(want.Name); ok && !has.IsValid() {
+			panic(fmt.Sprintf("gotail: %T has the method %s only as a pointer: register &%T{}", model, want.Name, model))
+		}
+	}
+}
+
 func hasColumn(f reflect.StructField) bool {
 	option, _, _ := strings.Cut(f.Tag.Get("gorm"), ";")
 	return option != "-" && option != "-:all"

@@ -76,7 +76,7 @@ func (s *Server) settingInstance(ctx context.Context, reg *setting.Registration)
 	inst := reflect.ValueOf(reg.New()) // *T
 	err := lookup.First(s.db.WithContext(ctx), inst.Interface())
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
+		formfield.SetDefaults(inst.Elem(), reg.Defaults())
 		if key, err := lookup.KeyOf(reg.Proto); err == nil {
 			key.Set(inst.Interface(), 1) // so that two first saves at once make one row
 		}

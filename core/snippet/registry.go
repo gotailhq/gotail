@@ -21,13 +21,13 @@ type FieldGroup struct {
 }
 
 // checkFields panics on wrong field names or defaults, so a mistake fails at registration.
-func checkFields(table string, t reflect.Type, model SnippetInterface) {
-	for _, name := range append(slices.Clone(model.ListFields()), model.SearchFields()...) {
+func checkFields(table string, t reflect.Type, reg *Registration) {
+	for _, name := range append(slices.Clone(reg.ListFields()), reg.SearchFields()...) {
 		if _, ok := formfield.FindAny(t, name); !ok {
 			panic(fmt.Sprintf("snippet: table %q lists or searches unknown field %q", table, name))
 		}
 	}
-	groups, defaults := model.EditFields(), model.Defaults()
+	groups, defaults := reg.EditFields(), reg.Defaults()
 	shown := map[string]bool{}
 	for _, g := range groups {
 		for _, name := range g.Fields {
@@ -69,14 +69,17 @@ type SnippetMeta struct {
 	Description string
 }
 
-// SnippetInterface is implemented by every snippet model. It holds only metadata.
+// SnippetInterface is implemented by every snippet model. It may have those of Optional too.
 type SnippetInterface interface {
 	TableName() string
-	DisplayName() string      // Plural name for the admin menu, e.g. "Authors"
-	ListFields() []string     // Fields shown in the list view
-	SearchFields() []string   // Fields the admin searches; nil means ListFields
-	EditFields() []FieldGroup // Grouped fields for the edit form
-	Meta() SnippetMeta        // Admin presentation metadata (zero value is fine)
+	DisplayName() string // Plural name for the admin menu, e.g. "Authors"
+}
+
+type Optional interface {
+	ListFields() []string     // Fields shown in the list; by default the first text
+	SearchFields() []string   // Fields the admin searches; by default those of the list
+	EditFields() []FieldGroup // Grouped fields for the edit form; by default all fields
+	Meta() SnippetMeta
 	// Defaults pre-fills the form of a new snippet, keyed by Go field name or json tag.
 	Defaults() map[string]any
 }
@@ -88,9 +91,38 @@ type Registration struct {
 	Meta        SnippetMeta
 	DisplayName string
 	key         lookup.Key
+	firstText   []string
 }
 
 func (r *Registration) ID(row any) uint { return r.key.Get(row) }
+
+func (r *Registration) ListFields() []string {
+	if m, ok := r.Proto.(interface{ ListFields() []string }); ok {
+		return m.ListFields()
+	}
+	return r.firstText
+}
+
+func (r *Registration) SearchFields() []string {
+	if m, ok := r.Proto.(interface{ SearchFields() []string }); ok {
+		return m.SearchFields()
+	}
+	return nil
+}
+
+func (r *Registration) EditFields() []FieldGroup {
+	if m, ok := r.Proto.(interface{ EditFields() []FieldGroup }); ok {
+		return m.EditFields()
+	}
+	return nil
+}
+
+func (r *Registration) Defaults() map[string]any {
+	if m, ok := r.Proto.(interface{ Defaults() map[string]any }); ok {
+		return m.Defaults()
+	}
+	return nil
+}
 
 var (
 	regMu    sync.RWMutex
@@ -117,7 +149,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 		t = t.Elem()
 	}
 	formfield.CheckEmbedded(t)
-	checkFields(table, t, model)
+	formfield.CheckMethods(model, reflect.TypeFor[Optional]())
 	key, err := lookup.KeyOf(model)
 	if err != nil {
 		panic(fmt.Sprintf("snippet: table %q: %v", table, err))
@@ -125,10 +157,18 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	reg := &Registration{
 		Proto:       model,
 		New:         func() any { return reflect.New(t).Interface() },
-		Meta:        model.Meta(),
 		DisplayName: displayName,
 		key:         key,
 	}
+	if m, ok := model.(interface{ Meta() SnippetMeta }); ok {
+		reg.Meta = m.Meta()
+	}
+	for _, f := range formfield.Of(t) {
+		if f.Type.Kind() == reflect.String && reg.firstText == nil {
+			reg.firstText = []string{f.Name}
+		}
+	}
+	checkFields(table, t, reg)
 
 	regMu.Lock()
 	defer regMu.Unlock()

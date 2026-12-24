@@ -164,7 +164,7 @@ func (Author) Meta() snippet.SnippetMeta {
 }
 ```
 
-Then `app.RegisterSnippet(&Author{})`, before `Setup`.
+Then `app.RegisterSnippet(&Author{})`, before `Setup`. Only `TableName` and `DisplayName` are required.
 
 
 ### Settings
@@ -193,7 +193,7 @@ func (SiteSettings) Defaults() map[string]any {
 }
 ```
 
-Register with `app.RegisterSetting(&SiteSettings{})`, before `Setup`.
+Register with `app.RegisterSetting(&SiteSettings{})`, before `Setup`. `Meta` and `Defaults` are optional.
 
 
 ### Rich text

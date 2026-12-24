@@ -32,11 +32,14 @@ type SettingMeta struct {
 	Description string
 }
 
-// SettingInterface is implemented by every setting model. It holds only metadata.
+// SettingInterface is implemented by every setting model. It may have those of Optional too.
 type SettingInterface interface {
 	TableName() string
 	DisplayName() string // Singular name for the admin, e.g. "Site settings"
-	Meta() SettingMeta   // Admin presentation metadata (zero value is fine)
+}
+
+type Optional interface {
+	Meta() SettingMeta
 	// Defaults fills the form until the first save, keyed by Go field name or json tag.
 	Defaults() map[string]any
 }
@@ -46,6 +49,13 @@ type Registration struct {
 	Proto SettingInterface
 	New   func() any // fresh instance via reflect.New
 	Meta  SettingMeta
+}
+
+func (r *Registration) Defaults() map[string]any {
+	if m, ok := r.Proto.(interface{ Defaults() map[string]any }); ok {
+		return m.Defaults()
+	}
+	return nil
 }
 
 var (
@@ -68,12 +78,15 @@ func RegisterSetting(model SettingInterface) *Registration {
 		t = t.Elem()
 	}
 	formfield.CheckEmbedded(t)
-	checkDefaults(table, t, model.Defaults())
+	formfield.CheckMethods(model, reflect.TypeFor[Optional]())
 	reg := &Registration{
 		Proto: model,
 		New:   func() any { return reflect.New(t).Interface() },
-		Meta:  model.Meta(),
 	}
+	if m, ok := model.(interface{ Meta() SettingMeta }); ok {
+		reg.Meta = m.Meta()
+	}
+	checkDefaults(table, t, reg.Defaults())
 
 	regMu.Lock()
 	defer regMu.Unlock()
@@ -84,7 +97,6 @@ func RegisterSetting(model SettingInterface) *Registration {
 	return reg
 }
 
-// LookupSetting returns the registration for a table name.
 func LookupSetting(table string) (*Registration, bool) {
 	regMu.RLock()
 	defer regMu.RUnlock()

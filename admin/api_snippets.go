@@ -59,7 +59,7 @@ func freshInstance(reg *snippet.Registration) reflect.Value {
 // snippetFormFields builds the edit form. When the model declares EditFields, the form
 // follows those panels and hides every other field.
 func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldView {
-	groups := reg.Proto.EditFields()
+	groups := reg.EditFields()
 	if len(groups) == 0 {
 		return modelExtraFields(inst.Interface(), nil)
 	}
@@ -92,8 +92,8 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	listFields := make([]reflect.StructField, len(reg.Proto.ListFields()))
-	for i, name := range reg.Proto.ListFields() {
+	listFields := make([]reflect.StructField, len(reg.ListFields()))
+	for i, name := range reg.ListFields() {
 		listFields[i], _ = formfield.FindAny(t, name) // checked at registration
 	}
 	query := s.db.WithContext(ctx).Model(reg.Proto)
@@ -154,9 +154,9 @@ func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
 	if err := stmt.Parse(reg.Proto); err != nil {
 		return found
 	}
-	names := reg.Proto.SearchFields()
+	names := reg.SearchFields()
 	if len(names) == 0 {
-		names = reg.Proto.ListFields()
+		names = reg.ListFields()
 	}
 	for _, name := range names {
 		f, _ := formfield.FindAny(stmt.Schema.ModelType, name)
@@ -200,7 +200,7 @@ func (s *Server) apiSnippetNewForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inst := freshInstance(reg)
-	formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
+	formfield.SetDefaults(inst.Elem(), reg.Defaults())
 	writeJSON(w, http.StatusOK, H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
@@ -228,7 +228,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &vals) {
 		return
 	}
-	formfield.SetDefaults(inst.Elem(), reg.Proto.Defaults())
+	formfield.SetDefaults(inst.Elem(), reg.Defaults())
 	if err := bindForm(inst, vals, nil, false); err != nil {
 		s.saveError(w, r, err)
 		return
@@ -262,7 +262,7 @@ func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.R
 
 // snippetTitle is what the first column of the list shows.
 func snippetTitle(reg *snippet.Registration, inst reflect.Value) string {
-	names := reg.Proto.ListFields()
+	names := reg.ListFields()
 	if len(names) == 0 {
 		return ""
 	}

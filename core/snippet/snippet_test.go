@@ -212,3 +212,44 @@ func TestRegistryNeedsANumberAsTheKey(t *testing.T) {
 	}()
 	snippet.RegisterSnippet(countryCode{})
 }
+
+type Small struct {
+	ID    uint `gorm:"primarykey"`
+	Big   bool
+	Name  string
+	Place string
+}
+
+func (Small) TableName() string   { return "small" }
+func (Small) DisplayName() string { return "Small" }
+
+type wrong struct{ Small }
+
+func (wrong) SearchFields() string { return "Name" }
+
+type onPointer struct{ Small }
+
+func (*onPointer) ListFields() []string { return []string{"Place"} }
+
+func TestTwoMethodsAreEnough(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	reg := snippet.RegisterSnippet(&Small{})
+	if got := reg.ListFields(); len(got) != 1 || got[0] != "Name" {
+		t.Errorf("the list shows %v, want the first text", got)
+	}
+	if reg.SearchFields() != nil || reg.EditFields() != nil || reg.Defaults() != nil || reg.Meta != (snippet.SnippetMeta{}) {
+		t.Errorf("the rest is not empty: %+v", reg)
+	}
+	for what, model := range map[string]snippet.SnippetInterface{"[]string": &wrong{}, "&snippet_test.onPointer{}": onPointer{}} {
+		func() {
+			defer func() {
+				if said := fmt.Sprint(recover()); !strings.Contains(said, what) {
+					t.Errorf("%T: %s, want a word about %s", model, said, what)
+				}
+			}()
+			snippet.ResetSnippets()
+			snippet.RegisterSnippet(model)
+		}()
+	}
+}

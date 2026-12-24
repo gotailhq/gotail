@@ -135,13 +135,8 @@ type author struct {
 	Name string `json:"name"`
 }
 
-func (author) TableName() string                { return "authors" }
-func (author) DisplayName() string              { return "Authors" }
-func (author) ListFields() []string             { return []string{"Name"} }
-func (author) SearchFields() []string           { return nil }
-func (author) EditFields() []snippet.FieldGroup { return nil }
-func (author) Defaults() map[string]any         { return nil }
-func (author) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+func (author) TableName() string   { return "authors" }
+func (author) DisplayName() string { return "Authors" }
 
 type article struct {
 	page.BasePage `gorm:"embedded"`
