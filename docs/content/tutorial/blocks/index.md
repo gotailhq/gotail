@@ -4,7 +4,7 @@ description: Text, pictures, quotes and boxes, in any order the editor likes.
 weight: 3
 also: streamfield page builder layout
 thing: block
-things: [block, braces, paper, pencil]
+things: [block, puzzle, paint, paper]
 ---
 
 A long story is more than text: there is a picture in the middle, a quote, a box with facts. In this chapter the body of a story becomes a list of blocks that an editor adds, drags and removes.

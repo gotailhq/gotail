@@ -4,7 +4,7 @@ description: Describe what a story is, and GoTail gives you a form for it.
 weight: 2
 also: model schema struct content type
 thing: braces
-things: [braces, block, frame, pencil]
+things: [braces, bubble, browser, pencil]
 ---
 
 In this chapter you describe what a story is, and GoTail gives you a form for it. At the end, your first story is on the site.

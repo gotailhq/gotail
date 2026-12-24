@@ -3,8 +3,8 @@ title: Forms
 description: A contact page that takes what readers send.
 weight: 3
 also: csrf submit contact upload redirect rss feed json file download
-thing: pencil
-things: [braces, frame, stamp, block, key, paper]
+thing: mailbox
+things: [mailbox, browser, lock, frame, badge, paper]
 ---
 
 A page can have a form. [GetContext](request.md) prepares the page when somebody opens it, and a second method, `Post`, gets what somebody has sent.

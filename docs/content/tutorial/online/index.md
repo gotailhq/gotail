@@ -3,8 +3,8 @@ title: Put it online
 description: One file on a server, and The Harbour Post has readers.
 weight: 7
 also: deploy deployment production hosting server systemd caddy https environment
-thing: key
-things: [key, block, stamp, paper, radish]
+thing: ship
+things: [lock, cog, server, signpost, buoy]
 ---
 
 The Harbour Post is ready for readers. In this chapter it moves to a server: one file, and two values that are different there.

@@ -3,8 +3,8 @@ title: Several sites
 description: One program and one admin, for more than one address.
 weight: 4
 also: multisite multi-site domain subdomain hostname tenant
-thing: frame
-things: [radish, paper, braces, block]
+thing: globe
+things: [globe, signpost, magnifier, label]
 ---
 
 One program can serve several sites, each at an address of its own. They share the admin, the accounts and the pictures, and every site has its own part of the page tree.

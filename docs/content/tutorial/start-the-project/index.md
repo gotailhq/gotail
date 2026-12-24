@@ -2,8 +2,8 @@
 title: Start the project
 description: An empty newspaper with a name, a look and an editor in chief.
 weight: 1
-thing: pencil
-things: [pencil, key, frame, paper]
+thing: newspaper
+things: [terminal, key, newspaper, label]
 ---
 
 In this chapter you start The Harbour Post, make yourself its first account, and give the site the look of a newspaper.

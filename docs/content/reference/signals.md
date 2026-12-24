@@ -4,8 +4,8 @@ description: Run your own code when something happens to your content.
 layout: reference
 weight: 5
 also: hooks events webhook
-thing: stamp
-things: [stamp, pencil, paper, key, braces]
+thing: bell
+things: [barrel, paper, stamp, cog, braces]
 ---
 
 A signal runs your own code when something happens to your content: a page goes online, an author is saved, a picture is uploaded.

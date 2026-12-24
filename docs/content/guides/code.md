@@ -3,8 +3,8 @@ title: Your content in Go
 description: Read it, search it, and create pages from your own code.
 weight: 5
 also: import migration script job cron settings setting opening hours search page full text find query gorm models
-thing: block
-things: [braces, key, frame, pencil, stamp]
+thing: braces
+things: [book, switch, magnifier, paper, bell]
 ---
 
 Your page types, snippets and settings are GORM models. Whatever you know about GORM works with them, in your own routes, jobs and services.

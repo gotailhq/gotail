@@ -4,7 +4,7 @@ description: Yann writes, Ada decides. Nobody has to hand over their password.
 weight: 6
 also: workflow approval moderation roles draft
 thing: stamp
-things: [key, pencil, stamp, paper]
+things: [key, pencil, stamp, book]
 ---
 
 Yann has started at the paper. He may write as much as he likes, but Ada wants to read it before it goes online. There is no code in this chapter: all of it is already in the admin.

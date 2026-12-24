@@ -4,8 +4,8 @@ description: Which Go type becomes which field in the admin, and the tags that c
 layout: reference
 weight: 3
 also: types required optional validation
-thing: braces
-things: [pencil, radish, frame, braces, stamp, paper]
+thing: label
+things: [pencil, switch, frame, label, barrel, clipboard]
 find:
   label: Find a type or a tag
   like: date, optional, picture

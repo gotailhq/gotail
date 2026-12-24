@@ -3,8 +3,8 @@ title: Go live with PostgreSQL
 description: For a site with many editors, or more than one server.
 weight: 10
 also: postgres database scale backup redis load balancer
-thing: frame
-things: [radish, braces, block, frame, paper]
+thing: barrel
+things: [barrel, pencil, plug, server, buoy]
 ---
 
 SQLite is a good home for a site on one server, also for a busy one. PostgreSQL is the better one when many people write at the same time, when you have more than one server, or when somebody else looks after your databases.

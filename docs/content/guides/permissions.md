@@ -3,8 +3,8 @@ title: Permissions
 description: Who may do what, and how to add a permission that only your site needs.
 weight: 8
 also: roles groups auth authorization login access
-thing: key
-things: [key, pencil, block, braces, stamp]
+thing: lock
+things: [badge, book, key, lock, signpost]
 ---
 
 What an account may do is decided by its group. Four groups are there from the start, and you can change them, add your own, and add permissions for things that only your site has.

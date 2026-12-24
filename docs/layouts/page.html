@@ -10,7 +10,7 @@
 {{ range $i, $part := after 1 $parts }}{{ $two := split $part "</h2>" }}
     <section class="step">
       {{- if lt $i (len $things) }}
-      <div class="step-head d{{ cond (eq $i (sub (len $things) 1)) 8 (math.Min 7 (add $i 1)) }}">{{ partial "art/shelf.html" . }}{{ printf "<h2 %s</h2>" (index $two 0) | safeHTML }}{{ partial "thing.html" (dict "name" (index $things $i) "i" $i "class" "on") }}</div>
+      <div class="step-head d{{ cond (eq $i (sub (len $things) 1)) 8 (math.Min 7 (add $i 1)) }}">{{ partial "art/shelf.html" . }}{{ printf "<h2 %s</h2>" (index $two 0) | safeHTML }}{{ partial "thing.html" (dict "page" $ "name" (index $things $i) "i" $i "class" "on") }}</div>
       {{- else }}
       {{ printf "<h2 %s</h2>" (index $two 0) | safeHTML }}
       {{- end }}

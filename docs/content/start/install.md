@@ -3,8 +3,8 @@ title: Install
 description: One command, and Go is all you need for it.
 weight: 1
 also: installation download setup requirements version windows mac linux
-thing: key
-things: [key, pencil, paper]
+thing: terminal
+things: [cog, terminal, paper]
 ---
 
 GoTail is a Go module, and there is a small command that starts new projects with it. All you need is Go.

@@ -4,8 +4,8 @@ description: Everything a script of yours can add to the admin.
 layout: reference
 weight: 6
 also: javascript plugin extension customize
-thing: paper
-things: [braces, frame, pencil, stamp, paper, key]
+thing: puzzle
+things: [switch, label, browser, pencil, clipboard, bell]
 find:
   label: Find a function
   like: button, screen, editor

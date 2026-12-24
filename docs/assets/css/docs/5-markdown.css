@@ -44,6 +44,8 @@
 .depth strong a { display: block; min-width: 0; padding: 0; } .depth strong a[aria-current]::after { inset: -5px 0 -5px -14px; }
 
 @media (min-width: 1340px) { .layer:has(.buried) h2 { padding-right: 140px; } }      /* what lies in the ground beside it */
+@media (max-width: 1279px) { .layer:has(.grown) h2 { padding-right: calc(9% + clamp(150px, 14.6vw, 210px)); } }
+@media (max-width: 860px) { .layer:has(.grown) h2 { padding-right: 130px; } }
 
 /* A reference page without the code beside it */
 .layers:not(.with-config) { --beside: max(var(--side), 9%); }

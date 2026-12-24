@@ -3,8 +3,8 @@ title: Authors, written once
 description: Ada writes twenty stories, but her portrait is uploaded only once.
 weight: 4
 also: snippets reusable category tags relation reference
-thing: paper
-things: [paper, braces, frame, pencil]
+thing: badge
+things: [braces, clipboard, browser, badge]
 ---
 
 Every story needs an author, with a portrait and a line about them. Nobody wants to type that twenty times. In this chapter you make it a snippet: something small that is written once and used in many places.

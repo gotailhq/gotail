@@ -3,7 +3,7 @@ title: Blocks of your own
 description: When a form with fields is not enough, write a block in Go.
 weight: 2
 thing: block
-things: [block, braces, frame, pencil, paper]
+things: [braces, clipboard, block, paint, magnifier]
 ---
 
 Most blocks are a few fields and a template, and for those a [struct block](../reference/blocks.md#struct) is all you need. When a block has to think, for example count the days until the harbour festival, you write it in Go.

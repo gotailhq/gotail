@@ -4,7 +4,7 @@ description: Every block that comes with GoTail, and what its template gets.
 layout: reference
 weight: 4
 thing: block
-things: [pencil, radish, frame, key, block, braces]
+things: [paper, switch, frame, signpost, block, puzzle]
 find:
   label: Find a block
   like: quote, number, video

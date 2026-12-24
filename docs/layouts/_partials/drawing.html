@@ -1,0 +1,2 @@
+{{- $file := printf "things/%s.html" .name -}}
+{{- if templates.Exists (print "_partials/" $file) }}{{ partial $file . }}{{ else }}{{ errorf "%s asks for a drawing %q, and there is no such file in layouts/_partials/things" .page.File.Path .name }}{{ end -}}

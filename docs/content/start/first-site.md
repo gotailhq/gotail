@@ -4,7 +4,7 @@ description: From an empty folder to a page you have changed yourself.
 weight: 2
 also: init new project quick start quickstart superuser password
 thing: radish
-things: [radish, key, pencil, braces]
+things: [radish, key, pencil, folder]
 ---
 
 This takes a few minutes. At the end you have a site, an admin, and a page that says what you want.

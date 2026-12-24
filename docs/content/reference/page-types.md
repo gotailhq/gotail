@@ -5,7 +5,7 @@ layout: reference
 weight: 2
 also: basepage methods template base layout extends partial include block 404 error page menu navigation breadcrumbs
 thing: paper
-things: [paper, braces, radish, key, frame]
+things: [label, cog, browser, clipboard, folder]
 find:
   label: Find a method or a field
   like: menu, address, 404

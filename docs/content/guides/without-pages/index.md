@@ -3,8 +3,8 @@ title: The admin without pages
 description: For a shop, a booking tool, or any Go program that needs a place to edit its tables.
 weight: 7
 also: pageless snippets only crud back office backoffice dashboard models tables existing database sidebar menu icon direct django admin
-thing: key
-things: [block, frame, pencil, paper, braces, radish, key]
+thing: clipboard
+things: [barrel, label, clipboard, browser, puzzle, buoy, key]
 ---
 
 Not everything is a page. A shop has products and orders, a harbour has berths. If that is all you have, register only [snippets](../../tutorial/authors/index.md), and GoTail is the admin for your tables.

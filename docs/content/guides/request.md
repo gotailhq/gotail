@@ -3,8 +3,8 @@ title: What a template gets
 description: Its page, and whatever else you give it.
 weight: 1
 also: getcontext get_context pagination paging view query custom email mail logged in user cookies session cache
-thing: braces
-things: [block, key, pencil, paper, braces, frame]
+thing: browser
+things: [braces, clipboard, bubble, book, puzzle]
 ---
 
 A template gets its page, with all the fields. What a page has by itself, such as its address and the pages below it, is in [Page types](../reference/page-types.md#in-its-template). When a template needs more, such as other pages or the name of the reader, the page type gets one more method: `GetContext`.

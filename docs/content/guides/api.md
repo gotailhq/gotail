@@ -3,8 +3,8 @@ title: An API of your own
 description: JSON next to your pages, for an app, a front end or somebody else's program.
 weight: 6
 also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith nethttp servemux middleware
-thing: braces
-things: [paper, stamp, frame, block, pencil, key, braces, radish]
+thing: plug
+things: [paper, bubble, globe, block, mailbox, key, signpost, browser]
 routers: true
 ---
 

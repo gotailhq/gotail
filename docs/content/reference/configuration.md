@@ -3,8 +3,8 @@ title: Configuration
 description: Every setting of gotail.Config, and what it does.
 layout: reference
 weight: 1
-thing: key
-things: [radish, frame, stamp, block, key, braces]
+thing: cog
+things: [radish, folder, paint, puzzle, key, braces]
 find:
   label: Find a setting
   like: upload, logo, history

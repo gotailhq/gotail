@@ -19,7 +19,7 @@
       {{- $two := split $part "</h2>" }}{{ $id := index (findRESubmatch `^id="?([^">]+)"?[^>]*>(.*)` (index $two 0) 1) 0 }}{{ $entries := split (delimit (after 1 $two) "</h2>") "<h3 " }}
       <section class="layer l{{ math.Min 6 (add $i 1) }}" id="{{ index $id 1 }}">
         {{- if $i }}{{ partial "art/edge.html" (mod (sub $i 1) 5) }}{{ end }}
-        {{- with index $things $i }}{{ partial "thing.html" (dict "name" . "i" (add $i 1) "class" (cond (eq $i 0) "grown" "buried")) }}{{ end }}
+        {{- with index $things $i }}{{ partial "thing.html" (dict "page" $ "name" . "i" (add $i 1) "class" (cond (eq $i 0) "grown" "buried")) }}{{ end }}
         <h2>{{ index $id 2 | safeHTML }}</h2>
         {{ with strings.TrimSpace (index $entries 0) }}<div class="{{ if and $config (eq $i (sub $n 1)) }}by-switch{{ else }}said{{ end }}">{{ . | safeHTML }}</div>{{ end }}
         {{- with after 1 $entries }}

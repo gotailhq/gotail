@@ -4,7 +4,7 @@ description: Upload a picture once, and ask for the size you need where you need
 weight: 5
 also: image images resize thumbnail rendition crop webp list latest
 thing: frame
-things: [frame, braces, block, pencil]
+things: [frame, magnifier, newspaper, pencil]
 ---
 
 The pictures on your site are as large as the photographer made them, and every phone has to load them like that. In this chapter you ask for smaller copies, and the front page gets a small picture for every story.

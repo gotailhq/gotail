@@ -2,5 +2,5 @@
 {{- $all := slice }}{{ range site.Sections.ByWeight }}{{ $all = $all | append .RegularPages }}{{ end }}{{ $here := . }}{{ $next := "" -}}
 {{- range $i, $p := $all }}{{ if and (eq $p $here) (lt (add $i 1) (len $all)) }}{{ $next = index $all (add $i 1) }}{{ end }}{{ end -}}
 {{- with $next }}
-    <a class="next" href="{{ .RelPermalink }}">{{ if ne .CurrentSection $here.CurrentSection }}Next: {{ .CurrentSection.Title }}{{ else if .CurrentSection.Params.book }}Next chapter{{ else }}Next{{ end }}<strong>{{ .Title }}</strong>{{ partial "art/rings.html" (dict "thing" (.Params.thing | default "braces")) }}</a>
+    <a class="next" href="{{ .RelPermalink }}">{{ if ne .CurrentSection $here.CurrentSection }}Next: {{ .CurrentSection.Title }}{{ else if .CurrentSection.Params.book }}Next chapter{{ else }}Next{{ end }}<strong>{{ .Title }}</strong>{{ partial "art/rings.html" (dict "page" . "name" (.Params.thing | default "braces")) }}</a>
 {{ end -}}
