@@ -1,6 +1,7 @@
 package page
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
+	"gorm.io/gorm/schema"
 )
 
 const (
@@ -15,7 +17,7 @@ const (
 	viewJoin   = "x.base_id = p.id"
 )
 
-// ViewName is the read view of a type with fields of its own, such as "page_blog_article_page".
+// ViewName is the view of a type with fields of its own, such as "page_blog_article_page".
 func ViewName(contentType string) string {
 	m, ok := lookupExtras(contentType)
 	if !ok {
@@ -65,7 +67,7 @@ func CreateViews(db *gorm.DB) error {
 	return nil
 }
 
-// typeReader is a GORM plugin that sends queries on a page type to its view.
+// typeReader is a GORM plugin that sends queries on a page type to its view, and refuses changes.
 type typeReader struct{}
 
 // ReadTypes lets db read page types with all their fields: db.Find(&stories).
@@ -79,26 +81,81 @@ func ReadTypes(db *gorm.DB) error {
 func (typeReader) Name() string { return "gotail:page_types" }
 
 func (r typeReader) Initialize(db *gorm.DB) error {
-	if err := db.Callback().Query().Before("gorm:query").Register(r.Name(), r.read); err != nil {
-		return err
+	return errors.Join(
+		db.Callback().Query().Before("gorm:query").Register(r.Name(), r.read),
+		db.Callback().Row().Before("gorm:row").Register(r.Name(), r.read),
+		db.Callback().Create().Before("*").Register(r.Name(), r.refuse),
+		db.Callback().Update().Before("*").Register(r.Name(), r.refuse),
+		db.Callback().Delete().Before("*").Register(r.Name(), r.refuse),
+	)
+}
+
+func pageTypeOf(s *schema.Schema) (contentType string, ok bool) {
+	if s == nil || s.Table != (BasePage{}).TableName() {
+		return "", false
 	}
-	return db.Callback().Row().Before("gorm:row").Register(r.Name(), r.read)
+	p, ok := reflect.New(s.ModelType).Interface().(PageInterface)
+	if ok {
+		contentType = p.ContentType()
+	}
+	return contentType, ok
 }
 
 func (typeReader) read(db *gorm.DB) {
 	stmt := db.Statement
-	if stmt.Schema == nil || stmt.TableExpr != nil || stmt.Table != (BasePage{}).TableName() {
+	for _, join := range stmt.Joins {
+		s := stmt.Schema
+		for name := range strings.SplitSeq(join.Name, ".") {
+			if s == nil || s.Relationships.Relations[name] == nil {
+				break
+			}
+			s = s.Relationships.Relations[name].FieldSchema
+			if contentType, _ := pageTypeOf(s); ViewName(contentType) != "" && len(join.Selects) == 0 {
+				db.AddError(fmt.Errorf("page: Joins(%[1]q) does not read the own fields of a %[2]s: use Preload(%[1]q)", join.Name, contentType))
+			}
+		}
+	}
+	contentType, ok := pageTypeOf(stmt.Schema)
+	if !ok || stmt.TableExpr != nil || stmt.Table != stmt.Schema.Table {
 		return
 	}
-	p, ok := reflect.New(stmt.Schema.ModelType).Interface().(PageInterface)
-	if !ok {
+	if view := ViewName(contentType); view != "" {
+		stmt.TableExpr = &clause.Expr{SQL: stmt.Quote(view) + " AS pages"}
+	} else if _, ok := LookupPageType(contentType); ok {
+		stmt.TableExpr = &clause.Expr{SQL: "(SELECT * FROM pages WHERE content_type = ? AND deleted_at IS NULL) AS pages", Vars: []any{contentType}}
+	}
+	named := *db.Config
+	named.QueryFields = true // PostgreSQL refuses a prepared SELECT * once a newer server has added a column
+	db.Config = &named
+}
+
+// refuse lets a row through that points to a stored page: GORM inserts it again and gives up.
+func (typeReader) refuse(db *gorm.DB) {
+	stmt := db.Statement
+	contentType, ok := pageTypeOf(stmt.Schema)
+	if !ok || stmt.Table != stmt.Schema.Table {
 		return
 	}
-	if view := ViewName(p.ContentType()); view != "" {
-		stmt.Table = view
-	} else if _, ok := LookupPageType(p.ContentType()); ok {
-		stmt.TableExpr = &clause.Expr{SQL: "(SELECT * FROM pages WHERE content_type = ?) AS pages", Vars: []any{p.ContentType()}}
+	if c, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict); !c.DoNothing || !allStored(stmt) {
+		db.AddError(fmt.Errorf("page: GORM only reads a %s: app.Pages() creates, changes and deletes it", contentType))
 	}
+}
+
+func allStored(stmt *gorm.Statement) bool {
+	isNew := func(row reflect.Value) bool {
+		_, zero := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row)
+		return zero
+	}
+	rows := stmt.ReflectValue
+	if rows.Kind() == reflect.Struct {
+		return !isNew(rows)
+	}
+	for i := range rows.Len() {
+		if isNew(rows.Index(i)) {
+			return false
+		}
+	}
+	return true
 }
 
 func createView(db *gorm.DB, create, view, query string) error {
@@ -155,8 +212,7 @@ func dropView(db *gorm.DB, view string) error {
 	return nil
 }
 
-// migrateUnderViews runs migrate, which changes tables that views show. No database changes
-// the type of such a column, so when migrate fails it runs again without the views.
+// migrateUnderViews runs migrate, and again without the views if they were in its way.
 func migrateUnderViews(db *gorm.DB, migrate func(db *gorm.DB) error) error {
 	if db.Session(&gorm.Session{Logger: logger.Discard}).Transaction(migrate) == nil {
 		return nil

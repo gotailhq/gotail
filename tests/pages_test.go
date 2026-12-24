@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/gotailhq/gotail"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
@@ -532,6 +534,11 @@ func TestPlainGormReadsPageTypes(t *testing.T) {
 	if err := db.Where(&story{Summary: "about a"}).Take(&taken, "title = ?", "a").Error; err != nil || taken.Summary != "about a" {
 		t.Errorf("Take gives %q, %v", taken.Summary, err)
 	}
+	var b story
+	notes := db.Table("pages AS other").Where("other.id = pages.id AND other.title = ?", "b")
+	if err := db.Joins("JOIN pages above ON above.id < pages.id").Where("EXISTS (?)", notes.Select("1")).Order("pages.title").First(&b).Error; err != nil || b.Summary != "about b" {
+		t.Errorf("a query with the name of the table gives %q, %v", b.Summary, err)
+	}
 	var names []string
 	if err := db.Model(&story{}).Order("summary").Pluck("summary", &names).Error; err != nil || strings.Join(names, ",") != "about a,about b,about c" {
 		t.Errorf("Pluck gives %v, %v", names, err)
@@ -548,5 +555,83 @@ func TestPlainGormReadsPageTypes(t *testing.T) {
 	}
 	if err := db.Model(&page.BasePage{}).Where("depth > 0").Count(&n).Error; err != nil || n != 5 {
 		t.Errorf("%d pages of any type, %v; want 5", n, err)
+	}
+	for _, p := range []page.PageInterface{other, &b} {
+		if err := pages.DeletePage(ctx, p.GetBasePage(), true); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Unscoped().Model(p).Where("title = ?", p.GetBasePage().Title).Count(&n).Error; err != nil || n != 0 {
+			t.Errorf("%d deleted pages %s, %v; want none", n, p.GetBasePage().Title, err)
+		}
+	}
+}
+
+type remark struct {
+	ID      uint
+	Text    string
+	StoryID uint
+	Story   story
+}
+
+func TestPlainGormChangesNoPages(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start(t, db, &plainPage{}, &story{})
+	ctx, pages := context.Background(), page.NewStore(db)
+	root, err := pages.GetPageByPath(ctx, page.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &story{Summary: "short"}
+	s.Title, s.Slug = "Fog", "fog"
+	if err := pages.CreatePage(ctx, root, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&remark{}); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() string {
+		var rows []map[string]any
+		if err := db.Table("pages").Order("id").Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(rows)
+	}
+	before := stored()
+	for name, change := range map[string]*gorm.DB{
+		"Delete":             db.Where("live = ?", false).Delete(&story{}),
+		"Unscoped Delete":    db.Unscoped().Delete(s),
+		"Update":             db.Model(&story{}).Where("live = ?", false).Update("no_index", true),
+		"Updates":            db.Model(s).Updates(map[string]any{"title": "Mist"}),
+		"Save":               db.Save(s),
+		"Create":             db.Create(&story{Summary: "new"}),
+		"Create of others":   db.Create(&[]plainPage{{}, {}}),
+		"a new page in rows": db.Create(&remark{Story: story{Summary: "new"}}),
+		"all that rows have": db.Session(&gorm.Session{FullSaveAssociations: true}).Create(&remark{Story: *s}),
+	} {
+		if change.Error == nil || !strings.Contains(change.Error.Error(), "app.Pages()") {
+			t.Errorf("%s: the error is %v", name, change.Error)
+		}
+	}
+	if after := stored(); after != before {
+		t.Errorf("the pages were\n%s\nand are\n%s", before, after)
+	}
+
+	note := remark{Text: "Nice", Story: *s}
+	if err := db.Create(&note).Error; err != nil || note.StoryID != s.ID {
+		t.Fatalf("a row that points to a page is not saved: %d, %v", note.StoryID, err)
+	}
+	var read remark
+	if err := db.Preload("Story").First(&read).Error; err != nil || read.Story.Summary != "short" {
+		t.Errorf("Preload gives %q, %v", read.Story.Summary, err)
+	}
+	read.Text = "Very nice"
+	if err := db.Save(&read).Error; err != nil {
+		t.Errorf("a row that has loaded its page is not saved: %v", err)
+	}
+	if err := db.Joins("Story").First(&read).Error; err == nil || !strings.Contains(err.Error(), `Preload("Story")`) {
+		t.Errorf("Joins, which would read empty fields, gives the error %v", err)
+	}
+	if err := db.Joins("Story", db.Select("title")).First(&read, `"Story"."slug" = ?`, "fog").Error; err != nil || read.Story.Title != "Fog" {
+		t.Errorf("Joins with one shared field gives %q, %v", read.Story.Title, err)
 	}
 }

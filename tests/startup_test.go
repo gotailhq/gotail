@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -153,6 +154,8 @@ func TestANewerServerAddsColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := signIn(t, app, "ada@example.com", "secret123")
+	own := db.Session(&gorm.Session{})
+	own.QueryFields = false // as projects have it
 	visit := func(when string) {
 		for _, path := range []string{"/", "/admin/api/me", "/admin/api/pages/2", "/admin/api/pages", "/admin/api/users", "/admin/api/sites", "/admin/api/roles"} {
 			req := httptest.NewRequest("GET", path, nil)
@@ -163,10 +166,20 @@ func TestANewerServerAddsColumns(t *testing.T) {
 				t.Errorf("%s, GET %s: %d %.200s", when, path, w.Code, w.Body)
 			}
 		}
+		if err := errors.Join(own.Find(&[]e2ePage{}).Error, app.DB().Find(&[]page.Site{}).Error); err != nil {
+			t.Errorf("%s: the project's own queries: %v", when, err)
+		}
 	}
 	visit("before")
 	for _, table := range []string{"pages", page.ExtrasTableName("e2e.E2EPage"), "users", "sites", "sessions", "roles"} {
 		if err := db.Exec("ALTER TABLE " + table + " ADD COLUMN added_later text").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Dialector.Name() == "postgres" {
+		view, query := page.ViewName("e2e.E2EPage"), ""
+		db.Raw("SELECT definition FROM pg_views WHERE viewname = ?", view).Scan(&query)
+		if err := db.Exec("CREATE OR REPLACE VIEW " + view + " AS " + strings.Replace(query, "FROM", ", x.added_later FROM", 1)).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
