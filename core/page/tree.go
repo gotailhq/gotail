@@ -144,9 +144,20 @@ func ValidateSlug(slug string) error {
 	return nil
 }
 
-// checkPathFree returns ErrSlugTaken when a page already sits at path.
+// ownNames are what GoTail answers itself, right below the front page of a site.
+var ownNames = []string{"admin", "media", "static"}
+
 func checkPathFree(tx *gorm.DB, path Path) error {
 	var n int64
+	if slices.Contains(ownNames, path.Slug()) {
+		front := tx.Model(&BasePage{}).Select("id").Where("path = ?", string(parentPathOf(path)))
+		if err := tx.Model(&Site{}).Where("root_page_id IN (?)", front).Count(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("%w (%w)", refusal.On("slug", "GoTail itself is at /%s. Please choose another slug.", path.Slug()), ErrSlugTaken)
+		}
+	}
 	if err := tx.Model(&BasePage{}).Where("path = ?", string(path)).Count(&n).Error; err != nil {
 		return err
 	}

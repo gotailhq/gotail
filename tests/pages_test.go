@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -633,5 +634,27 @@ func TestPlainGormChangesNoPages(t *testing.T) {
 	}
 	if err := db.Joins("Story", db.Select("title")).First(&read, `"Story"."slug" = ?`, "fog").Error; err != nil || read.Story.Title != "Fog" {
 		t.Errorf("Joins with one shared field gives %q, %v", read.Story.Title, err)
+	}
+}
+
+func TestAPageCannotHideBehindGoTail(t *testing.T) {
+	project := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
+	ctx, store := context.Background(), project.Pages()
+	below := func(parent *page.BasePage, slug string) error {
+		p := &section{}
+		p.Title, p.Slug = slug, slug
+		return store.CreatePage(ctx, parent, p)
+	}
+	for _, slug := range []string{"admin", "media", "static"} {
+		if err := below(project.home, slug); !errors.Is(err, page.ErrSlugTaken) {
+			t.Errorf("a page at /%s: %v", slug, err)
+		}
+	}
+	news := project.publish(project.home, "news", &section{})
+	if err := below(news, "media"); err != nil {
+		t.Errorf("a page at /news/media: %v", err)
+	}
+	if code, body := project.visit("/news/media"); code != 404 {
+		t.Errorf("a draft answers %d %q", code, body)
 	}
 }
