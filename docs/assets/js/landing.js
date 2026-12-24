@@ -730,15 +730,14 @@ function heroRabbit(rabbit, tell = () => {}) {
 
   /* 2  Acting. Several things go on at once, and what they do to a part adds up. */
 
-  const acts = new Set(), touched = new Map(), SLOWEST = 160, QUICKEST = 28;                      // ms from one picture to the next
+  const acts = new Set(), touched = new Map(), SLOWEST = 40, QUICKEST = 12;                      // ms from one picture to the next
   const LONG = { near: 290, far: 270, head: 390, body: 450, tail: 250, leg: 240, arm: 200, arm2: 200, foot: 140, muzzle: 50 }, WIDE = { chest: 300, eye: 38, leg: 240, arm: 200, arm2: 200, "wing-l": 24, "wing-r": 24 };      // how far the end of a part is from its joint
-  const ENOUGH = { muzzle: 56, eye: 45, light: 50, gaze: 50, chest: 160, fly: 33, "wing-l": 60, "wing-r": 60 };                // small parts do with fewer
   let timer = 0, asked = 0, before = Infinity, quick = false;                                              // quick: a screen with 120 or 240 pictures a second, far more than he needs
 
-  function act({ show = {}, hide = {}, ...parts }, from = performance.now(), least = 50) {
+  function act({ show = {}, hide = {}, ...parts }, from = performance.now()) {
     const tracks = Object.entries(parts).map(([part, frames]) => [part, [...frames].sort((a, b) => a[0] - b[0])]);
     const ms = Math.max(...tracks.map(([, f]) => f.at(-1)[0]), ...[show, hide].flatMap((o) => Object.values(o).map(([, to]) => to)));
-    const a = { from, ms, least, tracks, show, hide, out: 0, fade: 140 }; a.over = new Promise((done) => { a.done = done; });
+    const a = { from, ms, tracks, show, hide, out: 0, fade: 140 }; a.over = new Promise((done) => { a.done = done; });
     acts.add(a); soon(); return a;
   }
 
@@ -749,7 +748,7 @@ function heroRabbit(rabbit, tell = () => {}) {
     let i = 0; while (i < frames.length && frames[i][0] <= t) i++;
     const a = frames[Math.max(i - 1, 0)], b = frames[Math.min(i, frames.length - 1)], [from, turn = 0, x = 0, y = 0, wide = 1, high = 1] = a, [to, turn2 = 0, x2 = 0, y2 = 0, wide2 = 1, high2 = 1] = b;
     const s = to > from ? (t - from) / (to - from) : 0, k = s * s * (3 - 2 * s), far = Math.abs(turn2 - turn) * .0175 * (LONG[name] ?? 0) + Math.hypot(x2 - x, y2 - y) + Math.max(Math.abs(wide2 - wide), Math.abs(high2 - high)) * (WIDE[name] ?? 0);
-    const wait = Math.max(ENOUGH[name] ?? 0, Math.min(to > t ? to - t : SLOWEST, far > 1 ? Math.min((to - from) * 7 / far, (to - from) / 2) : SLOWEST));
+    const wait = Math.min(to > t ? to - t : SLOWEST, far > 1 ? Math.min((to - from) * 1.6 / far, SLOWEST) : SLOWEST);
     return { pose: [turn + (turn2 - turn) * k, x + (x2 - x) * k, y + (y2 - y) * k, wide + (wide2 - wide) * k, high + (high2 - high) * k], wait };
   }
 
@@ -769,7 +768,7 @@ function heroRabbit(rabbit, tell = () => {}) {
       if (a.out) wait = QUICKEST;
       for (const [name, frames] of a.tracks) {
         const now = at(frames, t, name), [turn, x, y, wide, high] = now.pose, s = (sum[name] ??= [0, 0, 0, 1, 1]), w = /fly|wing/.test(name) ? 1 : k;
-        s[0] += turn * w; s[1] += x * w; s[2] += y * w - (name === "fly" ? 70 * (1 - k) : 0); s[3] *= 1 + (wide - 1) * w; s[4] *= 1 + (high - 1) * w; wait = Math.min(wait, Math.max(now.wait, a.least));
+        s[0] += turn * w; s[1] += x * w; s[2] += y * w - (name === "fly" ? 70 * (1 - k) : 0); s[3] *= 1 + (wide - 1) * w; s[4] *= 1 + (high - 1) * w; wait = Math.min(wait, now.wait);
       }
       for (const [list, is] of [[a.show, 1], [a.hide, 0]]) for (const [name, [from, to]] of Object.entries(list)) if (t >= from && t < to && (!a.out || name === "fly")) there[name] = name === "fly" ? k : is;       // the butterfly is startled, everything else is back at once
     }
