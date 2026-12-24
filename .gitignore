@@ -13,13 +13,6 @@ dist/
 *.sqlite
 *.sqlite3
 
-# Local demo app (separate module, not part of the library repo)
-demo/
-
-# Go build/test caches (workspace-local)
-.gopath/
-.gocache/
-
 # Frontend dependencies and build intermediates
 frontend/node_modules/
 frontend/.npmcache/
@@ -29,4 +22,3 @@ frontend/.build/
 .DS_Store
 Thumbs.db
 frontend/.tmp/
-.chrome-ext-profile/
