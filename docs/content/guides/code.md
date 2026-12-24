@@ -22,6 +22,8 @@ Each story has all of its fields, its address in `story.URL()`, and the pictures
 
 A route of your own has no page, but it can have a [request](request.md#what-the-request-knows) as well: `gotail.RequestOf(r)` says who is signed in, and on which site. JSON for an app or a front end has a guide of its own: [An API of your own](api.md).
 
+A table that has nothing to do with the admin, such as a list of visits, needs no registration. It is a plain GORM model, and `db.AutoMigrate(&models.Visit{})` in `main.go` makes its table.
+
 ## Keep one of a kind
 
 Opening hours, a phone number, the line at the bottom of every page: there is only one of each, so it is neither a page nor a snippet. It is a setting, a model with a single row and a form of its own under **Settings**:
