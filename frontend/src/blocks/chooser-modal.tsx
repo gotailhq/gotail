@@ -229,7 +229,7 @@ export function ChooseModal<T>({
   toolbar?: ReactNode;
   // A form in place of the list, which the footer submits like that of create.
   form?: { label: string; render: (formId: string) => ReactNode };
-  // A button that replaces the list with a form for a new record. The dialog's footer
+  // A button that replaces the list with a form for a new record, which is then the choice. The footer
   // submits that form by formId, so the panel must not have a submit button of its own.
   create?: { label: string; render: (formId: string, onCreated: (id: number) => void, onCancel: () => void) => ReactNode };
   // A creation area that is always visible above the search box, such as the upload panel.
@@ -294,7 +294,16 @@ export function ChooseModal<T>({
   // A search has to match the top level's label to show it.
   const topLevelShown = topLevel && (browsing || topLevel.label.toLowerCase().includes(q.toLowerCase()));
 
-  // Select the new record, and clear the search that may hide it.
+  const pick = async (id: number | null) => {
+    if (id === null || (await onPick(id)) !== false) onOpenChange(false);
+  };
+
+  const handleNew = (id: number) => {
+    void invalidateApi(resource);
+    void pick(id);
+  };
+
+  // Select what was uploaded, and clear the search that may hide it.
   const handleCreated = useCallback(
     (id: number) => {
       setCreating(false);
@@ -346,7 +355,7 @@ export function ChooseModal<T>({
 
               {creating && create ? (
                 <div className="rounded-lg border border-border bg-surface-secondary p-3">
-                  {create.render(formId, handleCreated, () => setCreating(false))}
+                  {create.render(formId, handleNew, () => setCreating(false))}
                 </div>
               ) : form ? null : (
                 <>
@@ -442,9 +451,7 @@ export function ChooseModal<T>({
                       variant="primary"
                       isPending={actionPending}
                       isDisabled={selected === null}
-                      onPress={async () => {
-                        if (selected === null || (await onPick(selected)) !== false) onOpenChange(false);
-                      }}
+                      onPress={() => pick(selected)}
                     >
                       {actionLabel ?? `Select ${noun}`}
                     </Button>

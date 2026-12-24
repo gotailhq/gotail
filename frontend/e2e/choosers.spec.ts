@@ -14,11 +14,13 @@ test("a snippet made two choosers deep is the one that is saved", async ({ page,
   await add.click();
   await dialog.getByLabel("Name").fill("Inner author");
   await add.click();
-  await expect(dialog.getByRole("listbox").getByText("Inner author")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(dialog.getByText("Inner author", { exact: true })).toBeVisible();
   expect([await count(cms, "authors", "Inner"), await count(cms, "movies", "Outer")]).toEqual([1, 0]);
 });
 
-test("a snippet made in a chooser does not send the form behind it", async ({ page, cms }) => {
+test("a snippet made in a chooser is chosen, and does not send the form behind it", async ({ page, cms }) => {
+  for (let i = 0; i < 21; i++) await cms.snippet("authors", { Name: `Before her ${i}` }); // so that she is not on the first page
   await page.goto("./snippets/movies/new");
   const dialog = page.getByRole("dialog");
   await page.getByLabel("Name").fill("Half done");
@@ -26,8 +28,6 @@ test("a snippet made in a chooser does not send the form behind it", async ({ pa
   await dialog.getByRole("button", { name: "Add snippet" }).click();
   await dialog.getByLabel("Name").fill("Ann");
   await dialog.getByRole("button", { name: "Add snippet" }).click();
-  await expect(dialog.getByRole("listbox").getByText("Ann")).toBeVisible();
-  await dialog.getByRole("button", { name: "Select snippet" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Ann", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Name")).toHaveValue("Half done");
