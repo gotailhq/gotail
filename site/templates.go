@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"hash"
 	"html/template"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"text/template/parse"
@@ -18,8 +18,7 @@ type pageSet struct {
 	tmpl *template.Template
 	// files holds the modification time of each file, zero for one that does not exist.
 	files map[string]time.Time
-	// stamp changes when one of the files does.
-	stamp string
+	stamp string // changes with the content of the files
 }
 
 func (s *pageSet) render(data any) ([]byte, error) {
@@ -28,22 +27,13 @@ func (s *pageSet) render(data any) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-func (s *pageSet) isCurrent() bool {
+func (h *Handler) isCurrent(s *pageSet) bool {
 	for path, modified := range s.files {
-		if !modTime(path).Equal(modified) {
+		if !h.modTime(path).Equal(modified) {
 			return false
 		}
 	}
 	return true
-}
-
-// modTime is zero when there is no file at path.
-func modTime(path string) time.Time {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return time.Time{}
-	}
-	return info.ModTime()
 }
 
 // pageTemplate returns the parsed template of a page, and reads it again after an edit. A
@@ -54,31 +44,29 @@ func modTime(path string) time.Time {
 //
 // Every page has its own copy of the files it uses, so its blocks never reach other pages.
 func (h *Handler) pageTemplate(path string) (*pageSet, error) {
-	if set, ok := h.templates.Load(path); ok && set.(*pageSet).isCurrent() {
+	if set, ok := h.templates.Load(path); ok && h.isCurrent(set.(*pageSet)) {
 		return set.(*pageSet), nil
 	}
-	l := loader{set: template.New(""), paths: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}}
+	l := loader{h: h, set: template.New(""), paths: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
 	name := filepath.Base(path)
 	if err := l.load(name, path); err != nil {
 		return nil, err
 	}
-	sum := sha256.New()
-	for _, file := range slices.Sorted(maps.Keys(l.files)) {
-		fmt.Fprintln(sum, file, l.files[file].UnixNano())
-	}
-	set := &pageSet{tmpl: l.set.Lookup(name), files: l.files, stamp: fmt.Sprintf("%x", sum.Sum(nil)[:8])}
+	set := &pageSet{tmpl: l.set.Lookup(name), files: l.files, stamp: fmt.Sprintf("%x", l.content.Sum(nil)[:8])}
 	h.templates.Store(path, set)
 	return set, nil
 }
 
 // loader collects the files of one pageSet.
 type loader struct {
+	h   *Handler
 	set *template.Template
 	// paths maps each loaded template name to its file.
 	paths map[string]string
 	// open holds the files whose own templates are being loaded.
-	open  map[string]bool
-	files map[string]time.Time
+	open    map[string]bool
+	files   map[string]time.Time
+	content hash.Hash
 }
 
 // load parses the files that path uses, then path itself, so that its blocks win.
@@ -87,11 +75,13 @@ func (l *loader) load(name, path string) error {
 	l.open[name] = true
 	defer delete(l.open, name)
 
-	l.files[path] = modTime(path) // before reading, so that a later edit is noticed
-	body, err := os.ReadFile(path)
+	l.files[path] = l.h.modTime(path) // before reading, so that a later edit is noticed
+	body, err := l.h.readFile(path)
 	if err != nil {
 		return err
 	}
+	fmt.Fprintln(l.content, path, len(body))
+	l.content.Write(body)
 	own, err := template.New(name).Parse(string(body))
 	if err != nil {
 		return err
@@ -123,7 +113,7 @@ func (l *loader) load(name, path string) error {
 // find returns the file that name stands for: relative to dir, or as it is written.
 func (l *loader) find(dir, name string) string {
 	for _, path := range []string{filepath.Join(dir, name), filepath.Clean(name)} {
-		l.files[path] = modTime(path)
+		l.files[path] = l.h.modTime(path)
 		if !l.files[path].IsZero() {
 			return path
 		}

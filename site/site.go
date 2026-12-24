@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -32,15 +33,16 @@ type Handler struct {
 	pages      *page.Store
 	mediaStore *media.Store
 	staticDir  string
-	// favicon answers /favicon.ico when the project has no icon of its own.
-	favicon   []byte
-	templates sync.Map // page template path -> *pageSet
+	favicon    []byte
+	templates  sync.Map // page template path -> *pageSet
 	// redirects is nil when the project does not use them.
 	redirects *redirect.Store
 	// logger falls back to slog.Default when nil.
 	logger *slog.Logger
-	// cache holds rendered pages, when the app has one.
-	cache cache.Cache
+	cache  cache.Cache
+	// embedded holds templates and static files, or nil. The ones on the disk go first.
+	embedded fs.FS
+	tags     sync.Map // name of an embedded static file -> its ETag
 }
 
 // New builds the public site handler. staticDir is served at /static/.
@@ -83,12 +85,9 @@ func (h *Handler) RegisterAssets(mux *http.ServeMux) {
 }
 
 func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
-	full, ok := h.staticFile(strings.TrimPrefix(r.PathValue("path"), "/"))
-	if !ok {
+	if !h.serveStaticFile(w, r, strings.TrimPrefix(r.PathValue("path"), "/")) {
 		h.notFound(w, r)
-		return
 	}
-	http.ServeFile(w, r, full)
 }
 
 // staticFile returns the full path of an existing file in the static directory. It
@@ -111,8 +110,7 @@ func (h *Handler) staticFile(rel string) (string, bool) {
 
 // serveFavicon serves the project's static/favicon.ico, or else the icon from UseFavicon.
 func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
-	if full, ok := h.staticFile("favicon.ico"); ok {
-		http.ServeFile(w, r, full)
+	if h.serveStaticFile(w, r, "favicon.ico") {
 		return
 	}
 	if len(h.favicon) == 0 {
@@ -198,7 +196,6 @@ func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, tmpl *pag
 	return fmt.Sprintf("page:%x:%s:%s", sum[:8], tmpl.stamp, h.pages.SiteStamp(ctx))
 }
 
-// cachedPage returns a rendered page, or false to render it.
 func (h *Handler) cachedPage(ctx context.Context, key string) ([]byte, bool) {
 	if h.cache == nil || key == "" {
 		return nil, false

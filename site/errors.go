@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"sync"
 )
@@ -32,8 +31,6 @@ const (
 	serverErrorTemplatePath = "templates/500.html"
 )
 
-// shippedPages holds the default error pages.
-//
 //go:embed templates/404.html templates/500.html
 var shippedPages embed.FS
 
@@ -140,10 +137,10 @@ func (h *Handler) errorTemplatePath(status int) string {
 	if status == http.StatusInternalServerError {
 		path = serverErrorTemplatePath
 	}
-	if _, err := os.Stat(path); err == nil {
-		return path
+	if h.modTime(path).IsZero() {
+		return ""
 	}
-	return ""
+	return path
 }
 
 func (h *Handler) errorData(r *http.Request, status int) ErrorData {

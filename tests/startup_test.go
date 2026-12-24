@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -331,4 +332,41 @@ func TestDatabaseInMemory(t *testing.T) {
 		mkPage(t, store, home, fmt.Sprint("Page ", i), fmt.Sprint("page-", i))
 	}
 	wg.Wait()
+}
+
+type packedPage struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (packedPage) ContentType() string { return "packed.Page" }
+
+func (packedPage) AllowedParentTypes() []string { return nil }
+
+func (packedPage) AllowedChildTypes() []string { return nil }
+
+func (packedPage) TemplatePath() string { return "templates/page.html" }
+
+func TestTheProgramAloneIsEnough(t *testing.T) {
+	db := testutil.NewMemoryDB(t)
+	t.Chdir(t.TempDir())
+	page.ResetPageTypes()
+	page.RegisterPageType(&packedPage{})
+	app, err := gotail.New(gotail.Config{DB: db, SecretKey: testutil.SecretKey, Embed: fstest.MapFS{
+		"templates/page.html":  {Data: []byte(`{{define "content"}}{{.Title}}{{end}}{{template "base.html" .}}`)},
+		"templates/base.html":  {Data: []byte(`<h1>{{block "content" .}}{{end}}</h1>`)},
+		"templates/404.html":   {Data: []byte(`nothing at {{.Path}}`)},
+		"static/css/style.css": {Data: []byte("body{}")},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	app.Setup()
+	for path, want := range map[string]string{"/": "<h1>Home</h1>", "/static/css/style.css": "body{}", "/none": "nothing at /none"} {
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if got := w.Body.String(); got != want {
+			t.Errorf("%s: %d %q, want %q", path, w.Code, got, want)
+		}
+	}
 }

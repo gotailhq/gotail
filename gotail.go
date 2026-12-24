@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -88,6 +89,9 @@ type Config struct {
 	DisableLoginRateLimit bool
 	// StaticDir is the directory served at /static/; defaults to "static".
 	StaticDir string
+	// Embed holds the project's templates and its StaticDir, packed into the program with
+	// go:embed. A file on the disk goes first, so that an edit shows at once.
+	Embed fs.FS
 	// BaseURL is the site's public base URL, such as "https://example.com".
 	BaseURL string
 	// AuditRetentionDays is how long the audit log is kept. 0 means
@@ -659,6 +663,7 @@ func (a *App) mountPublicSite() {
 	})
 	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir).UseCache(a.appCache).
 		UseFavicon(adminFavicon()).
+		UseEmbedded(a.cfg.Embed).
 		WithRedirects(a.redirects()).
 		WithLogger(a.logger)
 	if page.AnyPublicTemplate() {
