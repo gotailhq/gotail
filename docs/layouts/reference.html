@@ -1,0 +1,34 @@
+{{ define "kind" }} reference{{ end }}
+
+{{ define "main" }}
+{{- /* Every headline of the second level is a layer of the ground, every one of the third an entry in it. Below an entry's name
+       a line that is only code says what it is; a paragraph that begins with "Default:" stands out. */ -}}
+{{- $parts := split .Content "<h2 " }}{{ $n := sub (len $parts) 1 }}{{ $things := .Params.things | default slice }}{{ $config := .Params.config -}}
+    <div class="page-head">
+      <h1>{{ .Title }}</h1>
+      <div class="intro">{{ index $parts 0 | safeHTML }}</div>
+      {{- with .Params.find }}
+      <form class="finder" role="search" hidden><label for="find">{{ .label }}</label><input id="find" type="search" placeholder="{{ .like }}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd></form>
+      {{- end }}
+      <nav class="jump" aria-label="On this page">{{ range (index .Fragments.Headings 0).Headings }}<a href="#{{ .ID }}">{{ .Title | safeHTML }}</a>{{ end }}</nav>
+      <p class="nothing unseen" role="status"></p>
+    </div>
+
+    <div class="layers{{ if $config }} with-config{{ end }}" style="--n: {{ $n }}">
+{{- range $i, $part := after 1 $parts }}
+      {{- $two := split $part "</h2>" }}{{ $id := index (findRESubmatch `^id="?([^">]+)"?[^>]*>(.*)` (index $two 0) 1) 0 }}{{ $entries := split (delimit (after 1 $two) "</h2>") "<h3 " }}
+      <section class="layer l{{ math.Min 6 (add $i 1) }}" id="{{ index $id 1 }}">
+        {{- if $i }}{{ partial "art/edge.html" (mod (sub $i 1) 5) }}{{ end }}
+        {{- with index $things $i }}{{ partial "thing.html" (dict "name" . "i" (add $i 1) "class" (cond (eq $i 0) "grown" "buried")) }}{{ end }}
+        <h2>{{ index $id 2 | safeHTML }}</h2>
+        {{ with strings.TrimSpace (index $entries 0) }}<div class="{{ if and $config (eq $i (sub $n 1)) }}by-switch{{ else }}said{{ end }}">{{ . | safeHTML }}</div>{{ end }}
+        {{- with after 1 $entries }}
+        <dl>
+          {{- range . }}{{ partial "entry.html" (dict "text" . "config" $config "page" $) }}{{ end }}
+        </dl>
+        {{- end }}
+      </section>
+{{- end }}
+{{- with $config }}{{ partial "config.html" . }}{{ end }}
+    </div>
+{{ end }}

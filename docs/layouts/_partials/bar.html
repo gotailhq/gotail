@@ -1,0 +1,4 @@
+{{- $here := . -}}
+<nav class="bar" aria-label="Main"><a class="brand" href="{{ site.Home.RelPermalink }}"><img src="{{ "gotail-mark.svg" | relURL }}" alt="" width="54" height="50">{{ partial "art/word.html" . }}</a>
+{{- range site.Menus.main }}<a href="{{ .URL }}"{{ if eq .Page $here.CurrentSection }} aria-current="{{ cond (eq .Page $here) "page" "true" }}"{{ end }}>{{ .Name }}</a>{{ end -}}
+<a href="{{ site.Params.repo }}">GitHub</a></nav>

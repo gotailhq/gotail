@@ -1,0 +1,104 @@
+---
+title: Put it online
+description: One file on a server, and The Harbour Post has readers.
+weight: 7
+thing: key
+things: [key, block, stamp, paper, radish]
+---
+
+The Harbour Post is ready for readers. In this chapter it moves to a server: one file, and two values that are different there.
+
+## Two values from outside
+
+The secret key signs the sessions of everybody who is signed in. It must not be in your code when other people can read that. In `main.go`, take it from the environment, together with the public address of the site:
+
+```go {file="main.go" at="in place of SecretKey:"}
+		SecretKey: os.Getenv("SECRET_KEY"),
+```
+
+```go {file="main.go" at="in place of BaseURL:"}
+		BaseURL:   os.Getenv("BASE_URL"),
+```
+
+```go {file="main.go" at="below \"log\""}
+	"os"
+```
+
+On your own computer you set the key in the terminal before you start the program. Any long text will do there.
+
+```sh
+export SECRET_KEY="only for my own computer, please"
+go run .
+```
+
+In PowerShell the first line is `$env:SECRET_KEY = "..."`.
+
+## Build the program
+
+```sh
+go build -o harbour .
+```
+
+That is all there is to deploy. The admin, your templates and your styles are in that file. If your server runs Linux and your own computer does not, say so:
+
+```sh
+GOOS=linux GOARCH=amd64 go build -o harbour .
+```
+
+What is not in it is your content: that is in `gotail.db` and in the folder `media`. Take both with you if you want to go on with the stories you have.
+
+## Start it on the server
+
+Put the program into a folder of its own, such as `/srv/harbour`. On most Linux servers systemd looks after it, starts it again when it stops, and gives it the two values:
+
+```ini
+# /etc/systemd/system/harbour.service
+[Service]
+User=harbour
+WorkingDirectory=/srv/harbour
+ExecStart=/srv/harbour/harbour
+EnvironmentFile=/etc/harbour.env
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```ini
+# /etc/harbour.env, for nobody else to read
+SECRET_KEY=paste the output of: openssl rand -base64 48
+BASE_URL=https://harbour.example
+```
+
+```sh
+systemctl enable --now harbour
+journalctl -u harbour
+```
+
+The second command shows what the program prints. If you left your database at home, the link for the first account is there.
+
+## Give it an address
+
+The program answers on `localhost:8080`, and only to its own computer. A web server in front of it takes care of HTTPS. With [Caddy](https://caddyserver.com/) that is three lines:
+
+```caddy
+harbour.example {
+	reverse_proxy localhost:8080
+}
+```
+
+Open `https://harbour.example`, and read your own newspaper.
+
+## Keep it safe
+
+Save `gotail.db` and `media` somewhere else, every night. A database that is in use is best copied by SQLite itself:
+
+```sh
+sqlite3 gotail.db ".backup backup.db"
+```
+
+A new version of your site is a new file: copy it over the old one, and restart the service. GoTail changes the tables by itself when a struct has changed.
+
+## What you have now
+
+A newspaper on the internet, with stories, authors and a newsroom, that is one program and one folder. When it grows, [move it to PostgreSQL](../../guides/postgresql.md). When it needs something that GoTail does not have, [extend the admin](../../guides/extend.md).

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{ partial "head.html" . }}
+</head>
+<body class="docs{{ block "kind" . }}{{ end }}">
+{{ partial "art/sprite.html" . }}
+{{ partial "art/corner.html" . }}
+<header>{{ partial "bar.html" . }}<button class="bar-all" type="button" popovertarget="pages">All pages</button></header>
+<div class="docs-body">
+  <main class="page">
+    {{ block "main" . }}{{ end }}
+  </main>
+  {{ block "toc" . }}{{ end }}
+  {{ partial "pages.html" . }}
+</div>
+<footer class="docs-foot"><a href="{{ site.Home.RelPermalink }}">{{ partial "art/word-plain.html" . }}</a><span>{{ site.Params.needs }}</span><a href="{{ site.Params.repo }}">{{ strings.TrimPrefix "https://" site.Params.repo }}</a></footer>
+</body>
+</html>

@@ -1,0 +1,60 @@
+---
+title: Install
+description: One command, and Go is all you need for it.
+weight: 1
+thing: key
+things: [key, pencil, paper]
+---
+
+GoTail is a Go module, and there is a small command that starts new projects with it. All you need is Go.
+
+## Go
+
+You need Go 1.26 or newer. This tells you which one you have:
+
+```sh
+go version
+```
+
+No Go yet? [go.dev/dl](https://go.dev/dl/) has it for every system.
+
+You don't need a C compiler, Node, or a database server. The admin comes ready inside the module, and a new project keeps its content in an SQLite file.
+
+## The gotail command
+
+```sh
+go install github.com/gotailhq/gotail/cmd/gotail@latest
+```
+
+Then try it:
+
+```sh
+gotail help
+```
+
+If your terminal does not know `gotail`, the folder where Go puts its programs is not in your `PATH`. `go env GOPATH` prints a folder, and the programs are in `bin` below it.
+
+## Without the command
+
+The command only writes a few files. In a project of your own, `go get github.com/gotailhq/gotail` and a `main.go` like this are enough:
+
+```go {file="main.go"}
+package main
+
+import (
+	"log"
+
+	"github.com/gotailhq/gotail"
+)
+
+func main() {
+	app, err := gotail.New(gotail.Config{SecretKey: "change-me"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	app.Setup()
+	log.Fatal(app.Run("localhost:8080"))
+}
+```
+
+That is the admin with a database in `gotail.db`. It has no pages yet, because you haven't said what a page is.

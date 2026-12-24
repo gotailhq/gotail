@@ -1,0 +1,53 @@
+---
+title: Your first site
+description: From an empty folder to a page you have changed yourself.
+weight: 2
+thing: radish
+things: [radish, key, pencil, braces]
+---
+
+This takes a few minutes. At the end you have a site, an admin, and a page that says what you want.
+
+## Start a project
+
+```sh
+gotail init mysite
+cd mysite
+go mod tidy
+go run .
+```
+
+The first command asks what the site should be called. The last one starts it, and the very first time that takes a little longer, because Go compiles everything once.
+
+## Create your account
+
+The first start prints a link that works once:
+
+```
+No account exists yet: create the first admin at
+http://localhost:8080/admin/setup?token=6614c4e00f875f93...
+```
+
+Open it, fill in the form, and sign in. From now on the admin is at [localhost:8080/admin/](http://localhost:8080/admin/).
+
+## Change a page
+
+Your site already has a home page. Look at it at [localhost:8080](http://localhost:8080/), then change it: in the admin, open **Pages**, choose **Home** and give it another title. Then open the little menu beside **Save draft** and choose **Publish changes**. Reload the site, and there it is.
+
+**Save draft** keeps a change in the admin until you publish it. Until then, visitors see the page as it was.
+
+## What is in the folder
+
+| File | What it is for |
+|---|---|
+| `main.go` | Starts the site, and says what belongs to it. |
+| `models/page.go` | The kinds of pages you have. There is one so far. |
+| `templates/` | The HTML of your pages, plain files. |
+| `static/` | Your styles, scripts and pictures, served at `/static/`. |
+| `gotail.db` | The database. It appears with the first start. |
+| `media/` | What people upload in the admin. |
+
+Change a template or a style, and the next reload shows it. After a change in a `.go` file, stop the program with Ctrl+C and run `go run .` again.
+
+> [!TIP]
+> **Curious what it can do?** In the tutorial you turn an empty project into a small newspaper, one step at a time.

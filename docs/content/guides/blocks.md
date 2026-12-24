@@ -1,0 +1,156 @@
+---
+title: Blocks of your own
+description: When a form with fields is not enough, write a block in Go.
+weight: 2
+thing: block
+things: [block, braces, frame, pencil, paper]
+---
+
+Most blocks are a few fields and a template, and for those a [struct block](../reference/blocks.md#struct) is all you need. When a block has to think, for example count the days until the harbour festival, you write it in Go.
+
+## Write the type
+
+A block is a Go type with four methods. Its fields are what an editor fills in.
+
+```go {file="models/countdown.go"}
+package models
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"time"
+
+	"github.com/gotailhq/gotail/core/streamfield"
+)
+
+type Countdown struct {
+	Event string `json:"event"`
+	Day   string `json:"day"`
+}
+
+func (Countdown) Type() string { return "countdown" }
+
+func (Countdown) Meta() streamfield.BlockMeta {
+	return streamfield.BlockMeta{Label: "Countdown", Description: "The days until something happens"}
+}
+
+func (c Countdown) Validate() error {
+	if _, err := time.Parse(time.DateOnly, c.Day); err != nil {
+		return errors.New("the day is missing")
+	}
+	return nil
+}
+
+func (c Countdown) RenderPublic(ctx context.Context) (template.HTML, error) {
+	text := fmt.Sprintf("%d days until %s", c.DaysLeft(), c.Event)
+	return template.HTML("<p>" + template.HTMLEscapeString(text) + "</p>"), nil
+}
+
+func (c Countdown) DaysLeft() int {
+	day, _ := time.Parse(time.DateOnly, c.Day)
+	return max(0, int(time.Until(day).Hours()/24)+1)
+}
+```
+
+`Type` is the name that is stored with your content. `Validate` refuses what makes no sense, and the editor reads the error. `RenderPublic` returns HTML, so everything that somebody typed has to be escaped.
+
+## Give it a form
+
+One more method tells the admin which fields to show:
+
+```go {file="models/countdown.go" at="at the end"}
+func (Countdown) Describe() streamfield.BlockView {
+	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{
+		{Name: "event", Label: "What happens", Kind: "text"},
+		{Name: "day", Label: "On which day", Kind: "date"},
+	}}
+}
+```
+
+A field can be `text`, `textarea`, `number`, `checkbox`, `date`, `time`, `datetime`, `email` or `url`. Without `Describe` the editor gets a box for JSON, which is fine for yourself and for nobody else. For something completely different, a map for example, [a script](../reference/admin-scripts.md#registerblockeditor) can draw the editor.
+
+## Offer it
+
+Register the block once, and add it to the list of a StreamField:
+
+```go {file="models/countdown.go" at="at the end"}
+func init() { streamfield.RegisterBlock(Countdown{}) }
+```
+
+```go {file="models/blocks.go" at="below factBox,"}
+		Countdown{},
+```
+
+## Change its look
+
+Like every block it can have a template. There `{{.}}` is your type, with its fields and its methods:
+
+```go-html-template {file="templates/blocks/countdown.html"}
+<aside class="facts">
+<h2>{{.Event}}</h2>
+<p>{{.DaysLeft}} days to go</p>
+</aside>
+```
+
+## Let it look around
+
+A block can have a [GetContext](request.md) just like a page. This one lists the newest stories, on whatever page an editor puts it:
+
+```go {file="models/newest.go"}
+package models
+
+import (
+	"context"
+	"html/template"
+
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/core/streamfield"
+)
+
+type NewestStories struct {
+	Count int `json:"count"`
+}
+
+func (NewestStories) Type() string    { return "newest_stories" }
+func (NewestStories) Validate() error { return nil }
+
+func (NewestStories) Meta() streamfield.BlockMeta {
+	return streamfield.BlockMeta{Label: "Newest stories", Description: "A list that fills itself"}
+}
+
+func (NewestStories) Describe() streamfield.BlockView {
+	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{
+		{Name: "count", Label: "How many", Kind: "number"},
+	}}
+}
+
+func (n NewestStories) GetContext(request *gotail.Request) (any, error) {
+	var stories []Story
+	newest := request.DB().Scopes(request.Site().Pages).Where("live").Order("date DESC")
+	err := newest.Limit(n.Count).Find(&stories).Error
+	return stories, err
+}
+
+func (NewestStories) RenderPublic(context.Context) (template.HTML, error) {
+	return "", nil
+}
+
+func init() { streamfield.RegisterBlock(NewestStories{}) }
+```
+
+```go {file="models/blocks.go" at="below factBox,"}
+		NewestStories{},
+```
+
+```go-html-template {file="templates/blocks/newest_stories.html"}
+<ul>
+{{range .}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}
+</ul>
+```
+
+`RenderPublic` is empty, because this block always has its template.
+
+> [!NOTE]
+> GoTail keeps a finished page for up to a minute before it renders it again. For a countdown in days that is fine. A block that counts seconds needs a script.

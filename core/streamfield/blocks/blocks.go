@@ -27,16 +27,19 @@ import (
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
-// RegisterAll registers every built-in block that needs no configuration. It skips
-// types already registered, so it can run more than once in a process.
-func RegisterAll() {
-	for _, b := range []streamfield.Block{
+// All returns every built-in block that needs no configuration.
+func All() []streamfield.Block {
+	return []streamfield.Block{
 		CharBlock{}, TextBlock{}, EmailBlock{}, IntegerBlock{}, FloatBlock{},
 		DecimalBlock{}, RegexBlock{}, URLBlock{}, BooleanBlock{},
 		DateBlock{}, TimeBlock{}, DateTimeBlock{}, RichTextBlock{}, RawHTMLBlock{},
 		BlockQuoteBlock{}, PageChooserBlock{}, DocumentChooserBlock{},
 		ImageChooserBlock{}, EmbedBlock{},
-	} {
+	}
+}
+
+func RegisterAll() {
+	for _, b := range All() {
 		if _, ok := streamfield.LookupBlock(b.Type()); !ok {
 			streamfield.RegisterBlock(b)
 		}

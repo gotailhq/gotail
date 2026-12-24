@@ -1,0 +1,127 @@
+---
+title: Signals
+description: Run your own code when something happens to your content.
+layout: reference
+weight: 4
+thing: stamp
+things: [stamp, pencil, paper, key, braces]
+---
+
+A signal runs your own code when something happens to your content: a page goes online, an author is saved, a picture is uploaded.
+
+## When something is saved
+
+### BeforeSave
+
+`hooks.BeforeSave(fn, models...)`
+
+Before a page, a snippet, a setting, a picture, a document or an account is written. An error refuses it, and the editor reads your message.
+
+### AfterSave
+
+`hooks.AfterSave(fn, models...)`
+
+After it was written, new or changed. For a page that is online this is the draft: visitors don't see it yet.
+
+### AfterDelete
+
+`hooks.AfterDelete(fn, models...)`
+
+After it was deleted. Your code gets it as it was just before.
+
+## When a page moves
+
+### AfterPublish
+
+`hooks.AfterPublish(fn, models...)`
+
+After a page has gone online, for the first time or with changes.
+
+### AfterUnpublish
+
+`hooks.AfterUnpublish(fn, models...)`
+
+After a page was taken offline.
+
+### AfterMove
+
+`hooks.AfterMove(fn, models...)`
+
+After the address of a page has changed. Your function also gets the old and the new one. It is not called for the pages below.
+
+## When somebody asks for a review
+
+### AfterSubmit
+
+`hooks.AfterSubmit(fn, models...)`
+
+An editor has submitted a page. This is the place to write an e-mail to the people who decide.
+
+### AfterApprove
+
+`hooks.AfterApprove(fn, models...)`
+
+The page was approved, and is online.
+
+### AfterSendBack
+
+`hooks.AfterSendBack(fn, models...)`
+
+The page goes back to its editor. The comment is in the `hooks.Review` that your function gets.
+
+## The function
+
+### One type
+
+`func(ctx context.Context, s *models.Story) error`
+
+It is called for stories only, and has all of their fields.
+
+### Any page
+
+`func(ctx context.Context, p *page.BasePage) error`
+
+It is called for every page, with the fields that all pages have. Name some types after the function, and it is called for those alone.
+
+### Anything
+
+`func(ctx context.Context, m any) error`
+
+It is called for everything that has this signal, or for the types you name.
+
+## Example
+
+Register your functions in `main.go`, before `app.Setup()`:
+
+```go {file="signals.go"}
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+
+	"github.com/gotailhq/gotail/core/hooks"
+
+	"harbour/models"
+)
+
+func registerSignals() {
+	hooks.BeforeSave(needsSummary)
+	hooks.AfterPublish(announce, &models.Story{})
+}
+
+func needsSummary(ctx context.Context, s *models.Story) error {
+	if len(s.Summary) > 200 {
+		return errors.New("The summary has to fit on a card: 200 characters at most.")
+	}
+	return nil
+}
+
+func announce(ctx context.Context, s *models.Story) error {
+	log.Printf("%s is online at %s", s.Title, s.AbsoluteURL())
+	return nil
+}
+```
+
+Signals run one after the other, in the order you registered them. An error from any but `BeforeSave` is only written to the log, because the thing has already happened.

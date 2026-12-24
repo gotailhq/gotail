@@ -1,0 +1,20 @@
+{{- /* ```go {file="models/story.go"} puts the name of the file above the code; `at` says where in it the lines belong.
+       Four colours are enough: k keyword or tag, t type or template field, s string, c comment. */ -}}
+{{- $raw := strings.TrimRight "\n" .Inner }}{{ range seq 3 }}{{ if not (findRE `(?m)^[^\t\n]` $raw 1) }}{{ $raw = replaceRE `(?m)^\t` "" $raw }}{{ end }}{{ end -}}
+{{- $code := transform.Highlight $raw (.Type | default "text") | string -}}
+{{- range slice
+  (slice `(<span class="p">\.</span>)<span class="nx">([A-Z]\w*)</span>` `$1<i class="t">$2</i>`)
+  (slice `<span class="nx">([A-Z]\w*)</span>(<span class="p">\)</span><span class="w"> </span><span class="nf">)` `<i class="t">$1</i>$2`)
+  (slice `<span class="(?:k[a-su-z]?|nt)">([^<]*)</span>` `<i class="k">$1</i>`)
+  (slice `<span class="(?:kt|na|cp)">([^<]*)</span>` `<i class="t">$1</i>`)
+  (slice `<span class="s[0-9a-z]?">([^<]*)</span>` `<i class="s">$1</i>`)
+  (slice `<span class="c(?:[0-9hms]|pf)?">([^<]*)</span>` `<i class="c">$1</i>`)
+  (slice `</?(?:span|div|pre|code)[^>]*>` ``)
+  (slice `(</?)i\b` `${1}span`)
+-}}
+  {{- $code = replaceRE (index . 0) (index . 1) $code -}}
+{{- end -}}
+{{- if eq .Type "sh" }}{{ $code = replaceRE `(?m)^([\w./-]+)` `<span class="k">$1</span>` (htmlEscape $raw) }}{{ end -}}
+<figure class="code{{ if not .Attributes.file }} bare{{ end }}">{{ with .Attributes.file }}<figcaption>{{ . }}{{ with $.Attributes.at }} <span>{{ . }}</span>{{ end }}</figcaption>{{ end }}
+<pre tabindex="0"><code>{{ strings.TrimRight "\n" $code | safeHTML }}</code></pre>
+{{ if .Type }}<button class="copy" type="button">Copy</button>{{ end }}</figure>

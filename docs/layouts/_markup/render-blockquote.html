@@ -1,0 +1,6 @@
+{{- /* > [!TIP] is said by the rabbit that looks over the edge, > [!NOTE] stands in a plain box. */ -}}
+{{- if eq .Type "alert" -}}
+<aside class="{{ if eq .AlertType "tip" }}note{{ else }}aside {{ .AlertType }}{{ end }}">{{ if eq .AlertType "tip" }}{{ partial "art/peek.html" . }}{{ end }}<div>{{ .Text }}</div></aside>
+{{- else -}}
+<blockquote>{{ .Text }}</blockquote>
+{{- end -}}

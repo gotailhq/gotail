@@ -1,0 +1,2 @@
+{{- /* one of the drawings in art/sprite.html; a pencil and a key lean over more than the others */ -}}
+<svg class="thing {{ .class }}" viewBox="-150 -150 300 300" aria-hidden="true"><use href="#{{ .name }}" transform="rotate({{ index (dict "pencil" 28 "key" 38) .name | default (index (slice -6 4 -4 7 -8 5 -5 9) (mod .i 8)) }})"/></svg>

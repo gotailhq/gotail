@@ -1,0 +1,101 @@
+---
+title: Blocks for longer stories
+description: Text, pictures, quotes and boxes, in any order the editor likes.
+weight: 3
+thing: block
+things: [block, braces, paper, pencil]
+---
+
+A long story is more than text: there is a picture in the middle, a quote, a box with facts. In this chapter the body of a story becomes a list of blocks that an editor adds, drags and removes.
+
+## Say which blocks there are
+
+A new file lists what a story may be made of. Three of the blocks come with GoTail, the fourth is your own.
+
+```go {file="models/blocks.go"}
+package models
+
+import (
+	"github.com/gotailhq/gotail/core/streamfield"
+	"github.com/gotailhq/gotail/core/streamfield/blocks"
+)
+
+type StoryBody struct{}
+
+func (StoryBody) Blocks() []streamfield.Block {
+	return []streamfield.Block{
+		blocks.RichTextBlock{},
+		blocks.ImageChooserBlock{},
+		blocks.BlockQuoteBlock{},
+		factBox,
+	}
+}
+
+var factBox = blocks.RegisterStructBlock("fact_box",
+	blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+	blocks.StructField{Name: "text", Block: blocks.TextBlock{}},
+	blocks.StructField{Name: "important", Block: blocks.BooleanBlock{}},
+)
+```
+
+A struct block is a small form of its own. Its name, `fact_box`, is stored with every story, so choose one that you want to keep.
+
+## Use them in the story
+
+In `models/story.go` the body gets another type:
+
+```go {file="models/story.go" at="in place of type Story struct"}
+type Story struct {
+	page.BasePage `gorm:"embedded"`
+
+	Summary  string                        `json:"summary"`
+	Cover    media.ImageRef                `json:"cover"`
+	Date     time.Time                     `json:"date" gotail:"date"`
+	Featured bool                          `json:"featured"`
+	Body     streamfield.Schema[StoryBody] `json:"body"`
+}
+```
+
+And the import changes with it:
+
+```go {file="models/story.go" at="in place of core/richtext"}
+	"github.com/gotailhq/gotail/core/streamfield"
+```
+
+Start the program again and open your first story. Nothing is lost: the text you wrote is the first block now.
+
+![The body of the story as blocks, and the list of blocks to add.](blocks.webp)
+
+## Give a block a face
+
+Your template needs no change. `{{.Body.HTML}}` prints every block, one after the other.
+
+To decide how one of them looks, make a file in `templates/blocks` with the name of the block:
+
+```go-html-template {file="templates/blocks/fact_box.html"}
+<aside class="facts{{if .important}} facts--loud{{end}}">
+<h2>{{.title}}</h2>
+<p>{{.text}}</p>
+</aside>
+```
+
+That works for the blocks of GoTail, too. This is the quote, `block_quote`:
+
+```go-html-template {file="templates/blocks/block_quote.html"}
+<blockquote>
+{{.Content}}
+{{with .Citation}}<cite>{{.}}</cite>{{end}}
+</blockquote>
+```
+
+## Write a longer story
+
+Add a quote and a fact box to your story, move them where you want them, and publish.
+
+![The story on the site, with a quote and a box of facts.](site-blocks.webp)
+
+Which blocks there are, and what their templates get, is in the [list of all blocks](../../reference/blocks.md). When a struct is not enough, you can [write a block in Go](../../guides/blocks.md).
+
+## What you have now
+
+Stories that can be as simple or as rich as they need to be, while every quote on the site looks the same.

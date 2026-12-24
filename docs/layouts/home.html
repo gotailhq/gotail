@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="theme-color" content="#a5cffb">
+{{ partial "head.html" . }}
+</head>
+<body class="landing">
+<svg class="defs" aria-hidden="true">
+{{ partial "burrow/rooms.html" . }}
+</svg>
+
+<header class="surface" id="surface" data-room>
+<div class="sky" aria-hidden="true">
+<i class="sun"></i>
+{{ partial "burrow/clouds.html" . }}
+</div>
+<div class="stage" aria-hidden="true">
+<svg class="scene" viewBox="0 0 1440 900">
+{{ partial "burrow/scene.html" . }}
+</svg>
+{{ partial "burrow/plants.html" . }}
+<div class="hero">
+{{ partial "burrow/hero.html" . }}
+<img class="at hero__crouches" src="family/hero-crouch.svg" alt="" loading="lazy" width="460" height="470" style="--x:809; --y:256; --w:460">
+<img class="at hero__leaps" src="family/hero-leap.svg" alt="" loading="lazy" width="460" height="470" style="--x:809; --y:256; --w:460">
+</div>
+</div>
+{{ partial "bar.html" . }}
+<div class="surface__words">
+<h1>Go all the<br>way down.</h1>
+<p>A content management system, made for both <b class="marked">developers</b> who want it fast and <b class="marked marked--pink">editors</b> who need it simple.</p>
+<div class="start">
+<a class="button" href="#start">Get started</a>
+<div class="command"><code>go install github.com/<wbr>gotailhq/<wbr>gotail/<wbr>cmd/<wbr>gotail@latest</code></div>
+</div>
+</div>
+</header>
+
+<main>
+
+<section class="room room--why">
+{{ partial "burrow/passage_why.html" . }}
+<div class="room__in" id="why" data-room>
+{{ partial "burrow/dig_why.html" . }}
+<div class="at words" style="--x:120; --y:104; --w:790">
+<p class="why">Go is incredible at building APIs and background services, but the moment your project is more than just a JSON API, your content is more than just a database table, and your client needs more than just a text area and a “Save” button, you switch to Django, Rails, or WordPress and tell yourself that Go is just not for that.</p>
+<h2 class="punch">Well, GoTail<br>is for that.</h2>
+</div>
+<div class="fall"><img class="faller" src="family/hero-slide.svg" alt="" loading="lazy" width="460" height="600"></div>
+</div>
+{{ partial "burrow/passage_slide.html" . }}
+</section>
+
+<section class="room room--hall">
+{{ partial "burrow/passage_hall.html" . }}
+<div class="room__in" id="hall" data-room>
+{{ partial "burrow/dig_hall.html" . }}
+<div class="at words words--dark" style="--x:128; --y:122; --w:700">
+<h2>You write a struct.<br>The admin grows from it.</h2>
+</div>
+<div class="at sheet" style="--x:96; --y:246; --w:700">
+<p class="sheet__file">models/story.go</p>
+<div class="sheet__code" role="group" aria-label="The struct Story. Every field of its own is a switch.">
+<div class="line line--plain"><code><span class="k">type</span> <span class="nf">Story</span> <span class="k">struct</span> {</code></div>
+<button class="line" type="button" data-line="title" data-note="Makes it a page, with a title and an address."><code>page.<span class="nf">BasePage</span> <span class="s">`gorm:"embedded"`</span></code></button>
+<div class="line line--gap"></div>
+<label class="line" data-line="summary" data-note="A string is a line of text."><input type="checkbox" role="switch" id="line-summary" checked><code><span class="nf">Summary</span>  string            <span class="s">`json:"summary"`</span></code></label>
+<label class="line is-lit" data-line="cover" data-note="An image, picked from the library."><input type="checkbox" role="switch" id="line-cover" checked><code><span class="nf">Cover</span>    media.ImageRef    <span class="s">`json:"cover"`</span></code></label>
+<label class="line" data-line="date" data-note="A day, picked from a calendar."><input type="checkbox" role="switch" id="line-date" checked><code><span class="nf">Date</span>     time.Time         <span class="s">`json:"date" gotail:"date"`</span></code></label>
+<label class="line" data-line="featured" data-note="A bool is a switch, like this one."><input type="checkbox" role="switch" id="line-featured" checked><code><span class="nf">Featured</span> bool              <span class="s">`json:"featured"`</span></code></label>
+<label class="line" data-line="body" data-note="Rich text is a whole editor."><input type="checkbox" role="switch" id="line-body" checked><code><span class="nf">Body</span>     richtext.RichText <span class="s">`json:"body"`</span></code></label>
+<div class="line line--plain"><code>}</code></div>
+</div>
+</div>
+<img class="at figure figure--developer" src="family/developer.svg" alt="" loading="lazy" width="240" height="270" style="--x:110; --y:540; --w:240">
+<p class="at bubble" role="status" style="--x:384; --y:648">Every line is a field. Switch one off.</p>
+<svg class="at roots" viewBox="0 0 1440 900" style="--x:0; --y:0; --w:1440" aria-hidden="true">{{ partial "burrow/roots.html" . }}</svg>
+<div class="at paper" style="--x:880; --y:120; --w:444">
+<div class="paper__form">
+<div class="piece" data-field="title"><div><img src="burrow/field-title.webp" width="433" height="74" loading="lazy" alt="The field Title, filled in with: The last crossing"></div></div>
+<div class="piece" data-field="summary"><div><img src="burrow/field-summary.webp" width="433" height="74" loading="lazy" alt="The field Summary: Every October the Marie-Louise makes one last crossing."></div></div>
+<div class="piece is-lit" data-field="cover"><div><img src="burrow/field-cover.webp" width="433" height="94" loading="lazy" alt="The field Cover, with the picture Harbour at dawn and a button to change it"></div></div>
+<div class="piece" data-field="date"><div><img src="burrow/field-date.webp" width="433" height="68" loading="lazy" alt="The field Date with a calendar: 10/30/2026"></div></div>
+<div class="piece" data-field="featured"><div><img src="burrow/field-featured.webp" width="433" height="28" loading="lazy" alt="The switch Featured, turned on"></div></div>
+<div class="piece" data-field="body"><div><img src="burrow/field-body.webp" width="433" height="428" loading="lazy" alt="The field Body: a text editor with a toolbar and the beginning of the story"></div></div>
+</div>
+<img class="paper__empty" src="family/kid-empty.svg" alt="" loading="lazy" width="220" height="200">
+</div>
+</div>
+</section>
+
+<section class="room room--living">
+{{ partial "burrow/passage_living.html" . }}
+<div class="room__in" id="living" data-room>
+{{ partial "burrow/dig_living.html" . }}
+<div class="at words words--dark" style="--x:838; --y:218; --w:470">
+<h2>Visitors<br>get a page.</h2>
+<p>Templates are plain <code>.html</code> files with <code>{{ "{{.Title}}" }}</code> fields. Or use the same structs in your own APIs: they are just GORM models under the hood.</p>
+</div>
+<div class="at screen" style="--x:118; --y:156; --w:628"><img src="burrow/site-story.webp" width="1280" height="860" loading="lazy" alt="The finished page on the site of The Harbour Post: a big picture of the harbour, and the story The last crossing"></div>
+<img class="at figure figure--kids" src="family/kids-watch.svg" alt="" loading="lazy" width="290" height="180" style="--x:300; --y:626; --w:290">
+<img class="at figure figure--grandma" src="family/grandma.svg" alt="" loading="lazy" width="290" height="290" style="--x:962; --y:516; --w:290">
+</div>
+</section>
+
+<section class="room room--tree">
+{{ partial "burrow/passage_tree.html" . }}
+<div class="room__in" id="tree" data-room>
+{{ partial "burrow/dig_tree.html" . }}
+<div class="at words" style="--x:112; --y:38; --w:515">
+<h2>Every page<br>has a parent.</h2>
+<p>Each one has an address, a draft and a published version. From down here, the tree is a burrow.</p>
+</div>
+<div class="tree">
+{{ partial "burrow/map_s.html" . }}
+{{ partial "burrow/map_m.html" . }}
+{{ partial "burrow/tenants.html" . }}
+<ul>
+<li><p class="nook" style="--lx:880; --ly:198; --mx:640; --my:284; --sx:330; --sy:288"><b>Home</b></p>
+<ul>
+<li><p class="nook" style="--lx:1266; --ly:448; --mx:180; --my:409; --sx:150; --sy:601"><b>About&nbsp;us</b></p></li>
+<li><p class="nook" style="--lx:942; --ly:457; --mx:1046; --my:522; --sx:572; --sy:588"><b>Contact</b></p></li>
+<li><p class="nook" style="--lx:504; --ly:539; --mx:620; --my:680; --sx:196; --sy:938"><b>Stories</b></p>
+<ul>
+<li><p class="nook" style="--lx:190; --ly:775; --mx:172; --my:873; --sx:142; --sy:1234"><b>The&nbsp;last crossing</b> <span class="signs"><span class="sign">Published</span></span></p></li>
+<li><p class="nook" style="--lx:520; --ly:775; --mx:420; --my:1137; --sx:558; --sy:1538"><b>How&nbsp;fog shapes&nbsp;a&nbsp;city</b> <span class="signs"><span class="sign sign--ask">Waiting for review</span></span></p></li>
+<li><p class="nook" style="--lx:850; --ly:775; --mx:782; --my:1137; --sx:142; --sy:1538"><b>A&nbsp;market&nbsp;that never&nbsp;sleeps</b> <span class="signs"><span class="sign sign--draft">Draft</span></span></p></li>
+<li><p class="nook" style="--lx:1180; --ly:775; --mx:1028; --my:873; --sx:558; --sy:1234"><b>Mending&nbsp;nets with&nbsp;Yann</b> <span class="signs"><span class="sign">Published</span></span></p></li>
+</ul></li>
+</ul></li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="room room--review">
+{{ partial "burrow/passage_review.html" . }}
+<div class="room__in" id="review" data-room>
+{{ partial "burrow/dig_review.html" . }}
+<div class="at words words--dark words--middle" style="--x:380; --y:121; --w:680">
+<h2>Yann asks.<br>Ada approves.</h2>
+<p>Yann writes and asks for a review. Ada approves it, or sends it back with a comment. If both edit the same page, both are told, and their changes are joined.</p>
+</div>
+<div class="at card" style="--x:372; --y:420; --w:696">
+<p class="signs"><span class="sign sign--ask" data-state>Waiting for review</span></p>
+<div class="card__in"><div><img src="burrow/admin-review.webp" width="1360" height="880" loading="lazy" alt="In the admin: Yann Le Goff asks for a review, with the note New title and summary. The picture is from Tuesday. The buttons are Approve and publish, See what changes, and Send back"></div></div>
+</div>
+<img class="at figure figure--yann" src="family/yann-asks.svg" alt="" loading="lazy" width="240" height="290" style="--x:114; --y:516; --w:240">
+<img class="at figure figure--yann-glad" src="family/yann-glad.svg" alt="" loading="lazy" width="240" height="320" style="--x:114; --y:486; --w:240">
+<img class="at figure figure--ada" src="family/ada-reads.svg" alt="" loading="lazy" width="240" height="290" style="--x:1086; --y:516; --w:240">
+<img class="at figure figure--ada-stamps" src="family/ada-stamps.svg" alt="" loading="lazy" width="240" height="290" style="--x:1086; --y:516; --w:240">
+<p class="at plate plate--yann" style="--x:358; --y:688">Yann, editor</p>
+<p class="at plate plate--ada" style="--x:1082; --y:688">Ada, moderator</p>
+<p class="at aside" style="--x:470; --y:600; --w:500">Every save is kept in the history. Two versions can be compared, and an old one can be restored.</p>
+</div>
+</section>
+
+<section class="room room--pictures">
+{{ partial "burrow/passage_pictures.html" . }}
+<div class="room__in" id="pictures" data-room>
+{{ partial "burrow/dig_pictures.html" . }}
+<div class="at words" style="--x:112; --y:74; --w:545">
+<h2>Every picture<br>in every size.</h2>
+<p>Upload it once. Resized, cropped or converted copies are made on demand and cached. You ask for them with a filter.</p>
+</div>
+<figure class="at shot shot--wide" style="--x:114; --y:496; --w:396"><img src="burrow/the-new-bridge.jpg" loading="lazy" alt="The new bridge, as a wide strip" style="aspect-ratio:520/264"><figcaption><code>fill-520x264|format-webp|quality-70</code></figcaption></figure>
+<img class="at figure figure--painter" src="family/painter.svg" alt="" loading="lazy" width="240" height="350" style="--x:566; --y:456; --w:240">
+<figure class="at shot shot--square" style="--x:832; --y:404; --w:232"><img src="burrow/the-new-bridge.jpg" loading="lazy" alt="The same picture, as a square" style="aspect-ratio:1"><figcaption><code>fill-270x270</code></figcaption></figure>
+<figure class="at shot shot--tall" style="--x:1112; --y:210; --w:204"><img src="burrow/the-new-bridge.jpg" loading="lazy" alt="The same picture, standing upright" style="aspect-ratio:220/420"><figcaption><code>fill-220x420</code></figcaption></figure>
+</div>
+</section>
+
+<section class="room room--onefile">
+{{ partial "burrow/passage_onefile.html" . }}
+<div class="room__in" id="file" data-room>
+{{ partial "burrow/dig_onefile.html" . }}
+<div class="at words words--big" style="--x:120; --y:176; --w:480">
+<h2>One file<br>to deploy.</h2>
+<p>The admin, your templates, your styles: all in one binary, no Node required on the server.</p>
+<p>GoTail works natively with SQLite and PostgreSQL, can serve several sites at once, and keeps <code>sitemap.xml</code> and <code>robots.txt</code> up to date.</p>
+</div>
+<img class="at figure figure--crate" src="family/crate.svg" alt="" loading="lazy" width="480" height="360" style="--x:824; --y:438; --w:480">
+</div>
+</section>
+
+<section class="room room--bottom">
+{{ partial "burrow/passage_bottom.html" . }}
+<div class="room__in" id="start" data-room>
+{{ partial "burrow/dig_bottom.html" . }}
+<div class="at words" style="--x:190; --y:104; --w:500">
+<h2>Dig your own.</h2>
+<div class="code"><pre tabindex="0"><code><span class="k">go</span> install github.com/gotailhq/gotail/cmd/gotail@latest
+<span class="k">gotail</span> init mysite
+<span class="k">cd</span> mysite
+<span class="k">go</span> mod tidy
+<span class="k">go</span> run .</code></pre></div>
+<p>The first start prints a one-time link. Open it and create your account.</p>
+</div>
+<svg class="thing thing--lantern" viewBox="0 0 176 212" aria-hidden="true"><circle cx="88" cy="124" r="88" fill="#0a3f9c"/><path d="M88 0V62" stroke="#001f52" stroke-width="5"/><g transform="translate(53 64)">{{ partial "burrow/lantern.html" . }}</g></svg>
+<a class="at way" href="{{ relref . "/tutorial" }}" style="--x:844; --y:300; --w:128"><b>Tutorial</b> <span>Build a&nbsp;small newspaper</span><svg viewBox="0 0 220 320" aria-hidden="true">{{ partial "burrow/door_tutorial.html" . }}</svg></a>
+<a class="at way" href="{{ relref . "/guides" }}" style="--x:986; --y:300; --w:128"><b>Guides</b> <span>Permissions, your&nbsp;own&nbsp;blocks</span><svg viewBox="0 0 220 320" aria-hidden="true">{{ partial "burrow/door_guides.html" . }}</svg></a>
+<a class="at way" href="{{ relref . "/reference" }}" style="--x:1128; --y:300; --w:128"><b>Reference</b> <span>Every setting, field&nbsp;and&nbsp;tag</span><svg viewBox="0 0 220 320" aria-hidden="true">{{ partial "burrow/door_reference.html" . }}</svg></a>
+<img class="at figure figure--sleeper" src="family/sleeper.svg" alt="" loading="lazy" width="260" height="150" style="--x:190; --y:496; --w:220">
+<img class="at figure figure--mum" src="family/mum.svg" alt="" loading="lazy" width="190" height="280" style="--x:674; --y:380; --w:163">
+</div>
+{{ partial "burrow/passage_foot.html" . }}
+</section>
+
+</main>
+
+<footer class="foot" id="end" data-room>
+<div class="foot__in">
+{{ partial "burrow/sitter.html" . }}
+<div class="foot__words">
+<p>You are all the way down.</p>
+<a href="#surface">Climb back up</a>
+</div>
+<div class="foot__more">
+<nav aria-label="All pages"><a href="{{ relref . "/tutorial" }}">Tutorial</a><a href="{{ relref . "/reference" }}">Reference</a><a href="{{ site.Params.repo }}">GitHub</a></nav>
+<p>{{ site.Params.needs }}</p>
+</div>
+</div>
+</footer>
+</body>
+</html>

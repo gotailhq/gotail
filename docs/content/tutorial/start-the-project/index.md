@@ -1,0 +1,95 @@
+---
+title: Start the project
+description: An empty newspaper with a name, a look and an editor in chief.
+weight: 1
+thing: pencil
+things: [pencil, key, frame, paper]
+---
+
+In this chapter you start The Harbour Post, make yourself its first account, and give the site the look of a newspaper.
+
+## Make the project
+
+You need the `gotail` command from [Install](../../start/install.md).
+
+```sh
+gotail init harbour --site-name "The Harbour Post"
+cd harbour
+go mod tidy
+go run .
+```
+
+The site is at [localhost:8080](http://localhost:8080/) now. It greets you with a rabbit, and that is all it does so far.
+
+## Create your account
+
+The program has printed a link that works once. Open it, create your account, and sign in with it. You are the editor in chief now.
+
+![The setup page: first name, last name, e-mail address and password.](setup.webp)
+
+## Give it the look of a newspaper
+
+Replace everything in `static/style.css` with this. It is all the CSS this tutorial needs.
+
+```css {file="static/style.css"}
+:root { --ink: #001f52; --blue: #0160e0; --soft: #5b77a8; --pale: #d3e7fa; --serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif; }
+* { box-sizing: border-box; margin: 0; }
+body { background: #f9fbfd; color: var(--ink); font: 19px/1.6 system-ui, sans-serif; }
+h1, h2, blockquote, .name { font-family: var(--serif); font-weight: 400; line-height: 1.15; }
+a { color: var(--blue); }
+img { display: block; width: 100%; height: auto; }
+
+.top, .front { max-width: 1080px; margin: auto; padding: 26px 24px; }
+.name { color: inherit; font-size: 30px; text-decoration: none; }
+
+.front h1 { margin: 26px 0 34px; font-size: 56px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 34px 28px; }
+.card { color: inherit; text-decoration: none; }
+.card h2 { margin: 16px 0 6px; font-size: 28px; }
+.card p { color: var(--soft); font-size: 17px; line-height: 1.5; }
+
+.story > * { max-width: 720px; margin-inline: auto; padding-inline: 24px; }
+.story > img { max-width: none; height: 440px; padding: 0; object-fit: cover; }
+.story h1 { margin-top: 48px; font-size: clamp(40px, 7vw, 64px); }
+.lead { margin-top: 18px; font-size: 24px; line-height: 1.45; }
+.by { margin-top: 18px; color: var(--soft); font-size: 16px; }
+.text { margin-top: 30px; padding-bottom: 80px; }
+.text > * + * { margin-top: 1em; }
+.text blockquote { padding: 16px 0; color: var(--blue); font-size: 28px; }
+.text cite { display: block; margin-top: 8px; font: 16px system-ui, sans-serif; }
+
+.facts { padding: 24px 28px; border-radius: 16px; background: var(--pale); }
+.facts--loud { background: var(--ink); color: white; }
+.author { display: flex; align-items: center; gap: 16px; margin-top: 26px; font-size: 17px; line-height: 1.4; }
+.author img { width: 64px; border-radius: 50%; }
+```
+
+Then the frame that all pages share. In `templates/base.html` this line is a place for a header:
+
+```go-html-template {file="templates/base.html" at="in place of block \"topbar\""}
+<header class="top"><a class="name" href="/">The Harbour Post</a></header>
+```
+
+And the front page, which only shows its own title for now:
+
+```go-html-template {file="templates/home_page.html"}
+{{define "body"}}
+<main class="front">
+<h1>{{.Title}}</h1>
+</main>
+{{end}}
+
+{{template "base.html" .}}
+```
+
+The last line puts the page into `base.html`, and `{{define "body"}}` is what goes into its middle. Reload the site: GoTail reads templates and styles again whenever they change.
+
+## Name the front page
+
+In the admin, open **Pages** and choose **Home**. Change the title to "News from the harbour". Then open the little menu beside **Save draft**, choose **Publish changes**, and look at the site again.
+
+![The front page: the name of the newspaper and the title, nothing else.](front.webp)
+
+## What you have now
+
+A site with a name and a look, an admin, and an account that may do everything. What it lacks is news.

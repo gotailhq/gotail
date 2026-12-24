@@ -1,0 +1,625 @@
+/* GoTail, the landing page: nine rooms below each other. Fonts, colours and the bar are in base.css.
+
+   1  Ground rules and small parts
+   2  The drawing: colours of earth, tunnel and rooms
+   3  What all sizes share, room by room
+   4  Below 1240 px: a room grows with what is in it
+   5  From 1240 px: a room is one window
+   6  The foot
+   7  Movement
+*/
+
+/* 1  Ground rules and small parts ---------------------------------------- */
+
+:root {
+  --tunnel: #0a4fc0;
+  --tunnel-shade: #083c9a;
+  --tunnel-rim: #0a3a8c;
+  --unlit: #03215c;
+}
+
+.landing { font: 400 1.125rem/1.55 var(--text); }
+.landing :is(h1, h2) { font-family: var(--head); font-weight: 600; line-height: 1.05; text-wrap: balance; }
+.landing :is(ul, ol) { padding: 0; list-style: none; }
+.landing :focus-visible { outline: 3px solid var(--focus, var(--navy)); outline-offset: 3px; border-radius: 6px; }
+.landing [data-room]:focus { outline: 0; }      /* a link has led here */
+.room--why, .room--tree, .room--pictures, .room--onefile, .room--bottom, .foot { --focus: var(--pink); }
+
+.defs { position: absolute; width: 0; height: 0; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ink { stroke: var(--navy); stroke-width: 36; stroke-linejoin: round; stroke-linecap: round; paint-order: stroke; }
+
+.button {
+  display: inline-flex; align-items: center; min-height: 3.5rem; padding: 0 1.4rem;
+  border: 4px solid var(--navy); border-radius: 1rem;
+  background: var(--blue); color: var(--white); font: 600 max(17px, 1.25rem)/1 var(--head); text-decoration: none;
+}
+.button:hover { background: var(--navy); }
+
+.command {
+  display: flex; align-items: center; min-width: 0; min-height: 3.5rem;
+  border: 4px solid var(--navy); border-radius: 1rem; background: var(--white);
+}
+.command code { flex: 1; min-width: 0; padding: .8rem .2rem .8rem 1rem; font: 500 max(15px, .9375rem)/1.3 var(--code); white-space: nowrap; }
+.command code:last-child { padding-right: 1rem; }
+
+.copy { flex: none; display: grid; place-items: center; width: 44px; height: 42px; padding: 0; border: 0; border-radius: .7rem; background: none; color: inherit; }
+.copy svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.copy:hover { background: var(--pale); }
+
+.code { position: relative; border: 5px solid var(--bright); border-radius: 1.1rem; background: var(--deepest); color: var(--white); }
+.code pre { overflow-x: auto; padding: 1rem 1.4rem 1.1rem; border-radius: 1rem; font: 500 max(15px, .9375rem)/1.75 var(--code); tab-size: 4; scrollbar-width: thin; scrollbar-color: var(--sky) transparent; }
+.code code { font: inherit; }
+.code .k { color: var(--sky); }
+.code .copy { position: absolute; right: .4rem; bottom: .4rem; background: var(--deepest); }
+.code .copy:hover { background: var(--navy); }
+
+/* 2  The drawing --------------------------------------------------------- */
+
+/* --u is one px of the drawing, on every screen. --x, --y and --w say where something is on it. */
+.stage .at { position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)); height: auto; }
+
+/* The earth gets darker on the way down. */
+.room--why      { --earth: #06296a; --crumb: #0d3a86; --stone: #0f3f91; --stone-lit: #1d54b0; }
+.room--hall     { --earth: #052663; --crumb: #0c357c; --stone: #0e3a86; --stone-lit: #1b4ea3; }
+.room--living   { --earth: #04225a; --crumb: #0b3174; --stone: #0d357b; --stone-lit: #194897; }
+.room--tree     { --earth: #021f54; --crumb: #0a2d6c; --stone: #0c3173; --stone-lit: #17438d; }
+.room--review   { --earth: #001f52; --crumb: #0a2b68; --stone: #0b2e6d; --stone-lit: #153f86; }
+.room--pictures { --earth: #001c4b; --crumb: #0a2861; --stone: #0b2b66; --stone-lit: #143a7c; }
+.room--onefile  { --earth: #001844; --crumb: #092459; --stone: #0a275d; --stone-lit: #123571; }
+.room--bottom   { --earth: #00153c; --crumb: #08204f; --stone: #092352; --stone-lit: #103065; }
+
+.rim { fill: none; stroke: var(--tunnel-rim); stroke-width: 26; stroke-linejoin: round; }
+.dug { fill: var(--tunnel); }
+.dug-shade { fill: var(--tunnel-shade); }
+.way-behind { fill: #07307e; stroke: #062763; stroke-width: 26; stroke-linejoin: round; paint-order: stroke; }      /* a way behind the rooms, no connection of the page tree */
+
+/* The light of a room reaches into the tunnel, in three steps. */
+.glow { fill: none; stroke-linejoin: round; }
+.glow :nth-child(1) { stroke: var(--blue); stroke-width: 160; }
+.glow :nth-child(2) { stroke: var(--bright); stroke-width: 92; }
+.glow :nth-child(3) { stroke: var(--sky); stroke-width: 36; }
+.passage .glow :nth-child(1) { stroke-width: 136; }
+.passage .glow :nth-child(2) { stroke-width: 82; }
+.glow--small :nth-child(1) { stroke-width: 96; }
+.glow--small :nth-child(2) { stroke-width: 54; }
+.glow--small :nth-child(3) { stroke-width: 20; }
+.glow--quiet :nth-child(1) { stroke: #0a42a2; }
+.glow--quiet :nth-child(2) { stroke: #0b49b2; }
+.glow--quiet :nth-child(3) { stroke: #1257c6; }
+
+.wall { fill: var(--pale); }
+.wall-shade, .floor { fill: var(--light); }
+.hollow--dark .wall-shade { fill: var(--unlit); }
+.hollow--dark .wall { fill: #052a72; }
+.hollow--quiet .wall-shade, .wall-shade.quiet { fill: #07296a; }
+.hollow--quiet .wall, .wall.quiet { fill: #08317c; }
+.floor.quiet { fill: #062358; }
+.crumbs { fill: none; stroke: var(--crumb); stroke-width: 5; stroke-linecap: round; }
+
+/* A draft is dark and still being dug, until it is published. A variable, because it also has to
+   reach the copies of the rooms (<use>). */
+.opened, .glow--off { opacity: var(--lit, 0); }
+.is-published { --lit: 1; }
+
+/* 3  What all sizes share, room by room ----------------------------------- */
+
+.landing { background: var(--navy); }
+main { overflow-x: clip; }
+html:has(.landing) { background: var(--navy); scrollbar-color: var(--bright) var(--navy); }
+
+/* Each drawing is flattened before it is cut off at its edge. Without this the colours below shine through as
+   thin lines where a drawing ends between two pixels of the screen. */
+.scene, .passage, .map, .dig { opacity: .999; }
+
+.surface { position: relative; overflow: clip; background: linear-gradient(var(--light) calc(100% - 4px), #06296a 0); }     /* sky, and earth for the last pixel */
+.stage, .sky { position: absolute; }
+.sky { container-type: inline-size; }
+.scene { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; overflow: visible; }
+.sun { position: absolute; border-radius: 50%; background: var(--pale); }
+.cloud { --start: calc(var(--at) * (100cqw + var(--w) * var(--u)) - var(--w) * var(--u)); position: absolute; left: 0; transform: translateX(var(--start)); top: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)); fill: var(--white); }
+.clouds--2 { opacity: .86; }
+.clouds--3 { opacity: .62; }
+.sways { overflow: visible; }
+.hero img { display: block; width: calc(var(--w) * var(--u)); height: auto; visibility: hidden; }
+.hero[data-pose=crouches] .hero__crouches, .hero:is([data-pose=leaps], [data-pose=returns]) .hero__leaps { visibility: visible; }
+.hero[data-pose]:not([data-pose=sits]) .hero__sits { visibility: hidden; }
+.guest { position: absolute; left: 0; top: 0; display: none; width: 34px; height: 27px; pointer-events: none; }
+.guest.is-out { display: block; }
+.guest svg { width: 100%; height: 100%; overflow: visible; }
+.guest .wing { fill: var(--pink); stroke: var(--navy); stroke-width: 2.4; stroke-linejoin: round; }
+.guest .wing path + path { fill: var(--white); }
+.guest .belly, .guest .bird { fill: none; stroke: var(--navy); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.surface .brand { margin-right: auto; }      /* the links are on the right */
+.surface__words { position: relative; }
+.surface h1 { line-height: .94; letter-spacing: -.01em; white-space: nowrap; }
+.surface p { line-height: 1.5; }
+/* Underlined by hand. The line is a picture behind the word, so it goes where the word goes. */
+.marked { padding-bottom: .16em; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'><path d='M1.5 6.5C18 3.6 32 7.6 50 5.4C68 3.4 84 7 98.5 4.4' fill='none' stroke='%230160e0' stroke-width='2.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>") 0 100% / 100% .32em no-repeat; font-weight: 400; }
+.marked--pink { background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'><path d='M2 4.6C22 7.2 38 3.4 58 5.2C74 6.8 86 4.2 98 6.2' fill='none' stroke='%23fc658f' stroke-width='2.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>"); }
+.start { display: flex; flex-direction: column; align-items: start; gap: .7rem; }
+
+.room { position: relative; overflow: clip; background: var(--earth); }
+.room__in { position: relative; }
+.figure { z-index: 3; pointer-events: none; }
+.faller { width: calc(var(--he) * 1.6429); height: auto; margin: calc(var(--he) * -.7714) calc(var(--he) * -.3) calc(var(--he) * -.1571) calc(var(--he) * -.3429); transform-origin: 51.3% 64.3%; }      /* he is --he wide, the earth around him does not count */
+
+.words p { line-height: 1.5; text-wrap: pretty; }
+.words code { font: 500 .92em/1 var(--code); }
+.words .code code { color: inherit; font: inherit; }
+.words--middle { text-align: center; }
+.words--middle p { text-wrap: balance; }
+
+/* The struct. Every line of its own is a switch, and CSS alone takes the field away. */
+.sheet { border: 5px solid var(--navy); border-radius: 1.1rem; background: var(--white); color: var(--navy); }
+.sheet__file { color: var(--quiet); font: 500 max(14px, .9375rem)/1.4 var(--code); }
+.line { position: relative; display: grid; grid-template-columns: 4ch 1fr; align-items: center; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: 500 max(14px, 1.15rem)/1 var(--code); letter-spacing: -.02em; text-align: left; }
+.line code { grid-area: 1 / 2; font: inherit; white-space: pre; }
+.line--plain code { grid-column: 1 / -1; }
+.line .k { color: var(--blue); }
+.line .nf { font-weight: 700; }
+.line .s { color: var(--quiet); }
+button.line, label.line { cursor: pointer; }
+.line:not(.line--plain, .line--gap)::before { content: ""; position: absolute; inset: 1px -.55rem; border-radius: .55rem; }
+.line code, .line input { position: relative; }
+.line.is-lit::before { background: var(--pale); }
+.line input { grid-area: 1 / 1; appearance: none; width: 2.05em; height: 1.2em; margin: 0; border: 2px solid var(--navy); border-radius: 1em; background: var(--blue); cursor: pointer; }
+.line input::before { content: ""; position: absolute; left: .1em; top: 50%; width: .72em; height: .72em; margin-top: -.36em; border-radius: 50%; background: var(--white); }
+.line input:checked::before { translate: .82em 0; }
+.line input:not(:checked) { background: var(--light); }
+.line code::before { content: "// "; display: inline-block; width: 0; overflow: hidden; vertical-align: bottom; }
+.line:has(input:not(:checked)) code::before { width: 3ch; }
+.line:has(input:not(:checked)) code, .line:has(input:not(:checked)) span { color: var(--quiet); }
+
+.bubble { position: relative; z-index: 4; width: max-content; max-width: 30.5rem; padding: .8rem 1.2rem .9rem; border: 4px solid var(--navy); border-radius: 1.1rem; background: var(--white); color: var(--navy); font: 600 max(16px, 1.25rem)/1.3 var(--head); text-wrap: balance; }
+.bubble::before { content: ""; position: absolute; right: calc(100% - 1px); bottom: 1rem; width: 28px; height: 24px; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'><path fill='%23f9fbfd' stroke='%23001f52' stroke-width='4' stroke-linejoin='round' d='M30 3C22 12 14 18 3 21C14 22 22 21 30 18'/></svg>"); }
+
+/* What grows from it. The form is made of six pictures, one for each line. */
+.paper { position: relative; overflow: clip; border: 5px solid var(--navy); border-radius: 1.1rem; background: #fff; }
+.piece { position: relative; display: grid; grid-template-rows: 1fr; }
+.piece > div { position: relative; min-height: 0; overflow: hidden; }
+.piece img { width: 100%; height: auto; }
+.piece::after { content: ""; position: absolute; inset: -.35rem -.55rem; border: 4px solid var(--pink); border-radius: .8rem; opacity: 0; pointer-events: none; }
+.piece.is-lit::after { opacity: var(--light-on, 1); }
+.paper::after { content: ""; position: absolute; inset: auto 0 0; height: 2.6rem; background: linear-gradient(transparent, #fff 88%); }
+.room--hall:has(#line-summary:not(:checked)) .piece[data-field=summary],
+.room--hall:has(#line-cover:not(:checked)) .piece[data-field=cover],
+.room--hall:has(#line-date:not(:checked)) .piece[data-field=date],
+.room--hall:has(#line-featured:not(:checked)) .piece[data-field=featured],
+.room--hall:has(#line-body:not(:checked)) .piece[data-field=body] { --light-on: 0; grid-template-rows: 0fr; margin-block: 0; opacity: 0; translate: 2rem 0; }
+
+/* Every line off: only the title is left, and somebody who shows it. */
+.paper__empty { position: absolute; z-index: 1; left: 50%; bottom: -3px; width: 50%; height: auto; visibility: hidden; translate: -50% 0; }
+.room--hall:not(:has(.line input:checked)) .paper__empty { visibility: visible; }
+.room--hall:not(:has(.line input:checked)) .paper { min-height: 21rem; }
+
+.roots { z-index: 2; height: auto; overflow: visible; pointer-events: none; }
+.root { --root: var(--blue); fill: none; stroke: var(--root); stroke-width: 6; stroke-linecap: round; }
+.root.is-lit { --root: var(--pink); }
+.root circle { fill: var(--root); stroke: none; }
+.root__hairs { stroke-width: 3.5; }
+@media (scripting: none) { .room--hall:has(.line input:not(:checked)) .roots { visibility: hidden; } }      /* nobody can draw them anew */
+
+/* A real picture of the admin or the site in a frame. */
+.screen { overflow: hidden; aspect-ratio: 1280 / 800; border: 5px solid var(--navy); border-radius: 1.1rem; background: #fff; }
+.screen img { width: 100%; height: auto; }
+
+/* Name plates. On the rooms of the page tree a small flag stands behind the plate: the state of the page. */
+.nook { position: absolute; z-index: 4; translate: -50% 0; width: max-content; }
+.nook b, .plate { display: block; width: max-content; padding: .32rem .8rem .38rem; border: 4px solid var(--navy); border-radius: .75rem; background: var(--white); color: var(--navy); font: 600 1.0625rem/1.1 var(--head); text-align: center; text-wrap: balance; }
+.signs { position: absolute; z-index: -1; right: .8rem; bottom: calc(100% - .55rem); display: flex; gap: .3rem; }
+.sign { padding: .12rem .6rem .7rem; border: 3px solid var(--navy); border-radius: .6rem .6rem 0 0; background: var(--sky); color: var(--navy); font: 500 max(14px, .875rem)/1.3 var(--head); white-space: nowrap; }
+.sign--ask { background: var(--pink); }
+.sign--draft { background: var(--unlit); color: var(--light); }
+.sign--do { background: var(--blue); color: var(--white); }
+.sign--do:hover { background: var(--white); color: var(--navy); }
+.tenant { position: absolute; z-index: 3; height: auto; pointer-events: none; }
+.tenant--digger-done, .is-published .tenant--digger { display: none; }
+.is-published .tenant--digger-done { display: block; }
+
+/* The review. --cut-x, --cut-y, --cut-w, --cut-h: the piece of the admin that is shown, in px of the picture (1360 wide). */
+.card { z-index: 2; }
+.card__in { --cut-x: 297; --cut-y: 149; --cut-w: 530; --cut-h: 104; position: relative; border: 5px solid var(--navy); border-radius: 1.1rem; background: #fff; overflow: hidden; }
+.card__in > div { position: relative; overflow: hidden; aspect-ratio: var(--cut-w) / var(--cut-h); }
+.card__in img { width: calc(1360 / var(--cut-w) * 100%); max-width: none; height: auto; margin: calc(var(--cut-y) / var(--cut-w) * -100%) 0 0 calc(var(--cut-x) / var(--cut-w) * -100%); }
+.approve { position: absolute; left: calc((355 - var(--cut-x)) / var(--cut-w) * 100%); top: calc((213 - var(--cut-y)) / var(--cut-h) * 100%); width: calc(176 / var(--cut-w) * 100%); height: calc(32 / var(--cut-h) * 100%); padding: 0; border: 0; border-radius: 99px; background: none; }
+.approve::after { content: ""; position: absolute; inset: 0; border: 4px solid var(--pink); border-radius: 99px; opacity: 0; }
+.approve:hover { background: #001f5226; }
+.approve:active { background: #001f5266; }
+.approve:focus-visible { border-radius: 99px; }
+.stamp { position: absolute; right: 4%; top: 50%; padding: .1em .5em .16em; border: .14em solid var(--pink); border-radius: .3em; color: #d6295a; font: 600 clamp(20px, 2.1rem, 60px)/1.1 var(--head); translate: 0 -50%; rotate: -9deg; opacity: 0; pointer-events: none; }
+.is-approved .stamp { opacity: 1; }
+.figure--yann-glad, .figure--ada-stamps { visibility: hidden; }
+.is-approved :is(.figure--yann, .figure--ada) { visibility: hidden; }
+.is-approved :is(.figure--yann-glad, .figure--ada-stamps) { visibility: visible; }
+.aside { font-size: max(16px, 1.125rem); line-height: 1.5; text-align: center; text-wrap: balance; }
+
+.shot img { width: 100%; height: auto; object-fit: cover; border: 5px solid var(--navy); border-radius: .5rem; }
+.shot figcaption { color: var(--navy); font: 600 max(14px, .9375rem)/1.4 var(--code); text-align: center; overflow-wrap: anywhere; }
+.shot code { font: inherit; }
+
+.way { display: grid; color: var(--white); text-align: center; text-decoration: none; }
+.way b { font: 600 1.1875rem/1.1 var(--head); }
+.way svg { width: 100%; height: auto; overflow: visible; }
+.way[href]:hover b { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: .2em; }
+
+.thing { overflow: visible; }
+
+/* 4  Below 1240 px: a room grows with what is in it. Its ceiling and its floor belong to the drawings between the
+   rooms (.passage), which are as wide as the window. Middle screens also show its side walls. */
+@media (max-width: 77.49rem) {
+  .surface, main { container-type: inline-size; }
+  .landing {
+    --across: 700; --from: 766;                 /* so many px of the drawing are seen, and of the first screen from here */
+    --u: calc(100cqw / var(--across));
+    --floor: 1.7rem;                            /* the strip of floor in the room, before the drawing goes on with it */
+    --ground: var(--pale); --boards: var(--light);
+  }
+  .dig { display: none; }
+  .room { overflow-y: visible; }
+  .passage, .map { position: relative; width: 100%; height: auto; overflow: visible; margin-block: calc(-8 * var(--u)); }     /* a little of it lies under what comes before and after */
+  .passage { z-index: 1; }
+  .room--hall .passage { overflow: clip; }      /* above it is the wide place of the tunnel */
+  .passage--m, .map--m { display: none; }
+
+  .surface { min-height: 100svh; padding-bottom: calc(612 * var(--u)); }
+  .stage, .sky { bottom: 0; left: calc(var(--from) / var(--across) * -100%); width: calc(1440 / var(--across) * 100%); aspect-ratio: 1440 / 900; }
+  .sun { left: calc(722 * var(--u)); top: calc(152 * var(--u)); width: calc(636 * var(--u)); height: calc(636 * var(--u)); }
+  .surface .bar { position: relative; z-index: 1; padding: 20px 1.5rem 0; }
+  .surface__words { padding: 0 1.5rem; }
+  .surface h1 { margin-top: 1.2rem; font-size: min(17.5cqw, 8rem); }
+  .surface p { max-width: 35rem; margin-top: 1.2rem; font-size: 1.3125rem; text-wrap: pretty; }
+  .surface .start { margin-top: 1.4rem; }
+
+  .room__in { display: flow-root; z-index: 2; padding: 0 1.5rem calc(var(--floor) + 1.8rem); background: linear-gradient(var(--ground), var(--ground)) 50% 0 / 100% calc(100% - 2px) no-repeat; scroll-margin-block: calc(150 * var(--u)); }
+  .room__in::after { content: ""; position: absolute; inset: auto 0 -2px; height: var(--floor); background: var(--boards); mask: var(--wave) 0 0 / 100% 1.7rem no-repeat, linear-gradient(#000, #000) 0 1.6rem / 100% 100% no-repeat; }
+  .room__in > * { position: relative; z-index: 2; }
+  .words { margin-top: calc(-52 * var(--u)); }     /* up into the arch of the ceiling */
+  .words h2 { font-size: min(2.75rem, 11.6vw); }
+  .words p { max-width: 36rem; margin-top: 1rem; font-size: 1.1875rem; }
+  .words--middle p { margin-inline: auto; }
+  .words code { color: var(--ink-blue); }
+  .words .code { margin-top: 1.4rem; }
+  .figure { width: 10rem; height: auto; margin-bottom: calc(-2.2rem - var(--floor)); }     /* it stands on the floor, which goes on in the drawing below */
+
+  /* Two places have no room: there the tunnel runs beside the text. */
+  .room--why, .room--tree { color: var(--white); }
+  .room--why .words { margin-top: calc(-34 * var(--u)); padding-right: calc(96 * var(--u)); }
+  .room--why .room__in { padding-bottom: 0; background: var(--shaft) 115.2% 0 / 28.571% 100% no-repeat; }
+  .room--why .room__in::after, .room--tree .room__in::after { display: none; }
+  .words .why { max-width: 47rem; margin: 0; font-size: 1.375rem; line-height: 1.42; }
+  .words .punch { margin-top: 1.6rem; font-size: min(3.4rem, 14vw); line-height: .98; white-space: nowrap; }
+  .room__in > .fall { position: absolute; left: calc(446 * var(--u)); top: calc(100% + 108 * var(--u)); }      /* over the next drawing, in the wide place of the tunnel */
+  .faller { --he: calc(190 * var(--u)); }
+
+  .sheet { margin-top: 1.4rem; padding: .7rem 0 .8rem; }
+  .sheet__file { padding: 0 1rem .4rem; }
+  .sheet__code { overflow-x: auto; padding: 0 1rem .2rem; scrollbar-width: thin; scrollbar-color: var(--sky) transparent; }
+  .line { min-width: 39rem; height: 2.5rem; font-size: 1rem; }
+  .line--plain { height: 2rem; }
+  .line--gap { height: .5rem; }
+  .roots { display: none; }
+  .room--hall .room__in { display: grid; grid-template-columns: 8.4rem minmax(0, 1fr); }
+  .room--hall .room__in > :is(.words, .sheet, .paper) { grid-column: 1 / -1; }
+  .figure--developer { width: 9rem; margin: 1rem 0 0 -.6rem; }
+  .bubble { align-self: center; justify-self: start; width: auto; margin-left: 1.4rem; }
+  .paper { margin-top: 1.4rem; }
+  .paper__form { padding: 1.1rem 1rem .4rem; }
+  .paper__form .piece { margin-bottom: 1rem; }
+  .paper__form .piece[data-field=body] > div { aspect-ratio: 433 / 310; }      /* it ends between two lines */
+  .paper::after { display: none; }
+
+  .room--living .screen { margin-top: 1.6rem; }
+  .screen { aspect-ratio: 1000 / 795; }
+  .screen img { width: 128%; max-width: none; margin-left: -9%; }
+  .room--living .room__in { display: grid; grid-template-columns: 1fr 1.12fr; align-items: end; }
+  .room--living :is(.words, .screen) { grid-column: 1 / -1; }
+  .figure--kids { width: 100%; margin-top: 1rem; }
+  .figure--grandma { width: 108%; margin-top: 1rem; margin-left: -2%; }
+
+  /* The page tree has its own map for each size (landing/tree.py). */
+  .room--tree .room__in { padding: 0; background: none; }
+  .room--tree .words { z-index: 3; margin: 0; padding: 0 calc(96 * var(--u)) 0 1.5rem; background: var(--shaft-behind) 115.2% 0 / 28.571% 100% no-repeat; }
+  .nook { left: calc(var(--sx) / var(--across) * 100%); top: calc(var(--sy) * var(--u)); }
+  .nook b { width: min-content; }                       /* the hard spaces in the names keep two or three words together */
+  .nook:has(.sign--ask) b { min-width: 9.4rem; }        /* as wide as its flag */
+  .signs:has(button) { right: 50%; translate: 50% 0; }  /* two flags are wider than the plate */
+  .tree { position: relative; }
+  .tenant { left: calc(var(--sx) / var(--across) * 100%); top: calc(var(--sy) * var(--u)); width: calc(var(--sw) * var(--u)); }
+
+  /* Yann asks, Ada approves. */
+  .room--review .room__in { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; }
+  .room--review .words, .card, .aside { grid-column: 1 / -1; }
+  .card { width: 100%; margin-top: 3rem; }
+  .card__in { --cut-x: 345; --cut-w: 440; padding: .5rem; }
+  .room--review .figure { grid-row: 3; align-self: end; width: 8.6rem; margin: 1.2rem 0 0; }
+  .figure--yann, .figure--yann-glad, .plate--yann { grid-column: 1; }
+  .figure--ada, .figure--ada-stamps, .plate--ada { grid-column: 2; }
+  .plate { margin-top: .5rem; }
+  .aside { margin-top: 1.4rem; }
+
+  /* One picture, three sizes */
+  .room--pictures .room__in { display: grid; grid-template-columns: minmax(0, 270fr) minmax(0, 220fr); gap: 0 1.2rem; align-items: end; }
+  .room--pictures .words, .shot--wide { grid-column: 1 / -1; }
+  .shot { margin-top: 1.4rem; }
+  .shot figcaption { margin-top: .5rem; }
+  .figure--painter { grid-area: 4 / 1; justify-self: center; width: 9rem; margin-top: .6rem; }
+
+  .figure--crate { width: min(100%, 24rem); margin-top: 1.5rem; margin-inline: auto; }
+
+  /* The last hall */
+  .room--bottom { --floor: 6.4rem; --ground: #08317c; --boards: #062358; }
+  .room--bottom .room__in { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 .9rem; padding-bottom: 0; color: var(--white); }
+  .room--bottom .words { grid-column: 1 / -1; }
+  .way { align-content: end; margin-top: 1.8rem; }
+  .way b { margin-bottom: .5rem; }
+  .way span { display: none; }
+  .room__in > .thing--lantern { position: absolute; z-index: 1; right: 1rem; top: calc(-102 * var(--u)); width: 4.9rem; margin: 0; }
+  .figure--sleeper { grid-column: 1 / span 2; width: 10rem; margin: 2.6rem 0 0; }
+  .figure--mum { grid-column: 3; justify-self: end; align-self: end; width: 6rem; margin: 1.2rem 0 0; }
+
+}
+
+/* Phones */
+@media (max-width: 37.49rem) {
+  .surface .bar { gap: 18px; }
+  .surface .bar > a:nth-child(3), .surface .bar > a:nth-child(4) { display: none; }
+  .command code { padding: .6rem 0 .6rem .8rem; letter-spacing: -.02em; line-height: 1.45; white-space: normal; }
+  .command .copy { width: 42px; }
+  .card { width: auto; margin-inline: -.75rem; }
+}
+
+/* Small phones */
+@media (max-width: 23.99rem) {
+  .surface .bar { gap: 12px; }
+  .nook b, .plate { padding-inline: .55rem; font-size: 1rem; }
+  .nook:has(.sign--ask) b { min-width: 8.9rem; }
+  .signs { right: .4rem; }
+  .sign { padding-inline: .45rem; }
+  .way b { font-size: 1rem; }
+  .room__in > .thing--lantern { display: none; }
+}
+
+/* Tablets and half windows: the drawings of the middle size, and the side walls of the rooms */
+@media (min-width: 37.5rem) and (max-width: 77.49rem) {
+  .landing { --across: 1200; --from: 270; }
+  .passage--s, .map--s { display: none; }
+  .passage--m, .map--m { display: block; }
+
+  .surface__words { padding-inline: calc(5% + 2rem); }
+  .surface .bar { padding: 24px calc(5% + 2rem) 0; }
+  .room__in { padding-inline: calc(5% + 2rem); background: var(--left, var(--wall-left)) 0 0 / 10% calc(100% - 2px) no-repeat, var(--right, var(--wall-right)) 100% 0 / 10% calc(100% - 2px) no-repeat, linear-gradient(var(--ground), var(--ground)) 50% 0 / 82% calc(100% - 2px) no-repeat; }
+  .room--bottom { --left: var(--hall-left); --right: var(--hall-right); }
+  .room__in::after { inset-inline: 5%; }
+  .words h2 { font-size: 3.5rem; }
+
+  .room--why .room__in, .room--tree .words { background-position: 96% 0; background-size: 16.667% 100%; }
+  .room--why .words, .room--tree .words { padding-right: 17%; }
+  .room--tree .words { padding-left: calc(5% + 2rem); }
+  .words .why { font-size: 1.625rem; }
+  .words .punch { font-size: 4.5rem; }
+  .room__in > .fall { left: calc(842 * var(--u)); top: calc(100% + 90 * var(--u)); }
+  .faller { --he: calc(250 * var(--u)); }
+  .nook { left: calc(var(--mx) / var(--across) * 100%); top: calc(var(--my) * var(--u)); }
+  .nook b { font-size: clamp(1rem, 2.2vw, 1.1875rem); }
+  .tenant { left: calc(var(--mx) / var(--across) * 100%); top: calc(var(--my) * var(--u)); width: calc(var(--mw) * var(--u)); }
+
+  .room--hall .room__in { grid-template-columns: 13rem minmax(0, 1fr); }
+  .line { min-width: 0; }
+  .figure--developer { width: 12.5rem; margin-left: 0; }
+  .paper { justify-self: center; width: min(100%, 31rem); }
+  .paper__form .piece[data-field=body] > div { aspect-ratio: 433 / 410; }
+
+  .screen { aspect-ratio: 1280 / 800; }
+  .screen img { width: 100%; margin-left: 0; }
+  .figure--kids { justify-self: center; width: 15rem; }
+  .figure--grandma { justify-self: center; width: 16.5rem; margin-left: 0; }
+  .room--review .figure { width: 11rem; }
+  .card__in { padding: .7rem; }
+  .figure--sleeper { width: 14rem; margin-left: 2rem; }
+  .figure--mum { width: 9rem; justify-self: center; }
+  .room__in > .thing--lantern { right: 16%; top: calc(-118 * var(--u)); width: 6.4rem; }
+  .room--bottom { --floor: 5rem; }
+}
+
+/* From 768 px there is room for two things side by side. */
+@media (min-width: 48rem) and (max-width: 77.49rem) {
+  .room--living .words, .room--pictures .words { display: grid; grid-template-columns: max-content 1fr; column-gap: 2.5rem; }
+
+  .room--review .room__in { grid-template-columns: 11rem 1fr 11rem; }
+  .card { max-width: 48rem; }
+  .card__in { --cut-x: 297; --cut-w: 530; }
+  .room--review .figure { width: 11rem; }
+  .figure--ada, .figure--ada-stamps, .plate--ada { grid-column: 3; }
+  .plate { grid-row: 4; }
+  .aside { grid-area: 3 / 2 / 5; align-self: center; padding-inline: 1rem; }
+
+  .room--pictures .room__in { grid-template-columns: minmax(0, 520fr) minmax(0, 270fr) minmax(0, 220fr); }
+  .room--pictures .shot--wide { grid-column: auto; }
+  .figure--painter { grid-column: 2; grid-row: 3; width: 11rem; margin-top: 1rem; }
+
+  .room--onefile .room__in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); column-gap: 1.5rem; }
+  .figure--crate { align-self: end; width: 100%; }
+
+  .room--bottom .room__in { grid-template-columns: 1.35fr repeat(3, 1fr); padding-bottom: 2.6rem; }
+  .room--bottom { --floor: 4rem; }
+  .figure--sleeper { grid-area: 2 / 1; align-self: end; width: 100%; margin: 0 0 -1.6rem -1rem; }
+  .figure--mum { display: none; }
+}
+
+/* On wide tablets the text stands beside the rabbit, and the form beside the struct. */
+@media (min-width: 60rem) and (max-width: 77.49rem) {
+  .surface { padding-bottom: calc(190 * var(--u)); }
+  .surface h1 { font-size: 6rem; }
+  .surface :is(p, .command) { max-width: 26rem; }
+  .command code { white-space: normal; }
+}
+
+/* 5  From 1240 px: a room is one window ------------------------------------ */
+
+/* The drawing follows the window, so that a room is always seen whole: one px of it is 1/1440 of the width or
+   1/900 of the height, whichever is less. Below 630 px of height a room becomes taller than the window. */
+@media (min-width: 77.5rem) {
+  html:has(.landing) { font-size: clamp(70%, min(1.1111vw, 1.7778svh), 180%); }
+  .landing { --u: .0625rem; }
+  .passage, .map, .thing--lantern { display: none; }
+
+  .room__in { left: 50%; width: 90rem; height: 56.25rem; margin-left: -45rem; scroll-margin-block: max(0px, (100svh - 56.25rem) / 2); }
+  .dig { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .room { overflow-clip-margin: 1px; }
+  .room--why { overflow-y: visible; }
+  .room--why .dig { clip-path: inset(0 -100rem); }      /* he comes falling from the room above, the drawing stays where it is */
+  .fall { position: absolute; z-index: 3; inset: -6.9rem 0 0; overflow: clip; pointer-events: none; }
+  .faller { --he: calc(280 * var(--u)); position: absolute; left: calc(1042 * var(--u)); top: calc(326 * var(--u)); }
+  .room__in .at { position: absolute; z-index: 1; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)); }
+  .room__in :is(img, svg, canvas).at { height: auto; }
+  .room__in .figure { z-index: 3; }
+  .room__in .bubble { z-index: 4; width: max-content; }
+  .room__in :is(.roots, .card) { z-index: 2; }
+
+  .surface { min-height: max(56.25rem, 100svh); }
+  .stage { left: 50%; bottom: 0; width: 90rem; height: 56.25rem; margin-left: -45rem; }
+  .sky { inset: auto 0 0; height: 56.25rem; }
+  .sun { left: calc(50% + 2px); top: calc(152 * var(--u)); width: calc(636 * var(--u)); height: calc(636 * var(--u)); }
+  .surface .bar { position: absolute; z-index: 1; left: 50%; top: 24px; width: 75rem; margin-left: -37.5rem; }
+  .surface__words { left: 50%; width: 75rem; margin-left: -37.5rem; padding-top: max(100px, 7.6rem); }
+  .surface h1 { font-size: 7.9rem; }
+  /* Its first line is exactly as wide as the box with the command below: this is the width of the box, as a size of letters. */
+  .surface p { max-width: 26.7em; margin-top: 1.5rem; font-size: calc(1.99px + .042rem + 1.2221 * max(14px, .9375rem)); }
+  .surface .start { margin-top: 2.2rem; }
+  .command code { padding-left: .9rem; font-size: max(14px, .9375rem); letter-spacing: -.02em; }
+
+  .words { color: var(--white); }
+  .words--dark { color: var(--navy); }
+  .words h2 { font-size: 4.5rem; line-height: 1; }
+  .words p { margin-top: 1.3rem; font-size: max(16px, 1.25rem); }
+  .words p + p { margin-top: 1rem; }
+  .words:is(.words--big, .room--pictures .words) p { text-wrap: balance; }
+  .words code { color: var(--light); }
+  .words--dark code { color: var(--ink-blue); }
+  .words .why { margin: 0; font-size: 1.95rem; line-height: 1.4; }
+  .words .punch, .words--big h2 { font-size: 6rem; line-height: .95; }
+  .words .punch { margin-top: 2.4rem; font-size: 6.6rem; }
+  :is(.room--tree, .room--pictures) .words h2 { font-size: 3.75rem; }
+  :is(.room--tree, .room--pictures) .words p { margin-top: 1.1rem; }
+
+  .room--hall .words h2 { font-size: 3.25rem; }
+  .sheet { padding: .7rem 1.1rem .8rem; }
+  .sheet__file { height: 1.9rem; }
+  .line { height: 2rem; }
+  .line--gap { height: .75rem; }
+  .paper { height: 39.9rem; }
+  .paper__form { padding: 1.25rem 1.2rem 0; }
+  .piece { margin-bottom: .75rem; }
+
+  .nook { left: calc(var(--lx) * var(--u)); top: calc(var(--ly) * var(--u)); max-width: 16.5rem; }
+  .nook b, .plate { font-size: max(14px, 1.1875rem); }
+  .sign { font-size: max(14px, .9375rem); }
+  .tree { position: absolute; inset: 0; }
+  .tenant { left: calc(var(--lx) * var(--u)); top: calc(var(--ly) * var(--u)); width: calc(var(--lw) * var(--u)); }
+
+  .plate--ada { translate: -100% 0; }
+  .shot figcaption { margin-top: .6rem; letter-spacing: -.03em; }
+
+  /* The last room is lower: it stands in the window together with the foot of the page. */
+  .room--bottom .room__in { height: 43.875rem; }
+  .room--bottom .words p { margin-top: 1.05rem; text-wrap: balance; }
+  .words .code { width: max-content; margin-top: 1.1rem; }
+  .words .code pre { padding: .8rem .9rem .9rem; font-size: max(14px, 1.0625rem); line-height: 1.7; letter-spacing: -.5px; }
+  .code .copy { top: 50%; bottom: auto; translate: 0 -50%; }
+  .way { z-index: 2; height: calc(284 * var(--u)); align-content: end; }
+  .way b { font-size: 1.625rem; }
+  .way span { min-height: 3.9rem; margin-inline: -.5rem; padding-top: .3rem; color: var(--light); font-size: max(14px, 1.0625rem); line-height: 1.35; }
+
+}
+
+/* What stretches with a room on small and middle screens: its side walls, the tunnel beside a text, the edge of
+   the floor. Written by landing/passages.py, so that they meet the drawings above and below. */
+.landing {
+  /* pieces */
+  --wall-left: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><defs><path id='a' d='M60 -9V0C60 4.2 61.7 8.3 61.9 12.5C62.1 16.7 63.1 20.8 61.2 25C59.3 29.2 52.7 33.3 50.7 37.5C48.7 41.7 47.3 45.8 49.3 50C51.2 54.2 59.4 58.3 62.3 62.5C65.1 66.7 66.6 70.8 66.4 75C66.2 79.2 62.1 83.3 61 87.5C60 91.7 60 95.8 60 100V109'/></defs><g fill='none'><use href='%23a' x='-30.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='-21' stroke='%232b8afb' stroke-width='7'/><use href='%23a' x='-9' stroke='%2374b5fa' stroke-width='19'/><use href='%23a' x='10' stroke='%23a5cffb' stroke-width='21'/></g><path fill='%23d3e7fa' transform='translate(20)' d='M60 -9V0C60 4.2 61.7 8.3 61.9 12.5C62.1 16.7 63.1 20.8 61.2 25C59.3 29.2 52.7 33.3 50.7 37.5C48.7 41.7 47.3 45.8 49.3 50C51.2 54.2 59.4 58.3 62.3 62.5C65.1 66.7 66.6 70.8 66.4 75C66.2 79.2 62.1 83.3 61 87.5C60 91.7 60 95.8 60 100V109H400V-9Z'/></svg>");
+  --wall-right: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><defs><path id='a' d='M60 -9V0C60 4.2 60.3 8.3 59.2 12.5C58.1 16.7 54 20.8 53.5 25C53 29.2 53.5 33.3 56.2 37.5C58.9 41.7 67.3 45.8 69.6 50C71.9 54.2 71.7 58.3 70.1 62.5C68.4 66.7 61.7 70.8 59.7 75C57.7 79.2 58.2 83.3 58.2 87.5C58.3 91.7 60 95.8 60 100V109'/></defs><g fill='none'><use href='%23a' x='30.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='21' stroke='%232b8afb' stroke-width='7'/><use href='%23a' x='9' stroke='%2374b5fa' stroke-width='19'/></g><path fill='%23d3e7fa' d='M60 -9V0C60 4.2 60.3 8.3 59.2 12.5C58.1 16.7 54 20.8 53.5 25C53 29.2 53.5 33.3 56.2 37.5C58.9 41.7 67.3 45.8 69.6 50C71.9 54.2 71.7 58.3 70.1 62.5C68.4 66.7 61.7 70.8 59.7 75C57.7 79.2 58.2 83.3 58.2 87.5C58.3 91.7 60 95.8 60 100V109H-400V-9Z'/></svg>");
+  --hall-left: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><defs><path id='a' d='M60 -9V0C60 4.2 61.7 8.3 61.9 12.5C62.1 16.7 63.1 20.8 61.2 25C59.3 29.2 52.7 33.3 50.7 37.5C48.7 41.7 47.3 45.8 49.3 50C51.2 54.2 59.4 58.3 62.3 62.5C65.1 66.7 66.6 70.8 66.4 75C66.2 79.2 62.1 83.3 61 87.5C60 91.7 60 95.8 60 100V109'/></defs><g fill='none'><use href='%23a' x='-30.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='-21' stroke='%230b49b2' stroke-width='7'/><use href='%23a' x='-9' stroke='%231257c6' stroke-width='19'/><use href='%23a' x='10' stroke='%2307296a' stroke-width='21'/></g><path fill='%2308317c' transform='translate(20)' d='M60 -9V0C60 4.2 61.7 8.3 61.9 12.5C62.1 16.7 63.1 20.8 61.2 25C59.3 29.2 52.7 33.3 50.7 37.5C48.7 41.7 47.3 45.8 49.3 50C51.2 54.2 59.4 58.3 62.3 62.5C65.1 66.7 66.6 70.8 66.4 75C66.2 79.2 62.1 83.3 61 87.5C60 91.7 60 95.8 60 100V109H400V-9Z'/></svg>");
+  --hall-right: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'><defs><path id='a' d='M60 -9V0C60 4.2 60.3 8.3 59.2 12.5C58.1 16.7 54 20.8 53.5 25C53 29.2 53.5 33.3 56.2 37.5C58.9 41.7 67.3 45.8 69.6 50C71.9 54.2 71.7 58.3 70.1 62.5C68.4 66.7 61.7 70.8 59.7 75C57.7 79.2 58.2 83.3 58.2 87.5C58.3 91.7 60 95.8 60 100V109'/></defs><g fill='none'><use href='%23a' x='30.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='21' stroke='%230b49b2' stroke-width='7'/><use href='%23a' x='9' stroke='%231257c6' stroke-width='19'/></g><path fill='%2308317c' d='M60 -9V0C60 4.2 60.3 8.3 59.2 12.5C58.1 16.7 54 20.8 53.5 25C53 29.2 53.5 33.3 56.2 37.5C58.9 41.7 67.3 45.8 69.6 50C71.9 54.2 71.7 58.3 70.1 62.5C68.4 66.7 61.7 70.8 59.7 75C57.7 79.2 58.2 83.3 58.2 87.5C58.3 91.7 60 95.8 60 100V109H-400V-9Z'/></svg>");
+  --shaft: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100' preserveAspectRatio='none'><defs><path id='a' d='M100 -9V0C100 4.2 102.3 8.3 102.9 12.5C103.6 16.7 106.3 20.8 103.8 25C101.2 29.2 91.5 33.3 87.8 37.5C84.1 41.7 79.5 45.8 81.6 50C83.6 54.2 95.5 58.3 100.1 62.5C104.7 66.7 108.9 70.8 109.3 75C109.6 79.2 103.6 83.3 102.1 87.5C100.5 91.7 100 95.8 100 100V109'/></defs><g fill='none'><use href='%23a' x='-54.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='54.5' stroke='%230a3a8c' stroke-width='14'/><use href='%23a' x='-39' stroke='%23083c9a' stroke-width='19'/><use href='%23a' x='9' stroke='%230a4fc0' stroke-width='79'/></g></svg>");
+  --shaft-behind: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100' preserveAspectRatio='none'><defs><path id='a' d='M100 -9V0C100 4.2 102.3 8.3 102.9 12.5C103.6 16.7 106.3 20.8 103.8 25C101.2 29.2 91.5 33.3 87.8 37.5C84.1 41.7 79.5 45.8 81.6 50C83.6 54.2 95.5 58.3 100.1 62.5C104.7 66.7 108.9 70.8 109.3 75C109.6 79.2 103.6 83.3 102.1 87.5C100.5 91.7 100 95.8 100 100V109'/></defs><g fill='none'><use href='%23a' x='-54.5' stroke='%23062763' stroke-width='14'/><use href='%23a' x='54.5' stroke='%23062763' stroke-width='14'/><use href='%23a' x='0' stroke='%2307307e' stroke-width='97'/></g></svg>");
+  --wave: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 700 20' preserveAspectRatio='none'><path d='M0 8C11.7 8.9 46.7 12.6 70 13.3C93.3 14.1 116.7 13 140 12.4C163.3 11.9 186.7 10.6 210 10.2C233.3 9.8 256.7 10.5 280 10C303.3 9.5 326.7 8.3 350 7C373.3 5.6 396.7 2.5 420 1.7C443.3 1 466.7 1.3 490 2.3C513.3 3.4 536.7 6.5 560 7.9C583.3 9.2 606.7 9.9 630 10.4C653.3 10.8 688.3 10.4 700 10.5V21H0Z'/></svg>");
+  /* end of the pieces */
+}
+
+/* 6  The foot -------------------------------------------------------------- */
+
+/* The darkest earth. Somebody sits there. */
+.foot { --focus: var(--pink); position: relative; padding: 2.4rem 1.5rem 3.2rem; background: #000d2b; color: var(--light); font-size: max(16px, 1.125rem); line-height: 1.5; }
+.foot__in { display: flex; flex-direction: column; align-items: center; gap: 1.4rem; text-align: center; }
+.foot a { color: var(--white); text-underline-offset: .22em; }
+.foot__words p { color: var(--white); }
+.foot nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.8rem; }
+.foot nav a { font-weight: 600; }
+.foot__more p { margin-top: .5rem; }
+.sitter { flex: none; width: 7.6rem; height: auto; }
+.sitter__ground { fill: #061c4a; }
+
+@media (min-width: 60rem) {
+  .foot { display: grid; align-items: center; min-height: 12.375rem; padding: 0 2rem; }
+  .foot__in { flex-direction: row; width: min(75rem, 100%); margin: auto; gap: 1.8rem; text-align: left; }
+  .foot nav { justify-content: flex-end; }
+  .foot__more { margin-left: auto; text-align: right; }
+  .sitter { width: max(100px, 7.4rem); }
+}
+
+/* 7  Movement --------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.landing) { scroll-behavior: smooth; }
+
+  /* The wind. Every piece is moved by itself, nothing is painted again, and all of them take their steps together,
+     20 in a second: nobody sees that in something so slow, and it is a third of the work. The script lets the wind
+     die down when nobody has moved for a while. */
+  .cloud { animation: drift var(--time) steps(var(--steps)) calc(round(var(--time) * var(--at), 50ms) * -1) infinite; }
+  .clouds--1 { --time: 74s; --steps: 1480; }
+  .clouds--2 { --time: 104s; --steps: 2080; }
+  .clouds--3 { --time: 140s; --steps: 2800; }
+  .sun { animation: breathe 13s step-end infinite alternate; }
+  .sways { transform-origin: var(--foot); animation: sway 11s step-end calc(1.5s + var(--late)) infinite; }
+  .is-away :is(.cloud, .sun, .sways) { animation-play-state: paused; }
+  .clouds--1 { translate: 0 calc(var(--down, 0px) * .2); }
+  .clouds--2 { translate: 0 calc(var(--down, 0px) * .36); }
+  .clouds--3 { translate: 0 calc(var(--down, 0px) * .5); }
+  .sun { translate: 0 calc(var(--down, 0px) * .3); }
+
+  .guest .wing { animation: flap .2s steps(3, jump-none) infinite alternate; }
+  .hero[data-pose=leaps] .hero__leaps { animation: leap .32s linear both; }
+  .hero[data-pose=returns] .hero__leaps { animation: returns .32s linear both; }
+  .hero[data-pose=sits] .hero__sits { transform-origin: 50% 100%; animation: rises .28s; }
+
+  .line code::before { transition: width .25s; }
+  .line input, .line input::before { transition: background .2s, translate .25s cubic-bezier(.3, 1.6, .5, 1); }
+  .piece { transition: grid-template-rows .4s cubic-bezier(.3, 0, .2, 1), margin .4s cubic-bezier(.3, 0, .2, 1), opacity .25s, translate .4s cubic-bezier(.3, 0, .2, 1); }
+  .room--hall:not(:has(.line input:checked)) .paper__empty { animation: rises .4s .3s backwards; }
+  .opened, .glow--off { transition: opacity .6s; }
+  .way .leaf { transform-origin: 38px 50%; transition: transform .35s; }
+  .way[href]:is(:hover, :focus-visible) .leaf { transform: scaleX(.72); }
+
+  .approve.is-calling::after { animation: call .8s steps(18); }
+  .is-approved .stamp { animation: stamp .18s .46s both cubic-bezier(.5, 0, 1, .6); }      /* when Ada's hand comes down */
+
+  .sitter__eyes { transform-origin: 0 -146px; }
+  .sitter__look, .sitter__head { transition: transform .32s cubic-bezier(.3, .9, .4, 1); }
+  .sitter__head { transform-origin: 0 -30px; }
+  .sitter__ear { transform-origin: -64px -262px; }
+  .sitter__ear--right { transform-origin: 68px -250px; }
+
+}
+
+@keyframes drift { from { transform: translateX(calc(var(--w) * var(--u) * -1)); } to { transform: translateX(100cqw); } }
+/* pieces of the wind */
+@keyframes breathe { 0% { transform: scale(1.0000); } 1.538% { transform: scale(1.0000); } 3.077% { transform: scale(1.0001); } 4.615% { transform: scale(1.0002); } 6.154% { transform: scale(1.0004); } 7.692% { transform: scale(1.0005); } 9.231% { transform: scale(1.0007); } 10.77% { transform: scale(1.0010); } 12.31% { transform: scale(1.0012); } 13.85% { transform: scale(1.0016); } 15.38% { transform: scale(1.0019); } 16.92% { transform: scale(1.0023); } 18.46% { transform: scale(1.0027); } 20% { transform: scale(1.0031); } 21.54% { transform: scale(1.0035); } 23.08% { transform: scale(1.0040); } 24.62% { transform: scale(1.0045); } 26.15% { transform: scale(1.0051); } 27.69% { transform: scale(1.0056); } 29.23% { transform: scale(1.0062); } 30.77% { transform: scale(1.0068); } 32.31% { transform: scale(1.0074); } 33.85% { transform: scale(1.0080); } 35.38% { transform: scale(1.0087); } 36.92% { transform: scale(1.0093); } 38.46% { transform: scale(1.0100); } 40% { transform: scale(1.0107); } 41.54% { transform: scale(1.0114); } 43.08% { transform: scale(1.0121); } 44.62% { transform: scale(1.0128); } 46.15% { transform: scale(1.0136); } 47.69% { transform: scale(1.0143); } 49.23% { transform: scale(1.0150); } 50.77% { transform: scale(1.0157); } 52.31% { transform: scale(1.0164); } 53.85% { transform: scale(1.0172); } 55.38% { transform: scale(1.0179); } 56.92% { transform: scale(1.0186); } 58.46% { transform: scale(1.0193); } 60% { transform: scale(1.0200); } 61.54% { transform: scale(1.0207); } 63.08% { transform: scale(1.0213); } 64.62% { transform: scale(1.0220); } 66.15% { transform: scale(1.0226); } 67.69% { transform: scale(1.0232); } 69.23% { transform: scale(1.0238); } 70.77% { transform: scale(1.0244); } 72.31% { transform: scale(1.0249); } 73.85% { transform: scale(1.0255); } 75.38% { transform: scale(1.0260); } 76.92% { transform: scale(1.0265); } 78.46% { transform: scale(1.0269); } 80% { transform: scale(1.0273); } 81.54% { transform: scale(1.0277); } 83.08% { transform: scale(1.0281); } 84.62% { transform: scale(1.0284); } 86.15% { transform: scale(1.0288); } 87.69% { transform: scale(1.0290); } 89.23% { transform: scale(1.0293); } 90.77% { transform: scale(1.0295); } 92.31% { transform: scale(1.0296); } 93.85% { transform: scale(1.0298); } 95.38% { transform: scale(1.0299); } 96.92% { transform: scale(1.0300); } 98.46% { transform: scale(1.0300); } to { transform: scale(1.03); } }
+@keyframes sway { 0% { transform: rotate(calc(0.03deg * var(--bend))); } 0.45455% { transform: rotate(calc(0.13deg * var(--bend))); } 0.90909% { transform: rotate(calc(0.28deg * var(--bend))); } 1.3636% { transform: rotate(calc(0.44deg * var(--bend))); } 1.8182% { transform: rotate(calc(0.62deg * var(--bend))); } 2.2727% { transform: rotate(calc(0.80deg * var(--bend))); } 2.7273% { transform: rotate(calc(0.95deg * var(--bend))); } 3.1818% { transform: rotate(calc(1.07deg * var(--bend))); } 3.6364% { transform: rotate(calc(1.16deg * var(--bend))); } 4.0909% { transform: rotate(calc(1.22deg * var(--bend))); } 4.5455% { transform: rotate(calc(1.25deg * var(--bend))); } 5% { transform: rotate(calc(1.28deg * var(--bend))); } 5.4545% { transform: rotate(calc(1.31deg * var(--bend))); } 5.9091% { transform: rotate(calc(1.38deg * var(--bend))); } 6.3636% { transform: rotate(calc(1.50deg * var(--bend))); } 6.8182% { transform: rotate(calc(1.68deg * var(--bend))); } 7.2727% { transform: rotate(calc(1.93deg * var(--bend))); } 7.7273% { transform: rotate(calc(2.23deg * var(--bend))); } 8.1818% { transform: rotate(calc(2.57deg * var(--bend))); } 8.6364% { transform: rotate(calc(2.93deg * var(--bend))); } 9.0909% { transform: rotate(calc(3.27deg * var(--bend))); } 9.5455% { transform: rotate(calc(3.56deg * var(--bend))); } 10% { transform: rotate(calc(3.78deg * var(--bend))); } 10.455% { transform: rotate(calc(3.90deg * var(--bend))); } 10.909% { transform: rotate(calc(3.91deg * var(--bend))); } 11.364% { transform: rotate(calc(3.82deg * var(--bend))); } 11.818% { transform: rotate(calc(3.64deg * var(--bend))); } 12.273% { transform: rotate(calc(3.40deg * var(--bend))); } 12.727% { transform: rotate(calc(3.13deg * var(--bend))); } 13.182% { transform: rotate(calc(2.88deg * var(--bend))); } 13.636% { transform: rotate(calc(2.67deg * var(--bend))); } 14.091% { transform: rotate(calc(2.54deg * var(--bend))); } 14.545% { transform: rotate(calc(2.49deg * var(--bend))); } 15% { transform: rotate(calc(2.54deg * var(--bend))); } 15.455% { transform: rotate(calc(2.68deg * var(--bend))); } 15.909% { transform: rotate(calc(2.87deg * var(--bend))); } 16.364% { transform: rotate(calc(3.10deg * var(--bend))); } 16.818% { transform: rotate(calc(3.32deg * var(--bend))); } 17.273% { transform: rotate(calc(3.50deg * var(--bend))); } 17.727% { transform: rotate(calc(3.61deg * var(--bend))); } 18.182% { transform: rotate(calc(3.62deg * var(--bend))); } 18.636% { transform: rotate(calc(3.54deg * var(--bend))); } 19.091% { transform: rotate(calc(3.37deg * var(--bend))); } 19.545% { transform: rotate(calc(3.11deg * var(--bend))); } 20% { transform: rotate(calc(2.79deg * var(--bend))); } 20.455% { transform: rotate(calc(2.45deg * var(--bend))); } 20.909% { transform: rotate(calc(2.11deg * var(--bend))); } 21.364% { transform: rotate(calc(1.79deg * var(--bend))); } 21.818% { transform: rotate(calc(1.52deg * var(--bend))); } 22.273% { transform: rotate(calc(1.31deg * var(--bend))); } 22.727% { transform: rotate(calc(1.15deg * var(--bend))); } 23.182% { transform: rotate(calc(1.04deg * var(--bend))); } 23.636% { transform: rotate(calc(0.97deg * var(--bend))); } 24.091% { transform: rotate(calc(0.92deg * var(--bend))); } 24.545% { transform: rotate(calc(0.86deg * var(--bend))); } 25% { transform: rotate(calc(0.79deg * var(--bend))); } 25.455% { transform: rotate(calc(0.69deg * var(--bend))); } 25.909% { transform: rotate(calc(0.58deg * var(--bend))); } 26.364% { transform: rotate(calc(0.44deg * var(--bend))); } 26.818% { transform: rotate(calc(0.29deg * var(--bend))); } 27.273% { transform: rotate(calc(0.15deg * var(--bend))); } 27.727% { transform: rotate(calc(0.04deg * var(--bend))); } 28.182% { transform: rotate(calc(-0.09deg * var(--bend))); } 28.636% { transform: rotate(calc(-0.26deg * var(--bend))); } 29.091% { transform: rotate(calc(-0.41deg * var(--bend))); } 29.545% { transform: rotate(calc(-0.55deg * var(--bend))); } 30% { transform: rotate(calc(-0.66deg * var(--bend))); } 30.455% { transform: rotate(calc(-0.74deg * var(--bend))); } 30.909% { transform: rotate(calc(-0.80deg * var(--bend))); } 31.364% { transform: rotate(calc(-0.84deg * var(--bend))); } 31.818% { transform: rotate(calc(-0.84deg * var(--bend))); } 32.273% { transform: rotate(calc(-0.83deg * var(--bend))); } 32.727% { transform: rotate(calc(-0.79deg * var(--bend))); } 33.182% { transform: rotate(calc(-0.73deg * var(--bend))); } 33.636% { transform: rotate(calc(-0.65deg * var(--bend))); } 34.091% { transform: rotate(calc(-0.56deg * var(--bend))); } 34.545% { transform: rotate(calc(-0.46deg * var(--bend))); } 35% { transform: rotate(calc(-0.36deg * var(--bend))); } 35.455% { transform: rotate(calc(-0.25deg * var(--bend))); } 35.909% { transform: rotate(calc(-0.15deg * var(--bend))); } 36.364% { transform: rotate(calc(-0.05deg * var(--bend))); } 36.818% { transform: rotate(calc(0.04deg * var(--bend))); } 37.273% { transform: rotate(calc(0.12deg * var(--bend))); } 37.727% { transform: rotate(calc(0.19deg * var(--bend))); } 38.182% { transform: rotate(calc(0.25deg * var(--bend))); } 38.636% { transform: rotate(calc(0.28deg * var(--bend))); } 39.091% { transform: rotate(calc(0.31deg * var(--bend))); } 39.545% { transform: rotate(calc(0.32deg * var(--bend))); } 40% { transform: rotate(calc(0.31deg * var(--bend))); } 40.455% { transform: rotate(calc(0.30deg * var(--bend))); } 40.909% { transform: rotate(calc(0.27deg * var(--bend))); } 41.364% { transform: rotate(calc(0.24deg * var(--bend))); } 41.818% { transform: rotate(calc(0.21deg * var(--bend))); } 42.273% { transform: rotate(calc(0.17deg * var(--bend))); } 42.727% { transform: rotate(calc(0.13deg * var(--bend))); } 43.182% { transform: rotate(calc(0.09deg * var(--bend))); } 43.636% { transform: rotate(calc(0.06deg * var(--bend))); } 44.091% { transform: rotate(calc(0.03deg * var(--bend))); } 44.545% { transform: rotate(calc(0.01deg * var(--bend))); } 45% { transform: rotate(calc(0.00deg * var(--bend))); } 45.455%, to { transform: none; } }
+/* end of the wind */
+@keyframes flap { from { transform: scaleX(1); } to { transform: scaleX(.25); } }
+@keyframes leap { from { transform: none; animation-timing-function: ease-in; } 86% { opacity: 1; } to { opacity: 0; transform: translate(60%, 42%) rotate(24deg) scale(.28); } }
+@keyframes returns { from { opacity: 0; transform: translate(60%, 42%) rotate(24deg) scale(.28); } 14% { opacity: 1; } to { transform: none; animation-timing-function: ease-out; } }
+@keyframes rises { from { transform: scale(1.05, .9); } 60% { transform: scale(.985, 1.02); } }
+@keyframes call { from { opacity: .9; transform: none; } to { opacity: 0; transform: scale(1.12, 1.5); } }
+@keyframes stamp { from { opacity: 0; transform: scale(2.2); } to { opacity: 1; transform: none; } }

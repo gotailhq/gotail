@@ -1,0 +1,115 @@
+---
+title: Permissions
+description: Who may do what, and how to add a permission that only your site needs.
+weight: 6
+thing: key
+things: [key, pencil, block, braces, stamp]
+---
+
+What an account may do is decided by its group. Four groups are there from the start, and you can change them, add your own, and add permissions for things that only your site has.
+
+## Change a group
+
+In the admin, open **Settings**, then **Groups**. Every permission is a checkbox, and a change counts at once, also for people who are signed in.
+
+| Group | May |
+|---|---|
+| Viewer | look at pages, media, snippets and settings |
+| Editor | write pages and submit them, look after snippets, pictures and documents |
+| Moderator | all that, and review, publish and take offline |
+| Admin | everything, accounts and settings included |
+
+A **superuser** is outside of all this and may do everything. Your first account is one.
+
+## Everything there is
+
+| Permission | What it allows |
+|---|---|
+| `admin:access` | Sign in to the admin |
+| `page:view` | See the page tree and open pages |
+| `page:create` | Create pages |
+| `page:edit` | Change pages |
+| `page:publish` | Publish without a review |
+| `page:unpublish` | Take pages offline |
+| `page:delete` | Delete pages |
+| `page:move` | Move pages in the tree |
+| `page:approve` | Approve what waits for a review |
+| `page:reject` | Send it back |
+| `snippet:view`, `snippet:create`, `snippet:edit`, `snippet:delete` | The same for snippets |
+| `media:view`, `media:upload`, `media:edit`, `media:delete` | The same for pictures and documents |
+| `user:view`, `user:manage` | See accounts, or create and change them |
+| `settings:view`, `settings:edit` | Open the settings, or change them |
+| `audit:view` | Read the audit log |
+
+Whoever may approve pages may not approve their own. And nobody can give away a permission they don't have.
+
+## Add one of your own
+
+The Harbour Post has a newsletter, and not everybody should be able to send it. A permission is a section and a line:
+
+```go {file="permissions/permissions.go"}
+package permissions
+
+import "github.com/gotailhq/gotail/core/rbac"
+
+var newsletter = rbac.RegisterGroupsSection("newsletter", "Newsletter", "The letter to our readers.")
+
+var SendNewsletter = newsletter.Add("newsletter:send", "Send the newsletter.")
+```
+
+After the next start it is a checkbox in the form of every group.
+
+## Check it in the admin
+
+An admin route is a piece of your own API behind the sign-in of the admin. It takes the permission as an argument, so there is nothing left to check:
+
+```go {file="newsletter.go"}
+package main
+
+import (
+	"net/http"
+
+	"github.com/gotailhq/gotail"
+	"github.com/gotailhq/gotail/admin"
+
+	"harbour/permissions"
+)
+
+func registerNewsletter(app *gotail.App) {
+	app.RegisterAdminRoute("newsletter", permissions.SendNewsletter, http.HandlerFunc(sendNewsletter))
+}
+
+func sendNewsletter(w http.ResponseWriter, r *http.Request) {
+	admin.Audit(r, "Sent the newsletter")
+	w.WriteHeader(http.StatusNoContent)
+}
+```
+
+It answers at `/admin/api/ext/newsletter`, and without the permission with a 403. Everything but a `GET` is in the audit log, and `admin.Audit` gives the entry a text that people understand.
+
+## Check it anywhere else
+
+In `GetContext` and `Post`, the [request](request.md) knows who is signed in. On a route of your own you get one with `gotail.RequestOf`:
+
+```go {file="readers.go"}
+package main
+
+import (
+	"net/http"
+
+	"github.com/gotailhq/gotail"
+
+	"harbour/permissions"
+)
+
+func previewNewsletter(w http.ResponseWriter, r *http.Request) {
+	user := gotail.RequestOf(r).User()
+	if user == nil || !permissions.SendNewsletter.Allows(user.Base()) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Write([]byte("Dear readers, ..."))
+}
+```
+
+`user` is `nil` when nobody is signed in. In a script of the admin it is `hasPerm("newsletter:send")`, which only decides what is shown: the Go side has to check it as well.

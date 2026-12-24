@@ -1,0 +1,92 @@
+---
+title: Pictures in every size
+description: Upload a picture once, and ask for the size you need where you need it.
+weight: 5
+thing: frame
+things: [frame, braces, block, pencil]
+---
+
+The pictures on your site are as large as the photographer made them, and every phone has to load them like that. In this chapter you ask for smaller copies, and the front page gets a small picture for every story.
+
+## Ask for a size
+
+In `templates/story.html`, give the cover a filter:
+
+```go-html-template {file="templates/story.html" at="in place of .Cover.HTML"}
+{{.Cover.HTML "fill-1600x700|format-webp"}}
+```
+
+`fill-1600x700` crops the picture to exactly that size, and `format-webp` makes the file a lot smaller. Reload the story: GoTail makes the copy when somebody asks for it the first time, and keeps it. The original stays as it was.
+
+| Filter | What you get |
+|---|---|
+| `width-800` | 800 pixels wide, as high as it has to be |
+| `height-400` | 400 pixels high, as wide as it has to be |
+| `fill-300x200` | exactly 300 x 200, cropped |
+| `max-800x600` | as large as fits into 800 x 600, and never enlarged |
+| `format-webp` | another format: `webp`, `jpeg` or `png` |
+| `quality-70` | a smaller file for a little less quality |
+
+Join as many as you like with `|`.
+
+## Find the newest stories
+
+The front page needs the newest stories, and it has no field for them. So far its template gets the page and nothing else. With one more method, the page type decides what the template gets:
+
+```go {file="models/page.go" at="at the end"}
+// homeContext is what the template gets: the page, and the newest stories.
+type homeContext struct {
+	HomePage
+	Latest []Story
+}
+
+func (p HomePage) GetContext(request *gotail.Request) (any, error) {
+	context := homeContext{HomePage: p}
+	newest := request.DB().Where("live").Order("date DESC")
+	err := newest.Limit(6).Find(&context.Latest).Error
+	return context, err
+}
+```
+
+And one more import:
+
+```go {file="models/page.go" at="above gotail/core/page"}
+	"github.com/gotailhq/gotail"
+```
+
+`homeContext` has the page in it, so `{{.Title}}` and everything else goes on working. The `request` knows the database you opened in `main.go`, the site, and who is signed in. A story is a GORM model, so the rest is a query like any other. `live` is true for the pages that are online.
+
+What else you can do there is in [What a template gets](../../guides/request.md).
+
+## Show them on the front page
+
+```go-html-template {file="templates/home_page.html"}
+{{define "body"}}
+<main class="front">
+<h1>{{.Title}}</h1>
+<div class="cards">
+{{range .Latest}}
+<a class="card" href="{{.URL}}">
+{{.Cover.HTML "fill-640x420|format-webp"}}
+<h2>{{.Title}}</h2>
+<p>{{.Summary}}</p>
+</a>
+{{end}}
+</div>
+</main>
+{{end}}
+
+{{template "base.html" .}}
+```
+
+Inside `{{range .Latest}}`, everything belongs to one of the stories: its title, its summary, its address.
+
+## Fill the front page
+
+Start the program again, write two or three more stories, and look at the front page.
+
+![The front page with three stories, each with a small picture, a title and a summary.](front.webp)
+
+## What you have now
+
+A front page that fills itself, and pictures that are only as heavy as they have to be. The same picture is a wide strip in the story and a small card in front of it.

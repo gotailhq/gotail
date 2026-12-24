@@ -1,0 +1,11 @@
+{{- /* Links go from file to file, as on GitHub: ../guides/permissions.md#groups. A page that is not there stops the build. */ -}}
+{{- $url := urls.Parse .Destination }}{{ $to := .Destination -}}
+{{- if and (not $url.IsAbs) $url.Path -}}
+  {{- with .PageInner.GetPage (strings.TrimSuffix ".md" $url.Path) -}}
+    {{- $to = printf "%s%s" .RelPermalink (cond (ne $url.Fragment "") (printf "#%s" $url.Fragment) "") -}}
+  {{- else -}}
+    {{- errorf "%s: there is no page %s" .Page.File.Path .Destination -}}
+  {{- end -}}
+{{- end -}}
+<a href="{{ $to | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text }}</a>
+{{- /**/ -}}

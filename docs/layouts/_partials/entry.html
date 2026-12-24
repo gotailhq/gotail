@@ -1,0 +1,8 @@
+{{- /* id="SecretKey">SecretKey</h3> <p><code>string, required</code></p> <p>...</p> */ -}}
+{{- $m := index (findRESubmatch `(?s)^id="?([^">]+)"?[^>]*>(.*?)</h3>\s*(?:<p><code>([^<]*)</code></p>)?(.*)$` .text 1) 0 -}}
+{{- $id := index $m 1 }}{{ $name := index $m 2 | plainify }}{{ $kind := index $m 3 }}{{ $text := index $m 4 | replaceRE `<p>Default: ` `<p class="default">Default: ` -}}
+{{- $switch := "" }}{{ range .config }}{{ if eq .name $name }}{{ $switch = . }}{{ end }}{{ end }}
+          <div class="setting" id="{{ $id }}"><dt>
+            {{- with $switch }}<label>{{ $name }}{{ with $kind }} <span>{{ . | safeHTML }}</span>{{ end }}<input type="checkbox" role="switch" name="{{ $name }}" value="{{ .value }}"{{ if .on }} checked{{ end }}{{ if .required }} aria-disabled="true"{{ end }}></label>
+            {{- else }}{{ index $m 2 | safeHTML }}{{ with $kind }} <span>{{ . | safeHTML }}</span>{{ end }}{{ end -}}
+            <a href="#{{ $id }}" aria-label="Link to {{ $name }}">#</a></dt><dd>{{ $text | safeHTML }}</dd></div>

@@ -1,0 +1,46 @@
+{{- /* All pages beside a carrot that grows down into the ground. The bite is where one is.
+       An entry is 32 px high, a group has 12 px above and 14 below: the grooves of the carrot are drawn for that. */ -}}
+{{- $here := . -}}
+{{- $long := 0 }}{{ range site.Sections.ByWeight }}{{ $long = add $long 58 (mul 32 (len .RegularPages)) }}{{ end -}}
+{{- $all := add $long 34.0 -}}
+{{- $y := 0 }}{{ $bands := "" }}{{ $grooves := "" }}{{ $bite := dict -}}
+{{- range $i, $group := site.Sections.ByWeight -}}
+  {{- $level := math.Min 4 (add $i 1) | int -}}
+  {{- $end := add $y 58 (mul 32 (len .RegularPages)) -}}
+  {{- $last := eq $end $long -}}
+  {{- $from := cond (eq $i 0) -9 $y }}{{ $to := cond $last (add $long 43) $end -}}
+  {{- $bands = printf "%s<path class=\"b%d\" d=\"M-6 %dQ22 %d 50 %dV%dQ22 %d-6 %dZ\"/>" $bands $level $from (cond (eq $i 0) $from (add $from 7)) $from $to (add $to 7) $to -}}
+  {{- $marks := slice }}{{ if eq . $here }}{{ $bite = dict "y" (add $y 28) "level" $level }}{{ else }}{{ $marks = $marks | append (dict "y" (add $y 28) "size" 25.0) }}{{ end -}}
+  {{- range $j, $page := .RegularPages -}}
+    {{- $at := add $y 60 (mul 32 $j) -}}
+    {{- if eq $page $here }}{{ $bite = dict "y" $at "level" $level }}{{ else }}{{ $marks = $marks | append (dict "y" $at "size" 12.0) }}{{ end -}}
+  {{- end -}}
+  {{- $d := "" }}{{ range $marks }}{{ $x := add 2 (partial "inline/edge" (dict "y" .y "all" $all)) }}{{ $d = printf "%sM%.1f %dq%.1f %.1f %.1f-.6" $d $x .y (div .size -2) (div .size 9) (sub 0 .size) }}{{ end -}}
+  {{- $grooves = printf "%s<path class=\"groove m%d\" d=\"%s\"/>" $grooves $level $d -}}
+  {{- $y = $end -}}
+{{- end -}}
+<nav class="depth" id="pages" aria-label="Documentation" popover>
+  <div class="depth-top">All pages<button class="close" type="button" popovertarget="pages" popovertargetaction="hide">Close</button></div>
+  <div>
+    <svg class="carrot" viewBox="0 0 44 {{ $long }}" preserveAspectRatio="none" aria-hidden="true"{{ with $bite.y }} style="--x:{{ printf "%.1f" (partial "inline/edge" (dict "y" . "all" $all)) }}px;--y:{{ . }}px"{{ end }}>
+      {{- partial "art/carrot-body.html" (dict "scale" (div $all 842)) -}}
+      {{- if $bite }}{{ partial "art/carrot-hole.html" . }}{{ end -}}
+      <g{{ if $bite }} mask="url(#carrot-left)"{{ end }}><g clip-path="url(#carrot-body)">{{ $bands | safeHTML }}{{ $grooves | safeHTML }}{{ with $bite }}<g class="b{{ .level }}">{{ partial "art/carrot-bite.html" . }}</g>{{ end }}</g></g>
+      {{- with $bite }}<g class="carrot-at b{{ .level }}">{{ partial "art/carrot-crumbs.html" . }}</g>{{ end -}}
+      {{- partial "art/carrot-leaves.html" . -}}
+    </svg>
+    <ul>
+      {{- range site.Sections.ByWeight }}
+      <li class="depth-group"><strong><a href="{{ .RelPermalink }}"{{ if eq . $here }} aria-current="page"{{ end }}>{{ .Title }}</a></strong><ul>
+        {{- range .RegularPages }}<li><a href="{{ .RelPermalink }}"{{ if eq . $here }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>{{ end -}}
+      </ul></li>
+      {{- end }}
+    </ul>
+  </div>
+</nav>
+
+{{- define "_partials/inline/edge.html" -}}
+  {{- /* how far to the right the carrot goes at y */ -}}
+  {{- $y := float .y -}}
+  {{- return add 44 (mul -6.6 (math.Pow (div $y .all) 1.2)) (mul 0.5 (math.Sin (add (div $y 31) 2.1))) (mul 0.25 (math.Sin (add (div $y 13) 1))) -}}
+{{- end -}}

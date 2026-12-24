@@ -1,0 +1,27 @@
+baseURL = "https://gotailhq.github.io/gotail/"
+title = "GoTail"
+locale = "en"
+disableKinds = ["rss", "taxonomy", "term"]
+
+[params]
+  description = "A content management system for Go. Made for both developers who want it fast and editors who need it simple."
+  repo = "https://github.com/gotailhq/gotail"
+  needs = "MIT licence. Needs Go 1.26 or newer."
+
+[[menus.main]]
+  name = "Tutorial"
+  pageRef = "/tutorial"
+  weight = 1
+[[menus.main]]
+  name = "Guides"
+  pageRef = "/guides"
+  weight = 2
+[[menus.main]]
+  name = "Reference"
+  pageRef = "/reference"
+  weight = 3
+
+[markup.goldmark.parser.attribute]
+  block = true
+[markup.highlight]
+  noClasses = false

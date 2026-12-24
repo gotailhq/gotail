@@ -1,0 +1,10 @@
+{{ define "main" }}
+    <h1>{{ .Params.book | default .Title }}</h1>
+    <div class="intro">{{ .Content }}</div>
+    <ol class="ledges">
+    {{- range $i, $p := .RegularPages }}
+      <li class="step"><a class="step-head d{{ cond (eq $i (sub (len $.RegularPages) 1)) 8 (math.Min 7 (add $i 1)) }}" href="{{ .RelPermalink }}">{{ partial "art/shelf.html" . }}<h2>{{ .Title }}</h2>{{ partial "thing.html" (dict "name" (.Params.thing | default "braces") "i" $i "class" "on") }}</a>
+        <p>{{ .Description }}</p></li>
+    {{- end }}
+    </ol>
+{{ end }}

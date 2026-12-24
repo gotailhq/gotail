@@ -1,0 +1,87 @@
+---
+title: Authors, written once
+description: Ada writes twenty stories, but her portrait is uploaded only once.
+weight: 4
+thing: paper
+things: [paper, braces, frame, pencil]
+---
+
+Every story needs an author, with a portrait and a line about them. Nobody wants to type that twenty times. In this chapter you make it a snippet: something small that is written once and used in many places.
+
+## Describe an author
+
+```go {file="models/author.go"}
+package models
+
+import "github.com/gotailhq/gotail/core/media"
+
+type Author struct {
+	ID       uint           `gorm:"primarykey"`
+	Name     string         `json:"name"`
+	Bio      *string        `json:"bio"`
+	Portrait media.ImageRef `json:"portrait"`
+}
+
+func (Author) TableName() string   { return "authors" }
+func (Author) DisplayName() string { return "Authors" }
+```
+
+`Bio` is a pointer, and that makes it optional: a `string` has to be filled in, a `*string` may stay empty.
+
+One line in `main.go` tells GoTail about it:
+
+```go {file="main.go" at="below app.RegisterPageType(&models.Story{})"}
+	app.RegisterSnippet(&models.Author{})
+```
+
+## Choose one in a story
+
+A story refers to its author with one more field, `Author`:
+
+```go {file="models/story.go" at="in place of type Story struct"}
+type Story struct {
+	page.BasePage `gorm:"embedded"`
+
+	Summary  string                        `json:"summary"`
+	Author   snippet.Ref[Author]           `json:"author"`
+	Cover    media.ImageRef                `json:"cover"`
+	Date     time.Time                     `json:"date" gotail:"date"`
+	Featured bool                          `json:"featured"`
+	Body     streamfield.Schema[StoryBody] `json:"body"`
+}
+```
+
+It needs one more import:
+
+```go {file="models/story.go" at="above core/streamfield"}
+	"github.com/gotailhq/gotail/core/snippet"
+```
+
+## Show the author
+
+`.Author.Get` is the author of the story, with all of the fields:
+
+```go-html-template {file="templates/story.html" at="below class=\"lead\""}
+{{if .Author}}{{with .Author.Get}}
+<div class="author">
+{{.Portrait.HTML "fill-128x128"}}
+<p><strong>{{.Name}}</strong>{{with .Bio}}<br>{{.}}{{end}}</p>
+</div>
+{{end}}{{end}}
+```
+
+What `"fill-128x128"` does is the subject of the next chapter.
+
+## Write an author
+
+Start the program again. In the admin there is a new entry in **Snippets**: Authors. Add Ada Marsh, who knows every ship in the harbour by its horn. Then open your story, choose her, and publish.
+
+![The form for an author: a name, a line about her, and a portrait.](author.webp)
+
+When Ada gets a new portrait, you change it in one place, and all her stories have it.
+
+![The author with her portrait below the title of the story.](site-author.webp)
+
+## What you have now
+
+People who write stories, and stories that know who wrote them. Categories, events and opening hours are made the same way.

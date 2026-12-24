@@ -1,0 +1,139 @@
+---
+title: Blocks
+description: Every block that comes with GoTail, and what its template gets.
+layout: reference
+weight: 3
+thing: block
+things: [pencil, radish, frame, key, block, braces]
+find:
+  label: Find a block
+  like: quote, number, video
+---
+
+Every block that comes with GoTail, and what its template gets. A template is a file with the name of the block, such as `templates/blocks/block_quote.html`, and it is never required: each block has plain HTML of its own.
+
+## Text
+
+### rich_text
+
+`blocks.RichTextBlock{}`
+
+Text with headings, lists, links and pictures. `{{.}}` is its HTML. For fewer features: `blocks.RegisterRichTextBlock("rich_text.short", richtext.Only("bold", "link"))`.
+
+### char
+
+`blocks.CharBlock{MaxLength: 80}`
+
+A line of text, by default of 200 characters at most. `{{.}}` is the text.
+
+### text
+
+`blocks.TextBlock{}`
+
+A text of several lines, without any formatting. `{{.}}` is the text.
+
+### block_quote
+
+`blocks.BlockQuoteBlock{}`
+
+A quote and who said it: `{{.Content}}` and `{{.Citation}}`.
+
+### raw_html
+
+`blocks.RawHTMLBlock{}`
+
+HTML that an editor writes. Scripts and event handlers are taken out before anybody sees them. `{{.}}` is what remains.
+
+## Values
+
+### integer, float, decimal
+
+`blocks.IntegerBlock{}`
+
+A number. With limits: `blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})`. `decimal` keeps every digit as it was typed.
+
+### boolean
+
+`blocks.BooleanBlock{}`
+
+A switch: `{{if .}}`.
+
+### date, time, datetime
+
+`blocks.DateBlock{}`
+
+A day, a time of day, or both. `{{.}}` is what the editor chose, such as `2026-10-30`, and `{{.Format "2 January 2006"}}` prints it your way. An empty one prints nothing and is false in an `{{if}}`. `{{.Time}}` is the `time.Time`.
+
+### email, url
+
+`blocks.EmailBlock{}`
+
+An address that is checked. `{{.}}` is the text.
+
+### regex
+
+`blocks.RegisterRegexBlock("ship_number", "[A-Z]{2}-[0-9]{4}", "two letters and four digits, such as HP-1961")`
+
+A text that has to match a pattern as a whole. The last argument tells the editor how.
+
+### choices
+
+`blocks.RegisterChoiceBlock("align", blocks.ChoiceOption{Value: "left", Label: "On the left"}, ...)`
+
+One of several: `{{.Value}}` and `{{.Label}}`. Ask with `{{if .Value}}` whether anything was chosen. With `RegisterMultipleChoiceBlock` it may be more than one, and `{{range .}}` goes through them.
+
+## Pictures and media
+
+### image_chooser
+
+`blocks.ImageChooserBlock{}`
+
+A picture from the library. `{{.}}` is a `media.ImageRef`: `{{.HTML "width-1200"}}`, `{{.URL "width-600"}}`, `{{.Get.AltText}}`. Only some formats: `blocks.RegisterImageChooser("photo", "jpeg", "webp")`.
+
+### document_chooser
+
+`blocks.DocumentChooserBlock{}`
+
+A document from the library: `{{.HTML}}` is a link to it, `{{.Get.Title}}` its title. Only some formats: `blocks.RegisterDocumentChooser("price_list", "pdf")`.
+
+### embed
+
+`blocks.EmbedBlock{}`
+
+A video by its address. `{{.Player}}` is the address for a player, for YouTube and Vimeo, and `{{.URL}}` what the editor entered.
+
+## References
+
+### page_chooser
+
+`blocks.PageChooserBlock{}`
+
+A page of your site. `{{.}}` is that page with all of its fields: `{{.URL}}`, `{{.Title}}`, `{{.Summary}}`. When it is not online, nothing is shown. Only some types: `blocks.RegisterPageChooser("related_story", &models.Story{})`.
+
+### snippets
+
+`blocks.RegisterSnippetChooser("byline", &models.Author{})`
+
+One entry of a snippet type of yours. `{{.}}` is that entry: `{{.Name}}`. Inside a struct block, `{{if .byline.Name}}` asks whether one was chosen.
+
+## Blocks out of blocks
+
+### struct
+
+`blocks.RegisterStructBlock("fact_box", blocks.StructField{Name: "title", Block: blocks.CharBlock{}}, ...)`
+
+A small form of its own. The template gets every field by its name: `{{.title}}`. `Default` gives a field a value to start with.
+
+### stream
+
+`blocks.RegisterStreamBlock("column", blocks.RichTextBlock{}, blocks.ImageChooserBlock{})`
+
+A list of blocks inside a block. `{{.}}` is the HTML of all of them.
+
+## One of your own
+
+### Block
+
+`streamfield.Block`
+
+When these are not enough, any Go type with four methods is a block. The guide [Blocks of your own](../guides/blocks.md) builds one.

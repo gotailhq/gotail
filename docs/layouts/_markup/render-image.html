@@ -1,0 +1,6 @@
+{{- /* A picture lies beside its page. If there is NAME-phone.webp as well, small screens get that one. */ -}}
+{{- $big := .PageInner.Resources.Get .Destination -}}
+{{- if not $big }}{{ errorf "%s: there is no picture %s" .Page.File.Path .Destination }}{{ else -}}
+{{- $small := .PageInner.Resources.Get (printf "%s-phone.webp" (strings.TrimSuffix ".webp" .Destination)) -}}
+<figure class="shot"><picture>{{ with $small }}<source media="(max-width: 620px)" srcset="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}">{{ end }}<img src="{{ $big.RelPermalink }}" alt="{{ .PlainText }}" width="{{ $big.Width }}" height="{{ $big.Height }}"{{ if gt .Ordinal 0 }} loading="lazy"{{ end }}></picture></figure>
+{{- end -}}

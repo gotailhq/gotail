@@ -1,0 +1,12 @@
+{{- /* The settings that are switched on, as code. js/docs.js writes it anew when a switch moves. */ -}}
+{{- $on := where . "on" true }}{{ $wide := 0 }}{{ range $on }}{{ $wide = math.Max $wide (len .name) }}{{ end }}
+      <figure class="code config" id="config">
+        {{ partial "art/edge.html" 4 }}
+        <figcaption><strong>Put your Config together</strong><span role="status">Switch on what you need.</span><button class="pull" type="button" aria-expanded="false" aria-controls="config-code"><span class="unseen">Show the code</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16L12 8L20 16"/></svg></button></figcaption>
+        <div id="config-code">
+          <pre><code>app, err := gotail.<span class="t">New</span>(gotail.<span class="t">Config</span>{
+{{ range $on }}<span class="row">	{{ printf "%-*s" (int (add $wide 2)) (printf "%s:" .name) }}{{ if hasPrefix .value "\"" }}<span class="s">{{ .value }}</span>{{ else }}{{ .value }}{{ end }},</span>
+{{ end }}})</code></pre>
+          <button class="copy" type="button">Copy</button>
+        </div>
+      </figure>

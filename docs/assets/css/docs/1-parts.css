@@ -1,0 +1,42 @@
+/* GoTail docs. Fonts, colours and the bar come from base.css.
+
+   1 Parts   2 Page   3 Carrot   4 Reference */
+
+/* 1 Parts --------------------------------------------------------------- */
+
+/* The ground, level by level. From d3 on white text is easy to read, above it navy is. */
+.d0 { --floor: #a5cffb; --edge: #d3e7fa; }
+.d1 { --floor: #74b5fa; --edge: #a5cffb; }
+.d2 { --floor: #4598fa; --edge: #74b5fa; }
+.d3 { --floor: #0160e0; --edge: #2b8afb; }
+.d4 { --floor: #0152c4; --edge: #1f78ee; }
+.d5 { --floor: #0144a6; --edge: #0160e0; }
+.d6 { --floor: #013788; --edge: #0152c4; }
+.d7 { --floor: #012a6b; --edge: #0144a6; }
+.d8 { --floor: #001f52; --edge: #013788; }
+
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } }
+body { font-size: 18px; line-height: 1.6; }
+:focus-visible { outline: 3px solid var(--navy); outline-offset: 3px; box-shadow: 0 0 0 3px var(--white); }
+
+.sprite { position: absolute; width: 0; height: 0; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.copy, .close { flex: none; padding: 9px 17px; border: 0; border-radius: 30px; background: var(--blue); color: var(--white); font: 600 15px/1.5 var(--text); }
+:is(.copy, .close):hover { background: #0152c4; }
+
+@media (scripting: none) { .copy { display: none; } }
+
+.code { position: relative; }
+.code pre { overflow-x: auto; scrollbar-width: thin; scrollbar-color: #4a659a transparent; font: 500 16px/1.7 var(--code); tab-size: 4; }
+pre code { font: inherit; }
+.k { color: var(--sky); } /* keyword */
+.t { color: var(--light); } /* type */
+.s, .c { color: #8fb4de; } /* tag or string, comment */
+
+/* Drawings: the thick navy line of the logo. */
+.line { fill: var(--navy); stroke: var(--navy); stroke-width: 36; stroke-linejoin: round; }
+
+.ring use:first-child { fill: var(--edge); }
+.ring use:last-child { fill: var(--floor); transform: translate(6px, -6px) scale(.991); }

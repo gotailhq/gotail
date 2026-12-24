@@ -1,0 +1,46 @@
+---
+title: Let somebody else publish
+description: Yann writes, Ada decides. Nobody has to hand over their password.
+weight: 6
+thing: stamp
+things: [key, pencil, stamp, paper]
+---
+
+Yann has started at the paper. He may write as much as he likes, but Ada wants to read it before it goes online. There is no code in this chapter: all of it is already in the admin.
+
+## Give Yann an account
+
+In the admin, open **Users** and press **New user**. Enter his name, his e-mail address and a password, and leave the group as it is: **Editor**.
+
+| Group | May |
+|---|---|
+| Viewer | look at everything, and change nothing |
+| Editor | write pages and submit them, look after snippets, pictures and documents |
+| Moderator | all that, and publish: their own pages and those of others |
+| Admin | everything, accounts and settings included |
+
+GoTail sends no e-mail. Give Yann the address of the admin and his password yourself; he can change it in his profile.
+
+## Yann writes a story
+
+Sign in as Yann, in a private window for example. He sees less than you do: no users, no settings, and below his story no way to publish. What he has is **Submit for review**, with room for a note.
+
+![Yann submits his story, with the note: The picture is from Tuesday. Is the title too long?](submit.webp)
+
+## Ada decides
+
+Your dashboard shows what is waiting, and so does the number beside **Pages**. Open the story.
+
+![The story with Yann's note, and the buttons Approve and publish, See what changes, and Send back.](review.webp)
+
+**Approve and publish** puts it online. **See what changes** compares it with what visitors see now. **Send back** returns it with a comment, and Yann finds it on his dashboard.
+
+Yann may go on writing while his story is waiting. Then you are told that it has changed, so nobody approves what they have not read.
+
+## Who did what
+
+Every save is a version in the **History** of the page. Compare two of them, or bring an old one back. Who has changed what in the whole admin, and when, is in **Settings**, under **Audit log**.
+
+## What you have now
+
+A newspaper with a proper newsroom. The four groups are only a beginning: you can [change them and add your own](../../guides/permissions.md).

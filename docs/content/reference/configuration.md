@@ -1,0 +1,257 @@
+---
+title: Configuration
+description: Every setting of gotail.Config, and what it does.
+layout: reference
+weight: 1
+thing: key
+things: [radish, frame, stamp, block, key, braces]
+find:
+  label: Find a setting
+  like: upload, logo, history
+# The switches: what stands in the code when one is on.
+config:
+  - { name: SecretKey, value: '"change-me"', on: true, required: true }
+  - { name: DB, value: db, on: true }
+  - { name: SiteName, value: '"The Harbour Post"', on: true }
+  - { name: BaseURL, value: '"https://harbour.example"' }
+  - { name: Debug, value: "true" }
+  - { name: MediaDir, value: '"media"' }
+  - { name: StaticDir, value: '"static"' }
+  - { name: Embed, value: files }
+  - { name: TemplateFuncs, value: funcs }
+  - { name: Custom, value: tools }
+  - { name: MaxUploadSize, value: 64 << 20 }
+  - { name: AdminName, value: '"Harbour Desk"' }
+  - { name: AdminLogo, value: '"/static/logo.svg"', on: true }
+  - { name: AdminStyles, value: styles }
+  - { name: AdminScripts, value: scripts }
+  - { name: AuthUserModel, value: "&Account{}" }
+  - { name: ImageModel, value: "&Image{}" }
+  - { name: DocumentModel, value: "&Document{}" }
+  - { name: Storage, value: storage }
+  - { name: Cache, value: cache }
+  - { name: Search, value: search }
+  - { name: RichText, value: editor }
+  - { name: LoginRateLimitMax, value: "10" }
+  - { name: DisableLoginRateLimit, value: "true" }
+  - { name: RevisionMaxPerObject, value: "100" }
+  - { name: AuditRetentionDays, value: "30" }
+  - { name: DisableAudit, value: "true" }
+  - { name: DisableRedirects, value: "true" }
+---
+
+Every setting of `gotail.Config`, and what it does.
+
+## The basics
+
+### SecretKey
+
+`string, required`
+
+Signs the sessions. Changing it signs everybody out.
+
+### DB
+
+`*gorm.DB`
+
+The database, SQLite or PostgreSQL. To try something out it can live in memory, and it is empty again after every restart: `gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})`.
+
+Default: SQLite in `gotail.db`
+
+### SiteName
+
+`string`
+
+The name shown across the admin.
+
+Default: `"GoTail"`
+
+### BaseURL
+
+`string`
+
+The public address of the site, used in the sitemap and in `robots.txt`. A project with several sites needs it.
+
+### Debug
+
+`bool`
+
+Prints every request, and tells what GoTail is doing.
+
+## Files and templates
+
+### MediaDir
+
+`string`
+
+Where uploads are stored.
+
+Default: `"media"`
+
+### StaticDir
+
+`string`
+
+Your own files, served at `/static/`.
+
+Default: `"static"`
+
+### Embed
+
+`fs.FS`
+
+Your templates and your static folder, packed into the binary with `go:embed`. Files on the disk go first, so an edit shows at once.
+
+Default: read from the disk
+
+### TemplateFuncs
+
+`template.FuncMap`
+
+Functions of your own that every template can call. With `"upper": strings.ToUpper` in it, `{{upper .Title}}` prints a title in capitals. What belongs to one type of page, such as a list of the newest stories, is better off in its [GetContext](../guides/request.md).
+
+### Custom
+
+`any`
+
+Whatever your own code needs, such as a mail client. The `request` gives it back in every method: [Something of your own](../guides/request.md#something-of-your-own).
+
+### MaxUploadSize
+
+`int64`
+
+The largest file that can be uploaded, in bytes. `-1` for no limit.
+
+Default: 32 MiB
+
+## Your own look
+
+### AdminName
+
+`string`
+
+Your name for the admin in place of "GoTail".
+
+### AdminLogo
+
+`string`
+
+The address of your logo, such as `/static/logo.svg`.
+
+### AdminStyles
+
+`[]string`
+
+The addresses of style sheets that the admin loads after its own.
+
+### AdminScripts
+
+`[]string`
+
+The addresses of scripts that the admin loads. What they can do is in [Admin scripts](admin-scripts.md).
+
+## Your own parts
+
+### AuthUserModel
+
+`auth.UserModel`
+
+Your own type for accounts: a struct that embeds `auth.User`, has more fields, and names its table. Choose it before there are accounts.
+
+Default: `auth.User`
+
+### ImageModel
+
+`media.ImageModel`
+
+The same for pictures, with `media.Image`.
+
+Default: `media.Image`
+
+### DocumentModel
+
+`media.DocumentModel`
+
+The same for documents, with `media.Document`.
+
+Default: `media.Document`
+
+### Storage
+
+`media.StorageBackend`
+
+Keeps uploads somewhere else.
+
+Default: files on disk
+
+### Cache
+
+`cache.Cache`
+
+Keeps finished pages and a few counters. Several servers can share one.
+
+Default: `cache.Memory`
+
+### Search
+
+`search.SearchBackend`
+
+Finds things in the admin, and on a search page of yours.
+
+Default: `search.SimpleBackend`
+
+### RichText
+
+`richtext.Backend`
+
+The text editor, and what the site shows for its texts.
+
+Default: `richtext.TiptapBackend`
+
+## Sign-in and history
+
+### LoginRateLimitMax
+
+`int`
+
+Failed attempts before an account has to wait.
+
+Default: `5`
+
+### DisableLoginRateLimit
+
+`bool`
+
+Never makes anybody wait.
+
+### RevisionMaxPerObject
+
+`int`
+
+How many versions of a page or a snippet are kept. `-1` keeps all.
+
+Default: `50`
+
+### AuditRetentionDays
+
+`int`
+
+How long the audit log is kept, in days. `-1` keeps everything.
+
+Default: `7`
+
+### DisableAudit
+
+`bool`
+
+Records nothing and hides the screen.
+
+### DisableRedirects
+
+`bool`
+
+Serves no redirects and hides their screen.
+
+## Example
+
+What you have switched on, as code for your `main.go`.

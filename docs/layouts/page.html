@@ -1,0 +1,23 @@
+{{ define "main" }}
+{{- /* What stands above the first headline is the introduction, and every headline of the second level is a ledge with something on it. */ -}}
+{{- $parts := split .Content "<h2 " }}{{ $n := sub (len $parts) 1 }}{{ $things := .Params.things | default slice }}
+{{- with .CurrentSection.Params.book }}<p class="book"><a href="{{ $.CurrentSection.RelPermalink }}">{{ . }}</a></p>{{ end }}
+    <h1>{{ .Title }}</h1>
+    <div class="intro">{{ index $parts 0 | safeHTML }}</div>
+{{ range $i, $part := after 1 $parts }}{{ $two := split $part "</h2>" }}
+    <section class="step">
+      {{- if lt $i (len $things) }}
+      <div class="step-head d{{ cond (eq $i (sub (len $things) 1)) 8 (math.Min 7 (add $i 1)) }}">{{ partial "art/shelf.html" . }}{{ printf "<h2 %s</h2>" (index $two 0) | safeHTML }}{{ partial "thing.html" (dict "name" (index $things $i) "i" $i "class" "on") }}</div>
+      {{- else }}
+      {{ printf "<h2 %s</h2>" (index $two 0) | safeHTML }}
+      {{- end }}
+      {{ delimit (after 1 $two) "</h2>" | safeHTML }}
+    </section>
+{{ end }}
+{{- partial "next.html" . }}
+{{ end }}
+
+{{ define "toc" }}{{ with (index (.Fragments.Headings | default (slice (dict "Headings" slice))) 0).Headings }}{{ if gt (len .) 1 }}<nav class="toc" aria-label="On this page">
+    <p>On this page</p>
+    <ul>{{ range . }}<li><a href="#{{ .ID }}">{{ .Title | safeHTML }}</a></li>{{ end }}</ul>
+  </nav>{{ end }}{{ end }}{{ end }}
