@@ -7,7 +7,7 @@ thing: braces
 things: [stamp, block, braces, frame, paper]
 ---
 
-The admin is yours, too. It can carry your name and your colours, and a script can add buttons, screens and cards. In this guide it gets a button that downloads stories as a table.
+The admin is yours, too. It can carry your name and your colors, and a script can add buttons, screens and cards. In this guide it gets a button that downloads stories as a table.
 
 ## Your name and your logo
 

@@ -99,7 +99,7 @@ There is no page type, and that is the whole trick. Pages, sites and redirects a
 `Direct` gives a type an entry of its own in the sidebar. The others share the entry **Snippets**, which disappears when all of them are direct.
 
 - They stand in the order in which you register them.
-- `Icon` is an SVG or a PNG in your `static` folder: `icons/box.svg` is `static/icons/box.svg`. The sidebar is always dark, so take a light grey such as `#a1a1aa`.
+- `Icon` is an SVG or a PNG in your `static` folder: `icons/box.svg` is `static/icons/box.svg`. The sidebar is always dark, so take a light gray such as `#a1a1aa`.
 - `Description` is the line below the title of the list.
 
 ## Shape the list and the form

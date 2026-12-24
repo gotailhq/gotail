@@ -1,6 +1,6 @@
 {{- /* ```go {file="models/story.go"} puts the name of the file above the code; `at` says where in it the lines belong.
        for="Gin" is an example for one router. The same example for the others stands right beside it.
-       Four colours are enough: k keyword or tag, t type or template field, s string, c comment. */ -}}
+       Four colors are enough: k keyword or tag, t type or template field, s string, c comment. */ -}}
 {{- $raw := strings.TrimRight "\n" .Inner }}{{ range seq 3 }}{{ if not (findRE `(?m)^[^\t\n]` $raw 1) }}{{ $raw = replaceRE `(?m)^\t` "" $raw }}{{ end }}{{ end -}}
 {{- $code := transform.Highlight $raw (.Type | default "text") | string -}}
 {{- range slice
