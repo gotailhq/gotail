@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gotailhq/gotail/core/seo"
+	"github.com/gotailhq/gotail/core/streamfield"
 	"github.com/gotailhq/gotail/internal/formfield"
 )
 
@@ -82,6 +83,20 @@ func (p BasePage) AbsoluteURL() string {
 		return ""
 	}
 	return from.base + path
+}
+
+// OGImageURL is the whole address of the picture that is shown when somebody shares p, or "".
+func (p BasePage) OGImageURL() string {
+	ctx := context.Background()
+	find := streamfield.ResolversFrom(ctx).Media
+	if p.OGImageID == nil || find == nil {
+		return ""
+	}
+	picture, err := find(ctx, *p.OGImageID, "fill-1200x630")
+	if err != nil || !strings.HasPrefix(picture.URL, "/") {
+		return picture.URL
+	}
+	return p.urlSource().base + picture.URL
 }
 
 func (p BasePage) urlSource() urlBase {

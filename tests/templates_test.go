@@ -132,6 +132,52 @@ func TestTemplateAsksForPictures(t *testing.T) {
 	}
 }
 
+// The base template of the starter stands under pages and under a 404 page alike.
+func TestTheBaseTemplateOfTheStarter(t *testing.T) {
+	base, err := os.ReadFile("../cmd/gotail/template/templates/base.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := newProject(t, gotail.Config{BaseURL: "https://www.example.com"}, map[string]string{
+		"base.html":    string(base),
+		"section.html": `{{define "body"}}{{.Intro}}{{end}}{{template "base.html" .}}`,
+		"404.html":     `{{define "body"}}Not at {{.Path}}. Try{{range .Home.Children}} {{.Title}}{{end}}.{{end}}{{template "base.html" .}}`,
+	}, &section{})
+	var file bytes.Buffer
+	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
+		t.Fatal(err)
+	}
+	picture, err := project.Media().UploadImage(context.Background(), media.Image{OriginalFilename: "crane.png"}, &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	news := &section{Intro: "Fresh"}
+	news.OGImageID = &picture.ID
+	project.publish(project.home, "news", news)
+	project.publish(project.home, "plain", &section{})
+	for path, want := range map[string]struct {
+		code     int
+		has, not []string
+	}{
+		"/news":           {200, []string{"<title>NEWS</title>", "Fresh", `property="og:image" content="https://www.example.com/media/`}, []string{"noindex"}},
+		"/plain":          {200, []string{"<title>PLAIN</title>"}, []string{"og:image"}},
+		"/nowhere/at-all": {404, []string{"<title>404 Not Found</title>", "Not at /nowhere/at-all. Try", " NEWS", "noindex"}, nil},
+		"/No_such":        {404, []string{"Not at /No_such."}, nil},
+	} {
+		code, body := project.visit(path)
+		for _, part := range want.has {
+			if code != want.code || !strings.Contains(body, part) {
+				t.Errorf("%s gives %d without %q:\n%s", path, code, part, body)
+			}
+		}
+		for _, part := range want.not {
+			if strings.Contains(body, part) {
+				t.Errorf("%s has %q:\n%s", path, part, body)
+			}
+		}
+	}
+}
+
 type author struct {
 	ID   uint   `gorm:"primarykey"`
 	Name string `json:"name"`

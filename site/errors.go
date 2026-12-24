@@ -2,6 +2,7 @@ package site
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"errors"
 	"fmt"
@@ -14,17 +15,14 @@ import (
 	"github.com/gotailhq/gotail/core/page"
 )
 
-// ErrorData is what the error templates are executed with.
+// ErrorData is what the error templates get. It has all that a page has, so that they can use
+// the same base template; its title is "404 Not Found".
 type ErrorData struct {
-	// Status is 404 or 500; StatusText is its standard wording.
-	Status     int
+	page.BasePage
+	Status     int // 404 or 500
 	StatusText string
-	// Title is the status and its wording, such as "404 Not Found".
-	Title string
-	Path  string // that was asked for
-	// SiteName is the site's name, or "" when there is none.
-	SiteName string
-	Site     page.SiteTree
+	Path       string // the address that was asked for
+	SiteName   string
 }
 
 // A project replaces a shipped error page by writing its own at one of these paths.
@@ -146,14 +144,11 @@ func (h *Handler) errorTemplatePath(status int) string {
 }
 
 func (h *Handler) errorData(r *http.Request, status int) ErrorData {
-	data := ErrorData{
-		Status:     status,
-		StatusText: http.StatusText(status),
-		Title:      strconv.Itoa(status) + " " + http.StatusText(status),
-		Path:       r.URL.Path,
-	}
+	data := ErrorData{Status: status, StatusText: http.StatusText(status), Path: r.URL.Path}
+	data.Title, data.NoIndex = strconv.Itoa(status)+" "+data.StatusText, true
 	if site, err := h.pages.SiteForHost(r.Context(), r.Host); err == nil {
-		data.SiteName, data.Site = site.SiteName, site
+		data.SiteName = site.SiteName
+		data.BasePage.Path = cmp.Or(site.RootPath.PathForURL(r.URL.Path), site.RootPath.ChildPath(strconv.Itoa(status)))
 	}
 	return data
 }

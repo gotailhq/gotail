@@ -10,22 +10,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/gotailhq/gotail/core/page"
 )
-
-// scaffoldPageData stands in for a page in the scaffolded templates.
-type scaffoldPageData struct {
-	Title           string
-	MetaTitle       string
-	MetaDescription string
-	OGTitle         string
-	OGDescription   string
-	CanonicalURL    string
-	NoIndex         bool
-}
-
-func (p scaffoldPageData) AbsoluteURL() string { return "http://localhost:8080/" }
-
-func (p scaffoldPageData) URL() string { return "/" }
 
 func TestParseInitArgs(t *testing.T) {
 	for _, tc := range []struct {
@@ -278,7 +265,7 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 	}
 
 	var sb strings.Builder
-	data := scaffoldPageData{Title: "My Site"}
+	data := page.BasePage{Title: "My Site"}
 	if err := pageSet.ExecuteTemplate(&sb, "home_page.html", data); err != nil {
 		t.Fatalf("rendering the scaffolded home page: %v", err)
 	}
@@ -313,13 +300,13 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 	for _, want := range []string{
 		`{{block "title" .}}`,
 		`{{block "body" .}}`,
-		`{{.MetaTitle}}`,
+		`{{or .MetaTitle .Title}}`,
 		`{{.MetaDescription}}`,
-		`{{.CanonicalURL}}`,
+		`{{or .CanonicalURL .AbsoluteURL}}`,
 		`{{if .NoIndex}}`,
-		`{{.OGTitle}}`,
-		`{{.OGDescription}}`,
-		`{{.AbsoluteURL}}`,
+		`{{or .OGTitle .MetaTitle .Title}}`,
+		`{{or .OGDescription .MetaDescription}}`,
+		`{{with .OGImageURL}}`,
 		`rel="canonical"`,
 		`content="noindex, follow"`,
 		`property="og:`,
