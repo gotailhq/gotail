@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -43,6 +44,7 @@ type Handler struct {
 	// embedded holds templates and static files, or nil. The ones on the disk go first.
 	embedded fs.FS
 	tags     sync.Map // name of an embedded static file -> its ETag
+	funcs    template.FuncMap
 }
 
 // New builds the public site handler. staticDir is served at /static/.
@@ -50,7 +52,6 @@ func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir stri
 	return &Handler{db: db, pages: pages, mediaStore: mediaStore, staticDir: staticDir}
 }
 
-// UseCache caches rendered pages in c.
 func (h *Handler) UseCache(c cache.Cache) *Handler {
 	h.cache = c
 	return h
@@ -59,6 +60,12 @@ func (h *Handler) UseCache(c cache.Cache) *Handler {
 // WithRedirects serves redirects from store for paths without a live page.
 func (h *Handler) WithRedirects(store *redirect.Store) *Handler {
 	h.redirects = store
+	return h
+}
+
+// UseFuncs gives every template these functions.
+func (h *Handler) UseFuncs(funcs template.FuncMap) *Handler {
+	h.funcs = funcs
 	return h
 }
 

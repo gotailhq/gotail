@@ -47,7 +47,7 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	if set, ok := h.templates.Load(path); ok && h.isCurrent(set.(*pageSet)) {
 		return set.(*pageSet), nil
 	}
-	l := loader{h: h, set: template.New(""), paths: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
+	l := loader{h: h, set: template.New("").Funcs(h.funcs), paths: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
 	name := filepath.Base(path)
 	if err := l.load(name, path); err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func (l *loader) load(name, path string) error {
 	}
 	fmt.Fprintln(l.content, path, len(body))
 	l.content.Write(body)
-	own, err := template.New(name).Parse(string(body))
+	own, err := template.New(name).Funcs(l.h.funcs).Parse(string(body))
 	if err != nil {
 		return err
 	}

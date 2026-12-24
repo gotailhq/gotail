@@ -1,0 +1,55 @@
+package page
+
+import (
+	"context"
+	"strings"
+
+	"gorm.io/gorm"
+)
+
+// Children are the live pages right below p, as editors ordered them: {{range .Children}}.
+func (p BasePage) Children() ([]PageInterface, error) {
+	return livePages(func(q *gorm.DB) *gorm.DB { return childrenWhere(q, p.Path).Order("sort_order, id") })
+}
+
+// Ancestors are the live pages above p, from the one at "/" down.
+func (p BasePage) Ancestors() ([]PageInterface, error) {
+	root, segments := p.urlSource().root, p.Path.Segments()
+	var above []string
+	for i := 1; i < len(segments); i++ {
+		if path := Path(strings.Join(segments[:i], ".")); root.IsAncestorOf(path) {
+			above = append(above, string(path))
+		}
+	}
+	return livePages(func(q *gorm.DB) *gorm.DB { return q.Where("path IN ?", above).Order("depth") })
+}
+
+// Parent is the live page above p, or nil for the page at "/".
+func (p BasePage) Parent() (PageInterface, error) {
+	above, err := p.Ancestors()
+	if len(above) == 0 {
+		return nil, err
+	}
+	return above[len(above)-1], nil
+}
+
+// Home is the page at "/" of the site. {{range .Home.Children}} makes a menu.
+func (p BasePage) Home() (PageInterface, error) {
+	found, err := livePages(func(q *gorm.DB) *gorm.DB { return q.Where("path = ?", p.urlSource().root) })
+	if len(found) == 0 {
+		return nil, err
+	}
+	return found[0], nil
+}
+
+func livePages(which func(q *gorm.DB) *gorm.DB) ([]PageInterface, error) {
+	db := defaultDB.Load()
+	if db == nil {
+		return nil, nil
+	}
+	var bases []BasePage
+	if err := which((*db).Model(&BasePage{}).Where("live = ?", true)).Find(&bases).Error; err != nil {
+		return nil, err
+	}
+	return MaterializePages(context.Background(), *db, bases)
+}

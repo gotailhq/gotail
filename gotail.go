@@ -92,6 +92,8 @@ type Config struct {
 	// Embed holds the project's templates and its StaticDir, packed into the program with
 	// go:embed. A file on the disk goes first, so that an edit shows at once.
 	Embed fs.FS
+	// TemplateFuncs are functions for the templates: {{range latest 5}}.
+	TemplateFuncs template.FuncMap
 	// BaseURL is the site's public base URL, such as "https://example.com".
 	BaseURL string
 	// AuditRetentionDays is how long the audit log is kept. 0 means
@@ -661,6 +663,7 @@ func (a *App) mountPublicSite() {
 	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir).UseCache(a.appCache).
 		UseFavicon(adminFavicon()).
 		UseEmbedded(a.cfg.Embed).
+		UseFuncs(a.cfg.TemplateFuncs).
 		WithRedirects(a.redirects()).
 		WithLogger(a.logger)
 	if page.AnyPublicTemplate() {
@@ -672,8 +675,7 @@ func (a *App) mountPublicSite() {
 	a.siteH = h
 }
 
-// HasPublicSite reports whether Setup mounted the public site, which it does when a
-// registered page type has a template.
+// HasPublicSite reports whether a page type has a template, so that Setup mounted the site.
 func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
 
 func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, error) {
@@ -684,7 +686,6 @@ func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, err
 	return doc.URL(), doc.Title, nil
 }
 
-// renderSnippet loads a snippet row and renders it as simple inline HTML.
 func (a *App) renderSnippet(ctx context.Context, typ string, id uint) (template.HTML, error) {
 	reg, ok := snippet.LookupSnippet(typ)
 	if !ok {
@@ -697,7 +698,6 @@ func (a *App) renderSnippet(ctx context.Context, typ string, id uint) (template.
 	return snippet.RenderHTML(inst), nil
 }
 
-// resolvePageInfo reports a page's content type and whether it is published.
 func (a *App) resolvePageInfo(ctx context.Context, id uint) (string, bool, error) {
 	base, err := a.pages.GetPage(ctx, id)
 	if err != nil {

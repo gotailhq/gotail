@@ -170,7 +170,6 @@ func HasTemplate(contentType string) bool {
 	return HasPublicTemplate(proto)
 }
 
-// HasPublicTemplate reports whether p names a template.
 func HasPublicTemplate(p PageInterface) bool {
 	if p == nil {
 		return false
@@ -193,7 +192,6 @@ func AnyPublicTemplate() bool {
 	return false
 }
 
-// LookupPageType returns the registered prototype for contentType.
 func LookupPageType(contentType string) (PageInterface, bool) {
 	typeMu.RLock()
 	defer typeMu.RUnlock()
