@@ -250,6 +250,12 @@ func TestTemplateListsOtherPages(t *testing.T) {
 			t.Errorf("%s gives %d\n%s, want\n%s", path, code, body, want)
 		}
 	}
+	if err := project.Pages().Unpublish(context.Background(), &section{BasePage: *port}); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := project.visit("/news/port/deep"); html.UnescapeString(body) != `Home > NEWS > DEEP:; up to ; menu NEWS ABOUT` {
+		t.Errorf("below a page that is not online: %s", body)
+	}
 	if err := project.Pages().Publish(context.Background(), draft); err != nil {
 		t.Fatal(err)
 	}

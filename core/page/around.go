@@ -24,13 +24,13 @@ func (p BasePage) Ancestors() ([]PageInterface, error) {
 	return livePages(func(q *gorm.DB) *gorm.DB { return q.Where("path IN ?", above).Order("depth") })
 }
 
-// Parent is the live page above p, or nil for the page at "/".
+// Parent is the page right above p. It is nil for the page at "/", and when it is not live.
 func (p BasePage) Parent() (PageInterface, error) {
-	above, err := p.Ancestors()
-	if len(above) == 0 {
-		return nil, err
+	above := parentPathOf(p.Path)
+	if !p.urlSource().root.IsAncestorOf(above) {
+		return nil, nil
 	}
-	return above[len(above)-1], nil
+	return livePage(func(q *gorm.DB) *gorm.DB { return q.Where("path = ?", above) })
 }
 
 // Home is the page at "/" of the site. {{range .Home.Children}} makes a menu.
@@ -59,6 +59,11 @@ func livePages(which func(q *gorm.DB) *gorm.DB) ([]PageInterface, error) {
 	var bases []BasePage
 	if err := which((*db).Model(&BasePage{}).Where("live = ?", true)).Find(&bases).Error; err != nil {
 		return nil, err
+	}
+	if sites := defaultSiteTable(); sites != nil {
+		for i, p := range bases {
+			bases[i].urlBase = sites.urlBaseOf(p.Path)
+		}
 	}
 	return MaterializePages(context.Background(), *db, bases)
 }

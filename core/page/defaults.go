@@ -41,24 +41,31 @@ func ResetDefaults() {
 	defaultSites.Store(nil)
 }
 
-// defaultURLBase is the URL base of a page that no Store stamped. It is empty when the
-// sites cannot be read.
+// defaultURLBase is the URL base of a page that no Store stamped.
 func defaultURLBase(path Path) urlBase {
+	if sites := defaultSiteTable(); sites != nil {
+		return sites.urlBaseOf(path)
+	}
+	return urlBase{}
+}
+
+// defaultSiteTable is nil when the sites cannot be read.
+func defaultSiteTable() *siteTable {
 	ctx := context.Background()
 	stamp := defaultSiteStamp(ctx)
-	sites := defaultSites.Load()
-	if !sites.current(stamp) {
-		db := defaultDB.Load()
-		if db == nil {
-			return urlBase{}
-		}
-		var err error
-		if sites, err = loadSites(ctx, *db, stamp, baseURLDefault()); err != nil {
-			return urlBase{}
-		}
-		defaultSites.Store(sites)
+	if sites := defaultSites.Load(); sites.current(stamp) {
+		return sites
 	}
-	return sites.urlBaseOf(path)
+	db := defaultDB.Load()
+	if db == nil {
+		return nil
+	}
+	sites, err := loadSites(ctx, *db, stamp, baseURLDefault())
+	if err != nil {
+		return nil
+	}
+	defaultSites.Store(sites)
+	return sites
 }
 
 var (
