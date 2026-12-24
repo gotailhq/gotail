@@ -148,7 +148,7 @@ html:has(.landing) { background: var(--navy); scrollbar-color: var(--bright) var
 .words code { font: 500 .92em/1 var(--code); }
 .words .code code { color: inherit; font: inherit; }
 .words--middle { text-align: center; }
-.words--middle p { text-wrap: balance; }
+.words--middle p, .room--bottom .words p { text-wrap: balance; }
 
 /* The struct. Every line of its own is a switch, and CSS alone takes the field away. */
 .sheet { border: 5px solid var(--navy); border-radius: 1.1rem; background: var(--white); color: var(--navy); }
@@ -259,10 +259,10 @@ button.line, label.line { cursor: pointer; }
   .room { overflow-y: visible; }
   .passage, .map { position: relative; width: 100%; height: auto; overflow: visible; margin-block: calc(-8 * var(--u)); }     /* a little of it lies under what comes before and after */
   .passage { z-index: 1; }
-  .room--hall .passage { overflow: clip; }      /* above it is the wide place of the tunnel */
+  .passage, .map { clip-path: inset(calc(-8 * var(--u)) -1px 0); }      /* a tunnel ends with its drawing, or its round end lies over the next one; above, a little further than the ground colour of its room */
   .passage--m, .map--m { display: none; }
 
-  .surface { min-height: 100svh; padding-bottom: calc(612 * var(--u)); }
+  .surface { min-height: 100svh; padding-bottom: calc(630 * var(--u)); }
   .stage, .sky { bottom: 0; left: calc(var(--from) / var(--across) * -100%); width: calc(1440 / var(--across) * 100%); aspect-ratio: 1440 / 900; }
   .sun { left: calc(722 * var(--u)); top: calc(152 * var(--u)); width: calc(636 * var(--u)); height: calc(636 * var(--u)); }
   .surface .bar { position: relative; z-index: 1; padding: 20px 1.5rem 0; }
@@ -280,7 +280,7 @@ button.line, label.line { cursor: pointer; }
   .words--middle p { margin-inline: auto; }
   .words code { color: var(--ink-blue); }
   .words .code { margin-top: 1.4rem; }
-  .figure { width: 10rem; height: auto; margin-bottom: calc(-2.2rem - var(--floor)); }     /* it stands on the floor, which goes on in the drawing below */
+  .figure { width: 10rem; height: auto; margin-bottom: calc(-1 * var(--deep, 2.2rem) - var(--floor)); }     /* it stands on the floor, which goes on in the drawing below */
 
   /* Two places have no room: there the tunnel runs beside the text. */
   .room--why, .room--tree { color: var(--white); }
@@ -371,7 +371,7 @@ button.line, label.line { cursor: pointer; }
 
 /* Small phones */
 @media (max-width: 23.99rem) {
-  .surface .bar { gap: 12px; }
+  .surface .bar { gap: 10px; padding-inline: 1rem; }
   .nook b, .plate { padding-inline: .55rem; font-size: 1rem; }
   .nook:has(.sign--ask) b { min-width: 8.9rem; }
   .signs { right: .4rem; }
@@ -382,7 +382,7 @@ button.line, label.line { cursor: pointer; }
 
 /* Tablets and half windows: the drawings of the middle size, and the side walls of the rooms */
 @media (min-width: 37.5rem) and (max-width: 77.49rem) {
-  .landing { --across: 1200; --from: 270; }
+  .landing { --across: 1200; --from: 270; --deep: 3rem; }
   .passage--s, .map--s { display: none; }
   .passage--m, .map--m { display: block; }
 
@@ -523,7 +523,7 @@ button.line, label.line { cursor: pointer; }
 
   /* The last room is lower: it stands in the window together with the foot of the page. */
   .room--bottom .room__in { height: 43.875rem; }
-  .room--bottom .words p { margin-top: 1.05rem; text-wrap: balance; }
+  .room--bottom .words p { margin-top: 1.05rem; }
   .words .code { width: max-content; margin-top: 1.1rem; }
   .words .code pre { padding: .8rem .9rem .9rem; font-size: max(14px, 1.0625rem); line-height: 1.7; letter-spacing: -.5px; }
   .code .copy { top: 50%; bottom: auto; translate: 0 -50%; }
@@ -623,3 +623,40 @@ button.line, label.line { cursor: pointer; }
 @keyframes rises { from { transform: scale(1.05, .9); } 60% { transform: scale(.985, 1.02); } }
 @keyframes call { from { opacity: .9; transform: none; } to { opacity: 0; transform: scale(1.12, 1.5); } }
 @keyframes stamp { from { opacity: 0; transform: scale(2.2); } to { opacity: 1; transform: none; } }
+
+/* Father on the first screen, for hero.html and hero.js. Made by kit/hero/build.py. */
+.hero-rabbit { aspect-ratio: 545 / 716; pointer-events: none; will-change: transform; }      /* so only he is painted again, not the meadow with him */
+.hero-rabbit :is(div, svg) { position: absolute; inset: 0; }
+.hero-rabbit svg { width: 100%; height: 100%; overflow: visible; }
+.hero-rabbit .hero-clips { width: 0; height: 0; }
+.hero-line { fill: #001f52; stroke: #001f52; stroke-width: 36; stroke-linejoin: round; stroke-linecap: round; }
+.hero-over { stroke-width: 30; }
+.hero-wing { stroke: #001f52; stroke-width: 2.4; stroke-linejoin: round; }
+.hero-thorax { fill: none; stroke: #001f52; stroke-width: 3.4; stroke-linecap: round; }
+
+/* while he lives, the graphics card moves the boxes */
+.hero-rabbit.is-alive div { will-change: transform; }
+
+/* what one sees only while he moves */
+.hero-shut, .hero-leg, .hero-arm, .hero-arm2, .hero-belly, .hero-throat, .hero-stump, .hero-other, .hero-fly { opacity: 0; }
+
+/* the joints */
+.hero-body { transform-origin: 42.385% 97.207%; }
+.hero-chest { transform-origin: 49.725% 97.207%; }
+.hero-tail { transform-origin: 32.477% 89.106%; }
+.hero-head { transform-origin: 66.239% 54.609%; }
+.hero-near { transform-origin: 60.734% 35.754%; }
+.hero-far { transform-origin: 69.541% 32.123%; }
+.hero-muzzle { transform-origin: 86.789% 48.324%; }
+.hero-eye { transform-origin: 77.798% 42.598%; }
+.hero-leg { transform-origin: 590px 730px; }
+.hero-arm { transform-origin: 724px 716px; }
+.hero-arm2 { transform-origin: 748px 708px; }
+.hero-belly { transform-origin: 700px 700px; }
+.hero-other { transform-origin: 560px 846px; }
+.hero-shut { transform-origin: 693px 459px; }
+.hero-light { transform-origin: 77.798% 42.598%; }
+.hero-gaze { transform-origin: 77.798% 42.598%; }
+.hero-foot { transform-origin: 552px 846px; }
+.hero-fly { transform-origin: 474px 139px; }
+.hero-foreleg { transform-origin: 700px 846px; }

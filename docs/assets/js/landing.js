@@ -57,7 +57,7 @@ function measure() {
 
 const restsIn = (y) => stops.findIndex(([first, last]) => y > first - 3 && y < last + 3);
 const beyond = (room, way) => rooms[room + way] && Math.abs(stops[room + way][way > 0 ? 0 : 1] - stops[room][way > 0 ? 1 : 0]) > 3;      // the last room and the foot can share a window
-const nearest = (y) => stops.reduce((best, [first, last], i) => (Math.abs(clamp(y, first, last) - y) < Math.abs(clamp(y, ...stops[best]) - y) ? i : best), 0);
+const nearest = (y) => stops.reduce((best, [first, last], i) => (Math.abs(clamp(y, first, last) - y) < Math.abs(clamp(y, ...stops[best]) - y) - 1 ? i : best), 0);
 
 function scrollToY(y) {
   scrollTo({ top: y, behavior: "instant" });
@@ -374,7 +374,7 @@ for (const room of rooms) watcher.observe(room);
 const awake = { yes: true, timer: 0, listeners: [] };
 function sign() {
   clearTimeout(awake.timer);
-  awake.timer = setTimeout(() => { awake.yes = false; awake.listeners.forEach((f) => f(false)); }, 20000);
+  awake.timer = setTimeout(() => { awake.yes = false; awake.listeners.forEach((f) => f(false)); }, 180000);
   if (awake.yes) return;
   awake.yes = true; awake.listeners.forEach((f) => f(true));
 }
@@ -411,7 +411,15 @@ awake.listeners.push((yes) => {
 {
   const surface = $("#surface"), hero = $(".hero", surface), sky = $(".sky", surface), faller = $(".faller");
   let leap = 0;
-  const pose = (name) => { if ((hero.dataset.pose ?? "sits") !== name) hero.dataset.pose = name; };
+
+  // He lives while he sits, until the page falls asleep.
+  const idle = heroRabbit($(".hero__sits", hero));
+  idle.start(); awake.listeners.push((yes) => (yes ? idle.start() : idle.rest()));
+  function pose(name) {
+    if ((hero.dataset.pose ?? "sits") === name) return;
+    hero.dataset.pose = name;
+    if (name !== "sits") idle.stop(); else if (awake.yes) idle.start();
+  }
 
   // Down the tunnel to his place in the second room, and up again. He stays in the window, and the tunnel rushes past him.
   // Each line: ms after the start of the glide, where he is, seen from his place in px of the drawing, his size and his turn.
@@ -517,16 +525,18 @@ awake.listeners.push((yes) => {
     draw();
   }
 
+  let last = null;
   function light(lit) {
+    last = lit;
     for (const t of threads) for (const e of [t.element, t.group, t.field]) e.classList.toggle("is-lit", t === lit);
     svg.append(lit.group);
     note.textContent = threads.every((t) => !t.input?.checked) ? "Only the title is left. Still a page." : isOn(lit) ? lit.element.dataset.note : "Commented out, and gone.";
   }
 
   for (const t of threads) {
-    t.element.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && light(t));
+    t.element.addEventListener("pointermove", (e) => e.pointerType !== "touch" && t !== last && light(t));      // not when the page glides below a pointer that rests
     (t.input ?? t.element).addEventListener("focus", () => light(t));
-    t.field.addEventListener("pointerenter", () => light(t));
+    t.field.addEventListener("pointermove", () => t !== last && light(t));
     if (t.input) t.input.addEventListener("change", () => { light(t); grow(); });
     else t.element.addEventListener("click", () => light(t));
   }
@@ -611,4 +621,298 @@ awake.listeners.push((yes) => {
     clearTimeout(back); back = setTimeout(() => { look.style.transform = head.style.transform = ""; rests = now() + 2500; }, 1400);
     rests = now() + 120;
   });
+}
+
+// Father on the first screen lives while nobody scrolls.
+//   const idle = heroRabbit(document.querySelector(".hero-rabbit"));
+//   idle.start()  he lives by himself      idle.stop()  he sits still, at once      idle.rest()  he ends what he is doing, then he sits still
+//   idle.play("scratches")  one movement, a promise for its end
+// Only transform and opacity are moved, and no more pictures are painted than a movement needs.
+
+function heroRabbit(rabbit, tell = () => {}) {
+  const calm = matchMedia("(prefers-reduced-motion: reduce)"), elements = {}, part = (name) => (elements[name] ??= [...rabbit.querySelectorAll(".hero-" + name)]);
+  const some = (a, b) => a + Math.random() * (b - a), pick = (list) => list[Math.floor(Math.random() * list.length)], maybe = (p) => Math.random() < p;
+
+  /* 1  What he can do. For every part: [ms, turn in degrees, x, y, width, height], in the units of the drawing, seen from the pose at rest;
+     each line is a pose, and he glides from one to the next. show and hide: from when to when a part is there or not there.
+     blink and nose: when he blinks or sniffs meanwhile. big: only now and then. */
+
+  const beats = (from, step, angles) => angles.map((a, i) => [from + i * step, a]);
+
+  function twitches(many, step = 128, k = 1) {
+    const out = [[0]];
+    for (let i = 0, t = step * .45; i < many; i++, t += step * some(.92, 1.1)) { const a = k * some(.7, 1.1); out.push([t, -3 * a, -1, -5.5 * a], [t + step * .48, .6 * k, 0, k]); }
+    return [...out, [out.at(-1)[0] + step * .5]];
+  }
+
+  const moves = {
+    // He lifts his head a little and sniffs.
+    sniffs() {
+      const many = pick([6, 7, 8]), end = many * 128 + 150;
+      return { head: [[0], [170, -2.6, 0, -1], [end, -2.1], [end + 280]], far: [[0], [220, 2], [end, 1.5], [end + 260]], nose: [40, many], blink: maybe(.4) && end + 60 };
+    },
+    // One ear flicks, as if a fly had touched it; or it turns to where there was a sound.
+    ear() {
+      if (maybe(.36)) { const long = some(900, 1500); return { is: "listens", far: [[0], [230, 10], [300, 9], [long, 9.5], [long + 210, -2.5], [long + 360]], near: [[0], [90], [300, -5], [long + 40, -5], [long + 260, 1.5], [long + 400]], head: [[0], [260, 1.2], [long, 1.2], [long + 300]], blink: long * .6 }; }
+      const near = maybe(.6), k = near ? -1 : 1, flick = (t, a) => [[t], [t + 65, 10 * a * k], [t + 145, -6.5 * a * k], [t + 225, 4 * a * k], [t + 305, -2 * a * k], [t + 400]];
+      return { [near ? "near" : "far"]: [...flick(0, 1), ...(maybe(.6) ? flick(560, .7) : [])], [near ? "far" : "near"]: [[0], [90, -1.4 * k], [190, .8 * k], [320]], head: [[0], [80, .8 * k], [190, -.5 * k], [360]] };
+    },
+    // He looks down into the hole and up again.
+    looks() {
+      const t = some(-250, 500), on = (list) => list.map(([at, ...v]) => [at > 1400 ? at + t : at, ...v]);
+      return {
+        head: on([[0], [130, -1.6], [520, 9.5, 3, 3], [640, 8.4, 2, 2], [1500, 8.8, 2, 2], [1930, -1.8], [2140]]),
+        far: on([[0], [170, 1], [430, -5], [660, 4], [820, 1.5], [1500, 1.5], [1780, 5], [2030, -2.5], [2230]]), near: on([[0], [170, 1], [450, -6], [690, 3.5], [860], [1520], [1810, 4], [2060, -2], [2260]]),
+        gaze: on([[0], [90], [330, 0, 4, 4], [1560, 0, 4, 4], [1830]]), light: on([[0], [90], [330, 0, 3, 7], [1560, 0, 3, 7], [1830]]), blink: 940, nose: [1150, 3],
+      };
+    },
+    // His hind foot taps: how about it, are you coming?
+    taps() {
+      const hits = [420, 650, 880], up = (t) => [[t - 115], [t - 45, -13], [t, 0]], jolt = (k) => hits.flatMap((t) => [[t], [t + 45, k], [t + 120]]);
+      return {
+        foot: hits.flatMap(up), body: [[0], [300], ...hits.flatMap((t) => [[t - 45, -.35], [t, 0], [t + 50, 0, 0, 1.5], [t + 110]])],
+        head: [[0], [260, 5, 1, 2], [1150, 5, 1, 2], [1440, -1], [1580]], far: [[0], [260, -2], ...jolt(-2.4), [1200], [1420, 3], [1600]], near: [[0], [260, -2], ...jolt(-2), [1200], [1440, 2.5], [1640]],
+        gaze: [[0], [240, 0, 3, 3], [1150, 0, 3, 3], [1380]], light: [[0], [240, 0, 3, 5], [1150, 0, 3, 5], [1380]], blink: 1130,
+      };
+    },
+    wags() {
+      return { tail: beats(70, 80, [-4.5, 7.5, -5, 7, -4.5, 5, -2.5, 0]), body: beats(110, 82, [.35, -.35, .35, -.3, .25, 0]), far: beats(130, 100, [1, -1, .8, 0]), show: { stump: [20, 640] } };
+    },
+    // He shakes his head, and the ears fly.
+    shakes() {
+      return { head: beats(90, 82, [-5.5, 5.5, -4.5, 4, -2.5, 1.2, 0]), near: beats(130, 82, [9, -11, 10, -8, 5, -2.5, 0]), far: beats(120, 82, [8, -9, 8, -6, 4, -2, 0]), body: beats(200, 82, [.4, -.4, .3, -.2, 0]), blink: 60 };
+    },
+    // He scratches himself behind the ear with his hind leg, and shakes his ears afterwards.
+    scratches() {
+      const one = beats(330, 52, Array.from({ length: 21 }, (_, i) => (i % 2 ? 1 : -1))), two = beats(1650, 52, Array.from({ length: 13 }, (_, i) => (i % 2 ? 1 : -1)));
+      const stroke = (rest, k, x = 0, y = 0) => (list) => list.map(([t, a]) => [t, rest[0] + k * a, (rest[1] ?? 0) + x * a, (rest[2] ?? 0) + y * a]);
+      const both = (rest, ...k) => [...stroke(rest, ...k)(one), [1440, ...rest], [1600, ...rest], ...stroke(rest, ...k)(two)];
+      return {
+        big: true, leg: [[120, 116, 8, 34, .66, .8], [185, 60, 8, 12, .84, .9], [260, -5, 0, 0], ...both([0, 0, 0], 6.5, 3, 7), [2320, 2], [2395, 60, 8, 12, .84, .9], [2460, 116, 8, 34, .66, .8]],
+        show: { leg: [120, 2460], other: [120, 2460], stump: [120, 2640], shut: [215, 2500] }, hide: { foot: [120, 2460], eye: [215, 2500] },
+        eye: [[0], [150], [214, 0, 0, 0, 1, .12], [2500, 0, 0, 0, 1, .12], [2590]],
+        head: [[0], [120, 3, 2, 3], [290, -10, -9, 9], ...both([-9.5, -8, 8], 1.1, 0, 1), [2330, -9, -7, 7], [2480, 3, 0, 3], ...beats(2570, 82, [-5.5, 5.5, -4.5, 4, -2.5, 1.2, 0])],
+        near: [[0], [120, -3], [290, 5], ...both([-4], 5), [2330, -3], [2480, -9], ...beats(2610, 82, [9, -11, 10, -8, 5, -2.5, 0])],
+        far: [[0], [120, -2], [290, 5], ...both([1.5], -1.6), [2330, 1], [2480, -6], ...beats(2600, 82, [8, -9, 8, -6, 4, -2, 0])],
+        body: [[0], [120, .9, 0, 3], [290, -1.3, -2, 1], ...both([-1.2, -2, 1], .32), [2330, -1], [2480, .8, 0, 2], [2600], ...beats(2680, 82, [.4, -.4, .3, -.2, 0])],
+        tail: [[0], [290, -3], ...both([-2.5], 1), [2330, -2], [2500, 2], [2640]], nose: [1420, 2],
+      };
+    },
+    // He sits up and washes his face with both front paws.
+    washes() {
+      const many = pick([3, 4]), from = 960, each = 430, end = from + many * each, down = end + 60;
+      const strokes = (up, low) => Array.from({ length: many }, (_, i) => [[from + i * each + 150, ...up(i)], [from + (i + 1) * each, ...low(i)]]).flat(), k = (i) => 1 - i * .12;
+      const arm = (d) => [[170 + d, 146, -26, -62, .98, .94], [215 + d, 116, -44, -44, 1, .7], [265 + d, 58, -38, -14, 1, .6], [345 + d, -6, 0, -5, 1, 1.03], [410 + d], [560 + d, 1, 0, 6], [690 + d, 0, 0, -4], [820 + d, 1, 0, 6], [from + d, 0, 0, 2], ...strokes((i) => [-7 * k(i), -4, -58 * k(i)], () => [3, 1, 8]).map(([t, ...v]) => [t + d, ...v]),
+        [down + d], [down + 85 + d, 58, -38, -14, 1, .6], [down + 135 + d, 116, -44, -44, 1, .7], [down + 185 + d, 146, -26, -62, .98, .94]];
+      return {
+        big: true, arm: arm(0), arm2: arm(24), show: { arm: [170, down + 185], arm2: [170, down + 185], belly: [170, down + 185], throat: [330, down + 20], shut: [330, down + 130] }, hide: { foreleg: [170, down + 185], eye: [330, down + 130] },
+        eye: [[0], [270], [329, 0, 0, 0, 1, .12], [down + 130, 0, 0, 0, 1, .12], [down + 220]],
+        body: [[0], [150, .8, 0, 5, 1.012, .98], [330, -3.4, 0, 0, 1, 1.008], [430, -2.4], [down, -2.4], [down + 175, 1, 0, 4, 1.01, .985], [down + 290, -.3], [down + 400]],
+        head: [[0], [150, 5, 0, 6], [340, 7, -8, 6], [430, 11, -8, 9], [560, 8, -8, 6], [690, 11.5, -8, 9], [820, 8, -8, 6], [from, 10, -8, 8], ...strokes((i) => [2.5 + i, -8, 1], () => [12, -8, 10]), [down, 8, -6, 6], [down + 190, 5, 0, 5], [down + 330, -2], [down + 460]],
+        near: [[0], [170, -4], [360, 5], [520, -1], [from, -1], ...strokes(() => [-4], () => [3.5]).map(([t, a]) => [t + 40, a]), [down + 200, -6], [down + 350, 4], [down + 500]], far: [[0], [170, -3], [350, 4], [520], [from], ...strokes(() => [-3.5], () => [3]).map(([t, a]) => [t + 60, a]), [down + 210, -5], [down + 360, 4], [down + 500]],
+        nose: [down + 360, 4],
+      };
+    },
+    // A butterfly takes the tip of his ear for a flower. He looks up and does not dare to move, until it tickles.
+    butterfly() {
+      const way = [[760, -40], [650, 46], [548, -58], [436, 26], [340, -72], [246, 10], [166, -66], [96, -6], [40, -46], [0, 0]], off = [[-46, -74], [34, -140], [-44, -226], [38, -318], [-30, -410], [44, -520]], T = 1900, twitch = 4500;
+      const flap = (from, to, ms, low) => { const out = []; for (let t = from, i = 0; t < to; t += ms, i++) out.push([t, 0, 0, 0, i % 2 ? low : 1, 1]); return out; }, wings = [...flap(0, T, 62, .3), [T, 0, 0, 0, 1, 1], ...flap(T + 260, twitch - 100, 430, .22), ...flap(twitch + 20, twitch + 1500, 58, .3)];
+      return {
+        big: true, fly: [...way.map(([x, y], i) => [i / 9 * T, i === 9 ? 0 : i % 2 ? 13 : -9, x, y]), [T + 90, 0, -2, 4], [T + 240, 0, -2, 2], [twitch + 40, 0, -2, 2], ...off.map(([x, y], i) => [twitch + 40 + (i + 1) * 235, i % 2 ? 14 : -14, x, y])],
+        "wing-l": wings, "wing-r": wings, show: { fly: [0, twitch + 1450] },
+        far: [[0], [T], [T + 90, -2.6], [T + 240, -1.6], [twitch, -1.6], [twitch + 65, 10], [twitch + 145, -8], [twitch + 225, 5], [twitch + 310, -2.5], [twitch + 420]], near: [[0], [T - 300], [T + 100, 2], [twitch, 2], [twitch + 85, -3], [twitch + 180, 2], [twitch + 330]],
+        head: [[0], [700], [1000, -1.4], [T + 300, -2], [twitch, -2], [twitch + 90, 1], [twitch + 420, -3], [twitch + 1100, -3], [twitch + 1450]],
+        gaze: [[0], [420], [620, 0, 3, -4], [1150, 0, 2, -5], [T, 0, -4, -6], [twitch, 0, -4, -6], [twitch + 500, 0, -3, -7], [twitch + 1250, 0, -2, -6], [twitch + 1450]], light: [[0], [420], [620, 0, 3, -5], [1150, 0, -3, -7], [T, 0, -15, -5], [twitch, 0, -15, -5], [twitch + 500, 0, -11, -8], [twitch + 1250, 0, -8, -8], [twitch + 1450]],
+        blink: T + 700, nose: [3450, 3],
+      };
+    },
+  };
+
+  /* 2  Acting. Several things go on at once, and what they do to a part adds up. */
+
+  const acts = new Set(), touched = new Map(), SLOWEST = 160, QUICKEST = 28;                      // ms from one picture to the next
+  const LONG = { near: 290, far: 270, head: 390, body: 450, tail: 250, leg: 240, arm: 200, arm2: 200, foot: 140, muzzle: 50 }, WIDE = { chest: 300, eye: 38, leg: 240, arm: 200, arm2: 200, "wing-l": 24, "wing-r": 24 };      // how far the end of a part is from its joint
+  const ENOUGH = { muzzle: 56, eye: 45, light: 50, gaze: 50, chest: 160, fly: 33, "wing-l": 60, "wing-r": 60 };                // small parts do with fewer
+  let timer = 0, asked = 0, before = Infinity, quick = false;                                              // quick: a screen with 120 or 240 pictures a second, far more than he needs
+
+  function act({ show = {}, hide = {}, ...parts }, from = performance.now(), least = 50) {
+    const tracks = Object.entries(parts).map(([part, frames]) => [part, [...frames].sort((a, b) => a[0] - b[0])]);
+    const ms = Math.max(...tracks.map(([, f]) => f.at(-1)[0]), ...[show, hide].flatMap((o) => Object.values(o).map(([, to]) => to)));
+    const a = { from, ms, least, tracks, show, hide, out: 0, fade: 140 }; a.over = new Promise((done) => { a.done = done; });
+    acts.add(a); soon(); return a;
+  }
+
+  const leave = (a, fade) => { if (!a.out) { a.out = performance.now(); a.fade = fade; } };
+
+  // Where a part is at t (turn, x, y, width, height), and how soon the next picture is needed: the faster it moves, the sooner.
+  function at(frames, t, name = "") {
+    let i = 0; while (i < frames.length && frames[i][0] <= t) i++;
+    const a = frames[Math.max(i - 1, 0)], b = frames[Math.min(i, frames.length - 1)], [from, turn = 0, x = 0, y = 0, wide = 1, high = 1] = a, [to, turn2 = 0, x2 = 0, y2 = 0, wide2 = 1, high2 = 1] = b;
+    const s = to > from ? (t - from) / (to - from) : 0, k = s * s * (3 - 2 * s), far = Math.abs(turn2 - turn) * .0175 * (LONG[name] ?? 0) + Math.hypot(x2 - x, y2 - y) + Math.max(Math.abs(wide2 - wide), Math.abs(high2 - high)) * (WIDE[name] ?? 0);
+    const wait = Math.max(ENOUGH[name] ?? 0, Math.min(to > t ? to - t : SLOWEST, far > 1 ? Math.min((to - from) * 7 / far, (to - from) / 2) : SLOWEST));
+    return { pose: [turn + (turn2 - turn) * k, x + (x2 - x) * k, y + (y2 - y) * k, wide + (wide2 - wide) * k, high + (high2 - high) * k], wait };
+  }
+
+  function wear(name, property, value) {
+    const key = name + "/" + property; if ((touched.get(key) ?? "") === value) return;
+    if (value) touched.set(key, value); else touched.delete(key);
+    for (const e of part(name)) e.style[property] = value;
+  }
+
+  function picture(stamp = 0) {
+    const time = performance.now(), sum = {}, there = {}; let wait = SLOWEST; asked = 0; quick ||= stamp - before < 11 && stamp > before; before = stamp || Infinity;
+    if (alive()) decide(time);
+    for (const a of acts) {
+      const t = time - a.from, k = a.out ? 1 - Math.min((time - a.out) / a.fade, 1) : 1;
+      if (t >= a.ms || k <= 0 || (a.out && t < 0)) { acts.delete(a); a.done(); continue; }
+      if (t < 0) { wait = Math.min(wait, -t); continue; }
+      if (a.out) wait = QUICKEST;
+      for (const [name, frames] of a.tracks) {
+        const now = at(frames, t, name), [turn, x, y, wide, high] = now.pose, s = (sum[name] ??= [0, 0, 0, 1, 1]), w = /fly|wing/.test(name) ? 1 : k;
+        s[0] += turn * w; s[1] += x * w; s[2] += y * w - (name === "fly" ? 70 * (1 - k) : 0); s[3] *= 1 + (wide - 1) * w; s[4] *= 1 + (high - 1) * w; wait = Math.min(wait, Math.max(now.wait, a.least));
+      }
+      for (const [list, is] of [[a.show, 1], [a.hide, 0]]) for (const [name, [from, to]] of Object.entries(list)) if (t >= from && t < to && (!a.out || name === "fly")) there[name] = name === "fly" ? k : is;       // the butterfly is startled, everything else is back at once
+    }
+    for (const key of [...touched.keys()]) { const [name, property] = key.split("/"); if (!(name in (property === "opacity" ? there : sum))) wear(name, property, ""); }
+    for (const [name, [turn, x, y, wide, high]] of Object.entries(sum)) wear(name, "transform", `translate(${part(name)[0] instanceof SVGElement ? `${x.toFixed(2)}px, ${y.toFixed(2)}px` : `${(x / 5.45).toFixed(3)}%, ${(y / 7.16).toFixed(3)}%`}) rotate(${turn.toFixed(2)}deg) scale(${wide.toFixed(4)}, ${high.toFixed(4)})`);
+    for (const [name, value] of Object.entries(there)) wear(name, "opacity", String(value));
+    rabbit.classList.toggle("is-alive", acts.size > 0);
+    if (acts.size || alive()) again(Math.max(wait, QUICKEST));
+  }
+
+  function again(wait) {
+    clearTimeout(timer); cancelAnimationFrame(asked); asked = 0;
+    if (wait < 29 && !quick) asked = requestAnimationFrame(picture);
+    else timer = setTimeout(() => { asked = requestAnimationFrame(picture); }, wait - 5);
+  }
+  function soon() { if (!asked) again(QUICKEST); }
+
+  /* 3  Living by himself: breath, eyes, nose and ears, each with a time of its own, and something larger every few seconds */
+
+  let wanted = false, seen = true, quiet = true, rests = 0, going = false;
+  let attends = null, minds = "ahead", still = 0, patience = 0, keen = 0, tired = 0, blinked = 0, shut = [0, 0], busy = null, next = "", last = "", lastBig = "", lastEar = "", lastMind = "";
+  const due = {}, lately = {};
+  const alive = () => wanted && seen && quiet && !document.hidden && !calm.matches;
+
+  function begin(time) {
+    going = true; attends = null; minds = "ahead"; next = ""; shut = [0, 0]; still = time; patience = some(500, 1000);
+    Object.assign(due, { breath: time, blink: time + some(500, 1600), nose: time + some(300, 800), ear: time + some(1400, 3200), mind: time + some(900, 2000), move: time + some(2200, 3800), big: time + some(8000, 12000) });
+  }
+
+  // What he attends to. He turns to it quickly and stays with it for a while: head, ears, eye and weight.
+  const MIND = {
+    ahead: { head: [0], light: [0], near: [0], far: [0] },
+    hole: { head: [5, 2, 1], gaze: [0, 2, 3], light: [0, 3, 6], near: [2], far: [2], body: [.6] },
+    sky: { head: [-5, 0, -1], gaze: [0, 1, -3], light: [0, 1, -6], near: [-2], far: [3], body: [-.6] },
+    behind: { head: [-2.4], gaze: [0, -3, -1], light: [0, -10, -3], near: [-6.5], far: [-6], body: [-.3] },
+    sharp: { head: [1.6, 1, -1], gaze: [0, 2, 0], light: [0, 4, 0], near: [6], far: [8.5] },
+    easy: { head: [2.6, 0, 3], light: [0, -2, 3], near: [-4.5], far: [-7.5], body: [.2] },
+  };
+
+  function mind(to, time, ms = some(260, 420)) {
+    const k = some(.65, 1.1), tracks = {};
+    for (const part of ["head", "gaze", "light", "near", "far", "body"]) {
+      const old = attends && !attends.out ? attends.tracks.find(([name]) => name === part)?.[1] : null, now = old ? at(old, time - attends.from).pose : [], [turn = 0, x = 0, y = 0] = MIND[to][part] ?? [], late = part === "near" ? 90 : part === "far" ? 60 : 0;
+      const goal = [turn * k, x * k, y * k], over = part === "head" || late ? 1.16 : 1;
+      tracks[part] = [[0, ...now], [late, ...now], [late + ms, ...goal.map((v, i) => v + (v - (now[i] ?? 0)) * (over - 1))], [late + ms * 1.7, ...goal], [1e9, ...goal]];
+    }
+    acts.delete(attends); attends = act(tracks, time); note(attends, ms * 1.5); minds = to;
+  }
+
+  function twitch(time, many = pick([3, 4, 4, 5, 6]), k = some(.7, 1)) {
+    const a = act({ muzzle: twitches(many, time < keen ? 98 : some(118, 140), k) }, time); due.nose = time + a.ms + (time < keen ? some(500, 1300) : some(1000, 3000)); tell("nose", a.ms); return a;
+  }
+
+  function blinks(time) {
+    const slow = maybe(.12) ? 1.7 : 1, lid = (t) => [[t], [t + 50 * slow, 0, 0, 0, 1, .07], [t + 90 * slow, 0, 0, 0, 1, .07], [t + 175 * slow]];
+    const a = act({ eye: [...lid(0), ...(maybe(.2) ? lid(270) : [])] }, time); blinked = time; due.blink = time + 2000 + 3000 * Math.random() ** 1.3; tell("blink", a.ms); return a;
+  }
+
+  function decide(time) {
+    if (!going) begin(time);
+    const free = !busy || time >= busy.from + busy.ms;
+    if (time >= due.breath) {
+      const from = Math.max(due.breath, time - 200), ms = some(3000, 4000) * (time < tired ? .68 : 1), deep = some(.8, 1.2) * (time < tired ? 1.35 : 1), high = ms * some(.38, .46);
+      act({ chest: [[0], [high, 0, 0, 0, 1 + .006 * deep, 1 + .0115 * deep], [ms * .88], [ms]], head: [[0], [high, -.35, 0, -3.4 * deep], [ms * .88]], near: [[0], [high + 160, .55], [ms * .92]], far: [[0], [high + 220, -.45], [ms * .94]] }, from);
+      due.breath = from + ms;
+    }
+    if (time >= due.blink) { if (time > shut[0] - 250 && time < shut[1]) due.blink = shut[1] + some(400, 1200); else note(blinks(time)); }
+    if (time >= due.nose || time > still + patience) { if (time > shut[0] && time < shut[1]) due.nose = shut[1] + some(300, 900); else { note(twitch(time)); patience = some(700, 1350); } }
+    if (time >= due.ear) {
+      if (!free) due.ear = time + some(500, 1500);
+      else {
+        const which = maybe(.75) ? (lastEar === "near" ? "far" : "near") : lastEar || "far", turn = some(2, 4.6) * (maybe(.5) ? 1 : -1), hold = some(200, 1100), quickly = maybe(.3); lastEar = which;
+        const a = act({ [which]: quickly ? beats(60, 75, [turn, -turn * .7, turn * .3, 0]) : [[0], [220, turn], [220 + hold, turn * .9], [430 + hold, -turn * .2], [560 + hold]] }, time); note(a); tell(which + " ear", a.ms); due.ear = time + some(3000, 7000);
+      }
+    }
+    if (time >= due.mind) {
+      if (!free) due.mind = time + some(150, 500);
+      else {
+        const to = pick(["ahead", "ahead", "hole", "hole", "sky", "behind", "sharp", "easy"].filter((m) => m !== minds && m !== lastMind)); lastMind = to; tell("-> " + to, 500); mind(to, time); due.mind = time + some(1700, 4600);
+        if (maybe(.35) && time > blinked + 1100) due.blink = Math.min(due.blink, time + 40);
+      }
+    }
+    if (free && time >= Math.min(due.move, due.big)) moveOn(time);
+  }
+
+  // Something could be seen until then.
+  function note(a, ms = a.ms) { still = Math.max(still, a.from + ms); }
+
+  // What is natural often, what is an event seldom, never the same twice in a row, and what was long ago before what has just been.
+  const OFTEN = { sniffs: 3, ear: 3.2, looks: 2.8, taps: 1.3, wags: 1.6, shakes: .9 }, BIG = ["scratches", "washes", "butterfly"];
+  const THEN = { listens: ["looks", .5], looks: ["taps", .22], washes: ["shakes", .5], butterfly: ["sniffs", .55], wags: ["looks", .2] };
+
+  function moveOn(time) {
+    const large = time >= due.big, fresh = (n) => Math.min((time - (lately[n] ?? -Infinity)) / (large ? 70000 : 20000), 1);
+    let name = next;
+    if (!name || large) {
+      const list = (large ? BIG : Object.keys(OFTEN)).filter((n) => n !== last && n !== lastBig), weigh = list.map((n) => (OFTEN[n] ?? 1) * (.08 + fresh(n)));
+      let r = Math.random() * weigh.reduce((a, b) => a + b); name = list.find((n, i) => (r -= weigh[i]) <= 0) ?? list[0];
+    }
+    next = ""; move(name, time);
+  }
+
+  function move(name, time = performance.now()) {
+    if (busy) leave(busy, 140);
+    const { is = name, big, blink, nose, ...parts } = moves[name]();
+    if (attends && minds !== "ahead") mind("ahead", time, 200);
+    const a = busy = act(parts, time, 0), end = time + a.ms; note(a); tell(is, a.ms); due.mind = end + some(150, 1400);
+    if (blink && time + blink > blinked + 1100) blinks(time + blink);
+    if (nose) twitch(time + nose[0], nose[1], 1);
+    shut = parts.hide?.eye ? parts.hide.eye.map((t) => time + t) : [0, 0];
+    lately[name] = time; last = name; if (big) lastBig = name;
+    if (/listens|looks|butterfly/.test(is)) keen = end + 3500; if (name === "scratches") tired = end + 7000;
+    due.move = end + some(2200, 5400); if (big) due.big = end + some(12500, 20500);
+    const [follows, often] = THEN[is] ?? []; if (follows && maybe(often)) { next = follows; due.move = end + some(120, 480); }
+    return a;
+  }
+
+  /* 4  What one can ask of him */
+
+  function play(name) {
+    if (calm.matches) return Promise.resolve();
+    return (name === "blinks" ? blinks(performance.now()) : move(name)).over;
+  }
+
+  function halt(fade = 140) {
+    going = false;
+    if (document.hidden || calm.matches) { for (const a of acts) { acts.delete(a); a.done(); } clearTimeout(timer); cancelAnimationFrame(asked); asked = 0; picture(); }
+    for (const a of acts) leave(a, fade);
+    if (acts.size) soon();
+  }
+  const look = () => (alive() ? soon() : going && halt());
+
+  // Who scrolls has all his attention: he sits still, and goes on when it has been quiet for a while.
+  function scrolls() { quiet = false; if (going || acts.size) halt(); clearTimeout(rests); rests = setTimeout(() => { quiet = true; look(); }, 900); }
+
+  for (const type of ["wheel", "touchmove", "scroll"]) addEventListener(type, () => wanted && scrolls(), { passive: true });
+  document.addEventListener("visibilitychange", look); calm.addEventListener("change", look);
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; look(); }, { threshold: .3 }).observe(rabbit);
+
+  return {
+    play, names: ["blinks", ...Object.keys(moves)],
+    start() { if (!wanted) { wanted = true; look(); } },
+    stop() { wanted = false; halt(); },
+    rest() { wanted = going = false; for (const a of acts) if (a !== busy) leave(a, 700); },
+  };
 }
