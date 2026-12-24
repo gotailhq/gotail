@@ -79,6 +79,9 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}
+	if opts.Live {
+		q = q.Where("live = ?", true)
+	}
 	if opts.Limit > 0 {
 		q = q.Limit(opts.Limit)
 	}

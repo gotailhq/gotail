@@ -115,6 +115,9 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}
+	if opts.Live {
+		q = q.Where("live = ?", true)
+	}
 	found := b.db
 	for _, term := range queryTerms {
 		found = found.Or(lookup.Contains(term, "title", "body_text"))

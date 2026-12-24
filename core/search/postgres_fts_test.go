@@ -67,6 +67,9 @@ func TestFullText(t *testing.T) {
 	if s := fullText(t, b, "server", search.SearchOptions{ContentTypes: []string{"blog.Post"}, Limit: 1, Offset: 1}); len(s) != 1 || !strings.Contains(s[0].Snippet, "Running a server. <b>Nothing</b> & more.") {
 		t.Errorf("the second result: %+v", s)
 	}
+	if got := fullText(t, b, "tips", search.SearchOptions{Live: true}); len(got) != 1 || !got[0].Live {
+		t.Errorf("visitors find %+v", got)
+	}
 	if got := fullText(t, b, "tips", search.SearchOptions{ContentTypes: []string{"other"}}); len(got) != 0 {
 		t.Errorf("another type: %+v", got)
 	}

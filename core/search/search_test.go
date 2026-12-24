@@ -86,6 +86,20 @@ func TestSimpleSearch(t *testing.T) {
 	}
 }
 
+func TestDraftsDoNotPushLivePagesOut(t *testing.T) {
+	b := setup(t)
+	err := b.Index(context.Background(),
+		search.Entry{Type: "story", ID: 1, Title: "Regatta plan", Page: true},
+		search.Entry{Type: "story", ID: 2, Title: "Sunday", Body: "The regatta starts at noon.", Page: true, Live: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := b.Search(context.Background(), "regatta", search.SearchOptions{Live: true, Limit: 1})
+	if err != nil || len(found) != 1 || found[0].ID != 2 {
+		t.Errorf("visitors find %+v, %v", found, err)
+	}
+}
+
 func TestSimpleSearchWildcardsAndLetters(t *testing.T) {
 	b := setup(t)
 	ctx := context.Background()

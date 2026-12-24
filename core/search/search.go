@@ -36,6 +36,7 @@ type Entry struct {
 // SearchOptions controls a search request.
 type SearchOptions struct {
 	ContentTypes []string // Filter by type
+	Live         bool     // Only pages that are online
 	Limit        int
 	Offset       int
 	Fuzzy        bool
