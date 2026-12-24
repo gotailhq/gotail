@@ -267,3 +267,51 @@ func TestFieldsOfAnEmbeddedStruct(t *testing.T) {
 		t.Errorf("the form has %v", f)
 	}
 }
+
+type letter struct {
+	ID      uint      `gorm:"primaryKey"`
+	Text    string    `json:"text"`
+	Arrived time.Time `json:"arrived" gorm:"autoCreateTime"`
+	Touched time.Time `json:"touched" gorm:"autoUpdateTime"`
+	Opened  time.Time `json:"opened" gorm:"default:CURRENT_TIMESTAMP"`
+}
+
+func (letter) TableName() string    { return "test_letters" }
+func (letter) DisplayName() string  { return "Letters" }
+func (letter) ListFields() []string { return []string{"Text", "arrived"} }
+
+func TestTimesThatFillThemselvesIn(t *testing.T) {
+	env := newEnv(t)
+	const url = "/admin/api/snippets/test_letters"
+	required := func(path string) map[string]any {
+		out := map[string]any{}
+		_, form := doJSON(t, env, "GET", path, env.admin, nil)
+		for _, raw := range form["fields"].([]any) {
+			f := raw.(map[string]any)
+			out[f["name"].(string)] = f["required"]
+		}
+		return out
+	}
+	if got := required(url + "/new"); fmt.Sprint(got) != "map[opened:<nil> text:true]" {
+		t.Errorf("a new letter asks for %v", got)
+	}
+	if w, _ := doJSON(t, env, "POST", url, env.admin, map[string]string{"text": "Ahoy", "opened": ""}); w.Code != http.StatusCreated {
+		t.Fatalf("a letter without times: %d %s", w.Code, w.Body)
+	}
+	var row letter
+	env.db.First(&row)
+	for name, at := range map[string]time.Time{"arrived": row.Arrived, "touched": row.Touched, "opened": row.Opened} {
+		if since := time.Since(at); since < -time.Minute || since > 24*time.Hour {
+			t.Errorf("%s = %v", name, at)
+		}
+	}
+	if got := required(url + "/1"); fmt.Sprint(got) != "map[opened:true text:true]" {
+		t.Errorf("a stored letter asks for %v", got)
+	}
+	if w, out := doJSON(t, env, "PUT", url+"/1", env.admin, map[string]string{"text": "Ahoy", "opened": ""}); out["error"] != "Opened is required." {
+		t.Errorf("a stored time was emptied: %d %v", w.Code, out)
+	}
+	if w, _ := doJSON(t, env, "GET", url, env.admin, nil); !strings.Contains(w.Body.String(), row.Arrived.Local().Format("2006-01-02 15:04")) {
+		t.Errorf("the list does not show when it arrived: %s", w.Body)
+	}
+}

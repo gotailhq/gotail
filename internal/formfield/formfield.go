@@ -4,22 +4,30 @@ package formfield
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"gorm.io/gorm/schema"
+	"gorm.io/gorm/utils"
 
 	"github.com/gotailhq/gotail/core/streamfield"
 )
 
 var timeType = reflect.TypeOf(time.Time{})
 
-// Bookkeeping reports whether a Go field name is one that GORM maintains.
-func Bookkeeping(name string) bool {
-	switch name {
+// bookkeeping reports whether GORM fills in the field.
+func bookkeeping(f reflect.StructField) bool {
+	switch f.Name {
 	case "ID", "CreatedAt", "UpdatedAt", "DeletedAt":
 		return true
 	}
-	return false
+	return utils.CheckTruth(option(f, "AUTOCREATETIME"), option(f, "AUTOUPDATETIME"))
+}
+
+func option(f reflect.StructField, name string) string {
+	return schema.ParseTagSetting(f.Tag.Get("gorm"), ";")[name]
 }
 
 // ownForm holds the structs of gotail that a project embeds. Their forms are made by hand.
@@ -28,6 +36,10 @@ var ownForm = map[string]bool{"page.BasePage": true, "auth.User": true, "media.I
 // Of lists the fields of struct type t, and of the structs it embeds, that a form can edit.
 // It leaves out bookkeeping fields and those without a column or a control.
 func Of(t reflect.Type) []reflect.StructField {
+	return slices.DeleteFunc(stored(t), bookkeeping)
+}
+
+func stored(t reflect.Type) []reflect.StructField {
 	if ownForm[t.String()] {
 		return nil
 	}
@@ -38,11 +50,11 @@ func Of(t reflect.Type) []reflect.StructField {
 			if !f.IsExported() {
 				continue
 			}
-			for _, inner := range Of(f.Type) {
+			for _, inner := range stored(f.Type) {
 				inner.Index = append([]int{i}, inner.Index...)
 				out = append(out, inner)
 			}
-		} else if f.IsExported() && !Bookkeeping(f.Name) && hasColumn(f) && editable(f.Type) {
+		} else if f.IsExported() && hasColumn(f) && editable(f.Type) {
 			out = append(out, f)
 		}
 	}
@@ -159,25 +171,41 @@ func Words(goName string) string {
 
 // Find looks up a form field of t by its Go name or its form name.
 func Find(t reflect.Type, name string) (reflect.StructField, bool) {
-	for _, f := range Of(t) {
-		if f.Name == name || Name(f) == name {
-			return f, true
-		}
-	}
-	return reflect.StructField{}, false
+	return find(Of(t), name)
 }
 
 func FindAny(t reflect.Type, name string) (reflect.StructField, bool) {
 	if f, ok := t.FieldByName(name); ok && f.IsExported() {
 		return f, true
 	}
-	return Find(t, name)
+	return find(stored(t), name)
 }
 
-// Required reports whether a field must not be empty. A *string may, unless it is "not null".
-func Required(f reflect.StructField) bool {
-	return f.Type.Kind() == reflect.String || f.Type == timeType ||
-		f.Type.Kind() == reflect.Pointer && strings.Contains(strings.ToLower(f.Tag.Get("gorm")), "not null")
+func find(fields []reflect.StructField, name string) (reflect.StructField, bool) {
+	i := slices.IndexFunc(fields, func(f reflect.StructField) bool { return f.Name == name || Name(f) == name })
+	if i < 0 {
+		return reflect.StructField{}, false
+	}
+	return fields[i], true
+}
+
+// Required reports whether a field must have a value. A new time with a default gets it from the database.
+func Required(f reflect.StructField, empty bool) bool {
+	if f.Type == timeType {
+		return !empty || option(f, "DEFAULT") == ""
+	}
+	return f.Type.Kind() == reflect.String || f.Type.Kind() == reflect.Pointer && utils.CheckTruth(option(f, "NOT NULL"), option(f, "NOTNULL"))
+}
+
+func CheckHidden(owner string, f reflect.StructField) {
+	if !Required(f, true) {
+		return
+	}
+	way := "make it a *" + f.Type.String()
+	if f.Type.Kind() == reflect.Pointer {
+		way = "allow null"
+	}
+	panic(fmt.Sprintf("%s EditFields hides required field %q: show it, or %s", owner, f.Name, way))
 }
 
 // Convert returns val as a t, or as what t points to. It refuses a number that would change.

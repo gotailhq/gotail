@@ -78,7 +78,7 @@ func TestPanelValidation(t *testing.T) {
 		{
 			name:    "a required field hidden by the declaration",
 			content: []FieldGroup{{Title: "Story", Fields: []string{"title", "Deck"}}},
-			want:    "hides required field",
+			want:    `hides required field "Headline": show it, or make it a *string`,
 		},
 		{
 			name:    "the title left to the framework",

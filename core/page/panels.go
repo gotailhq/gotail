@@ -88,8 +88,8 @@ func checkPanels(proto PageInterface) {
 		return
 	}
 	for _, f := range formfield.Of(protoType(proto)) {
-		if _, listed := seen[formfield.Name(f)]; formfield.Required(f) && !listed {
-			panic(fmt.Sprintf("page: %s EditFields hides required field %q", ct, formfield.Name(f)))
+		if _, listed := seen[formfield.Name(f)]; !listed {
+			formfield.CheckHidden("page: "+ct, f)
 		}
 	}
 

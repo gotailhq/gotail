@@ -186,6 +186,7 @@ func TestMain(m *testing.M) {
 	snippet.RegisterSnippet(shelf{})
 	snippet.RegisterSnippet(book{})
 	snippet.RegisterSnippet(event{})
+	snippet.RegisterSnippet(letter{})
 	setting.ResetSettings()
 	setting.RegisterSetting(testSiteSettings{})
 	setting.RegisterSetting(testIconSettings{})
@@ -214,7 +215,7 @@ func (e *testEnv) setMaxUploadSize(n int64) {
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &shelf{}, &book{}, &event{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &shelf{}, &book{}, &event{}, &letter{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}

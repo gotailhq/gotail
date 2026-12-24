@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,7 +95,7 @@ func modelFields(v reflect.Value) []modelField {
 			HelpText: f.Tag.Get("help"),
 			Kind:     controlOf(f),
 			Value:    valueText(f, v.FieldByIndex(f.Index)),
-			Required: formfield.Required(f),
+			Required: formfield.Required(f, v.FieldByIndex(f.Index).IsZero()),
 		}
 		zero := reflect.Zero(baseType(f.Type)).Interface()
 		switch fv.Kind {
@@ -503,15 +504,16 @@ func setFields(inst reflect.Value, vals map[string]string, reserved map[string]b
 // bindForm is setFields for a whole form: it also refuses an empty required field. With
 // partial set, one that was not sent may stay empty.
 func bindForm(inst reflect.Value, vals map[string]string, reserved map[string]bool, partial bool) error {
+	v := reflect.Indirect(inst)
+	required := formfield.Of(v.Type())
+	required = slices.DeleteFunc(required, func(f reflect.StructField) bool {
+		return reserved[formfield.Name(f)] || reserved[f.Name] || !formfield.Required(f, v.FieldByIndex(f.Index).IsZero())
+	})
 	if err := setFields(inst, vals, reserved); err != nil {
 		return err
 	}
-	v := reflect.Indirect(inst)
-	for _, f := range formfield.Of(v.Type()) {
+	for _, f := range required {
 		name := formfield.Name(f)
-		if reserved[name] || reserved[f.Name] || !formfield.Required(f) {
-			continue
-		}
 		if _, sent := vals[name]; (sent || !partial) && v.FieldByIndex(f.Index).IsZero() {
 			return refusal.On(name, "%s is required.", formfield.Label(f))
 		}

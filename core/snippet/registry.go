@@ -41,8 +41,8 @@ func checkFields(table string, t reflect.Type, reg *Registration) {
 		}
 	}
 	for _, f := range formfield.Of(t) {
-		if len(groups) > 0 && formfield.Required(f) && !shown[f.Name] {
-			panic(fmt.Sprintf("snippet: table %q EditFields hides required field %q", table, f.Name))
+		if len(groups) > 0 && !shown[f.Name] {
+			formfield.CheckHidden(fmt.Sprintf("snippet: table %q", table), f)
 		}
 	}
 	for name, val := range defaults {
