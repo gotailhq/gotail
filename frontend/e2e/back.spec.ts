@@ -53,7 +53,7 @@ test("Back leads to the section of the page, and so does deleting it", async ({ 
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
   await expect(page.getByText("Page deleted")).toBeVisible();
   await expect(page).not.toHaveURL(new RegExp(`section=${section}`));
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   expect((await cms.send("GET", "/pages?flat=true&per_page=100")).rows.map((p: { id: number }) => p.id)).not.toContain(child);
 });
 

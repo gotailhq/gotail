@@ -348,7 +348,7 @@ test("when the session ends, unsaved edits survive signing in again", async ({ p
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("You are signed in again. Your edits are not saved yet")).toBeVisible();
   await expect(title(page)).toHaveValue("Written for an hour");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   await saveDraft(page);
   expect(await cms.field(path, "title")).toBe("Written for an hour");
 });

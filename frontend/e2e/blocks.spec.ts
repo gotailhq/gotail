@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, parts, saveDraft, test, type CMS } from "./site";
+import { editor, expect, parts, saveDraft, test, type CMS } from "./site";
 
 const char = (value: string) => ({ type: "char", value });
 const cards = (page: Page) => page.locator("[data-block-card]");
@@ -19,23 +19,36 @@ const topsOnScreen = (card: Locator) =>
     return seen;
   });
 
-// openShared opens a page that asks for a newer version all the time. changeAs saves one, as somebody else would.
+// The text editor stands above the blocks and moves them when it arrives.
+const openBlocks = async (page: Page, path: string, count: number) => {
+  await page.goto(`.${path}`);
+  await expect(editor(page)).toBeVisible();
+  await expect(cards(page)).toHaveCount(count);
+};
+
+// openShared opens a page. changeAs saves a newer version, as somebody else would, and has the page look for it at once.
 async function openShared(page: Page, cms: CMS, ...items: { type: string; value: unknown }[]) {
   await page.addInitScript(() => {
     const real = window.setInterval;
-    window.setInterval = ((run: () => void, ms: number) => real(run, ms === 20_000 ? 100 : ms)) as typeof window.setInterval;
+    window.setInterval = ((run: () => void, ms: number) => {
+      if (ms === 20_000) (window as any).lookForNews = run;
+      return real(run, ms);
+    }) as typeof window.setInterval;
   });
   const path = await cms.page({ parts: parts(...items) });
   const { fields } = await cms.send("GET", path);
   const values = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));
-  await page.goto(`.${path}`);
-  await expect(cards(page)).toHaveCount(items.length);
-  return { path, changeAs: (...next: { type: string; value: unknown }[]) => cms.send("PUT", path, { ...values, parts: parts(...next) }) };
+  await openBlocks(page, path, items.length);
+  const changeAs = async (...next: { type: string; value: unknown }[]) => {
+    await cms.send("PUT", path, { ...values, parts: parts(...next) });
+    await page.evaluate(() => (window as any).lookForNews());
+  };
+  return { path, changeAs };
 }
 
 test("blocks can be reordered with a finger", async ({ page, cms }) => {
   const path = await cms.page({ parts: parts(char("one"), char("two")) });
-  await page.goto(`.${path}`);
+  await openBlocks(page, path, 2);
   await expect(page.getByRole("textbox", { name: "Price" })).toBeVisible();
   const grips = page.getByTitle("Drag to reorder");
   await grips.first().evaluate((grip) => grip.scrollIntoView({ block: "center" }));
@@ -67,8 +80,7 @@ test("the blocks below a text that grows do not twitch", async ({ page, cms }) =
 });
 
 test("the view stays where it is when a block is moved", async ({ page, cms }) => {
-  await page.goto(`.${await cms.page({ parts: parts(...[..."abcdefghijkl"].map(char)) })}`);
-  await expect(cards(page)).toHaveCount(12);
+  await openBlocks(page, await cms.page({ parts: parts(...[..."abcdefghijkl"].map(char)) }), 12);
   await toTheTop(cards(page).nth(6));
   const seen = await topsOnScreen(cards(page).nth(9));
   await cards(page).nth(6).getByRole("button", { name: "Move up" }).click();
@@ -91,7 +103,6 @@ test("the view stays where it is when somebody else adds a block above it", asyn
 test("Escape during a drag keeps what somebody else has changed meanwhile", async ({ page, cms }) => {
   const { path, changeAs } = await openShared(page, cms, char("a"), char("b"), char("c"));
   const grip = page.getByTitle("Drag to reorder").nth(1);
-  await expect(page.getByRole("textbox", { name: "Body" })).toBeVisible();
   await grip.hover();
   await page.mouse.down();
   const { x, y } = (await grip.boundingBox())!;

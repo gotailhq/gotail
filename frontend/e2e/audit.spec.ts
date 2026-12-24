@@ -27,9 +27,9 @@ test("the dates and the CSV work with the real log", async ({ page, cms }) => {
   await cms.page();
   await page.goto("./audit");
   await page.getByRole("button", { name: "Any dates" }).click();
-  const today = page.waitForResponse((r) => r.url().includes("/audit?") && r.url().includes("from="));
-  await page.getByRole("dialog").getByRole("button", { name: "Today", exact: true }).click();
-  expect((await today).status()).toBe(200);
+  const lately = page.waitForResponse((r) => r.url().includes("/audit?") && r.url().includes("from="));
+  await page.getByRole("dialog").getByRole("button", { name: "Last 7 days" }).click(); // "Today" would fail at midnight
+  expect((await lately).status()).toBe(200);
   await page.getByRole("button", { name: /Every action/ }).click();
   await page.getByRole("option", { name: "Page: create" }).click();
   await expect(entries(page).filter({ hasNotText: "Page: create" })).toHaveCount(0);

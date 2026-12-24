@@ -9,7 +9,7 @@ test("a project's own name and logo take the place of GoTail's", async ({ page }
   await expect(home).toHaveText("Harbour CMSUI test");
   const picture = home.locator("img");
   await expect(picture).toHaveAttribute("src", "/favicon.ico");
-  expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(picture).not.toHaveJSProperty("naturalWidth", 0);
 
   await page.context().clearCookies();
   await page.goto("./login");

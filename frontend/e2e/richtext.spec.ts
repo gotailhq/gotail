@@ -138,6 +138,7 @@ test("a link leads to a page and not to its address, and can be changed and remo
   await page.goto(`.${path}`);
   const choose = async (title: string, action: string) => {
     await linkDialog(page).getByRole("searchbox").fill(title);
+    await expect(linkDialog(page).getByRole("navigation", { name: "Page location" })).toHaveCount(0); // the result has replaced the tree
     await linkDialog(page).getByRole("button", { name: title, exact: true }).click();
     await linkDialog(page).getByRole("button", { name: action }).click();
     await expect(linkDialog(page)).toHaveCount(0);

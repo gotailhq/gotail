@@ -1,4 +1,4 @@
-import { expect, test } from "./site";
+import { expect, holdAnswers, test } from "./site";
 
 test("the sidebar marks one entry", async ({ page, cms }) => {
   const marked = page.getByRole("navigation", { name: "Admin sections" }).locator("[aria-current=page]");
@@ -20,8 +20,10 @@ test("the global search opens what is shown", async ({ page, cms }) => {
   const box = dialog.getByRole("searchbox");
   await box.fill("alphaville");
   await expect(dialog.getByRole("button", { name: "Alphaville" })).toBeVisible();
+  const go = await holdAnswers(page);
   await box.fill("betamax");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter"); // there is no result yet
+  go();
   await expect(dialog.getByRole("button", { name: "Betamax" })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/?$/);
   await page.keyboard.press("Enter");

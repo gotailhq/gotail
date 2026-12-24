@@ -1,15 +1,4 @@
-import type { Page } from "@playwright/test";
-import { editor, expect, test } from "./site";
-
-async function holdAnswers(page: Page) {
-  let go = () => {};
-  const gate = new Promise<void>((open) => (go = open));
-  await page.route("**/admin/api/**", async (route) => {
-    await gate;
-    await route.continue().catch(() => {});
-  });
-  return () => go();
-}
+import { editor, expect, holdAnswers, test, waitForScreens } from "./site";
 
 test("a reload shows the screen from before until the new one is complete", async ({ page }) => {
   await page.goto("./users");
@@ -51,6 +40,7 @@ test("nothing of the admin is kept after signing out", async ({ page, context })
 
 test("a screen that is opened for the first time appears in one piece", async ({ page, cms }) => {
   const path = await cms.page();
+  await waitForScreens(page);
   await page.goto("./");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   const gaps = await page.evaluateHandle(() => {
