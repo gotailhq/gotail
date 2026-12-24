@@ -34,7 +34,7 @@ func die(err error) {
 const frameworkModule = "github.com/gotailhq/gotail"
 
 func printUsage(w *os.File) {
-	fmt.Fprint(w, `GoTail CMS command-line tool (no install needed: run with 'go run ./cmd/gotail')
+	fmt.Fprint(w, `GoTail CMS command-line tool
 
 Usage:
   gotail [command]
