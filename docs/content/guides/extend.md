@@ -4,7 +4,7 @@ description: Your name on it, a button of yours in it, and an answer from your o
 weight: 9
 also: theme brand white label colours colors css button plugin
 thing: puzzle
-things: [paint, server, bubble, cog, puzzle]
+things: [paint, server, button, cog, puzzle]
 ---
 
 The admin is yours, too. It can carry your name and your colors, and a script can add buttons, screens and cards. In this guide it gets a button that downloads stories as a table.

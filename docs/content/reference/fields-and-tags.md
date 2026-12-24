@@ -5,7 +5,7 @@ layout: reference
 weight: 3
 also: types required optional validation
 thing: label
-things: [pencil, switch, frame, label, barrel, clipboard]
+things: [pencil, switch, frame, label, cog, clipboard]
 find:
   label: Find a type or a tag
   like: date, optional, picture

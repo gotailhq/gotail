@@ -5,7 +5,7 @@ layout: reference
 weight: 5
 also: hooks events webhook
 thing: bell
-things: [barrel, paper, stamp, cog, braces]
+things: [disk, paper, stamp, cog, braces]
 ---
 
 A signal runs your own code when something happens to your content: a page goes online, an author is saved, a picture is uploaded.

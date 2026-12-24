@@ -5,7 +5,7 @@ layout: reference
 weight: 6
 also: javascript plugin extension customize
 thing: puzzle
-things: [switch, label, browser, pencil, clipboard, bell]
+things: [button, label, browser, pencil, clipboard, bell]
 find:
   label: Find a function
   like: button, screen, editor
