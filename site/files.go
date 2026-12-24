@@ -44,11 +44,16 @@ func (h *Handler) readFile(path string) ([]byte, error) {
 	return body, err
 }
 
+func fileTag(info fs.FileInfo) string {
+	return fmt.Sprintf(`"%x-%x"`, info.ModTime().UnixNano(), info.Size())
+}
+
 // serveStaticFile serves a file of the static directory, and reports whether there is one.
 func (h *Handler) serveStaticFile(w http.ResponseWriter, r *http.Request, name string) bool {
 	const askAgain = "no-cache" // or an edited style would show days later
-	if full, ok := h.staticFile(name); ok {
+	if full, info := h.staticFile(name); info != nil {
 		w.Header().Set("Cache-Control", askAgain)
+		w.Header().Set("ETag", fileTag(info))
 		http.ServeFile(w, r, full)
 		return true
 	}
@@ -63,7 +68,8 @@ func (h *Handler) serveStaticFile(w http.ResponseWriter, r *http.Request, name s
 	if err != nil || info.IsDir() {
 		return false
 	}
-	if info.ModTime().IsZero() { // without a time, a browser needs a tag to ask for changes
+	w.Header().Set("ETag", fileTag(info))
+	if info.ModTime().IsZero() { // as in every embed.FS
 		tag, ok := h.tags.Load(name)
 		if !ok {
 			body, err := fs.ReadFile(static, name)

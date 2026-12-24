@@ -102,20 +102,20 @@ func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
 }
 
 // staticFile is the full path of a file in the static directory. It refuses any other path.
-func (h *Handler) staticFile(rel string) (string, bool) {
+func (h *Handler) staticFile(rel string) (string, fs.FileInfo) {
 	root, err := filepath.Abs(h.staticDir)
 	if err != nil {
-		return "", false
+		return "", nil
 	}
 	full, err := filepath.Abs(filepath.Join(root, rel))
 	if err != nil || !strings.HasPrefix(full, root+string(os.PathSeparator)) {
-		return "", false
+		return "", nil
 	}
 	info, err := os.Stat(full)
 	if err != nil || info.IsDir() {
-		return "", false
+		return "", nil
 	}
-	return full, true
+	return full, info
 }
 
 func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
@@ -394,7 +394,7 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	if f, ok := rc.(interface{ Stat() (os.FileInfo, error) }); ok {
 		if info, err := f.Stat(); err == nil {
 			modified = info.ModTime()
-			w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, modified.UnixNano(), info.Size()))
+			w.Header().Set("ETag", fileTag(info))
 		}
 	}
 	http.ServeContent(w, r, "", modified, file)

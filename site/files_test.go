@@ -89,8 +89,8 @@ func TestEmbeddedStaticFiles(t *testing.T) {
 		"static/css/style.css": "body{}", "static/favicon.ico": "own", "templates/page.html": "secret", "main.go": "secret"})
 	get := func(path string, header ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
-		if len(header) == 2 {
-			r.Header.Set(header[0], header[1])
+		for i := 0; i < len(header); i += 2 {
+			r.Header.Set(header[i], header[i+1])
 		}
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
@@ -119,6 +119,16 @@ func TestEmbeddedStaticFiles(t *testing.T) {
 	if w := get("/static/css/style.css", "If-None-Match", tag); w.Body.String() != "edited" || w.Header().Get("Cache-Control") != "no-cache" {
 		t.Errorf("after an edit on the disk: %d %q %v", w.Code, w.Body, w.Header())
 	}
+
+	seen := get("/static/css/style.css").Header()
+	onDisk(t, "static/css/style.css", "an older release")
+	before := time.Now().Add(-time.Hour)
+	if err := os.Chtimes("static/css/style.css", before, before); err != nil {
+		t.Fatal(err)
+	}
+	if w := get("/static/css/style.css", "If-None-Match", seen.Get("ETag"), "If-Modified-Since", seen.Get("Last-Modified")); w.Body.String() != "an older release" {
+		t.Errorf("after going back to an older release: %d %q", w.Code, w.Body)
+	}
 }
 
 func TestEmbeddedFilesWithATime(t *testing.T) {
@@ -127,7 +137,7 @@ func TestEmbeddedFilesWithATime(t *testing.T) {
 	h.UseEmbedded(fstest.MapFS{"static/a.txt": {Data: []byte("a"), ModTime: changed}})
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/a.txt", nil))
-	if w.Header().Get("ETag") != "" || w.Header().Get("Last-Modified") != changed.Format(http.TimeFormat) {
+	if w.Header().Get("ETag") == "" || w.Header().Get("Last-Modified") != changed.Format(http.TimeFormat) {
 		t.Errorf("headers %v", w.Header())
 	}
 }
