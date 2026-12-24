@@ -1,9 +1,12 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { Text } from "./text";
+
+let text: Text | undefined;
+afterEach(() => text?.editor.destroy()); // its timers must not outlive the page of the tests
 
 function open(value: string) {
   const stored = { value };
-  const text = new Text({
+  text = new Text({
     value,
     onChange: (next) => (stored.value = next),
     label: "Body",
