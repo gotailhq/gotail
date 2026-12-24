@@ -7,9 +7,9 @@ import { ChevronRightIcon } from "./icons";
 import type { TypeEntry } from "./types";
 import { MutedText, SectionTitle } from "./ui";
 
-export function typeIcon(icon: TypeEntry["icon"], fallback: ReactNode): ReactNode {
+export function typeIcon(icon: TypeEntry["icon"], fallback: ReactNode, size = "size-4"): ReactNode {
   if (icon === null) return fallback;
-  return icon && <img src={icon} alt="" className="size-4 shrink-0" />;
+  return icon && <img src={icon} alt="" className={`${size} shrink-0`} />;
 }
 
 export function CardGrid({ title, children }: { title?: string; children: ReactNode }) {

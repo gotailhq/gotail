@@ -38,7 +38,7 @@ export function DashboardPage() {
       {(can(PERM.pageView) || can(PERM.mediaView) || types.length > 0) && (
         <div className="mb-8 grid gap-4 sm:grid-cols-3">
           {types.map((t) => (
-            <StatCard key={t.table} label={t.display_name} value={t.count} to={`/snippets/${t.table}`} icon={typeIcon(t.icon, <SnippetIcon className="size-6" />)} />
+            <StatCard key={t.table} label={t.display_name} value={t.count} to={`/snippets/${t.table}`} icon={typeIcon(t.icon, <SnippetIcon className="size-6" />, "size-6")} />
           ))}
           {can(PERM.pageView) && <StatCard label={data?.live_pages === 1 ? "Published page" : "Published pages"} value={data?.live_pages} to="/pages" icon={<PagesIcon className="size-6" />} />}
           {can(PERM.mediaView) && <StatCard label={data?.images === 1 ? "Image" : "Images"} value={data?.images} to="/media" icon={<ImageIcon className="size-6" />} />}
