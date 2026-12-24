@@ -139,7 +139,6 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	return reg
 }
 
-// LookupSnippet returns the registration for a table name.
 func LookupSnippet(table string) (*Registration, bool) {
 	regMu.RLock()
 	defer regMu.RUnlock()

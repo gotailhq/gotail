@@ -15,6 +15,7 @@ import (
 	"github.com/gotailhq/gotail"
 	"github.com/gotailhq/gotail/core/media"
 	"github.com/gotailhq/gotail/core/page"
+	"github.com/gotailhq/gotail/core/snippet"
 	"github.com/gotailhq/gotail/internal/testutil"
 )
 
@@ -117,5 +118,48 @@ func TestTemplateAsksForPictures(t *testing.T) {
 	site.publish(site.home, "without", &gallery{})
 	if code, body := site.visit("/without"); code != 200 || strings.TrimSpace(body) != "by  !" {
 		t.Errorf("without a picture a visitor gets %d %q", code, body)
+	}
+}
+
+type author struct {
+	ID   uint   `gorm:"primarykey"`
+	Name string `json:"name"`
+}
+
+func (author) TableName() string                { return "authors" }
+func (author) DisplayName() string              { return "Authors" }
+func (author) ListFields() []string             { return []string{"Name"} }
+func (author) SearchFields() []string           { return nil }
+func (author) EditFields() []snippet.FieldGroup { return nil }
+func (author) Defaults() map[string]any         { return nil }
+func (author) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
+
+type article struct {
+	page.BasePage `gorm:"embedded"`
+	Author        snippet.Ref[author] `json:"author"`
+}
+
+func (article) ContentType() string          { return "news.Article" }
+func (article) TemplatePath() string         { return "templates/article.html" }
+func (article) AllowedParentTypes() []string { return nil }
+func (article) AllowedChildTypes() []string  { return nil }
+
+func TestTemplatePrintsOneFieldOfASnippet(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&author{})
+	site := newProject(t, gotail.Config{}, map[string]string{"article.html": `{{if .Author}}by {{end}}{{.Author.Get.Name}}`}, &article{})
+	ada := author{Name: "Ada"}
+	if err := site.DB().Create(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	for slug, want := range map[string]struct {
+		id   uint
+		text string
+	}{"ada": {ada.ID, "by Ada"}, "nobody": {0, ""}, "gone": {99, "by "}} {
+		site.publish(site.home, slug, &article{Author: snippet.Ref[author](want.id)})
+		if code, body := site.visit("/" + slug); code != 200 || body != want.text {
+			t.Errorf("%s: a visitor gets %d %q, want %q", slug, code, body, want.text)
+		}
 	}
 }

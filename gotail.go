@@ -241,6 +241,7 @@ func New(cfg Config) (*App, error) {
 	pages.SetBaseURL(cfg.BaseURL)
 	// These defaults are process-wide.
 	page.UseDefaultDB(db)
+	snippet.UseDefaultDB(db)
 	page.UseDefaultCache(appCache)
 	rbac.UseDefaultCache(appCache)
 	page.SetDefaultBaseURL(cfg.BaseURL)
