@@ -279,6 +279,11 @@ func (s *Server) restoreTrashedPage(r *http.Request, e *trash.Entry, parent *uin
 	if err != nil {
 		return nil, err
 	}
+	if under != nil && under.ID != e.ParentID && !s.can(r, rbac.PermPageMove) {
+		if _, err := s.Pages.GetPage(ctx, e.ParentID); err == nil {
+			return nil, refusal.New("Your group may not move pages, so this one can only go back to where it was.")
+		}
+	}
 	back, err := s.Pages.RestorePage(ctx, e.ID, under, s.can(r, rbac.PermPagePublish))
 	if err != nil {
 		return nil, err

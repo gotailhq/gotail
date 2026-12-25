@@ -216,6 +216,24 @@ func TestARestoredPageCanGetANewPlaceAndANewAddress(t *testing.T) {
 	}
 }
 
+func TestRestoringIsNoWayToMoveAPage(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	news, other := createPage(t, env, home, "News", "news"), createPage(t, env, home, "Other", "other")
+	story := createPage(t, env, news, "Story", "story")
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermPageView, rbac.PermPageDelete)
+	entry := throwAway(t, env, env.editor, fmt.Sprint("pages/", story))
+	elsewhere := map[string]any{"parent": other}
+	if w, out := doJSON(t, env, "POST", entry+"/restore", env.editor, elsewhere); w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "may not move pages") {
+		t.Errorf("another place while the old one is there: %d %v", w.Code, out)
+	}
+	restore(t, env, env.editor, entry, nil)
+
+	entry = throwAway(t, env, env.editor, fmt.Sprint("pages/", story))
+	throwAway(t, env, env.admin, fmt.Sprint("pages/", news))
+	restore(t, env, env.editor, entry, elsewhere) // it has to go somewhere
+}
+
 func TestDeletingAPageTakesItsRedirectsAlong(t *testing.T) {
 	env := newEnv(t)
 	site, home := createTestSite(t, env)
