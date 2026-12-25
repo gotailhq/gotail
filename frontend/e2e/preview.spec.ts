@@ -209,10 +209,14 @@ test.describe("with a template", () => {
     await page.goto(`.${path}`);
     await button(page).click();
     await expect(second(page)).toHaveText("Fog");
-    const asked = page.waitForEvent("dialog");
+    let link = "";
+    // Before the click, which does not end while the window is open.
+    page.once("dialog", (dialog) => {
+      link = dialog.defaultValue();
+      void dialog.dismiss();
+    });
     await page.getByRole("button", { name: "Copy link" }).click();
-    const link = (await asked).defaultValue();
-    await (await asked).dismiss();
+    await expect.poll(() => link).not.toBe("");
     const stranger = await (await browser.newContext()).newPage();
     await stranger.goto(link);
     await expect(stranger.getByRole("heading", { level: 2 })).toHaveText("Fog");
