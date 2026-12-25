@@ -343,6 +343,33 @@ func TestTextFlattening(t *testing.T) {
 	}
 }
 
+func TestPlainTextIsIndexedAsItIs(t *testing.T) {
+	const plain = "if a <b and c> d, children < 12 pay nothing"
+	p := &idxPage{Subtitle: plain, Summary: "<p>5 &lt; 6 and 7 &gt; 6</p>"}
+	if got, want := search.PageEntry(p.GetBasePage(), p).Body, plain+" 5 < 6 and 7 > 6"; got != want {
+		t.Errorf("a page: %q, want %q", got, want)
+	}
+	snippet.ResetSnippets()
+	snippet.RegisterSnippet(&idxAuthor{})
+	reg, _ := snippet.LookupSnippet("idx_authors")
+	bio := plain
+	if got, _ := search.SnippetEntry(reg, &idxAuthor{Name: plain, Bio: &bio}); got.Title != plain || got.Body != plain {
+		t.Errorf("a snippet: %+v", got)
+	}
+	setting.ResetSettings()
+	setting.RegisterSetting(&idxSettings{})
+	settings, _ := setting.LookupSetting("idx_settings")
+	if got, _ := search.SettingEntry(settings, &idxSettings{Footer: plain}); got.Body != plain {
+		t.Errorf("a setting: %+v", got)
+	}
+	if got := search.ImageEntry(&media.Image{Title: plain, AltText: plain}); got.Title != plain || got.Body != plain {
+		t.Errorf("an image: %+v", got)
+	}
+	if got := search.DocumentEntry(&media.Document{Title: plain}); got.Title != plain {
+		t.Errorf("a document: %+v", got)
+	}
+}
+
 func TestSettingEntrySkipsEmptyRows(t *testing.T) {
 	setting.ResetSettings()
 	setting.RegisterSetting(&idxSettings{})

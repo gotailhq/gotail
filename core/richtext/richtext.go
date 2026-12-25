@@ -4,10 +4,7 @@ package richtext
 import (
 	"context"
 	"html/template"
-	"strings"
 	"sync/atomic"
-
-	"golang.org/x/net/html"
 
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/logs"
@@ -76,16 +73,5 @@ func Words(stored string) string {
 	if err != nil {
 		return ""
 	}
-	var b strings.Builder
-	tokens := html.NewTokenizer(strings.NewReader(string(shown)))
-	for tokens.Next() != html.ErrorToken {
-		if tok := tokens.Token(); tok.Type == html.TextToken {
-			b.WriteString(tok.Data)
-		} else if !inline[tok.Data] {
-			b.WriteByte(' ')
-		}
-	}
-	return strings.Join(strings.Fields(b.String()), " ")
+	return streamfield.MarkupWords(string(shown))
 }
-
-var inline = map[string]bool{"a": true, "b": true, "code": true, "em": true, "i": true, "s": true, "strong": true, "sub": true, "sup": true, "u": true}

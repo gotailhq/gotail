@@ -688,6 +688,31 @@ func TestWordsOfAStream(t *testing.T) {
 	}
 }
 
+func TestPlainTextGoesIntoTheSearchAsItIs(t *testing.T) {
+	setup(t)
+	notice := blocks.RegisterStructBlock("words_notice", blocks.StructField{Name: "text", Block: blocks.TextBlock{}})
+	wordsBlocks = []streamfield.Block{
+		notice, blocks.TextBlock{}, blocks.RawHTMLBlock{}, blocks.RichTextBlock{}, blocks.RegisterStreamBlock("words_in", blocks.TextBlock{}),
+	}
+	const plain = `if a <b and c> d, children < 12 pay nothing &amp; so on`
+	for stored, want := range map[string]string{
+		`{"type":"text","value":"` + plain + `"}`:                                                      plain,
+		`{"type":"words_notice","value":{"text":"` + plain + `"}}`:                                     plain,
+		`{"type":"words_in","value":{"items":[{"type":"text","value":"` + plain + `"}]}}`:              plain,
+		`{"type":"raw_html","value":"<p>5 &lt; 6 is <b>tr</b>ue</p><script>x()</script><p>&amp;</p>"}`: "5 < 6 is true &",
+		`{"type":"rich_text","value":"<p>5 &lt; 6</p>"}`:                                               "5 < 6",
+		`{"type":"gone","value":{"text":"<p class=\"x\">Still</p><script>x()</script>here < 12"}}`:     "Still here < 12",
+	} {
+		var s streamfield.Schema[wordsSchema]
+		if err := s.Scan(`{"items":[` + stored + `]}`); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Text(); got != want {
+			t.Errorf("the words of %s\nare  %q\nwant %q", stored, got, want)
+		}
+	}
+}
+
 // A stream that is still being written can be shown without what cannot be saved yet.
 func TestKeepValidLeavesOutUnfinishedBlocks(t *testing.T) {
 	setup(t)

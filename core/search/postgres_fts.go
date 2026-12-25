@@ -51,8 +51,10 @@ func (b *PostgresFTSBackend) prepare(tx *gorm.DB) error {
 			return err
 		}
 	}
+	// The texts are plain, but PostgreSQL would take "<b and c>" for a tag and leave it out.
 	if err := tx.Exec(fmt.Sprintf(`ALTER TABLE gotail_content_index ADD COLUMN %s tsvector GENERATED ALWAYS AS (
-		setweight(to_tsvector('%[2]s', coalesce(title, '')), 'A') || setweight(to_tsvector('%[2]s', coalesce(body_text, '')), 'B')) STORED`,
+		setweight(to_tsvector('%[2]s', translate(coalesce(title, ''), '<>', '  ')), 'A') ||
+		setweight(to_tsvector('%[2]s', translate(coalesce(body_text, ''), '<>', '  ')), 'B')) STORED`,
 		b.column, b.language)).Error; err != nil {
 		return err
 	}
@@ -64,7 +66,7 @@ func (b *PostgresFTSBackend) prepare(tx *gorm.DB) error {
 func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	var words []string
 	for _, term := range lookup.Words(query) {
-		word := "'" + strings.NewReplacer(`'`, `''`, `\`, `\\`).Replace(term) + "'" // no syntax in quotes
+		word := "'" + strings.NewReplacer(`'`, `''`, `\`, `\\`, "<", " ", ">", " ").Replace(term) + "'" // no syntax in quotes
 		if opts.Fuzzy {
 			word += ":*"
 		}

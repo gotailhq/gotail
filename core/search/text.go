@@ -2,7 +2,6 @@ package search
 
 import (
 	"reflect"
-	"regexp"
 	"strings"
 )
 
@@ -138,22 +137,5 @@ func isBookkeeping(name string) bool {
 	return false
 }
 
-var (
-	// elementContent matches a script or style element whole: its contents are not shown.
-	htmlTags       = regexp.MustCompile(`(?s)<[^>]*>`)
-	elementContent = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>.*?</(script|style)>`)
-	spaceRuns      = regexp.MustCompile(`\s+`)
-)
-
-// cleanText collapses whitespace and strips HTML, so that markup is not searchable.
-func cleanText(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	if strings.ContainsAny(s, "<>") {
-		s = elementContent.ReplaceAllString(s, " ")
-		s = htmlTags.ReplaceAllString(s, " ")
-	}
-	return strings.TrimSpace(spaceRuns.ReplaceAllString(s, " "))
-}
+// cleanText collapses whitespace.
+func cleanText(s string) string { return strings.Join(strings.Fields(s), " ") }

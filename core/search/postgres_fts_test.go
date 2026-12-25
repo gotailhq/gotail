@@ -47,7 +47,7 @@ func TestFullText(t *testing.T) {
 	b, _ := newFullText(t, "english")
 	for query, want := range map[string]int{
 		"run": 1, "tips": 2, "tips server": 2, "tips київ": 0, "НОВОСТИ": 1, "über": 1, "o'neil": 1, "c++": 1,
-		"": 0, "  ": 0, "the": 0, "&": 0, "!tips | (server) <-> :*": 2, `\'`: 0, "'": 0, "a:b": 0,
+		"": 0, "  ": 0, "the": 0, "&": 0, "!tips | (server) <-> :*": 2, `\'`: 0, "'": 0, "a:x": 0,
 	} {
 		if got := fullText(t, b, query, search.SearchOptions{}); len(got) != want {
 			t.Errorf("%q finds %d, want %d: %+v", query, len(got), want, got)
@@ -98,6 +98,20 @@ func TestFullTextInAnotherLanguage(t *testing.T) {
 	for _, language := range []string{"klingon", "x'); DROP TABLE gotail_pages; --", ""} {
 		if _, err := search.NewPostgresFTSBackend(db, language); err == nil {
 			t.Errorf("the language %q is accepted", language)
+		}
+	}
+}
+
+// PostgreSQL takes "<b and c>" for markup, and would leave it out.
+func TestFullTextFindsWhatIsBetweenAngleBrackets(t *testing.T) {
+	b, _ := newFullText(t, "english")
+	const text = "a <tenth and c> d"
+	if err := b.Index(context.Background(), search.Entry{Type: "blog.Post", ID: 4, Title: text, Body: strings.ReplaceAll(text, "tenth", "ninth")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"tenth", "ninth", "<tenth>", "a<ninth>"} {
+		if got := fullText(t, b, word, search.SearchOptions{}); len(got) != 1 {
+			t.Errorf("%q finds %+v", word, got)
 		}
 	}
 }

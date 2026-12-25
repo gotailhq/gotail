@@ -84,7 +84,9 @@ func (b RawHTMLBlock) RenderPublic(ctx context.Context) (template.HTML, error) {
 func (b RawHTMLBlock) TemplateData(ctx context.Context) (any, error) { return b.RenderPublic(ctx) }
 
 func (b RawHTMLBlock) Describe() streamfield.BlockView {
-	return streamfield.ViewOf(b, "raw_html")
+	v := streamfield.ViewOf(b, "raw_html")
+	v.Words = func(stored string) string { return streamfield.MarkupWords(rawHTMLPolicy.Sanitize(stored)) }
+	return v
 }
 
 var rawHTMLPolicy = func() *bluemonday.Policy {

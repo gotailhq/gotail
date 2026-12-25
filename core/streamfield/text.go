@@ -3,7 +3,12 @@ package streamfield
 import (
 	"encoding/json"
 	"strings"
+
+	"golang.org/x/net/html"
 )
+
+// gone is the view of a block whose type is no longer there: its texts may be HTML.
+var gone = BlockView{Words: MarkupWords}
 
 // Text returns the words a stream holds, for search indexing. It reads the stored
 // blocks and not the rendered HTML, which would need the resolvers.
@@ -15,7 +20,7 @@ func (s Schema[T]) Text() string {
 		if err := json.Unmarshal(item.Value, &value); err != nil {
 			continue
 		}
-		var view BlockView
+		view := gone
 		if block, ok := blockOf(allowed, item.Type); ok {
 			view = DescribeBlock(block)
 		}
@@ -40,10 +45,10 @@ func writeWords(b *strings.Builder, view BlockView, v any) {
 func writeValueText(b *strings.Builder, view BlockView, v any) {
 	switch val := v.(type) {
 	case string:
-		if view.Words == nil {
-			view.Words = stripMarkup
+		if view.Words != nil {
+			val = view.Words(val)
 		}
-		b.WriteString(" " + view.Words(val))
+		b.WriteString(" " + val)
 	case []any:
 		for _, item := range val {
 			writeValueText(b, view, item)
@@ -52,7 +57,7 @@ func writeValueText(b *strings.Builder, view BlockView, v any) {
 		// A nested item holds its type under "type" and its content under "value".
 		if _, isItem := val["type"]; isItem {
 			if inner, ok := val["value"]; ok {
-				var nested BlockView
+				nested := gone
 				for _, allowed := range view.Allowed {
 					if allowed.Type == val["type"] {
 						nested = allowed
@@ -83,22 +88,23 @@ func skipKey(key string) bool {
 	return false
 }
 
-func stripMarkup(s string) string {
-	if !strings.ContainsAny(s, "<>") {
-		return s
-	}
+// MarkupWords returns the words that a browser shows for HTML.
+func MarkupWords(markup string) string {
 	var b strings.Builder
-	inTag := false
-	for _, r := range s {
-		switch {
-		case r == '<':
-			inTag = true
-			b.WriteRune(' ')
-		case r == '>':
-			inTag = false
-		case !inTag:
-			b.WriteRune(r)
+	code := false
+	tokens := html.NewTokenizer(strings.NewReader(markup))
+	for tokens.Next() != html.ErrorToken {
+		switch tok := tokens.Token(); {
+		case tok.Type != html.TextToken:
+			code = tok.Type == html.StartTagToken && (tok.Data == "script" || tok.Data == "style")
+			if !inline[tok.Data] {
+				b.WriteByte(' ')
+			}
+		case !code:
+			b.WriteString(tok.Data)
 		}
 	}
-	return b.String()
+	return strings.Join(strings.Fields(b.String()), " ")
 }
+
+var inline = map[string]bool{"a": true, "b": true, "code": true, "em": true, "i": true, "s": true, "span": true, "strong": true, "sub": true, "sup": true, "u": true}
