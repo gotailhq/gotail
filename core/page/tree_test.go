@@ -3,6 +3,7 @@ package page_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -794,5 +795,31 @@ func TestReorderPageDown(t *testing.T) {
 	}
 	if child.SortOrder != 0 {
 		t.Errorf("reordering its parent moved a grandchild to position %d", child.SortOrder)
+	}
+}
+
+func TestReorderPageInAHugeSection(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	section := mustCreate(t, s, root, "archive")
+	pages := make([]page.BasePage, 12_000) // more than a statement can hold one by one
+	for i := range pages {
+		slug := fmt.Sprintf("story-%05d", i)
+		pages[i] = page.BasePage{Path: section.Path.ChildPath(slug), Depth: 2, Title: slug, Slug: slug, ContentType: "blog.BlogPostPage", SortOrder: i}
+	}
+	if err := s.DB().CreateInBatches(pages, 500).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReorderPage(ctx, &pages[11_999], 1); err != nil {
+		t.Fatal(err)
+	}
+	children, err := s.GetChildren(ctx, section.GetBasePage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range map[int]string{0: "story-00000", 1: "story-11999", 2: "story-00001", 11_999: "story-11998"} {
+		if children[i].Slug != want || children[i].SortOrder != i {
+			t.Errorf("place %d has %s with the number %d, want %s", i, children[i].Slug, children[i].SortOrder, want)
+		}
 	}
 }

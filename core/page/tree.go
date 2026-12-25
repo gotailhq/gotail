@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"gorm.io/gorm"
 
@@ -209,34 +208,37 @@ func rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix Path, depthDelta int)
 	}).Error
 }
 
+// ReorderPage gives p the place newIndex among the pages with the same parent. The first is 0,
+// and a number that is too large means the last.
 func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) error {
-	defer s.siteChanged(ctx)
-	return s.change(ctx, func(tx *gorm.DB) error {
+	err := s.change(ctx, func(tx *gorm.DB) error {
 		stored, err := readPage(tx, p.ID)
 		if err != nil {
 			return err
 		}
-		var ids []uint
-		if err := childrenWhere(tx.Model(&BasePage{}), parentPathOf(stored.Path)).Where("id <> ?", p.ID).
-			Order("sort_order, id").Pluck("id", &ids).Error; err != nil {
+		others := func() *gorm.DB {
+			return childrenWhere(tx.Model(&BasePage{}), parentPathOf(stored.Path)).Where("id <> ?", p.ID)
+		}
+		var count int64
+		if err := others().Count(&count).Error; err != nil {
 			return err
 		}
-		newIndex = min(max(newIndex, 0), len(ids))
-		ids = slices.Insert(ids, newIndex, p.ID)
-		cases := make([]string, 0, len(ids))
-		args := make([]any, 0, len(ids)*2)
-		for i, id := range ids {
-			cases = append(cases, "WHEN ? THEN ?")
-			args = append(args, id, i)
-		}
-		err = tx.Model(&BasePage{}).Where("id IN ?", ids).
-			UpdateColumn("sort_order", gorm.Expr("CASE id "+strings.Join(cases, " ")+" ELSE sort_order END", args...)).Error
+		newIndex = min(max(newIndex, 0), int(count))
+		// Numbered by the database, because a statement holds a limited number of values.
+		err = tx.Exec(`UPDATE gotail_pages SET sort_order = place + CASE WHEN place >= ? THEN 1 ELSE 0 END
+			FROM (?) AS others WHERE others.id = gotail_pages.id`,
+			newIndex, others().Select("id, ROW_NUMBER() OVER (ORDER BY sort_order, id) - 1 AS place")).Error
 		if err != nil {
 			return err
 		}
-		p.SortOrder = newIndex
-		return nil
+		return tx.Model(stored).UpdateColumn("sort_order", newIndex).Error
 	})
+	if err != nil {
+		return err
+	}
+	p.SortOrder = newIndex
+	s.siteChanged(ctx)
+	return nil
 }
 
 // DeletePage soft-deletes the page and everything below it. Without cascade it refuses a
