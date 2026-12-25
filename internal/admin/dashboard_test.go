@@ -68,7 +68,7 @@ func TestDashboardShowsOnlyWhatTheAccountMaySee(t *testing.T) {
 		want  []string
 	}{
 		"admin access only": {nil, nil},
-		"pages":             {[]rbac.Perm{rbac.PermPageView}, []string{"live_pages", "edited"}},
+		"pages":             {[]rbac.Perm{rbac.PermPageView}, []string{"live_pages", "edited", "scheduled"}},
 		"media":             {[]rbac.Perm{rbac.PermMediaView}, []string{"images", "documents"}},
 	} {
 		setGroup(t, env, "editor@test.dev", append(c.perms, rbac.PermAdminAccess)...)

@@ -228,7 +228,7 @@ func start(t *testing.T, db *gorm.DB, types ...page.PageInterface) *gotail.App {
 // adminApp is a started app, to look at its admin.
 func adminApp(t *testing.T, cfg gotail.Config) *gotail.App {
 	t.Helper()
-	cfg.DB = testutil.NewMemoryDB(t)
+	cfg.DB = testutil.NewTestDB(t)
 	cfg.SecretKey = testutil.SecretKey
 	cfg.MediaDir = t.TempDir()
 	if cfg.SiteName == "" {

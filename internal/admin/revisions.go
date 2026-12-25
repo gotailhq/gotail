@@ -166,16 +166,26 @@ func (s *Server) revisionAuthors(ctx context.Context, revs []versioning.Revision
 	return s.accountNames(ctx, ids)
 }
 
-// accountNames returns the names of accounts by id, or the address of one without a name.
 func (s *Server) accountNames(ctx context.Context, ids []uint) (map[uint]string, error) {
-	var users []struct {
-		ID                         uint
-		FirstName, LastName, Email string
-	}
-	err := s.DB.WithContext(ctx).Model(auth.NewUser()).Where("id IN ?", ids).Find(&users).Error
+	accounts, err := s.accountsOf(ctx, ids)
 	names := map[uint]string{}
-	for _, u := range users {
-		names[u.ID] = cmp.Or(strings.TrimSpace(u.FirstName+" "+u.LastName), u.Email)
+	for id, account := range accounts {
+		names[id] = nameOf(account)
 	}
 	return names, err
+}
+
+func (s *Server) accountsOf(ctx context.Context, ids []uint) (map[uint]auth.User, error) {
+	var found []auth.User
+	err := s.DB.WithContext(ctx).Model(auth.NewUser()).Where("id IN ?", ids).Find(&found).Error
+	accounts := map[uint]auth.User{}
+	for _, account := range found {
+		accounts[account.ID] = account
+	}
+	return accounts, err
+}
+
+// nameOf is the name of an account, or its address if it has none.
+func nameOf(account auth.User) string {
+	return cmp.Or(strings.TrimSpace(account.FirstName+" "+account.LastName), account.Email)
 }

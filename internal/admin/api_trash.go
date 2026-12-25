@@ -293,6 +293,16 @@ func (s *Server) restoreTrashedPage(r *http.Request, e *trash.Entry, parent *uin
 	if back.IsRenamed {
 		out["slug"] = back.Page.Slug
 	}
+	below := 0
+	for _, missed := range back.Missed {
+		if missed.PageID == e.ObjectID {
+			out["unscheduled"] = fmtTime(&missed.At)
+			auditAlso(ctx, ", after its time to go live on "+fmtTime(&missed.At))
+		} else {
+			below++
+		}
+	}
+	out["missed_below"] = below
 	return out, nil
 }
 

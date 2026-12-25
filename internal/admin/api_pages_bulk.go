@@ -26,6 +26,8 @@ type bulkPageResult struct {
 	Error   string `json:"error,omitempty"`
 	Message string `json:"message,omitempty"`
 	Trashed uint   `json:"trashed,omitempty"` // the entry in the trash
+	// Unscheduled is when the page was going to go live before this.
+	Unscheduled string `json:"unscheduled,omitempty"`
 }
 
 // bulkPageActions is what can be done to several pages at once: the permission it takes, the
@@ -105,6 +107,9 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 			if err = s.mayTouchLive(r, in.Action, base); err == nil {
 				err = action.do(s, r.Context(), obj, dest)
 			}
+			if err == nil {
+				result.Unscheduled = unscheduledAt(obj)
+			}
 			if err == nil && in.Action == "delete" {
 				result.Trashed = s.trashed(r.Context(), trash.Page, id)
 			}
@@ -124,7 +129,11 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 func (s *Server) recordBulk(r *http.Request, action string, result bulkPageResult) {
 	entry := audit.Entry{UserID: sessionUserID(r), Action: action, ObjectType: "page", ObjectID: &result.ID, Status: http.StatusOK}
 	if result.OK {
-		entry.Details = audit.Details(auditSummary(action, "page", result.Title, false), map[string]any{"result": result.Message})
+		summary := auditSummary(action, "page", result.Title, false)
+		if result.Unscheduled != "" {
+			summary += noLongerLive + result.Unscheduled
+		}
+		entry.Details = audit.Details(summary, map[string]any{"result": result.Message})
 	} else {
 		entry.Status = http.StatusUnprocessableEntity
 		entry.Details = audit.Details(auditSummary(action, "page", result.Title, true), map[string]any{"error": result.Error})

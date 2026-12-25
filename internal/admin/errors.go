@@ -54,6 +54,18 @@ func (s *Server) loadError(w http.ResponseWriter, r *http.Request, err error, wh
 // explain returns what to tell an editor about err, and the form field to blame, if any. An
 // error that was not written for editors is logged.
 func (s *Server) explain(r *http.Request, doing string, err error) (status int, text, field string) {
+	if status, text, field = reasonOf(err); status > 0 {
+		return status, text, field
+	}
+	s.logFailure(r, doing, err)
+	if status, text = s.refusedByDatabase(r.Method, err); status > 0 {
+		return status, text, ""
+	}
+	return http.StatusInternalServerError, serverFailure, ""
+}
+
+// reasonOf is what an error says to editors, or 0 when it was not written for them.
+func reasonOf(err error) (status int, text, field string) {
 	var ofHook *hooks.Refusal
 	var refused *refusal.Error
 	switch {
@@ -70,14 +82,10 @@ func (s *Server) explain(r *http.Request, doing string, err error) (status int, 
 	case notFound(err):
 		return http.StatusNotFound, "This no longer exists: it may have been deleted in the meantime.", ""
 	}
-	s.logFailure(r, doing, err)
-	if status, text := s.refusedByDatabase(r, err); status > 0 {
-		return status, text, ""
-	}
-	return http.StatusInternalServerError, serverFailure, ""
+	return 0, "", ""
 }
 
-func (s *Server) refusedByDatabase(r *http.Request, err error) (status int, text string) {
+func (s *Server) refusedByDatabase(method string, err error) (status int, text string) {
 	translator, ok := s.DB.Dialector.(gorm.ErrorTranslator)
 	for ; ok && err != nil; err = errors.Unwrap(err) {
 		known := translator.Translate(err)
@@ -85,7 +93,7 @@ func (s *Server) refusedByDatabase(r *http.Request, err error) (status int, text
 		switch {
 		case errors.Is(known, gorm.ErrDuplicatedKey):
 			return http.StatusConflict, "One of these values is already taken."
-		case errors.Is(known, gorm.ErrForeignKeyViolated) && r.Method == http.MethodDelete:
+		case errors.Is(known, gorm.ErrForeignKeyViolated) && method == http.MethodDelete:
 			return http.StatusConflict, "Something else still uses this, so it cannot be deleted."
 		case errors.Is(known, gorm.ErrForeignKeyViolated):
 			return http.StatusConflict, "Something that was chosen here does not exist."

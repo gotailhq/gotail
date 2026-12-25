@@ -46,6 +46,8 @@ func (s *Server) registerRoutes() {
 	s.api("POST", "/admin/api/pages/{id}/unpublish", s.apiPageUnpublish, rbac.PermPageUnpublish)
 	s.api("POST", "/admin/api/pages/{id}/discard", s.apiPageDiscard, rbac.PermPageEdit)
 	s.api("PUT", "/admin/api/pages/{id}/position", s.apiPagePosition, rbac.PermPageMove)
+	s.api("POST", "/admin/api/pages/{id}/schedule", s.apiPageSchedule, rbac.PermPagePublish)
+	s.api("POST", "/admin/api/pages/{id}/unschedule", s.apiPageUnschedule, rbac.PermPagePublish)
 	s.api("DELETE", "/admin/api/pages/{id}", s.apiPageDelete, rbac.PermPageDelete)
 
 	s.api("GET", "/admin/api/reviews", s.apiReviews, rbac.PermPageView)

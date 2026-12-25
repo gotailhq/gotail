@@ -109,7 +109,9 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }
 
-func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
+func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) { s.answerPage(w, r, "") }
+
+func (s *Server) answerPage(w http.ResponseWriter, r *http.Request, unscheduled string) {
 	_, obj, ok := s.loadPage(w, r)
 	if !ok {
 		return
@@ -125,14 +127,19 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "reading the review", err)
 		return
 	}
+	row := []pageRow{rowOf(draft)}
+	if err := s.addSchedules(r.Context(), row); err != nil {
+		s.fail(w, r, "reading the schedule", err)
+		return
+	}
 	fields := pageFormFields(obj)
 	changed, err := s.lastChangeOf(r.Context(), draft.ContentType, draft.ID, fields)
 	if err != nil {
 		s.fail(w, r, "reading the last change", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": fields, "version": versionOf(fields),
-		"changed": changed, "review": review, "preview": s.previewLink(obj, "") != "", "published": draft.LastPublishedAt})
+	writeJSON(w, http.StatusOK, withUnscheduled(r.Context(), H{"page": row[0], "crumbs": crumbs, "fields": fields, "version": versionOf(fields),
+		"changed": changed, "review": review, "preview": s.previewLink(obj, "") != "", "published": draft.LastPublishedAt}, unscheduled))
 }
 
 // apiPageUpdate saves raw form values keyed by field name, and answers what has become of them.
@@ -173,7 +180,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordPageRevision(r.Context(), b.ID, "Draft saved")
-	s.apiPageGet(w, r)
+	s.answerPage(w, r, unscheduledAt(obj))
 }
 
 func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
@@ -237,7 +244,7 @@ func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"message": "Page unpublished"})
+	writeJSON(w, http.StatusOK, withUnscheduled(r.Context(), H{"message": "Page unpublished"}, unscheduledAt(obj)))
 }
 
 // apiPageDelete removes the page and its subtree, and answers with its entry in the trash.

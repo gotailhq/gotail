@@ -122,7 +122,7 @@ func (s *Server) reviewAction(w http.ResponseWriter, r *http.Request, act func(c
 		s.fail(w, r, "reading the review", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"review": review})
+	writeJSON(w, http.StatusOK, withUnscheduled(r.Context(), H{"review": review}, unscheduledAt(obj)))
 }
 
 func (s *Server) apiPageReviews(w http.ResponseWriter, r *http.Request) {
@@ -174,27 +174,18 @@ func (s *Server) reviewedPages(ctx context.Context, reviews []page.Review) ([]re
 	for i, review := range reviews {
 		ids[i] = review.PageID
 	}
-	pages, err := s.Pages.GetPages(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
 	views, err := s.reviewViews(ctx, reviews)
 	if err != nil {
 		return nil, err
 	}
-	found, rows := []page.BasePage{}, []pageRow{}
-	out := []reviewedPage{}
+	requests := map[uint]reviewView{}
 	for i, id := range ids {
-		if p, ok := pages[id]; ok {
-			found, rows = append(found, p), append(rows, rowOf(&p))
-			out = append(out, reviewedPage{Request: views[i]})
-		}
+		requests[id] = views[i]
 	}
-	if err := s.addLocations(ctx, found, rows); err != nil {
-		return nil, err
+	rows, err := s.placedRows(ctx, ids)
+	out := make([]reviewedPage, len(rows))
+	for i, row := range rows {
+		out[i] = reviewedPage{row, requests[row.ID]}
 	}
-	for i := range out {
-		out[i].pageRow = rows[i]
-	}
-	return out, nil
+	return out, err
 }

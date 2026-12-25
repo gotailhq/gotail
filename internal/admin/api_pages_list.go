@@ -23,6 +23,8 @@ type pageRow struct {
 	// Location names the pages above it, set only in the flat listing.
 	Location string `json:"location,omitempty"`
 	Review   string `json:"review,omitempty"` // "waiting", or "rejected" when it was sent back
+	// Schedule is filled in by addSchedules.
+	Schedule *scheduleView `json:"schedule,omitempty"`
 }
 
 // apiPagesList lists one level of the page tree: the children of parent_id, or the top
@@ -81,6 +83,10 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "listing the reviews", err)
 		return
 	}
+	if err := s.addSchedules(ctx, rows); err != nil {
+		s.fail(w, r, "listing the schedules", err)
+		return
+	}
 	out := H{"rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
 	if flat {
 		err = s.addLocations(ctx, pages, rows)
@@ -107,6 +113,21 @@ func rowOf(p *page.BasePage) pageRow {
 		NumChild:              p.NumChild,
 		TakesPages:            len(page.ChildTypes(p.ContentType)) > 0,
 	}
+}
+
+// placedRows returns the pages that are still there, in the order of ids, with their locations.
+func (s *Server) placedRows(ctx context.Context, ids []uint) ([]pageRow, error) {
+	pages, err := s.Pages.GetPages(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	found, rows := []page.BasePage{}, []pageRow{}
+	for _, id := range ids {
+		if p, ok := pages[id]; ok {
+			found, rows = append(found, p), append(rows, rowOf(&p))
+		}
+	}
+	return rows, s.addLocations(ctx, found, rows)
 }
 
 func (s *Server) addLocations(ctx context.Context, pages []page.BasePage, rows []pageRow) error {

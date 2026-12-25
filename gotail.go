@@ -54,6 +54,7 @@ type App struct {
 	ownsDB     bool
 	open       context.Context // until Close
 	close      context.CancelFunc
+	stopJobs   func() // ends what StartJobs has started
 	setupDone  atomic.Bool
 	publicSite atomic.Bool
 }
@@ -168,6 +169,7 @@ func New(cfg Config) (*App, error) {
 		app.logger = logs.WarningsOnly(slog.Default())
 	}
 	app.open, app.close = context.WithCancel(context.Background())
+	app.stopJobs = func() {}
 	react.Frames = app.previewOrigins
 	app.warnSecretKey(cfg.SecretKey)
 	running.Store(app)
@@ -176,6 +178,7 @@ func New(cfg Config) (*App, error) {
 
 // Close stops background jobs and closes the database, unless the project passed it in.
 func (a *App) Close() error {
+	a.stopJobs()
 	a.close()
 	if !a.ownsDB {
 		return nil

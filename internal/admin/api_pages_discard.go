@@ -17,5 +17,5 @@ func (s *Server) apiPageDiscard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordPageRevision(ctx, base.ID, "Draft discarded")
-	writeJSON(w, http.StatusOK, H{"message": "Draft discarded"})
+	writeJSON(w, http.StatusOK, withUnscheduled(ctx, H{"message": "Draft discarded"}, unscheduledAt(obj)))
 }

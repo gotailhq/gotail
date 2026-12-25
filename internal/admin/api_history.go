@@ -22,7 +22,7 @@ type history struct {
 	live        bool
 	fields      []FieldView // of the content as it is now
 	published   func() (map[string]any, error)
-	restore     func(content map[string]any) error
+	restore     func(content map[string]any) (unscheduled string, err error)
 	record      func(comment string)
 }
 
@@ -60,8 +60,11 @@ func (s *Server) pageHistory(w http.ResponseWriter, r *http.Request) (history, b
 			}
 			return contentSnapshot(pageFormFields(online)), nil
 		},
-		restore: func(content map[string]any) error { return s.restorePage(r, obj, content) },
-		record:  func(comment string) { s.recordPageRevision(ctx, p.ID, comment) },
+		restore: func(content map[string]any) (string, error) {
+			err := s.restorePage(r, obj, content)
+			return unscheduledAt(obj), err
+		},
+		record: func(comment string) { s.recordPageRevision(ctx, p.ID, comment) },
 	}, true
 }
 
@@ -85,7 +88,7 @@ func (s *Server) snippetHistory(w http.ResponseWriter, r *http.Request) (history
 		live:        true,
 		fields:      fields,
 		published:   func() (map[string]any, error) { return contentSnapshot(fields), nil },
-		restore:     func(content map[string]any) error { return s.restoreSnippet(r, reg, inst, content) },
+		restore:     func(content map[string]any) (string, error) { return "", s.restoreSnippet(r, reg, inst, content) },
 		record:      func(comment string) { s.recordSnippetRevision(r.Context(), reg, id, comment) },
 	}, true
 }
@@ -208,11 +211,12 @@ func (s *Server) apiRevisionRestore(of historyOf) http.HandlerFunc {
 			s.fail(w, r, "reading a version", err)
 			return
 		}
-		if err := h.restore(content); err != nil {
+		unscheduled, err := h.restore(content)
+		if err != nil {
 			s.saveError(w, r, err)
 			return
 		}
 		h.record(fmt.Sprintf("Restored version #%d", rev.ID))
-		writeJSON(w, http.StatusOK, H{"message": "Version restored"})
+		writeJSON(w, http.StatusOK, withUnscheduled(r.Context(), H{"message": "Version restored"}, unscheduled))
 	}
 }

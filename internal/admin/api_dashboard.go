@@ -38,6 +38,10 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out["edited"] = edited
+		if out["scheduled"], err = s.scheduledPages(ctx); err != nil {
+			s.fail(w, r, "reading what goes live next", err)
+			return
+		}
 	}
 	if s.can(r, rbac.PermMediaView) {
 		counted["images"] = s.DB.Model(media.NewImage())
@@ -108,14 +112,21 @@ func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := []editedPage{}
+	rows, saves := []pageRow{}, []versioning.Revision{}
 	for _, rev := range revs {
 		if p, ok := pages[rev.ObjectID]; ok && len(rows) < 5 {
-			rows = append(rows, editedPage{rowOf(&p), authors[rev.CreatedBy], fmtTime(&rev.CreatedAt)})
+			rows, saves = append(rows, rowOf(&p)), append(saves, rev)
 			delete(pages, rev.ObjectID)
 		}
 	}
-	return rows, nil
+	if err := s.addSchedules(ctx, rows); err != nil {
+		return nil, err
+	}
+	edited := make([]editedPage, len(rows))
+	for i, row := range rows {
+		edited[i] = editedPage{row, authors[saves[i].CreatedBy], fmtTime(&saves[i].CreatedAt)}
+	}
+	return edited, nil
 }
 
 type editedEntry struct {

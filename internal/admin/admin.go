@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -62,8 +64,10 @@ type Server struct {
 	audit       *audit.Store
 	hasTrash    bool
 	loginLimits *ratelimit.Limiter
-	setupMu     sync.Mutex // held while a superuser is created, so that the token works once
-	setupToken  string     // one-time first-admin setup token; empty disables /admin/setup
+	setupMu     sync.Mutex                // held while a superuser is created, so that the token works once
+	setupToken  string                    // one-time first-admin setup token; empty disables /admin/setup
+	jobs        atomic.Pointer[time.Time] // see JobsRunSince
+	Publishing  sync.WaitGroup            // of PublishDue, which goes on while a signal takes long
 }
 
 // NewServer builds the admin and the tables of its groups. It panics when the database refuses them.

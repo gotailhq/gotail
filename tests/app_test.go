@@ -405,7 +405,7 @@ func TestALoggerOfYourOwnGetsEverything(t *testing.T) {
 	defer hooks.Reset()
 
 	project := startProject(t, gotail.Config{
-		DB: testutil.NewMemoryDB(t), SecretKey: "short",
+		DB: testutil.NewTestDB(t), SecretKey: "short",
 		Logger:  slog.New(slog.NewTextHandler(&logged, nil)),
 		Cache:   noCounters{cache.NewMemory()},
 		Storage: stuckStorage{media.NewLocalBackend("media")},

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -37,6 +38,7 @@ func (a *App) RunWith(addr string, handler http.Handler) error {
 		return err
 	}
 	a.StartJobs()
+	defer a.stopJobs()
 	link := a.setupLink(addr)
 	a.printStartup(os.Stdout, addr)
 	if link != "" {
@@ -105,28 +107,55 @@ func (a *App) setupLink(addr string) string {
 	return a.publicBase(addr) + "/admin/setup?token=" + token
 }
 
-// StartJobs removes what is too old, at once and then daily until Close: entries of the audit
-// log, what is in the trash bin, revisions and sessions that have ended. Run calls it; an app that
-// serves Handler itself must do so too.
+// StartJobs does until Close what nobody has to press a button for. It publishes pages at the
+// time that was set for them, and once a day it removes what is too old: entries of the audit
+// log, what is in the trash bin, revisions and sessions that have ended. Run calls it; an app
+// that serves Handler itself must do so too, after Setup.
 func (a *App) StartJobs() {
-	a.cleanUp() // not in the goroutine: callers may rely on the first pass being done
-	go func() {
-		daily := time.NewTicker(24 * time.Hour)
-		defer daily.Stop()
-		for {
-			select {
-			case <-a.open.Done():
-				return
-			case <-daily.C:
-				a.cleanUp()
+	ctx, stop := context.WithCancel(a.open)
+	a.cleanUp(ctx) // not in the goroutine: callers may rely on the first pass being done
+	var jobs sync.WaitGroup
+	jobs.Go(func() { repeat(ctx, 24*time.Hour, a.cleanUp) })
+	if a.adminSrv != nil {
+		a.adminSrv.JobsRunSince(time.Now())
+		jobs.Go(func() {
+			a.adminSrv.PublishDue(ctx) // what was due while the program was not running
+			repeat(ctx, 10*time.Second, a.adminSrv.PublishDue)
+		})
+	}
+	a.stopJobs = sync.OnceFunc(func() {
+		stop()
+		ended := make(chan struct{})
+		go func() {
+			defer close(ended)
+			jobs.Wait()
+			if a.adminSrv != nil {
+				a.adminSrv.Publishing.Wait() // a page is published with its signals, its history and the audit log
 			}
+		}()
+		select {
+		case <-ended:
+		case <-time.After(30 * time.Second): // a signal hangs
 		}
-	}()
+	})
 }
 
-func (a *App) cleanUp() {
+func repeat(ctx context.Context, every time.Duration, job func(context.Context)) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			job(ctx)
+		}
+	}
+}
+
+func (a *App) cleanUp(ctx context.Context) {
 	remove := func(what string, old func(context.Context) (int64, error)) {
-		ctx, cancel := context.WithTimeout(a.open, 30*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		n, err := old(ctx)
 		if err != nil {

@@ -21,6 +21,7 @@ type auditState struct {
 	kind, name string // the object, such as "page" and its title
 	objectID   uint
 	summary    string
+	also       string // what the action has done besides, at the end of the summary
 	details    map[string]any
 	objectType string // instead of the one of the route
 	recorded   bool   // a row was already written where the event happened
@@ -55,9 +56,16 @@ func auditObject(r *http.Request, kind string, id uint, name string) {
 	}
 }
 
+func auditAlso(ctx context.Context, what string) {
+	if st, _ := ctx.Value(auditStateKey).(*auditState); st != nil {
+		st.also = what
+	}
+}
+
 var auditVerbs = map[string]string{
 	"create": "Created", "update": "Changed", "delete": "Deleted", "upload": "Uploaded",
 	"publish": "Published", "unpublish": "Unpublished", "move": "Moved",
+	"schedule": "Scheduled", "unschedule": "Cancelled the schedule of",
 	"submit": "Asked for a review of", "withdraw": "Withdrew the review of", "approve": "Approved", "reject": "Sent back",
 	"restore": "Restored an earlier version of", "reorder": "Reordered", "discard": "Discarded the draft of",
 	"trash_bin.restore": "Restored from the trash bin:", "trash_bin.delete": "Deleted for good:",
@@ -118,7 +126,7 @@ func (s *Server) audited(next http.Handler) http.Handler {
 		}
 		status := wrapped.Status()
 		if st.summary == "" && st.name != "" {
-			st.summary = auditSummary(action, st.kind, st.name, status >= 400)
+			st.summary = auditSummary(action, st.kind, st.name, status >= 400) + st.also
 		}
 		entry := audit.Entry{
 			UserID: sessionUserID(r), Action: action, ObjectType: cmp.Or(st.objectType, objectType), Status: status, Details: audit.Details(st.summary, st.details),
@@ -140,6 +148,8 @@ var routeActions = map[string]string{
 	"/admin/api/pages/{id}/unpublish":                            "page.unpublish",
 	"/admin/api/pages/{id}/position":                             "page.reorder",
 	"/admin/api/pages/{id}/discard":                              "page.discard",
+	"/admin/api/pages/{id}/schedule":                             "page.schedule",
+	"/admin/api/pages/{id}/unschedule":                           "page.unschedule",
 	"/admin/api/pages/{id}/submit":                               "page.submit",
 	"/admin/api/pages/{id}/withdraw":                             "page.withdraw",
 	"/admin/api/pages/{id}/approve":                              "page.approve",
