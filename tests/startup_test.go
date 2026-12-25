@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/tables"
 	"gotail.org/internal/testutil"
 )
 
@@ -468,7 +470,7 @@ func TestARouterInFront(t *testing.T) {
 	}
 	addr := l.Addr().String()
 	l.Close()
-	app := adminExtrasApp(t, gotail.Config{})
+	app := adminApp(t, gotail.Config{})
 	front := http.NewServeMux()
 	front.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "mine") })
 	front.Handle("/admin/", app.Handler())
@@ -496,5 +498,78 @@ func TestARouterInFront(t *testing.T) {
 		if framed := res.Header.Get("X-Frame-Options"); path != "/admin/api/me" && framed != "" {
 			t.Errorf("%s: only %q may show it in a frame", path, framed)
 		}
+	}
+}
+
+func TestThePrintedAddressIsTheBaseURL(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	app := adminApp(t, gotail.Config{BaseURL: "https://example.com/"})
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := os.Stdout
+	os.Stdout = write
+	go app.Run(addr)
+	lines := bufio.NewScanner(read)
+	var printed []string
+	for len(printed) < 3 && lines.Scan() {
+		printed = append(printed, lines.Text())
+	}
+	os.Stdout = screen
+	if got := strings.Join(printed, "\n"); !strings.Contains(got, "the admin is at https://example.com/admin/\n") || !strings.Contains(got, " at https://example.com/admin/setup?token=") {
+		t.Errorf("the app prints\n%s", got)
+	}
+}
+
+func TestOwnTablesAreComplete(t *testing.T) {
+	page.ResetPageTypes()
+	db := testutil.NewTestDB(t)
+	app, err := gotail.New(gotail.Config{DB: db, SecretKey: testutil.SecretKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Setup()
+	there, err := db.Migrator().GetTables()
+	if err != nil {
+		t.Fatal(err)
+	}
+	there = slices.DeleteFunc(there, func(name string) bool { return strings.HasPrefix(name, "sqlite_") })
+	slices.Sort(there)
+	own := tables.Own()
+	slices.Sort(own)
+	if !slices.Equal(there, own) {
+		t.Errorf("the database has %v\nand tables.Own says %v", there, own)
+	}
+	for _, name := range own {
+		if !strings.HasPrefix(name, "gotail_") {
+			t.Errorf("another program may have a table %s in the same database", name)
+		}
+		indexes, err := db.Migrator().GetIndexes(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, index := range indexes {
+			if !strings.Contains(index.Name(), "gotail_") {
+				t.Errorf("another program may have an index %s in the same database", index.Name())
+			}
+		}
+	}
+}
+
+// An older Raspberry Pi has 32 bits, and a number that is too large for them does not compile.
+func TestItCompilesFor32BitSystems(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the first time this compiles everything for another system")
+	}
+	build := exec.Command("go", "build", "./...")
+	build.Dir, build.Env = "..", append(os.Environ(), "GOOS=linux", "GOARCH=arm", "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

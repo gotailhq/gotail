@@ -513,7 +513,7 @@ func TestRunReportsATakenAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	app := adminExtrasApp(t, gotail.Config{})
+	app := adminApp(t, gotail.Config{})
 	if err := app.Run(l.Addr().String()); err == nil {
 		t.Error("Run gave no error for an address in use")
 	}

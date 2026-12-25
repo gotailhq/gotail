@@ -20,6 +20,17 @@ func PreviewHeaders(h http.Header) {
 	}
 }
 
+// MarkPreviews is also for the routes of the project: one may show a preview, or answer a
+// front end that does.
+func MarkPreviews(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := page.PreviewAsked(r.URL); ok {
+			PreviewHeaders(w.Header())
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // previewWriter puts these headers on whatever a page answers, and stops a redirect, which
 // would leave the preview.
 type previewWriter struct {

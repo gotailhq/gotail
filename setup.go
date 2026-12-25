@@ -1,21 +1,30 @@
 package gotail
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
 	"gotail.org/core/page"
+	"gotail.org/core/rbac"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/admin"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/migrate"
+	"gotail.org/internal/site"
+	"gotail.org/internal/spa"
+	"gotail.org/internal/tables"
 )
 
 // RegisterPageType registers a page type. All types have to be registered before Setup.
@@ -35,6 +44,28 @@ func (a *App) RegisterSetting(s setting.SettingInterface) {
 	a.beforeSetup("RegisterSetting", s)
 	setting.RegisterSetting(s)
 }
+
+// RegisterAdminRoute mounts h under /admin/api/ext/<name>/, for accounts that have perm. name is one
+// path segment. "POST <name>" answers that method only, which is right for whatever changes something.
+func (a *App) RegisterAdminRoute(name string, perm rbac.Perm, h http.Handler) {
+	if a.adminSrv != nil {
+		a.adminSrv.HandleExtension(name, perm, h)
+		return
+	}
+	a.extRoutes = append(a.extRoutes, extRoute{name: name, perm: perm, handler: h})
+}
+
+type extRoute struct {
+	name    string
+	perm    rbac.Perm
+	handler http.Handler
+}
+
+// RegisterAdminScript loads script on every admin page. name is its file name.
+func (a *App) RegisterAdminScript(name string, script []byte) { a.react.AddScript(name, script) }
+
+// RegisterAdminStyle is RegisterAdminScript for a style sheet.
+func (a *App) RegisterAdminStyle(name string, style []byte) { a.react.AddStyle(name, style) }
 
 func (a *App) beforeSetup(name string, v any) {
 	if a.setupDone.Load() {
@@ -56,7 +87,7 @@ func (a *App) Setup() {
 }
 
 func (a *App) setup() error {
-	if err := checkTables(); err != nil {
+	if err := tables.Check(); err != nil {
 		return err
 	}
 	var models []any
@@ -78,12 +109,20 @@ func (a *App) setup() error {
 		return err
 	}
 
-	a.watchContentForSearch()
-	a.rebuildSearchIndex()
+	a.search.Watch(a.open)
+	a.fillSearch()
 
 	a.mountAdmin()
 	a.mountPublicSite()
 	return nil
+}
+
+func (a *App) fillSearch() {
+	ctx, cancel := context.WithTimeout(a.open, 10*time.Minute)
+	defer cancel()
+	if err := a.search.Fill(ctx); err != nil {
+		a.logger.Error("gotail: building the search index", "error", err)
+	}
 }
 
 // ensureRootAndSite gives an empty page tree its abstract root, a published homepage and
@@ -157,4 +196,102 @@ func hostFromBaseURL(baseURL string) string {
 		return u.Hostname()
 	}
 	return "localhost"
+}
+
+// mountAdmin mounts the JSON API of the admin, and the React app that uses it.
+func (a *App) mountAdmin() {
+	options := admin.Options{
+		Mux:       a.mux,
+		DB:        a.db,
+		Sessions:  a.sessions,
+		Enforcer:  a.enforcer,
+		Pages:     a.pages,
+		Media:     a.mediaStore,
+		Search:    a.search,
+		Redirects: a.Redirects(),
+		Logger:    a.logger,
+		SiteName:  a.cfg.SiteName,
+		// Over plain HTTP a browser would not send a Secure cookie back.
+		SecureCookies:         strings.HasPrefix(strings.ToLower(a.cfg.BaseURL), "https://"),
+		DisableAudit:          a.cfg.DisableAudit,
+		RevisionMax:           a.cfg.RevisionMaxPerObject,
+		LoginRateLimitMax:     a.cfg.LoginRateLimitMax,
+		DisableLoginRateLimit: a.cfg.DisableLoginRateLimit,
+	}
+	if a.previewAt != nil {
+		options.PreviewURL = a.previewOf
+	}
+	a.adminSrv = admin.NewServer(options)
+	for _, r := range a.extRoutes {
+		a.adminSrv.HandleExtension(r.name, r.perm, r.handler)
+	}
+	a.extRoutes = nil
+
+	a.mux.Handle("/admin/", a.react)
+	a.mux.Handle("/admin", a.react)
+}
+
+// mountPublicSite always mounts media and static files. It mounts pages, the sitemap and
+// robots.txt only when a registered page type has a template.
+func (a *App) mountPublicSite() {
+	h := site.New(site.Options{
+		DB:        a.db,
+		Pages:     a.pages,
+		Media:     a.mediaStore,
+		StaticDir: a.cfg.StaticDir,
+		Embed:     a.cfg.Embed,
+		Funcs:     a.cfg.TemplateFuncs,
+		Favicon:   spa.Favicon(),
+		Redirects: a.Redirects(),
+		Cache:     a.appCache,
+		Logger:    a.logger,
+		Visits:    a.newVisit,
+	})
+	if page.AnyPublicTemplate() {
+		h.Register(a.mux)
+		a.publicSite.Store(true)
+	} else {
+		h.RegisterAssets(a.mux)
+	}
+	site.UseDefault(h)
+	resolvers := h.Resolvers()
+	resolvers.Context = a.blockContext
+	streamfield.SetDefaultResolvers(resolvers) // process-wide: what a template prints has no request context
+}
+
+// previewOf is Config.PreviewURL for a page. A path is one of the site that the page is on.
+// Only a route in Mux is wherever the admin is.
+func (a *App) previewOf(p *page.BasePage) *url.URL {
+	if a.previewAt.Host != "" || a.cfg.BaseURL == "" || a.hasPreviewRoute() {
+		return a.previewAt
+	}
+	origin := cmp.Or(p.Site().Origin, strings.TrimRight(a.cfg.BaseURL, "/"))
+	at, err := url.Parse(origin + a.previewAt.String())
+	if err != nil {
+		return a.previewAt
+	}
+	return at
+}
+
+// previewOrigins are the addresses besides the admin's own that it shows previews from.
+func (a *App) previewOrigins() []string {
+	if a.previewAt == nil {
+		return nil
+	}
+	if a.previewAt.Host != "" {
+		return []string{a.cfg.PreviewURL}
+	}
+	if a.cfg.BaseURL == "" || a.hasPreviewRoute() {
+		return nil
+	}
+	origins, err := a.pages.Origins(context.Background())
+	if err != nil {
+		a.logger.Error("gotail: reading the sites for previews", "error", err)
+	}
+	return append(origins, a.cfg.BaseURL)
+}
+
+func (a *App) hasPreviewRoute() bool {
+	_, route := a.mux.Handler(&http.Request{Method: http.MethodGet, URL: a.previewAt})
+	return route != "" && (route != "/" || !a.publicSite.Load())
 }

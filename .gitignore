@@ -3,7 +3,7 @@
 *.exe.*
 bin/
 dist/
-# The compiled admin SPA bundle is committed: gotail/web.go embeds it via
+# The compiled admin SPA bundle is committed: frontend/frontend.go embeds it via
 # go:embed so a plain `go build` yields the complete single binary.
 !frontend/dist/
 

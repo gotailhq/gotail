@@ -11,7 +11,7 @@ import type { FieldView, PageRow } from "./types";
 // Runs before the admin's own code, like the scripts of a project.
 const early = await vi.hoisted(async () => {
   const { readFileSync } = await import("node:fs");
-  new Function(/adminBootstrap = `([^`]+)`/.exec(readFileSync("../admin_assets.go", "utf8"))![1])();
+  new Function(/bootstrap = `([^`]+)`/.exec(readFileSync("../internal/spa/added.go", "utf8"))![1])();
   const g = (window as any).gotailAdmin;
   const ready = vi.fn();
   g.ready(ready);

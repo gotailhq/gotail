@@ -21,7 +21,7 @@ export type User = {
 
 type Me = { user: User; site_name: string; has_pages?: boolean; max_upload_size?: number };
 
-// The server writes the site's name into index.html (Go: theShell in web.go), because the
+// The server writes the site's name into index.html (Go: internal/spa), because the
 // sign-in screen needs it before /me can answer. Vite's dev server leaves it empty.
 function shellSiteName(): string {
   return document.querySelector('meta[name="gotail-site"]')?.getAttribute("content")?.trim() ?? "";

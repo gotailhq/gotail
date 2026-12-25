@@ -1,4 +1,5 @@
-package gotail
+// Package tables knows which tables GoTail has, and which its project may not use.
+package tables
 
 import (
 	"fmt"
@@ -18,7 +19,8 @@ import (
 	"gotail.org/internal/migrate"
 )
 
-func ownTables() []string {
+// Own are the tables of GoTail itself.
+func Own() []string {
 	return []string{
 		"gotail_audit_log", "gotail_content_index", "gotail_pages", "gotail_page_drafts", "gotail_page_previews",
 		"gotail_page_reviews", "gotail_redirects",
@@ -27,8 +29,8 @@ func ownTables() []string {
 	}
 }
 
-// tableOfRef returns the table that a field of type t refers to, or "".
-func tableOfRef(t reflect.Type) string {
+// Of returns the table that a field of type t refers to, or "".
+func Of(t reflect.Type) string {
 	if t.Kind() != reflect.Uint {
 		return ""
 	}
@@ -43,10 +45,10 @@ func tableOfRef(t reflect.Type) string {
 	return ""
 }
 
-// checkTables refuses a table that two kinds of content would share.
-func checkTables() error {
+// Check refuses a table that two kinds of content would share.
+func Check() error {
 	owners := map[string]string{}
-	for _, table := range ownTables() {
+	for _, table := range Own() {
 		owners[table] = "gotail itself"
 	}
 	for _, reg := range snippet.AllSnippets() {
@@ -75,7 +77,8 @@ func claim(owners map[string]string, table, owner string) error {
 	return nil
 }
 
-func migrateCore(db *gorm.DB) error {
+// Migrate brings the tables of GoTail itself up to date.
+func Migrate(db *gorm.DB) error {
 	for _, m := range []any{
 		media.ImagePrototype(), // the built-in images table, or the project's model
 		&media.StoredRendition{},

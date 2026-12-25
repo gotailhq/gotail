@@ -225,8 +225,8 @@ func start(t *testing.T, db *gorm.DB, types ...page.PageInterface) *gotail.App {
 	return app
 }
 
-// adminExtrasApp builds a started app whose admin shell can be served.
-func adminExtrasApp(t *testing.T, cfg gotail.Config) *gotail.App {
+// adminApp is a started app, to look at its admin.
+func adminApp(t *testing.T, cfg gotail.Config) *gotail.App {
 	t.Helper()
 	cfg.DB = testutil.NewMemoryDB(t)
 	cfg.SecretKey = testutil.SecretKey

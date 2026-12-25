@@ -2,9 +2,11 @@ package gotail
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"strings"
 
 	"github.com/glebarez/sqlite"
@@ -114,6 +116,20 @@ func (c Config) database() (*gorm.DB, error) {
 	return gorm.Open(sqlite.Open("gotail.db"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
+}
+
+// previewAt reads PreviewURL: a whole address, or a path of the site. nil means none.
+func (c Config) previewAt() (*url.URL, error) {
+	if c.PreviewURL == "" {
+		return nil, nil
+	}
+	at, err := url.Parse(c.PreviewURL)
+	whole := err == nil && at.Host != "" && (at.Scheme == "http" || at.Scheme == "https")
+	if !whole && (err != nil || at.Scheme != "" || at.Host != "" || !strings.HasPrefix(at.Path, "/")) {
+		return nil, fmt.Errorf("gotail: Config.PreviewURL is %q; it has to be an address such as "+
+			"https://example.com/preview, or a path such as /preview", c.PreviewURL)
+	}
+	return at, nil
 }
 
 // SecretKeyMinLength is the key length below which New logs a warning.

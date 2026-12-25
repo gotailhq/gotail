@@ -1,4 +1,4 @@
-// What a script can add to the admin (Go: admin_assets.go). The bootstrap script there defines
+// What a script can add to the admin (Go: internal/spa/added.go). The bootstrap script there defines
 // window.gotailAdmin and queues the calls that install then repeats.
 
 import * as React from "react";

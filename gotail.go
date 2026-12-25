@@ -21,6 +21,7 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
+	"gotail.org/core/redirect"
 	"gotail.org/core/richtext"
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
@@ -28,7 +29,8 @@ import (
 	"gotail.org/internal/admin"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/migrate"
-	"gotail.org/internal/site"
+	"gotail.org/internal/spa"
+	"gotail.org/internal/tables"
 	"gotail.org/internal/together"
 )
 
@@ -43,17 +45,15 @@ type App struct {
 	mediaStore *media.Store
 	search     *search.Indexer
 	appCache   cache.Cache
-	extras     *adminExtras
-	// extRoutes are extension routes registered before Setup.
-	extRoutes  []extRoute
+	react      *spa.App
 	adminSrv   *admin.Server
-	siteH      *site.Handler
+	extRoutes  []extRoute // registered before Setup
 	logger     *slog.Logger
 	previewAt  *url.URL // Config.PreviewURL, or nil
 	ownsDB     bool
-	stopAudit  chan struct{} // closes to stop the audit retention job
+	open       context.Context // until Close
+	close      context.CancelFunc
 	setupDone  atomic.Bool
-	closed     atomic.Bool
 	publicSite atomic.Bool
 }
 
@@ -94,18 +94,17 @@ func New(cfg Config) (*App, error) {
 	if cfg.DB, err = cfg.database(); err != nil {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
-	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, tableOfRef)); err != nil {
+	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, tables.Of)); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 	// PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
 	db := cfg.DB.Session(&gorm.Session{QueryFields: true})
 
-	if err := migrate.OneAtATime(db, func() error { return migrateCore(db) }); err != nil {
+	if err := migrate.OneAtATime(db, func() error { return tables.Migrate(db) }); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 
 	sessions := auth.NewStore(db, cfg.SecretKey, 0)
-	enforcer := rbac.NewEnforcer()
 	appCache := cfg.Cache
 	if appCache == nil {
 		appCache = cache.NewMemory()
@@ -133,12 +132,14 @@ func New(cfg Config) (*App, error) {
 		searchBackend = search.NewSimpleBackend(db)
 	}
 
-	extras := newAdminExtras(cfg.Debug)
+	react := spa.New(spa.Brand{Site: cfg.SiteName, Name: cfg.AdminName, Logo: cfg.AdminLogo}, cfg.Debug)
 	if cfg.RichText != nil {
-		extras.registerEditor(cfg.RichText.Editor())
+		script, style := cfg.RichText.Editor()
+		react.AddScript("rich-text.js", script)
+		react.AddStyle("rich-text.css", style)
 	}
-	extras.addURLs(cfg.AdminScripts, cfg.AdminStyles)
-	extras.images = []string{mediaStore.FileURL("image"), cfg.AdminLogo}
+	react.AddURLs(cfg.AdminScripts, cfg.AdminStyles)
+	react.Images = []string{mediaStore.FileURL("image"), cfg.AdminLogo}
 
 	app := &App{
 		cfg:        cfg,
@@ -146,16 +147,22 @@ func New(cfg Config) (*App, error) {
 		db:         db,
 		mux:        http.NewServeMux(),
 		sessions:   sessions,
-		enforcer:   enforcer,
+		enforcer:   rbac.NewEnforcer(),
 		pages:      pages,
 		mediaStore: mediaStore,
 		search:     search.NewIndexer(pages, searchBackend),
 		appCache:   appCache,
-		extras:     extras,
+		react:      react,
 		previewAt:  previewAt,
-		logger:     cmp.Or(cfg.Logger, defaultLogger(cfg.Debug)),
+		logger:     cfg.Logger,
 	}
-	extras.frames = app.previewOrigins
+	if app.logger == nil && cfg.Debug {
+		app.logger = slog.Default()
+	} else if app.logger == nil {
+		app.logger = logs.WarningsOnly(slog.Default())
+	}
+	app.open, app.close = context.WithCancel(context.Background())
+	react.Frames = app.previewOrigins
 	app.warnSecretKey(cfg.SecretKey)
 	running.Store(app)
 	return app, nil
@@ -163,11 +170,7 @@ func New(cfg Config) (*App, error) {
 
 // Close stops background jobs and closes the database, unless the project passed it in.
 func (a *App) Close() error {
-	a.closed.Store(true)
-	if a.stopAudit != nil {
-		close(a.stopAudit)
-		a.stopAudit = nil
-	}
+	a.close()
 	if !a.ownsDB {
 		return nil
 	}
@@ -186,37 +189,62 @@ func (a *App) Pages() *page.Store { return a.pages }
 // Media is the library of images and documents.
 func (a *App) Media() *media.Store { return a.mediaStore }
 
+// Search finds content, for a search page of your own. Everything saved in the admin and
+// every page is indexed already; index what else your own code saves with its Index.
+func (a *App) Search() *search.Indexer { return a.search }
+
 // Mux returns the app's router, for the project's own routes:
 //
 //	app.Mux().HandleFunc("GET /api/articles/{id}", getArticle)
 func (a *App) Mux() *http.ServeMux { return a.mux }
 
+// Redirects returns the redirect store, or nil when Config.DisableRedirects is set.
+func (a *App) Redirects() *redirect.Store {
+	if a.cfg.DisableRedirects {
+		return nil
+	}
+	return redirect.NewStore(a.db)
+}
+
+// SiteRoot returns the default site and the page that serves "/" for it. A project with
+// several sites uses page.Store.SiteForHost instead.
+func (a *App) SiteRoot(ctx context.Context) (*page.Site, *page.BasePage, error) {
+	site, err := a.pages.FindDefaultSite(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	root, err := a.pages.GetPage(ctx, site.RootPageID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return site, root, nil
+}
+
+// HasPublicSite reports whether a page type has a template, so that Setup mounted the site.
+func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
+
 // ReloadSite shows visitors at once what code has changed in the database: a site, a snippet,
 // a setting. Without it that takes up to a minute.
 func (a *App) ReloadSite() { a.pages.ReloadSites(context.Background()) }
 
-// defaultLogger is the standard logger, limited to warnings and errors without debug.
-func defaultLogger(debug bool) *slog.Logger {
-	l := slog.Default()
-	if debug {
-		return l
+// ErrSuperuserExists is returned by CreateSuperuser when a superuser already exists.
+var ErrSuperuserExists = errors.New("gotail: superuser already exists")
+
+// CreateSuperuser creates the first superuser from code and closes the setup page.
+func (a *App) CreateSuperuser(email, password, firstName, lastName string) (*auth.User, error) {
+	n, err := auth.CountSuperusers(context.Background(), a.db)
+	if err != nil {
+		return nil, err
 	}
-	return slog.New(quiet{Handler: l.Handler()})
-}
-
-// quiet drops records below warnings.
-type quiet struct {
-	slog.Handler
-}
-
-func (h quiet) Enabled(ctx context.Context, level slog.Level) bool {
-	return level >= slog.LevelWarn && h.Handler.Enabled(ctx, level)
-}
-
-func (h quiet) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return quiet{Handler: h.Handler.WithAttrs(attrs)}
-}
-
-func (h quiet) WithGroup(name string) slog.Handler {
-	return quiet{Handler: h.Handler.WithGroup(name)}
+	if n > 0 {
+		return nil, ErrSuperuserExists
+	}
+	u, err := auth.CreateSuperuser(a.db, email, password, firstName, lastName)
+	if err != nil {
+		return nil, err
+	}
+	if a.adminSrv != nil {
+		a.adminSrv.SetSetupToken("")
+	}
+	return u, nil
 }

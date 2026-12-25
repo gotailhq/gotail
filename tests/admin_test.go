@@ -238,7 +238,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 }
 
 func TestAdminAssetsHaveTheirType(t *testing.T) {
-	app := adminExtrasApp(t, gotail.Config{})
+	app := adminApp(t, gotail.Config{})
 	shell := serveAdmin(app, "/admin").Body.String()
 	script := regexp.MustCompile(`src="(/admin/assets/[0-9a-f]+/)index\.js"`).FindStringSubmatch(shell)
 	if script == nil || !strings.Contains(shell, `href="`+script[1]+`index.css"`) {
@@ -258,7 +258,7 @@ func TestAdminAssetsHaveTheirType(t *testing.T) {
 }
 
 func TestAdminAssetsAreCompressed(t *testing.T) {
-	app := adminExtrasApp(t, gotail.Config{})
+	app := adminApp(t, gotail.Config{})
 	script := []byte(strings.Repeat("window.gotailAdmin.ready(function () {});\n", 50))
 	app.RegisterAdminScript("dashboard.js", script)
 	bundle, err := os.ReadFile(filepath.Join(bundled, "index.js"))
@@ -491,7 +491,7 @@ func adminStyleURL(name string, style []byte) string {
 }
 
 func TestAdminScriptIsServedAndLoaded(t *testing.T) {
-	app := adminExtrasApp(t, gotail.Config{})
+	app := adminApp(t, gotail.Config{})
 	script := []byte("window.gotailAdmin.ready(function () { document.title = 'charts'; });\n")
 	app.RegisterAdminScript("charts.js", script)
 	app.RegisterAdminScript("dashboard.js", script) // the same bytes are one asset
@@ -529,7 +529,7 @@ func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 }
 
 func TestScriptsWithOneNameAreAllLoaded(t *testing.T) {
-	app := adminExtrasApp(t, gotail.Config{Debug: true})
+	app := adminApp(t, gotail.Config{Debug: true})
 	for _, name := range []string{"blog/admin.js", "shop/admin.js", "admin.js"} {
 		app.RegisterAdminScript(name, []byte("// "+name))
 	}
@@ -552,7 +552,7 @@ func TestScriptsWithOneNameAreAllLoaded(t *testing.T) {
 }
 
 func TestAdminAssetsInDevelopment(t *testing.T) {
-	app := adminExtrasApp(t, gotail.Config{Debug: true})
+	app := adminApp(t, gotail.Config{Debug: true})
 	app.RegisterAdminScript("dashboard.js", []byte("window.gotailAdmin.ready(function () {});\n"))
 
 	shell := serveAdmin(app, "/admin/").Body.String()
@@ -573,7 +573,7 @@ func TestAdminAssetsInDevelopment(t *testing.T) {
 }
 
 func TestAdminStyleAndConfigURLs(t *testing.T) {
-	app := adminExtrasApp(t, gotail.Config{
+	app := adminApp(t, gotail.Config{
 		AdminScripts: []string{"/my-admin/charts.js", "https://cdn.example.com/plot.js"},
 		AdminStyles:  []string{"https://cdn.example.com/plot.css"},
 	})
@@ -660,7 +660,7 @@ func TestAProjectWithoutPages(t *testing.T) {
 	snippet.RegisterSnippet(&rope{})
 	defer snippet.ResetSnippets()
 	page.ResetPageTypes()
-	app := adminExtrasApp(t, gotail.Config{})
+	app := adminApp(t, gotail.Config{})
 	if _, err := app.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
 		t.Fatal(err)
 	}

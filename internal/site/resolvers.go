@@ -1,0 +1,85 @@
+package site
+
+import (
+	"context"
+	"fmt"
+	"html/template"
+	"path"
+
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/together"
+)
+
+// Resolvers find what rich text and blocks refer to, in the database of this site.
+func (h *Handler) Resolvers() streamfield.Resolvers {
+	return streamfield.Resolvers{
+		Media:        h.Media.Rendition,
+		Document:     h.document,
+		Snippet:      h.snippet,
+		Page:         h.livePage,
+		PageInfo:     h.pageInfo,
+		DocumentType: h.documentType,
+		ImageType:    h.imageType,
+		Block:        h.RenderBlock,
+		Announce:     h.readTogether,
+	}
+}
+
+func (h *Handler) livePage(ctx context.Context, id uint) (url, title string, err error) {
+	var base page.BasePage
+	if err := together.First(h.DB.WithContext(ctx), &base, id); err != nil || !base.Live {
+		return "", "", fmt.Errorf("page %d is not live", id)
+	}
+	return base.URL(), base.Title, nil
+}
+
+func (h *Handler) pageInfo(ctx context.Context, id uint) (contentType string, live bool, err error) {
+	var base page.BasePage
+	if err := together.First(h.DB.WithContext(ctx), &base, id); err != nil {
+		return "", false, err
+	}
+	return base.ContentType, base.Live, nil
+}
+
+func (h *Handler) document(ctx context.Context, id uint) (url, title string, err error) {
+	m := media.NewDocument()
+	if err := together.First(h.DB.WithContext(ctx), m, id); err != nil {
+		return "", "", err
+	}
+	return m.Base().URL(), m.Base().Title, nil
+}
+
+func (h *Handler) documentType(ctx context.Context, id uint) (ext string, err error) {
+	m := media.NewDocument()
+	err = together.First(h.DB.WithContext(ctx), m, id)
+	return path.Ext(m.Base().File), err
+}
+
+func (h *Handler) imageType(ctx context.Context, id uint) (ext string, err error) {
+	m := media.NewImage()
+	err = together.First(h.DB.WithContext(ctx), m, id)
+	return path.Ext(m.Base().File), err
+}
+
+// snippet is an entry as its own template has it, or else as its type says.
+func (h *Handler) snippet(_ context.Context, table string, id uint) (template.HTML, error) {
+	row, err := snippet.Find(table, id)
+	if err != nil {
+		return "", err
+	}
+	if out, found, err := h.RenderSnippet(table, row); found {
+		return out, err
+	}
+	return snippet.RenderHTML(row), nil
+}
+
+func (h *Handler) readTogether(kind string, ids []uint) {
+	table, ok := map[string]string{"page": page.BasePage{}.TableName(), "image": media.ImageTable(), "document": media.DocumentTable()}[kind]
+	if !ok {
+		table = kind // of a snippet
+	}
+	together.Note(h.DB, table, ids)
+}
