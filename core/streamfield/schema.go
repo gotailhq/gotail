@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
+	"sync"
+
+	"gotail.org/internal/together"
 )
 
 // BlockList is a marker type that declares which block types a schema allows:
@@ -77,7 +81,49 @@ func cloneBlock(proto Block) Block {
 	v := reflect.Indirect(reflect.ValueOf(proto))
 	fresh := reflect.New(v.Type())
 	fresh.Elem().Set(v)
+	for _, path := range sharedIn(v.Type()) {
+		f := fresh.Elem()
+		for _, i := range path {
+			f = f.Field(i)
+		}
+		if !f.IsZero() && (f.Kind() != reflect.Interface || together.CanCopy(f.Elem().Type())) {
+			together.Copy(f, f)
+		}
+	}
 	return fresh.Interface().(Block)
+}
+
+var shared sync.Map // reflect.Type -> [][]int, the path to each field
+
+// sharedIn returns the paths to what JSON would write into and a plain copy of a block shares with
+// the original, such as a map. What cannot be copied, such as a database, stays shared.
+func sharedIn(t reflect.Type) [][]int {
+	if known, ok := shared.Load(t); ok {
+		return known.([][]int)
+	}
+	fields := sharedFields(t, nil)
+	shared.Store(t, fields)
+	return fields
+}
+
+func sharedFields(t reflect.Type, at []int) (fields [][]int) {
+	if t.Kind() != reflect.Struct {
+		if together.Shares(t) {
+			fields = append(fields, at)
+		}
+		return fields
+	}
+	for i := range t.NumField() {
+		f, path := t.Field(i), append(slices.Clip(at), i)
+		switch {
+		case f.Tag.Get("json") == "-":
+		case f.Type.Kind() == reflect.Struct && (f.Anonymous || f.IsExported()):
+			fields = append(fields, sharedFields(f.Type, path)...)
+		case f.IsExported() && together.Shares(f.Type):
+			fields = append(fields, path)
+		}
+	}
+	return fields
 }
 
 // AllowedBlocks returns the prototypes of the blocks that the schema allows.

@@ -63,6 +63,9 @@ func leadsOn(t reflect.Type) bool {
 	return false
 }
 
+// Shares reports whether a plain copy of a t leads to what the original leads to, and Copy does not.
+func Shares(t reflect.Type) bool { return CanCopy(t) && separatorOf(t) != nil }
+
 // Copy sets a struct to what another one holds, with its own slices, maps and pointers: several
 // visitors may get the same record, and code of the project may change it.
 func Copy(to, from reflect.Value) {

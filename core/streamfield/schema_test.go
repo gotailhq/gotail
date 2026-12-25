@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"net/http"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"gotail.org/core/streamfield"
@@ -301,5 +304,120 @@ func TestOneFailingBlockLeavesTheRest(t *testing.T) {
 	_, err := s.RenderPublic(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "no such image") || !strings.Contains(err.Error(), "removed") {
 		t.Errorf("error: %v", err)
+	}
+}
+
+type linkSetting struct {
+	Label string         `json:"label"`
+	More  map[string]int `json:"more"`
+}
+
+// clientSetting cannot be copied as a whole.
+type clientSetting struct {
+	Headers map[string]string `json:"headers"`
+	Client  *http.Client      `json:"client"`
+}
+
+type settingsBase struct {
+	Inherited []string `json:"inherited"`
+}
+
+// settingsBlock has a setting of every kind that JSON writes into.
+type settingsBlock struct {
+	settingsBase
+	Tags   map[string]string `json:"tags"`
+	List   []string          `json:"list"`
+	Link   *linkSetting      `json:"link"`
+	Shop   clientSetting     `json:"shop"`
+	Any    any               `json:"any"`
+	Client *http.Client      `json:"client"`
+	Source http.RoundTripper `json:"source"`
+	Lock   *sync.Mutex       `json:"-"`
+}
+
+func (settingsBlock) Type() string                                        { return "settings" }
+func (settingsBlock) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{Label: "Settings"} }
+func (settingsBlock) Validate() error                                     { return nil }
+func (settingsBlock) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
+
+type tagsBlock map[string]string
+
+func (tagsBlock) Type() string                                        { return "tags" }
+func (tagsBlock) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{Label: "Tags"} }
+func (tagsBlock) Validate() error                                     { return nil }
+func (tagsBlock) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
+
+func TestAStoredBlockDoesNotChangeTheSettingsOfTheNext(t *testing.T) {
+	setupRegistry(t)
+	settings := func() *settingsBlock {
+		return &settingsBlock{
+			settingsBase: settingsBase{Inherited: []string{"i", "j"}},
+			Tags:         map[string]string{"a": "b"},
+			List:         []string{"x", "y"},
+			Link:         &linkSetting{Label: "home", More: map[string]int{"n": 1}},
+			Shop:         clientSetting{Headers: map[string]string{"a": "b"}, Client: http.DefaultClient},
+			Any:          &linkSetting{Label: "any"},
+			Client:       http.DefaultClient,
+			Source:       http.DefaultTransport,
+			Lock:         &sync.Mutex{},
+		}
+	}
+	registered := settings()
+	streamfield.RegisterBlock(registered)
+	const stored = `{"inherited":["1"],"tags":{"c":"d"},"list":["1"],"link":{"label":"shop","more":{"m":2}},"shop":{"headers":{"c":"d"}},"any":{"label":"other"}}`
+	var readers sync.WaitGroup
+	for range 50 { // as many visitors at once
+		readers.Go(func() {
+			for range 20 {
+				b, err := streamfield.DecodeItem(nil, streamfield.TypedBlock{Type: "settings", Value: json.RawMessage(stored)})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				got := b.(*settingsBlock)
+				if len(got.Tags) != 2 || got.List[0] != "1" || got.Link.Label != "shop" || len(got.Shop.Headers) != 2 || got.Any.(*linkSetting).Label != "other" || got.Inherited[0] != "1" {
+					t.Errorf("a stored block is read as %+v", got)
+				}
+				if got.Client != registered.Client || got.Shop.Client != registered.Client || got.Source != registered.Source || got.Lock != registered.Lock {
+					t.Error("a client or a lock was copied")
+				}
+			}
+		})
+	}
+	readers.Wait()
+	want := settings()
+	want.Lock = registered.Lock
+	if !reflect.DeepEqual(registered, want) {
+		t.Errorf("the settings are now %+v", registered)
+	}
+
+	tags := tagsBlock{"a": "b"}
+	if _, err := streamfield.Decode(tags, json.RawMessage(`{"c":"d"}`)); err != nil || len(tags) != 1 {
+		t.Errorf("a block that is a map has now %v, %v", tags, err)
+	}
+}
+
+// BenchmarkManyBlocks shows a page with 300 blocks. Each of them is a copy of a registered one.
+func BenchmarkManyBlocks(b *testing.B) {
+	streamfield.ResetBlocks()
+	choice := blocks.RegisterChoiceBlock("bench.choice", blocks.ChoiceOption{Value: "a", Label: "A"}, blocks.ChoiceOption{Value: "b", Label: "B"})
+	stars := blocks.RegisterNumberBlock("bench.stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})
+	card := blocks.RegisterStructBlock("bench.card", blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "stars", Block: stars}, blocks.StructField{Name: "look", Block: choice})
+	allowed := []streamfield.Block{blocks.CharBlock{}, blocks.IntegerBlock{}, choice, stars, card}
+	var items []streamfield.TypedBlock
+	for range 60 {
+		items = append(items,
+			streamfield.TypedBlock{Type: "char", Value: json.RawMessage(`"Hello"`)},
+			streamfield.TypedBlock{Type: "integer", Value: json.RawMessage(`5`)},
+			streamfield.TypedBlock{Type: "bench.choice", Value: json.RawMessage(`"a"`)},
+			streamfield.TypedBlock{Type: "bench.stars", Value: json.RawMessage(`4`)},
+			streamfield.TypedBlock{Type: "bench.card", Value: json.RawMessage(`{"title":"A","stars":3,"look":"b"}`)})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := streamfield.RenderItems(context.Background(), allowed, items); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
