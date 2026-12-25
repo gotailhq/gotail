@@ -725,6 +725,8 @@ func front(app *gotail.App) http.Handler {
 
 In `main.go`, `app.RunWith("localhost:8080", front(app))` takes the place of `app.Run`. It does the same, with your router in front. The routes of `registerAPI` can then move to your own, and the line `registerAPI(app)` goes.
 
+If you start an `http.Server` of your own instead, call `app.StartJobs()` after `app.Setup()`. It publishes pages at the time that was set for them and cleans up what is too old, which `Run` and `RunWith` do by themselves.
+
 > [!TIP]
 > **Do you want a description of your API?** [Huma](https://huma.rocks/) writes it as OpenAPI from your Go types, with a page to try it out. It works on all of these routers, and on `app.Mux()`.
 

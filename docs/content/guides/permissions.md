@@ -33,7 +33,7 @@ A **superuser** is outside of all this and may do everything. Your first account
 | `page:view` | See the page tree and open pages |
 | `page:create` | Create pages |
 | `page:edit` | Change pages |
-| `page:publish` | Publish without a review |
+| `page:publish` | Publish without a review, now or at a set time |
 | `page:unpublish` | Take pages offline |
 | `page:delete` | Delete pages; those that are online only together with `page:unpublish` |
 | `page:move` | Change the order of pages, and move them in the tree; those that are online move only together with `page:publish` |

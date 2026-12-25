@@ -5,9 +5,9 @@ meta:
   title: Drafts, reviews and approval for editors
   description: An editor submits a story, and a moderator publishes it or sends it back with a comment. There is no code to write, it is all in the admin.
 weight: 6
-also: workflow approval moderation roles draft
+also: workflow approval moderation roles draft schedule publish later set time
 thing: stamp
-things: [key, pencil, stamp, book, buoy]
+things: [key, pencil, stamp, clock, book, buoy]
 ---
 
 Yann has started at the paper. He may write as much as he likes, but Ada wants to read it before it goes online. There is no code in this chapter: all of it is already in the admin.
@@ -45,6 +45,16 @@ Your dashboard shows what is waiting, and so does the number beside **Pages**. O
 **Approve and publish** puts it online. **See what changes** compares it with what visitors see now. **Send back** returns it with a comment, and Yann finds it on his dashboard.
 
 Yann may go on writing while his story is waiting. Then you are told that it has changed, so nobody approves what they have not read.
+
+## Publish later
+
+The story about the fish market should be online on Monday morning, and nobody wants to get up for that. Open the menu beside **Save draft**, choose **Publish later**, and then a day and a time:
+
+![The story says: Goes live in 2 days. Below that are the exact time, who has set it, and the buttons Publish now, Change time and Cancel schedule.](later.webp)
+
+The story, the list of pages and the dashboard count down until then. Everybody sees the exact time in their own time zone.
+
+If somebody edits the story before that, it no longer goes live by itself, because nobody has approved the new version. The message after the edit says so, and **Schedule again** sets the same time once more.
 
 ## Who did what
 

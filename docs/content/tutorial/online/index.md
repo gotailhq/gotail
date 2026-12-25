@@ -78,7 +78,7 @@ WORKDIR /data
 CMD ["app"]
 ```
 
-And `docker-compose.yaml` says how it runs. Fill in the IP address of your server and your time zone. Without `TZ` the container is in UTC, and so is every time that somebody types into a form. Then put the new key from `gotail secret` in place of `YOUR_SECRET_KEY`, in the file on your server and nowhere else:
+And `docker-compose.yaml` says how it runs. Fill in the IP address of your server and your time zone. Without `TZ` the container is in UTC, and so are the times on your site. Then put the new key from `gotail secret` in place of `YOUR_SECRET_KEY`, in the file on your server and nowhere else:
 
 ```yaml {file="docker-compose.yaml"}
 services:
@@ -122,7 +122,7 @@ sudo chown -R YOUR_PROJECT: /srv/YOUR_PROJECT
 sudo chmod 750 /srv/YOUR_PROJECT /srv/YOUR_PROJECT/app
 ```
 
-Now the server needs two files. The first one has the values from outside. Fill in the IP address of your server and your time zone. Without `TZ`, most servers are in UTC, and so is every time that somebody types into a form. Then put the new key from `gotail secret` in place of `YOUR_SECRET_KEY`, in the file on your server and nowhere else:
+Now the server needs two files. The first one has the values from outside. Fill in the IP address of your server and your time zone. Without `TZ`, most servers are in UTC, and so are the times on your site. Then put the new key from `gotail secret` in place of `YOUR_SECRET_KEY`, in the file on your server and nowhere else:
 
 ```text {file="/etc/YOUR_PROJECT.env"}
 SECRET_KEY=YOUR_SECRET_KEY

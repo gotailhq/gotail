@@ -192,6 +192,15 @@ func importStory(app *gotail.App, old oldStory) error {
 
 Call it after `app.Setup()`. A story that is here already stays as it is, so it does no harm when your program starts again. Without `Publish` the story is a draft, and somebody can look at it first. Its history begins with the first save in the admin.
 
+To let it go online later, use `SchedulePublish` in place of `Publish`:
+
+```go
+monday := time.Date(2027, time.January, 4, 9, 0, 0, 0, time.Local)
+err := app.Pages().SchedulePublish(ctx, story, monday, 0)
+```
+
+The last number is the ID of an account that may publish, for the history. It is `0` if there is none. `CancelSchedule` cancels the schedule, and so does a later `SavePage`, as an edit in the admin does.
+
 A new page comes last in its section. `app.Pages().ReorderPage(ctx, story.GetBasePage(), 0)` puts it first.
 
 Once a page is online, `SavePage` keeps what you change as its draft. `Publish` puts that on the site, and `DiscardDraft` goes back to what visitors see.
