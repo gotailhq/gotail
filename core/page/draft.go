@@ -21,6 +21,7 @@ import (
 // pageDraft holds the unpublished changes of a page, apart from the row visitors see.
 type pageDraft struct {
 	PageID    uint   `gorm:"primaryKey;autoIncrement:false"`
+	Slug      string `gorm:"index"` // no other page may take it, see checkPathFree
 	Data      string `gorm:"type:text;not null"`
 	UpdatedAt time.Time
 }
@@ -224,7 +225,7 @@ func setContent(ctx context.Context, db *gorm.DB, p PageInterface, data string) 
 func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInterface) error {
 	base := p.GetBasePage()
 	if base.Slug != existing.Slug {
-		if err := checkPathFree(tx, parentPathOf(existing.Path).ChildPath(base.Slug)); err != nil {
+		if err := checkPathFree(tx, parentPathOf(existing.Path).ChildPath(base.Slug), existing.ID); err != nil {
 			return err
 		}
 	}
@@ -249,7 +250,7 @@ func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInter
 		if err != nil {
 			return fmt.Errorf("page: storing the draft of page %d: %w", base.ID, err)
 		}
-		if err := tx.Save(&pageDraft{PageID: base.ID, Data: string(data)}).Error; err != nil {
+		if err := tx.Save(&pageDraft{PageID: base.ID, Slug: base.Slug, Data: string(data)}).Error; err != nil {
 			return err
 		}
 	} else if err := deleteDrafts(tx, base.ID); err != nil {

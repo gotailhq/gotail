@@ -172,9 +172,9 @@ func TestDraftSlugIsChecked(t *testing.T) {
 	if err := s.SavePage(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	mustCreate(t, s, root, "free")
+	p.Slug = "taken"
 	if err := s.Publish(ctx, p); !errors.Is(err, page.ErrSlugTaken) {
-		t.Errorf("publishing a slug taken meanwhile: %v, want ErrSlugTaken", err)
+		t.Errorf("publishing a taken slug: %v, want ErrSlugTaken", err)
 	}
 	live := section(t, s.GetMaterialized, p.ID)
 	if live.Path != "root.news" || !live.HasUnpublishedChanges {

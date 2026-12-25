@@ -62,7 +62,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 			return err
 		}
 		base.Path, base.Depth = above.Path.ChildPath(base.Slug), above.Depth+1
-		if err := checkPathFree(tx, base.Path); err != nil {
+		if err := checkPathFree(tx, base.Path, 0); err != nil {
 			return err
 		}
 		if base.SortOrder, err = nextSortOrder(tx, above.Path); err != nil {
@@ -113,6 +113,19 @@ func countChild(tx *gorm.DB, parent Path, change int) error {
 		UpdateColumn("numchild", gorm.Expr("numchild + ?", change)).Error
 }
 
+// checkDraftFits refuses a move that would keep the draft of p from being published.
+func checkDraftFits(tx *gorm.DB, p, dest *BasePage) error {
+	var draft pageDraft
+	if err := tx.Where("page_id = ?", p.ID).Limit(1).Find(&draft).Error; err != nil || draft.Slug == "" || draft.Slug == p.Slug {
+		return err
+	}
+	err := checkPathFree(tx, dest.Path.ChildPath(draft.Slug), p.ID)
+	if errors.Is(err, ErrSlugTaken) {
+		return refusal.New("The draft of “%s” has the slug “%s”, which is taken there.", p.Title, draft.Slug)
+	}
+	return err
+}
+
 // MovePage moves p and its descendants under newParent, as its last child.
 func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) error {
 	if IsRoot(p) {
@@ -146,7 +159,10 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		}
 		path := dest.Path.ChildPath(stored.Path.Slug()) // p.Slug may be a draft's
 		if path != stored.Path {
-			if err := checkPathFree(tx, path); err != nil {
+			if err := checkPathFree(tx, path, stored.ID); err != nil {
+				return err
+			}
+			if err := checkDraftFits(tx, stored, dest); err != nil {
 				return err
 			}
 		}

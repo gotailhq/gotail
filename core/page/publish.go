@@ -122,7 +122,7 @@ func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, 
 	base := p.GetBasePage()
 	if !IsRoot(existing) && existing.Slug != base.Slug {
 		path := parentPathOf(existing.Path).ChildPath(base.Slug)
-		if err := checkPathFree(tx, path); err != nil {
+		if err := checkPathFree(tx, path, existing.ID); err != nil {
 			return false, err
 		}
 		if err := rewriteSubtreePaths(tx, existing.Path, path, 0); err != nil {

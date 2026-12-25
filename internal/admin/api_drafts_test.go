@@ -70,12 +70,29 @@ func TestTakenSlugBlamesTheSlugField(t *testing.T) {
 		})
 		return w.Code, out
 	}
-	if code, out := create("taken"); code != http.StatusCreated {
+	code, out := create("taken")
+	if code != http.StatusCreated {
 		t.Fatalf("create: %d %v", code, out)
 	}
-	for slug, want := range map[string]int{"taken": http.StatusConflict, "Not A Slug": http.StatusBadRequest} {
-		if code, out := create(slug); code != want || fmt.Sprint(out["fields"]) != "[slug]" {
-			t.Errorf("slug %q: %d %v, want %d blaming slug", slug, code, out, want)
+	api := fmt.Sprintf("/admin/api/pages/%v", out["id"])
+	form := map[string]string{"title": "A page", "slug": "taken"}
+	if w, out := doJSON(t, env, "POST", api+"/publish", env.admin, form); w.Code != http.StatusOK {
+		t.Fatalf("publish: %d %v", w.Code, out)
+	}
+	form["slug"] = "wanted"
+	if w, out := doJSON(t, env, "PUT", api, env.admin, form); w.Code != http.StatusOK {
+		t.Fatalf("save a draft: %d %v", w.Code, out)
+	}
+	for slug, want := range map[string]struct {
+		code int
+		text string
+	}{
+		"taken":      {http.StatusConflict, "Another page here already uses this slug."},
+		"wanted":     {http.StatusConflict, "The draft of “A page” already uses this slug."},
+		"Not A Slug": {http.StatusBadRequest, "A slug may have only lowercase letters, digits, hyphens and underscores."},
+	} {
+		if code, out := create(slug); code != want.code || out["error"] != want.text || fmt.Sprint(out["fields"]) != "[slug]" {
+			t.Errorf("slug %q: %d %v, want %d %q blaming slug", slug, code, out, want.code, want.text)
 		}
 	}
 }

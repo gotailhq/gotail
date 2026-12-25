@@ -12,7 +12,7 @@ import (
 // ErrInvalidSlug is returned for slugs that a path or URL cannot hold.
 var ErrInvalidSlug = refusal.On("slug", "A slug may have only lowercase letters, digits, hyphens and underscores.")
 
-// ErrSlugTaken is returned when another page under the same parent has the slug.
+// ErrSlugTaken is returned when another page under the same parent has the slug, or its draft.
 var ErrSlugTaken = refusal.Taken("slug", "Another page here already uses this slug.")
 
 const maxSlugLength = 255
@@ -38,7 +38,8 @@ func ValidateSlug(slug string) error {
 // ownNames are what GoTail answers itself, right below the front page of a site.
 var ownNames = []string{"admin", "media", "static"}
 
-func checkPathFree(tx *gorm.DB, path Path) error {
+// checkPathFree refuses a path that a page other than id has, or gets when its draft is published.
+func checkPathFree(tx *gorm.DB, path Path, id uint) error {
 	var n int64
 	if slices.Contains(ownNames, path.Slug()) {
 		front := tx.Model(&BasePage{}).Select("id").Where("path = ?", string(parentPathOf(path)))
@@ -54,6 +55,14 @@ func checkPathFree(tx *gorm.DB, path Path) error {
 	}
 	if n > 0 {
 		return fmt.Errorf("%w: %q", ErrSlugTaken, path.Slug())
+	}
+	var waiting []BasePage
+	drafts := tx.Model(&pageDraft{}).Select("page_id").Where("slug = ? AND page_id <> ?", path.Slug(), id)
+	if err := childrenWhere(tx, parentPathOf(path)).Where("id IN (?)", drafts).Limit(1).Find(&waiting).Error; err != nil {
+		return err
+	}
+	if len(waiting) > 0 {
+		return fmt.Errorf("%w (%w)", refusal.Taken("slug", "The draft of “%s” already uses this slug.", waiting[0].Title), ErrSlugTaken)
 	}
 	return nil
 }

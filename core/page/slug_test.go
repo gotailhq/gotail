@@ -3,6 +3,7 @@ package page_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"gotail.org/core/hooks"
@@ -66,6 +67,86 @@ func TestSlugIsUniqueAmongSiblings(t *testing.T) {
 	}
 	if got := pathOf(t, s, child.ID); got != "root.archive.archive" {
 		t.Errorf("child is at %q after its parent was renamed", got)
+	}
+}
+
+// Or publishing the draft would fail, perhaps at night and with nobody there.
+func TestTheSlugOfADraftIsTaken(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	news, other := mustCreate(t, s, root, "news"), mustCreate(t, s, root, "other")
+	elsewhere := mustCreate(t, s, other.GetBasePage(), "journal") // another place, so no conflict
+	if err := s.Publish(ctx, news); err != nil {
+		t.Fatal(err)
+	}
+	news.Slug = "journal"
+	if err := s.SavePage(ctx, news); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, page.ErrSlugTaken) || !strings.Contains(err.Error(), "The draft of “news” already uses this slug.") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	refused("creating a page", s.CreatePage(ctx, root, newSection("journal")))
+	refused("moving a page there", s.MovePage(ctx, elsewhere.GetBasePage(), root))
+	other.Slug = "journal"
+	refused("renaming a page", s.SavePage(ctx, other))
+	refused("publishing a page", s.Publish(ctx, other))
+	other.Slug = "other"
+	if err := s.Publish(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	other.Slug = "journal"
+	refused("another draft", s.SavePage(ctx, other))
+
+	stored, err := s.GetPage(ctx, news.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MovePage(ctx, stored, other.GetBasePage()); err == nil || !strings.Contains(err.Error(), "The draft of “news” has the slug “journal”, which is taken there.") {
+		t.Errorf("moving the page to where its new slug is taken: %v", err)
+	}
+
+	for range 2 { // its own slug is not in its way
+		if err := s.SavePage(ctx, news); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Publish(ctx, news); err != nil {
+		t.Fatal(err)
+	}
+	if got := pathOf(t, s, news.ID); got != "root.journal" {
+		t.Errorf("the draft was published at %s", got)
+	}
+	mustCreate(t, s, root, "news") // the old slug is free now
+}
+
+func TestADraftThatIsGoneLeavesItsSlug(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	for _, end := range []struct {
+		name string
+		how  func(p *SectionPage) error
+	}{
+		{"changed-back", func(p *SectionPage) error { p.Slug = "changed-back"; return s.SavePage(ctx, p) }},
+		{"deleted", func(p *SectionPage) error { return s.DeletePage(ctx, p.GetBasePage(), true) }},
+	} {
+		p := mustCreate(t, s, root, end.name)
+		if err := s.Publish(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		p.Slug = "journal"
+		if err := s.SavePage(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := end.how(p); err != nil {
+			t.Fatalf("%s: %v", end.name, err)
+		}
+		if err := s.DeletePage(ctx, mustCreate(t, s, root, "journal").GetBasePage(), false); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
