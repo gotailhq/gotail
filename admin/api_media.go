@@ -140,7 +140,6 @@ func wantsThumbnail(img *media.Image) bool {
 // alt text), page, per_page, id (a single item) and formats ("png,jpeg").
 func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
-	formats := listFilter(r.URL.Query().Get("formats"))
 	if p.ID != 0 {
 		img, err := s.Media.ImageByID(r.Context(), p.ID)
 		if err != nil {
@@ -152,10 +151,10 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	imgs, total, err := s.Media.ImagesPage(r.Context(), media.LibraryFilter{
-		Query:  p.Query,
-		Mimes:  mimesForFormats(formats),
-		Limit:  p.PerPage,
-		Offset: (p.Page - 1) * p.PerPage,
+		Query:   p.Query,
+		Formats: formatsOf(r),
+		Limit:   p.PerPage,
+		Offset:  (p.Page - 1) * p.PerPage,
 	})
 	if err != nil {
 		s.fail(w, r, "listing images", err)

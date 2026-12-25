@@ -44,17 +44,25 @@ func TestChooserListFilters(t *testing.T) {
 
 	upload(t, env, "/admin/api/documents/upload", "annual-report.pdf", []byte("%PDF-1.4 fake document bytes"))
 	upload(t, env, "/admin/api/documents/upload", "meeting-notes.txt", []byte("plain text notes"))
+	for _, name := range []string{"tales.EPUB", "backup.tar", "backup.tar.gz", "scan.tif"} {
+		upload(t, env, "/admin/api/documents/upload", name, []byte("the content of "+name))
+	}
 
 	for _, c := range []struct {
 		query string
 		want  []string
 	}{
-		{"", []string{"meeting-notes.txt", "annual-report.pdf"}},
+		{"", []string{"scan.tif", "backup.tar.gz", "backup.tar", "tales.EPUB", "meeting-notes.txt", "annual-report.pdf"}},
 		{"?formats=pdf", []string{"annual-report.pdf"}},
-		// The stored type is "text/plain; charset=utf-8".
 		{"?formats=txt", []string{"meeting-notes.txt"}},
 		{"?formats=docx", nil},
 		{"?formats=nonsense", nil},
+		// Any extension will do, also one that has no type of its own.
+		{"?formats=epub", []string{"tales.EPUB"}},
+		{"?formats=tar,gz", []string{"backup.tar.gz", "backup.tar"}},
+		{"?formats=tiff", []string{"scan.tif"}},
+		{"?formats=epub&q=annual", nil},
+		{"?formats=pub", nil},
 	} {
 		got, total := listTitles(t, env, "/admin/api/documents"+c.query, "documents")
 		if fmt.Sprint(got) != fmt.Sprint(c.want) || total != len(c.want) {

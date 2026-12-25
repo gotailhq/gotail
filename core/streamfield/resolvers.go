@@ -37,9 +37,10 @@ type Resolvers struct {
 	Snippet  func(ctx context.Context, snippetType string, id uint) (template.HTML, error)
 	Page     func(ctx context.Context, pageID uint) (url, title string, err error)
 	// PageInfo, DocumentType and ImageType let a constrained chooser check a reference.
-	PageInfo     func(ctx context.Context, pageID uint) (contentType string, live bool, err error)
-	DocumentType func(ctx context.Context, documentID uint) (mimeType string, err error)
-	ImageType    func(ctx context.Context, imageID uint) (mimeType string, err error)
+	PageInfo func(ctx context.Context, pageID uint) (contentType string, live bool, err error)
+	// Such a type is the extension of the file: ".pdf".
+	DocumentType func(ctx context.Context, documentID uint) (ext string, err error)
+	ImageType    func(ctx context.Context, imageID uint) (ext string, err error)
 	Block        func(ctx context.Context, b Block) (html template.HTML, found bool, err error)
 	Context      func(ctx context.Context, b Block) (data any, found bool, err error)
 	// Announce gets the records that the others are going to be asked for, see ReferringBlock.

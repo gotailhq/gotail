@@ -281,6 +281,24 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	if typ, err := streamfield.ResolversFrom(ctx).DocumentType(ctx, img.ID); err == nil {
 		t.Errorf("a missing document has the type of the image with its id: %s", typ)
 	}
+
+	book, ok := streamfield.LookupBlock("document_chooser.book")
+	if !ok {
+		book = blocks.RegisterDocumentChooser("document_chooser.book", "epub", "jpg", "tif")
+	}
+	for name, shown := range map[string]bool{"tales.EPUB": true, "scan.tiff": true, "torn.jpeg": true, "notes.txt": false} {
+		doc, err := app.Media().UploadDocument(ctx, media.Document{Title: name, DownloadFilename: name}, strings.NewReader("the content"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		chosen, err := streamfield.Decode(book, []byte(strconv.FormatUint(uint64(doc.ID), 10)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := streamfield.Render(ctx, chosen); err != nil || (out != "") != shown {
+			t.Errorf("%s in a chooser for books: %q, %v", name, out, err)
+		}
+	}
 }
 
 func TestPublicSiteErrorPages(t *testing.T) {

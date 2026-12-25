@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -219,7 +220,7 @@ func (p *pageChooserInstance) Describe() streamfield.BlockView {
 // RegisterDocumentChooser registers a document chooser restricted to the given
 // extensions, such as "pdf". With no extensions it accepts any document.
 func RegisterDocumentChooser(typeID string, extensions ...string) streamfield.Block {
-	return streamfield.RegisterBlock(&documentChooserInstance{typeID: typeID, extensions: normalizeList(extensions)})
+	return streamfield.RegisterBlock(&documentChooserInstance{typeID: typeID, extensions: normalizeList(typeID, extensions)})
 }
 
 // documentChooserInstance is a DocumentChooserBlock for some file extensions.
@@ -262,7 +263,7 @@ func (d *documentChooserInstance) Describe() streamfield.BlockView {
 // RegisterImageChooser registers an image chooser restricted to the given formats,
 // such as "jpeg". With no formats it accepts any image.
 func RegisterImageChooser(typeID string, formats ...string) streamfield.Block {
-	return streamfield.RegisterBlock(&imageChooserInstance{typeID: typeID, formats: normalizeList(formats)})
+	return streamfield.RegisterBlock(&imageChooserInstance{typeID: typeID, formats: normalizeList(typeID, formats)})
 }
 
 // imageChooserInstance is an ImageChooserBlock for some image formats.
@@ -302,16 +303,16 @@ func (i *imageChooserInstance) Describe() streamfield.BlockView {
 	return v
 }
 
-func acceptsFile(ctx context.Context, typeID, what string, id uint, allowed []string, mimeOf func(context.Context, uint) (string, error)) (bool, error) {
-	if id == 0 || len(allowed) == 0 || mimeOf == nil {
+func acceptsFile(ctx context.Context, typeID, what string, id uint, allowed []string, extOf func(context.Context, uint) (string, error)) (bool, error) {
+	if id == 0 || len(allowed) == 0 || extOf == nil {
 		return true, nil
 	}
-	mime, err := mimeOf(ctx, id)
+	ext, err := extOf(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	if !slices.Contains(allowed, streamfield.CanonicalExt(streamfield.ExtOfMime(mime))) {
-		return refuse(typeID, "%s #%d (%s), which it does not allow (%s)", what, id, mime, strings.Join(allowed, ", "))
+	if !slices.Contains(allowed, streamfield.CanonicalExt(ext)) {
+		return refuse(typeID, "%s #%d (%s), which it does not allow (%s)", what, id, ext, strings.Join(allowed, ", "))
 	}
 	return true, nil
 }
@@ -322,18 +323,22 @@ func refuse(typeID, reason string, args ...any) (bool, error) {
 	return false, nil
 }
 
+// extension is what an upload can have as its own. Any other is stored as .bin.
+var extension = regexp.MustCompile(`^[a-z0-9]{1,9}$`)
+
 // normalizeList returns the extensions in canonical spelling, without empty ones. It takes "image/png"
 // for "png".
-func normalizeList(in []string) []string {
+func normalizeList(typeID string, in []string) []string {
 	out := make([]string, 0, len(in))
 	for _, s := range in {
-		if strings.Contains(s, "/") {
-			s = streamfield.ExtOfMime(s)
-		}
-		if s = streamfield.CanonicalExt(strings.TrimSpace(s)); s == "" {
+		ext := streamfield.CanonicalExt(strings.TrimPrefix(strings.TrimSpace(s), "image/"))
+		if ext == "" {
 			continue
 		}
-		out = append(out, s)
+		if !extension.MatchString(ext) {
+			panic(fmt.Sprintf("blocks: chooser %q: %q is no extension such as \"pdf\"", typeID, s))
+		}
+		out = append(out, ext)
 	}
 	return out
 }

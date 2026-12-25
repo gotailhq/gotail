@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"path"
 
 	"gotail.org/core/media"
 	"gotail.org/core/page"
@@ -105,13 +106,13 @@ func (a *App) resolveDocument(ctx context.Context, id uint) (string, string, err
 func (a *App) resolveDocumentType(ctx context.Context, id uint) (string, error) {
 	m := media.NewDocument()
 	err := together.First(a.db.WithContext(ctx), m, id)
-	return m.Base().MimeType, err
+	return path.Ext(m.Base().File), err
 }
 
 func (a *App) resolveImageType(ctx context.Context, id uint) (string, error) {
 	m := media.NewImage()
 	err := together.First(a.db.WithContext(ctx), m, id)
-	return m.Base().MimeType, err
+	return path.Ext(m.Base().File), err
 }
 
 func (a *App) renderSnippet(_ context.Context, table string, id uint) (template.HTML, error) {

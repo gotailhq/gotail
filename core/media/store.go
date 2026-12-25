@@ -12,7 +12,9 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
+	"gotail.org/core/streamfield"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/lookup"
 )
@@ -191,8 +193,8 @@ func (s *Store) deleteFile(ctx context.Context, dir, path string) {
 type LibraryFilter struct {
 	// Query searches the title, and the alt text of an image.
 	Query string
-	// Mimes keeps only these MIME types; nil keeps every one.
-	Mimes []string
+	// Formats keeps only the files of these formats, such as "pdf" or "jpeg"; none keeps every one.
+	Formats []string
 	// Limit and Offset page the result; Limit 0 means every matching row.
 	Limit  int
 	Offset int
@@ -203,8 +205,14 @@ func (f LibraryFilter) find(q *gorm.DB, out any, searched ...string) (int, error
 	if f.Query != "" {
 		q = q.Where(lookup.Contains(f.Query, searched...))
 	}
-	if f.Mimes != nil {
-		q = q.Where("mime_type IN ?", f.Mimes)
+	if len(f.Formats) > 0 {
+		var ends []clause.Expression
+		for _, format := range f.Formats {
+			for _, ext := range streamfield.ExtsOf(format) {
+				ends = append(ends, clause.Like{Column: "file", Value: "%." + ext})
+			}
+		}
+		q = q.Where(clause.And(clause.Or(ends...)))
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {

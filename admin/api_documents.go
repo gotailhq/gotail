@@ -40,7 +40,6 @@ func documentRowFrom(doc *media.Document) documentRow {
 // titles), page, per_page, id (a single item) and formats ("pdf,docx").
 func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
-	formats := listFilter(r.URL.Query().Get("formats"))
 	if p.ID != 0 {
 		doc, err := s.Media.DocumentByID(r.Context(), p.ID)
 		if err != nil {
@@ -52,10 +51,10 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	docs, total, err := s.Media.DocumentsPage(r.Context(), media.LibraryFilter{
-		Query:  p.Query,
-		Mimes:  mimesForFormats(formats),
-		Limit:  p.PerPage,
-		Offset: (p.Page - 1) * p.PerPage,
+		Query:   p.Query,
+		Formats: formatsOf(r),
+		Limit:   p.PerPage,
+		Offset:  (p.Page - 1) * p.PerPage,
 	})
 	if err != nil {
 		s.fail(w, r, "listing documents", err)

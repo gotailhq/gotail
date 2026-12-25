@@ -133,17 +133,17 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		t.Errorf("document types = %v, want one canonical pdf", dv.DocumentTypes)
 	}
 
-	docCtx := func(mime string) context.Context {
+	docCtx := func(ext string) context.Context {
 		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
 			Document:     func(context.Context, uint) (string, string, error) { return "/media/brochure.pdf", "The brochure", nil },
-			DocumentType: func(context.Context, uint) (string, error) { return mime, nil },
+			DocumentType: func(context.Context, uint) (string, error) { return ext, nil },
 		})
 	}
 	doc := decode(t, "document_chooser.brochure", "3")
-	if out, err := doc.RenderPublic(docCtx("application/pdf")); err != nil || !strings.Contains(string(out), `href="/media/brochure.pdf"`) {
+	if out, err := doc.RenderPublic(docCtx(".pdf")); err != nil || !strings.Contains(string(out), `href="/media/brochure.pdf"`) {
 		t.Errorf("an allowed document rendered %q, %v", out, err)
 	}
-	if out, err := doc.RenderPublic(docCtx("text/plain")); err != nil || out != "" {
+	if out, err := doc.RenderPublic(docCtx(".txt")); err != nil || out != "" {
 		t.Errorf("a document outside the list rendered %q, %v", out, err)
 	}
 
@@ -154,19 +154,19 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		t.Errorf("image types = %q, want jpeg,png", got)
 	}
 
-	imgCtx := func(mime string, err error) context.Context {
+	imgCtx := func(ext string, err error) context.Context {
 		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
 			Media: func(context.Context, uint, string) (streamfield.Picture, error) {
 				return streamfield.Picture{URL: "/media/portrait.jpg", Alt: "A portrait"}, nil
 			},
-			ImageType: func(context.Context, uint) (string, error) { return mime, err },
+			ImageType: func(context.Context, uint) (string, error) { return ext, err },
 		})
 	}
 	img := decode(t, "image_chooser.portrait", "9")
-	if out, err := img.RenderPublic(imgCtx("image/jpeg", nil)); err != nil || !strings.Contains(string(out), `src="/media/portrait.jpg"`) {
+	if out, err := img.RenderPublic(imgCtx(".jpg", nil)); err != nil || !strings.Contains(string(out), `src="/media/portrait.jpg"`) {
 		t.Errorf("an allowed image rendered %q, %v", out, err)
 	}
-	if out, err := img.RenderPublic(imgCtx("image/svg+xml", nil)); err != nil || out != "" {
+	if out, err := img.RenderPublic(imgCtx(".gif", nil)); err != nil || out != "" {
 		t.Errorf("an image outside the list rendered %q, %v", out, err)
 	}
 
@@ -196,6 +196,18 @@ func TestRegisterChooserRefusesBadRegistration(t *testing.T) {
 		}()
 		blocks.RegisterPageChooser("page_chooser.nil", nil)
 	})
+
+	// A file "a.tar.gz" is a gz, and a MIME type is no extension: such a chooser would stay empty.
+	for _, wrong := range []string{"tar.gz", "text/plain", "*.pdf"} {
+		t.Run(wrong, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%q is taken for an extension", wrong)
+				}
+			}()
+			blocks.RegisterDocumentChooser("document_chooser."+wrong, wrong)
+		})
+	}
 
 	t.Run("default", func(t *testing.T) {
 		ch := blocks.RegisterPageChooser("page_chooser.defaulted", &productPage{})

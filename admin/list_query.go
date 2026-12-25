@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-
-	"gotail.org/core/streamfield"
 )
 
 // listPaging is the parsed query of a list endpoint. Without page or per_page the whole
@@ -61,29 +59,13 @@ func effectivePerPage(p listPaging, total int) int {
 	return total
 }
 
-// listFilter parses a comma-separated parameter ("formats=pdf,docx") into a set of
-// canonical values. An empty one returns nil, meaning no filter.
-func listFilter(raw string) map[string]bool {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	out := map[string]bool{}
-	for _, part := range strings.Split(raw, ",") {
-		if part = streamfield.CanonicalExt(strings.TrimSpace(part)); part != "" {
-			out[part] = true
+// formatsOf reads a comma-separated parameter ("formats=pdf,docx"). No formats mean no filter.
+func formatsOf(r *http.Request) []string {
+	var formats []string
+	for part := range strings.SplitSeq(r.URL.Query().Get("formats"), ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			formats = append(formats, part)
 		}
 	}
-	return out
-}
-
-// mimesForFormats turns formats ("jpeg", "pdf") into MIME types, ignoring unknown ones.
-func mimesForFormats(formats map[string]bool) []string {
-	if len(formats) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(formats))
-	for ext := range formats {
-		out = append(out, streamfield.MimesForExt(ext)...)
-	}
-	return out
+	return formats
 }
