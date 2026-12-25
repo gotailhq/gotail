@@ -12,8 +12,9 @@ import (
 	"gotail.org/core/streamfield"
 )
 
+// IntegerBlock is a whole number. Its value is nil when nobody has filled it in.
 type IntegerBlock struct {
-	Value int64 `json:"value"`
+	Value *int64 `json:"value"`
 }
 
 func (b IntegerBlock) Type() string      { return "integer" }
@@ -26,17 +27,27 @@ func (b IntegerBlock) Meta() streamfield.BlockMeta {
 func (b IntegerBlock) Validate() error { return nil }
 
 func (b IntegerBlock) RenderPublic(_ context.Context) (template.HTML, error) {
-	return template.HTML(strconv.FormatInt(b.Value, 10)), nil
+	if b.Value == nil {
+		return "", nil
+	}
+	return template.HTML(strconv.FormatInt(*b.Value, 10)), nil
 }
 
-func (b IntegerBlock) TemplateData(context.Context) (any, error) { return b.Value, nil }
+// TemplateData is a number in any case, so that a template can compare it.
+func (b IntegerBlock) TemplateData(context.Context) (any, error) {
+	if b.Value == nil {
+		return int64(0), nil
+	}
+	return *b.Value, nil
+}
 
 func (b IntegerBlock) Describe() streamfield.BlockView {
 	return streamfield.ViewOf(b, "number")
 }
 
+// FloatBlock is a number. Its value is nil when nobody has filled it in.
 type FloatBlock struct {
-	Value float64 `json:"value"`
+	Value *float64 `json:"value"`
 }
 
 func (b FloatBlock) Type() string      { return "float" }
@@ -49,10 +60,18 @@ func (b FloatBlock) Meta() streamfield.BlockMeta {
 func (b FloatBlock) Validate() error { return nil }
 
 func (b FloatBlock) RenderPublic(_ context.Context) (template.HTML, error) {
-	return template.HTML(strconv.FormatFloat(b.Value, 'f', -1, 64)), nil
+	if b.Value == nil {
+		return "", nil
+	}
+	return template.HTML(strconv.FormatFloat(*b.Value, 'f', -1, 64)), nil
 }
 
-func (b FloatBlock) TemplateData(context.Context) (any, error) { return b.Value, nil }
+func (b FloatBlock) TemplateData(context.Context) (any, error) {
+	if b.Value == nil {
+		return float64(0), nil
+	}
+	return *b.Value, nil
+}
 
 func (b FloatBlock) Describe() streamfield.BlockView {
 	return streamfield.ViewOf(b, "number")
@@ -161,7 +180,7 @@ func (n *numberInstance) TemplateData(context.Context) (any, error) {
 	return n.Value, nil
 }
 
-// numberInstance is a registered number block. Only its value is stored.
+// numberInstance is a registered number block. Only its value is stored, nil for an empty one.
 type numberInstance struct {
 	TypeID string       `json:"-"`
 	kind   numberKind   `json:"-"`
@@ -177,7 +196,7 @@ func (n *numberInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(n.TypeID), Icon: m.icon, Description: m.desc, Category: "Field"}
 }
 
-// UnmarshalJSON parses the value for its kind. A null becomes the kind's zero value.
+// UnmarshalJSON parses the value for its kind.
 func (n *numberInstance) UnmarshalJSON(data []byte) error {
 	var wire struct {
 		Value json.RawMessage `json:"value"`
@@ -185,7 +204,7 @@ func (n *numberInstance) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
-	n.Value = zeroNumberValue(n.kind)
+	n.Value = nil
 	if len(wire.Value) == 0 || string(wire.Value) == "null" {
 		return nil
 	}
@@ -224,20 +243,20 @@ func (n *numberInstance) numericValue() (float64, bool) {
 	case float64:
 		return v, true
 	case string:
-		if v == "" {
-			return 0, true
-		}
 		f, err := strconv.ParseFloat(v, 64)
 		return f, err == nil
 	}
 	return 0, false
 }
 
-// Validate enforces the declared bounds and the format of a decimal.
+// Validate enforces the declared bounds and the format of a decimal. An empty number is fine.
 func (n *numberInstance) Validate() error {
+	if n.Value == nil || n.Value == "" {
+		return nil
+	}
 	if n.kind == NumberDecimal {
 		s, _ := n.Value.(string)
-		if s != "" && !decimalRe.MatchString(s) {
+		if !decimalRe.MatchString(s) {
 			return fmt.Errorf("“%s” is not a number", s)
 		}
 	}

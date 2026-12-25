@@ -561,6 +561,66 @@ func TestNumberBlockBounds(t *testing.T) {
 	}
 }
 
+func TestANumberThatNobodyFilledIn(t *testing.T) {
+	setup(t)
+	atLeastOne := blocks.NumberParams{Min: blocks.F64(1)}
+	for _, tc := range []struct {
+		number streamfield.Block
+		zero   any // what a template gets
+	}{
+		{blocks.IntegerBlock{}, int64(0)},
+		{blocks.FloatBlock{}, float64(0)},
+		{blocks.DecimalBlock{}, ""},
+		{blocks.RegisterNumberBlock("empty.int", blocks.NumberInt, atLeastOne), int64(0)},
+		{blocks.RegisterNumberBlock("empty.float", blocks.NumberFloat, atLeastOne), float64(0)},
+		{blocks.RegisterNumberBlock("empty.decimal", blocks.NumberDecimal, atLeastOne), ""},
+	} {
+		ctx, name := context.Background(), tc.number.Type()
+		for _, stored := range []string{`null`, `{"value":null}`, ``} { // the last is a field that was added later
+			if err := streamfield.ValidatePayload(tc.number, json.RawMessage(stored)); err != nil {
+				t.Errorf("%s with %q: %v", name, stored, err)
+			}
+			b, err := streamfield.Decode(tc.number, json.RawMessage(stored))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out, err := b.RenderPublic(ctx); out != "" || err != nil {
+				t.Errorf("%s with %q shows %q, %v", name, stored, out, err)
+			}
+			if data, err := streamfield.Data(ctx, b); data != tc.zero || err != nil {
+				t.Errorf("%s with %q is %T %v in a template, %v", name, stored, data, data, err)
+			}
+		}
+		typed, err := streamfield.Decode(tc.number, json.RawMessage(`0`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := typed.RenderPublic(ctx); out != "0" || err != nil {
+			t.Errorf("%s: a 0 that somebody typed shows %q, %v", name, out, err)
+		}
+		if err := typed.Validate(); (err != nil) != strings.HasPrefix(name, "empty.") {
+			t.Errorf("%s: a 0 that somebody typed: %v", name, err)
+		}
+	}
+
+	card := blocks.RegisterStructBlock("empty.card",
+		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "stars", Block: blocks.IntegerBlock{}},
+		blocks.StructField{Name: "price", Block: blocks.FloatBlock{}})
+	for stored, want := range map[string]string{
+		`{"title":"A","stars":null}`:           `<div class="card"><div class="title">A</div></div>`,
+		`{"title":"A","stars":0,"price":null}`: `<div class="card"><div class="title">A</div><div class="stars">0</div></div>`,
+	} {
+		b, err := streamfield.Decode(card, json.RawMessage(stored))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := b.RenderPublic(context.Background()); string(out) != want || err != nil {
+			t.Errorf("%s shows %s, %v", stored, out, err)
+		}
+	}
+}
+
 func TestNumberBlockDescribe(t *testing.T) {
 	setup(t)
 	blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(0), Max: blocks.F64(5)})
