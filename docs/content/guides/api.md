@@ -780,4 +780,4 @@ Next.js calls this `rewrites`, and Nuxt `routeRules`. Everything is then at `htt
 
 Your editors can see a page there while they write it: [Previews](previews/index.md#with-a-front-end-of-your-own).
 
-A front end that is built ahead of time has to hear about news. [Signals](../reference/signals.md) can call it: `AfterPublish`, and also `AfterUnpublish`, `AfterMove` and `AfterDelete`, or a story that you took back stays there.
+A static site has to be built again whenever a page changes. Netlify, Vercel and Cloudflare have an address that starts a build, and a [webhook](webhooks.md) can call it.

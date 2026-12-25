@@ -4,7 +4,7 @@ description: For a site with many editors, or more than one server.
 meta:
   title: Use PostgreSQL instead of SQLite
   description: Two changed lines in main.go and an empty database, and your site runs on PostgreSQL. With connection limits, several servers and a backup.
-weight: 12
+weight: 13
 also: postgres database scale backup redis load balancer docker compose systemd
 thing: barrel
 things: [barrel, barrel, pencil, plug, server, buoy, buoy]

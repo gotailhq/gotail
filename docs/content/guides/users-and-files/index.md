@@ -5,7 +5,7 @@ description: What your project has to know about its accounts, images and docume
 meta:
   title: Add fields to users, images and documents
   description: "Embed GoTail's user, image or document in a struct of yours, and add the fields: a photo credit, a job title, or a phone number."
-weight: 9
+weight: 10
 also: custom user model auth user profile avatar account image model credit copyright licence photographer document model more fields embed embedded struct table members
 thing: key
 things: [frame, key, folder]

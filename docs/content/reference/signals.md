@@ -11,7 +11,7 @@ thing: bell
 things: [disk, paper, stamp, cog, braces]
 ---
 
-A signal runs your own code when something happens to your content: a page goes online, an author is saved, a picture is uploaded.
+A signal runs your own code when something happens to your content: a page goes online, an author is saved, a picture is uploaded. How it tells a chat or another program is in the guide [Webhooks](../guides/webhooks.md).
 
 ## When something is saved
 
@@ -39,7 +39,7 @@ After it was deleted. Your code gets it as it was just before.
 
 `hooks.AfterPublish(fn, models...)`
 
-After a page has gone online, for the first time or with changes.
+After a page has gone online, for the first time or with changes. It is the first time when its `FirstPublishedAt` is equal to its `LastPublishedAt`.
 
 ### AfterUnpublish
 

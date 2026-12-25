@@ -4,7 +4,7 @@ description: Who may do what, and how to add a permission that only your site ne
 meta:
   title: User roles and permissions in the admin
   description: See what viewers, editors, moderators and admins may do, change these groups or make your own, and check a new permission in your Go code.
-weight: 10
+weight: 11
 also: roles groups auth authorization login access
 thing: lock
 things: [badge, book, key, lock, signpost]
