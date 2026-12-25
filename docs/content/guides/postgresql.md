@@ -1,7 +1,7 @@
 ---
 title: Go live with PostgreSQL
 description: For a site with many editors, or more than one server.
-weight: 10
+weight: 11
 also: postgres database scale backup redis load balancer
 thing: barrel
 things: [barrel, pencil, plug, server, buoy]

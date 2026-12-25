@@ -447,6 +447,7 @@ urls, err := img.Renditions(r.Context(), "width-400", "width-800", "width-1600")
 | `TemplateFuncs` | `template.FuncMap` with functions of your own for the templates | — |
 | `Custom` | Anything of your own, such as a mail client, for the methods of your pages and blocks | — |
 | `BaseURL` | Public base URL, used for sitemap and robots | — |
+| `PreviewURL` | Where your own front end shows a page while it is edited, such as `/preview`; page types with a template don't need it | — |
 | `AuditRetentionDays` | How long the audit log is kept | `7` (`-1` keeps everything) |
 | `DisableAudit` | Records nothing, hides the screen, answers 404 on the audit API | `false` |
 | `DisableRedirects` | Serves no redirects, hides the screen, answers 404 on the redirects API | `false` |

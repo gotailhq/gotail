@@ -184,14 +184,14 @@ func TestTheCodeInTheDocsWorks(t *testing.T) {
 				return
 			}
 			goIn(t, copied, append([]string{"get"}, r.modules...)...)
-			follow(t, copied, r.name, docs+"guides/api.md")
+			follow(t, copied, r.name, docs+"guides/api.md", docs+"guides/previews/index.md")
 		})
 	}
 }
 
 // The switch above an example shows one router at a time, so every example needs all of them.
 func TestExamplesForEveryRouter(t *testing.T) {
-	text := read(t, docs+"guides/api.md")
+	text := read(t, docs+"guides/api.md") + read(t, docs+"guides/previews/index.md")
 	var names []string
 	for _, r := range routers {
 		names = append(names, r.name)

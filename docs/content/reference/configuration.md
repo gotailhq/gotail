@@ -14,6 +14,7 @@ config:
   - { name: DB, value: db, on: true }
   - { name: SiteName, value: '"The Harbour Post"', on: true }
   - { name: BaseURL, value: '"https://harbour.example"' }
+  - { name: PreviewURL, value: '"/preview"' }
   - { name: Debug, value: "true" }
   - { name: MediaDir, value: '"media"' }
   - { name: StaticDir, value: '"static"' }
@@ -71,6 +72,12 @@ Default: `AdminName`, or else `"GoTail"`
 `string`
 
 The public address of the site, such as `https://harbour.example`. `AbsoluteURL()`, the sitemap and `robots.txt` are built from it, and a project with several sites needs it. With `https://` the sign-in works over HTTPS only, and browsers are told for a year to use nothing but HTTPS for this name and every name below it.
+
+### PreviewURL
+
+`string`
+
+Where a front end of your own shows a page while somebody writes it: a path on the site of the page, such as `/preview`, or the whole address when it has another one. It is for page types without a template. The others need nothing for it: [Previews](../guides/previews/index.md).
 
 ### Debug
 

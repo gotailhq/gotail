@@ -52,6 +52,7 @@ When the method returns an error, the visitor gets the [page for errors](../refe
 | `request.Site()` | The [site](sites.md) the visitor is on |
 | `request.User()` | Who is signed in to the admin, or `nil` |
 | `request.HTTP()` | Go's own `*http.Request`: the address, the form, the cookies |
+| `request.IsPreview()` | Whether an editor only [looks at the page](previews/index.md) before it is saved |
 | `request.Pages()` | For [new pages](code.md#create-a-page) from your own code |
 | `request.Media()` | The library of pictures and documents |
 | `request.Config()` | Your settings from `main.go`, without the secret key |

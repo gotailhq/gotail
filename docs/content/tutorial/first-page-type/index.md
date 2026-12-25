@@ -85,7 +85,7 @@ Stop the program with Ctrl+C, run `go run .` again, and open the admin. In **Pag
 >
 > [harbour-at-dawn.jpg](harbour-at-dawn.jpg)
 
-Fill it in, choose **Publish** in the menu beside **Save draft**, and open it on the site.
+Fill it in, and press **Preview** to see the page beside it while you write. Then choose **Publish** in the menu beside **Save draft**, and open it on the site.
 
 ![The finished story on the site of The Harbour Post.](site-story.webp)
 

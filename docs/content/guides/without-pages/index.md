@@ -1,7 +1,7 @@
 ---
 title: The admin without pages
 description: For a shop, a booking tool, or any Go program that needs a place to edit its tables.
-weight: 7
+weight: 8
 also: pageless snippets only crud back office backoffice dashboard models tables existing database sidebar menu icon direct django admin
 thing: clipboard
 things: [braces, label, clipboard, browser, puzzle, barrel, key]

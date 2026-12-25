@@ -89,6 +89,12 @@ The pages below it, the one above it, all those above it from the front page dow
 
 The site it belongs to, with its `Hostname`, `SiteName` and `Origin`: [Several sites](../guides/sites.md).
 
+### IsPreview
+
+`bool`
+
+Whether somebody only looks at the page while it is written. `{{if not .IsPreview}}` keeps out what is meant for real visitors, such as a counter: [Previews](../guides/previews/index.md).
+
 ### FirstPublishedAt, LastPublishedAt
 
 `*time.Time`
@@ -132,6 +138,18 @@ The site the visitor is on. `db.Scopes(request.Site().Pages)` narrows a query to
 `request.HTTP() *http.Request`
 
 Go's own request, with the address, the form, the cookies and the context of the visit.
+
+### IsPreview
+
+`request.IsPreview() bool`
+
+The same as `{{.IsPreview}}`, for your code.
+
+### Preview
+
+`request.Preview(into page.PageInterface) error`
+
+For a front end of your own: fills in the page that a link to a [preview](../guides/previews/index.md#with-a-front-end-of-your-own) is about, as its editor has it in the form. When the link has ended, or the page is of another type, it returns `page.ErrNotFound`. With GORM alone it is `db.Scopes(page.Preview(token)).First(&story)`.
 
 ### DB
 

@@ -102,9 +102,13 @@ func single(request *gotail.Request, id string) (int, any) {
 	if len(found) == 0 {
 		return problem(http.StatusNotFound, "There is no such story.")
 	}
-	story := public(request, found[0])
-	story.Body = whole(request, string(found[0].Body.HTML()))
-	return http.StatusOK, story
+	return http.StatusOK, complete(request, found[0])
+}
+
+func complete(request *gotail.Request, s models.Story) storyJSON {
+	story := public(request, s)
+	story.Body = whole(request, string(s.Body.HTML()))
+	return story
 }
 
 func problem(status int, why string) (int, any) {
@@ -343,14 +347,14 @@ func blocksOf(request *gotail.Request, s models.Story) []blockJSON {
 }
 ```
 
-`storyJSON` gets a field for them, and `single` fills it:
+`storyJSON` gets a field for them, and `complete` fills it:
 
 ```go {file="stories.go" at="below omitempty"}
 	Blocks  []blockJSON `json:"blocks,omitempty"`
 ```
 
 ```go {file="answers.go" at="below story.Body ="}
-	story.Blocks = blocksOf(request, found[0])
+	story.Blocks = blocksOf(request, s)
 ```
 
 A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`.
@@ -711,5 +715,22 @@ harbour.example {
 	reverse_proxy localhost:3000
 }
 ```
+
+On your own computer, the server that your front end runs on can do the same. With Vite:
+
+```js
+const gotail = "http://localhost:8080";
+
+export default {
+  server: {
+    port: 3000,
+    proxy: { "/admin": gotail, "/media": gotail, "/static": gotail, "/api": gotail },
+  },
+};
+```
+
+Next.js calls this `rewrites`, and Nuxt `routeRules`. Everything is then at `http://localhost:3000`, the admin too. If you have set [BaseURL](../reference/configuration.md#baseurl), that is its value there.
+
+Your editors can see a page there while they write it: [Previews](previews/index.md#with-a-front-end-of-your-own).
 
 A front end that is built ahead of time has to hear about news. [Signals](../reference/signals.md) can call it: `AfterPublish`, and also `AfterUnpublish`, `AfterMove` and `AfterDelete`, or a story that you took back stays there.

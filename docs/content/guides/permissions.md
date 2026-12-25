@@ -1,7 +1,7 @@
 ---
 title: Permissions
 description: Who may do what, and how to add a permission that only your site needs.
-weight: 8
+weight: 9
 also: roles groups auth authorization login access
 thing: lock
 things: [badge, book, key, lock, signpost]
