@@ -7,7 +7,7 @@ body { margin: 0; }
 /* --u is one px of the drawing. --door is where the hole is, and the first room below it. */
 .welcome {
   --ink: #001f52; --paper: #f9fbfd; --text: #001f52; --blue: #0160e0;
-  --sky: #a5cffb; --sky-low: #a5cffb; --sun: #d3e7fa; --cloud: #f9fbfd;
+  --sky: #a5cffb; --sun: #d3e7fa; --cloud: #f9fbfd;
   --far: #8cc2fb; --near: #5aa8fb; --grass: #0160e0;
   --mound: #47a0fd; --mound-shade: #1272ea; --hole: #001f52; --hole-shade: #0b47ad;
   --earth: #06296a; --stone: #0f3f91; --rim: #0a3a8c; --tunnel: #0a4fc0;
@@ -16,7 +16,7 @@ body { margin: 0; }
   --head: ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif;
   position: relative; isolation: isolate; overflow: clip;
   display: grid; grid-template-rows: 1fr auto; min-height: 100vh;
-  background: linear-gradient(var(--sky) 20%, var(--sky-low) 60%);
+  background: var(--sky);
   color: var(--text); font: 1.0625rem/1.5 system-ui, sans-serif;
 }
 .welcome :where(h1, h2, p, ol) { margin: 0; padding: 0; }
@@ -27,7 +27,7 @@ body { margin: 0; }
 .inner { position: relative; width: min(100% - 3rem, 38rem); margin: auto; }
 
 /* The sky, with the welcome in it */
-.sky { position: relative; display: grid; padding: 2.5rem 0 calc(330 * var(--u)); }
+.sky { position: relative; display: grid; padding: 3.6rem 0 calc(330 * var(--u)); }
 .words { z-index: 5; }
 .words h1 { font-size: clamp(2.2rem, 10.5vw, 4.4rem); letter-spacing: -.025em; line-height: 1; text-wrap: wrap; }
 .words p { margin-top: 1rem; font-size: 1.25rem; text-wrap: balance; }
@@ -40,6 +40,7 @@ body { margin: 0; }
 .air, .stars, .stones, .scene { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cloud, .stone, .hills, .grass, .sun, .home, .digger, .plant { position: absolute; }
 .stars { display: none; fill: #d3e7fa; }
+.air::before { content: ""; position: absolute; z-index: -2; inset: 0; background: linear-gradient(#0000 20%, #0d3580 60%); opacity: 0; }
 .cloud, .stone { left: var(--x); top: var(--y); width: calc(var(--w) * var(--u)); translate: -50%; }
 .cloud { fill: var(--cloud); }
 .stone { fill: var(--stone); }
@@ -75,6 +76,7 @@ body { margin: 0; }
 
 /* From here on the rooms are next to each other */
 @media (min-width: 62rem) {
+  .switch { top: 1.6rem; right: max(4rem, (100% - 94rem) / 2); }
   .welcome { --u: clamp(.66px, .0695vw, 1.15px); --gap: clamp(4rem, 6vw, 6rem); --door: calc((100% - 2 * var(--gap)) / 6); }
   .inner { width: min(100% - 8rem, 94rem); }
   .sky { align-content: center; padding: 2rem 0 calc(70 * var(--u)); }
@@ -91,22 +93,31 @@ body { margin: 0; }
   .say p { margin-top: .7rem; text-wrap: balance; }
 }
 
-@media (prefers-color-scheme: dark) {
-  .welcome {
-    --ink: #000d2b; --text: #f9fbfd; --focus: #fc658f;
-    --sky: #020f33; --sky-low: #0d3580; --sun: #c3ddf8; --cloud: #1b4a9c;
-    --far: #0c347e; --near: #0a2c6d; --grass: #0a46a6;
-    --mound: #11499f; --mound-shade: #0b3780; --hole: #74b5fa; --hole-shade: #2b8afb;
-    --earth: #020f30; --stone: #0a2658; --rim: #092a66; --tunnel: #0b48b0;
-    --wall: #bcd9f7; --wall-shade: #8cc2fb;
-  }
-  .stars { display: block; }
+/* Day and night. The switch is a checkbox: a sun in the sky, or the moon and two stars. */
+.switch { appearance: none; position: absolute; z-index: 6; top: .7rem; right: 1.5rem; width: 4rem; height: 2.25rem; margin: 0; border: 4px solid var(--ink); border-radius: 2rem; background: #47a0fd; cursor: pointer; }
+.switch:focus-visible { border-radius: 2rem; }
+.switch::before { content: ""; position: absolute; left: .5rem; top: .43rem; width: .9rem; height: .9rem; border-radius: 50%; background: #f9fbfd; box-shadow: .66rem 0 0 -.33rem #f9fbfd, .47rem .47rem 0 -.33rem #f9fbfd, 0 .66rem 0 -.33rem #f9fbfd, -.47rem .47rem 0 -.33rem #f9fbfd, -.66rem 0 0 -.33rem #f9fbfd, -.47rem -.47rem 0 -.33rem #f9fbfd, 0 -.66rem 0 -.33rem #f9fbfd, .47rem -.47rem 0 -.33rem #f9fbfd; }
+.switch:checked { border-color: #74b5fa; background: radial-gradient(circle at 24% 34%, #f9fbfd 1.5px, #0000 2px), radial-gradient(circle at 44% 68%, #f9fbfd 1px, #0000 1.5px), #0b3780; }
+.switch:checked::before { translate: 1.45rem -.12rem; width: 1.15rem; height: 1.15rem; background: #0000; box-shadow: inset -.34rem -.13rem #f9fbfd; }
+:root { color-scheme: light; }
+:root:has(.switch:checked) { color-scheme: dark; }
+.welcome:has(.switch:checked) {
+  --ink: #000d2b; --text: #f9fbfd; --focus: #fc658f;
+  --sky: #020f33; --sun: #c3ddf8; --cloud: #1b4a9c;
+  --far: #0c347e; --near: #0a2c6d; --grass: #0a46a6;
+  --mound: #11499f; --mound-shade: #0b3780; --hole: #74b5fa; --hole-shade: #2b8afb;
+  --earth: #020f30; --stone: #0a2658; --rim: #092a66; --tunnel: #0b48b0;
+  --wall: #bcd9f7; --wall-shade: #8cc2fb;
 }
+.welcome:has(.switch:checked) .stars { display: block; }
+.welcome:has(.switch:checked) .air::before { opacity: 1; }
 
 /* The lights go on, one room after the other. The wind moves the clouds and the leaves, and at night the stars twinkle.
    What is slow takes a few steps in a second: nobody sees that, and it spares the browser most of the work. */
 @media (prefers-reduced-motion: no-preference) {
-  .room::after { content: ""; position: absolute; z-index: 5; inset: 0; border-radius: var(--round); background: var(--rim); opacity: 0; animation: light .7s calc(.4s + var(--n) * .55s) backwards; }
+  .welcome, .welcome :not(a), .air::before, .room::before { transition: fill .6s, stroke .6s, color .6s, opacity .6s, background-color .6s, border-color .6s, box-shadow .6s; }
+  .switch::before { transition: translate .3s; }
+  .room::after { content: ""; position: absolute; z-index: 5; inset: 0; border-radius: var(--round); background: var(--rim); opacity: 0; animation: light .7s calc(.4s + var(--n) * .55s) both; }
   .steps li:nth-child(1) { --n: 0; } .steps li:nth-child(2) { --n: 1; } .steps li:nth-child(3) { --n: 2; }
   @keyframes light { 0%, 30% { opacity: .92; } 38% { opacity: .2; } 50%, 58% { opacity: .75; } 66% { opacity: .1; } 74% { opacity: .35; } 100% { opacity: 0; } }
   .cloud { animation: drift 48s steps(960) infinite alternate; }
@@ -123,6 +134,20 @@ body { margin: 0; }
 
 {{define "body"}}
 <main class="welcome">
+<input class="switch" type="checkbox" role="switch" aria-label="Night" title="Day or night" autocomplete="off">
+{{/* Day or night is the same choice as in the profile of the admin. When the night falls, the lights go on once more. */}}
+<script>
+{
+  const night = document.querySelector(".switch"), system = matchMedia("(prefers-color-scheme: dark)");
+  const look = () => { const choice = localStorage["gotail.theme"]; night.checked = choice === "dark" || (choice === "system" && system.matches); };
+  look();
+  for (const news of ["storage", "pageshow"]) addEventListener(news, look);
+  night.addEventListener("change", () => {
+    localStorage["gotail.theme"] = night.checked ? "dark" : "light";
+    if (night.checked) for (const a of document.getAnimations()) if (a.animationName === "light") a.play();
+  });
+}
+</script>
 <div class="sky">
 <div class="air" aria-hidden="true">
 <svg class="stars"><circle cx="5%" cy="16%" r="2.5"/><circle cx="17%" cy="7%" r="2"/><circle cx="26%" cy="4%" r="3"/><circle cx="47%" cy="8%" r="2.5"/><circle cx="63%" cy="6%" r="2"/><circle cx="78%" cy="11%" r="3"/><circle cx="90%" cy="7%" r="2"/><circle cx="96%" cy="32%" r="2.5"/><circle cx="4%" cy="46%" r="2"/><circle cx="87%" cy="55%" r="2"/></svg>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Card, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { MutedText, SectionTitle } from "./ui";
 
-const KEY = "gotail.theme"; // read by public/assets/theme.js
+const KEY = "gotail.theme"; // read by public/assets/theme.js, and by the welcome page of a new project
 
 const THEMES = { light: "Light", dark: "Dark", system: "Like the system" };
 

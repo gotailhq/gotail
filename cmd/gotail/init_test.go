@@ -379,6 +379,17 @@ func TestInitWritesTheSite(t *testing.T) {
 	}
 }
 
+func TestTheWelcomePageAndTheAdminShareDayAndNight(t *testing.T) {
+	const choice = "gotail.theme"
+	admin, err := os.ReadFile("../../frontend/public/assets/theme.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(admin), choice) || !strings.Contains(scaffoldFile(t, "templates/home_page.html"), choice) {
+		t.Errorf("they do not both use %s", choice)
+	}
+}
+
 func TestSecretKeyIsGenerated(t *testing.T) {
 	one := filepath.Join(t.TempDir(), "one")
 	two := filepath.Join(t.TempDir(), "two")
