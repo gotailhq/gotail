@@ -26,7 +26,7 @@ import type { FormScope } from "../actions";
 import { FormActions, ScopedForm } from "../action-buttons";
 import { SEE_ONLY } from "../record-form";
 
-type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null; preview: boolean; published: string };
+type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null; preview: boolean; published: string | null };
 
 // tabsOf groups the fields by tab, in order. The open tab is not in the URL, because
 // unsaved edits block every navigation (useUnsavedChanges).

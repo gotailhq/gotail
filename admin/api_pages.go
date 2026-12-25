@@ -131,7 +131,7 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": fields, "version": versionOf(fields),
-		"changed": changed, "review": review, "preview": s.previewLink(obj, "") != "", "published": fmtTime(draft.LastPublishedAt)})
+		"changed": changed, "review": review, "preview": s.previewLink(obj, "") != "", "published": draft.LastPublishedAt})
 }
 
 // apiPageUpdate saves raw form values keyed by field name, and answers what has become of them.

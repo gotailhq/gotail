@@ -228,3 +228,16 @@ func TestAnAccountThatIsLockedOutHasNoLinks(t *testing.T) {
 		t.Error("the link of another account ended too")
 	}
 }
+
+// Publishing ends every link to a preview, so an open editor has to notice it.
+func TestAnEditorNoticesEveryPublication(t *testing.T) {
+	env, api := newPreviewEnv(t)
+	seen := map[any]bool{}
+	for range 3 {
+		ask(t, env, "POST", api+"/publish", nil)
+		seen[ask(t, env, "GET", api, nil)["published"]] = true
+	}
+	if len(seen) != 3 {
+		t.Errorf("three publications look like %d: %v", len(seen), seen)
+	}
+}
