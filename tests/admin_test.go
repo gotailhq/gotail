@@ -28,6 +28,26 @@ import (
 	"gotail.org/internal/testutil"
 )
 
+// Whatever answers there checks no session and no permission.
+func TestAProjectCannotTakeARouteOfTheAdmin(t *testing.T) {
+	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+	for _, pattern := range []string{"GET /admin/api/me", "GET /admin/api/pages/{number}", "/admin/api/", "/admin/"} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s was taken", pattern)
+				}
+			}()
+			app.Mux().HandleFunc(pattern, http.NotFound)
+		}()
+	}
+}
+
 func TestAdminExtensionRoute(t *testing.T) {
 	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: t.TempDir()})
 	if err != nil {

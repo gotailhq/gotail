@@ -3,7 +3,6 @@ package admin
 import (
 	"encoding/json"
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -41,9 +40,9 @@ type controlsFixture struct {
 
 func TestModelFieldsPicksTheControl(t *testing.T) {
 	doc := media.DocumentRef(3)
-	fields := modelFields(reflect.ValueOf(&controlsFixture{
+	fields := modelFields(&controlsFixture{
 		Name: "Ada", Bio: "b", Summary: "<p>hi</p>", HeroImage: 7, Attachment: &doc, AuthorCard: 4, Price: 1.25,
-	}))
+	})
 	want := []struct {
 		name, goName, kind, value string
 		required                  bool
@@ -82,14 +81,14 @@ func TestModelFieldsPicksTheControl(t *testing.T) {
 
 func TestSetFieldsReadsReferences(t *testing.T) {
 	m := controlsFixture{HeroImage: 1}
-	err := setFields(reflect.ValueOf(&m), map[string]string{"hero_image": "", "attachment": "9", "author_card": "4"}, nil)
+	err := setFields(&m, map[string]string{"hero_image": "", "attachment": "9", "author_card": "4"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m.HeroImage != 0 || *m.Attachment != 9 || m.AuthorCard != 4 {
 		t.Errorf("stored %+v", m)
 	}
-	if err := setFields(reflect.ValueOf(&m), map[string]string{"hero_image": "x"}, nil); err == nil {
+	if err := setFields(&m, map[string]string{"hero_image": "x"}, nil); err == nil {
 		t.Error("a reference that is not an id was accepted")
 	}
 }
@@ -116,7 +115,7 @@ func TestAPreviewKeepsTheRulesOfAProject(t *testing.T) {
 		return `{"type":"block_quote","value":{"content":"` + text + `","citation":""}}`
 	}
 	for _, text := range []string{"fine", "forbidden"} {
-		showFields(reflect.ValueOf(&m), map[string]string{"body": `{"items":[` + quote("") + "," + quote(text) + `]}`})
+		showFields(&m, map[string]string{"body": `{"items":[` + quote("") + "," + quote(text) + `]}`})
 	}
 	if len(m.Body.Items) != 1 || !strings.Contains(string(m.Body.Items[0].Value), "fine") {
 		t.Errorf("the preview has %+v", m.Body.Items)

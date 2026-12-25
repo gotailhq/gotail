@@ -221,19 +221,19 @@ func (w wording) find(kind string, id uint) (string, error) {
 	ctx := w.r.Context()
 	switch kind {
 	case "page_chooser":
-		p, err := w.s.pages.GetPage(ctx, id)
+		p, err := w.s.Pages.GetPage(ctx, id)
 		if err != nil {
 			return "", err
 		}
 		return p.Title, nil
 	case "image_chooser":
-		image, err := w.s.mediaStore.GetImage(ctx, id)
+		image, err := w.s.Media.GetImage(ctx, id)
 		if err != nil {
 			return "", err
 		}
 		return image.Title, nil
 	case "document_chooser":
-		document, err := w.s.mediaStore.GetDocument(ctx, id)
+		document, err := w.s.Media.GetDocument(ctx, id)
 		if err != nil {
 			return "", err
 		}

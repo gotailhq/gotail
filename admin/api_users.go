@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"reflect"
 	"strings"
 	"time"
 
@@ -129,10 +128,7 @@ func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldVie
 			Kind:     "select",
 			Options:  s.roleOptions(r, u.Role),
 			HelpText: "Decides what the account may do. A superuser may do everything, whatever the group.",
-		})
-	}
-	if s.can(r, rbac.PermUserManage) && !s.isSelf(r, u.ID) {
-		fields = append(fields, FieldView{
+		}, FieldView{
 			Name:     "is_active",
 			Label:    "Account is active",
 			Kind:     "checkbox",
@@ -267,7 +263,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	}
 	flag := func(key string, current bool) bool {
 		if v, sent := in[key]; sent {
-			return boolValue(v)
+			return ticked(v)
 		}
 		return current
 	}
@@ -317,7 +313,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		}
 		b.PasswordHash = hash
 	}
-	if err := bindForm(reflect.ValueOf(u), in, accountFieldNames, false); err != nil {
+	if err := bindForm(u, in, accountFieldNames, false); err != nil {
 		s.saveError(w, r, err)
 		return false
 	}
@@ -328,7 +324,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	store := s.users.Save
 	if creating {
 		store = func(ctx context.Context, u auth.UserModel) error {
-			return keepZeros(s.db.WithContext(ctx), u, func() error { return s.users.Create(ctx, u) })
+			return keepZeros(s.DB.WithContext(ctx), u, func() error { return s.users.Create(ctx, u) })
 		}
 	}
 	if err := store(ctx, u); err != nil {
@@ -341,7 +337,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	}
 	if password != "" && self {
 		// A new password ends every session of the account but this one.
-		s.sessions.UpdateAuthKey(currentSession(r).Token, b.ID)
+		s.Sessions.UpdateAuthKey(currentSession(r).Token, b.ID)
 	}
 	return true
 }
@@ -375,8 +371,8 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 
 // lockOut ends the sessions of an account, and the links to previews that it has given away.
 func (s *Server) lockOut(ctx context.Context, id uint) {
-	s.sessions.DestroyUser(id)
-	if err := s.pages.EndPreviews(ctx, id); err != nil {
+	s.Sessions.DestroyUser(id)
+	if err := s.Pages.EndPreviews(ctx, id); err != nil {
 		s.logf("the previews of account %d: %v", id, err)
 	}
 }

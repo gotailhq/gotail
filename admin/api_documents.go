@@ -2,10 +2,10 @@ package admin
 
 import (
 	"net/http"
-	"reflect"
 	"strings"
 
 	"gotail.org/core/media"
+	"gotail.org/core/search"
 )
 
 type documentRow struct {
@@ -42,7 +42,7 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
 	formats := listFilter(r.URL.Query().Get("formats"))
 	if p.ID != 0 {
-		doc, err := s.mediaStore.DocumentByID(r.Context(), p.ID)
+		doc, err := s.Media.DocumentByID(r.Context(), p.ID)
 		if err != nil {
 			s.loadError(w, r, err, "document")
 			return
@@ -51,7 +51,7 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, H{"documents": []documentRow{row}, "total": 1, "page": 1, "per_page": 1})
 		return
 	}
-	docs, total, err := s.mediaStore.DocumentsPage(r.Context(), media.DocumentFilter{
+	docs, total, err := s.Media.DocumentsPage(r.Context(), media.DocumentFilter{
 		Query:  p.Query,
 		Mimes:  mimesForFormats(formats),
 		Limit:  p.PerPage,
@@ -75,25 +75,12 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 
 // apiDocumentUpload accepts a multipart upload (fields: file, optional title).
 func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
-	// MaxBytesReader with a limit of 0 would refuse every body.
-	if limit := s.uploadLimit(); limit > 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
-	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		uploadRequestError(w, err)
+	file, title, name, ok := s.uploadedFile(w, r)
+	if !ok {
 		return
 	}
 	defer file.Close()
-	title := strings.TrimSpace(r.PostFormValue("title"))
-	if title == "" {
-		title = header.Filename
-	}
-	userID := uint(0)
-	if sess := currentSession(r); sess != nil {
-		userID = sess.UserID
-	}
-	doc, err := s.mediaStore.UploadDocument(r.Context(), media.Document{Title: title, DownloadFilename: header.Filename, UploadedBy: userID}, file)
+	doc, err := s.Media.UploadDocument(r.Context(), media.Document{Title: title, DownloadFilename: name, UploadedBy: accountID(r.Context())}, file)
 	if err != nil {
 		s.uploadStoreError(w, r, err)
 		return
@@ -108,7 +95,7 @@ func (s *Server) loadDocument(w http.ResponseWriter, r *http.Request) (media.Doc
 	if !ok {
 		return nil, false
 	}
-	m, err := s.mediaStore.DocumentByID(r.Context(), id)
+	m, err := s.Media.DocumentByID(r.Context(), id)
 	if err != nil {
 		s.loadError(w, r, err, "document")
 		return nil, false
@@ -149,11 +136,11 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 	if name, carried := in["download_filename"]; carried {
 		m.Base().DownloadFilename = strings.TrimSpace(name)
 	}
-	if err := bindForm(reflect.ValueOf(m), in, documentFieldNames, true); err != nil {
+	if err := bindForm(m, in, documentFieldNames, true); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.mediaStore.SaveDocument(r.Context(), m); err != nil {
+	if err := s.Media.SaveDocument(r.Context(), m); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -167,10 +154,10 @@ func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := m.Base().ID
-	if err := s.mediaStore.DeleteDocument(r.Context(), id); err != nil {
+	if err := s.Media.DeleteDocument(r.Context(), id); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	s.searchDocumentRemoved(r.Context(), id)
+	s.searchRemoved(r.Context(), search.MediaDocumentKey, id)
 	w.WriteHeader(http.StatusNoContent)
 }

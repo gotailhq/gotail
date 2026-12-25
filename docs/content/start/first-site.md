@@ -29,7 +29,7 @@ The first start prints a link that works once:
 
 ```
 No account exists yet: create the first admin at
-http://localhost:8080/admin/setup?token=6614c4e00f875f93...
+http://localhost:8080/admin/setup?token=K7QX2MZ5RVH4...
 ```
 
 Open it, fill in the form, and sign in. From now on the admin is at [localhost:8080/admin/](http://localhost:8080/admin/).

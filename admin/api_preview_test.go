@@ -19,7 +19,7 @@ import (
 func newPreviewEnv(t *testing.T) (env *testEnv, api string) {
 	env = newEnv(t)
 	at, _ := url.Parse("http://front.test/preview?lang=en")
-	env.server.SetPreviewURL(func(*page.BasePage) *url.URL { return at })
+	env.server.PreviewURL = func(*page.BasePage) *url.URL { return at }
 	api = fmt.Sprint("/admin/api/pages/", ask(t, env, "POST", "/admin/api/pages", map[string]string{
 		"parent": "0", "content_type": "test.ConcertPage", "title": "Concert", "slug": "concert"})["id"])
 	ask(t, env, "PUT", api, map[string]string{
@@ -116,9 +116,9 @@ func TestNoPreviewWithoutAPlaceForIt(t *testing.T) {
 			t.Errorf("%s: a preview is answered with %d", why, w.Code)
 		}
 	}
-	env.server.SetPreviewURL(nil)
+	env.server.PreviewURL = nil
 	refused("without a front end")
-	env.server.SetPreviewURL(func(*page.BasePage) *url.URL { return &url.URL{Path: "/preview"} })
+	env.server.PreviewURL = func(*page.BasePage) *url.URL { return &url.URL{Path: "/preview"} }
 	if err := env.db.Exec("UPDATE gotail_pages SET content_type = 'test.Gone' WHERE slug = 'concert'").Error; err != nil {
 		t.Fatal(err)
 	}

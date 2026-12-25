@@ -11,6 +11,7 @@ import (
 
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
+	"gotail.org/core/search"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/refusal"
@@ -80,50 +81,39 @@ func setFocalPoint(img *media.Image, value string) error {
 }
 
 // mediaRowFrom builds a list row, making the thumbnail if the upload did not.
-func (s *Server) mediaRowFrom(ctx context.Context, img *media.Image) (mediaRow, error) {
+func (s *Server) mediaRowFrom(ctx context.Context, img *media.Image) mediaRow {
 	row := mediaRowOf(img)
-	if !wantsThumbnail(img) {
-		return row, nil
+	if wantsThumbnail(img) {
+		thumb, err := s.Media.Thumbnail(ctx, img.ID)
+		if err != nil {
+			s.logf("thumbnail for image %d: %v", img.ID, err)
+			return row
+		}
+		row.ThumbURL = s.Media.FileURL(thumb.File)
 	}
-	rd, err := s.mediaStore.Thumbnail(ctx, img.ID)
-	if err != nil {
-		return row, err
-	}
-	row.ThumbURL = s.mediaStore.FileURL(rd.File)
-	return row, nil
+	return row
 }
 
-// mediaRows builds several rows with one thumbnail query, making the missing ones.
+// mediaRows builds several rows with one query for their thumbnails.
 func (s *Server) mediaRows(ctx context.Context, imgs []media.Image) []mediaRow {
-	ids := make([]uint, 0, len(imgs))
+	var ids []uint
 	for i := range imgs {
 		if wantsThumbnail(&imgs[i]) {
 			ids = append(ids, imgs[i].ID)
 		}
 	}
-	thumbs, err := s.mediaStore.Thumbnails(ctx, ids)
+	thumbs, err := s.Media.Thumbnails(ctx, ids)
 	if err != nil {
 		s.logf("thumbnails: %v", err)
 	}
-	rows := make([]mediaRow, 0, len(imgs))
+	rows := make([]mediaRow, len(imgs))
 	for i := range imgs {
-		img := &imgs[i]
-		row := mediaRowOf(img)
-		if !wantsThumbnail(img) {
-			rows = append(rows, row)
-			continue
+		if thumb := thumbs[imgs[i].ID]; thumb != nil {
+			rows[i] = mediaRowOf(&imgs[i])
+			rows[i].ThumbURL = s.Media.FileURL(thumb.File)
+		} else {
+			rows[i] = s.mediaRowFrom(ctx, &imgs[i])
 		}
-		rd := thumbs[img.ID]
-		if rd == nil {
-			s.logf("thumbnail for image %d is missing, making it", img.ID)
-			if rd, err = s.mediaStore.Thumbnail(ctx, img.ID); err != nil {
-				s.logf("thumbnail for image %d: %v", img.ID, err)
-				rows = append(rows, row)
-				continue
-			}
-		}
-		row.ThumbURL = s.mediaStore.FileURL(rd.File)
-		rows = append(rows, row)
 	}
 	return rows
 }
@@ -153,19 +143,16 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
 	formats := listFilter(r.URL.Query().Get("formats"))
 	if p.ID != 0 {
-		img, err := s.mediaStore.ImageByID(r.Context(), p.ID)
+		img, err := s.Media.ImageByID(r.Context(), p.ID)
 		if err != nil {
 			s.loadError(w, r, err, "image")
 			return
 		}
-		row, err := s.mediaRowFrom(r.Context(), img.Base())
-		if err != nil {
-			s.logf("thumbnail for image %d: %v", p.ID, err)
-		}
+		row := s.mediaRowFrom(r.Context(), img.Base())
 		writeJSON(w, http.StatusOK, H{"images": []mediaRow{row}, "total": 1, "page": 1, "per_page": 1})
 		return
 	}
-	imgs, total, err := s.mediaStore.ImagesPage(r.Context(), media.ImageFilter{
+	imgs, total, err := s.Media.ImagesPage(r.Context(), media.ImageFilter{
 		Query:  p.Query,
 		Mimes:  mimesForFormats(formats),
 		Limit:  p.PerPage,
@@ -206,37 +193,20 @@ func effectivePerPage(p listPaging, total int) int {
 
 // apiMediaUpload accepts a multipart upload: file, and optionally title and alt_text.
 func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
-	// MaxBytesReader with a limit of 0 would refuse every body.
-	if limit := s.uploadLimit(); limit > 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
-	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		uploadRequestError(w, err)
+	file, title, name, ok := s.uploadedFile(w, r)
+	if !ok {
 		return
 	}
 	defer file.Close()
-	title := strings.TrimSpace(r.PostFormValue("title"))
-	if title == "" {
-		title = header.Filename
-	}
-	altText := strings.TrimSpace(r.PostFormValue("alt_text"))
-	userID := uint(0)
-	if sess := currentSession(r); sess != nil {
-		userID = sess.UserID
-	}
-	info := media.Image{Title: title, AltText: altText, OriginalFilename: header.Filename, UploadedBy: userID}
-	img, err := s.mediaStore.UploadImage(r.Context(), info, file)
+	info := media.Image{Title: title, AltText: strings.TrimSpace(r.PostFormValue("alt_text")), OriginalFilename: name, UploadedBy: accountID(r.Context())}
+	img, err := s.Media.UploadImage(r.Context(), info, file)
 	if err != nil {
 		s.uploadStoreError(w, r, err)
 		return
 	}
 	auditObject(r, "image", img.ID, img.Title)
 	s.searchImage(r.Context(), img.ID)
-	row, err := s.mediaRowFrom(r.Context(), img)
-	if err != nil {
-		s.logf("thumbnail for image %d: %v", img.ID, err)
-	}
+	row := s.mediaRowFrom(r.Context(), img)
 	writeJSON(w, http.StatusCreated, H{"image": row})
 }
 
@@ -245,7 +215,7 @@ func (s *Server) loadImage(w http.ResponseWriter, r *http.Request) (media.ImageM
 	if !ok {
 		return nil, false
 	}
-	m, err := s.mediaStore.ImageByID(r.Context(), id)
+	m, err := s.Media.ImageByID(r.Context(), id)
 	if err != nil {
 		s.loadError(w, r, err, "image")
 		return nil, false
@@ -259,10 +229,7 @@ func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	row, err := s.mediaRowFrom(r.Context(), m.Base())
-	if err != nil {
-		s.logf("thumbnail for image %d: %v", m.Base().ID, err)
-	}
+	row := s.mediaRowFrom(r.Context(), m.Base())
 	writeJSON(w, http.StatusOK, H{
 		"image":  row,
 		"fields": s.imageFormFields(m),
@@ -298,19 +265,16 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := bindForm(reflect.ValueOf(m), in, imageFieldNames, true); err != nil {
+	if err := bindForm(m, in, imageFieldNames, true); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.mediaStore.SaveImage(r.Context(), m); err != nil {
+	if err := s.Media.SaveImage(r.Context(), m); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
 	s.searchImage(r.Context(), img.ID)
-	row, err := s.mediaRowFrom(r.Context(), img)
-	if err != nil {
-		s.logf("thumbnail for image %d: %v", img.ID, err)
-	}
+	row := s.mediaRowFrom(r.Context(), img)
 	writeJSON(w, http.StatusOK, H{"image": row})
 }
 
@@ -320,10 +284,10 @@ func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := m.Base().ID
-	if err := s.mediaStore.Delete(r.Context(), id); err != nil {
+	if err := s.Media.Delete(r.Context(), id); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	s.searchImageRemoved(r.Context(), id)
+	s.searchRemoved(r.Context(), search.MediaImageKey, id)
 	w.WriteHeader(http.StatusNoContent)
 }

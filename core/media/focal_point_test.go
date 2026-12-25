@@ -177,7 +177,7 @@ func (oddImage) TableName() string { return "Order" }
 
 func TestCropsOfAnImageModelOfTheProject(t *testing.T) {
 	media.RegisterImageModel(&oddImage{})
-	defer media.ResetModels()
+	defer media.RegisterImageModel(nil)
 	store := media.NewStore(testutil.NewTestDB(t, &oddImage{}, &media.Rendition{}), media.NewLocalBackend(t.TempDir()))
 	ctx := context.Background()
 	img, err := store.UploadImage(ctx, media.Image{Title: "ramp"}, bytes.NewReader(rampPNG(t, 400, 200)))

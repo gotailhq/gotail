@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"reflect"
 
 	"gorm.io/gorm"
 
@@ -67,19 +66,19 @@ func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{
 		"sites":     canView && page.AnyPageType(),
 		"groups":    canView,
-		"redirects": canView && page.AnyPageType() && s.redirects != nil,
-		"audit":     s.can(r, rbac.PermAuditView) && !s.auditOff,
+		"redirects": canView && page.AnyPageType() && s.Redirects != nil,
+		"audit":     s.can(r, rbac.PermAuditView) && !s.DisableAudit,
 	})
 }
 
 // settingInstance loads the setting's row, or its declared defaults until it is saved.
-func (s *Server) settingInstance(ctx context.Context, reg *setting.Registration) (reflect.Value, error) {
-	inst := reflect.ValueOf(reg.New()) // *T
-	err := lookup.First(s.db.WithContext(ctx), inst.Interface())
+func (s *Server) settingInstance(ctx context.Context, reg *setting.Registration) (any, error) {
+	inst := reg.New()
+	err := lookup.First(s.DB.WithContext(ctx), inst)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		formfield.SetDefaults(inst.Elem(), reg.Defaults())
+		formfield.SetDefaults(inst, reg.Defaults())
 		if key, err := lookup.KeyOf(reg.Proto); err == nil {
-			key.Set(inst.Interface(), 1) // so that two first saves at once make one row
+			key.Set(inst, 1) // so that two first saves at once make one row
 		}
 		return inst, nil
 	}
@@ -99,7 +98,7 @@ func (s *Server) apiSettingGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{
 		"type_name":   reg.Proto.DisplayName(),
 		"description": reg.Meta.Description,
-		"fields":      modelExtraFields(inst.Interface(), nil),
+		"fields":      modelExtraFields(inst, nil),
 	})
 }
 
@@ -124,15 +123,15 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := saveForm(s.db.WithContext(ctx), inst.Interface()); err != nil {
+	if err := saveForm(s.DB.WithContext(ctx), inst); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
 	s.searchSetting(ctx, reg.Proto.TableName())
-	hooks.Fire(ctx, hooks.HookAfterSave, inst.Interface())
+	hooks.Fire(ctx, hooks.HookAfterSave, inst)
 	writeJSON(w, http.StatusOK, H{"message": "Settings saved"})
 }

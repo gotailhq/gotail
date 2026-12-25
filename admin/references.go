@@ -22,7 +22,7 @@ func (s *Server) refersTo(f reflect.StructField) (model any, key, name string) {
 		return media.NewDocument(), "id", "title"
 	case snippetRef:
 		reg, ok := snippet.LookupSnippet(ref.SnippetTable())
-		stmt := &gorm.Statement{DB: s.db}
+		stmt := &gorm.Statement{DB: s.DB}
 		if !ok || len(reg.ListFields()) == 0 || stmt.Parse(reg.Proto) != nil {
 			break
 		}
@@ -53,7 +53,7 @@ func (s *Server) namesIn(r *http.Request, rows reflect.Value, f reflect.StructFi
 		ID   uint
 		Name *string
 	}
-	db := s.db.WithContext(r.Context())
+	db := s.DB.WithContext(r.Context())
 	columns := fmt.Sprintf("%s AS id, CAST(%s AS TEXT) AS name", db.Statement.Quote(key), db.Statement.Quote(name))
 	err := db.Model(model).Select(columns).Where(map[string]any{key: ids}).Scan(&found).Error
 	for _, row := range found {

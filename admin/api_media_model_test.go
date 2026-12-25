@@ -40,7 +40,7 @@ func newMediaModelEnv(t *testing.T) *testEnv {
 	t.Helper()
 	media.RegisterImageModel(&mediaImageFixture{})
 	media.RegisterDocumentModel(&mediaDocumentFixture{})
-	t.Cleanup(media.ResetModels)
+	t.Cleanup(func() { media.RegisterImageModel(nil); media.RegisterDocumentModel(nil) })
 
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, media.ImagePrototype(), &media.Rendition{},
 		media.DocumentPrototype(), &auth.User{}, &versioning.Revision{}, &author{}, &testDirectSnippet{},
@@ -59,7 +59,7 @@ func newMediaModelEnv(t *testing.T) *testEnv {
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, "Test Site", nil, nil)
+	srv := admin.NewServer(admin.Options{DB: db, Sessions: sessions, Enforcer: enforcer, Pages: pages, Media: ms, SiteName: "Test Site"})
 
 	if _, err := pages.EnsureAbstractRoot(context.Background()); err != nil {
 		t.Fatal(err)

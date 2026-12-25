@@ -31,7 +31,7 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 		out["edited_entries"] = edited
 	}
 	if page.AnyPageType() && s.can(r, rbac.PermPageView) {
-		counted["live_pages"] = s.db.Model(&page.BasePage{}).Where("live = ? AND path <> ?", true, page.RootPath)
+		counted["live_pages"] = s.DB.Model(&page.BasePage{}).Where("live = ? AND path <> ?", true, page.RootPath)
 		edited, err := s.recentlyEdited(ctx)
 		if err != nil {
 			s.fail(w, r, "reading the recently edited pages", err)
@@ -40,8 +40,8 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 		out["edited"] = edited
 	}
 	if s.can(r, rbac.PermMediaView) {
-		counted["images"] = s.db.Model(media.NewImage())
-		counted["documents"] = s.db.Model(media.NewDocument())
+		counted["images"] = s.DB.Model(media.NewImage())
+		counted["documents"] = s.DB.Model(media.NewDocument())
 	}
 	totals, err := s.counts(ctx, counted)
 	if err != nil {
@@ -70,7 +70,7 @@ func (s *Server) counts(ctx context.Context, queries map[string]*gorm.DB) (map[s
 		Name  string
 		Total int64
 	}
-	err := s.db.WithContext(ctx).Raw(strings.Join(parts, " UNION ALL "), args...).Scan(&rows).Error
+	err := s.DB.WithContext(ctx).Raw(strings.Join(parts, " UNION ALL "), args...).Scan(&rows).Error
 	for _, row := range rows {
 		totals[row.Name] = row.Total
 	}
@@ -85,7 +85,7 @@ type editedPage struct {
 
 func (s *Server) lastSaves(ctx context.Context, contentTypes string) ([]versioning.Revision, map[uint]string, error) {
 	var revs []versioning.Revision
-	if err := s.db.WithContext(ctx).Select("content_type", "object_id", "created_by", "created_at").
+	if err := s.DB.WithContext(ctx).Select("content_type", "object_id", "created_by", "created_at").
 		Where("content_type "+contentTypes+" ?", snippetContentType("%")).
 		Order("created_at DESC, id DESC").Limit(100).Find(&revs).Error; err != nil {
 		return nil, nil, err
@@ -104,7 +104,7 @@ func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
 	for i, rev := range revs {
 		ids[i] = rev.ObjectID
 	}
-	pages, err := s.pages.GetPages(ctx, ids)
+	pages, err := s.Pages.GetPages(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +140,8 @@ func (s *Server) recentlyEditedEntries(ctx context.Context) ([]editedEntry, erro
 			continue
 		}
 		seen[url] = true
-		inst := freshInstance(reg)
-		if err := lookup.First(s.db.WithContext(ctx), inst.Interface(), rev.ObjectID); errors.Is(err, gorm.ErrRecordNotFound) {
+		inst := reg.New()
+		if err := lookup.First(s.DB.WithContext(ctx), inst, rev.ObjectID); errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
 		} else if err != nil {
 			return nil, err

@@ -92,58 +92,35 @@ func (b brand) write(html []byte) []byte {
 	return []byte(strings.NewReplacer(fill...).Replace(string(html)))
 }
 
-// theShell returns the build id, one app's index.html and its ETag.
-func theShell(shown brand, extras *adminExtras) (string, []byte, string) {
+// theShell returns one app's index.html and its ETag.
+func theShell(shown brand, extras *adminExtras) shell {
 	bundleOnce.Do(buildBundle)
-	key := fmt.Sprintf("%q", shown)
-	base := shellBase
-	if extras != nil {
-		key += extras.key()
-		if extras.dev {
-			base = shellDev
-		}
-	}
+	key := fmt.Sprintf("%q", shown) + extras.key()
 	if v, ok := shells.Load(key); ok {
-		s := v.(shell)
-		return buildID, s.html, s.etag
+		return v.(shell)
 	}
-	html := shown.write(base)
-	if extras != nil {
-		html = extras.inject(html)
+	base := shellBase
+	if extras.dev {
+		base = shellDev
 	}
+	html := extras.inject(shown.write(base))
 	sum := sha256.Sum256(html)
 	s := shell{html: html, etag: `"` + hex.EncodeToString(sum[:8]) + `"`}
 	shells.Store(key, s)
-	return buildID, s.html, s.etag
-}
-
-func setAdminCSP(w http.ResponseWriter, extras *adminExtras) {
-	if extras == nil {
-		w.Header().Set("Content-Security-Policy", DefaultAdminCSP)
-		return
-	}
-	w.Header().Set("Content-Security-Policy", extras.csp())
+	return s
 }
 
 // serveSPA serves the admin's assets, and index.html for every other /admin path so that
 // the client-side router can handle it.
 func serveSPA(w http.ResponseWriter, r *http.Request, shown brand, extras *adminExtras) {
-	setAdminCSP(w, extras)
-	rel := ""
-	switch p := r.URL.Path; {
-	case p == "/admin" || p == "/admin/":
-		rel = "index.html"
-	case strings.HasPrefix(p, "/admin/"):
-		rel = strings.TrimPrefix(p, "/admin/")
-	}
-	id, html, etag := theShell(shown, extras)
-
-	if strings.HasPrefix(rel, "ext/") && extras != nil && extras.serve(w, r, rel) {
+	w.Header().Set("Content-Security-Policy", extras.csp())
+	index := theShell(shown, extras)
+	rel := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/admin"), "/")
+	if strings.HasPrefix(rel, "ext/") && extras.serve(w, r, rel) {
 		return
 	}
-
-	if rel != "" && rel != "index.html" && !strings.Contains(rel, "..") {
-		path, versioned := assetPath(rel, id)
+	if rel != "" && rel != "index.html" {
+		path, versioned := assetPath(rel, buildID)
 		if file, ok := embeddedAsset(path); ok {
 			file.send(w, r, versioned)
 			return
@@ -155,20 +132,20 @@ func serveSPA(w http.ResponseWriter, r *http.Request, shown brand, extras *admin
 		http.NotFound(w, r)
 		return
 	}
-	if len(html) == 0 {
+	if len(index.html) == 0 {
 		http.Error(w, "admin SPA not built: run `npm run build` in frontend/", http.StatusInternalServerError)
 		return
 	}
 	// The shell points at the current build, so it is always revalidated.
-	w.Header().Set("ETag", etag)
-	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+	w.Header().Set("ETag", index.etag)
+	if etagMatches(r.Header.Get("If-None-Match"), index.etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(html)
+	_, _ = w.Write(index.html)
 }
 
 // assetPath maps a request path to a file, and reports whether it names this build.

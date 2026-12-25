@@ -207,7 +207,7 @@ func TestSearchWithoutIndexer(t *testing.T) {
 	enforcer := rbac.NewEnforcer()
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
-	srv := admin.NewServer(db, sessions, enforcer, page.NewStore(db), ms, "Test Site", nil, nil)
+	srv := admin.NewServer(admin.Options{DB: db, Sessions: sessions, Enforcer: enforcer, Pages: page.NewStore(db), Media: ms, SiteName: "Test Site"})
 	user, err := auth.CreateSuperuser(db, "admin@test.dev", "pw-admin", "Admin", "User")
 	if err != nil {
 		t.Fatal(err)

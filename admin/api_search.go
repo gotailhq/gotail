@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -34,10 +35,6 @@ type searchResult struct {
 
 // apiSearch answers the search box. Every account may search, but only what it may see.
 func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
-	if s.search == nil {
-		apiError(w, http.StatusNotFound, "search is not available")
-		return
-	}
 	q, types := strings.TrimSpace(r.URL.Query().Get("q")), s.searchableTypes(r)
 	if q == "" || len(types) == 0 {
 		writeJSON(w, http.StatusOK, H{"q": q, "count": 0, "results": []searchResult{}})
@@ -49,7 +46,7 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 			limit = min(n, searchMaxLimit)
 		}
 	}
-	hits, err := s.search.Search(r.Context(), q, search.SearchOptions{ContentTypes: types, Limit: limit, Fuzzy: true})
+	hits, err := s.Search.Search(r.Context(), q, search.SearchOptions{ContentTypes: types, Limit: limit, Fuzzy: true})
 	if err != nil {
 		s.fail(w, r, "search failed", err)
 		return
@@ -92,7 +89,7 @@ func (s *Server) searchableTypes(r *http.Request) []string {
 }
 
 func resultRoute(hit search.SearchResult) string {
-	id := strconv.FormatUint(uint64(hit.ID), 10)
+	id := fmt.Sprint(hit.ID)
 	switch hit.ContentType {
 	case search.MediaImageKey:
 		return "/media/" + id

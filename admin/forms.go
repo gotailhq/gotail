@@ -84,8 +84,8 @@ type modelField struct {
 	GoName string
 }
 
-func modelFields(v reflect.Value) []modelField {
-	v = reflect.Indirect(v)
+func modelFields(model any) []modelField {
+	v := reflect.Indirect(reflect.ValueOf(model))
 	fields := formfield.Of(v.Type())
 	out := make([]modelField, 0, len(fields))
 	for _, f := range fields {
@@ -212,7 +212,7 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 	}
 	switch x := v.Interface().(type) {
 	case snippetRef:
-		return strconv.FormatUint(uint64(x.ID()), 10)
+		return fmt.Sprint(x.ID())
 	case time.Time:
 		if x.IsZero() {
 			return ""
@@ -490,10 +490,10 @@ func parseTime(mode string, v reflect.Value, text string) error {
 	return fmt.Errorf("must be a %s", mode)
 }
 
-// setFields copies submitted values into inst, except for the names in reserved. A field
+// setFields copies submitted values into model, except for the names in reserved. A field
 // that was not sent keeps its value, because its form may hide it.
-func setFields(inst reflect.Value, vals map[string]string, reserved map[string]bool) error {
-	v := reflect.Indirect(inst)
+func setFields(model any, vals map[string]string, reserved map[string]bool) error {
+	v := reflect.Indirect(reflect.ValueOf(model))
 	for _, f := range formfield.Of(v.Type()) {
 		name := formfield.Name(f)
 		text, sent := vals[name]
@@ -509,8 +509,8 @@ func setFields(inst reflect.Value, vals map[string]string, reserved map[string]b
 
 // showFields is setFields for a preview, while the form is being filled in: a value that could
 // not be saved leaves its field as it was.
-func showFields(inst reflect.Value, vals map[string]string) {
-	v := reflect.Indirect(inst)
+func showFields(model any, vals map[string]string) {
+	v := reflect.Indirect(reflect.ValueOf(model))
 	for _, f := range formfield.Of(v.Type()) {
 		if text, sent := vals[formfield.Name(f)]; sent {
 			_ = setValue(f, v.FieldByIndex(f.Index), text, true)
@@ -520,13 +520,13 @@ func showFields(inst reflect.Value, vals map[string]string) {
 
 // bindForm is setFields for a whole form: it also refuses an empty required field. With
 // partial set, one that was not sent may stay empty.
-func bindForm(inst reflect.Value, vals map[string]string, reserved map[string]bool, partial bool) error {
-	v := reflect.Indirect(inst)
+func bindForm(model any, vals map[string]string, reserved map[string]bool, partial bool) error {
+	v := reflect.Indirect(reflect.ValueOf(model))
 	required := formfield.Of(v.Type())
 	required = slices.DeleteFunc(required, func(f reflect.StructField) bool {
 		return reserved[formfield.Name(f)] || reserved[f.Name] || !formfield.Required(f, v.FieldByIndex(f.Index).IsZero())
 	})
-	if err := setFields(inst, vals, reserved); err != nil {
+	if err := setFields(model, vals, reserved); err != nil {
 		return err
 	}
 	for _, f := range required {
@@ -542,7 +542,7 @@ func bindForm(inst reflect.Value, vals map[string]string, reserved map[string]bo
 // framework. The names in reserved belong to that form.
 func modelExtraFields(model any, reserved map[string]bool) []FieldView {
 	out := []FieldView{}
-	for _, f := range modelFields(reflect.ValueOf(model)) {
+	for _, f := range modelFields(model) {
 		if !reserved[f.Name] && !reserved[f.GoName] {
 			out = append(out, f.FieldView)
 		}

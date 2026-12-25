@@ -45,7 +45,7 @@ type lastChange struct {
 // lastChangeOf tells who made the content what it is, or nil when that was no account.
 func (s *Server) lastChangeOf(ctx context.Context, contentType string, id uint, fields []FieldView) (*lastChange, error) {
 	var found []versioning.Revision
-	err := s.db.WithContext(ctx).
+	err := s.DB.WithContext(ctx).
 		Where("content_type = ? AND object_id = ? AND comment NOT IN ?", contentType, id, []string{"Published", "Unpublished"}).
 		Order("created_at DESC, id DESC").Limit(1).Find(&found).Error
 	if err != nil || len(found) == 0 {

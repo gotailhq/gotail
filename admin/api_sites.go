@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"gotail.org/core/page"
@@ -25,7 +24,7 @@ type siteRow struct {
 // apiSitesList returns all sites with their root page titles.
 func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sites, err := s.pages.ListSites(ctx)
+	sites, err := s.Pages.ListSites(ctx)
 	if err != nil {
 		s.fail(w, r, "listing sites", err)
 		return
@@ -34,7 +33,7 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 	for _, site := range sites {
 		ids = append(ids, site.RootPageID)
 	}
-	roots, err := s.pages.GetPages(ctx, ids)
+	roots, err := s.Pages.GetPages(ctx, ids)
 	if err != nil {
 		s.logf("listing sites: resolving root pages: %v", err)
 	}
@@ -56,27 +55,27 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 }
 
 // siteFormFields builds the site form. A new site starts with the first page as its root.
-func (s *Server) siteFormFields(ctx context.Context, existing *page.Site, host, name string, checked bool, selectedRoot string) ([]FieldView, error) {
-	if selectedRoot == "" {
+func (s *Server) siteFormFields(ctx context.Context, site page.Site) ([]FieldView, error) {
+	if site.RootPageID == 0 {
 		// The offset skips the abstract root, which sorts first but cannot be chosen.
-		candidates, _, err := s.pages.PageList(ctx, page.PageQuery{Limit: 1, Offset: 1})
+		candidates, _, err := s.Pages.PageList(ctx, page.PageQuery{Limit: 1, Offset: 1})
 		if err != nil {
 			return nil, fmt.Errorf("listing pages: %w", err)
 		}
 		if len(candidates) > 0 {
-			selectedRoot = strconv.FormatUint(uint64(candidates[0].ID), 10)
+			site.RootPageID = candidates[0].ID
 		}
 	}
 	return []FieldView{
-		{Name: "hostname", Label: "Hostname", Kind: "text", Value: host, Required: true, HelpText: "Such as example.com, without https:// or a path."},
-		{Name: "site_name", Label: "Site name", Kind: "text", Value: name},
-		{Name: "root_page", Label: "Root page", Kind: "page", Value: selectedRoot, Required: true, HelpText: "The page that visitors see first. The pages below it make up the site."},
-		{Name: "is_default_site", Label: "Default site", Kind: "checkbox", Checked: checked, HelpText: "Answers for every hostname that has no site of its own."},
+		{Name: "hostname", Label: "Hostname", Kind: "text", Value: site.Hostname, Required: true, HelpText: "Such as example.com, without https:// or a path."},
+		{Name: "site_name", Label: "Site name", Kind: "text", Value: site.SiteName},
+		{Name: "root_page", Label: "Root page", Kind: "page", Value: idValue(&site.RootPageID), Required: true, HelpText: "The page that visitors see first. The pages below it make up the site."},
+		{Name: "is_default_site", Label: "Default site", Kind: "checkbox", Checked: site.IsDefaultSite, HelpText: "Answers for every hostname that has no site of its own."},
 	}, nil
 }
 
 func (s *Server) apiSiteNewForm(w http.ResponseWriter, r *http.Request) {
-	fields, err := s.siteFormFields(r.Context(), nil, "", "", false, "")
+	fields, err := s.siteFormFields(r.Context(), page.Site{})
 	if err != nil {
 		s.fail(w, r, "loading the site form", err)
 		return
@@ -89,7 +88,7 @@ func (s *Server) loadSite(w http.ResponseWriter, r *http.Request) (*page.Site, b
 	if !ok {
 		return nil, false
 	}
-	site, err := s.pages.GetSite(r.Context(), id)
+	site, err := s.Pages.GetSite(r.Context(), id)
 	if err != nil {
 		s.loadError(w, r, err, "site")
 		return nil, false
@@ -103,7 +102,7 @@ func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fields, err := s.siteFormFields(r.Context(), site, site.Hostname, site.SiteName, site.IsDefaultSite, strconv.FormatUint(uint64(site.RootPageID), 10))
+	fields, err := s.siteFormFields(r.Context(), *site)
 	if err != nil {
 		s.fail(w, r, "loading the site form", err)
 		return
@@ -116,16 +115,16 @@ func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sites, err := s.pages.ListSites(r.Context())
+	sites, err := s.Pages.ListSites(r.Context())
 	if err != nil {
 		s.fail(w, r, "reading the sites", err)
 		return
 	}
-	if len(sites) > 0 && s.pages.BaseURL() == "" {
+	if len(sites) > 0 && s.Pages.BaseURL() == "" {
 		apiError(w, http.StatusBadRequest, "The project has to set BaseURL in its gotail.Config first. With several sites, links need the address of the main one.")
 		return
 	}
-	if err := s.pages.CreateSite(r.Context(), &site); err != nil {
+	if err := s.Pages.CreateSite(r.Context(), &site); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -143,7 +142,7 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.pages.UpdateSite(r.Context(), site); err != nil {
+	if err := s.Pages.UpdateSite(r.Context(), site); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -156,7 +155,7 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.pages.DeleteSite(r.Context(), site.ID); err != nil {
+	if err := s.Pages.DeleteSite(r.Context(), site.ID); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -190,7 +189,7 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request, stored pag
 		return refuse("Root page is required.")
 	}
 	var root page.BasePage
-	if err := lookup.First(s.db.WithContext(r.Context()), &root, uint(rootID)); err != nil {
+	if err := lookup.First(s.DB.WithContext(r.Context()), &root, rootID); err != nil {
 		return refuse("Unknown root page.")
 	}
 	if page.IsRoot(&root) {

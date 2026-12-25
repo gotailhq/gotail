@@ -17,12 +17,8 @@ func (s *Server) HandleExtension(name string, perm rbac.Perm, h http.Handler) {
 	if path == "" || strings.ContainsAny(path, `/\ `) || perm == "" {
 		panic("gotail admin: HandleExtension needs a name without slashes and a permission")
 	}
-	handler := http.Handler(h)
-	handler = s.requirePerm(perm)(handler)
-	handler = s.requirePerm(rbac.PermAdminAccess)(handler)
-	handler = s.auditMiddleware()(handler)
-	handler = s.requireAuthJSON()(handler)
+	handler := s.guarded(h, rbac.PermAdminAccess, perm)
 	pattern := strings.TrimSpace(method + " /admin/api/ext/" + path)
-	s.routes.Handle(pattern, handler)
-	s.routes.Handle(pattern+"/", handler)
+	s.Mux.Handle(pattern, handler)
+	s.Mux.Handle(pattern+"/", handler)
 }

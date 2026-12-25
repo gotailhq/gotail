@@ -47,7 +47,7 @@ func TestRefusalsAreWrittenForEditors(t *testing.T) {
 func TestServerFailuresGoToTheLog(t *testing.T) {
 	env := newEnv(t)
 	var log bytes.Buffer
-	env.server.SetLogger(slog.New(slog.NewTextHandler(&log, nil)))
+	env.server.Logger = slog.New(slog.NewTextHandler(&log, nil))
 	if err := env.db.Migrator().DropTable("test_authors"); err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@ func (s *Server) reviewViews(ctx context.Context, reviews []page.Review) ([]revi
 }
 
 func (s *Server) openReview(ctx context.Context, pageID uint) (*reviewView, error) {
-	open, err := s.pages.OpenReviews(ctx, []uint{pageID})
+	open, err := s.Pages.OpenReviews(ctx, []uint{pageID})
 	review, ok := open[pageID]
 	if err != nil || !ok {
 		return nil, err
@@ -51,7 +51,7 @@ func (s *Server) addReviews(ctx context.Context, rows []pageRow) error {
 	for i, row := range rows {
 		ids[i] = row.ID
 	}
-	open, err := s.pages.OpenReviews(ctx, ids)
+	open, err := s.Pages.OpenReviews(ctx, ids)
 	for i, row := range rows {
 		rows[i].Review = open[row.ID].Status
 	}
@@ -69,13 +69,13 @@ func (s *Server) apiPageSubmit(w http.ResponseWriter, r *http.Request) {
 		if err := checkPublishable(obj); err != nil {
 			return err
 		}
-		return s.pages.Submit(ctx, obj, accountID(ctx), in.Note, asSeen(r))
+		return s.Pages.Submit(ctx, obj, accountID(ctx), in.Note, asSeen(r))
 	})
 }
 
 func (s *Server) apiPageWithdraw(w http.ResponseWriter, r *http.Request) {
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
-		return s.pages.Withdraw(ctx, obj, accountID(ctx))
+		return s.Pages.Withdraw(ctx, obj, accountID(ctx))
 	})
 }
 
@@ -87,7 +87,7 @@ func (s *Server) apiPageSendBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
-		return s.pages.SendBack(ctx, obj, accountID(ctx), in.Comment, asSeen(r))
+		return s.Pages.SendBack(ctx, obj, accountID(ctx), in.Comment, asSeen(r))
 	})
 }
 
@@ -100,7 +100,7 @@ func (s *Server) apiPageApprove(w http.ResponseWriter, r *http.Request) {
 		if err := checkPublishable(obj); err != nil {
 			return err
 		}
-		if err := s.pages.Approve(ctx, obj, accountID(ctx), asSeen(r)); err != nil {
+		if err := s.Pages.Approve(ctx, obj, accountID(ctx), asSeen(r)); err != nil {
 			return err
 		}
 		s.markLatestRevisionPublished(ctx, obj)
@@ -130,7 +130,7 @@ func (s *Server) apiPageReviews(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	reviews, err := s.pages.PageReviews(r.Context(), base.ID)
+	reviews, err := s.Pages.PageReviews(r.Context(), base.ID)
 	if err != nil {
 		s.fail(w, r, "reading the reviews", err)
 		return
@@ -151,7 +151,7 @@ type reviewedPage struct {
 // apiReviews lists the pages that need the signed-in account.
 func (s *Server) apiReviews(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	waiting, sentBack, err := s.pages.ReviewsFor(ctx, accountID(ctx))
+	waiting, sentBack, err := s.Pages.ReviewsFor(ctx, accountID(ctx))
 	if err != nil {
 		s.fail(w, r, "listing the reviews", err)
 		return
@@ -174,7 +174,7 @@ func (s *Server) reviewedPages(ctx context.Context, reviews []page.Review) ([]re
 	for i, review := range reviews {
 		ids[i] = review.PageID
 	}
-	pages, err := s.pages.GetPages(ctx, ids)
+	pages, err := s.Pages.GetPages(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func (s *Server) mayTouchLive(r *http.Request, action string, p *page.BasePage) 
 	if s.can(r, needed) {
 		return nil
 	}
-	live, err := s.pages.HasLivePages(r.Context(), p)
+	live, err := s.Pages.HasLivePages(r.Context(), p)
 	if err != nil {
 		return err
 	}

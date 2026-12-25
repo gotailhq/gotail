@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"net/http"
-	"reflect"
 
 	"gotail.org/core/auth"
 	"gotail.org/core/snippet"
@@ -19,15 +18,15 @@ func accountID(ctx context.Context) uint {
 	return 0
 }
 
-func (s *Server) snippetInstance(ctx context.Context, reg *snippet.Registration, id uint) (reflect.Value, error) {
-	inst := freshInstance(reg)
-	if err := lookup.First(s.db.WithContext(ctx), inst.Interface(), id); err != nil {
-		return reflect.Value{}, err
+func (s *Server) snippetInstance(ctx context.Context, reg *snippet.Registration, id uint) (any, error) {
+	inst := reg.New()
+	if err := lookup.First(s.DB.WithContext(ctx), inst, id); err != nil {
+		return nil, err
 	}
 	return inst, nil
 }
 
-func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst reflect.Value, data map[string]any) error {
+func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst any, data map[string]any) error {
 	if err := setFields(inst, snapshotStrings(data), nil); err != nil {
 		return err
 	}
@@ -50,7 +49,7 @@ func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registr
 }
 
 // revisionMatchesLatest reports whether the newest revision already holds this content.
-func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, id uint, data map[string]interface{}) bool {
+func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, id uint, data map[string]any) bool {
 	latest, err := s.revisions.LatestRevision(ctx, contentType, id)
 	if err != nil {
 		return false

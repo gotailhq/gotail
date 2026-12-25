@@ -28,7 +28,7 @@ func registerMediaModels(t *testing.T) {
 	t.Helper()
 	media.RegisterImageModel(&projectImage{})
 	media.RegisterDocumentModel(&projectDocument{})
-	t.Cleanup(media.ResetModels)
+	t.Cleanup(func() { media.RegisterImageModel(nil); media.RegisterDocumentModel(nil) })
 }
 
 func TestCustomMediaModelsRoundTrip(t *testing.T) {
@@ -147,22 +147,30 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 }
 
 func TestMediaModelRegistrationGuards(t *testing.T) {
-	defer media.ResetModels()
-
-	if !panics(func() { media.RegisterImageModel(nil) }) {
-		t.Error("registering a nil image model did not panic")
+	if !panics(func() { media.RegisterImageModel(&namelessImage{}) }) {
+		t.Error("registering an image model without a table did not panic")
 	}
-	if !panics(func() { media.RegisterDocumentModel(nil) }) {
-		t.Error("registering a nil document model did not panic")
+	if !panics(func() { media.RegisterDocumentModel(&namelessDocument{}) }) {
+		t.Error("registering a document model without a table did not panic")
 	}
 
-	// Registering the built-in models is fine.
+	// nil is the built-in model.
 	media.RegisterImageModel(&media.Image{})
 	media.RegisterDocumentModel(&media.Document{})
+	media.RegisterImageModel(nil)
+	media.RegisterDocumentModel(nil)
 	if media.ImageTable() != "gotail_images" || media.DocumentTable() != "gotail_documents" {
 		t.Errorf("tables = %q, %q", media.ImageTable(), media.DocumentTable())
 	}
 }
+
+type (
+	namelessImage    struct{ media.Image }
+	namelessDocument struct{ media.Document }
+)
+
+func (*namelessImage) TableName() string    { return "" }
+func (*namelessDocument) TableName() string { return "" }
 
 func panics(fn func()) (panicked bool) {
 	defer func() { panicked = recover() != nil }()

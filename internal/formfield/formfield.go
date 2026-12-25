@@ -236,8 +236,9 @@ func negative(v reflect.Value) bool {
 	return v.CanInt() && v.Int() < 0 || v.CanFloat() && v.Float() < 0
 }
 
-// SetDefaults writes a type's declared defaults onto v. Registration has checked them.
-func SetDefaults(v reflect.Value, defaults map[string]any) {
+// SetDefaults writes a type's declared defaults onto model, a pointer. Registration has checked them.
+func SetDefaults(model any, defaults map[string]any) {
+	v := reflect.ValueOf(model).Elem()
 	for name, val := range defaults {
 		f, ok := Find(v.Type(), name)
 		if !ok {

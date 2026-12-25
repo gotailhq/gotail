@@ -51,7 +51,7 @@ func (s *Server) pageHistory(w http.ResponseWriter, r *http.Request) (history, b
 			if !p.Live {
 				return nil, nil
 			}
-			online, err := s.pages.GetMaterialized(ctx, p.ID)
+			online, err := s.Pages.GetMaterialized(ctx, p.ID)
 			if errors.Is(err, page.ErrUnknownType) {
 				online, err = obj, nil
 			}
@@ -70,7 +70,7 @@ func (s *Server) snippetHistory(w http.ResponseWriter, r *http.Request) (history
 	if !ok {
 		return history{}, false
 	}
-	table, id := reg.Proto.TableName(), reg.ID(inst.Interface())
+	table, id := reg.Proto.TableName(), reg.ID(inst)
 	list, title := "/snippets/"+table, snippetTitle(reg, inst)
 	crumbs := []crumb{{Label: reg.DisplayName, URL: list}, {Label: title, URL: fmt.Sprintf("%s/%d", list, id)}}
 	if !reg.Meta.Direct {
@@ -121,8 +121,8 @@ func (s *Server) apiRevisions(of historyOf) http.HandlerFunc {
 			rows[i] = revisionRow{rev.ID, authors[rev.CreatedBy], fmtTime(&rev.CreatedAt), rev.Status, rev.Comment}
 		}
 		out := H{"title": h.title, "crumbs": h.crumbs, "rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
-		if s.revisionMax > 0 {
-			out["limit"] = s.revisionMax
+		if s.RevisionMax > 0 {
+			out["limit"] = s.RevisionMax
 		}
 		if h.live {
 			online, err := s.revisions.LatestPublished(ctx, h.contentType, h.id)

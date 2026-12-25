@@ -555,7 +555,7 @@ func actionsOfRows(rows []audit.Entry) string {
 
 func TestAuditCanBeTurnedOff(t *testing.T) {
 	env := newEnv(t)
-	env.server.SetAuditEnabled(false)
+	env.server.DisableAudit = true
 
 	var root struct{ ID uint }
 	if err := env.db.Table("gotail_pages").Where("path = ?", "root").Scan(&root).Error; err != nil || root.ID == 0 {
@@ -596,7 +596,7 @@ func TestAuditCanBeTurnedOff(t *testing.T) {
 		t.Errorf("turning auditing off hid the rest of Settings: %v", settings)
 	}
 
-	env.server.SetAuditEnabled(true)
+	env.server.DisableAudit = false
 	if w, _ := doJSON(t, env, "PUT", "/admin/api/pages/"+pageID, env.admin, map[string]string{
 		"title": "Quiet again", "slug": "quiet",
 	}); w.Code != http.StatusOK {

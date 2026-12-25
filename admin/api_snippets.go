@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"gotail.org/core/hooks"
+	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
@@ -36,7 +37,7 @@ func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
 			Icon:        iconOf(reg.Meta.Icon, reg.Meta.DisableIcon),
 			Direct:      reg.Meta.Direct,
 		})
-		counted[reg.Proto.TableName()] = s.db.Model(reg.Proto)
+		counted[reg.Proto.TableName()] = s.DB.Model(reg.Proto)
 	}
 	if r.URL.Query().Get("counts") == "true" {
 		totals, err := s.counts(r.Context(), counted)
@@ -52,16 +53,12 @@ func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
-func freshInstance(reg *snippet.Registration) reflect.Value {
-	return reflect.ValueOf(reg.New()) // *T
-}
-
 // snippetFormFields builds the edit form. When the model declares EditFields, the form
 // follows those panels and hides every other field.
-func snippetFormFields(reg *snippet.Registration, inst reflect.Value) []FieldView {
+func snippetFormFields(reg *snippet.Registration, inst any) []FieldView {
 	groups := reg.EditFields()
 	if len(groups) == 0 {
-		return modelExtraFields(inst.Interface(), nil)
+		return modelExtraFields(inst, nil)
 	}
 	byName := map[string]FieldView{}
 	for _, f := range modelFields(inst) {
@@ -96,7 +93,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	for i, name := range reg.ListFields() {
 		listFields[i], _ = formfield.FindAny(t, name) // checked at registration
 	}
-	query := s.db.WithContext(ctx).Model(reg.Proto)
+	query := s.DB.WithContext(ctx).Model(reg.Proto)
 	if p.ID != 0 {
 		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.ID})
 	} else if p.Query != "" {
@@ -159,8 +156,8 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 
 // searchIn looks for text in SearchFields, or in ListFields when there are none.
 func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
-	found := s.db.Where("1 = 0")
-	stmt := &gorm.Statement{DB: s.db}
+	found := s.DB.Where("1 = 0")
+	stmt := &gorm.Statement{DB: s.DB}
 	if err := stmt.Parse(reg.Proto); err != nil {
 		return found
 	}
@@ -175,7 +172,7 @@ func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
 			continue
 		}
 		if model, key, name := s.refersTo(f); model != nil {
-			found = found.Or("? IN (?)", clause.Column{Name: col.DBName}, s.db.Model(model).Select(key).Where(lookup.Contains(text, name)))
+			found = found.Or("? IN (?)", clause.Column{Name: col.DBName}, s.DB.Model(model).Select(key).Where(lookup.Contains(text, name)))
 			continue
 		}
 		switch kind, mode := controlOf(f), dateMode(f); {
@@ -213,8 +210,8 @@ func (s *Server) apiSnippetNewForm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	inst := freshInstance(reg)
-	formfield.SetDefaults(inst.Elem(), reg.Defaults())
+	inst := reg.New()
+	formfield.SetDefaults(inst, reg.Defaults())
 	writeJSON(w, http.StatusOK, H{"type_name": reg.DisplayName, "fields": snippetFormFields(reg, inst)})
 }
 
@@ -223,7 +220,7 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, fields := reg.ID(inst.Interface()), snippetFormFields(reg, inst)
+	id, fields := reg.ID(inst), snippetFormFields(reg, inst)
 	changed, err := s.lastChangeOf(r.Context(), snippetContentType(reg.Proto.TableName()), id, fields)
 	if err != nil {
 		s.fail(w, r, "reading the last change", err)
@@ -237,12 +234,12 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	inst := freshInstance(reg)
+	inst := reg.New()
 	var vals map[string]string
 	if !readJSON(w, r, &vals) {
 		return
 	}
-	formfield.SetDefaults(inst.Elem(), reg.Defaults())
+	formfield.SetDefaults(inst, reg.Defaults())
 	if err := bindForm(inst, vals, nil, false); err != nil {
 		s.saveError(w, r, err)
 		return
@@ -251,66 +248,67 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	auditObject(r, "snippet", reg.ID(inst.Interface()), snippetName(reg, inst))
-	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst.Interface()), "Created")
-	writeJSON(w, http.StatusCreated, H{"id": reg.ID(inst.Interface())})
+	auditObject(r, "snippet", reg.ID(inst), snippetName(reg, inst))
+	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst), "Created")
+	writeJSON(w, http.StatusCreated, H{"id": reg.ID(inst)})
 }
 
-func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.Registration, reflect.Value, bool) {
+func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.Registration, any, bool) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
-		return nil, reflect.Value{}, false
+		return nil, nil, false
 	}
 	id, ok := routeID(w, r, "snippet")
 	if !ok {
-		return nil, reflect.Value{}, false
+		return nil, nil, false
 	}
 	inst, err := s.snippetInstance(r.Context(), reg, id)
 	if err != nil {
 		s.loadError(w, r, err, "snippet")
-		return nil, reflect.Value{}, false
+		return nil, nil, false
 	}
 	auditObject(r, "snippet", id, snippetName(reg, inst))
 	return reg, inst, true
 }
 
 // snippetTitle is what the first column of the list shows.
-func snippetTitle(reg *snippet.Registration, inst reflect.Value) string {
+func snippetTitle(reg *snippet.Registration, inst any) string {
 	names := reg.ListFields()
 	if len(names) == 0 {
 		return ""
 	}
-	f, _ := formfield.FindAny(inst.Elem().Type(), names[0])
-	return cellText(f, inst.Elem().FieldByIndex(f.Index))
+	v := reflect.ValueOf(inst).Elem()
+	f, _ := formfield.FindAny(v.Type(), names[0])
+	return cellText(f, v.FieldByIndex(f.Index))
 }
 
-func snippetName(reg *snippet.Registration, inst reflect.Value) string {
+func snippetName(reg *snippet.Registration, inst any) string {
 	return strings.TrimSuffix(reg.DisplayName+": "+snippetTitle(reg, inst), ": ")
 }
 
-func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst reflect.Value) error {
+func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst any) error {
 	ctx := r.Context()
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst.Interface()); err != nil {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst); err != nil {
 		return err
 	}
-	db, id := s.db.WithContext(ctx), reg.ID(inst.Interface())
-	err := rowlock.ByID(db, freshInstance(reg).Interface(), id, func(tx *gorm.DB) error {
+	db, id := s.DB.WithContext(ctx), reg.ID(inst)
+	err := rowlock.ByID(db, reg.New(), id, func(tx *gorm.DB) error {
 		if id > 0 {
-			stored := freshInstance(reg)
-			if err := lookup.First(tx, stored.Interface(), id); err != nil {
+			stored := reg.New()
+			if err := lookup.First(tx, stored, id); err != nil {
 				return err
 			}
 			if err := unchanged(r, snippetFormFields(reg, stored)); err != nil {
 				return err
 			}
 		}
-		return saveForm(tx, inst.Interface())
+		return saveForm(tx, inst)
 	})
 	if err != nil {
 		return err
 	}
-	s.searchSnippet(ctx, reg.Proto.TableName(), reg.ID(inst.Interface()))
-	hooks.Fire(ctx, hooks.HookAfterSave, inst.Interface())
+	s.searchSnippet(ctx, reg.Proto.TableName(), reg.ID(inst))
+	hooks.Fire(ctx, hooks.HookAfterSave, inst)
 	return nil
 }
 
@@ -331,7 +329,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst.Interface()), "")
+	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst), "")
 	s.apiSnippetGet(w, r)
 }
 
@@ -340,12 +338,12 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.db.WithContext(r.Context()).Delete(inst.Interface()).Error; err != nil {
+	if err := s.DB.WithContext(r.Context()).Delete(inst).Error; err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	hooks.Fire(r.Context(), hooks.HookAfterDelete, inst.Interface())
-	s.searchSnippetRemoved(r.Context(), reg.Proto.TableName(), reg.ID(inst.Interface()))
+	hooks.Fire(r.Context(), hooks.HookAfterDelete, inst)
+	s.searchRemoved(r.Context(), search.SnippetKey(reg.Proto.TableName()), reg.ID(inst))
 	w.WriteHeader(http.StatusNoContent)
 }
 

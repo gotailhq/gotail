@@ -37,11 +37,12 @@ type UserModel interface {
 // userModel holds the registered account model. The last registration wins.
 var userModel atomic.Pointer[UserModel]
 
-// RegisterUserModel makes m the account model for this process, and panics when it cannot
-// be used. gotail.New calls it with Config.AuthUserModel.
+// RegisterUserModel makes m the account model for this process, and nil the built-in one. It
+// panics when m cannot be used. gotail.New calls it with Config.AuthUserModel.
 func RegisterUserModel(m UserModel) {
 	if m == nil {
-		panic("auth: the account model is nil")
+		userModel.Store(nil)
+		return
 	}
 	if m.TableName() == "" {
 		panic("auth: an account model must name its table")
@@ -82,9 +83,6 @@ func NewUser() UserModel {
 	u.Base().IsActive = true
 	return u
 }
-
-// ResetUserModel puts the built-in account model back.
-func ResetUserModel() { userModel.Store(nil) }
 
 // UserStore reads and writes accounts of the registered model.
 type UserStore struct {

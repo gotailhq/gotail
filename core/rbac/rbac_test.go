@@ -405,7 +405,7 @@ func (softAccount) TableName() string { return "soft_accounts" }
 
 func TestDeletedAccountsDoNotCount(t *testing.T) {
 	auth.RegisterUserModel(&softAccount{})
-	defer auth.ResetUserModel()
+	defer auth.RegisterUserModel(nil)
 	db := testutil.NewTestDB(t, &softAccount{})
 	sto := rbac.NewStore(db, rbac.NewEnforcer())
 	if err := sto.EnsureStorage(true); err != nil {

@@ -139,7 +139,7 @@ func TestThrottledAttemptsAreAudited(t *testing.T) {
 
 func TestThrottlingCanBeTurnedOff(t *testing.T) {
 	env := newEnv(t)
-	env.server.SetLoginRateLimitEnabled(false)
+	env.server.DisableLoginRateLimit = true
 
 	for i := 0; i < admin.LoginRateLimitMax*3; i++ {
 		if code := wrongPassword(t, env, "editor@test.dev"); code != http.StatusUnauthorized {

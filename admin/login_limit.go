@@ -28,7 +28,7 @@ func (s *Server) loginKey(r *http.Request, email string) string {
 	key := accountKey(email)
 	if c, err := r.Cookie(deviceCookieName); err == nil {
 		device, signature, _ := strings.Cut(c.Value, ".")
-		if s.sessions.Signed("device:"+key+":"+device, signature) {
+		if s.Sessions.Signed("device:"+key+":"+device, signature) {
 			return key + ":" + device
 		}
 	}
@@ -44,11 +44,11 @@ func (s *Server) rememberDevice(w http.ResponseWriter, r *http.Request, email st
 	device := rand.Text()
 	http.SetCookie(w, &http.Cookie{
 		Name:     deviceCookieName,
-		Value:    device + "." + s.sessions.Sign("device:"+key+":"+device),
+		Value:    device + "." + s.Sessions.Sign("device:"+key+":"+device),
 		Path:     "/admin/api/login",
 		MaxAge:   int((365 * 24 * time.Hour).Seconds()),
 		HttpOnly: true,
-		Secure:   s.secureCookies,
+		Secure:   s.SecureCookies,
 		SameSite: http.SameSiteLaxMode,
 	})
 }

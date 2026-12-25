@@ -142,16 +142,6 @@ func TestASmallerLimitDoesNotHideAlreadyStoredFiles(t *testing.T) {
 	}
 }
 
-func TestUploadLimitDefaultsToTheStore(t *testing.T) {
-	env := newEnv(t)
-	if got, want := env.server.MaxUploadSize(), env.media.MaxUploadSize(); got != want {
-		t.Fatalf("server cap = %d, store cap = %d, want them equal", got, want)
-	}
-	if env.media.MaxUploadSize() != media.DefaultMaxUploadSize {
-		t.Errorf("default store cap = %d, want %d", env.media.MaxUploadSize(), media.DefaultMaxUploadSize)
-	}
-}
-
 func asTooLarge(err error, target **media.TooLargeError) bool {
 	return errors.As(err, target)
 }

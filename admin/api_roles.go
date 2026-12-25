@@ -63,7 +63,7 @@ func (s *Server) roleSummary(role rbac.Role, users int64) roleRow {
 	for _, g := range groups {
 		before := held
 		for _, p := range g.Permissions {
-			if s.enforcer.HasPerm(role.Name, rbac.Perm(p.Key)) {
+			if s.Enforcer.HasPerm(role.Name, rbac.Perm(p.Key)) {
 				held++
 			}
 		}

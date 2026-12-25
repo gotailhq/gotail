@@ -1,8 +1,6 @@
 package streamfield
 
-import (
-	"strings"
-)
+import "strings"
 
 // Constraints restrict which pages, documents or images a chooser block may
 // reference. An empty list allows everything.
@@ -87,8 +85,8 @@ func CanonicalExt(s string) string {
 // extAliases maps an extension to the spelling used in mimeExtensions.
 var extAliases = map[string]string{"jpg": "jpeg", "tif": "tiff"}
 
-// ExtOfMime maps a MIME type to the extension constraints are written in. An unknown
-// type falls back to its subtype ("image/heic" to "heic").
+// ExtOfMime is the extension that stands for a MIME type in a chooser. An unknown type falls
+// back to its subtype ("image/heic" to "heic").
 func ExtOfMime(mime string) string {
 	m := strings.ToLower(strings.TrimSpace(mime))
 	if i := strings.IndexByte(m, ';'); i >= 0 {

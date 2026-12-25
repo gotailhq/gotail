@@ -1,12 +1,14 @@
 package admin
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/netip"
@@ -91,7 +93,7 @@ func (s *Server) explain(r *http.Request, doing string, err error) (status int, 
 }
 
 func (s *Server) refusedByDatabase(r *http.Request, err error) (status int, text string) {
-	translator, ok := s.db.Dialector.(gorm.ErrorTranslator)
+	translator, ok := s.DB.Dialector.(gorm.ErrorTranslator)
 	for ; ok && err != nil; err = errors.Unwrap(err) {
 		known := translator.Translate(err)
 		var state interface{ SQLState() string }
@@ -163,20 +165,27 @@ func readable(next http.Handler) http.Handler {
 
 func isJSONContentType(ct string) bool {
 	mediaType, _, err := mime.ParseMediaType(ct)
-	if err != nil {
-		return false
-	}
-	return mediaType == "application/json"
+	return err == nil && mediaType == "application/json"
 }
 
-// uploadRequestError answers a failed multipart read: 413 when the body is too large.
-func uploadRequestError(w http.ResponseWriter, err error) {
-	var maxErr *http.MaxBytesError
-	if errors.As(err, &maxErr) {
-		apiError(w, http.StatusRequestEntityTooLarge, tooLargeMessage(maxErr.Limit))
-		return
+// uploadedFile opens the file of a multipart upload, or answers with an error. The file's name
+// is the title, unless the form has one.
+func (s *Server) uploadedFile(w http.ResponseWriter, r *http.Request) (file multipart.File, title, name string, ok bool) {
+	if limit := s.Media.MaxUploadSize(); limit > 0 {
+		const framing = 1 << 20 // what a form has around the file
+		r.Body = http.MaxBytesReader(w, r.Body, limit+framing)
 	}
-	apiError(w, http.StatusBadRequest, "No file uploaded.")
+	file, header, err := r.FormFile("file")
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		apiError(w, http.StatusRequestEntityTooLarge, tooLargeMessage(tooLarge.Limit))
+		return nil, "", "", false
+	case err != nil:
+		apiError(w, http.StatusBadRequest, "No file uploaded.")
+		return nil, "", "", false
+	}
+	return file, cmp.Or(strings.TrimSpace(r.PostFormValue("title")), header.Filename), header.Filename, true
 }
 
 // uploadStoreError answers an upload the store refused: 413 when too large, else 400.
@@ -234,8 +243,6 @@ func (s *Server) loadError(w http.ResponseWriter, r *http.Request, err error, wh
 	}
 	s.fail(w, r, "loading "+what, err)
 }
-
-type middleware = func(http.Handler) http.Handler
 
 // requestCtxKey keys the values the admin keeps on a request context.
 type requestCtxKey int

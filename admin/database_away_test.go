@@ -12,7 +12,7 @@ func TestDatabaseThatIsAwayForAMoment(t *testing.T) {
 	env := newEnv(t)
 	env.server.SetSetupToken("setup")
 	var log bytes.Buffer
-	env.server.SetLogger(slog.New(slog.NewTextHandler(&log, nil)))
+	env.server.Logger = slog.New(slog.NewTextHandler(&log, nil))
 	rename := func(from, to string) {
 		t.Helper()
 		if err := env.db.Exec("ALTER TABLE " + from + " RENAME TO " + to).Error; err != nil {

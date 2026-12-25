@@ -40,7 +40,7 @@ func TestSessionCookieSecureFollowsTheDeployment(t *testing.T) {
 		t.Error("the session cookie is not HttpOnly")
 	}
 
-	env.server.SetSecureCookies(true)
+	env.server.SecureCookies = true
 	w, _ = doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{
 		"email": "admin@test.dev", "password": "pw-admin",
 	})

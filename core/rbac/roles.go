@@ -395,6 +395,16 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 		}
 		if newName != existing.Name {
 			updates["name"] = newName
+		}
+		// The group comes first: whoever saves it at the same moment waits here.
+		saved := tx.Model(&Role{}).Where("name = ?", existing.Name).Updates(updates)
+		if saved.Error == nil && saved.RowsAffected == 0 {
+			saved.Error = gorm.ErrRecordNotFound // it was renamed or deleted in the meantime
+		}
+		if saved.Error != nil {
+			return fmt.Errorf("rbac: updating role: %w", saved.Error)
+		}
+		if newName != existing.Name {
 			if err := tx.Model(&RolePermission{}).Where("role_name = ?", existing.Name).
 				Update("role_name", newName).Error; err != nil {
 				return fmt.Errorf("rbac: renaming role permissions: %w", err)
@@ -404,9 +414,6 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 				Update("role", newName).Error; err != nil {
 				return fmt.Errorf("rbac: moving users to role %q: %w", newName, err)
 			}
-		}
-		if err := tx.Model(&Role{}).Where("name = ?", existing.Name).Updates(updates).Error; err != nil {
-			return fmt.Errorf("rbac: updating role: %w", err)
 		}
 		return s.savePermissions(tx, newName, rp)
 	}); err != nil {
@@ -482,7 +489,7 @@ func (s *Store) permissionsByRole() (map[string][]Perm, error) {
 	return out, nil
 }
 
-// uniquePermissions drops duplicates and unknown keys, in catalog order.
+// uniquePermissions returns the known permissions that are in perms, each once, in catalog order.
 func uniquePermissions(perms []Perm) []Perm {
 	want := map[Perm]bool{}
 	for _, p := range perms {

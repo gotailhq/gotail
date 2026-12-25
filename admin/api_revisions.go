@@ -15,13 +15,13 @@ import (
 
 // contentSnapshot builds a revision from form fields. Stream values are stored parsed, so
 // that a diff can compare them block by block.
-func contentSnapshot(fields []FieldView) map[string]interface{} {
-	m := make(map[string]interface{}, len(fields))
+func contentSnapshot(fields []FieldView) map[string]any {
+	m := make(map[string]any, len(fields))
 	for _, f := range fields {
 		if f.Kind == "stream" {
-			obj := map[string]interface{}{"items": []interface{}{}}
+			obj := map[string]any{"items": []any{}}
 			if f.Value != "" {
-				var parsed map[string]interface{}
+				var parsed map[string]any
 				if err := samejson.Decode([]byte(f.Value), &parsed); err == nil {
 					obj = parsed
 				}
@@ -52,7 +52,7 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 	}
 	applyBaseFields(b, vals)
 
-	if err := setFields(reflectValueOf(obj), vals, nil); err != nil {
+	if err := setFields(obj, vals, nil); err != nil {
 		return err
 	}
 	if err := s.mayRename(r, b, slug); err != nil {
@@ -62,7 +62,7 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 }
 
 // snapshotStrings turns a revision into the strings the edit form would have sent.
-func snapshotStrings(data map[string]interface{}) map[string]string {
+func snapshotStrings(data map[string]any) map[string]string {
 	vals := make(map[string]string, len(data))
 	for name, raw := range data {
 		switch x := raw.(type) {
@@ -80,10 +80,10 @@ func snapshotStrings(data map[string]interface{}) map[string]string {
 
 // recordRevision adds a revision by the signed-in account and applies the revision limit.
 // It only logs an error, because that must not fail the save that triggered it.
-func (s *Server) recordRevision(ctx context.Context, contentType string, id uint, data map[string]interface{}, comment, status string) *versioning.Revision {
+func (s *Server) recordRevision(ctx context.Context, contentType string, id uint, data map[string]any, comment, status string) *versioning.Revision {
 	rev, err := s.revisions.CreateRevision(ctx, contentType, id, data, accountID(ctx), comment, status)
-	if err == nil && s.revisionMax > 0 {
-		_, err = s.revisions.PruneObject(ctx, contentType, id, s.revisionMax)
+	if err == nil && s.RevisionMax > 0 {
+		_, err = s.revisions.PruneObject(ctx, contentType, id, s.RevisionMax)
 	}
 	if err != nil {
 		s.logf("revisions of %s %d: %v", contentType, id, err)
@@ -105,7 +105,7 @@ func (s *Server) recordPageRevision(ctx context.Context, id uint, comment string
 	if rev == nil {
 		return
 	}
-	_ = s.db.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
+	_ = s.DB.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
 		UpdateColumn("latest_revision_id", rev.ID).Error // the live page did not change
 }
 
@@ -139,7 +139,7 @@ func (s *Server) accountNames(ctx context.Context, ids []uint) (map[uint]string,
 		ID                         uint
 		FirstName, LastName, Email string
 	}
-	err := s.db.WithContext(ctx).Model(auth.NewUser()).Where("id IN ?", ids).Find(&users).Error
+	err := s.DB.WithContext(ctx).Model(auth.NewUser()).Where("id IN ?", ids).Find(&users).Error
 	names := map[uint]string{}
 	for _, u := range users {
 		names[u.ID] = cmp.Or(strings.TrimSpace(u.FirstName+" "+u.LastName), u.Email)

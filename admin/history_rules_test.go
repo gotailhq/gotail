@@ -92,7 +92,7 @@ func TestTheHistorySaysHowMuchItKeeps(t *testing.T) {
 	env := newEnv(t)
 	path := newPoster(t, env, "poster")
 	for max, want := range map[int]any{3: 3.0, 0: nil} {
-		env.server.SetRevisionMaxPerObject(max)
+		env.server.RevisionMax = max
 		if out := ask(t, env, "GET", path+"/revisions", nil); out["limit"] != want {
 			t.Errorf("with at most %d versions the history says %v", max, out["limit"])
 		}

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -74,7 +75,7 @@ func auditSummary(action, kind, name string, failed bool) string {
 
 // record writes one audit entry. A failure is only logged: it must never fail the action.
 func (s *Server) record(r *http.Request, e audit.Entry) {
-	if s.audit == nil || s.auditOff {
+	if s.DisableAudit {
 		return
 	}
 	e.IPAddress = clientIP(r)
@@ -87,116 +88,92 @@ func (s *Server) record(r *http.Request, e audit.Entry) {
 }
 
 // recordAction writes an entry on the spot, unless the request already has one.
-func (s *Server) recordAction(r *http.Request, userID *uint, action, objectType string, objectID *uint, status int, summary string) {
+func (s *Server) recordAction(r *http.Request, action, objectType string, status int, summary string) {
 	if st := auditStateOf(r); st != nil && st.recorded {
 		return
 	}
-	if s.audit == nil || s.auditOff {
-		return
-	}
-	entry := audit.Entry{
-		UserID:     userID,
-		Action:     action,
-		ObjectType: objectType,
-		ObjectID:   objectID,
-		Status:     status,
-	}
-	entry.Details = audit.Details(summary, nil)
-	s.record(r, entry)
+	s.record(r, audit.Entry{
+		UserID: sessionUserID(r), Action: action, ObjectType: objectType, Status: status, Details: audit.Details(summary, nil),
+	})
 }
 
-// auditMiddleware records state-changing requests once the handler has finished, so that
-// the entry has the real outcome.
-func (s *Server) auditMiddleware() middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			st := &auditState{}
-			r = r.WithContext(context.WithValue(r.Context(), auditStateKey, st))
-			wrapped := &statusWriter{ResponseWriter: w}
+// audited records a request that may change something once next has finished, so that the
+// entry has the real outcome.
+func (s *Server) audited(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		st := &auditState{}
+		r = r.WithContext(context.WithValue(r.Context(), auditStateKey, st))
+		wrapped := &statusWriter{ResponseWriter: w}
 
-			next.ServeHTTP(wrapped, r)
+		next.ServeHTTP(wrapped, r)
 
-			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
-				return // reads are not audited
-			}
-			if st.recorded {
-				return
-			}
-			sess := currentSession(r)
-			if sess == nil {
-				return // unauthenticated: nothing to attribute
-			}
-			info := routeInfoFor(r)
-			if st.objectID != 0 {
-				info.ObjectID = &st.objectID
-			}
-			id := sess.UserID
-			status := wrapped.status
-			if status == 0 {
-				status = http.StatusOK
-			}
-			entry := audit.Entry{
-				UserID:     &id,
-				Action:     info.Action,
-				ObjectType: info.ObjectType,
-				ObjectID:   info.ObjectID,
-				Status:     status,
-			}
-			if st.summary == "" && st.name != "" {
-				st.summary = auditSummary(info.Action, st.kind, st.name, status >= 400)
-			}
-			entry.Details = audit.Details(st.summary, st.details)
-			s.record(r, entry)
-		})
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || st.recorded {
+			return
+		}
+		status := cmp.Or(wrapped.status, http.StatusOK)
+		action, objectType := actionOf(r)
+		if st.summary == "" && st.name != "" {
+			st.summary = auditSummary(action, st.kind, st.name, status >= 400)
+		}
+		entry := audit.Entry{
+			UserID: sessionUserID(r), Action: action, ObjectType: objectType, Status: status, Details: audit.Details(st.summary, st.details),
+		}
+		if id := cmp.Or(st.objectID, parseID(r.PathValue("id"))); id != 0 {
+			entry.ObjectID = &id
+		}
+		s.record(r, entry)
+	})
+}
+
+// routeActions maps a route, without its method, to what it does with which type of object.
+// A deletion shares a route with the update.
+var routeActions = map[string]string{
+	"/admin/api/pages":                                           "page.create",
+	"/admin/api/pages/bulk":                                      "page.bulk",
+	"/admin/api/pages/{id}":                                      "page.update",
+	"/admin/api/pages/{id}/publish":                              "page.publish",
+	"/admin/api/pages/{id}/unpublish":                            "page.unpublish",
+	"/admin/api/pages/{id}/submit":                               "page.submit",
+	"/admin/api/pages/{id}/withdraw":                             "page.withdraw",
+	"/admin/api/pages/{id}/approve":                              "page.approve",
+	"/admin/api/pages/{id}/send-back":                            "page.reject",
+	"/admin/api/pages/{id}/revisions/{revId}/restore":            "page.revision.restore",
+	"/admin/api/snippets/{table}":                                "snippet.create",
+	"/admin/api/snippets/{table}/{id}":                           "snippet.update",
+	"/admin/api/snippets/{table}/{id}/revisions/{revId}/restore": "snippet.revision.restore",
+	"/admin/api/media/upload":                                    "media.upload",
+	"/admin/api/media/{id}":                                      "media.update",
+	"/admin/api/documents/upload":                                "document.upload",
+	"/admin/api/documents/{id}":                                  "document.update",
+	"/admin/api/users":                                           "user.create",
+	"/admin/api/users/{id}":                                      "user.update",
+	"/admin/api/roles":                                           "group.create",
+	"/admin/api/roles/{name}":                                    "group.update",
+	"/admin/api/settings/{table}":                                "setting.update",
+	"/admin/api/sites":                                           "site.create",
+	"/admin/api/sites/{id}":                                      "site.update",
+	"/admin/api/redirects":                                       "redirect.create",
+	"/admin/api/redirects/{id}":                                  "redirect.update",
+}
+
+// actionOf names a request for the audit log, and the type of object that it is about. One
+// to an extension is called "ext.charts.create".
+func actionOf(r *http.Request) (action, objectType string) {
+	pattern := routePattern(r)
+	if known, ok := routeActions[pattern]; ok {
+		action = known
+		objectType, _, _ = strings.Cut(known, ".")
+	} else {
+		objectType, _, _ = strings.Cut(strings.TrimPrefix(pattern, "/admin/api/ext/"), "/")
+		action = "ext." + objectType + ".create"
+		if r.Method == http.MethodPut || r.Method == http.MethodPatch {
+			action = "ext." + objectType + ".update"
+		}
 	}
-}
-
-// routeInfo is the action and object a request maps to.
-type routeInfo struct {
-	Action     string
-	ObjectType string
-	ObjectID   *uint
-}
-
-// routeAction maps a route pattern, without its method, to its audit action and object
-// type. Extension routes are named after the extension.
-var routeAction = map[string]routeInfo{
-	"/admin/api/pages":                                           {Action: "page.create", ObjectType: "page"},
-	"/admin/api/pages/bulk":                                      {Action: "page.bulk", ObjectType: "page"},
-	"/admin/api/pages/{id}":                                      {Action: "page.update", ObjectType: "page"},
-	"/admin/api/pages/{id}/publish":                              {Action: "page.publish", ObjectType: "page"},
-	"/admin/api/pages/{id}/unpublish":                            {Action: "page.unpublish", ObjectType: "page"},
-	"/admin/api/pages/{id}/submit":                               {Action: "page.submit", ObjectType: "page"},
-	"/admin/api/pages/{id}/withdraw":                             {Action: "page.withdraw", ObjectType: "page"},
-	"/admin/api/pages/{id}/approve":                              {Action: "page.approve", ObjectType: "page"},
-	"/admin/api/pages/{id}/send-back":                            {Action: "page.reject", ObjectType: "page"},
-	"/admin/api/pages/{id}/revisions/{revId}/restore":            {Action: "page.revision.restore", ObjectType: "page"},
-	"/admin/api/snippets/{table}":                                {Action: "snippet.create", ObjectType: "snippet"},
-	"/admin/api/snippets/{table}/{id}":                           {Action: "snippet.update", ObjectType: "snippet"},
-	"/admin/api/snippets/{table}/{id}/revisions/{revId}/restore": {Action: "snippet.revision.restore", ObjectType: "snippet"},
-	"/admin/api/media/upload":                                    {Action: "media.upload", ObjectType: "media"},
-	"/admin/api/media/{id}":                                      {Action: "media.update", ObjectType: "media"},
-	"/admin/api/documents/upload":                                {Action: "document.upload", ObjectType: "document"},
-	"/admin/api/documents/{id}":                                  {Action: "document.update", ObjectType: "document"},
-	"/admin/api/users":                                           {Action: "user.create", ObjectType: "user"},
-	"/admin/api/users/{id}":                                      {Action: "user.update", ObjectType: "user"},
-	"/admin/api/roles":                                           {Action: "group.create", ObjectType: "group"},
-	"/admin/api/roles/{name}":                                    {Action: "group.update", ObjectType: "group"},
-	"/admin/api/settings/{table}":                                {Action: "setting.update", ObjectType: "setting"},
-	"/admin/api/sites":                                           {Action: "site.create", ObjectType: "site"},
-	"/admin/api/sites/{id}":                                      {Action: "site.update", ObjectType: "site"},
-	"/admin/api/redirects":                                       {Action: "redirect.create", ObjectType: "redirect"},
-	"/admin/api/redirects/{id}":                                  {Action: "redirect.update", ObjectType: "redirect"},
-}
-
-// deleteAction gives a deletion its own verb, since it shares a route with the update.
-func deleteAction(info routeInfo) routeInfo {
-	verb := info.Action
-	if i := strings.LastIndex(verb, "."); i >= 0 {
-		verb = verb[:i] + ".delete"
+	if r.Method == http.MethodDelete {
+		action = action[:strings.LastIndex(action, ".")] + ".delete"
 	}
-	info.Action = verb
-	return info
+	return action, objectType
 }
 
 // routePattern is the matched route without its method.
@@ -207,39 +184,10 @@ func routePattern(r *http.Request) string {
 	return r.Pattern
 }
 
-// routeInfoFor derives the audit action, object type and object id of a request.
-func routeInfoFor(r *http.Request) routeInfo {
-	full := routePattern(r)
-	info, known := routeAction[full]
-	if !known {
-		info = extensionInfo(full, r.Method)
-	}
-	if r.Method == http.MethodDelete {
-		info = deleteAction(info)
-	}
-
-	if id, ok := pathID(r, "id"); ok {
-		info.ObjectID = &id
-	}
-	return info
-}
-
-// extensionInfo names a request to an extension, such as "ext.charts.create".
-func extensionInfo(pattern, method string) routeInfo {
-	name, _, _ := strings.Cut(strings.TrimPrefix(pattern, "/admin/api/ext/"), "/")
-	verb := "create"
-	if method == http.MethodPut || method == http.MethodPatch {
-		verb = "update"
-	}
-	return routeInfo{Action: "ext." + name + "." + verb, ObjectType: name}
-}
-
-func userIDPtr(id uint) *uint { return &id }
-
 // sessionUserID is the signed-in account for the current request, or nil.
 func sessionUserID(r *http.Request) *uint {
 	if sess := currentSession(r); sess != nil {
-		return userIDPtr(sess.UserID)
+		return &sess.UserID
 	}
 	return nil
 }

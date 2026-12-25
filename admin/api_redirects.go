@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"gotail.org/core/page"
@@ -37,14 +36,14 @@ type redirectRow struct {
 
 func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sites, err := s.pages.ListSites(ctx)
+	sites, err := s.Pages.ListSites(ctx)
 	if err != nil {
 		s.fail(w, r, "listing sites", err)
 		return
 	}
 	rows := make([]redirectRow, 0)
 	for _, site := range sites {
-		redirects, err := s.redirects.List(ctx, site.ID)
+		redirects, err := s.Redirects.List(ctx, site.ID)
 		if err != nil {
 			s.fail(w, r, "listing redirects", err)
 			return
@@ -66,7 +65,7 @@ func (s *Server) redirectRows(ctx context.Context, site page.Site, redirects []r
 			ids = append(ids, *rd.PageID)
 		}
 	}
-	pages, err := s.pages.GetPages(ctx, ids)
+	pages, err := s.Pages.GetPages(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +85,7 @@ func newRedirectRow(site page.Site, rd redirect.Redirect, pages map[uint]page.Ba
 		Temporary: rd.Temporary,
 		SiteID:    site.ID,
 		Hostname:  site.Hostname,
-		CreatedAt: rd.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		CreatedAt: fmtTime(&rd.CreatedAt),
 	}
 	if rd.PageID != nil && *rd.PageID != 0 {
 		row.ToKind = "page"
@@ -125,9 +124,7 @@ func redirectDestinationFields(rd *redirect.Redirect) []FieldView {
 	for i := range fields {
 		switch fields[i].Name {
 		case "page":
-			if rd.PageID != nil && *rd.PageID != 0 {
-				fields[i].Value = strconv.FormatUint(uint64(*rd.PageID), 10)
-			}
+			fields[i].Value = idValue(rd.PageID)
 		case "url":
 			fields[i].Value = rd.URL
 		case "temporary":
@@ -141,7 +138,7 @@ func redirectDestinationFields(rd *redirect.Redirect) []FieldView {
 func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	fields := redirectDestinationFields(nil)
-	sites, err := s.pages.ListSites(ctx)
+	sites, err := s.Pages.ListSites(ctx)
 	if err != nil {
 		s.fail(w, r, "listing sites", err)
 		return
@@ -152,7 +149,7 @@ func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 		if site.IsDefaultSite {
 			label += " (default)"
 		}
-		siteOptions = append(siteOptions, Option{Value: strconv.FormatUint(uint64(site.ID), 10), Label: label, Selected: site.IsDefaultSite})
+		siteOptions = append(siteOptions, Option{Value: idValue(&site.ID), Label: label, Selected: site.IsDefaultSite})
 	}
 	head := []FieldView{
 		{Name: "site", Label: "Site", Kind: "select", Options: siteOptions, Required: true,
@@ -175,7 +172,7 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 	fields := redirectDestinationFields(rd)
 	// A deleted site leaves the hostname empty.
 	var site page.Site
-	_ = lookup.First(s.db.WithContext(ctx), &site, rd.SiteID)
+	_ = lookup.First(s.DB.WithContext(ctx), &site, rd.SiteID)
 	rows, err := s.redirectRows(ctx, site, []redirect.Redirect{*rd})
 	if err != nil {
 		s.fail(w, r, "loading the destination", err)
@@ -189,7 +186,7 @@ func (s *Server) loadRedirect(w http.ResponseWriter, r *http.Request) (*redirect
 	if !ok {
 		return nil, false
 	}
-	rd, err := s.redirects.Get(r.Context(), id)
+	rd, err := s.Redirects.Get(r.Context(), id)
 	if err != nil {
 		s.loadError(w, r, err, "redirect")
 		return nil, false
@@ -200,8 +197,8 @@ func (s *Server) loadRedirect(w http.ResponseWriter, r *http.Request) (*redirect
 
 // apiRedirectCreate stores a redirect from raw form values.
 func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
-	vals, ok := decodeForm(w, r)
-	if !ok {
+	var vals map[string]string
+	if !readJSON(w, r, &vals) {
 		return
 	}
 	siteID := parseID(vals["site"])
@@ -213,8 +210,8 @@ func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rd.SiteID = uint(siteID)
-	if err := s.redirects.Create(r.Context(), rd); err != nil {
+	rd.SiteID = siteID
+	if err := s.Redirects.Create(r.Context(), rd); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -228,8 +225,8 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	vals, ok := decodeForm(w, r)
-	if !ok {
+	var vals map[string]string
+	if !readJSON(w, r, &vals) {
 		return
 	}
 	rd, ok := redirectFromValues(w, vals)
@@ -237,7 +234,7 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rd.ID = existing.ID
-	if err := s.redirects.Update(r.Context(), rd); err != nil {
+	if err := s.Redirects.Update(r.Context(), rd); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -249,7 +246,7 @@ func (s *Server) apiRedirectDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.redirects.Delete(r.Context(), rd.ID); err != nil {
+	if err := s.Redirects.Delete(r.Context(), rd.ID); err != nil {
 		s.fail(w, r, "deleting a redirect", err)
 		return
 	}
@@ -261,7 +258,7 @@ func redirectFromValues(w http.ResponseWriter, vals map[string]string) (*redirec
 	rd := redirect.Redirect{
 		OldPath:   vals["old_path"],
 		URL:       strings.TrimSpace(vals["url"]),
-		Temporary: boolValue(vals["temporary"]),
+		Temporary: ticked(vals["temporary"]),
 	}
 	if raw := strings.TrimSpace(vals["page"]); raw != "" {
 		if rd.PageID = optionalID(raw); rd.PageID == nil {
@@ -270,22 +267,4 @@ func redirectFromValues(w http.ResponseWriter, vals map[string]string) (*redirec
 		}
 	}
 	return &rd, true
-}
-
-// decodeForm reads the values of a submitted form, or answers with an error.
-func decodeForm(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
-	var vals map[string]string
-	if !readJSON(w, r, &vals) {
-		return nil, false
-	}
-	return vals, true
-}
-
-// boolValue reads a checkbox out of a form body.
-func boolValue(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "true", "on", "1", "yes":
-		return true
-	}
-	return false
 }

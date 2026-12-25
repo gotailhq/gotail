@@ -52,7 +52,7 @@ func (g *Generations) Stamp(ctx context.Context, scopes ...string) string {
 		out.WriteByte('.')
 		n, ok := g.current(ctx, scope)
 		if !ok {
-			return "!" + strconv.FormatInt(time.Now().UnixNano(), 10)
+			return "!" + strconv.FormatInt(time.Now().Unix(), 10)
 		}
 		out.WriteString(strconv.FormatInt(n, 10))
 	}

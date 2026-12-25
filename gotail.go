@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -22,7 +21,6 @@ import (
 	"os/signal"
 	"reflect"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -151,23 +149,20 @@ type App struct {
 	enforcer   *rbac.Enforcer
 	pages      *page.Store
 	mediaStore *media.Store
-	searchB    search.SearchBackend
+	search     *search.Indexer
 	appCache   cache.Cache
 	extras     *adminExtras
 	// extRoutes are extension routes registered before Setup.
-	extRoutes      []extRoute
-	adminSrv       *admin.Server
-	siteH          *site.Handler
-	logger         *slog.Logger
-	previewAt      *url.URL // Config.PreviewURL, or nil
-	ownsDB         bool
-	stopAudit      chan struct{} // closes to stop the audit retention job
-	indexOnce      sync.Once
-	indexer        *search.Indexer
-	fallbacksWired atomic.Bool
-	setupDone      atomic.Bool
-	closed         atomic.Bool
-	publicSite     atomic.Bool
+	extRoutes  []extRoute
+	adminSrv   *admin.Server
+	siteH      *site.Handler
+	logger     *slog.Logger
+	previewAt  *url.URL // Config.PreviewURL, or nil
+	ownsDB     bool
+	stopAudit  chan struct{} // closes to stop the audit retention job
+	setupDone  atomic.Bool
+	closed     atomic.Bool
+	publicSite atomic.Bool
 }
 
 // DefaultAdminCSP is the admin's content security policy. Inline styles are allowed
@@ -224,36 +219,17 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.SiteName == "" {
-		cfg.SiteName = cmp.Or(cfg.AdminName, "GoTail")
-	}
-	if cfg.MediaDir == "" {
-		cfg.MediaDir = "media"
-	}
-	if cfg.StaticDir == "" {
-		cfg.StaticDir = "static"
-	}
-	if cfg.MaxUploadSize == 0 {
-		cfg.MaxUploadSize = media.DefaultMaxUploadSize
-	}
-	if cfg.LoginRateLimitMax == 0 {
-		cfg.LoginRateLimitMax = admin.LoginRateLimitMax
-	}
+	cfg.SiteName = cmp.Or(cfg.SiteName, cfg.AdminName, "GoTail")
+	cfg.MediaDir = cmp.Or(cfg.MediaDir, "media")
+	cfg.StaticDir = cmp.Or(cfg.StaticDir, "static")
+	cfg.MaxUploadSize = cmp.Or(cfg.MaxUploadSize, media.DefaultMaxUploadSize)
+	cfg.LoginRateLimitMax = cmp.Or(cfg.LoginRateLimitMax, admin.LoginRateLimitMax)
+	cfg.AuditRetentionDays = cmp.Or(cfg.AuditRetentionDays, DefaultAuditRetentionDays)
+	cfg.RevisionMaxPerObject = cmp.Or(cfg.RevisionMaxPerObject, DefaultRevisionMaxPerObject)
 	// These models name their tables, so they are set before anything is migrated.
-	if cfg.AuthUserModel != nil {
-		auth.RegisterUserModel(cfg.AuthUserModel)
-	} else {
-		auth.ResetUserModel()
-	}
-	if cfg.ImageModel != nil {
-		media.RegisterImageModel(cfg.ImageModel)
-	}
-	if cfg.DocumentModel != nil {
-		media.RegisterDocumentModel(cfg.DocumentModel)
-	}
-	if cfg.ImageModel == nil && cfg.DocumentModel == nil {
-		media.ResetModels()
-	}
+	auth.RegisterUserModel(cfg.AuthUserModel)
+	media.RegisterImageModel(cfg.ImageModel)
+	media.RegisterDocumentModel(cfg.DocumentModel)
 
 	ownsDB := cfg.DB == nil
 	if cfg.DB, err = cfg.database(); err != nil {
@@ -285,8 +261,12 @@ func New(cfg Config) (*App, error) {
 	auth.UseDefaultStore(sessions)
 	page.SetDefaultBaseURL(cfg.BaseURL)
 	richtext.UseDefaultBackend(cfg.RichText)
-	storage := cfg.MediaStorage()
+	storage := cfg.Storage
+	if storage == nil {
+		storage = media.NewLocalBackend(cfg.MediaDir)
+	}
 	mediaStore := media.NewStore(db, storage)
+	mediaStore.SetMaxUploadSize(cfg.MaxUploadSize)
 	media.UseDefaultStore(mediaStore)
 
 	searchBackend := cfg.Search
@@ -310,7 +290,7 @@ func New(cfg Config) (*App, error) {
 		enforcer:   enforcer,
 		pages:      pages,
 		mediaStore: mediaStore,
-		searchB:    searchBackend,
+		search:     search.NewIndexer(pages, searchBackend),
 		appCache:   appCache,
 		extras:     extras,
 		previewAt:  previewAt,
@@ -343,18 +323,6 @@ func migrateCore(db *gorm.DB) error {
 	return nil
 }
 
-// MediaStorage returns Storage, or the disk backend under MediaDir when it is unset.
-func (c Config) MediaStorage() media.StorageBackend {
-	if c.Storage != nil {
-		return c.Storage
-	}
-	dir := c.MediaDir
-	if dir == "" {
-		dir = "media"
-	}
-	return media.NewLocalBackend(dir)
-}
-
 func (c Config) database() (*gorm.DB, error) {
 	if c.DB != nil {
 		return c.DB, nil
@@ -368,9 +336,6 @@ func (c Config) database() (*gorm.DB, error) {
 func (a *App) SetLogger(l *slog.Logger) {
 	if l != nil {
 		a.logger = l
-		if a.adminSrv != nil {
-			a.adminSrv.SetLogger(l)
-		}
 	}
 }
 
@@ -404,11 +369,8 @@ func (h quiet) WithGroup(name string) slog.Handler {
 // then daily until Close. Run calls it; an app that serves Handler itself must do so too.
 func (a *App) StartAuditRetention() {
 	days := a.cfg.AuditRetentionDays
-	if days < 0 || a.db == nil || a.cfg.DisableAudit {
+	if days < 0 || a.cfg.DisableAudit {
 		return // keeping everything, or nothing to keep
-	}
-	if days == 0 {
-		days = DefaultAuditRetentionDays
 	}
 	store := audit.NewStore(a.db)
 	purge := func() {
@@ -444,18 +406,11 @@ func (a *App) StartAuditRetention() {
 	}()
 }
 
-func (a *App) revisionMaxPerObject() int {
-	if a.cfg.RevisionMaxPerObject == 0 {
-		return DefaultRevisionMaxPerObject
-	}
-	return a.cfg.RevisionMaxPerObject
-}
-
 // PruneRevisions trims each page's and snippet's history to Config.RevisionMaxPerObject,
 // keeping the newest. Run calls it at startup.
 func (a *App) PruneRevisions() {
-	maxPerObject := a.revisionMaxPerObject()
-	if a.db == nil || maxPerObject <= 0 {
+	maxPerObject := a.cfg.RevisionMaxPerObject
+	if maxPerObject < 0 {
 		return // told to keep everything
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -471,9 +426,6 @@ func (a *App) PruneRevisions() {
 }
 
 func (a *App) pruneSessions() {
-	if a.db == nil {
-		return
-	}
 	n, err := a.sessions.PruneExpired()
 	if err != nil {
 		a.logger.Error("gotail: pruning sessions", "error", err)
@@ -659,62 +611,59 @@ func (a *App) setup() error {
 	a.watchContentForSearch()
 	a.rebuildSearchIndex()
 
+	a.mediaStore.SetLogger(a.logger)
 	a.mountAdmin()
 	a.mountPublicSite()
-	a.setupNoRoute() // the SPA under /admin/
 	return nil
 }
 
-// mountAdmin builds the admin server and mounts its JSON API.
+// mountAdmin mounts the JSON API of the admin, and the React app that uses it.
 func (a *App) mountAdmin() {
-	srv := admin.NewServer(a.db, a.sessions, a.enforcer, a.pages, a.mediaStore, a.cfg.SiteName,
-		a.searchIndexer(), a.redirects())
-	srv.SetLogger(a.logger)
-	srv.SetAuditEnabled(!a.cfg.DisableAudit)
-	srv.SetRedirectsEnabled(!a.cfg.DisableRedirects)
-	// Over plain HTTP a browser would not send a Secure cookie back.
-	srv.SetSecureCookies(strings.HasPrefix(strings.ToLower(a.cfg.BaseURL), "https://"))
-	// The admin needs the limit too, to refuse a large upload before buffering it.
-	a.mediaStore.SetMaxUploadSize(a.cfg.MaxUploadSize)
-	a.mediaStore.SetLogger(a.logger)
-	srv.SetMaxUploadSize(a.cfg.MaxUploadSize)
-	if a.cfg.DisableLoginRateLimit {
-		srv.SetLoginRateLimitEnabled(false)
-	} else {
-		srv.SetLoginRateLimit(a.cfg.LoginRateLimitMax)
+	options := admin.Options{
+		Mux:       a.mux,
+		DB:        a.db,
+		Sessions:  a.sessions,
+		Enforcer:  a.enforcer,
+		Pages:     a.pages,
+		Media:     a.mediaStore,
+		Search:    a.search,
+		Redirects: a.Redirects(),
+		Logger:    a.logger,
+		SiteName:  a.cfg.SiteName,
+		// Over plain HTTP a browser would not send a Secure cookie back.
+		SecureCookies:         strings.HasPrefix(strings.ToLower(a.cfg.BaseURL), "https://"),
+		DisableAudit:          a.cfg.DisableAudit,
+		RevisionMax:           a.cfg.RevisionMaxPerObject,
+		LoginRateLimitMax:     a.cfg.LoginRateLimitMax,
+		DisableLoginRateLimit: a.cfg.DisableLoginRateLimit,
 	}
-	srv.SetRevisionMaxPerObject(a.revisionMaxPerObject())
 	if a.previewAt != nil {
-		srv.SetPreviewURL(a.previewOf)
+		options.PreviewURL = a.previewOf
 	}
-	srv.Mount(a.mux)
+	a.adminSrv = admin.NewServer(options)
 	for _, r := range a.extRoutes {
-		srv.HandleExtension(r.name, r.perm, r.handler)
+		a.adminSrv.HandleExtension(r.name, r.perm, r.handler)
 	}
 	a.extRoutes = nil
-	a.adminSrv = srv
+
+	// The React app answers every other address below /admin.
+	shown := brand{site: a.cfg.SiteName, name: a.cfg.AdminName, logo: a.cfg.AdminLogo}
+	spa := func(w http.ResponseWriter, r *http.Request) { serveSPA(w, r, shown, a.extras) }
+	a.mux.HandleFunc("/admin/", spa)
+	a.mux.HandleFunc("/admin", spa)
 }
 
-func (a *App) redirects() *redirect.Store {
+// Redirects returns the redirect store, or nil when Config.DisableRedirects is set.
+func (a *App) Redirects() *redirect.Store {
 	if a.cfg.DisableRedirects {
 		return nil
 	}
 	return redirect.NewStore(a.db)
 }
 
-// Redirects returns the redirect store, or nil when Config.DisableRedirects is set.
-func (a *App) Redirects() *redirect.Store { return a.redirects() }
-
 // Search finds content, for a search page of your own. Everything saved in the admin and
 // every page is indexed already; index what else your own code saves with its Index.
-func (a *App) Search() *search.Indexer { return a.searchIndexer() }
-
-func (a *App) searchIndexer() *search.Indexer {
-	a.indexOnce.Do(func() {
-		a.indexer = search.NewIndexer(a.pages, a.searchB)
-	})
-	return a.indexer
-}
+func (a *App) Search() *search.Indexer { return a.search }
 
 // watchContentForSearch indexes pages through the page hooks, so a page saved by any code
 // is indexed. The admin's handlers index the other content types themselves.
@@ -729,19 +678,19 @@ func (a *App) watchContentForSearch() {
 		return nil
 	}
 	index := func(ctx context.Context, p *page.BasePage) error {
-		return do("indexing a page for search", func() error { return a.searchIndexer().IndexPage(ctx, p) })
+		return do("indexing a page for search", func() error { return a.search.IndexPage(ctx, p) })
 	}
 	hooks.AfterSave(index)
 	hooks.AfterPublish(index)
 	hooks.AfterUnpublish(index)
 	hooks.AfterMove(func(ctx context.Context, p *page.BasePage, _, _ string) error {
-		return do("indexing the pages below a moved page", func() error { return a.searchIndexer().AddressesChanged(ctx, p) })
+		return do("indexing the pages below a moved page", func() error { return a.search.AddressesChanged(ctx, p) })
 	})
 	hooks.AfterDelete(func(ctx context.Context, p *page.BasePage) error {
 		if p.ContentType == "" || p.ID == 0 {
 			return nil
 		}
-		return do("dropping a page from the search index", func() error { return a.searchIndexer().Remove(ctx, p.ContentType, p.ID) })
+		return do("dropping a page from the search index", func() error { return a.search.Remove(ctx, p.ContentType, p.ID) })
 	})
 }
 
@@ -749,9 +698,9 @@ func (a *App) watchContentForSearch() {
 func (a *App) rebuildSearchIndex() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	built, err := a.searchIndexer().Built(ctx)
+	built, err := a.search.Built(ctx)
 	if err == nil && !built {
-		err = a.searchIndexer().Rebuild(ctx)
+		err = a.search.Rebuild(ctx)
 	}
 	if err != nil {
 		a.logger.Error("gotail: building the search index", "error", err)
@@ -766,7 +715,7 @@ func (a *App) mountPublicSite() {
 		UseEmbedded(a.cfg.Embed).
 		UseFuncs(a.cfg.TemplateFuncs).
 		UseVisits(a.newVisit).
-		WithRedirects(a.redirects()).
+		WithRedirects(a.Redirects()).
 		WithLogger(a.logger)
 	if page.AnyPublicTemplate() {
 		h.Register(a.mux)
@@ -879,42 +828,30 @@ func (a *App) ensureRootAndSite() error {
 		return err
 	}
 
-	var homeID uint
-	var count int64
-	if err := a.db.WithContext(ctx).Model(&page.BasePage{}).Where("depth = 1").Count(&count).Error; err != nil {
-		return err
-	}
-	if count == 0 {
+	var home page.BasePage
+	err = lookup.First(a.db.WithContext(ctx).Where("depth = 1"), &home)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		homeType := bootstrapPageType()
 		if homeType == "" {
-			// No page type is registered, so there is no homepage to create.
-			return nil
+			return nil // no page type is registered, so there is no homepage to create
 		}
 		p, err := page.NewPageInstance(homeType)
 		if err != nil {
 			return err
 		}
 		base := p.GetBasePage()
-		base.Title = "Home"
-		base.Slug = "home"
+		base.Title, base.Slug = "Home", "home"
 		if err := a.pages.CreatePage(ctx, root, p); err != nil {
 			return err
 		}
 		if err := a.pages.Publish(ctx, p); err != nil {
 			return err
 		}
-		homeID = base.ID
-	} else {
-		var home page.BasePage
-		if err := lookup.First(a.db.WithContext(ctx).Where("depth = 1"), &home); err != nil {
-			return err
-		}
-		homeID = home.ID
+		home.ID = base.ID
+	} else if err != nil {
+		return err
 	}
-	if homeID == 0 {
-		return nil
-	}
-	return a.pages.EnsureDefaultSite(ctx, hostFromBaseURL(a.cfg.BaseURL), homeID)
+	return a.pages.EnsureDefaultSite(ctx, hostFromBaseURL(a.cfg.BaseURL), home.ID)
 }
 
 // registerRootPageType registers the abstract root once per process: a process may build
@@ -946,25 +883,10 @@ func bootstrapPageType() string {
 
 // hostFromBaseURL returns the hostname of a base URL, or "localhost" without one.
 func hostFromBaseURL(baseURL string) string {
-	if baseURL == "" {
-		return "localhost"
+	if u, err := url.Parse(baseURL); err == nil && u.Hostname() != "" {
+		return u.Hostname()
 	}
-	u, err := url.Parse(baseURL)
-	if err != nil || u.Hostname() == "" {
-		return "localhost"
-	}
-	return u.Hostname()
-}
-
-// setupNoRoute serves the admin SPA for every /admin path that no API route claims.
-func (a *App) setupNoRoute() {
-	if !a.fallbacksWired.CompareAndSwap(false, true) {
-		return
-	}
-	shown := brand{site: a.cfg.SiteName, name: a.cfg.AdminName, logo: a.cfg.AdminLogo}
-	spa := func(w http.ResponseWriter, r *http.Request) { serveSPA(w, r, shown, a.extras) }
-	a.mux.HandleFunc("/admin/", spa)
-	a.mux.HandleFunc("/admin", spa)
+	return "localhost"
 }
 
 func (a *App) printStartup(w io.Writer, addr string) {
@@ -1090,20 +1012,10 @@ func (a *App) setupLink(addr string) string {
 	if err != nil || n > 0 {
 		return ""
 	}
-	token := setupToken()
+	token := rand.Text() // whoever has it becomes a superuser
 	a.adminSrv.SetSetupToken(token)
 
 	return a.publicBase(addr) + "/admin/setup?token=" + token
-}
-
-// setupToken returns the token for creating the first admin. Whoever has it becomes a
-// superuser, so it is as long as a session token.
-func setupToken() string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand failure is unrecoverable
-	}
-	return hex.EncodeToString(b)
 }
 
 // Close stops background jobs and closes the database, unless the project passed it in.

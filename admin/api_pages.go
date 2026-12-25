@@ -3,10 +3,10 @@ package admin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 
 	"gotail.org/core/page"
@@ -35,7 +35,7 @@ type pageRow struct {
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	ctx, params := r.Context(), r.URL.Query()
 	p := parseListPaging(r)
-	root, err := s.pages.EnsureAbstractRoot(ctx)
+	root, err := s.Pages.EnsureAbstractRoot(ctx)
 	if err != nil {
 		s.fail(w, r, "listing pages", err)
 		return
@@ -58,14 +58,14 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 				apiError(w, http.StatusBadRequest, "invalid parent_id")
 				return
 			}
-			if section, err = s.pages.GetPage(ctx, id); err != nil {
+			if section, err = s.Pages.GetPage(ctx, id); err != nil {
 				s.loadError(w, r, err, "page")
 				return
 			}
 		}
 		q.ChildrenOf = section.Path
 	}
-	pages, total, err := s.pages.PageList(ctx, q)
+	pages, total, err := s.Pages.PageList(ctx, q)
 	if err != nil {
 		s.fail(w, r, "listing pages", err)
 		return
@@ -110,7 +110,7 @@ func (s *Server) addLocations(ctx context.Context, pages []page.BasePage, rows [
 	slices.Sort(above)
 	for some := range slices.Chunk(slices.Compact(above), 1000) {
 		var found []page.BasePage
-		if err := s.db.WithContext(ctx).Select("path", "title").Where("path IN ?", some).Find(&found).Error; err != nil {
+		if err := s.DB.WithContext(ctx).Select("path", "title").Where("path IN ?", some).Find(&found).Error; err != nil {
 			return err
 		}
 		for _, p := range found {
@@ -147,7 +147,7 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := parseID(r.URL.Query().Get("parent"))
 	if !r.URL.Query().Has("parent") {
-		if site, err := s.pages.FindDefaultSite(ctx); err == nil {
+		if site, err := s.Pages.FindDefaultSite(ctx); err == nil {
 			id = site.RootPageID
 		} else if !errors.Is(err, page.ErrNoSite) {
 			s.fail(w, r, "reading the default site", err)
@@ -157,7 +157,7 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 	parent := &page.BasePage{ContentType: page.RootPageContentType, Path: page.RootPath}
 	if id != 0 {
 		var err error
-		if parent, err = s.pages.GetPage(ctx, id); err != nil {
+		if parent, err = s.Pages.GetPage(ctx, id); err != nil {
 			s.loadError(w, r, err, "parent page")
 			return
 		}
@@ -175,7 +175,7 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 		"crumbs":     crumbs,
 		"parent_url": parent.URL(),
 		"fields": []FieldView{
-			{Name: "parent", Label: "Parent page", Kind: "page", Value: strconv.FormatUint(uint64(id), 10), Required: true, IsParent: true},
+			{Name: "parent", Label: "Parent page", Kind: "page", Value: fmt.Sprint(id), Required: true, IsParent: true},
 			{Name: "content_type", Label: "Page type", Kind: "select", Options: types, Required: true},
 			{Name: "title", Label: "Title", Kind: "text", Required: true},
 			{Name: "slug", Label: "Slug", Kind: "text", HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},
@@ -208,13 +208,13 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var parent page.BasePage
 	if parentID == 0 {
-		root, err := s.pages.EnsureAbstractRoot(ctx)
+		root, err := s.Pages.EnsureAbstractRoot(ctx)
 		if err != nil {
 			s.fail(w, r, "reading the top level", err)
 			return
 		}
 		parent = *root
-	} else if err := lookup.First(s.db.WithContext(ctx), &parent, uint(parentID)); err != nil {
+	} else if err := lookup.First(s.DB.WithContext(ctx), &parent, parentID); err != nil {
 		apiError(w, http.StatusBadRequest, "Unknown parent page.")
 		return
 	}
@@ -226,7 +226,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	base := p.GetBasePage()
 	base.Title = in.Title
 	base.Slug = in.Slug
-	if err := s.pages.CreatePage(ctx, &parent, p); err != nil {
+	if err := s.Pages.CreatePage(ctx, &parent, p); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -287,7 +287,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := bindForm(reflectValueOf(obj), vals, nil, false)
+	err := bindForm(obj, vals, nil, false)
 	if err == nil {
 		err = s.mayRename(r, b, slug)
 	}
@@ -320,14 +320,14 @@ func checkPublishable(obj page.PageInterface) error {
 		return page.ErrUnknownType
 	}
 	vals := snapshotStrings(contentSnapshot(pageFormFields(obj)))
-	return bindForm(reflect.New(reflectValueOf(obj).Type()), vals, nil, true)
+	return bindForm(reflect.New(reflect.TypeOf(obj).Elem()).Interface(), vals, nil, true)
 }
 
 func (s *Server) publish(ctx context.Context, obj page.PageInterface, when ...page.Condition) error {
 	if err := checkPublishable(obj); err != nil {
 		return err
 	}
-	if err := s.pages.PublishBy(ctx, obj, accountID(ctx), when...); err != nil {
+	if err := s.Pages.PublishBy(ctx, obj, accountID(ctx), when...); err != nil {
 		return err
 	}
 	s.markLatestRevisionPublished(ctx, obj)
@@ -335,7 +335,7 @@ func (s *Server) publish(ctx context.Context, obj page.PageInterface, when ...pa
 }
 
 func (s *Server) unpublish(ctx context.Context, obj page.PageInterface) error {
-	if err := s.pages.Unpublish(ctx, obj); err != nil {
+	if err := s.Pages.Unpublish(ctx, obj); err != nil {
 		return err
 	}
 	s.recordPageRevision(ctx, obj.GetBasePage().ID, "Unpublished")
@@ -374,7 +374,7 @@ func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.mayTouchLive(r, "delete", obj.GetBasePage())
 	if err == nil {
-		_, err = deletePage(s, r.Context(), obj, nil)
+		err = s.deletePage(r.Context(), obj)
 	}
 	if err != nil {
 		s.saveError(w, r, err)
@@ -383,14 +383,20 @@ func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) subtreeIDs(ctx context.Context, obj page.PageInterface) []uint {
-	descendants, err := s.pages.GetDescendants(ctx, obj.GetBasePage())
-	if err != nil {
-		return nil
+func (s *Server) deletePage(ctx context.Context, p page.PageInterface) error {
+	base := p.GetBasePage()
+	ids := []uint{base.ID}
+	below, _ := s.Pages.GetDescendants(ctx, base)
+	for _, child := range below {
+		ids = append(ids, child.ID)
 	}
-	ids := make([]uint, 0, len(descendants))
-	for i := range descendants {
-		ids = append(ids, descendants[i].ID)
+	if err := s.Pages.DeletePage(ctx, base, true); err != nil {
+		return err
 	}
-	return ids
+	if s.Redirects != nil {
+		if _, err := s.Redirects.DeleteByPage(ctx, ids...); err != nil {
+			s.logf("redirects: cleaning up after page %d: %v", base.ID, err)
+		}
+	}
+	return nil
 }

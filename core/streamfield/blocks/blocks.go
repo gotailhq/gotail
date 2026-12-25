@@ -272,6 +272,9 @@ func (b RegexBlock) compiled() (*regexp.Regexp, error) {
 
 // RegisterRegexBlock registers a RegexBlock under its own name. It panics on a bad pattern.
 func RegisterRegexBlock(typeID, pattern, hint string) streamfield.Block {
+	if typeID == "" {
+		panic("streamfield: RegisterRegexBlock needs a name")
+	}
 	block := &RegexBlock{Pattern: pattern, Hint: hint, typeID: typeID}
 	if _, err := block.compiled(); err != nil {
 		panic("streamfield: " + err.Error())

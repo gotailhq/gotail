@@ -25,7 +25,7 @@ func viewerCookie(t *testing.T, env *testEnv) string {
 
 func TestSnippetRevisionCap(t *testing.T) {
 	env := newEnv(t)
-	env.server.SetRevisionMaxPerObject(2)
+	env.server.RevisionMax = 2
 
 	w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "One", "bio": "b"})
 	if w.Code != http.StatusCreated {

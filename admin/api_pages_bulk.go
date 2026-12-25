@@ -2,8 +2,8 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"net/http"
+	"slices"
 
 	"gotail.org/core/audit"
 	"gotail.org/core/page"
@@ -26,20 +26,25 @@ type bulkPageResult struct {
 	Message string `json:"message,omitempty"`
 }
 
-// bulkPageActions is what each action does. Each one needs an entry in bulkPagePerms.
-var bulkPageActions = map[string]func(*Server, context.Context, page.PageInterface, *page.BasePage) (string, error){
-	"publish":   publishPage,
-	"unpublish": unpublishPage,
-	"delete":    deletePage,
-	"move":      movePage,
-}
-
-// bulkPagePerms is the permission each bulk action needs.
-var bulkPagePerms = map[string]rbac.Perm{
-	"publish":   rbac.PermPagePublish,
-	"unpublish": rbac.PermPageUnpublish,
-	"delete":    rbac.PermPageDelete,
-	"move":      rbac.PermPageMove,
+// bulkPageActions is what can be done to several pages at once: the permission it takes, the
+// word for a page that it was done to, and the function that does it.
+var bulkPageActions = map[string]struct {
+	perm rbac.Perm
+	done string
+	do   func(s *Server, ctx context.Context, p page.PageInterface, dest *page.BasePage) error
+}{
+	"publish": {rbac.PermPagePublish, "published", func(s *Server, ctx context.Context, p page.PageInterface, _ *page.BasePage) error {
+		return s.publish(ctx, p)
+	}},
+	"unpublish": {rbac.PermPageUnpublish, "unpublished", func(s *Server, ctx context.Context, p page.PageInterface, _ *page.BasePage) error {
+		return s.unpublish(ctx, p)
+	}},
+	"delete": {rbac.PermPageDelete, "deleted", func(s *Server, ctx context.Context, p page.PageInterface, _ *page.BasePage) error {
+		return s.deletePage(ctx, p)
+	}},
+	"move": {rbac.PermPageMove, "moved", func(s *Server, ctx context.Context, p page.PageInterface, dest *page.BasePage) error {
+		return s.Pages.MovePage(ctx, p.GetBasePage(), dest)
+	}},
 }
 
 // apiPagesBulk applies one action to several pages.
@@ -54,52 +59,54 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Four actions share this route, so the permission is checked here.
-	if perm := bulkPagePerms[in.Action]; !s.can(r, perm) {
-		s.refusePerm(w, r, perm)
+	if !s.can(r, action.perm) {
+		s.refusePerm(w, r, action.perm)
 		return
 	}
 	// Resolved once, before anything moves. No parent means the top level.
 	var dest *page.BasePage
+	done := action.done
 	if in.Action == "move" {
+		var err error
 		if in.Parent == 0 {
-			root, err := s.pages.EnsureAbstractRoot(r.Context())
-			if err != nil {
-				s.fail(w, r, "resolving the top level", err)
-				return
-			}
-			dest = root
-		} else {
-			parent, _, err := s.findPage(r.Context(), in.Parent)
-			if err != nil {
-				s.loadError(w, r, err, "destination page")
-				return
-			}
-			dest = parent
+			done = "moved to the top level"
+			dest, err = s.Pages.EnsureAbstractRoot(r.Context())
+		} else if dest, _, err = s.findPage(r.Context(), in.Parent); err == nil {
+			done = "moved under " + dest.Title
+		}
+		if err != nil {
+			s.loadError(w, r, err, "destination page")
+			return
 		}
 	}
 
 	var before map[uint]page.BasePage
 	if in.Action == "delete" {
 		var err error
-		if before, err = s.pages.GetPages(r.Context(), in.IDs); err != nil {
+		if before, err = s.Pages.GetPages(r.Context(), in.IDs); err != nil {
 			s.fail(w, r, "reading the pages", err)
 			return
 		}
 	}
 	results := make([]bulkPageResult, 0, len(in.IDs))
 	// Each page is loaded when its turn comes: moving a parent changes the paths below it.
-	for _, id := range dedupeIDs(in.IDs) {
+	for i, id := range in.IDs {
+		if id == 0 || slices.Contains(in.IDs[:i], id) {
+			continue
+		}
 		result := bulkPageResult{ID: id}
 		base, obj, err := s.findPage(r.Context(), id)
 		if p, was := before[id]; was && notFound(err) {
-			result.Title, result.Message, err = p.Title, "deleted", nil // with a page above it
+			result.Title, err = p.Title, nil // deleted with a page above it
 		} else if err == nil {
 			result.Title = base.Title
 			if err = s.mayTouchLive(r, in.Action, base); err == nil {
-				result.Message, err = action(s, r.Context(), obj, dest)
+				err = action.do(s, r.Context(), obj, dest)
 			}
 		}
-		if result.OK = err == nil; !result.OK {
+		if err == nil {
+			result.OK, result.Message = true, done
+		} else {
 			_, result.Error, _ = s.explain(r, in.Action+" page", err)
 		}
 		s.recordBulk(r, "page."+in.Action, result)
@@ -118,58 +125,4 @@ func (s *Server) recordBulk(r *http.Request, action string, result bulkPageResul
 		entry.Details = audit.Details(auditSummary(action, "page", result.Title, true), map[string]any{"error": result.Error})
 	}
 	s.record(r, entry)
-}
-
-func publishPage(s *Server, ctx context.Context, obj page.PageInterface, _ *page.BasePage) (string, error) {
-	if err := s.publish(ctx, obj); err != nil {
-		return "", err
-	}
-	return "published", nil
-}
-
-func unpublishPage(s *Server, ctx context.Context, obj page.PageInterface, _ *page.BasePage) (string, error) {
-	if err := s.unpublish(ctx, obj); err != nil {
-		return "", err
-	}
-	return "unpublished", nil
-}
-
-func deletePage(s *Server, ctx context.Context, obj page.PageInterface, _ *page.BasePage) (string, error) {
-	base := obj.GetBasePage()
-	ids := append([]uint{base.ID}, s.subtreeIDs(ctx, obj)...)
-	if err := s.pages.DeletePage(ctx, base, true); err != nil {
-		return "", err
-	}
-	if s.redirects != nil {
-		if _, err := s.redirects.DeleteByPage(ctx, ids...); err != nil {
-			s.logf("redirects: cleaning up after page %d: %v", base.ID, err)
-		}
-	}
-	return "deleted", nil
-}
-
-func movePage(s *Server, ctx context.Context, obj page.PageInterface, dest *page.BasePage) (string, error) {
-	if dest == nil {
-		return "", fmt.Errorf("a destination is required")
-	}
-	if err := s.pages.MovePage(ctx, obj.GetBasePage(), dest); err != nil {
-		return "", err
-	}
-	if page.IsRoot(dest) {
-		return "moved to the top level", nil
-	}
-	return "moved under " + dest.Title, nil
-}
-
-// dedupeIDs keeps the first mention of each page.
-func dedupeIDs(ids []uint) []uint {
-	seen := make(map[uint]bool, len(ids))
-	out := make([]uint, 0, len(ids))
-	for _, id := range ids {
-		if id != 0 && !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	return out
 }

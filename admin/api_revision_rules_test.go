@@ -58,7 +58,7 @@ func TestSnippetRestoreIsASave(t *testing.T) {
 
 func TestPageRevisionsAreTrimmed(t *testing.T) {
 	env := newEnv(t)
-	env.server.SetRevisionMaxPerObject(3)
+	env.server.RevisionMax = 3
 	id := createPage(t, env, homePageID(t, env), "Often", "often")
 	path := fmt.Sprintf("/admin/api/pages/%d", id)
 	for i := range 5 {

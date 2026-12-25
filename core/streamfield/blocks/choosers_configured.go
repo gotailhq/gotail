@@ -12,17 +12,6 @@ import (
 	"gotail.org/core/streamfield"
 )
 
-// Configured choosers accept only certain pages, documents or images. Each set of
-// allowed targets needs a name of its own, because a stored block holds only its type
-// and the target's id:
-//
-//	blocks.RegisterPageChooser("page_chooser.product", &models.ProductPage{})
-//	blocks.RegisterPageChooser("page_chooser.shop",
-//		&models.ProductPage{}, &models.VariantPage{})
-//
-// The admin's picker filters by the constraint. A stored reference that is no longer
-// allowed renders nothing and is logged.
-
 // pageChooserInstance is a registered page chooser. Its configuration is unexported,
 // so json.Unmarshal cannot overwrite it from a stored payload.
 type pageChooserInstance struct {
@@ -187,6 +176,13 @@ func (i *imageChooserInstance) check(ctx context.Context) error {
 
 // RegisterPageChooser registers a page chooser that accepts only published pages of
 // the given types. With no types it accepts any page, drafts included.
+//
+//	blocks.RegisterPageChooser("page_chooser.shop",
+//		&models.ProductPage{}, &models.VariantPage{})
+//
+// This one and the choosers for documents and images need a name for each set of what they
+// accept, because a stored block holds only its type and an id. A stored reference that is
+// no longer allowed renders nothing and is logged.
 func RegisterPageChooser(typeID string, protos ...page.PageInterface) streamfield.Block {
 	types := make([]string, 0, len(protos))
 	for _, proto := range protos {

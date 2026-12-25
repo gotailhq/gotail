@@ -210,7 +210,6 @@ type testEnv struct {
 // setMaxUploadSize sets the limit on both sides that enforce it.
 func (e *testEnv) setMaxUploadSize(n int64) {
 	e.media.SetMaxUploadSize(n)
-	e.server.SetMaxUploadSize(n)
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -233,8 +232,8 @@ func newEnv(t *testing.T) *testEnv {
 	pages.SetBaseURL("https://main.test")
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, "Test Site",
-		search.NewIndexer(page.NewStore(db), search.NewSimpleBackend(db)), redirect.NewStore(db))
+	srv := admin.NewServer(admin.Options{DB: db, Sessions: sessions, Enforcer: enforcer, Pages: pages, Media: ms, SiteName: "Test Site",
+		Search: search.NewIndexer(page.NewStore(db), search.NewSimpleBackend(db)), Redirects: redirect.NewStore(db)})
 
 	ctx := context.Background()
 	if _, err := pages.EnsureAbstractRoot(ctx); err != nil {
@@ -287,8 +286,8 @@ func createAccount(db *gorm.DB, email, password, firstName, lastName, role strin
 func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
 	e.sessions = auth.NewStore(e.db, testutil.SecretKey, 0)
-	e.server = admin.NewServer(e.db, e.sessions, e.enforcer, page.NewStore(e.db), e.media, "Test Site",
-		search.NewIndexer(page.NewStore(e.db), search.NewSimpleBackend(e.db)), redirect.NewStore(e.db))
+	e.server = admin.NewServer(admin.Options{DB: e.db, Sessions: e.sessions, Enforcer: e.enforcer, Pages: page.NewStore(e.db), Media: e.media, SiteName: "Test Site",
+		Search: search.NewIndexer(page.NewStore(e.db), search.NewSimpleBackend(e.db)), Redirects: redirect.NewStore(e.db)})
 }
 
 // doJSON sends a request with an optional JSON body and returns the parsed response.
@@ -1120,7 +1119,7 @@ func TestSetupFlow(t *testing.T) {
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, "Test Site", nil, nil)
+	srv := admin.NewServer(admin.Options{DB: db, Sessions: sessions, Enforcer: enforcer, Pages: pages, Media: ms, SiteName: "Test Site"})
 	srv.SetSetupToken("tok-123")
 	e := srv.Handler()
 

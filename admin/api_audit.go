@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,8 +32,8 @@ type auditRow struct {
 }
 
 // auditDisabled answers 404 when the audit log is off, and reports whether it did.
-func (s *Server) auditDisabled(w http.ResponseWriter, r *http.Request) bool {
-	if !s.auditOff {
+func (s *Server) auditDisabled(w http.ResponseWriter) bool {
+	if !s.DisableAudit {
 		return false
 	}
 	apiError(w, http.StatusNotFound, "The audit log is disabled.")
@@ -42,11 +43,7 @@ func (s *Server) auditDisabled(w http.ResponseWriter, r *http.Request) bool {
 // apiAuditList returns one page of audit entries, newest first. Filters: q, action,
 // object_type, user_id, failed=1, from and to.
 func (s *Server) apiAuditList(w http.ResponseWriter, r *http.Request) {
-	if s.auditDisabled(w, r) {
-		return
-	}
-	if s.audit == nil {
-		apiError(w, http.StatusInternalServerError, "audit log is not available")
+	if s.auditDisabled(w) {
 		return
 	}
 	filter, ok := s.auditFilter(w, r)
@@ -69,11 +66,7 @@ func (s *Server) apiAuditList(w http.ResponseWriter, r *http.Request) {
 
 // apiAuditActions lists the distinct actions recorded, for the filter dropdown.
 func (s *Server) apiAuditActions(w http.ResponseWriter, r *http.Request) {
-	if s.auditDisabled(w, r) {
-		return
-	}
-	if s.audit == nil {
-		apiError(w, http.StatusInternalServerError, "audit log is not available")
+	if s.auditDisabled(w) {
 		return
 	}
 	actions, err := s.audit.Actions(r.Context())
@@ -86,11 +79,7 @@ func (s *Server) apiAuditActions(w http.ResponseWriter, r *http.Request) {
 
 // apiAuditExport sends the entries matching the list's filters as a CSV file.
 func (s *Server) apiAuditExport(w http.ResponseWriter, r *http.Request) {
-	if s.auditDisabled(w, r) {
-		return
-	}
-	if s.audit == nil {
-		apiError(w, http.StatusInternalServerError, "audit log is not available")
+	if s.auditDisabled(w) {
 		return
 	}
 	filter, ok := s.auditFilter(w, r)
@@ -104,7 +93,7 @@ func (s *Server) apiAuditExport(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "reading the audit log", err)
 		return
 	}
-	s.recordAction(r, sessionUserID(r), "audit.export", "audit", nil, http.StatusOK,
+	s.recordAction(r, "audit.export", "audit", http.StatusOK,
 		fmt.Sprintf("Exported %d audit entries", total))
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
@@ -118,7 +107,7 @@ func (s *Server) apiAuditExport(w http.ResponseWriter, r *http.Request) {
 	}
 	emails := s.auditEmails(r.Context(), entries)
 	for _, e := range entries {
-		if err := csvOut.Write(csvRow(e, emails)); err != nil {
+		if err := csvOut.Write(csvRow(auditRowOf(e, emails))); err != nil {
 			s.logf("audit export: writing row: %v", err)
 			return
 		}
@@ -132,30 +121,16 @@ func (s *Server) apiAuditExport(w http.ResponseWriter, r *http.Request) {
 // csvHeader has to match the order of csvRow.
 var csvHeader = []string{"created_at", "user", "action", "object_type", "object_id", "summary", "details", "status", "result", "ip_address"}
 
-func csvRow(e audit.Entry, emails map[uint]string) []string {
-	user := ""
-	if e.UserID != nil {
-		user = auditUser(emails, *e.UserID)
+func csvRow(e auditRow) []string {
+	objectID, result := "", "ok"
+	if e.ObjectID != 0 {
+		objectID = fmt.Sprint(e.ObjectID)
 	}
-	objectID := ""
-	if e.ObjectID != nil {
-		objectID = strconv.FormatUint(uint64(*e.ObjectID), 10)
-	}
-	result := "ok"
-	if e.Status >= 400 {
+	if e.Failed {
 		result = "failed"
 	}
 	row := []string{
-		e.CreatedAt.UTC().Format(time.RFC3339),
-		user,
-		e.Action,
-		e.ObjectType,
-		objectID,
-		e.Summary(),
-		e.Details,
-		strconv.Itoa(e.Status),
-		result,
-		e.IPAddress,
+		e.CreatedAt, e.User, e.Action, e.ObjectType, objectID, e.Summary, e.Details, strconv.Itoa(e.Status), result, e.IPAddress,
 	}
 	for i, cell := range row {
 		// A spreadsheet would run it as a formula.
@@ -220,15 +195,12 @@ func (s *Server) actorsByWord(r *http.Request, query string) map[string][]uint {
 			out[word] = ids
 		}
 	}
-	if len(out) == 0 {
-		return nil
-	}
 	return out
 }
 
 func (s *Server) actorIDsMatching(r *http.Request, word string) []uint {
 	var ids []uint
-	err := s.db.WithContext(r.Context()).
+	err := s.DB.WithContext(r.Context()).
 		Table(auth.UserTable()).
 		Where(lookup.Contains(word, "email")).
 		Limit(200). // enough accounts to match a person's name; not a user directory
@@ -266,7 +238,7 @@ func auditRowOf(e audit.Entry, emails map[uint]string) auditRow {
 		IPAddress:  e.IPAddress,
 		Status:     e.Status,
 		Failed:     e.Status >= 400,
-		CreatedAt:  e.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		CreatedAt:  fmtTime(&e.CreatedAt),
 		Summary:    e.Summary(),
 		Details:    e.Details,
 	}
@@ -284,23 +256,20 @@ func auditRowOf(e audit.Entry, emails map[uint]string) auditRow {
 // stay inside a statement's parameter limit.
 func (s *Server) auditEmails(ctx context.Context, entries []audit.Entry) map[uint]string {
 	out := make(map[uint]string, len(entries))
-	wanted := make([]uint, 0, len(entries))
-	seen := make(map[uint]bool, len(entries))
+	var wanted []uint
 	for _, e := range entries {
-		if e.UserID != nil && *e.UserID != 0 && !seen[*e.UserID] {
-			seen[*e.UserID] = true
+		if e.UserID != nil {
 			wanted = append(wanted, *e.UserID)
 		}
 	}
-	const chunk = 500
-	for len(wanted) > 0 {
-		n := min(chunk, len(wanted))
+	slices.Sort(wanted)
+	for some := range slices.Chunk(slices.Compact(wanted), 500) {
 		var rows []struct {
 			ID    uint
 			Email string
 		}
-		if err := s.db.WithContext(ctx).Table(auth.UserTable()).Select("id", "email").
-			Where("id IN ?", wanted[:n]).Scan(&rows).Error; err != nil {
+		if err := s.DB.WithContext(ctx).Table(auth.UserTable()).Select("id", "email").
+			Where("id IN ?", some).Scan(&rows).Error; err != nil {
 			return out
 		}
 		for _, row := range rows {
@@ -308,7 +277,6 @@ func (s *Server) auditEmails(ctx context.Context, entries []audit.Entry) map[uin
 				out[row.ID] = row.Email
 			}
 		}
-		wanted = wanted[n:]
 	}
 	return out
 }
@@ -318,5 +286,5 @@ func auditUser(emails map[uint]string, id uint) string {
 	if email, ok := emails[id]; ok {
 		return email
 	}
-	return "#" + strconv.FormatUint(uint64(id), 10)
+	return fmt.Sprintf("#%d", id)
 }

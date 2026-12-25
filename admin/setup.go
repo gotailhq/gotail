@@ -43,7 +43,7 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, problem)
 		return
 	}
-	if _, err := auth.CreateSuperuser(s.db, in.Email, in.Password, in.FirstName, in.LastName); err != nil {
+	if _, err := auth.CreateSuperuser(s.DB, in.Email, in.Password, in.FirstName, in.LastName); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -56,7 +56,7 @@ func (s *Server) setupValid(token string) (bool, error) {
 	if s.setupToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.setupToken)) != 1 {
 		return false, nil
 	}
-	n, err := auth.CountSuperusers(context.Background(), s.db)
+	n, err := auth.CountSuperusers(context.Background(), s.DB)
 	return n == 0, err
 }
 

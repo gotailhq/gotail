@@ -29,11 +29,12 @@ var (
 	documentModel atomic.Pointer[DocumentModel]
 )
 
-// RegisterImageModel makes m the image model for this process. It panics on a model that
-// cannot be used.
+// RegisterImageModel makes m the image model for this process, and nil the built-in one. It
+// panics when m cannot be used.
 func RegisterImageModel(m ImageModel) {
 	if m == nil {
-		panic("media: the image model is nil")
+		imageModel.Store(nil)
+		return
 	}
 	if m.TableName() == "" {
 		panic("media: an image model must name its table")
@@ -47,7 +48,8 @@ func RegisterImageModel(m ImageModel) {
 // RegisterDocumentModel is RegisterImageModel for documents.
 func RegisterDocumentModel(m DocumentModel) {
 	if m == nil {
-		panic("media: the document model is nil")
+		documentModel.Store(nil)
+		return
 	}
 	if m.TableName() == "" {
 		panic("media: a document model must name its table")
@@ -96,10 +98,4 @@ func NewImage() ImageModel {
 // NewDocument allocates an empty document of the registered model.
 func NewDocument() DocumentModel {
 	return reflect.New(elemType(reflect.TypeOf(DocumentPrototype()))).Interface().(DocumentModel)
-}
-
-// ResetModels puts the built-in image and document models back.
-func ResetModels() {
-	imageModel.Store(nil)
-	documentModel.Store(nil)
 }

@@ -26,47 +26,47 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := auth.NormalizeEmail(in.Email)
-	limiter, key := s.loginLimiter(), s.loginKey(r, email)
-	if limiter != nil {
-		if wait := limiter.Attempt(key); wait > 0 {
-			s.recordRateLimitedLogin(w, r, email, wait)
+	limited, key := !s.DisableLoginRateLimit, s.loginKey(r, email)
+	if limited {
+		if wait := s.loginLimits.Attempt(key); wait > 0 {
+			s.recordRateLimitedLogin(r, email, wait)
 			apiError(w, http.StatusTooManyRequests,
 				"Too many failed sign-in attempts. Try again in "+waitText(wait)+".")
 			return
 		}
 	}
-	user, err := auth.Authenticate(s.db, in.Email, in.Password)
+	user, err := auth.Authenticate(s.DB, in.Email, in.Password)
 	if errors.Is(err, auth.ErrInvalidCredentials) || errors.Is(err, auth.ErrInactiveUser) {
-		s.recordFailedLogin(w, r, email, err)
+		s.recordFailedLogin(r, email, err)
 		apiError(w, http.StatusUnauthorized, "Invalid credentials or inactive account.")
 		return
 	}
-	if limiter != nil {
-		limiter.Succeeded(key)
+	if limited {
+		s.loginLimits.Succeeded(key)
 	}
 	if err != nil {
 		s.unavailable(w, r, err)
 		return
 	}
-	if limiter != nil {
+	if limited {
 		s.rememberDevice(w, r, email)
 	}
 	remember := ticked(in.Remember)
-	token, err := s.sessions.Create(user.ID, remember)
+	token, err := s.Sessions.Create(user.ID, remember)
 	if err != nil {
 		s.unavailable(w, r, err)
 		return
 	}
 	if remember {
-		auth.SetSessionCookie(w, token, auth.RememberedSessionTTL, s.secureCookies)
+		auth.SetSessionCookie(w, token, auth.RememberedSessionTTL, s.SecureCookies)
 	} else {
-		auth.SetSessionCookie(w, token, 0, s.secureCookies)
+		auth.SetSessionCookie(w, token, 0, s.SecureCookies)
 	}
 	s.record(r, audit.Entry{
-		UserID:     userIDPtr(user.ID),
+		UserID:     new(user.ID),
 		Action:     audit.ActionLogin,
 		ObjectType: "user",
-		ObjectID:   userIDPtr(user.ID),
+		ObjectID:   new(user.ID),
 		Status:     http.StatusOK,
 		Details:    audit.Details("Signed in", nil),
 	})
@@ -78,7 +78,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // recordFailedLogin logs the email that was tried and why it failed, never the password.
-func (s *Server) recordFailedLogin(w http.ResponseWriter, r *http.Request, email string, cause error) {
+func (s *Server) recordFailedLogin(r *http.Request, email string, cause error) {
 	reason := "wrong email or password"
 	if errors.Is(cause, auth.ErrInactiveUser) {
 		reason = "account is inactive"
@@ -92,7 +92,7 @@ func (s *Server) recordFailedLogin(w http.ResponseWriter, r *http.Request, email
 }
 
 // recordRateLimitedLogin logs an attempt refused before its password was checked.
-func (s *Server) recordRateLimitedLogin(w http.ResponseWriter, r *http.Request, email string, wait time.Duration) {
+func (s *Server) recordRateLimitedLogin(r *http.Request, email string, wait time.Duration) {
 	s.record(r, audit.Entry{
 		Action:     audit.ActionLoginFailed,
 		ObjectType: "user",
@@ -116,35 +116,26 @@ func waitText(d time.Duration) string {
 
 // apiLogout ends the session and clears the cookie.
 func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
-	if sess := currentSession(r); sess != nil {
-		id := sess.UserID
-		s.record(r, audit.Entry{
-			UserID:     &id,
-			Action:     audit.ActionLogout,
-			ObjectType: "user",
-			ObjectID:   &id,
-			Status:     http.StatusNoContent,
-			Details:    audit.Details("Signed out", nil),
-		})
+	sess := currentSession(r)
+	s.record(r, audit.Entry{
+		UserID:     &sess.UserID,
+		Action:     audit.ActionLogout,
+		ObjectType: "user",
+		ObjectID:   &sess.UserID,
+		Status:     http.StatusNoContent,
+		Details:    audit.Details("Signed out", nil),
+	})
+	if err := s.Sessions.Destroy(sess.Token); err != nil {
+		s.unavailable(w, r, err)
+		return
 	}
-	token, _ := r.Cookie(auth.SessionCookieName)
-	if token != nil {
-		if err := s.sessions.Destroy(token.Value); err != nil {
-			s.unavailable(w, r, err)
-			return
-		}
-	}
-	auth.ClearSessionCookie(w, s.secureCookies)
+	auth.ClearSessionCookie(w, s.SecureCookies)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // apiMe returns the signed-in account with its permissions, and what the admin needs of the site.
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	sess := currentSession(r)
-	if sess == nil {
-		apiError(w, http.StatusUnauthorized, "not authenticated")
-		return
-	}
 	account := s.accountOf(sess.UserID)
 	writeJSON(w, http.StatusOK, H{
 		"user": H{
@@ -156,16 +147,16 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 			"last_name":    account.LastName,
 			"permissions":  s.currentPermissions(sess),
 		},
-		"site_name":       s.siteName,
+		"site_name":       s.SiteName,
 		"has_pages":       page.AnyPageType(),
-		"max_upload_size": max(s.maxUploadSize, 0), // 0 means no limit
+		"max_upload_size": max(s.Media.MaxUploadSize(), 0), // 0 means no limit
 	})
 }
 
 // accountOf returns the parts of the account that the session does not carry.
 func (s *Server) accountOf(userID uint) *auth.User {
 	u := auth.NewUser() // allocated from the registered model, not a hardcoded one
-	if err := lookup.First(s.db.Select("role", "first_name", "last_name"), u, userID); err != nil {
+	if err := lookup.First(s.DB.Select("role", "first_name", "last_name"), u, userID); err != nil {
 		return &auth.User{}
 	}
 	return u.Base()
@@ -179,7 +170,7 @@ func (s *Server) currentPermissions(sess *auth.Session) []string {
 	}
 	out := make([]string, 0, len(known))
 	for _, p := range known {
-		if s.enforcer.HasPerm(sess.Role, p) {
+		if s.Enforcer.HasPerm(sess.Role, p) {
 			out = append(out, p.Key())
 		}
 	}

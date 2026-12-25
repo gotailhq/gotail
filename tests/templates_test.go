@@ -67,7 +67,13 @@ func startProject(t *testing.T, cfg gotail.Config, templates map[string]string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { app.Close(); media.UseDefaultStore(nil); media.ResetModels(); auth.ResetUserModel() })
+	t.Cleanup(func() {
+		app.Close()
+		media.UseDefaultStore(nil)
+		media.RegisterImageModel(nil)
+		media.RegisterDocumentModel(nil)
+		auth.RegisterUserModel(nil)
+	})
 	app.Setup()
 	_, home, err := app.SiteRoot(context.Background())
 	if err != nil {

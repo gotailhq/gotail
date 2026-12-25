@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"reflect"
 	"strconv"
 	"strings"
 
@@ -44,7 +43,7 @@ func parseListPaging(r *http.Request) listPaging {
 			p.PerPage = defaultPerPage
 		}
 	}
-	if (p.Page > 1 || p.PerPage > 0) && p.PerPage == 0 {
+	if p.Page > 1 && p.PerPage == 0 {
 		p.PerPage = defaultPerPage
 	}
 	p.ID = parseID(q.Get("id"))
@@ -79,24 +78,13 @@ func apiFieldError(w http.ResponseWriter, status int, message string, fields ...
 // api registers a route that needs a session, admin:access and perms. admin:access is
 // always checked, or a group without it could use the routes that name no permission.
 func (s *Server) api(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
-	s.apiWith(method, pattern, h, append([]rbac.Perm{rbac.PermAdminAccess}, perms...)...)
+	s.Mux.Handle(method+" "+pattern, s.guarded(readable(finished(h)), append([]rbac.Perm{rbac.PermAdminAccess}, perms...)...))
 }
 
 // apiOpen registers a route that needs a session but not admin:access, so that an account
 // without access can sign out and be told why it is refused.
-func (s *Server) apiOpen(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
-	s.apiWith(method, pattern, h, perms...)
-}
-
-func (s *Server) apiWith(method, pattern string, h http.HandlerFunc, perms ...rbac.Perm) {
-	handler := readable(finished(h))
-	for i := len(perms) - 1; i >= 0; i-- {
-		handler = s.requirePerm(perms[i])(handler)
-	}
-	// Auditing needs the session, so requireAuthJSON has to be outermost.
-	handler = s.auditMiddleware()(handler)
-	handler = s.requireAuthJSON()(handler)
-	s.routes.Handle(method+" "+pattern, handler)
+func (s *Server) apiOpen(method, pattern string, h http.HandlerFunc) {
+	s.Mux.Handle(method+" "+pattern, s.guarded(readable(finished(h))))
 }
 
 // finished runs h to its end even if the browser leaves, or a save could stop halfway.
@@ -106,23 +94,21 @@ func finished(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// registerRoutes registers the JSON API on mux.
-func (s *Server) registerRoutes(mux *http.ServeMux) {
-	s.routes = mux
-	mux.HandleFunc("/admin/api/", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerRoutes() {
+	s.Mux.HandleFunc("/admin/api/", func(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "The admin has no such address.")
 	})
 
 	// These two need no session.
-	mux.Handle("POST /admin/api/login", http.HandlerFunc(s.apiLogin))
-	mux.Handle("POST /admin/api/setup", http.HandlerFunc(s.apiSetup)) // first-admin creation; token-gated, one-shot
+	s.Mux.HandleFunc("POST /admin/api/login", s.apiLogin)
+	s.Mux.HandleFunc("POST /admin/api/setup", s.apiSetup) // first-admin creation; token-gated, one-shot
 
 	s.apiOpen("GET", "/admin/api/me", s.apiMe)
 	s.apiOpen("POST", "/admin/api/logout", s.apiLogout)
 	s.api("GET", "/admin/api/dashboard", s.apiDashboard)
 
 	// No permission of its own: apiSearch leaves out what the account may not see.
-	if s.search != nil {
+	if s.Search != nil {
 		s.api("GET", "/admin/api/search", s.apiSearch)
 	}
 
@@ -209,7 +195,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("PUT", "/admin/api/sites/{id}", s.apiSiteUpdate, rbac.PermSettingsEdit)
 	s.api("DELETE", "/admin/api/sites/{id}", s.apiSiteDelete, rbac.PermSettingsEdit)
 
-	if s.redirects != nil {
+	if s.Redirects != nil {
 		s.api("GET", "/admin/api/redirects", s.apiRedirectsList, rbac.PermSettingsView)
 		s.api("GET", "/admin/api/redirects/new", s.apiRedirectNewForm, rbac.PermSettingsEdit)
 		s.api("POST", "/admin/api/redirects", s.apiRedirectCreate, rbac.PermSettingsEdit)
@@ -229,7 +215,7 @@ type crumb struct {
 // list of the pages below it.
 func (s *Server) pageCrumbs(ctx context.Context, p *page.BasePage) ([]crumb, error) {
 	out := []crumb{{Label: "Pages", URL: "/pages"}}
-	ancestors, err := s.pages.GetAncestors(ctx, p)
+	ancestors, err := s.Pages.GetAncestors(ctx, p)
 	for _, a := range append(ancestors, *p) {
 		if !page.IsRoot(&a) {
 			out = append(out, crumb{Label: a.Title, URL: fmt.Sprintf("/pages?section=%d", a.ID)})
@@ -251,7 +237,7 @@ func pageFormFields(p page.PageInterface) []FieldView {
 	contentPanels, promotePanels := page.EditPanels(p)
 	base := p.GetBasePage()
 
-	fields := modelFields(reflectValueOf(p))
+	fields := modelFields(p)
 	byName := map[string]FieldView{}
 	for _, f := range fields {
 		byName[f.Name] = f.FieldView
@@ -286,41 +272,30 @@ func pageFormFields(p page.PageInterface) []FieldView {
 		return out
 	}
 
-	var content []FieldView
-	if len(contentPanels) > 0 {
-		// Only for a type that was never registered: checkPanels requires the title.
-		if !placed["title"] {
-			title, _ := frameworkField("title", base)
-			title.Tab = contentTab
-			content = append(content, title)
-		}
-		content = append(content, renderPanels(contentTab, contentPanels)...)
-	} else {
+	content := renderPanels(contentTab, contentPanels)
+	if !placed["title"] {
 		title, _ := frameworkField("title", base)
 		title.Tab = contentTab
-		content = append(content, title)
+		content = append([]FieldView{title}, content...)
+	}
+	if len(contentPanels) == 0 { // every field that is not on the other tab
 		for _, f := range fields {
-			if placed[f.Name] {
-				continue // a Promote panel took it
+			if !placed[f.Name] {
+				f.Tab = contentTab
+				content = append(content, f.FieldView)
 			}
-			f.Tab = contentTab
-			content = append(content, f.FieldView)
 		}
 	}
 
-	var promote []FieldView
-	if len(promotePanels) > 0 {
-		promote = renderPanels(promoteTab, promotePanels)
-	} else {
+	promote := renderPanels(promoteTab, promotePanels)
+	if len(promotePanels) == 0 { // the same the other way round
 		for _, fv := range defaultPromoteFields(base) {
-			if placed[fv.Name] {
-				continue // a Content panel took it
+			if !placed[fv.Name] {
+				fv.Tab = promoteTab
+				promote = append(promote, fv)
 			}
-			fv.Tab = promoteTab
-			promote = append(promote, fv)
 		}
 	}
-
 	return append(content, promote...)
 }
 
@@ -354,7 +329,7 @@ func frameworkField(name string, base *page.BasePage) (FieldView, bool) {
 	case "og_description":
 		return FieldView{Name: "og_description", Label: "Social description", Kind: "textarea", Value: base.OGDescription, HelpText: "Shown when the page is shared. Empty uses the SEO description."}, true
 	case "og_image_id":
-		return FieldView{Name: "og_image_id", Label: "Social image", Kind: "image", Value: ogImageValue(base.OGImageID), HelpText: "Shown when the page is shared."}, true
+		return FieldView{Name: "og_image_id", Label: "Social image", Kind: "image", Value: idValue(base.OGImageID), HelpText: "Shown when the page is shared."}, true
 	case "canonical_url":
 		return FieldView{Name: "canonical_url", Label: "Canonical URL", Kind: "text", Value: base.CanonicalURL, HelpText: "The address search engines should credit. Empty uses this page's own URL."}, true
 	case "no_index":
@@ -363,11 +338,13 @@ func frameworkField(name string, base *page.BasePage) (FieldView, bool) {
 	return FieldView{}, false
 }
 
-func ogImageValue(id *uint) string {
-	if id == nil {
+// idValue is the value of a field for something that is chosen by its id, or "" for none.
+// optionalID reads it.
+func idValue(id *uint) string {
+	if id == nil || *id == 0 {
 		return ""
 	}
-	return strconv.FormatUint(uint64(*id), 10)
+	return fmt.Sprint(*id)
 }
 
 // applyBaseFields writes the title, URL and SEO fields from submitted values. A missing
@@ -428,13 +405,13 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePag
 // findPage loads one page and its concrete type. The hidden root is refused.
 func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.PageInterface, error) {
 	var base page.BasePage
-	if err := lookup.First(s.db.WithContext(ctx), &base, id); err != nil {
+	if err := lookup.First(s.DB.WithContext(ctx), &base, id); err != nil {
 		return nil, nil, err
 	}
 	if page.IsRoot(&base) {
 		return nil, nil, page.ErrNotFound
 	}
-	obj, err := s.pages.GetDraft(ctx, id)
+	obj, err := s.Pages.GetDraft(ctx, id)
 	if errors.Is(err, page.ErrUnknownType) {
 		return &base, &page.OrphanPage{BasePage: base}, nil
 	}
@@ -442,13 +419,4 @@ func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.Pa
 		return nil, nil, err
 	}
 	return &base, obj, nil
-}
-
-// reflectValueOf returns the struct behind a page.
-func reflectValueOf(p page.PageInterface) reflect.Value {
-	v := reflect.ValueOf(p)
-	for v.Kind() == reflect.Pointer {
-		v = v.Elem()
-	}
-	return v
 }

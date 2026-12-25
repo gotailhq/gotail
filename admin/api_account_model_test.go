@@ -30,7 +30,7 @@ func (accountFixture) TableName() string { return "test_accounts" }
 func newAccountEnv(t *testing.T) *testEnv {
 	t.Helper()
 	auth.RegisterUserModel(&accountFixture{})
-	t.Cleanup(auth.ResetUserModel)
+	t.Cleanup(func() { auth.RegisterUserModel(nil) })
 
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{},
 		auth.UserPrototype(), &versioning.Revision{}, &author{}, &testDirectSnippet{},
@@ -49,7 +49,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 	enforcer := rbac.NewEnforcer()
 	pages := page.NewStore(db)
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	srv := admin.NewServer(db, sessions, enforcer, pages, ms, "Test Site", nil, nil)
+	srv := admin.NewServer(admin.Options{DB: db, Sessions: sessions, Enforcer: enforcer, Pages: pages, Media: ms, SiteName: "Test Site"})
 
 	if _, err := pages.EnsureAbstractRoot(context.Background()); err != nil {
 		t.Fatal(err)

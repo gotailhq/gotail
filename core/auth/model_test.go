@@ -23,7 +23,7 @@ func (projectAccount) TableName() string { return "project_accounts" }
 func registerAccountModel(t *testing.T) {
 	t.Helper()
 	auth.RegisterUserModel(&projectAccount{})
-	t.Cleanup(auth.ResetUserModel)
+	t.Cleanup(func() { auth.RegisterUserModel(nil) })
 }
 
 func TestCustomAccountModelRoundTrip(t *testing.T) {
@@ -105,18 +105,23 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 }
 
 func TestAccountModelRegistrationGuards(t *testing.T) {
-	defer auth.ResetUserModel()
+	defer auth.RegisterUserModel(nil)
 
-	if !panics(func() { auth.RegisterUserModel(nil) }) {
-		t.Error("registering a nil model did not panic")
+	if !panics(func() { auth.RegisterUserModel(&homeless{}) }) {
+		t.Error("registering a model without a table did not panic")
 	}
 
-	// Registering the built-in model is allowed.
+	// nil is the built-in model.
 	auth.RegisterUserModel(&auth.User{})
+	auth.RegisterUserModel(nil)
 	if auth.UserTable() != "gotail_users" {
 		t.Errorf("UserTable = %q", auth.UserTable())
 	}
 }
+
+type homeless struct{ auth.User }
+
+func (*homeless) TableName() string { return "" }
 
 func panics(fn func()) (panicked bool) {
 	defer func() { panicked = recover() != nil }()
