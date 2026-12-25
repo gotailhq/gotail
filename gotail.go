@@ -46,6 +46,7 @@ import (
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/formfield"
+	"gotail.org/internal/httpstatus"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/together"
@@ -924,38 +925,12 @@ func (a *App) publicBase(addr string) string {
 func logRequests(h http.Handler, w io.Writer) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: rw}
+		rec := &httpstatus.Recorder{ResponseWriter: rw}
 		h.ServeHTTP(rec, r)
-		status := rec.status
-		if status == 0 {
-			status = http.StatusOK // nothing was written: the default is 200
-		}
-		fmt.Fprintf(w, "[%s] %q %d %s\n", start.Format("15:04:05"), r.Method+" "+r.URL.Path, status,
+		fmt.Fprintf(w, "[%s] %q %d %s\n", start.Format("15:04:05"), r.Method+" "+r.URL.Path, rec.Status(),
 			time.Since(start).Round(time.Millisecond))
 	})
 }
-
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (w *statusRecorder) WriteHeader(code int) {
-	if w.status == 0 {
-		w.status = code
-	}
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *statusRecorder) Write(b []byte) (int, error) {
-	if w.status == 0 {
-		w.status = http.StatusOK
-	}
-	return w.ResponseWriter.Write(b)
-}
-
-// Unwrap exposes the underlying writer to http.ResponseController.
-func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // Run serves the app on addr until SIGINT or SIGTERM. Call Setup first.
 func (a *App) Run(addr string) error { return a.RunWith(addr, a.Handler()) }

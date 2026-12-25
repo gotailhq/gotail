@@ -249,29 +249,6 @@ type requestCtxKey int
 
 const auditStateKey requestCtxKey = iota
 
-// statusWriter remembers the status a handler wrote, for the audit middleware.
-type statusWriter struct {
-	http.ResponseWriter
-	status int
-}
-
-func (w *statusWriter) WriteHeader(code int) {
-	if w.status == 0 {
-		w.status = code
-	}
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *statusWriter) Write(b []byte) (int, error) {
-	if w.status == 0 {
-		w.status = http.StatusOK
-	}
-	return w.ResponseWriter.Write(b)
-}
-
-// Unwrap lets http.ResponseController reach the underlying writer.
-func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
 // clientIP is where a request came from, for the audit log. Anybody can write an X-Forwarded-For,
 // so it only counts from this computer and from a private network, such as Docker's, where a proxy
 // may be, and there only the last address, which the proxy has added. Without a proxy, somebody

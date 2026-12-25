@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gotail.org/core/audit"
+	"gotail.org/internal/httpstatus"
 )
 
 // One middleware records every state-changing request with a session, so no handler can
@@ -103,14 +104,14 @@ func (s *Server) audited(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		st := &auditState{}
 		r = r.WithContext(context.WithValue(r.Context(), auditStateKey, st))
-		wrapped := &statusWriter{ResponseWriter: w}
+		wrapped := &httpstatus.Recorder{ResponseWriter: w}
 
 		next.ServeHTTP(wrapped, r)
 
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || st.recorded {
 			return
 		}
-		status := cmp.Or(wrapped.status, http.StatusOK)
+		status := wrapped.Status()
 		action, objectType := actionOf(r)
 		if st.summary == "" && st.name != "" {
 			st.summary = auditSummary(action, st.kind, st.name, status >= 400)
