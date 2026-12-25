@@ -1,0 +1,186 @@
+package page
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"gotail.org/core/hooks"
+	"gotail.org/core/seo"
+	"gotail.org/internal/refusal"
+)
+
+// SavePage stores p. The changes to a live page are kept as a draft, which GetDraft reads
+// and Publish puts on the site.
+func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition) error {
+	base := p.GetBasePage()
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
+		return err
+	}
+	if err := validateBase(base); err != nil {
+		return err
+	}
+
+	oldURL := s.urlOf(ctx, base.ID)
+	renamed := false
+	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
+		base.takePlace(existing)
+		if existing.Live && !IsRoot(existing) {
+			return saveDraft(ctx, tx, existing, p)
+		}
+		base.HasUnpublishedChanges = false
+		renamed, err = s.writePage(ctx, tx, existing, p, map[string]any{"has_unpublished_changes": false})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	if renamed {
+		s.siteChanged(ctx)
+	}
+	s.stampURL(ctx, base)
+	hooks.Fire(s.hookContext(ctx), hooks.HookAfterSave, p)
+	if renamed {
+		s.reportMove(ctx, p, oldURL)
+	}
+	return nil
+}
+
+// Publish makes p's content the live version of the page. It replaces any draft, and ends
+// the links to previews.
+func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.PublishBy(ctx, p, 0) }
+
+func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, also func(tx *gorm.DB) error) error {
+	base := p.GetBasePage()
+	if err := validateBase(base); err != nil {
+		return err
+	}
+
+	oldURL := s.urlOf(ctx, base.ID)
+	renamed := false
+	now := time.Now()
+	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
+		base.takePlace(existing)
+		updates := map[string]any{
+			"live":                    true,
+			"has_unpublished_changes": false,
+			"last_published_at":       now,
+		}
+		if existing.FirstPublishedAt == nil {
+			updates["first_published_at"] = now
+		}
+		if renamed, err = s.writePage(ctx, tx, existing, p, updates); err != nil {
+			return err
+		}
+		if err := deletePreviews(tx, base.ID); err != nil { // or an old link would show what comes next
+			return err
+		}
+		return also(tx)
+	})
+	if err != nil {
+		return err
+	}
+
+	base.Live = true
+	base.HasUnpublishedChanges = false
+	base.LastPublishedAt = &now
+	s.siteChanged(ctx)
+	s.stampURL(ctx, base)
+	hooks.Fire(s.hookContext(ctx), hooks.HookAfterPublish, p)
+	if renamed {
+		s.reportMove(ctx, p, oldURL)
+	}
+	return nil
+}
+
+// Unpublish takes the page offline. A draft is kept for GetDraft.
+func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
+	base := p.GetBasePage()
+	err := s.changePage(ctx, base.ID, nil, func(tx *gorm.DB, existing *BasePage) error {
+		base.takePlace(existing)
+		return tx.Model(existing).UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error
+	})
+	if err != nil {
+		return err
+	}
+	base.Live = false
+	base.HasUnpublishedChanges = false
+	s.siteChanged(ctx)
+	s.stampURL(ctx, base)
+	hooks.Fire(s.hookContext(ctx), hooks.HookAfterUnpublish, p)
+	return nil
+}
+
+// writePage writes p's content over the stored page existing, with the columns in updates,
+// and drops its draft. A changed slug rewrites the paths of the whole subtree, except on
+// the root, whose path is fixed.
+func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInterface, updates map[string]any) (renamed bool, err error) {
+	base := p.GetBasePage()
+	if !IsRoot(existing) && existing.Slug != base.Slug {
+		path := parentPathOf(existing.Path).ChildPath(base.Slug)
+		if err := checkPathFree(tx, path); err != nil {
+			return false, err
+		}
+		if err := rewriteSubtreePaths(tx, existing.Path, path, 0); err != nil {
+			return false, err
+		}
+		base.Path, renamed = path, true
+	}
+	// A map, because Updates skips the zero values of a struct.
+	updates["title"] = base.Title
+	updates["slug"] = base.Slug
+	for column, value := range seoColumns(base.SEOFields) {
+		updates[column] = value
+	}
+	if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
+		return false, err
+	}
+	if err := deleteDrafts(tx, base.ID); err != nil {
+		return false, err
+	}
+	return renamed, saveExtras(ctx, tx, p)
+}
+
+func validateBase(base *BasePage) error {
+	if strings.TrimSpace(base.Title) == "" {
+		return refusal.On("title", "A title is required.")
+	}
+	return ValidateSlug(base.Slug)
+}
+
+// takePlace gives p the place in the tree that is stored now. It may have moved since p
+// was read.
+func (p *BasePage) takePlace(stored *BasePage) {
+	p.Path, p.Depth, p.NumChild, p.SortOrder, p.Live = stored.Path, stored.Depth, stored.NumChild, stored.SortOrder, stored.Live
+}
+
+// seoColumns must list every SEO field: writePage writes only these.
+func seoColumns(s seo.SEOFields) map[string]any {
+	return map[string]any{
+		"meta_title":       s.MetaTitle,
+		"meta_description": s.MetaDescription,
+		"og_title":         s.OGTitle,
+		"og_description":   s.OGDescription,
+		"og_image_id":      s.OGImageID,
+		"canonical_url":    s.CanonicalURL,
+		"no_index":         s.NoIndex,
+	}
+}
+
+func (s *Store) urlOf(ctx context.Context, id uint) string {
+	p, err := s.GetPage(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return p.URL()
+}
+
+// reportMove runs the after_move hooks when p's URL is no longer oldURL.
+func (s *Store) reportMove(ctx context.Context, p PageInterface, oldURL string) {
+	if newURL := p.GetBasePage().URL(); newURL != oldURL {
+		hooks.Fire(s.hookContext(ctx), hooks.HookAfterMove, p, oldURL, newURL)
+	}
+}

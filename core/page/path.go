@@ -80,3 +80,49 @@ func (p *Path) Scan(value any) error {
 	}
 	return nil
 }
+
+// RelativeURL returns the public URL of a page under base ("/" for base
+// itself), or "" when the page is not under base.
+func RelativeURL(base, path Path) string {
+	if !base.IsAncestorOf(path) {
+		return ""
+	}
+	if base == path {
+		return "/"
+	}
+	// base is a strict ancestor here, so path is base + "." + the rest.
+	return "/" + strings.ReplaceAll(string(path[len(base)+1:]), ".", "/")
+}
+
+func parentPathOf(path Path) Path {
+	segs := path.Segments()
+	if len(segs) <= 1 {
+		return ""
+	}
+	return Path(strings.Join(segs[:len(segs)-1], "."))
+}
+
+// pathUpperBound is the exclusive end of a subtree's path range: "{" sorts after every
+// character a slug may hold.
+func pathUpperBound(path Path) string { return string(path) + ".{" }
+
+// subtreeWhere narrows q to the pages below path, plus path itself when self is true.
+func subtreeWhere(q *gorm.DB, path Path, self bool) *gorm.DB {
+	if self {
+		return q.Where("path = ? OR (path >= ? AND path < ?)", string(path), string(path)+".", pathUpperBound(path))
+	}
+	return q.Where("path >= ? AND path < ?", string(path)+".", pathUpperBound(path))
+}
+
+// childrenWhere narrows q to the pages exactly one segment below path.
+func childrenWhere(q *gorm.DB, path Path) *gorm.DB {
+	return subtreeWhere(q, path, false).Where("path NOT LIKE ?", string(path)+".%.%")
+}
+
+// withoutSubtreesWhere leaves out the given paths and everything below them.
+func withoutSubtreesWhere(q *gorm.DB, paths []string) *gorm.DB {
+	for _, p := range paths {
+		q = q.Where("NOT (path = ? OR (path >= ? AND path < ?))", p, p+".", pathUpperBound(Path(p)))
+	}
+	return q
+}

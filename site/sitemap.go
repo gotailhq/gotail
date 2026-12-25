@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"gotail.org/core/page"
 	"gotail.org/core/seo"
@@ -21,13 +22,19 @@ func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
-	entries := make([]seo.SitemapEntry, 0, len(pages))
+	urls := make([]seo.SitemapURL, 0, len(pages))
 	for _, p := range pages {
-		if url := page.RelativeURL(site.RootPath, p.Path); url != "" && page.HasTemplate(p.ContentType) {
-			entries = append(entries, seo.SitemapEntry{URLPath: strings.TrimPrefix(url, "/"), LastMod: p.UpdatedAt, NoIndex: p.NoIndex})
+		url := page.RelativeURL(site.RootPath, p.Path)
+		if url == "" || p.NoIndex || !page.HasTemplate(p.ContentType) {
+			continue
 		}
+		entry := seo.SitemapURL{Loc: strings.TrimRight(origin(r, site), "/") + url}
+		if !p.UpdatedAt.IsZero() {
+			entry.LastMod = p.UpdatedAt.UTC().Format(time.RFC3339)
+		}
+		urls = append(urls, entry)
 	}
-	xml, err := seo.SitemapXML(seo.SitemapFromPages(origin(r, site), entries))
+	xml, err := seo.SitemapXML(urls)
 	if err != nil {
 		h.serverError(w, r, err)
 		return

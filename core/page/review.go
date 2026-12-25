@@ -179,10 +179,3 @@ func (s *Store) ReviewsFor(ctx context.Context, account uint) (waiting, sentBack
 	err = db.Where("status = ? AND submitted_by = ?", ReviewRejected, account).Order("decided_at, id").Limit(50).Find(&sentBack).Error
 	return waiting, sentBack, err
 }
-
-// HasLivePages reports whether the page or one below it is online.
-func (s *Store) HasLivePages(ctx context.Context, p *BasePage) (bool, error) {
-	var found []uint
-	err := subtreeWhere(s.db.WithContext(ctx).Model(&BasePage{}), p.Path, true).Where("live = ?", true).Limit(1).Pluck("id", &found).Error
-	return len(found) > 0, err
-}

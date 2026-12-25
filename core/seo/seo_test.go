@@ -3,7 +3,6 @@ package seo
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestSitemapXML(t *testing.T) {
@@ -26,25 +25,6 @@ func TestSitemapXML(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("sitemap missing %q:\n%s", want, s)
 		}
-	}
-}
-
-func TestSitemapFromPagesSkipsNoIndex(t *testing.T) {
-	now := time.Date(2024, 3, 1, 9, 0, 0, 0, time.UTC)
-	entries := []SitemapEntry{
-		{URLPath: "about", LastMod: now},
-		{URLPath: "hidden"}, // no lastmod
-		{URLPath: "secret", NoIndex: true},
-	}
-	got := SitemapFromPages("https://example.com/", entries)
-	if len(got) != 2 {
-		t.Fatalf("got %d urls, want 2", len(got))
-	}
-	if got[0].Loc != "https://example.com/about" || got[1].Loc != "https://example.com/hidden" {
-		t.Errorf("unexpected urls: %+v", got)
-	}
-	if got[0].LastMod == "" || got[1].LastMod != "" {
-		t.Errorf("lastmod handling wrong: %+v", got)
 	}
 }
 

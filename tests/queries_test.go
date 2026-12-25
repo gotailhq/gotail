@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -76,7 +77,7 @@ type post struct {
 	queries atomic.Int64
 }
 
-func newPost(t *testing.T) *post {
+func newPost(t *testing.T, cfg gotail.Config) *post {
 	t.Helper()
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(&sender{})
@@ -88,7 +89,7 @@ func newPost(t *testing.T) *post {
 		blocks.StructField{Name: "by", Block: byline}, blocks.StructField{Name: "more", Block: blocks.PageChooserBlock{}})
 	longreadBlocks = []streamfield.Block{blocks.ImageChooserBlock{}, blocks.PageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.RichTextBlock{}, byline, stamp,
 		blocks.RegisterStreamBlock("stream.stamps", stamp), blocks.RegisterImageChooser("image_chooser.png", "png"), blocks.RegisterPageChooser("page_chooser.card", &postcard{})}
-	p := &post{project: newProject(t, gotail.Config{}, map[string]string{
+	p := &post{project: newProject(t, cfg, map[string]string{
 		"album.html":               `{{range .Cards}}{{.Title}}: {{.Cover.HTML "width-10"}}{{.Cover.Get.AltText}} {{.Cover.URL "fill-10x10"}}, {{.Map.HTML}}{{.Map.Get.Title}}, {{.Sender.Get.Name}} {{.Sender.Get.Portrait.URL "width-10"}}{{.Sender.HTML}}, {{.Parent.Subtitle}} in {{.Home.Title}}{{range .Ancestors}}/{{.Slug}}{{end}}` + "\n{{end}}",
 		"postcard.html":            `{{.Body.HTML}}|{{.Text.HTML}}`,
 		"blocks/struct.stamp.html": `<i>{{.photo.HTML "width-10"}}{{.by.Name}}{{.more.Title}}</i>`,
@@ -172,7 +173,7 @@ func (p *post) count(path string) (body string, queries int) {
 }
 
 func TestQueriesDoNotGrowWithAPage(t *testing.T) {
-	p := newPost(t)
+	p := newPost(t, gotail.Config{})
 	p.send(3)
 	few := map[string]int{}
 	for _, path := range []string{"/album", "/album/n3"} {
@@ -210,9 +211,28 @@ func TestQueriesDoNotGrowWithAPage(t *testing.T) {
 	}
 }
 
+// brokenCache is a cache whose server cannot be reached.
+type brokenCache struct{}
+
+var errNoConnection = errors.New("no connection to the cache")
+
+func (brokenCache) Get(context.Context, string) ([]byte, bool, error) {
+	return nil, false, errNoConnection
+}
+func (brokenCache) Set(context.Context, string, []byte, time.Duration) error { return errNoConnection }
+func (brokenCache) Incr(context.Context, string) (int64, error)              { return 0, errNoConnection }
+
+func TestABrokenCacheDoesNotFloodTheDatabase(t *testing.T) {
+	p := newPost(t, gotail.Config{Cache: brokenCache{}})
+	p.send(12)
+	if list, queries := p.count("/album"); queries > 60 || !strings.Contains(list, "Sender n12") {
+		t.Errorf("a list of 12 cards takes %d queries:\n%s", queries, list)
+	}
+}
+
 // The own fields of a type are in another table than the rest of the page.
 func TestAParentIsReadAgainAfterAChange(t *testing.T) {
-	p := newPost(t)
+	p := newPost(t, gotail.Config{})
 	p.send(2)
 	var cards []postcard
 	if err := p.DB().Order("id").Find(&cards).Error; err != nil {
@@ -246,7 +266,7 @@ func TestAParentIsReadAgainAfterAChange(t *testing.T) {
 }
 
 func TestManyVisitorsGetTheSamePages(t *testing.T) {
-	p := newPost(t)
+	p := newPost(t, gotail.Config{})
 	p.send(4)
 	want := map[string]string{}
 	for _, path := range []string{"/album", "/album/n4"} {

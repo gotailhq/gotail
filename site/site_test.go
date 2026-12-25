@@ -261,6 +261,14 @@ func TestSitemapAndRobots(t *testing.T) {
 	if !strings.Contains(sm, "https://example.com/") {
 		t.Errorf("sitemap missing root entry: %s", sm)
 	}
+	if err := db.Exec("UPDATE gotail_pages SET updated_at = NULL").Error; err != nil {
+		t.Fatal(err)
+	}
+	undated := httptest.NewRecorder()
+	r.ServeHTTP(undated, httptest.NewRequest("GET", "/sitemap.xml", nil))
+	if body := undated.Body.String(); !strings.Contains(body, "/hello") || strings.Contains(body, "lastmod") {
+		t.Errorf("pages without a date: %s", body)
+	}
 
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, httptest.NewRequest("GET", "/robots.txt", nil))

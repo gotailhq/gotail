@@ -3,7 +3,6 @@
 package auth
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
 )
 
 // User is the admin account model.
@@ -64,41 +62,4 @@ func NormalizeEmail(email string) string {
 func ValidEmail(email string) bool {
 	address, err := mail.ParseAddress(email)
 	return err == nil && address.Address == email && len(email) <= 254
-}
-
-// Authenticate verifies email/password and returns the active account's record.
-func Authenticate(db *gorm.DB, email, password string) (*User, error) {
-	u, err := NewUserStore(db).Authenticate(context.Background(), email, password)
-	if err != nil {
-		return nil, err
-	}
-	return u.Base(), nil
-}
-
-// CreateSuperuser creates a superuser account of the registered account model.
-func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (*User, error) {
-	email = NormalizeEmail(email)
-	if !ValidEmail(email) || password == "" {
-		return nil, errors.New("auth: an email address and a password are required")
-	}
-	hash, err := HashPassword(password)
-	if err != nil {
-		return nil, err
-	}
-	u := NewUser()
-	b := u.Base()
-	b.Email = email
-	b.PasswordHash = hash
-	b.FirstName = firstName
-	b.LastName = lastName
-	b.IsSuperuser = true
-	if err := NewUserStore(db).Create(context.Background(), u); err != nil {
-		return nil, fmt.Errorf("auth: creating superuser: %w", err)
-	}
-	return b, nil
-}
-
-// CountSuperusers counts the superuser accounts.
-func CountSuperusers(ctx context.Context, db *gorm.DB) (int64, error) {
-	return NewUserStore(db).Count(ctx, "is_superuser = ?", true)
 }

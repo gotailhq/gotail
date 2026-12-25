@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -578,6 +579,29 @@ func TestRoleNameValidation(t *testing.T) {
 	}
 	if got := rbac.NormalizeRoleName("  Editor  "); got != "editor" {
 		t.Errorf("NormalizeRoleName = %q", got)
+	}
+}
+
+func TestAGroupIsRenamedWhileSomebodySavesIt(t *testing.T) {
+	env := setup(t)
+	perms := rbac.AllPermissions()
+	if err := env.sto.CreateRole(rbac.Role{Name: "team0"}, perms); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		name, next := fmt.Sprint("team", i), fmt.Sprint("team", i+1)
+		var renamed, saved error
+		var both sync.WaitGroup
+		both.Go(func() { renamed = env.sto.UpdateRole(name, rbac.Role{Name: next}, perms) })
+		both.Go(func() { saved = env.sto.UpdateRole(name, rbac.Role{Name: name, DisplayName: "Team"}, perms) })
+		both.Wait()
+		if renamed != nil || saved != nil && !errors.Is(saved, gorm.ErrRecordNotFound) {
+			t.Fatalf("round %d: renaming: %v, saving: %v", i, renamed, saved)
+		}
+		var left int64
+		if err := env.db.Model(&rbac.RolePermission{}).Where("role_name = ?", name).Count(&left).Error; err != nil || left > 0 {
+			t.Fatalf("round %d: %d permissions of a group that is gone, %v", i, left, err)
+		}
 	}
 }
 

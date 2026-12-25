@@ -2,9 +2,17 @@ package media
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
 	"time"
+
+	"gorm.io/gorm"
+
+	"gotail.org/core/hooks"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/unique"
 )
 
 // Image is an image in the media library. AltText becomes the alt attribute.
@@ -31,70 +39,114 @@ func (Image) TableName() string { return "gotail_images" }
 // Base returns the image record itself; a project's model gets it by embedding Image.
 func (i *Image) Base() *Image { return i }
 
-var errNoStore = errors.New("media: gotail.New has to run first")
-
-// Rendition returns the public URL of this image at a given size, making the rendition on
-// first use. The spec is a filter chain (see ParseFilter): "fill-300x200|format-webp".
-func (i *Image) Rendition(ctx context.Context, spec string) (string, error) {
-	s := defaultStore.Load()
-	if s == nil {
-		return "", errNoStore
-	}
-	rd, err := s.Rendition(ctx, i.ID, spec)
+// UploadImage stores a new image with the title, alt text, uploader and file name of info.
+func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Image, error) {
+	data, err := s.readUpload(r)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return s.FileURL(rd.File), nil
+	decoded, format, err := decodeImage(data)
+	if err != nil {
+		return nil, err
+	}
+	info.Title, info.AltText = storable(info.Title), storable(info.AltText)
+	filename := baseName(strings.TrimSpace(storable(info.OriginalFilename)))
+	name := info.Title
+	if imageExts[strings.ToLower(filepath.Ext(name))] {
+		name = withoutExt(name)
+	}
+	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[format], data)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	record := NewImage()
+	img := record.Base()
+	img.Title = info.Title
+	img.AltText = info.AltText
+	img.File = path
+	img.Width = decoded.Bounds().Dx()
+	img.Height = decoded.Bounds().Dy()
+	img.FileSize = int64(len(data))
+	img.MimeType = "image/" + format
+	img.UploadedBy = info.UploadedBy
+	img.OriginalFilename = filename
+	if err := s.SaveImage(ctx, record); err != nil {
+		s.deleteFile(ctx, originalDir, path)
+		return nil, err
+	}
+	// The image is usable without a thumbnail, so a failure is only logged.
+	if _, err := s.Thumbnail(ctx, img.ID); err != nil {
+		s.logf("thumbnail for image %d: %v", img.ID, err)
+	}
+	return img, nil
 }
 
-// Renditions returns the public URLs for several sizes, in the order asked for.
-//
-//	urls, err := img.Renditions(ctx, "width-400", "width-800", "width-1600")
-func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, error) {
-	s := defaultStore.Load()
-	if s == nil {
-		return nil, errNoStore
-	}
+var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}
 
-	wanted := make([]string, 0, len(specs))
-	for _, spec := range specs {
-		wanted = append(wanted, i.copyFor(spec))
+func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
+		return err
 	}
-	urls := make(map[string]string, len(wanted))
-	var stored []Rendition
-	if err := s.db.WithContext(ctx).
-		Where("image_id = ? AND filter_spec IN ?", i.ID, wanted).
-		Find(&stored).Error; err != nil {
-		return nil, fmt.Errorf("media: reading renditions: %w", err)
+	if err := unique.Check(s.db.WithContext(ctx), m, "image"); err != nil {
+		return err
 	}
-	for _, rd := range stored {
-		urls[rd.FilterSpec] = s.FileURL(rd.File)
+	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
+		return fmt.Errorf("media: saving image: %w", err)
 	}
+	hooks.Fire(ctx, hooks.HookAfterSave, m)
+	return nil
+}
 
-	out := make([]string, 0, len(specs))
-	for n, spec := range specs {
-		url, ok := urls[wanted[n]]
-		if !ok {
-			rd, err := s.Rendition(ctx, i.ID, spec)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", spec, err)
-			}
-			url = s.FileURL(rd.File)
-			urls[wanted[n]] = url
+// ImagesPage returns one page of images, newest first, and how many match in total.
+func (s *Store) ImagesPage(ctx context.Context, f LibraryFilter) ([]Image, int, error) {
+	var out []Image
+	total, err := f.find(s.db.WithContext(ctx).Model(NewImage()), &out, "title", "alt_text")
+	return out, total, err
+}
+
+// ImageByID loads an image of the registered model, with a project's own fields.
+func (s *Store) ImageByID(ctx context.Context, id uint) (ImageModel, error) {
+	m := NewImage()
+	if err := lookup.First(s.db.WithContext(ctx), m, id); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// GetImage loads an image record's base fields.
+func (s *Store) GetImage(ctx context.Context, id uint) (*Image, error) {
+	m, err := s.ImageByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return m.Base(), nil
+}
+
+func (s *Store) Delete(ctx context.Context, id uint) error {
+	record, err := s.ImageByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	var rds []Rendition
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// First, because SQLite refuses a read before the write when another save came between.
+		if err := tx.Where("id = ?", id).Delete(NewImage()).Error; err != nil {
+			return err
 		}
-		out = append(out, url)
+		if err := tx.Where("image_id = ?", id).Find(&rds).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&Rendition{}, "image_id = ?", id).Error
+	})
+	if err != nil {
+		return fmt.Errorf("media: deleting image: %w", err)
 	}
-	return out, nil
+	for _, rd := range rds {
+		s.deleteFile(ctx, renditionsDir, rd.File)
+	}
+	s.deleteFile(ctx, originalDir, record.Base().File)
+	hooks.Fire(ctx, hooks.HookAfterDelete, record)
+	return nil
 }
-
-// Rendition is a derived image variant for a filter spec.
-type Rendition struct {
-	ID         uint   `gorm:"primarykey"`
-	ImageID    uint   `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"`
-	FilterSpec string `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"` // see copyFor
-	File       string `gorm:"not null"`
-	Width      int
-	Height     int
-}
-
-func (Rendition) TableName() string { return "gotail_renditions" }

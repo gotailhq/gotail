@@ -87,14 +87,6 @@ func ParseFilter(spec string) ([]Filter, error) {
 	return out, nil
 }
 
-// renditionFormat is used when a spec names no format. One still GIF frame is best as a PNG.
-func renditionFormat(mime string) string {
-	if mime == "image/gif" {
-		return "png"
-	}
-	return strings.TrimPrefix(mime, "image/")
-}
-
 // frame is a picture on its way through the filters: its size, and where the focal point is.
 type frame struct{ w, h, focusX, focusY float64 }
 

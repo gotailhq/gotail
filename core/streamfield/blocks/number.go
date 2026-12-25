@@ -6,10 +6,124 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"regexp"
 	"strconv"
 
 	"gotail.org/core/streamfield"
 )
+
+type IntegerBlock struct {
+	Value int64 `json:"value"`
+}
+
+func (b IntegerBlock) Type() string      { return "integer" }
+func (b IntegerBlock) ScalarKey() string { return "value" }
+
+func (b IntegerBlock) Meta() streamfield.BlockMeta {
+	return streamfield.BlockMeta{Label: "Integer", Icon: "hash", Description: "Whole number", Category: "Field"}
+}
+
+func (b IntegerBlock) Validate() error { return nil }
+
+func (b IntegerBlock) RenderPublic(_ context.Context) (template.HTML, error) {
+	return template.HTML(strconv.FormatInt(b.Value, 10)), nil
+}
+
+func (b IntegerBlock) TemplateData(context.Context) (any, error) { return b.Value, nil }
+
+func (b IntegerBlock) Describe() streamfield.BlockView {
+	return streamfield.ViewOf(b, "number")
+}
+
+type FloatBlock struct {
+	Value float64 `json:"value"`
+}
+
+func (b FloatBlock) Type() string      { return "float" }
+func (b FloatBlock) ScalarKey() string { return "value" }
+
+func (b FloatBlock) Meta() streamfield.BlockMeta {
+	return streamfield.BlockMeta{Label: "Float", Icon: "sigma", Description: "Decimal number (binary precision)", Category: "Field"}
+}
+
+func (b FloatBlock) Validate() error { return nil }
+
+func (b FloatBlock) RenderPublic(_ context.Context) (template.HTML, error) {
+	return template.HTML(strconv.FormatFloat(b.Value, 'f', -1, 64)), nil
+}
+
+func (b FloatBlock) TemplateData(context.Context) (any, error) { return b.Value, nil }
+
+func (b FloatBlock) Describe() streamfield.BlockView {
+	return streamfield.ViewOf(b, "number")
+}
+
+// DecimalBlock is an exact decimal number, held as a string to avoid float rounding.
+type DecimalBlock struct {
+	Value string `json:"value"`
+}
+
+// UnmarshalJSON takes the value as a string or as a number.
+func (b *DecimalBlock) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	v, err := decimalFromJSON(wire.Value)
+	if err != nil {
+		return err
+	}
+	b.Value = v
+	return nil
+}
+
+func (b DecimalBlock) Type() string      { return "decimal" }
+func (b DecimalBlock) ScalarKey() string { return "value" }
+
+func (b DecimalBlock) Meta() streamfield.BlockMeta {
+	return streamfield.BlockMeta{Label: "Decimal", Icon: "circle-dot", Description: "Exact decimal number", Category: "Field"}
+}
+
+func (b DecimalBlock) Validate() error {
+	if b.Value == "" {
+		return nil
+	}
+	if !decimalRe.MatchString(b.Value) {
+		return fmt.Errorf("“%s” is not a number", b.Value)
+	}
+	return nil
+}
+
+func (b DecimalBlock) RenderPublic(_ context.Context) (template.HTML, error) {
+	return template.HTML(html.EscapeString(b.Value)), nil
+}
+
+func (b DecimalBlock) TemplateData(context.Context) (any, error) { return b.Value, nil }
+
+func (b DecimalBlock) Describe() streamfield.BlockView {
+	return streamfield.ViewOf(b, "decimal")
+}
+
+var decimalRe = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
+
+// decimalFromJSON reads a decimal from a JSON string or from the JSON number the
+// admin submits. A number keeps its digits as written, without float rounding.
+func decimalFromJSON(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s, nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return "", fmt.Errorf("%s is not a number", raw)
+	}
+	return n.String(), nil
+}
 
 // NumberParams is the optional range of a number block. Min and Max are validated;
 // Step only sets the stepper in the admin.
@@ -40,6 +154,13 @@ var numberMeta = map[numberKind]struct {
 	NumberDecimal: {"circle-dot", "Exact decimal number"},
 }
 
+func (n *numberInstance) TemplateData(context.Context) (any, error) {
+	if n.Value == nil {
+		return zeroNumberValue(n.kind), nil
+	}
+	return n.Value, nil
+}
+
 // numberInstance is a registered number block. Only its value is stored.
 type numberInstance struct {
 	TypeID string       `json:"-"`
@@ -50,6 +171,7 @@ type numberInstance struct {
 
 func (n *numberInstance) Type() string      { return n.TypeID }
 func (n *numberInstance) ScalarKey() string { return "value" }
+
 func (n *numberInstance) Meta() streamfield.BlockMeta {
 	m := numberMeta[n.kind]
 	return streamfield.BlockMeta{Label: humanize(n.TypeID), Icon: m.icon, Description: m.desc, Category: "Field"}
@@ -92,17 +214,6 @@ func (n *numberInstance) UnmarshalJSON(data []byte) error {
 		n.Value = s
 	}
 	return nil
-}
-
-func zeroNumberValue(k numberKind) any {
-	switch k {
-	case NumberInt:
-		return int64(0)
-	case NumberFloat:
-		return float64(0)
-	default:
-		return ""
-	}
 }
 
 // numericValue converts the stored value to a float for bounds checking.
@@ -167,6 +278,17 @@ func (n *numberInstance) Describe() streamfield.BlockView {
 		v.Step = F64(1)
 	}
 	return v
+}
+
+func zeroNumberValue(k numberKind) any {
+	switch k {
+	case NumberInt:
+		return int64(0)
+	case NumberFloat:
+		return float64(0)
+	default:
+		return ""
+	}
 }
 
 // RegisterNumberBlock registers a number block with declared bounds, like a model

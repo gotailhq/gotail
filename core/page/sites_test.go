@@ -102,12 +102,14 @@ func TestSiteForHost(t *testing.T) {
 		{Hostname: "main.example", RootPageID: home.ID, IsDefaultSite: true},
 		{Hostname: "::1", RootPageID: shop.ID},
 		{Hostname: "2001:db8::1", RootPageID: shop.ID},
+		{Hostname: "shop.example", RootPageID: shop.ID},
 	} {
 		if err := s.CreateSite(ctx, &site); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for host, want := range map[string]string{
+		"shop.example:":      "shop.example",
 		"main.example:8080":  "main.example",
 		"[::1]:8080":         "::1",
 		"localhost":          "::1",

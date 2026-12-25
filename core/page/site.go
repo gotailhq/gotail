@@ -3,22 +3,14 @@ package page
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"net"
 	"slices"
-	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"gorm.io/gorm"
-	"gotail.org/core/cache"
+
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
-	"gotail.org/internal/together"
 )
-
-// ErrNoSite is returned when no site matches the host and there is no default site.
-var ErrNoSite = errors.New("page: no site for host")
 
 // Site maps a hostname to the page that serves "/" for it. A Port other than 80 and 443
 // becomes part of its URLs.
@@ -33,49 +25,6 @@ type Site struct {
 
 // TableName is the shared table for all sites.
 func (Site) TableName() string { return "gotail_sites" }
-
-// localSiteVersion counts the site changes made by every Store in this process.
-var localSiteVersion atomic.Int64
-
-// SiteStamp changes when a Store of this process, or one that shares its cache, changes a
-// site.
-func (s *Store) SiteStamp(ctx context.Context) string {
-	stamp := strconv.FormatInt(localSiteVersion.Load(), 10) + "." + s.gens.Stamp(ctx, cache.ScopeSites)
-	if last := s.lastStamp.Swap(&stamp); last == nil || *last != stamp {
-		// A page that is made now is kept under this stamp, so nothing older may get into it.
-		together.Changed(s.db, "")
-	}
-	return stamp
-}
-
-// loopbackHosts are the names of the local machine that a site may use.
-var loopbackHosts = []string{"localhost", "127.0.0.1", "::1"}
-
-// requestHostname returns the lower-case host without its port. Only a single colon marks
-// a port: an IPv6 address has several.
-func requestHostname(host string) string {
-	host = strings.ToLower(strings.TrimSpace(host))
-	if name, _, err := net.SplitHostPort(host); err == nil {
-		return name
-	}
-	return strings.Trim(host, "[]")
-}
-
-func loopbackName(host string) bool {
-	if host == "localhost" || host == "::1" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-// siteChanged empties the caches of the sites and of the rendered pages.
-func (s *Store) siteChanged(ctx context.Context) {
-	localSiteVersion.Add(1)
-	if err := s.gens.Bump(ctx, cache.ScopeSites); err != nil {
-		slog.Error("gotail page: bumping the sites counter", "error", err)
-	}
-}
 
 // FindDefaultSite returns the default site, or ErrNoSite when there is none.
 func (s *Store) FindDefaultSite(ctx context.Context) (*Site, error) {

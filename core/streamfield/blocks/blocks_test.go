@@ -611,12 +611,16 @@ func TestRegexBlocks(t *testing.T) {
 		t.Errorf("meta = %+v", meta)
 	}
 
-	defer func() {
-		if recover() == nil {
-			t.Error("a pattern that does not compile was registered")
-		}
-	}()
-	blocks.RegisterRegexBlock("text.broken", "(", "")
+	for name, pattern := range map[string]string{"text.broken": "(", "": "[a-z]"} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("a block with the name %q and the pattern %q was registered", name, pattern)
+				}
+			}()
+			blocks.RegisterRegexBlock(name, pattern, "")
+		}()
+	}
 }
 
 func TestErrorsAreWrittenForEditors(t *testing.T) {

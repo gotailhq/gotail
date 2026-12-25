@@ -1,6 +1,8 @@
 package rbac
 
-import "sync/atomic"
+import (
+	"sync/atomic"
+)
 
 // Enforcer answers from memory which permissions a group holds. Store.Reload fills it.
 type Enforcer struct {
