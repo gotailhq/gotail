@@ -31,9 +31,12 @@
   color: var(--danger-soft-foreground);
 }
 
-/* Keeps the layout from shifting sideways when a scrollbar appears. */
-html {
+/* Keeps the layout from shifting sideways when a scrollbar appears. A sign-in screen would show an empty strip there. */
+html:has(#admin-main) {
   scrollbar-gutter: stable;
+}
+
+html {
   scroll-padding-block: 4.5rem calc(var(--action-bar, 0px) + 1rem);
 }
 

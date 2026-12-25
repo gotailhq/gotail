@@ -13,10 +13,12 @@ async function fillIn(page: Page) {
   await page.getByRole("textbox", { name: "Password" }).fill(account.password);
 }
 
-test("without a link the screen says where to find it", async ({ page }) => {
+test("without a link the screen says where to find it, and fills the window", async ({ page }) => {
   await page.goto("./setup");
   await expect(page.getByText("the server prints a one-time setup URL to its terminal output")).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);
+  const screen = await page.locator("#root > *").first().boundingBox();
+  expect(screen!.width).toBe(page.viewportSize()!.width); // without a strip for a scrollbar that is not there
 });
 
 test("a wrong link makes no account and keeps what was typed", async ({ page, request }) => {
