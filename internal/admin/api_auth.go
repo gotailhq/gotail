@@ -149,6 +149,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 		},
 		"site_name":       s.SiteName,
 		"has_pages":       page.AnyPageType(),
+		"trash_days":      s.trashDays(),
 		"max_upload_size": max(s.Media.MaxUploadSize(), 0), // 0 means no limit
 	})
 }

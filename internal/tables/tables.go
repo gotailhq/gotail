@@ -17,6 +17,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/migrate"
+	"gotail.org/internal/trash"
 )
 
 // Own are the tables of GoTail itself.
@@ -25,7 +26,7 @@ func Own() []string {
 		"gotail_audit_log", "gotail_content_index", "gotail_pages", "gotail_page_drafts", "gotail_page_previews",
 		"gotail_page_reviews", "gotail_redirects",
 		"gotail_renditions", "gotail_revisions", "gotail_role_permissions", "gotail_role_seed_state", "gotail_roles", "gotail_sessions",
-		"gotail_sites", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
+		"gotail_sites", "gotail_trash", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
 	}
 }
 
@@ -86,6 +87,7 @@ func Migrate(db *gorm.DB) error {
 		auth.UserPrototype(), // the built-in users table, or the project's model
 		&versioning.Revision{},
 		&search.ContentIndex{},
+		&trash.Entry{},
 	} {
 		if err := migrate.Tables(db, m); err != nil {
 			return fmt.Errorf("migrating %T: %w", m, err)

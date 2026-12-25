@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"gotail.org/core/media"
 )
 
 // undated is the modification time of an embedded file, which has none of its own.
@@ -124,7 +126,7 @@ func (h *Handler) staticFile(name string) (string, fs.FileInfo) {
 func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	path := strings.TrimPrefix(r.PathValue("path"), "/")
-	if path == "" {
+	if path == "" || media.InTrash(path) {
 		h.notFound(w, r)
 		return
 	}

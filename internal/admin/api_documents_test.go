@@ -72,7 +72,7 @@ func TestDocumentsCRUD(t *testing.T) {
 	}
 
 	w, _ = doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/documents/%d", doc.ID), env.admin, nil)
-	if w.Code != http.StatusNoContent {
+	if w.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
 	}
 	var count int64

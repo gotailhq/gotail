@@ -239,7 +239,7 @@ func TestRedirectsCleanedUpOnPageDelete(t *testing.T) {
 		t.Fatalf("create redirect: %d %s", w.Code, w.Body.String())
 	}
 
-	if w, _ := doJSON(t, env, "DELETE", "/admin/api/pages/"+fmt.Sprint(pageID), env.admin, nil); w.Code != http.StatusNoContent {
+	if w, _ := doJSON(t, env, "DELETE", "/admin/api/pages/"+fmt.Sprint(pageID), env.admin, nil); w.Code != http.StatusOK {
 		t.Fatalf("delete page: %d", w.Code)
 	}
 	_, out = doJSON(t, env, "GET", "/admin/api/redirects", env.admin, nil)

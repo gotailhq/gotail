@@ -20,6 +20,7 @@ import (
 	"gotail.org/core/redirect"
 	"gotail.org/core/search"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/trash"
 )
 
 // Options is what the admin works with. It must not change while the server runs.
@@ -42,6 +43,8 @@ type Options struct {
 	SecureCookies bool
 	// DisableAudit records nothing, and the audit API answers 404. Stored entries are kept.
 	DisableAudit bool
+	// TrashDays is how long something stays in the trash; negative is until somebody empties it.
+	TrashDays int
 	// RevisionMax is how many revisions are kept per object; zero or negative keeps them all.
 	RevisionMax int
 	// LoginRateLimitMax is how many failed sign-ins in a row an account is allowed before it
@@ -57,6 +60,7 @@ type Server struct {
 	roles       *rbac.Store
 	revisions   *versioning.Store
 	audit       *audit.Store
+	hasTrash    bool
 	loginLimits *ratelimit.Limiter
 	setupMu     sync.Mutex // held while a superuser is created, so that the token works once
 	setupToken  string     // one-time first-admin setup token; empty disables /admin/setup
@@ -83,6 +87,7 @@ func NewServer(o Options) *Server {
 		roles:       roles,
 		revisions:   versioning.NewStore(o.DB),
 		audit:       audit.NewStore(o.DB),
+		hasTrash:    trash.On(),
 		loginLimits: ratelimit.New(o.LoginRateLimitMax, loginWait, loginQuietWindow),
 	}
 	// Lets a project's own code call rbac.Perm.Allows with these rules.

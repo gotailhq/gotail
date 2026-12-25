@@ -8,9 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/trash"
 	"gotail.org/internal/unique"
 )
 
@@ -129,15 +132,16 @@ func (s *Store) GetDocument(ctx context.Context, id uint) (*Document, error) {
 	return m.Base(), nil
 }
 
+// DeleteDocument is Delete for a document.
 func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 	doc, err := s.DocumentByID(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Where("id = ?", id).Delete(NewDocument()).Error; err != nil {
-		return fmt.Errorf("media: deleting document: %w", err)
+	e := trash.Entry{Kind: trash.Document, ObjectID: id, Title: doc.Base().Title, File: doc.Base().File}
+	if err := s.discard(ctx, NewDocument(), documentsDir, e, func(*gorm.DB) error { return nil }); err != nil {
+		return err
 	}
-	s.deleteFile(ctx, documentsDir, doc.Base().File)
 	hooks.Fire(ctx, hooks.HookAfterDelete, doc)
 	return nil
 }

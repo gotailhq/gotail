@@ -3,6 +3,7 @@ package versioning
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"gorm.io/gorm"
 )
@@ -31,4 +32,14 @@ func (s *Store) prune(ctx context.Context, revisions *gorm.DB, max int) (int64, 
 		return 0, fmt.Errorf("versioning: trimming revisions: %w", res.Error)
 	}
 	return res.RowsAffected, nil
+}
+
+// Forget deletes every revision of these objects.
+func (s *Store) Forget(ctx context.Context, contentType string, objectIDs ...uint) error {
+	for ids := range slices.Chunk(objectIDs, 1000) { // a statement holds a limited number of values
+		if err := s.db.WithContext(ctx).Where("content_type = ? AND object_id IN ?", contentType, ids).Delete(&Revision{}).Error; err != nil {
+			return fmt.Errorf("versioning: deleting revisions: %w", err)
+		}
+	}
+	return nil
 }

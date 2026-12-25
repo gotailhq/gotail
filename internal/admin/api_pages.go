@@ -12,6 +12,7 @@ import (
 	"gotail.org/core/rbac"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/trash"
 )
 
 // apiPageNewForm offers the types that fit under ?parent=, where 0 is the top level.
@@ -239,7 +240,7 @@ func (s *Server) apiPageUnpublish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"message": "Page unpublished"})
 }
 
-// apiPageDelete removes the page, its subtree and the redirects that point at them.
+// apiPageDelete removes the page and its subtree, and answers with its entry in the trash.
 func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
 	_, obj, ok := s.loadPage(w, r)
 	if !ok {
@@ -247,31 +248,13 @@ func (s *Server) apiPageDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.mayTouchLive(r, "delete", obj.GetBasePage())
 	if err == nil {
-		err = s.deletePage(r.Context(), obj)
+		err = s.Pages.DeletePage(r.Context(), obj.GetBasePage(), true)
 	}
 	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) deletePage(ctx context.Context, p page.PageInterface) error {
-	base := p.GetBasePage()
-	ids := []uint{base.ID}
-	below, _ := s.Pages.GetDescendants(ctx, base)
-	for _, child := range below {
-		ids = append(ids, child.ID)
-	}
-	if err := s.Pages.DeletePage(ctx, base, true); err != nil {
-		return err
-	}
-	if s.Redirects != nil {
-		if _, err := s.Redirects.DeleteByPage(ctx, ids...); err != nil {
-			s.logf("redirects: cleaning up after page %d: %v", base.ID, err)
-		}
-	}
-	return nil
+	s.answerDeleted(w, r, trash.Page, obj.GetBasePage().ID)
 }
 
 // loadPage loads the page in the route and its concrete type, or answers with an error.

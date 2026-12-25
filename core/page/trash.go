@@ -1,0 +1,254 @@
+package page
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"gotail.org/core/hooks"
+	"gotail.org/internal/refusal"
+	"gotail.org/internal/trash"
+)
+
+// belongings are the tables with something about a page, besides the own fields of the types.
+var belongings = []struct {
+	table, page string // page is the column with the ID of the page
+	isKept      bool   // in the trash, or else it is gone with the page
+}{
+	{"gotail_page_drafts", "page_id", true},
+	{"gotail_page_reviews", "page_id", true},
+	{"gotail_page_previews", "page_id", false},
+	{"gotail_redirects", "page_id", true}, // those that lead there
+}
+
+// takeSection returns the rows of the page at path and of everything below it, and deletes all
+// but the pages themselves. The pages come first, and among them the one at path.
+func takeSection(tx *gorm.DB, path Path) ([]trash.Table, error) {
+	pages, err := trash.Read(subtreeWhere(tx.Table(BasePage{}.TableName()), path, true).Order("path"))
+	if err != nil {
+		return nil, err
+	}
+	taken := []trash.Table{pages}
+	section := subtreeWhere(tx.Model(&BasePage{}).Select("id"), path, true)
+	take := func(table, column string, isKept bool) error {
+		rows := func() *gorm.DB { return tx.Table(table).Where(column+" IN (?)", section) }
+		if isKept {
+			read, err := trash.Read(rows())
+			if err != nil {
+				return err
+			}
+			if len(read.Rows) > 0 {
+				taken = append(taken, read)
+			}
+		}
+		if err := rows().Delete(nil).Error; err != nil {
+			return fmt.Errorf("page: deleting from %s: %w", table, err)
+		}
+		return nil
+	}
+	for contentType := range AllExtrasModels() {
+		if err := take(ExtrasTableName(contentType), "base_id", true); err != nil {
+			return nil, err
+		}
+	}
+	for _, b := range belongings {
+		if err := take(b.table, b.page, b.isKept); err != nil {
+			return nil, err
+		}
+	}
+	return taken, nil
+}
+
+// Restored is what has become of a page that came back from the trash bin.
+type Restored struct {
+	Page *BasePage
+	// IsRenamed is set when its slug is another one, because the old address is taken.
+	IsRenamed bool
+	// Drafts are the pages that were online and are not any more.
+	Drafts []uint
+}
+
+var errPlaceGone = refusal.On("parent", "The place where it was is gone. Choose a new one.")
+
+// RestorePage brings a page and everything below it back from the trash bin, under the old IDs.
+// trashed is the ID of the entry there. The page goes to where it was, or below another page
+// when under is not nil. What was online is online again, or a draft if goesLive is false.
+func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, goesLive bool) (*Restored, error) {
+	var ids []uint
+	back := &Restored{}
+	err := s.change(ctx, func(tx *gorm.DB) error {
+		e, err := trash.Take(tx, trashed)
+		if err != nil {
+			return err
+		}
+		if e.Kind != trash.Page {
+			return gorm.ErrRecordNotFound
+		}
+		above, err := restoreBelow(tx, e, under)
+		if err != nil {
+			return err
+		}
+		pages := e.Data[0]
+		was := pages.Text(0, "path")
+		path, err := freePath(tx, above.Path, Path(was).Slug(), e.ObjectID)
+		if err != nil {
+			return err
+		}
+		for i := range pages.Rows {
+			ids = append(ids, pages.ID(i, "id"))
+			at := path + Path(strings.TrimPrefix(pages.Text(i, "path"), was))
+			if err := errors.Join(pages.Set(i, "path", string(at)), pages.Set(i, "depth", at.Depth())); err != nil {
+				return err
+			}
+		}
+		if above.ID != e.ParentID {
+			last, err := nextSortOrder(tx, above.Path)
+			if err := errors.Join(err, pages.Set(0, "sort_order", last)); err != nil {
+				return err
+			}
+		}
+		if err := writeSection(tx, e); err != nil {
+			return err
+		}
+		if back.IsRenamed = path.Slug() != Path(was).Slug(); back.IsRenamed {
+			if err := tx.Model(&BasePage{}).Where("id = ?", e.ObjectID).UpdateColumn("slug", path.Slug()).Error; err != nil {
+				return err
+			}
+		}
+		if err := freeDraftSlug(tx, e.ObjectID, above.Path, Path(was).Slug(), path.Slug()); err != nil {
+			return err
+		}
+		if !goesLive {
+			restored := func() *gorm.DB { return subtreeWhere(tx.Model(&BasePage{}), path, true) }
+			if err := restored().Where("live = ?", true).Pluck("id", &back.Drafts).Error; err != nil {
+				return err
+			}
+			if err := restored().UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error; err != nil {
+				return err
+			}
+		}
+		return countChild(tx, above.Path, 1)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	s.siteChanged(ctx)
+	bases, err := s.GetPages(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	ordered := make([]BasePage, 0, len(ids))
+	for _, id := range ids {
+		if p, ok := bases[id]; ok {
+			ordered = append(ordered, p)
+		}
+	}
+	full, err := MaterializePages(ctx, s.db.WithContext(ctx), ordered)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range full {
+		event := hooks.HookAfterSave
+		if p.GetBasePage().Live {
+			event = hooks.HookAfterPublish
+		}
+		hooks.Fire(s.hookContext(ctx), event, p)
+	}
+	top := bases[ids[0]]
+	back.Page = &top
+	return back, nil
+}
+
+// restoreBelow returns the page that e goes below: the one from before, or under.
+func restoreBelow(tx *gorm.DB, e *trash.Entry, under *BasePage) (*BasePage, error) {
+	parent := e.ParentID
+	if under != nil {
+		parent = under.ID
+	}
+	above, err := readPage(tx, parent)
+	if errors.Is(err, ErrNotFound) {
+		return nil, errPlaceGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	child, err := NewPageInstance(e.Type)
+	if err != nil {
+		child = &OrphanPage{BasePage{ContentType: e.Type}}
+	}
+	switch {
+	case fits(child, above.ContentType):
+		return above, nil
+	case under == nil:
+		return nil, errPlaceGone
+	}
+	return nil, refusePlace(e.Type, above)
+}
+
+// freePath returns the path of slug below parent for the page id, or of "slug-2" and so on when
+// that is taken.
+func freePath(tx *gorm.DB, parent Path, slug string, id uint) (Path, error) {
+	path := parent.ChildPath(slug)
+	for n := 2; ; n++ {
+		err := checkPathFree(tx, path, id)
+		if !errors.Is(err, ErrSlugTaken) {
+			return path, err
+		}
+		end := fmt.Sprint("-", n)
+		path = parent.ChildPath(slug[:min(len(slug), maxSlugLength-len(end))] + end)
+	}
+}
+
+func writeSection(tx *gorm.DB, e *trash.Entry) error {
+	own := map[string]any{} // the models of the types, by table
+	for contentType, model := range AllExtrasModels() {
+		own[ExtrasTableName(contentType)] = model
+	}
+	for _, t := range e.Data {
+		var err error
+		if t.Name == "gotail_redirects" { // another one may have the address by now
+			err = t.WriteFree(tx)
+		} else {
+			err = t.Write(tx, own[t.Name], "page")
+		}
+		if err != nil {
+			return err
+		}
+	}
+	e.WriteBelongings(tx)
+	return nil
+}
+
+// freeDraftSlug lets the draft of a restored page follow it from one slug to another. A draft
+// with a slug of its own gets the next free one if somebody has taken that.
+func freeDraftSlug(tx *gorm.DB, id uint, parent Path, from, to string) error {
+	var draft pageDraft
+	if err := tx.Where("page_id = ?", id).Limit(1).Find(&draft).Error; err != nil || draft.PageID == 0 {
+		return err
+	}
+	if draft.Slug != from {
+		path, err := freePath(tx, parent, draft.Slug, id)
+		if err != nil {
+			return err
+		}
+		to = path.Slug()
+	}
+	if draft.Slug == to {
+		return nil
+	}
+	var c pageContent
+	if err := json.Unmarshal([]byte(draft.Data), &c); err != nil {
+		return err
+	}
+	c.Slug = to
+	data, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return tx.Model(&draft).UpdateColumns(map[string]any{"slug": to, "data": string(data)}).Error
+}

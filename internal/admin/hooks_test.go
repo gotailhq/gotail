@@ -97,7 +97,7 @@ func TestAfterDeleteHearsDocuments(t *testing.T) {
 		return nil
 	})
 	upload(t, env, "/admin/api/documents/upload", "goodbye.txt", []byte("notes"))
-	if w, out := doJSON(t, env, "DELETE", "/admin/api/documents/1", env.admin, nil); w.Code != http.StatusNoContent {
+	if w, out := doJSON(t, env, "DELETE", "/admin/api/documents/1", env.admin, nil); w.Code != http.StatusOK {
 		t.Fatalf("delete: %d %v", w.Code, out)
 	}
 	if fmt.Sprint(heard) != "[goodbye.txt]" {

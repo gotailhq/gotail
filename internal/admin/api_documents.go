@@ -6,6 +6,7 @@ import (
 
 	"gotail.org/core/media"
 	"gotail.org/core/search"
+	"gotail.org/internal/trash"
 )
 
 type documentRow struct {
@@ -158,5 +159,5 @@ func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.searchRemoved(r.Context(), search.MediaDocumentKey, id)
-	w.WriteHeader(http.StatusNoContent)
+	s.answerDeleted(w, r, trash.Document, id)
 }

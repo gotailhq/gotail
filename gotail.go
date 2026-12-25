@@ -32,6 +32,7 @@ import (
 	"gotail.org/internal/spa"
 	"gotail.org/internal/tables"
 	"gotail.org/internal/together"
+	"gotail.org/internal/trash"
 )
 
 // App is a running GoTail application.
@@ -84,6 +85,7 @@ func New(cfg Config) (*App, error) {
 	cfg.MaxUploadSize = cmp.Or(cfg.MaxUploadSize, media.DefaultMaxUploadSize)
 	cfg.LoginRateLimitMax = cmp.Or(cfg.LoginRateLimitMax, admin.LoginRateLimitMax)
 	cfg.AuditRetentionDays = cmp.Or(cfg.AuditRetentionDays, DefaultAuditRetentionDays)
+	cfg.TrashRetentionDays = cmp.Or(cfg.TrashRetentionDays, DefaultTrashRetentionDays)
 	cfg.RevisionMaxPerObject = cmp.Or(cfg.RevisionMaxPerObject, DefaultRevisionMaxPerObject)
 	if cfg.RevisionMaxPerObject == 1 {
 		cfg.RevisionMaxPerObject = 2 // or discarding a draft would push it out of the history
@@ -112,10 +114,11 @@ func New(cfg Config) (*App, error) {
 	if appCache == nil {
 		appCache = cache.NewMemory()
 	}
-	pages := page.NewStore(db).UseCache(appCache)
-	pages.SetBaseURL(cfg.BaseURL)
 	// These defaults are process-wide.
 	logs.UseDefault(cfg.Logger)
+	trash.UseDefault(!cfg.DisableTrash)
+	pages := page.NewStore(db).UseCache(appCache)
+	pages.SetBaseURL(cfg.BaseURL)
 	page.UseDefaultStore(pages)
 	snippet.UseDefaultDB(db)
 	page.UseDefaultCache(appCache)

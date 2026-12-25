@@ -110,6 +110,12 @@ func (s *Server) registerRoutes() {
 	s.api("GET", "/admin/api/settings/{table}", s.apiSettingGet, rbac.PermSettingsView)
 	s.api("PUT", "/admin/api/settings/{table}", s.apiSettingSave, rbac.PermSettingsEdit)
 
+	// What is in the trash needs the permission to delete it, so these handlers check it.
+	s.api("GET", "/admin/api/trash", s.apiTrashList)
+	s.api("POST", "/admin/api/trash/empty", s.apiTrashEmpty)
+	s.api("POST", "/admin/api/trash/{id}/restore", s.apiTrashRestore)
+	s.api("DELETE", "/admin/api/trash/{id}", s.apiTrashDelete)
+
 	s.api("GET", "/admin/api/audit", s.apiAuditList, rbac.PermAuditView)
 	s.api("GET", "/admin/api/audit/actions", s.apiAuditActions, rbac.PermAuditView)
 	s.api("GET", "/admin/api/audit/export.csv", s.apiAuditExport, rbac.PermAuditView)

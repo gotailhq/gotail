@@ -75,6 +75,12 @@ type Config struct {
 	AuditRetentionDays int
 	// DisableAudit turns the audit log off. Stored entries are kept.
 	DisableAudit bool
+	// TrashRetentionDays is how long the trash bin keeps what was deleted. 0 means
+	// DefaultTrashRetentionDays, negative keeps it until somebody empties the trash bin.
+	TrashRetentionDays int
+	// DisableTrash deletes everything right away and for good. What is in the
+	// trash bin already goes when its time is over.
+	DisableTrash bool
 	// DisableRedirects turns redirects off. Stored redirects are kept.
 	DisableRedirects bool
 	// RevisionMaxPerObject is how many revisions a page or snippet keeps, besides the one that
@@ -98,6 +104,9 @@ type Config struct {
 
 // DefaultAuditRetentionDays is used when Config.AuditRetentionDays is 0.
 const DefaultAuditRetentionDays = 7
+
+// DefaultTrashRetentionDays is used when Config.TrashRetentionDays is 0.
+const DefaultTrashRetentionDays = 30
 
 // DefaultRevisionMaxPerObject is used when Config.RevisionMaxPerObject is 0.
 const DefaultRevisionMaxPerObject = 50

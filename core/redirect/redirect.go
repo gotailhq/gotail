@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -145,18 +144,6 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 		return fmt.Errorf("redirect: deleting: %w", err)
 	}
 	return nil
-}
-
-// DeleteByPage deletes every redirect that points at one of the pages.
-func (s *Store) DeleteByPage(ctx context.Context, pageIDs ...uint) (deleted int64, err error) {
-	for some := range slices.Chunk(pageIDs, 1000) {
-		res := s.db.WithContext(ctx).Where("page_id IN ?", some).Delete(&Redirect{})
-		if res.Error != nil {
-			return deleted, fmt.Errorf("redirect: deleting redirects to pages: %w", res.Error)
-		}
-		deleted += res.RowsAffected
-	}
-	return deleted, nil
 }
 
 // checkPathFree refuses a path that a live page serves.

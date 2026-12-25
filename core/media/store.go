@@ -17,6 +17,7 @@ import (
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/trash"
 )
 
 // Renditions can be made again from the original, so they are kept apart from it.
@@ -53,10 +54,11 @@ type Store struct {
 	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
 	busy          claims
+	hasTrash      bool
 }
 
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
-	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize}
+	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hasTrash: trash.On()}
 }
 
 func (s *Store) logf(format string, args ...any) {

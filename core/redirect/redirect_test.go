@@ -12,6 +12,7 @@ import (
 
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
+	"gotail.org/core/versioning"
 	"gotail.org/internal/testutil"
 )
 
@@ -21,7 +22,7 @@ func newEnv(t *testing.T) (*redirect.Store, *page.Store, page.Site, *page.BasePa
 	// The registry is process-wide, so each test starts from its own types.
 	page.ResetPageTypes()
 	page.RegisterPageType(&redirPage{})
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -361,36 +362,6 @@ func TestUpdateKeepsThePath(t *testing.T) {
 	}
 	if got.PageID == nil || *got.PageID != pageID || got.URL != "" {
 		t.Errorf("update did not change the destination: %+v", got)
-	}
-}
-
-func TestDeleteByPage(t *testing.T) {
-	store, _, site, home := newEnv(t)
-	ctx := context.Background()
-	pageID := uint(home.ID)
-
-	for _, path := range []string{"/one", "/two"} {
-		if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: path, PageID: &pageID}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/elsewhere", URL: "https://example.com"}); err != nil {
-		t.Fatal(err)
-	}
-
-	removed, err := store.DeleteByPage(ctx, pageID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if removed != 2 {
-		t.Errorf("DeleteByPage removed %d, want 2", removed)
-	}
-	left, err := store.List(ctx, site.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(left) != 1 || left[0].OldPath != "/elsewhere" {
-		t.Errorf("after cleanup: %+v", left)
 	}
 }
 

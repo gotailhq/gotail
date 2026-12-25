@@ -80,7 +80,7 @@ func TestSearchFindsWhatAListShows(t *testing.T) {
 	if n := history(); n != 2 {
 		t.Errorf("after a change there are %d revisions, want 2", n)
 	}
-	if w := doRaw(t, env, "DELETE", "/admin/api/snippets/test_events/1", env.admin); w.Code != http.StatusNoContent || len(list("")) != 1 {
+	if w := doRaw(t, env, "DELETE", "/admin/api/snippets/test_events/1", env.admin); w.Code != http.StatusOK || len(list("")) != 1 {
 		t.Errorf("deleting: %d, and %v is left", w.Code, list(""))
 	}
 }

@@ -6,7 +6,10 @@ import (
 	"time"
 
 	"gotail.org/core/page"
+	"gotail.org/core/redirect"
+	"gotail.org/core/versioning"
 	"gotail.org/internal/testutil"
+	"gotail.org/internal/trash"
 )
 
 // RootPage is the root node type used in tests.
@@ -62,7 +65,8 @@ func registerTestTypes(t *testing.T) {
 func newTestStore(t *testing.T) (*page.Store, *page.BasePage) {
 	t.Helper()
 	registerTestTypes(t)
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{})
+	trash.UseDefault(true)
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{}, &trash.Entry{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}

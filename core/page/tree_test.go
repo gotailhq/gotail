@@ -306,11 +306,6 @@ func TestDeletePageCascade(t *testing.T) {
 	if count != 0 {
 		t.Errorf("descendants still present: %d", count)
 	}
-	var bRow page.BasePage
-	err := s.DB().Unscoped().First(&bRow, b.GetBasePage().ID).Error
-	if err != nil || !bRow.DeletedAt.Valid {
-		t.Error("descendant should be soft-deleted")
-	}
 }
 
 func TestReorderPage(t *testing.T) {

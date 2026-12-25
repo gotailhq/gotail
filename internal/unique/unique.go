@@ -21,6 +21,27 @@ var notDeleted = regexp.MustCompile(`(?i)^\W*deleted_at\W+is\s+null\W*$`)
 // Check refuses item when another row has its values in a unique index. A row is called
 // what, such as "page". Indexes of an expression, or of some rows only, are left out.
 func Check(db *gorm.DB, item any, what string) error {
+	row := reflect.ValueOf(item).Elem()
+	return check(db, item, what, func(f *schema.Field) (any, bool) {
+		value, isZero := f.ValueOf(db.Statement.Context, row)
+		stored, err := driver.DefaultParameterConverter.ConvertValue(value)
+		if err != nil {
+			return nil, false
+		}
+		return stored, isZero
+	})
+}
+
+// CheckStored is Check for a row of which one knows what the database has for each column.
+func CheckStored(db *gorm.DB, model any, column func(name string) any, what string) error {
+	return check(db, model, what, func(f *schema.Field) (any, bool) {
+		value := column(f.DBName)
+		return value, value == ""
+	})
+}
+
+// check gets from valueOf what the row has in a field, and whether that is as good as nothing.
+func check(db *gorm.DB, item any, what string, valueOf func(f *schema.Field) (any, bool)) error {
 	db = db.Session(&gorm.Session{})
 	model, err := schema.Parse(item, &sync.Map{}, db.NamingStrategy) // ParseIndexes writes to it
 	if err != nil {
@@ -30,17 +51,16 @@ func Check(db *gorm.DB, item any, what string) error {
 	for _, constraint := range model.ParseUniqueConstraints() {
 		indexes = append(indexes, &schema.Index{Class: "UNIQUE", Fields: []schema.IndexOption{{Field: constraint.Field}}})
 	}
-	row := reflect.ValueOf(item).Elem()
 	for _, index := range indexes {
 		if index.Class != "UNIQUE" || index.Where != "" && !notDeleted.MatchString(index.Where) {
 			continue
 		}
-		same, empty := sameValues(db, index, row)
+		same, empty := sameValues(index, valueOf)
 		if same == nil {
 			continue
 		}
 		if id := model.PrioritizedPrimaryField; id != nil {
-			if value, isNew := id.ValueOf(db.Statement.Context, row); !isNew {
+			if value, isNew := valueOf(id); !isNew {
 				same = append(same, clause.Neq{Column: id.DBName, Value: value})
 			}
 		}
@@ -62,17 +82,16 @@ func Check(db *gorm.DB, item any, what string) error {
 	return nil
 }
 
-// sameValues looks for a row with the values of row, or returns nil when nothing can equal them.
-func sameValues(db *gorm.DB, index *schema.Index, row reflect.Value) (same []clause.Expression, empty bool) {
+// sameValues looks for a row with the same values, or returns nil when nothing can equal them.
+func sameValues(index *schema.Index, valueOf func(f *schema.Field) (any, bool)) (same []clause.Expression, empty bool) {
 	empty = true
 	for _, f := range index.Fields {
-		value, zero := f.ValueOf(db.Statement.Context, row)
-		stored, err := driver.DefaultParameterConverter.ConvertValue(value)
-		if f.Expression != "" || stored == nil || err != nil {
+		value, isZero := valueOf(f.Field)
+		if f.Expression != "" || value == nil {
 			return nil, false
 		}
-		same = append(same, clause.Eq{Column: f.DBName, Value: stored})
-		empty = empty && zero
+		same = append(same, clause.Eq{Column: f.DBName, Value: value})
+		empty = empty && isZero
 	}
 	return same, empty
 }

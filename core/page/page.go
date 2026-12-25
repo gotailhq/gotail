@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
-
 	"gotail.org/core/seo"
 	"gotail.org/core/streamfield"
 )
@@ -37,7 +35,7 @@ var NoTypes = []string{""}
 // the type's own fields go in a second table per type.
 type BasePage struct {
 	ID          uint   `gorm:"primarykey" json:"id"`
-	Path        Path   `gorm:"not null;uniqueIndex:idx_gotail_pages_live_path,where:deleted_at IS NULL" json:"path"`
+	Path        Path   `gorm:"not null;uniqueIndex:idx_gotail_pages_path" json:"path"`
 	Depth       int    `gorm:"not null;default:0" json:"depth"`
 	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
 	Title       string `gorm:"not null" json:"title"`
@@ -54,9 +52,8 @@ type BasePage struct {
 
 	SortOrder int `gorm:"not null;default:0" json:"sort_order"`
 
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 
 	// Unexported, so they are not columns.
 	urlBase urlBase

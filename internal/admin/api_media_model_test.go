@@ -16,6 +16,7 @@ import (
 	"gotail.org/core/versioning"
 	"gotail.org/internal/admin"
 	"gotail.org/internal/testutil"
+	"gotail.org/internal/trash"
 )
 
 // These are a project's own media models. Credit is required, Licence is optional.
@@ -43,7 +44,7 @@ func newMediaModelEnv(t *testing.T) *testEnv {
 	t.Cleanup(func() { media.RegisterImageModel(nil); media.RegisterDocumentModel(nil) })
 
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, media.ImagePrototype(), &media.StoredRendition{},
-		media.DocumentPrototype(), &auth.User{}, &versioning.Revision{}, &author{}, &testDirectSnippet{},
+		media.DocumentPrototype(), &auth.User{}, &versioning.Revision{}, &trash.Entry{}, &author{}, &testDirectSnippet{},
 		&testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)

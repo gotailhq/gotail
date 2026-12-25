@@ -67,6 +67,7 @@ func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 		"sites":     canView && page.AnyPageType(),
 		"groups":    canView,
 		"redirects": canView && page.AnyPageType() && s.Redirects != nil,
+		"trash":     s.hasTrash && len(s.trashKinds(r)) > 0,
 		"audit":     s.can(r, rbac.PermAuditView) && !s.DisableAudit,
 	})
 }

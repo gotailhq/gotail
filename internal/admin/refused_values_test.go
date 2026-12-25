@@ -87,8 +87,8 @@ func TestRefusedValuesNameTheirField(t *testing.T) {
 	if code, text, _ := send("POST", "", "isbn", "gone", "code", "b", "alias", "Blue"); code != http.StatusCreated {
 		t.Fatal(code, text)
 	}
-	if w := doRaw(t, env, "DELETE", "/admin/api/snippets/test_books/2", env.admin); w.Code != http.StatusNoContent {
-		t.Fatal(w.Code, w.Body)
+	if err := env.db.Delete(&book{}, 2).Error; err != nil { // the model has a DeletedAt
+		t.Fatal(err)
 	}
 
 	for _, c := range []struct {

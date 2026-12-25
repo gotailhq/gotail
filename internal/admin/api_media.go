@@ -14,6 +14,7 @@ import (
 	"gotail.org/core/search"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/trash"
 )
 
 type mediaRow struct {
@@ -267,5 +268,5 @@ func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.searchRemoved(r.Context(), search.MediaImageKey, id)
-	w.WriteHeader(http.StatusNoContent)
+	s.answerDeleted(w, r, trash.Image, id)
 }

@@ -10,6 +10,7 @@ import (
 
 	"gotail.org/core/cache"
 	"gotail.org/internal/rowlock"
+	"gotail.org/internal/trash"
 	"gotail.org/internal/txctx"
 )
 
@@ -25,10 +26,11 @@ type Store struct {
 	// gens carries the counters of a shared cache, when one is set.
 	gens      *cache.Generations
 	lastStamp atomic.Pointer[string]
+	hasTrash  bool
 }
 
 func NewStore(db *gorm.DB) *Store {
-	return &Store{db: db, gens: defaultGens.Load()}
+	return &Store{db: db, gens: defaultGens.Load(), hasTrash: trash.On()}
 }
 
 // UseCache shares site changes with other instances through c.

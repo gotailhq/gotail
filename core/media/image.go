@@ -12,6 +12,7 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/trash"
 	"gotail.org/internal/unique"
 )
 
@@ -124,29 +125,26 @@ func (s *Store) GetImage(ctx context.Context, id uint) (*Image, error) {
 	return m.Base(), nil
 }
 
+// Delete puts the image into the trash bin, or deletes it right away when Config.DisableTrash is set.
 func (s *Store) Delete(ctx context.Context, id uint) error {
 	record, err := s.ImageByID(ctx, id)
 	if err != nil {
 		return err
 	}
 	var rds []StoredRendition
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// First, because SQLite refuses a read before the write when another save came between.
-		if err := tx.Where("id = ?", id).Delete(NewImage()).Error; err != nil {
-			return err
-		}
+	e := trash.Entry{Kind: trash.Image, ObjectID: id, Title: record.Base().Title, File: record.Base().File}
+	err = s.discard(ctx, NewImage(), originalDir, e, func(tx *gorm.DB) error {
 		if err := tx.Where("image_id = ?", id).Find(&rds).Error; err != nil {
 			return err
 		}
-		return tx.Delete(&StoredRendition{}, "image_id = ?", id).Error
+		return tx.Delete(&StoredRendition{}, "image_id = ?", id).Error // they are made again when they are needed
 	})
 	if err != nil {
-		return fmt.Errorf("media: deleting image: %w", err)
+		return err
 	}
 	for _, rd := range rds {
 		s.deleteFile(ctx, renditionsDir, rd.File)
 	}
-	s.deleteFile(ctx, originalDir, record.Base().File)
 	hooks.Fire(ctx, hooks.HookAfterDelete, record)
 	return nil
 }

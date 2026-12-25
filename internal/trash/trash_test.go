@@ -1,0 +1,336 @@
+package trash_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"gotail.org/core/auth"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/testutil"
+	"gotail.org/internal/trash"
+)
+
+type parcel struct {
+	ID      uint
+	Label   []byte
+	Name    string `gorm:"uniqueIndex" label:"Full name"`
+	Order   int    // a word of SQL
+	Weight  float64
+	Price   string `gorm:"type:decimal(20,4)"`
+	Fragile bool
+	Sent    *time.Time
+	Day     time.Time `gotail:"date"`
+	Extra   *string   `gorm:"type:jsonb"`
+	Key     string    `gorm:"type:uuid"`
+	Nothing *int
+}
+
+func (parcel) TableName() string { return "parcels" }
+
+func newDB(t *testing.T) *gorm.DB {
+	return testutil.NewTestDB(t, &parcel{}, &trash.Entry{}, &versioning.Revision{})
+}
+
+func dump(t *testing.T, db *gorm.DB) (rows []map[string]any) {
+	t.Helper()
+	if err := db.Table("parcels").Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+// throwAway puts all parcels into the trash.
+func throwAway(t *testing.T, ctx context.Context, db *gorm.DB) *trash.Entry {
+	t.Helper()
+	rows, err := trash.Read(db.Table("parcels").Order("id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &trash.Entry{Kind: "snippet:parcels", ObjectID: 1, Title: "Parcels", Data: []trash.Table{rows}}
+	if err := errors.Join(trash.Put(ctx, db, e, true), db.Where("1 = 1").Delete(&parcel{}).Error); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestRowsComeBackAsTheyWere(t *testing.T) {
+	db, ctx := newDB(t), context.Background()
+	if err := db.Exec("ALTER TABLE parcels ADD COLUMN twice integer GENERATED ALWAYS AS (weight * 2) " + map[string]string{"postgres": "STORED"}[db.Dialector.Name()]).Error; err != nil {
+		t.Fatal(err)
+	}
+	extra, sent := `{"b": [1, 2.50], "a": "“x”"}`, time.Date(2026, 3, 29, 1, 30, 0, 123456000, time.FixedZone("", 3600))
+	long := time.Date(1880, 1, 1, 12, 0, 0, 0, time.FixedZone("LMT", 1172)) // an offset with seconds
+	for _, p := range []parcel{
+		{Name: "full", Label: []byte{0, 255, 10}, Order: -1, Weight: 0.1, Price: "12345678901234.5000", Fragile: true, Sent: &sent, Day: sent, Extra: &extra, Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4d"},
+		{Name: "empty?", Label: []byte{}, Price: "0", Sent: &long, Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4e"},
+	} {
+		if err := db.Create(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := dump(t, db)
+	e := throwAway(t, ctx, db)
+	if left := dump(t, db); len(left) != 0 {
+		t.Fatalf("these are left: %v", left)
+	}
+	taken, err := trash.Take(db, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := taken.Data[0].Write(db, &parcel{}, "parcel"); err != nil {
+		t.Fatal(err)
+	}
+	after := dump(t, db)
+	for i := range before {
+		for column, was := range before[i] {
+			is := after[i][column]
+			if a, ok := was.(time.Time); ok && a.Equal(is.(time.Time)) {
+				continue
+			}
+			if !reflect.DeepEqual(is, was) {
+				t.Errorf("%s of parcel %d was %#v and is %#v", column, i+1, was, is)
+			}
+		}
+	}
+}
+
+// Every column is a case of its own: the value must be the same text before and after.
+func TestEveryKindOfValueSurvives(t *testing.T) {
+	db, ctx := testutil.NewTestDB(t, &trash.Entry{}, &versioning.Revision{}), context.Background()
+	pg := db.Dialector.Name() == "postgres"
+	cases := [][3]string{ // name, type, value as SQL
+		{"big", "bigint", "9007199254740993"},
+		{"least", "bigint", "-9223372036854775808"},
+		{"empty text", "text", "''"},
+		{"null", "text", "NULL"},
+		{"long float", "double precision", "0.1234567890123456789"},
+		{"minus zero", "double precision", "-0.0"},
+		{"default", "text DEFAULT 'x'", "NULL"},
+	}
+	show := "quote(v) || ' ' || typeof(v)"
+	if pg {
+		show = "coalesce(v::text, 'NULL')"
+		for _, q := range []string{"CREATE TYPE mood AS ENUM ('sad', 'ok')", "CREATE TYPE pair AS (a int, b text)", "CREATE DOMAIN positive AS int CHECK (VALUE > 0)"} {
+			if err := db.Exec(q).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		cases = append(cases, [][3]string{
+			{"numeric", "numeric", "123456789012345678901234567890.123456789012345678900"},
+			{"numeric nan", "numeric", "'NaN'"},
+			{"float nan", "double precision", "'NaN'"},
+			{"float infinity", "double precision", "'-Infinity'"},
+			{"real", "real", "0.1"},
+			{"real nan", "real", "'NaN'"},
+			{"int array", "int[]", "'{1,NULL,3}'"},
+			{"empty array", "int[]", "'{}'"},
+			{"text array", "text[]", `'{"a,b","c\"d",NULL,"NULL",""}'`},
+			{"int matrix", "int[]", "'{{1,2},{3,4}}'"},
+			{"numeric array", "numeric[]", "'{1.50,2.000}'"},
+			{"uuid array", "uuid[]", "'{7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4d}'"},
+			{"timestamptz array", "timestamptz[]", "'{2026-01-01 10:00:00.123456+00}'"},
+			{"bytea array", "bytea[]", `ARRAY['\x00ff'::bytea]`},
+			{"jsonb array", "jsonb[]", `ARRAY['{"a":1}'::jsonb]`},
+			{"json", "json", `'{"b" :  1.50, "a": 90071992547409931234, "b": 2}'`},
+			{"jsonb", "jsonb", `'{"b" :  1.50, "a": 90071992547409931234}'`},
+			{"json null", "jsonb", "'null'"},
+			{"json string", "jsonb", `'"x"'`},
+			{"bytea", "bytea", `'\x00ff10'`},
+			{"empty bytea", "bytea", `'\x'`},
+			{"enum", "mood", "'ok'"},
+			{"enum array", "mood[]", "'{ok,sad}'"},
+			{"composite", "pair", "ROW(1, 'x,y')"},
+			{"domain", "positive", "5"},
+			{"interval", "interval", "'1 year 2 mons 3 days 04:05:06.789'"},
+			{"time", "time", "'04:05:06.789'"},
+			{"timetz", "timetz", "'04:05:06.789+02'"},
+			{"date", "date", "'2026-03-29'"},
+			{"date bc", "date", "'0044-03-15 BC'"},
+			{"date far", "date", "'12026-03-29'"},
+			{"date infinity", "date", "'infinity'"},
+			{"timestamp", "timestamp", "'2026-03-29 02:30:00.123456'"},
+			{"timestamp infinity", "timestamp", "'-infinity'"},
+			{"timestamptz", "timestamptz", "'2026-03-29 02:30:00.123456+02'"},
+			{"timestamptz infinity", "timestamptz", "'infinity'"},
+			{"inet", "inet", "'10.0.0.1/8'"},
+			{"cidr", "cidr", "'10.0.0.0/8'"},
+			{"macaddr", "macaddr", "'08:00:2b:01:02:03'"},
+			{"point", "point", "'(1.5,2)'"},
+			{"int4range", "int4range", "'[1,5)'"},
+			{"tstzrange", "tstzrange", "'[2026-01-01 00:00+00,)'"},
+			{"tsvector", "tsvector", "to_tsvector('simple', 'the fat cat')"},
+			{"bit", "bit varying", "B'10101'"},
+			{"money", "money", "'12.34'"},
+			{"char", "char(5)", "'ab'"},
+			{"xml", "xml", "'<a>1</a>'"},
+			{"oid", "oid", "4000000000"},
+			{"smallint", "smallint", "-5"},
+			{"bool", "boolean", "true"},
+			{"quoted text", "text", `E'a\nb\\c "x"  ? $1 @name'`},
+			{"hidden default", "int DEFAULT 5", "NULL"},
+		}...)
+	} else {
+		cases = append(cases, [][3]string{
+			{"broken text", "text", "CAST(X'61FF62' AS TEXT)"},
+			{"blob", "blob", "X'00FF'"},
+			{"empty blob", "blob", "X''"},
+			{"blob in text", "text", "X'00FF'"},
+			{"now", "datetime", "'2026-01-01 10:00:00'"},
+			{"time T", "datetime", "'2026-01-01T10:00:00Z'"},
+			{"time zone", "datetime", "'2026-01-01 10:00:00.123456789+02:00'"},
+			{"day", "date", "'2026-01-01'"},
+			{"unix", "datetime", "1767261600"},
+			{"timestamp unix", "timestamp", "1767261600"},
+			{"not a time", "datetime", "'soon'"},
+			{"decimal", "decimal(10,2)", "'12.50'"},
+			{"whole decimal", "decimal(10,2)", "12"},
+			{"bool", "boolean", "true"},
+			{"bool 2", "boolean", "2"},
+			{"text in int", "integer", "'abc'"},
+			{"json", "json", `'{"a": 1.50}'`},
+			{"infinity", "real", "9e999"},
+			{"real 1", "real", "1.0"},
+			{"int in real", "numeric", "1.0"},
+			{"question", "text", "'? $1 @name'"},
+		}...)
+	}
+	for i, c := range cases {
+		t.Run(c[0], func(t *testing.T) {
+			things := fmt.Sprint("things", i) // PostgreSQL remembers the types of a table
+			for _, q := range []string{"CREATE TABLE " + things + " (id integer primary key, v " + c[1] + ")", "INSERT INTO " + things + " (id, v) VALUES (1, " + c[2] + ")"} {
+				if err := db.Exec(q).Error; err != nil {
+					t.Fatalf("preparing: %v", err)
+				}
+			}
+			read := func() (s string) {
+				if err := db.Raw("SELECT " + show + " FROM " + things).Row().Scan(&s); err != nil {
+					t.Fatal(err)
+				}
+				return s
+			}
+			before := read()
+			rows, err := trash.Read(db.Table(things))
+			if err != nil {
+				t.Fatalf("cannot be deleted: %v", err)
+			}
+			e := &trash.Entry{Kind: "snippet:things", ObjectID: 1, Title: "x", Data: []trash.Table{rows}}
+			if err := trash.Put(ctx, db, e, true); err != nil {
+				t.Fatalf("cannot be deleted: %v", err)
+			}
+			if err := db.Exec("DELETE FROM " + things).Error; err != nil {
+				t.Fatal(err)
+			}
+			taken, err := trash.Take(db, e.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := taken.Data[0].Write(db, nil, "thing"); err != nil {
+				t.Fatalf("cannot be restored: %v", err)
+			}
+			if after := read(); after != before {
+				t.Errorf("was %q, is %q", before, after)
+			}
+		})
+	}
+}
+
+func TestAColumnThatIsGoneIsLeftOut(t *testing.T) {
+	db, ctx := newDB(t), context.Background()
+	if err := db.Create(&parcel{Name: "a", Price: "1", Order: 5, Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4d"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	e := throwAway(t, ctx, db)
+	if err := db.Exec("ALTER TABLE parcels DROP COLUMN fragile").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Data[0].Write(db, nil, "parcel"); err != nil {
+		t.Fatal(err)
+	}
+	if rows := dump(t, db); len(rows) != 1 || fmt.Sprint(rows[0]["order"]) != "5" {
+		t.Errorf("the rows are %v", rows)
+	}
+	if err := db.Migrator().DropTable("parcels"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Data[0].Write(db, nil, "parcel"); err == nil || err.Error() != "The table parcels is not there any more, so this cannot be restored." {
+		t.Errorf("without the table: %v", err)
+	}
+}
+
+func TestAValueThatIsTakenHasItsName(t *testing.T) {
+	db, ctx := newDB(t), context.Background()
+	p := parcel{Name: "a", Price: "1", Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4d"}
+	if err := db.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	e := throwAway(t, ctx, db)
+	p.ID = 0
+	if err := db.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	if p.ID == 1 {
+		t.Error("a new row has the ID of the deleted one")
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		err := e.Data[0].Write(tx, &parcel{}, "parcel")
+		if err == nil || err.Error() != "Full name is already taken by another parcel." {
+			t.Errorf("the error is %v", err)
+		}
+		return tx.Create(&parcel{Name: "b", Price: "1", Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4e"}).Error
+	})
+	if err != nil {
+		t.Errorf("the transaction cannot go on: %v", err)
+	}
+	if err := e.Data[0].WriteFree(db); err != nil || len(dump(t, db)) != 2 {
+		t.Errorf("a row whose place is taken: %v, %v", err, dump(t, db))
+	}
+}
+
+func TestTheTrashKnowsWhoDeleted(t *testing.T) {
+	db := newDB(t)
+	ctx := auth.WithSession(context.Background(), &auth.Session{UserID: 7})
+	if e, err := trash.Find(db, throwAway(t, ctx, db).ID); err != nil || e.DeletedBy != 7 || time.Since(e.DeletedAt) > time.Minute {
+		t.Errorf("the trash has %+v, %v", e, err)
+	}
+}
+
+func TestEmptyingTakesFilesAndHistoryAlong(t *testing.T) {
+	db, ctx := newDB(t), context.Background()
+	revisions := versioning.NewStore(db)
+	for i, kind := range []string{trash.Image, "snippet:parcels", "snippet:authors", trash.Document} {
+		id := uint(i + 1)
+		if err := trash.Put(ctx, db, &trash.Entry{Kind: kind, ObjectID: id, Title: kind, File: "trash/" + kind, Data: []trash.Table{{Name: "parcels"}}}, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := revisions.CreateRevision(ctx, kind, id, "x", 1, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var deleted []string
+	remove := func(_ context.Context, path string) error {
+		if path == "trash/image" {
+			return errors.New("disk is stuck")
+		}
+		deleted = append(deleted, path)
+		return nil
+	}
+	n, err := trash.Empty(ctx, db, remove, func(q *gorm.DB) *gorm.DB { return q.Where("kind <> ?", "snippet:authors") })
+	if n != 2 || err == nil || !strings.Contains(err.Error(), "stuck") || !slices.Equal(deleted, []string{"trash/snippet:parcels", "trash/document"}) {
+		t.Errorf("%d entries are gone with the files %q, %v", n, deleted, err)
+	}
+	var left, histories []string
+	if err := errors.Join(db.Model(&trash.Entry{}).Order("id").Pluck("kind", &left).Error, db.Model(&versioning.Revision{}).Order("id").Pluck("content_type", &histories).Error); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(left, []string{"image", "snippet:authors"}) || slices.Contains(histories, "snippet:parcels") || !slices.Contains(histories, "snippet:authors") {
+		t.Errorf("left are %q, and the histories of %q", left, histories)
+	}
+}

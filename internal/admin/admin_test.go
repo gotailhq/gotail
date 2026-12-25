@@ -33,6 +33,7 @@ import (
 	"gotail.org/core/versioning"
 	"gotail.org/internal/admin"
 	"gotail.org/internal/testutil"
+	"gotail.org/internal/trash"
 )
 
 // A plain string field is required, so Body is *string to allow an empty one.
@@ -166,6 +167,7 @@ func (testDirectSettings) Defaults() map[string]any { return nil }
 
 func TestMain(m *testing.M) {
 	blocks.RegisterAll()
+	trash.UseDefault(true)
 	page.ResetPageTypes()
 	page.RegisterPageType(&testPage{})
 	page.RegisterPageType(&testStreamPage{})
@@ -216,7 +218,7 @@ func (e *testEnv) setMaxUploadSize(n int64) {
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &trash.Entry{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +510,7 @@ func TestPagesCRUD(t *testing.T) {
 	}
 
 	w, _ = doJSON(t, env, "DELETE", "/admin/api/pages/"+idStr, env.admin, nil)
-	if w.Code != http.StatusNoContent {
+	if w.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
 	}
 	var count int64
@@ -700,7 +702,7 @@ func TestSnippetCRUD(t *testing.T) {
 	}
 
 	w, _ = doJSON(t, env, "DELETE", "/admin/api/snippets/test_authors/"+idStr, env.admin, nil)
-	if w.Code != http.StatusNoContent {
+	if w.Code != http.StatusOK {
 		t.Fatalf("snippet delete: %d %s", w.Code, w.Body.String())
 	}
 	var count int64
@@ -813,7 +815,7 @@ func TestMediaUploadAndDelete(t *testing.T) {
 	}
 
 	w, _ = doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/media/%d", img.ID), env.admin, nil)
-	if w.Code != http.StatusNoContent {
+	if w.Code != http.StatusOK {
 		t.Fatalf("media delete: %d %s", w.Code, w.Body.String())
 	}
 	var count int64

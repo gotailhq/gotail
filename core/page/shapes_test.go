@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	"gotail.org/core/page"
+	"gotail.org/core/redirect"
+	"gotail.org/core/versioning"
 	"gotail.org/internal/testutil"
+	"gotail.org/internal/trash"
 )
 
 type shapeAuthor struct {
@@ -180,7 +183,7 @@ func (shapeAfter) AllowedChildTypes() []string   { return nil }
 func (shapeAfter) TemplatePath() string          { return "" }
 
 func TestTheViewHasThePagesOlderThanItsFields(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{}, &trash.Entry{})
 	s := page.NewStore(db)
 	root, err := s.EnsureAbstractRoot(context.Background())
 	if err != nil {

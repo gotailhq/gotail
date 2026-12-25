@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"gotail.org/core/streamfield"
@@ -107,14 +106,9 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 	if err != nil {
 		return nil, err
 	}
-	src, err := s.storage.Get(ctx, img.File)
+	data, err := s.readFile(ctx, img.File)
 	if err != nil {
 		return nil, err
-	}
-	data, err := io.ReadAll(src)
-	_ = src.Close()
-	if err != nil {
-		return nil, fmt.Errorf("media: reading %s: %w", img.File, err)
 	}
 
 	parsed, _, err := decodeImage(data)

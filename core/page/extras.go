@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
+	"gotail.org/internal/logs"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/unique"
 )
@@ -209,28 +210,49 @@ func loadExtras(ctx context.Context, db *gorm.DB, contentType string, pages []Pa
 	return nil
 }
 
-func deleteExtras(ctx context.Context, tx, pages *gorm.DB) error {
-	typeMu.RLock()
-	tables := make([]string, 0, len(pageTypes))
-	for _, e := range pageTypes {
-		if e.extras != nil {
-			tables = append(tables, e.extras.table)
+// Migrate creates or updates the tables of pages and sites. MigrateExtras has to follow.
+func Migrate(db *gorm.DB) error {
+	table := db.Migrator()
+	hasMarked := table.HasTable(&BasePage{}) && table.HasColumn(&BasePage{}, marked)
+	err := migrateUnderViews(db, func(db *gorm.DB) error {
+		if hasMarked {
+			if err := removeMarked(db); err != nil {
+				return err
+			}
 		}
+		return migrate.Tables(db, &BasePage{}, &Site{})
+	})
+	if err != nil || !hasMarked {
+		return err
 	}
-	typeMu.RUnlock()
-	for _, table := range tables {
-		if err := tx.WithContext(ctx).Table(table).Where("base_id IN (?)", pages).Delete(nil).Error; err != nil {
-			return fmt.Errorf("page: deleting extras from %s: %w", table, err)
-		}
+	err = db.Transaction(func(tx *gorm.DB) error {
+		return migrateUnderViews(tx, func(db *gorm.DB) error { return db.Exec("ALTER TABLE gotail_pages DROP COLUMN " + marked).Error })
+	})
+	if err != nil { // a view of the project asks for it, and an empty column does no harm
+		logs.Default().Warn("gotail page: nothing sets gotail_pages."+marked+" any more, but it cannot be dropped", "error", err)
 	}
 	return nil
 }
 
-// Migrate creates or updates the tables of pages and sites. MigrateExtras has to follow.
-func Migrate(db *gorm.DB) error {
-	return migrateUnderViews(db, func(db *gorm.DB) error {
-		return migrate.Tables(db, &BasePage{}, &Site{})
-	})
+// marked is a column from before there was a trash, when a deleted page was only marked.
+const marked = "deleted_at"
+
+func removeMarked(db *gorm.DB) error {
+	if err := db.Where(marked + " IS NOT NULL").Delete(&BasePage{}).Error; err != nil {
+		return fmt.Errorf("page: removing the pages with a %s, to which your own tables must not refer any more: %w", marked, err)
+	}
+	indexes, err := db.Migrator().GetIndexes(&BasePage{})
+	if err != nil {
+		return err
+	}
+	for _, index := range indexes { // SQLite keeps a column that one of them needs
+		if name := index.Name(); name == "idx_gotail_pages_live_path" || slices.Contains(index.Columns(), marked) {
+			if err := db.Migrator().DropIndex(&BasePage{}, name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // MigrateExtras migrates the tables of the registered page types, drafts, previews and

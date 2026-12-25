@@ -1,0 +1,403 @@
+package tests
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"math"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"gotail.org"
+	"gotail.org/core/hooks"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/search"
+	"gotail.org/core/snippet"
+	"gotail.org/internal/testutil"
+	"gotail.org/internal/trash"
+)
+
+func TestARestoredPageIsOnTheSiteAgain(t *testing.T) {
+	defer hooks.Reset()
+	project := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
+	ctx := context.Background()
+	news := project.publish(project.home, "news", &section{})
+	project.publish(news, "ferry", &section{})
+	shows := func(when string, want bool) {
+		t.Helper()
+		for _, path := range []string{"/news", "/news/ferry"} {
+			if code, _ := project.visit(path); (code == http.StatusOK) != want {
+				t.Errorf("%s %s answers %d", when, path, code)
+			}
+		}
+		found, err := project.Search().Search(ctx, "ferry", search.SearchOptions{Live: true, Limit: 5})
+		if err != nil || (len(found) == 1) != want {
+			t.Errorf("%s the search finds %+v, %v", when, found, err)
+		}
+	}
+	shows("at first", true)
+	if err := project.Pages().DeletePage(ctx, news, true); err != nil {
+		t.Fatal(err)
+	}
+	shows("after it was deleted", false)
+	var e trash.Entry
+	if err := project.DB().Take(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := project.Pages().RestorePage(ctx, e.ID, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	shows("after it was restored", true)
+}
+
+func TestNobodySeesAFileInTheTrash(t *testing.T) {
+	project := newProject(t, gotail.Config{}, map[string]string{"section.html": ``}, &section{})
+	doc, err := project.Media().UploadDocument(t.Context(), media.Document{Title: "Menu", DownloadFilename: "menu.txt"}, strings.NewReader("Fish"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := project.visit(doc.URL()); code != http.StatusOK || body != "Fish" {
+		t.Fatalf("the file answers %d %q", code, body)
+	}
+	if err := project.Media().DeleteDocument(t.Context(), doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	var e trash.Entry
+	if err := project.DB().Take(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	if there, err := project.Media().Storage().Exists(t.Context(), e.File); !there || err != nil {
+		t.Fatalf("the trash has no file %q, %v", e.File, err)
+	}
+	for _, path := range []string{doc.URL(), "/media/" + e.File, "/media/" + strings.ToUpper(e.File), "/media/" + strings.Replace(e.File, "/", "%5C", 1)} {
+		if code, _ := project.visit(path); code != http.StatusNotFound {
+			t.Errorf("%s answers %d", path, code)
+		}
+	}
+}
+
+func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
+	for name, c := range map[string]struct {
+		cfg  gotail.Config
+		left []string
+	}{
+		"by default":              {gotail.Config{}, []string{"a day", "29 days"}},
+		"after a week":            {gotail.Config{TrashRetentionDays: 7}, []string{"a day"}},
+		"never":                   {gotail.Config{TrashRetentionDays: -1}, []string{"a day", "29 days", "31 days"}},
+		"when it is switched off": {gotail.Config{DisableTrash: true}, []string{"a day", "29 days"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.cfg.DB, c.cfg.SecretKey, c.cfg.MediaDir = testutil.NewMemoryDB(t), testutil.SecretKey, t.TempDir()
+			app, err := gotail.New(c.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Close()
+			storage := app.Media().Storage()
+			for title, days := range map[string]int{"a day": 1, "29 days": 29, "31 days": 31} {
+				e := trash.Entry{Kind: trash.Document, Title: title, File: "trash/" + title, DeletedAt: time.Now().UTC().AddDate(0, 0, -days)}
+				if err := errors.Join(app.DB().Create(&e).Error, storage.Save(t.Context(), e.File, strings.NewReader("x"))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app.StartJobs()
+			var left []string
+			if err := app.DB().Model(&trash.Entry{}).Order("title").Pluck("title", &left).Error; err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(left)
+			slices.Sort(c.left)
+			if !slices.Equal(left, c.left) {
+				t.Errorf("left are %q, want %q", left, c.left)
+			}
+			if there, _ := storage.Exists(t.Context(), "trash/31 days"); there != slices.Contains(c.left, "31 days") {
+				t.Errorf("the file of 31 days ago is there: %v", there)
+			}
+		})
+	}
+}
+
+func TestWithoutATrashThingsAreGoneRightAway(t *testing.T) {
+	page.ResetPageTypes()
+	page.RegisterPageType(&e2ePage{})
+	dir := t.TempDir()
+	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: dir, DisableTrash: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.Setup()
+	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+		t.Fatal(err)
+	}
+	env := &testEnv{app: app, cookie: signIn(t, app, "admin@test.dev", "pw-admin")}
+	about := env.must(t, "POST", "pages", `{"parent":"2","content_type":"e2e.E2EPage","title":"About","slug":"about"}`)["id"]
+	doc, err := app.Media().UploadDocument(t.Context(), media.Document{Title: "Menu"}, strings.NewReader("Fish"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"pages/" + fmt.Sprint(about), "documents/" + fmt.Sprint(doc.ID)} {
+		if w, _ := env.do(t, "DELETE", "/admin/api/"+path, ""); w.Code != http.StatusNoContent {
+			t.Errorf("DELETE %s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	var trashed, revisions int64
+	if err := errors.Join(app.DB().Table("gotail_trash").Count(&trashed).Error, app.DB().Table("gotail_revisions").Where("object_id = ?", about).Count(&revisions).Error); err != nil || trashed+revisions != 0 {
+		t.Errorf("%d things in the trash and %d revisions, %v", trashed, revisions, err)
+	}
+	if there, _ := app.Media().Storage().Exists(t.Context(), doc.File); there {
+		t.Error("the file is still there")
+	}
+	if w, out := env.do(t, "GET", "/admin/api/trash", ""); w.Code != http.StatusNotFound || out["error"] != "The trash bin is switched off." {
+		t.Errorf("the trash answers %d %v", w.Code, out)
+	}
+	if out := env.must(t, "GET", "me", ""); out["trash_days"] != 0.0 {
+		t.Errorf("the admin hears of %v days", out["trash_days"])
+	}
+	if out := env.must(t, "GET", "settings", ""); out["trash"] != false {
+		t.Errorf("the settings offer the trash: %v", out)
+	}
+}
+
+func trashEnv(t *testing.T, cfg gotail.Config, types ...page.PageInterface) (*project, *testEnv) {
+	t.Helper()
+	p := newProject(t, cfg, map[string]string{"section.html": `{{.Title}}`}, types...)
+	if _, err := p.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+		t.Fatal(err)
+	}
+	return p, &testEnv{app: p.App, cookie: signIn(t, p.App, "admin@test.dev", "pw-admin")}
+}
+
+// keepForeignKeys does for SQLite what PostgreSQL always does.
+func keepForeignKeys(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db.Dialector.Name() == "sqlite" {
+		pool.SetMaxOpenConns(1) // it is a matter of the connection
+		if err := db.Exec("PRAGMA foreign_keys = ON").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type book struct {
+	ID       uint
+	Title    string
+	WriterID uint
+	Reviews  []bookReview `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+type bookReview struct {
+	ID       uint
+	BookID   uint
+	WriterID uint
+	Writer   *writer `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+type award struct {
+	ID   uint
+	Name string
+}
+
+type writer struct {
+	ID     uint
+	Name   string  `json:"name"`
+	Books  []book  `gorm:"constraint:OnDelete:CASCADE" json:"-"`
+	Awards []award `gorm:"many2many:writer_awards;constraint:OnDelete:CASCADE" json:"-"`
+}
+
+func (writer) TableName() string   { return "writers" }
+func (writer) DisplayName() string { return "Writers" }
+
+type comment struct {
+	ID     uint
+	PageID uint
+	Page   *page.BasePage `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+func TestRowsThatGoWithAThingComeBackWithIt(t *testing.T) {
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&writer{})
+	p, env := trashEnv(t, gotail.Config{}, &section{})
+	db := p.DB()
+	keepForeignKeys(t, db)
+	if err := db.AutoMigrate(&award{}, &writer{}, &book{}, &bookReview{}, &comment{}); err != nil {
+		t.Fatal(err)
+	}
+	ada := writer{Name: "Ada", Books: []book{{Title: "One"}, {Title: "Two"}}, Awards: []award{{Name: "Best"}, {Name: "Second"}}}
+	if err := db.Create(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	news := p.publish(p.home, "news", &section{})
+	if err := errors.Join(db.Create(&bookReview{BookID: ada.Books[0].ID, WriterID: ada.ID}).Error, db.Create(&comment{PageID: news.ID}).Error); err != nil {
+		t.Fatal(err)
+	}
+	counted := func() string {
+		t.Helper()
+		var n [4]int64
+		for i, table := range []string{"books", "book_reviews", "writer_awards", "comments"} {
+			if err := db.Table(table).Count(&n[i]).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		return fmt.Sprintf("%d books, %d reviews, %d awards, %d comments", n[0], n[1], n[2], n[3])
+	}
+	var entries []any
+	for _, path := range []string{fmt.Sprintf("snippets/writers/%d", ada.ID), fmt.Sprintf("pages/%d", news.ID)} {
+		entries = append(entries, env.must(t, "DELETE", path, "")["trashed"])
+	}
+	if got := counted(); got != "0 books, 0 reviews, 0 awards, 0 comments" {
+		t.Fatalf("after the deletion there are %s", got)
+	}
+	if err := db.Delete(&award{}, ada.Awards[0].ID).Error; err != nil { // so its row has nothing to refer to
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		env.must(t, "POST", fmt.Sprintf("trash/%v/restore", e), "{}")
+	}
+	if got := counted(); got != "2 books, 1 reviews, 1 awards, 1 comments" {
+		t.Errorf("back are %s", got)
+	}
+}
+
+func TestAPageThatAnotherTableNeedsStays(t *testing.T) {
+	p, env := trashEnv(t, gotail.Config{}, &section{})
+	keepForeignKeys(t, p.DB())
+	news := p.publish(p.home, "news", &section{Intro: "Fish"})
+	for _, sql := range []string{"CREATE TABLE bookings (page_id bigint REFERENCES gotail_pages (id))", fmt.Sprintf("INSERT INTO bookings VALUES (%d)", news.ID)} {
+		if err := p.DB().Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, out := env.do(t, "DELETE", fmt.Sprintf("/admin/api/pages/%d", news.ID), "")
+	if w.Code != http.StatusConflict || out["error"] != "Something else still uses this, so it cannot be deleted." {
+		t.Errorf("deleting answers %d %v", w.Code, out)
+	}
+	if code, _ := p.visit("/news"); code != http.StatusOK {
+		t.Errorf("the page answers %d", code)
+	}
+}
+
+type ropeInMetres struct {
+	ID   uint
+	Name string `json:"name"`
+	Size int    `json:"size"`
+}
+
+func (ropeInMetres) TableName() string   { return "ropes" }
+func (ropeInMetres) DisplayName() string { return "Ropes" }
+
+type ropeInWords struct {
+	ID   uint
+	Name string `json:"name"`
+	Size string `json:"size"`
+}
+
+func (ropeInWords) TableName() string   { return "ropes" }
+func (ropeInWords) DisplayName() string { return "Ropes" }
+
+type creditedPhoto struct {
+	media.Image `gorm:"embedded"`
+	Credit      string `json:"credit"`
+}
+
+func (creditedPhoto) TableName() string { return "photos" }
+
+func TestAThingComesBackIntoATableThatHasChanged(t *testing.T) {
+	defer snippet.ResetSnippets()
+	db := testutil.NewTestDB(t)
+	t.Chdir(t.TempDir())
+	start := func(images media.ImageModel, rope snippet.SnippetInterface) (*project, *testEnv) {
+		fresh, err := gorm.Open(db.Dialector, &gorm.Config{Logger: db.Logger}) // a connection remembers the types of the columns
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pool, err := fresh.DB(); err == nil {
+			t.Cleanup(func() { _ = pool.Close() })
+		}
+		snippet.ResetSnippets()
+		snippet.RegisterSnippet(rope)
+		p := startProject(t, gotail.Config{DB: fresh, SecretKey: testutil.SecretKey, ImageModel: images}, map[string]string{"section.html": ``}, &section{})
+		return p, &testEnv{app: p.App}
+	}
+	p, env := start(nil, &ropeInMetres{})
+	if _, err := p.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+		t.Fatal(err)
+	}
+	env.cookie = signIn(t, p.App, "admin@test.dev", "pw-admin")
+	if err := db.Create(&ropeInMetres{Name: "Hawser", Size: 8}).Error; err != nil {
+		t.Fatal(err)
+	}
+	img, err := p.Media().UploadImage(t.Context(), media.Image{Title: "Crane"}, onePixel(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := env.must(t, "DELETE", fmt.Sprintf("media/%d", img.ID), "")["trashed"]
+	rope := env.must(t, "DELETE", "snippets/ropes/1", "")["trashed"]
+	_ = p.Close()
+
+	if db.Dialector.Name() == "postgres" {
+		if err := db.Exec("ALTER TABLE ropes ALTER COLUMN size TYPE text").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	cookie := env.cookie
+	p, env = start(&creditedPhoto{}, &ropeInWords{})
+	env.cookie = cookie
+	for _, e := range []any{photo, rope} {
+		env.must(t, "POST", fmt.Sprintf("trash/%v/restore", e), "{}")
+	}
+	if _, err := p.Media().GetImage(t.Context(), img.ID); err != nil {
+		t.Errorf("the image: %v", err)
+	}
+	var back ropeInWords
+	if err := p.DB().Take(&back, 1).Error; err != nil || back.Size != "8" {
+		t.Errorf("the rope is %+v, %v", back, err)
+	}
+}
+
+func onePixel(t *testing.T) io.Reader {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	return &b
+}
+
+type gauge struct {
+	ID    uint
+	Name  string  `json:"name"`
+	Level float64 `json:"level"`
+}
+
+func (gauge) TableName() string   { return "gauges" }
+func (gauge) DisplayName() string { return "Gauges" }
+
+func TestANumberThatIsNoneCanBeDeleted(t *testing.T) {
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&gauge{})
+	p, env := trashEnv(t, gotail.Config{}, &section{})
+	if err := p.DB().Create(&gauge{Name: "Tide", Level: math.Inf(1)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	out := env.must(t, "DELETE", "snippets/gauges/1", "")
+	env.must(t, "POST", fmt.Sprintf("trash/%v/restore", out["trashed"]), "{}")
+	var back gauge
+	if err := p.DB().Take(&back, 1).Error; err != nil || !math.IsInf(back.Level, 1) {
+		t.Errorf("back is %+v, %v", back, err)
+	}
+}

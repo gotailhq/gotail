@@ -8,6 +8,7 @@ import (
 	"gotail.org/core/audit"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/trash"
 )
 
 // bulkPageIn is the body of a bulk action.
@@ -24,6 +25,7 @@ type bulkPageResult struct {
 	OK      bool   `json:"ok"`
 	Error   string `json:"error,omitempty"`
 	Message string `json:"message,omitempty"`
+	Trashed uint   `json:"trashed,omitempty"` // the entry in the trash
 }
 
 // bulkPageActions is what can be done to several pages at once: the permission it takes, the
@@ -40,7 +42,7 @@ var bulkPageActions = map[string]struct {
 		return s.unpublish(ctx, p)
 	}},
 	"delete": {rbac.PermPageDelete, "deleted", func(s *Server, ctx context.Context, p page.PageInterface, _ *page.BasePage) error {
-		return s.deletePage(ctx, p)
+		return s.Pages.DeletePage(ctx, p.GetBasePage(), true)
 	}},
 	"move": {rbac.PermPageMove, "moved", func(s *Server, ctx context.Context, p page.PageInterface, dest *page.BasePage) error {
 		return s.Pages.MovePage(ctx, p.GetBasePage(), dest)
@@ -102,6 +104,9 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 			result.Title = base.Title
 			if err = s.mayTouchLive(r, in.Action, base); err == nil {
 				err = action.do(s, r.Context(), obj, dest)
+			}
+			if err == nil && in.Action == "delete" {
+				result.Trashed = s.trashed(r.Context(), trash.Page, id)
 			}
 		}
 		if err == nil {

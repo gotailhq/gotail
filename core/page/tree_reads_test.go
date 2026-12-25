@@ -239,7 +239,6 @@ func slugsOf(pages []page.BasePage) []string {
 	return out
 }
 
-// An index on deleted_at would make SQLite ignore the one on the path.
 func TestSubtreeReadIsIndexed(t *testing.T) {
 	registerTestTypes(t)
 	ctx := context.Background()
@@ -276,7 +275,7 @@ func TestSubtreeReadIsIndexed(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := explain(t, db, cap.only(t))
-	if !strings.Contains(plan, "idx_gotail_pages_live_path") {
+	if !strings.Contains(plan, "idx_gotail_pages_path") {
 		t.Errorf("children read is not a range on the path index: %s", plan)
 	}
 
@@ -285,7 +284,7 @@ func TestSubtreeReadIsIndexed(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan = explain(t, db, cap.only(t))
-	if !strings.Contains(plan, "idx_gotail_pages_live_path") {
+	if !strings.Contains(plan, "idx_gotail_pages_path") {
 		t.Errorf("descendants read is not a range on the path index: %s", plan)
 	}
 }

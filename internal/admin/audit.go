@@ -22,7 +22,8 @@ type auditState struct {
 	objectID   uint
 	summary    string
 	details    map[string]any
-	recorded   bool // a row was already written where the event happened
+	objectType string // instead of the one of the route
+	recorded   bool   // a row was already written where the event happened
 }
 
 // auditStateOf returns the request's audit state, or nil when it is not being audited.
@@ -58,8 +59,8 @@ var auditVerbs = map[string]string{
 	"create": "Created", "update": "Changed", "delete": "Deleted", "upload": "Uploaded",
 	"publish": "Published", "unpublish": "Unpublished", "move": "Moved",
 	"submit": "Asked for a review of", "withdraw": "Withdrew the review of", "approve": "Approved", "reject": "Sent back",
-	"restore": "Restored an earlier version of", "reorder": "Reordered",
-	"discard": "Discarded the draft of",
+	"restore": "Restored an earlier version of", "reorder": "Reordered", "discard": "Discarded the draft of",
+	"trash_bin.restore": "Restored from the trash bin:", "trash_bin.delete": "Deleted for good:",
 }
 
 // auditSummary words an action on an object, such as "Published page “Home”".
@@ -74,7 +75,7 @@ func auditSummary(action, kind, name string, failed bool) string {
 		}
 		return "Could not " + verb + " " + object
 	}
-	return auditVerbs[verb] + " " + object
+	return cmp.Or(auditVerbs[action], auditVerbs[verb]) + " " + object
 }
 
 // record writes one audit entry. A failure is only logged: it must never fail the action.
@@ -120,7 +121,7 @@ func (s *Server) audited(next http.Handler) http.Handler {
 			st.summary = auditSummary(action, st.kind, st.name, status >= 400)
 		}
 		entry := audit.Entry{
-			UserID: sessionUserID(r), Action: action, ObjectType: objectType, Status: status, Details: audit.Details(st.summary, st.details),
+			UserID: sessionUserID(r), Action: action, ObjectType: cmp.Or(st.objectType, objectType), Status: status, Details: audit.Details(st.summary, st.details),
 		}
 		if id := cmp.Or(st.objectID, parseID(r.PathValue("id"))); id != 0 {
 			entry.ObjectID = &id
@@ -158,6 +159,9 @@ var routeActions = map[string]string{
 	"/admin/api/settings/{table}":                                "setting.update",
 	"/admin/api/sites":                                           "site.create",
 	"/admin/api/sites/{id}":                                      "site.update",
+	"/admin/api/trash/empty":                                     "trash_bin.empty",
+	"/admin/api/trash/{id}":                                      "trash_bin.delete",
+	"/admin/api/trash/{id}/restore":                              "trash_bin.restore",
 	"/admin/api/redirects":                                       "redirect.create",
 	"/admin/api/redirects/{id}":                                  "redirect.update",
 }

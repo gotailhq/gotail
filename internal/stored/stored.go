@@ -5,8 +5,12 @@ import (
 	"context"
 	"database/sql/driver"
 	"fmt"
+	"math"
 	"reflect"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm/schema"
 )
@@ -14,11 +18,29 @@ import (
 // Value is what a database stores in a column. Plain JSON would lose the type.
 type Value struct {
 	Int   *int64     `json:",omitempty"`
-	Float *float64   `json:",omitempty"`
+	Float *float     `json:",omitempty"`
 	Bool  *bool      `json:",omitempty"`
 	Text  *string    `json:",omitempty"`
+	Raw   *[]byte    `json:",omitempty"` // a text that is not valid UTF-8, which JSON would change
 	Bytes *[]byte    `json:",omitempty"`
 	Time  *time.Time `json:",omitempty"`
+}
+
+// float is written as "NaN" or "+Inf" where JSON has no number for it.
+type float float64
+
+func (f float) MarshalJSON() ([]byte, error) {
+	text := strconv.FormatFloat(float64(f), 'g', -1, 64)
+	if math.IsNaN(float64(f)) || math.IsInf(float64(f), 0) {
+		text = `"` + text + `"`
+	}
+	return []byte(text), nil
+}
+
+func (f *float) UnmarshalJSON(b []byte) error {
+	n, err := strconv.ParseFloat(strings.Trim(string(b), `"`), 64)
+	*f = float(n)
+	return err
 }
 
 // Of takes what a driver reads, or what one can give to it.
@@ -33,10 +55,13 @@ func Of(v any) (Value, error) {
 	case int64:
 		return Value{Int: &x}, nil
 	case float64:
-		return Value{Float: &x}, nil
+		return Value{Float: new(float(x))}, nil
 	case bool:
 		return Value{Bool: &x}, nil
 	case string:
+		if !utf8.ValidString(x) {
+			return Value{Raw: new([]byte(x))}, nil
+		}
 		return Value{Text: &x}, nil
 	case []byte:
 		return Value{Bytes: &x}, nil
@@ -56,11 +81,13 @@ func (v Value) Any() any {
 	case v.Int != nil:
 		return *v.Int
 	case v.Float != nil:
-		return *v.Float
+		return float64(*v.Float)
 	case v.Bool != nil:
 		return *v.Bool
 	case v.Text != nil:
 		return *v.Text
+	case v.Raw != nil:
+		return string(*v.Raw)
 	case v.Bytes != nil:
 		return *v.Bytes
 	case v.Time != nil:

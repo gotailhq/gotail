@@ -214,6 +214,7 @@ func (a *App) mountAdmin() {
 		// Over plain HTTP a browser would not send a Secure cookie back.
 		SecureCookies:         strings.HasPrefix(strings.ToLower(a.cfg.BaseURL), "https://"),
 		DisableAudit:          a.cfg.DisableAudit,
+		TrashDays:             a.cfg.TrashRetentionDays,
 		RevisionMax:           a.cfg.RevisionMaxPerObject,
 		LoginRateLimitMax:     a.cfg.LoginRateLimitMax,
 		DisableLoginRateLimit: a.cfg.DisableLoginRateLimit,

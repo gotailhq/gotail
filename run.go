@@ -14,11 +14,14 @@ import (
 	"syscall"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/audit"
 	"gotail.org/core/auth"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/serve"
 	"gotail.org/internal/site"
+	"gotail.org/internal/trash"
 )
 
 // Run serves the app on addr until SIGINT or SIGTERM. Call Setup first.
@@ -103,8 +106,8 @@ func (a *App) setupLink(addr string) string {
 }
 
 // StartJobs removes what is too old, at once and then daily until Close: entries of the audit
-// log, revisions and sessions that have ended. Run calls it; an app that serves Handler itself
-// must do so too.
+// log, what is in the trash bin, revisions and sessions that have ended. Run calls it; an app that
+// serves Handler itself must do so too.
 func (a *App) StartJobs() {
 	a.cleanUp() // not in the goroutine: callers may rely on the first pass being done
 	go func() {
@@ -135,6 +138,13 @@ func (a *App) cleanUp() {
 	if days := a.cfg.AuditRetentionDays; days >= 0 && !a.cfg.DisableAudit {
 		remove("old entries of the audit log", func(ctx context.Context) (int64, error) {
 			return audit.NewStore(a.db).PurgeBefore(ctx, time.Now().UTC().AddDate(0, 0, -days))
+		})
+	}
+	if days := a.cfg.TrashRetentionDays; days >= 0 {
+		remove("what was in the trash bin for too long", func(ctx context.Context) (int64, error) {
+			return trash.Empty(ctx, a.db, a.mediaStore.Storage().Delete, func(q *gorm.DB) *gorm.DB {
+				return q.Where("deleted_at < ?", time.Now().UTC().AddDate(0, 0, -days))
+			})
 		})
 	}
 	remove("old revisions", func(ctx context.Context) (int64, error) {

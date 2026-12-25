@@ -75,7 +75,7 @@ func TestDeletePageRefusals(t *testing.T) {
 	}
 }
 
-func TestDeletingAHugeSection(t *testing.T) {
+func TestDeletingAndRestoringAHugeSection(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
 	big := mustCreate(t, s, root, "big")
@@ -92,5 +92,11 @@ func TestDeletingAHugeSection(t *testing.T) {
 	var left int64
 	if err := s.DB().Model(&page.BasePage{}).Count(&left).Error; err != nil || left != 1 {
 		t.Errorf("%d pages are left (%v), want the root", left, err)
+	}
+	if _, err := s.RestorePage(ctx, 1, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB().Model(&page.BasePage{}).Count(&left).Error; err != nil || left != pages+2 {
+		t.Errorf("%d pages are back, %v", left, err)
 	}
 }

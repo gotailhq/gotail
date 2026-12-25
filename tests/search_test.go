@@ -89,7 +89,7 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 		t.Fatalf("an unpublished page = %+v, want a non-live hit", hits)
 	}
 
-	if w, _ := env.do(t, "DELETE", "/admin/api/pages/"+id, ""); w.Code != http.StatusNoContent {
+	if w, _ := env.do(t, "DELETE", "/admin/api/pages/"+id, ""); w.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
 	}
 	if titles := env.search(t, "subject"); len(titles) != 0 {

@@ -42,6 +42,8 @@ config:
   - { name: RevisionMaxPerObject, value: "100" }
   - { name: AuditRetentionDays, value: "30" }
   - { name: DisableAudit, value: "true" }
+  - { name: TrashRetentionDays, value: "90" }
+  - { name: DisableTrash, value: "true" }
   - { name: DisableRedirects, value: "true" }
 ---
 
@@ -266,6 +268,20 @@ Default: `7`
 `bool`
 
 Records nothing and hides the screen.
+
+### TrashRetentionDays
+
+`int`
+
+How long the trash bin keeps what was deleted, in days. Then it is gone for good, with its files and its history. `-1` keeps it until somebody empties the trash bin.
+
+Default: `30`
+
+### DisableTrash
+
+`bool`
+
+Deletes everything right away and for good, and hides the screen. What is in the trash bin already still goes when its time is over.
 
 ### DisableRedirects
 

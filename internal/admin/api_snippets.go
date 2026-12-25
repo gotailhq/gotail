@@ -209,13 +209,13 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.DB.WithContext(r.Context()).Delete(inst).Error; err != nil {
+	if err := s.deleteSnippet(r.Context(), reg, inst); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, inst)
 	s.searchRemoved(r.Context(), search.SnippetKey(reg.Proto.TableName()), reg.ID(inst))
-	w.WriteHeader(http.StatusNoContent)
+	s.answerDeleted(w, r, snippetContentType(reg.Proto.TableName()), reg.ID(inst))
 }
 
 func (s *Server) snippetInstance(ctx context.Context, reg *snippet.Registration, id uint) (any, error) {

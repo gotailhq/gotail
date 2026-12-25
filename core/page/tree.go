@@ -10,6 +10,7 @@ import (
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/trash"
 )
 
 // EnsureAbstractRoot returns the abstract root page, creating it if needed.
@@ -241,8 +242,8 @@ func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) erro
 	return nil
 }
 
-// DeletePage soft-deletes the page and everything below it. Without cascade it refuses a
-// page that has children. The page types' own fields are deleted permanently.
+// DeletePage puts the page and everything below it into the trash bin, or deletes it right away when
+// Config.DisableTrash is set. Without cascade it refuses a page that has children.
 func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error {
 	var deleted []PageInterface // for the after_delete hooks
 	err := s.change(ctx, func(tx *gorm.DB) error {
@@ -271,22 +272,25 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if len(sites) > 0 {
 			return refusal.New("The site %s starts at this page or at one below it. Give the site another root page first.", sites[0].Hostname)
 		}
-		if err := deleteExtras(ctx, tx, section); err != nil {
+		var above BasePage
+		if err := lookup.First(tx.Where("path = ?", string(parentPathOf(stored.Path))), &above); err != nil {
 			return err
 		}
-		if err := deleteDrafts(tx, section); err != nil {
+		rows, err := takeSection(tx, stored.Path)
+		if err != nil {
 			return err
 		}
-		if err := deletePreviews(tx, section); err != nil {
+		if err := countChild(tx, above.Path, -1); err != nil {
 			return err
 		}
-		if err := tx.Where("page_id IN (?)", section).Delete(&Review{}).Error; err != nil {
+		err = trash.Put(ctx, tx, &trash.Entry{
+			Kind: trash.Page, ObjectID: stored.ID, Title: stored.Title, Type: stored.ContentType, Below: len(pages) - 1, ParentID: above.ID,
+			Live: slices.ContainsFunc(pages, func(p BasePage) bool { return p.Live }), Data: rows,
+		}, s.hasTrash)
+		if err != nil {
 			return err
 		}
-		if err := subtreeWhere(tx, stored.Path, true).Delete(&BasePage{}).Error; err != nil {
-			return err
-		}
-		return countChild(tx, parentPathOf(stored.Path), -1)
+		return subtreeWhere(tx, stored.Path, true).Delete(&BasePage{}).Error
 	})
 	if err != nil {
 		return err

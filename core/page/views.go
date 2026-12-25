@@ -147,7 +147,7 @@ func (typeReader) read(db *gorm.DB) {
 	if view := ViewName(contentType); view != "" {
 		stmt.TableExpr = &clause.Expr{SQL: stmt.Quote(view) + " AS " + stmt.Table}
 	} else if _, ok := LookupPageType(contentType); ok {
-		stmt.TableExpr = &clause.Expr{SQL: "(SELECT * FROM " + stmt.Table + " WHERE content_type = ? AND deleted_at IS NULL) AS " + stmt.Table, Vars: []any{contentType}}
+		stmt.TableExpr = &clause.Expr{SQL: "(SELECT * FROM " + stmt.Table + " WHERE content_type = ?) AS " + stmt.Table, Vars: []any{contentType}}
 	}
 	named := *db.Config
 	named.QueryFields = true // PostgreSQL refuses a prepared SELECT * once a newer server has added a column
@@ -320,7 +320,7 @@ func viewQuery(db *gorm.DB, contentType string) (string, error) {
 		}
 	}
 	return "SELECT " + strings.Join(columns, ", ") + " FROM " + (BasePage{}).TableName() + " p LEFT JOIN " + db.Statement.Quote(own.table) + " x ON " + viewJoin +
-		" WHERE p.content_type = " + literal(contentType) + " AND p.deleted_at IS NULL", nil
+		" WHERE p.content_type = " + literal(contentType), nil
 }
 
 func columnsOf(db *gorm.DB, model any) ([]string, error) {
