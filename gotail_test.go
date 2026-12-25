@@ -115,3 +115,23 @@ func TestItCompilesFor32BitSystems(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
+
+func TestThePrintedAddressOpensInABrowser(t *testing.T) {
+	for addr, want := range map[string]string{
+		"localhost:8080":    "http://localhost:8080",
+		"192.168.1.20:8080": "http://192.168.1.20:8080",
+		"[::1]:8080":        "http://[::1]:8080",
+		// Every network card.
+		":8080":        "http://localhost:8080",
+		"0.0.0.0:8080": "http://localhost:8080",
+		"[::]:8080":    "http://localhost:8080",
+	} {
+		if got := (&App{}).publicBase(addr); got != want {
+			t.Errorf("an app at %s prints %s, want %s", addr, got, want)
+		}
+	}
+	app := &App{cfg: Config{BaseURL: "https://example.com/"}}
+	if got := app.publicBase("0.0.0.0:8080"); got != "https://example.com" {
+		t.Errorf("with a BaseURL the app prints %s", got)
+	}
+}

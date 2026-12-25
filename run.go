@@ -106,6 +106,9 @@ func (a *App) publicBase(addr string) string {
 		return base
 	}
 	host, port, _ := net.SplitHostPort(addr) // the server listens there already
+	if net.ParseIP(host).IsUnspecified() {
+		host = "" // every network card, and browsers on Windows do not open 0.0.0.0
+	}
 	return "http://" + net.JoinHostPort(cmp.Or(host, "localhost"), port)
 }
 
