@@ -1,8 +1,10 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { openAdmin } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
+
+afterEach(() => void vi.unstubAllGlobals());
 
 function openPage(user = superuser) {
   const field = (name: string, kind: string, more = {}) => ({ name, label: name, kind, value: "7", ...more });
@@ -42,7 +44,7 @@ it("the place to drop a file is in proper English", async () => {
   answer("get", "/snippets/authors", { rows: [], total: 0 });
   await openPage();
   await userEvent.click(await screen.findByRole("button", { name: "Change image" }));
-  expect(await screen.findByText("Drag an image here, or choose a file")).toBeInTheDocument();
+  expect(await screen.findByText("Drag an image here, or")).toBeInTheDocument();
 });
 
 it("the search for a page says where each of them is", async () => {
@@ -57,4 +59,30 @@ it("the search for a page says where each of them is", async () => {
   await waitFor(() => expect(screen.getAllByRole("button", { name: "About" })).toHaveLength(2));
   expect(screen.getByText("Home › Harbour")).toBeInTheDocument();
   expect(screen.getByText("Home › Museum")).toBeInTheDocument();
+});
+
+it("the same file can be chosen again after an upload, and after a refusal", async () => {
+  let refused = false;
+  const real = window.fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!(init?.body instanceof FormData)) return real(url, init);
+    return refused ? Response.json({ error: "Not an image." }, { status: 400 }) : Response.json({ image: { id: 3 } });
+  });
+  answer("get", "/media", { images: [], total: 0 });
+  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/pages", { rows: [], total: 0 });
+  answer("get", "/snippets/authors", { rows: [], total: 0 });
+  const user = await openPage();
+  await user.click(await screen.findByRole("button", { name: "Change image" }));
+  const input = (await screen.findByRole("dialog")).querySelector<HTMLInputElement>("input[type=file]")!;
+  const quay = new File(["x"], "quay.png", { type: "image/png" });
+  await user.upload(input, quay);
+  await user.click(await screen.findByRole("button", { name: "Upload" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Upload" })).not.toBeInTheDocument());
+  refused = true;
+  await user.upload(input, quay);
+  await user.click(await screen.findByRole("button", { name: "Upload" }));
+  expect(await screen.findByText("Not an image.")).toBeInTheDocument();
+  await user.upload(input, quay);
+  expect(screen.queryByText("Not an image.")).not.toBeInTheDocument();
 });

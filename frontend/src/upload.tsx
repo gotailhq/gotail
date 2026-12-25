@@ -30,25 +30,27 @@ export function DropZone({ accept, multiple = false, onFiles, choose, children, 
         setDragging(false);
         onFiles([...e.dataTransfer.files].slice(0, multiple ? undefined : 1));
       }}
-      className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed px-4 py-3 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${
+      className={`flex items-center gap-3 rounded-xl border border-dashed px-4 py-3 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${
         dragging ? "border-accent bg-accent-soft" : "border-border bg-surface"
       } ${className}`}
     >
       <UploadIcon className="size-5 shrink-0 text-muted" />
-      {children}
-      <label className="cursor-pointer font-medium text-accent-soft-foreground hover:underline">
-        {choose}
-        <input
-          type="file"
-          accept={accept}
-          multiple={multiple}
-          className="sr-only"
-          onChange={(e) => {
-            onFiles([...(e.target.files ?? [])]);
-            e.target.value = ""; // or choosing the same file again does nothing
-          }}
-        />
-      </label>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        {children}
+        <label className="cursor-pointer font-medium text-accent-soft-foreground hover:underline">
+          {choose}
+          <input
+            type="file"
+            accept={accept}
+            multiple={multiple}
+            className="sr-only"
+            onChange={(e) => {
+              onFiles([...(e.target.files ?? [])]);
+              e.target.value = ""; // or choosing the same file again does nothing
+            }}
+          />
+        </label>
+      </div>
     </div>
   );
 }

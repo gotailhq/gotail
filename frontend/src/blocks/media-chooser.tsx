@@ -9,8 +9,10 @@ import { type Choices, ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, documentsPath, mediaItemPath, mediaPath } from "./chooserdata";
 import { extOf, fileSize, titleFromFile } from "../format";
-import { FileIcon, UploadIcon } from "../icons";
+import { FileIcon } from "../icons";
 import type { MediaDocument, MediaImage } from "../types";
+import { MutedText } from "../ui";
+import { DropZone } from "../upload";
 
 export function MediaChooser({
   value,
@@ -95,7 +97,6 @@ function MediaUploadPanel({
   const [altText, setAltText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [dragging, setDragging] = useState(false);
 
   const pickFile = (f: File | null) => {
     if (f && !acceptsFile(f.name, formats)) {
@@ -133,51 +134,18 @@ function MediaUploadPanel({
     }
   }
 
-  const noun = isDoc ? "document" : "image";
-
   return (
     <form onSubmit={submit} className="space-y-3">
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          pickFile(e.dataTransfer.files?.[0] ?? null);
-        }}
-        className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-4 text-center transition-colors ${
-          dragging ? "border-accent bg-accent-soft" : "border-border bg-surface-secondary"
-        }`}
-      >
-        <span className="grid size-9 place-items-center rounded-full bg-surface text-muted">
-          <UploadIcon className="size-4" />
-        </span>
-        <p className="text-sm">
-          {file ? (
-            <>
-              <span className="font-medium">{file.name}</span>{" "}
-              <span className="text-muted">({fileSize(file.size)})</span>
-            </>
-          ) : formats.length > 0 ? (
-            `Drag ${isDoc ? "a" : "an"} ${noun} here, or choose a file (${formats.join(", ")} only)`
-          ) : (
-            `Drag ${isDoc ? "a" : "an"} ${noun} here, or choose a file`
-          )}
-        </p>
-        <label htmlFor={`chooser-file-${kind}`} className="cursor-pointer text-sm font-medium text-accent-soft-foreground hover:underline">
-          {file ? "Choose a different file" : "Browse files"}
-        </label>
-        <input
-          id={`chooser-file-${kind}`}
-          type="file"
-          accept={isDoc ? fileAccept(formats) : (fileAccept(formats) ?? "image/*")}
-          className="sr-only"
-          onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
-        />
-      </div>
+      <DropZone accept={isDoc ? fileAccept(formats) : (fileAccept(formats) ?? "image/*")} onFiles={([f]) => pickFile(f ?? null)} choose={file ? "Choose a different file" : "choose a file"}>
+        {file ? (
+          <span className="min-w-0 break-words">
+            <span className="font-medium">{file.name}</span> <span className="text-muted">({fileSize(file.size)})</span>
+          </span>
+        ) : (
+          <span className="-mr-2">{`Drag ${isDoc ? "a" : "an"} ${kind} here, or`}</span>
+        )}
+        {!file && formats.length > 0 && <MutedText className="order-last ml-auto text-xs">{formats.join(", ")} only</MutedText>}
+      </DropZone>
       {!file && error && <p className="text-xs text-danger-soft-foreground">{error}</p>}
       {file && (
         <>

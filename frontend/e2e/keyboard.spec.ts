@@ -67,3 +67,12 @@ test("without a mouse the buttons of an image can be seen", async ({ browser, ad
   const edit = touch.getByRole("button", { name: "Edit quay" });
   await expect(edit.locator("xpath=ancestor::span[contains(@class,'transition-opacity')]")).toHaveCSS("opacity", "1");
 });
+
+test("the keyboard focus on the button for a file in a chooser can be seen", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  await page.getByRole("button", { name: "Choose image" }).click();
+  const input = page.getByRole("dialog").locator("input[type=file]");
+  for (let i = 0; i < 5 && !(await input.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(input).toBeFocused();
+  await expect(input.locator("xpath=ancestor::*[contains(@class,'border-dashed')]")).toHaveCSS("outline-style", "solid");
+});
