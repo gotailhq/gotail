@@ -76,8 +76,7 @@ func newErrorEnv(t *testing.T) *errorEnv {
 	t.Cleanup(func() { _ = os.Chdir(oldWd) })
 
 	logs := &bytes.Buffer{}
-	handler := site.New(db, pages, ms, t.TempDir()).
-		WithLogger(slog.New(slog.NewTextHandler(logs, nil)))
+	handler := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(logs, nil))})
 	mux := http.NewServeMux()
 	handler.Register(mux)
 	return &errorEnv{handler: handler, mux: mux, pages: pages, db: db, logs: logs, dir: dir}

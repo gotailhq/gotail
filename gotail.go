@@ -710,13 +710,19 @@ func (a *App) rebuildSearchIndex() {
 // mountPublicSite always mounts media and static files. It mounts pages, the sitemap and
 // robots.txt only when a registered page type has a template.
 func (a *App) mountPublicSite() {
-	h := site.New(a.db, a.pages, a.mediaStore, a.cfg.StaticDir).UseCache(a.appCache).
-		UseFavicon(adminFavicon()).
-		UseEmbedded(a.cfg.Embed).
-		UseFuncs(a.cfg.TemplateFuncs).
-		UseVisits(a.newVisit).
-		WithRedirects(a.Redirects()).
-		WithLogger(a.logger)
+	h := site.New(site.Options{
+		DB:        a.db,
+		Pages:     a.pages,
+		Media:     a.mediaStore,
+		StaticDir: a.cfg.StaticDir,
+		Embed:     a.cfg.Embed,
+		Funcs:     a.cfg.TemplateFuncs,
+		Favicon:   adminFavicon(),
+		Redirects: a.Redirects(),
+		Cache:     a.appCache,
+		Logger:    a.logger,
+		Visits:    a.newVisit,
+	})
 	if page.AnyPublicTemplate() {
 		h.Register(a.mux)
 		a.publicSite.Store(true)

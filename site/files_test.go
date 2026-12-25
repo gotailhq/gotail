@@ -18,7 +18,7 @@ func newEmbeddedSite(t *testing.T, files map[string]string) (*Handler, *http.Ser
 	for name, body := range files {
 		embedded[name] = &fstest.MapFile{Data: []byte(body)}
 	}
-	h := New(nil, nil, nil, "static").UseEmbedded(embedded).UseFavicon([]byte("built in"))
+	h := New(Options{StaticDir: "static", Embed: embedded, Favicon: []byte("built in")})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/{path...}", func(w http.ResponseWriter, r *http.Request) {
 		if !h.serveStaticFile(w, r, r.PathValue("path")) {
@@ -63,7 +63,7 @@ func TestEmbeddedTemplates(t *testing.T) {
 	if body != "(card)" {
 		t.Errorf("rendered %q", body)
 	}
-	if h.errorTemplatePath(http.StatusNotFound) == "" || h.errorTemplatePath(http.StatusInternalServerError) != "" {
+	if h.modTime("templates/404.html").IsZero() || !h.modTime("templates/500.html").IsZero() {
 		t.Error("the embedded 404.html is not the error page")
 	}
 	onDisk(t, "templates/partials/card.html", "edited")
@@ -134,7 +134,7 @@ func TestEmbeddedStaticFiles(t *testing.T) {
 func TestEmbeddedFilesWithATime(t *testing.T) {
 	h, mux := newEmbeddedSite(t, nil)
 	changed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	h.UseEmbedded(fstest.MapFS{"static/a.txt": {Data: []byte("a"), ModTime: changed}})
+	h.Embed = fstest.MapFS{"static/a.txt": {Data: []byte("a"), ModTime: changed}}
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/a.txt", nil))
 	if w.Header().Get("ETag") == "" || w.Header().Get("Last-Modified") != changed.Format(http.TimeFormat) {

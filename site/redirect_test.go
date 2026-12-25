@@ -64,9 +64,9 @@ func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *redirect.
 	}
 
 	store := redirect.NewStore(db)
-	h := site.New(db, pages, ms, t.TempDir())
+	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir()})
 	if withRedirects {
-		h = h.WithRedirects(store)
+		h.Redirects = store
 	}
 	mux := http.NewServeMux()
 	h.Register(mux)
@@ -170,8 +170,7 @@ func TestRedirectsOffServesNothing(t *testing.T) {
 func TestAVisitorWhoLeavesIsNoServerError(t *testing.T) {
 	_, _, db, _, _ := newServingEnv(t, true)
 	var log bytes.Buffer
-	h := site.New(db, page.NewStore(db), media.NewStore(db, media.NewLocalBackend(t.TempDir())), t.TempDir()).
-		WithLogger(slog.New(slog.NewTextHandler(&log, nil)))
+	h := site.New(site.Options{DB: db, Pages: page.NewStore(db), Media: media.NewStore(db, media.NewLocalBackend(t.TempDir())), StaticDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&log, nil))})
 	mux := http.NewServeMux()
 	h.Register(mux)
 	ctx, leave := context.WithCancel(context.Background())

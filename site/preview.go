@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"gotail.org/core/page"
 	"gotail.org/core/streamfield"
@@ -70,13 +69,13 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, contentTy
 	r = r.WithContext(page.InPreview(r.Context()))
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		h.writeNote(w, r, http.StatusMethodNotAllowed, previewNote{
+		h.writeNote(w, http.StatusMethodNotAllowed, previewNote{
 			Title: "Nothing was sent",
 			Text:  "This is only a preview. The form works once the page is online.",
 		})
 		return true
 	}
-	p, err := h.pages.GetPreview(context.WithoutCancel(r.Context()), contentType, token)
+	p, err := h.Pages.GetPreview(context.WithoutCancel(r.Context()), contentType, token)
 	if errors.Is(err, page.ErrNotFound) {
 		note := previewNote{
 			Title: "This preview has ended",
@@ -85,7 +84,7 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, contentTy
 		if h.isOnline(r) {
 			note.Link, note.LinkText = r.URL.EscapedPath(), "Go to the page that is online"
 		}
-		h.writeNote(w, r, http.StatusNotFound, note)
+		h.writeNote(w, http.StatusNotFound, note)
 		return true
 	}
 	shown := &previewWriter{ResponseWriter: w}
@@ -108,7 +107,7 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, contentTy
 	if shown.leadsTo != "" {
 		w.Header().Del("Location")
 		w.Header().Del("Content-Length")
-		h.writeNote(w, r, http.StatusOK, previewNote{
+		h.writeNote(w, http.StatusOK, previewNote{
 			Title: "This page leads on",
 			Text:  "Visitors go straight to another address.",
 			Link:  shown.leadsTo, LinkText: shown.leadsTo,
@@ -120,7 +119,7 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, contentTy
 // isOnline reports whether visitors find a page at the path of a preview. With several sites
 // it could be the page of another one: a preview is where its editor is signed in.
 func (h *Handler) isOnline(r *http.Request) bool {
-	sites, err := h.pages.ListSites(r.Context())
+	sites, err := h.Pages.ListSites(r.Context())
 	if err != nil || len(sites) != 1 {
 		return false
 	}
@@ -128,21 +127,11 @@ func (h *Handler) isOnline(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	base, err := h.pages.GetPageByPath(r.Context(), site.RootPath.PathForURL(r.URL.Path))
+	base, err := h.Pages.GetPageByPath(r.Context(), site.RootPath.PathForURL(r.URL.Path))
 	return err == nil && base.Live && page.HasTemplate(base.ContentType)
 }
 
-func (h *Handler) writeNote(w http.ResponseWriter, r *http.Request, status int, note previewNote) {
-	var body strings.Builder
-	tmpl, err := shippedTemplate("templates/preview.html")
-	if err == nil {
-		err = tmpl.Execute(&body, note)
-	}
+func (h *Handler) writeNote(w http.ResponseWriter, status int, note previewNote) {
 	PreviewHeaders(w.Header())
-	if err != nil {
-		h.log().Error("gotail: site: a note about a preview", "error", err)
-		writeBody(w, status, "text/plain; charset=utf-8", []byte(note.Title+"\n"))
-		return
-	}
-	writeBody(w, status, "text/html; charset=utf-8", []byte(body.String()))
+	h.writeShipped(w, status, "preview.html", note)
 }

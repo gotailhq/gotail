@@ -31,53 +31,36 @@ import (
 	"gotail.org/core/streamfield"
 )
 
+// Options is what the public site works with. Only the first three have to be set.
+type Options struct {
+	DB        *gorm.DB
+	Pages     *page.Store
+	Media     *media.Store
+	StaticDir string           // served at /static/
+	Embed     fs.FS            // templates and static files that are not on the disk
+	Funcs     template.FuncMap // for every template
+	Favicon   []byte           // for /favicon.ico, unless the static directory has one
+	Redirects *redirect.Store  // for paths without a live page
+	Cache     cache.Cache
+	Logger    *slog.Logger // for failures that a visitor is not told about; nil means slog.Default
+	Visits    func(r *http.Request, site page.SiteTree) Visit
+}
+
 // Handler serves public content.
 type Handler struct {
-	db         *gorm.DB
-	pages      *page.Store
-	mediaStore *media.Store
-	staticDir  string
-	favicon    []byte
-	templates  sync.Map        // page template path -> *pageSet
-	redirects  *redirect.Store // may be nil
-	logger     *slog.Logger    // may be nil
-	cache      cache.Cache
-	// embedded holds templates and static files, or nil. The ones on the disk go first.
-	embedded fs.FS
-	tags     sync.Map // name of an embedded static file -> its ETag
-	funcs    template.FuncMap
-	visits   func(r *http.Request, site page.SiteTree) Visit
-	parts    sync.Map // path of a template that a block or snippet asked for
-	partsAt  atomic.Pointer[partsState]
+	Options
+	templates sync.Map // page template path -> *pageSet
+	tags      sync.Map // name of an embedded static file -> its ETag
+	parts     sync.Map // path of a template that a block or snippet asked for
+	partsAt   atomic.Pointer[partsState]
 }
 
-// New builds the public site handler. staticDir is served at /static/.
-func New(db *gorm.DB, pages *page.Store, mediaStore *media.Store, staticDir string) *Handler {
-	return &Handler{db: db, pages: pages, mediaStore: mediaStore, staticDir: staticDir}
-}
-
-func (h *Handler) UseCache(c cache.Cache) *Handler {
-	h.cache = c
-	return h
-}
-
-// WithRedirects serves redirects from store for paths without a live page.
-func (h *Handler) WithRedirects(store *redirect.Store) *Handler {
-	h.redirects = store
-	return h
-}
-
-// UseFuncs gives every template these functions.
-func (h *Handler) UseFuncs(funcs template.FuncMap) *Handler {
-	template.New("").Funcs(funcs) // panics now, and not when a visitor comes
-	h.funcs = funcs
-	return h
-}
-
-// UseFavicon sets the icon for /favicon.ico, unless the static directory has one.
-func (h *Handler) UseFavicon(icon []byte) *Handler {
-	h.favicon = icon
-	return h
+func New(o Options) *Handler {
+	template.New("").Funcs(o.Funcs) // panics now, and not when a visitor comes
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	return &Handler{Options: o}
 }
 
 // Register mounts the public site on mux. Pages answer every path nothing else claims.
@@ -102,40 +85,33 @@ func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
 }
 
 // staticFile is the full path of a file in the static directory. It refuses any other path.
-func (h *Handler) staticFile(rel string) (string, fs.FileInfo) {
-	root, err := filepath.Abs(h.staticDir)
-	if err != nil {
+func (h *Handler) staticFile(name string) (string, fs.FileInfo) {
+	if !filepath.IsLocal(name) {
 		return "", nil
 	}
-	full, err := filepath.Abs(filepath.Join(root, rel))
-	if err != nil || !strings.HasPrefix(full, root+string(os.PathSeparator)) {
-		return "", nil
+	full := filepath.Join(h.StaticDir, name)
+	if info, err := os.Stat(full); err == nil && !info.IsDir() {
+		return full, info
 	}
-	info, err := os.Stat(full)
-	if err != nil || info.IsDir() {
-		return "", nil
-	}
-	return full, info
+	return "", nil
 }
 
 func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
 	if h.serveStaticFile(w, r, "favicon.ico") {
 		return
 	}
-	if len(h.favicon) == 0 {
+	if len(h.Favicon) == 0 {
 		h.notFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "image/x-icon")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
-	_, _ = w.Write(h.favicon)
+	_, _ = w.Write(h.Favicon)
 }
 
-// ServePage serves the live page at the URL. It can be the fallback route of your own router.
-func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) { h.servePage(w, r) }
-
-// servePage answers with a live page, or else with a redirect.
-func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
+// ServePage answers with the live page at the URL, or else with a redirect. It can be the
+// fallback route of your own router.
+func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 	if contentType, token, ok := page.PreviewAsked(r.URL); ok {
 		if _, known := page.LookupPageType(contentType); known && h.servePreview(w, r, contentType, token) {
 			return
@@ -148,7 +124,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.failed(w, r, err)
 		return
 	}
-	base, err := h.pages.GetPageByPath(ctx, site.RootPath.PathForURL(r.URL.Path))
+	base, err := h.Pages.GetPageByPath(ctx, site.RootPath.PathForURL(r.URL.Path))
 	if err != nil && !errors.Is(err, page.ErrNotFound) {
 		h.serverError(w, r, err)
 		return
@@ -160,7 +136,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
-	obj, err := page.MaterializePage(ctx, h.db, base)
+	obj, err := page.MaterializePage(ctx, h.DB, base)
 	if errors.Is(err, page.ErrUnknownType) {
 		h.notFound(w, r)
 		return
@@ -187,11 +163,11 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost {
 		if err := fromSameSite(asked, site); err != nil {
-			h.log().Warn("gotail: site: a form was refused", "path", asked.URL.Path, "origin", asked.Header.Get("Origin"), "error", err)
+			h.Logger.Warn("gotail: site: a form was refused", "path", asked.URL.Path, "origin", asked.Header.Get("Origin"), "error", err)
 			http.Error(w, "This form was sent from another site.", http.StatusForbidden)
 			return
 		}
-		if limit := h.mediaStore.MaxUploadSize(); limit > 0 {
+		if limit := h.Media.MaxUploadSize(); limit > 0 {
 			if asked.ContentLength > limit {
 				_, _ = io.Copy(io.Discard, io.LimitReader(asked.Body, 16*limit)) // a browser sends it all before it listens
 				http.Error(w, "This form is too large.", http.StatusRequestEntityTooLarge)
@@ -258,11 +234,11 @@ func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, tmpl *pag
 		return ""
 	}
 	sum := sha256.Sum256(append(content, h.partsStamp()...))
-	return fmt.Sprintf("page:%d:%x:%s:%s", site.ID, sum[:8], tmpl.stamp, h.pages.SiteStamp(ctx))
+	return fmt.Sprintf("page:%d:%x:%s:%s", site.ID, sum[:8], tmpl.stamp, h.Pages.SiteStamp(ctx))
 }
 
 func (h *Handler) cachedPage(r *http.Request, key string) ([]byte, Audience, bool) {
-	if h.cache == nil || key == "" {
+	if h.Cache == nil || key == "" {
 		return nil, Everybody, false
 	}
 	keptFor := []Audience{Everybody}
@@ -270,7 +246,7 @@ func (h *Handler) cachedPage(r *http.Request, key string) ([]byte, Audience, boo
 		keptFor = append(keptFor, SignedOut)
 	}
 	for _, who := range keptFor {
-		if body, ok, err := h.cache.Get(r.Context(), who.key(key)); ok && err == nil {
+		if body, ok, err := h.Cache.Get(r.Context(), who.key(key)); ok && err == nil {
 			return body, who, true
 		}
 	}
@@ -278,10 +254,10 @@ func (h *Handler) cachedPage(r *http.Request, key string) ([]byte, Audience, boo
 }
 
 func (h *Handler) storePage(ctx context.Context, key string, body []byte, who Audience) {
-	if h.cache == nil || key == "" || who > SignedOut {
+	if h.Cache == nil || key == "" || who > SignedOut {
 		return
 	}
-	_ = h.cache.Set(ctx, who.key(key), body, pageCacheTTL)
+	_ = h.Cache.Set(ctx, who.key(key), body, pageCacheTTL)
 }
 
 func writePage(w http.ResponseWriter, body []byte, who Audience) {
@@ -330,10 +306,10 @@ func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
 }
 
 func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID uint) bool {
-	if h.redirects == nil || siteID == 0 {
+	if h.Redirects == nil || siteID == 0 {
 		return false
 	}
-	res, ok := h.redirects.Resolve(r.Context(), siteID, r.URL.EscapedPath())
+	res, ok := h.Redirects.Resolve(r.Context(), siteID, r.URL.EscapedPath())
 	if !ok {
 		return false
 	}
@@ -351,7 +327,7 @@ func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID u
 
 // site returns the site that answers a request, or page.ErrNotFound when none does.
 func (h *Handler) site(r *http.Request) (page.SiteTree, error) {
-	site, err := h.pages.SiteForHost(r.Context(), r.Host)
+	site, err := h.Pages.SiteForHost(r.Context(), r.Host)
 	if errors.Is(err, page.ErrNoSite) || err == nil && (site.RootPath == "" || site.RootPath == page.RootPath) {
 		return site, page.ErrNotFound
 	}
@@ -375,7 +351,7 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
-	rc, err := h.mediaStore.Storage().Get(ctx, path)
+	rc, err := h.Media.Storage().Get(ctx, path)
 	if err != nil {
 		h.notFound(w, r)
 		return
@@ -386,7 +362,7 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	// An uploaded SVG could run scripts on this origin. The sandbox stops that, not an <img>.
 	w.Header().Set("Content-Security-Policy", "sandbox")
 	if !strings.HasPrefix(contentType, "image/") {
-		w.Header().Set("Content-Disposition", attachment(h.mediaStore.DownloadNameForFile(ctx, path), filepath.Ext(path)))
+		w.Header().Set("Content-Disposition", attachment(h.Media.DownloadNameForFile(ctx, path), filepath.Ext(path)))
 	}
 	// Not for long: once a file is deleted, another upload can take its name.
 	w.Header().Set("Cache-Control", "public, max-age=300")
@@ -423,7 +399,7 @@ func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 		h.failed(w, r, err)
 		return
 	}
-	pages, err := h.pages.AllLivePages(r.Context())
+	pages, err := h.Pages.AllLivePages(r.Context())
 	if err != nil {
 		h.serverError(w, r, err)
 		return

@@ -106,7 +106,7 @@ func TestServePageSeeded(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, t.TempDir())
+	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir()})
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -157,7 +157,7 @@ func TestServePageNoSite(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, t.TempDir())
+	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir()})
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -182,7 +182,7 @@ func TestServeMedia(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, t.TempDir())
+	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir()})
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -246,7 +246,7 @@ func TestSitemapAndRobots(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, t.TempDir())
+	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir()})
 	h.Register(r)
 
 	w := httptest.NewRecorder()
@@ -288,7 +288,7 @@ func TestServeStatic(t *testing.T) {
 	}
 
 	r := http.NewServeMux()
-	h := site.New(db, pages, ms, staticDir)
+	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: staticDir})
 	h.Register(r)
 
 	w := httptest.NewRecorder()

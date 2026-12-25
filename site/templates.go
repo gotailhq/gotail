@@ -48,7 +48,7 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	if set, ok := h.templates.Load(path); ok && h.isCurrent(set.(*pageSet)) {
 		return set.(*pageSet), nil
 	}
-	set := template.New("").Funcs(h.funcs).Funcs(template.FuncMap{shown: orNothing})
+	set := template.New("").Funcs(h.Funcs).Funcs(template.FuncMap{shown: orNothing})
 	if strings.HasPrefix(path, blockTemplates) {
 		set.Option("missingkey=error") // {{.}} is a map there, which does not mind a wrong name
 	}
@@ -132,7 +132,7 @@ func (l *loader) load(name, path string) error {
 	}
 	fmt.Fprintln(l.content, path, len(body))
 	l.content.Write(body)
-	own, err := template.New(name).Funcs(l.h.funcs).Parse(string(body))
+	own, err := template.New(name).Funcs(l.h.Funcs).Parse(string(body))
 	if err != nil {
 		return err
 	}

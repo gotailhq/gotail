@@ -31,16 +31,11 @@ func (a Audience) key(page string) string {
 	return page
 }
 
-func (h *Handler) UseVisits(f func(r *http.Request, site page.SiteTree) Visit) *Handler {
-	h.visits = f
-	return h
-}
-
 func (h *Handler) visit(r *http.Request, site page.SiteTree) Visit {
-	if h.visits == nil {
+	if h.Visits == nil {
 		return anybody{}
 	}
-	return h.visits(r, site)
+	return h.Visits(r, site)
 }
 
 type anybody struct{}

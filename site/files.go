@@ -11,12 +11,6 @@ import (
 	"time"
 )
 
-// UseEmbedded takes templates and static files that are not on the disk from files.
-func (h *Handler) UseEmbedded(files fs.FS) *Handler {
-	h.embedded = files
-	return h
-}
-
 // undated is the modification time of an embedded file, which has none of its own.
 var undated = time.Unix(1, 0)
 
@@ -25,8 +19,8 @@ func embeddedName(path string) string { return filepath.ToSlash(filepath.Clean(p
 // modTime is zero when there is no file at path.
 func (h *Handler) modTime(path string) time.Time {
 	info, err := os.Stat(path)
-	if err != nil && h.embedded != nil {
-		info, err = fs.Stat(h.embedded, embeddedName(path))
+	if err != nil && h.Embed != nil {
+		info, err = fs.Stat(h.Embed, embeddedName(path))
 	}
 	if err != nil || info.IsDir() {
 		return time.Time{}
@@ -36,8 +30,8 @@ func (h *Handler) modTime(path string) time.Time {
 
 func (h *Handler) readFile(path string) ([]byte, error) {
 	body, err := os.ReadFile(path)
-	if err != nil && h.embedded != nil {
-		if embedded, notThere := fs.ReadFile(h.embedded, embeddedName(path)); notThere == nil {
+	if err != nil && h.Embed != nil {
+		if embedded, notThere := fs.ReadFile(h.Embed, embeddedName(path)); notThere == nil {
 			return embedded, nil
 		}
 	}
@@ -57,10 +51,10 @@ func (h *Handler) serveStaticFile(w http.ResponseWriter, r *http.Request, name s
 		http.ServeFile(w, r, full)
 		return true
 	}
-	if h.embedded == nil {
+	if h.Embed == nil {
 		return false
 	}
-	static, err := fs.Sub(h.embedded, embeddedName(h.staticDir))
+	static, err := fs.Sub(h.Embed, embeddedName(h.StaticDir))
 	if err != nil {
 		return false
 	}
