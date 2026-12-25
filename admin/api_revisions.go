@@ -58,7 +58,7 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 	if err := s.mayRename(r, b, slug); err != nil {
 		return err
 	}
-	return s.pages.SavePage(r.Context(), obj)
+	return s.savePage(r.Context(), obj)
 }
 
 // snapshotStrings turns a revision into the strings the edit form would have sent.

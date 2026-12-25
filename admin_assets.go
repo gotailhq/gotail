@@ -46,14 +46,15 @@ type adminExtras struct {
 	assets  map[string]asset // path under /admin/, e.g. "ext/dashboard.js"
 	scripts []string         // asset paths and URLs, in load order
 	styles  []string
-	images  []string // URLs whose origins may serve images
-	first   []byte   // the tags before the bundle's own, and those after it
+	images  []string        // URLs whose origins may serve images
+	frames  func() []string // URLs whose origins may be shown in a frame
+	first   []byte          // the tags before the bundle's own, and those after it
 	last    []byte
 	digest  string // of everything the shell depends on, for its cache key
 }
 
 func newAdminExtras(dev bool) *adminExtras {
-	x := &adminExtras{dev: dev, assets: map[string]asset{}}
+	x := &adminExtras{dev: dev, assets: map[string]asset{}, frames: func() []string { return nil }}
 	x.registerScript("gotail-bootstrap.js", []byte(adminBootstrap))
 	return x
 }
@@ -217,7 +218,8 @@ func (x *adminExtras) key() string {
 	return x.digest
 }
 
-// csp is DefaultAdminCSP plus the origins of scripts, style sheets and images from elsewhere.
+// csp is DefaultAdminCSP plus the origins of scripts, style sheets, images and previews from
+// elsewhere.
 func (x *adminExtras) csp() string {
 	x.mu.Lock()
 	scripts, styles := append([]string(nil), x.scripts...), append([]string(nil), x.styles...)
@@ -228,6 +230,9 @@ func (x *adminExtras) csp() string {
 	}
 	if s := cspSources(styles); s != "" {
 		policy = strings.Replace(policy, "style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'"+s, 1)
+	}
+	if s := cspSources(x.frames()); s != "" {
+		policy += "; frame-src 'self'" + s
 	}
 	return strings.Replace(policy, "img-src 'self' data: blob:", "img-src 'self' data: blob:"+cspSources(x.images), 1)
 }

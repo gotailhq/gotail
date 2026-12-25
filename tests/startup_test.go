@@ -473,7 +473,7 @@ func TestARouterInFront(t *testing.T) {
 	front.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "mine") })
 	front.Handle("/admin/", app.Handler())
 	go app.RunWith(addr, front)
-	for path, want := range map[string]string{"/": "mine", "/admin/api/me": `{"error":"authentication required"}` + "\n"} {
+	for path, want := range map[string]string{"/": "mine", "/?content_type=a&token=b": "mine", "/admin/api/me": `{"error":"authentication required"}` + "\n"} {
 		var res *http.Response
 		for range 100 {
 			if res, err = http.Get("http://" + addr + path); err == nil {
@@ -488,6 +488,13 @@ func TestARouterInFront(t *testing.T) {
 		res.Body.Close()
 		if string(body) != want {
 			t.Errorf("%s: %d %q, want %q", path, res.StatusCode, body, want)
+		}
+		if isPreview := strings.Contains(path, "token="); isPreview != (res.Header.Get("Cache-Control") == "no-store") {
+			t.Errorf("%s has the headers %v", path, res.Header)
+		}
+		// The admin may be open at another address than BaseURL, where such a route is.
+		if framed := res.Header.Get("X-Frame-Options"); path != "/admin/api/me" && framed != "" {
+			t.Errorf("%s: only %q may show it in a frame", path, framed)
 		}
 	}
 }

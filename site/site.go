@@ -136,6 +136,11 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) { h.servePag
 
 // servePage answers with a live page, or else with a redirect.
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
+	if contentType, token, ok := page.PreviewAsked(r.URL); ok {
+		if _, known := page.LookupPageType(contentType); known && h.servePreview(w, r, contentType, token) {
+			return
+		}
+	}
 	asked, ctx := r, context.WithoutCancel(r.Context())
 	r = r.WithContext(ctx)
 	site, err := h.site(r)
@@ -209,7 +214,7 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, site page.
 			h.serverError(w, r, err)
 			return
 		}
-		if r.Method != http.MethodPost {
+		if r.Method != http.MethodPost && !page.IsPreview(ctx) {
 			key = h.pageKey(ctx, p, tmpl, site)
 		}
 	}

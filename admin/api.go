@@ -131,6 +131,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.api("POST", "/admin/api/pages", s.apiPageNew, rbac.PermPageCreate)
 	s.api("GET", "/admin/api/pages/{id}", s.apiPageGet, rbac.PermPageView)
 	s.api("PUT", "/admin/api/pages/{id}", s.apiPageUpdate, rbac.PermPageEdit)
+	s.api("PUT", "/admin/api/pages/{id}/preview", s.apiPagePreview, rbac.PermPageView)
 	s.api("POST", "/admin/api/pages/{id}/publish", s.apiPagePublish, rbac.PermPagePublish)
 	s.api("POST", "/admin/api/pages/{id}/unpublish", s.apiPageUnpublish, rbac.PermPageUnpublish)
 	s.api("DELETE", "/admin/api/pages/{id}", s.apiPageDelete, rbac.PermPageDelete)

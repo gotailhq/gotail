@@ -238,8 +238,8 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 func ticked(checkbox string) bool { return checkbox == "1" || checkbox == "true" }
 
 // setValue parses text into v, the value of field f. Its errors complete a sentence that
-// starts with the field's label.
-func setValue(f reflect.StructField, v reflect.Value, text string) error {
+// starts with the field's label. A StreamField that is unfinished gets its valid blocks.
+func setValue(f reflect.StructField, v reflect.Value, text string, unfinished bool) error {
 	kind, old := controlOf(f), valueText(f, v)
 	if kind == kindStream && text == "" || (kind == kindTime || kind == kindRichText) && text == old {
 		return nil // nothing sent, or as it was: a time may have fractions, and a text what is not allowed any more
@@ -250,16 +250,16 @@ func setValue(f reflect.StructField, v reflect.Value, text string) error {
 			return nil
 		}
 		target := reflect.New(f.Type.Elem())
-		if err := parseValue(f, kind, target.Elem(), text, old); err != nil {
+		if err := parseValue(f, kind, target.Elem(), text, old, unfinished); err != nil {
 			return err
 		}
 		v.Set(target)
 		return nil
 	}
-	return parseValue(f, kind, v, text, old)
+	return parseValue(f, kind, v, text, old, unfinished)
 }
 
-func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old string) error {
+func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old string, unfinished bool) error {
 	switch {
 	case kind == kindTime:
 		return parseTime(dateMode(f), v, text)
@@ -273,7 +273,13 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old s
 		}); ok {
 			s.Rewrite(limitTexts(old))
 		}
-		if s, ok := stream.Interface().(streamfield.ValidatableSchema); ok {
+		if s, ok := stream.Interface().(streamfield.Unfinished); ok && unfinished {
+			s.KeepValid()
+			// Only the numbers of blocks may still be wrong. A type of the project's own can
+			// have other rules.
+			unfinished = v.Type().PkgPath() == reflect.TypeFor[streamfield.TypedBlock]().PkgPath()
+		}
+		if s, ok := stream.Interface().(streamfield.ValidatableSchema); ok && !unfinished {
 			if err := s.Validate(); err != nil {
 				return fmt.Errorf("is not valid: %w", err)
 			}
@@ -494,11 +500,22 @@ func setFields(inst reflect.Value, vals map[string]string, reserved map[string]b
 		if !sent || reserved[name] || reserved[f.Name] {
 			continue
 		}
-		if err := setValue(f, v.FieldByIndex(f.Index), text); err != nil {
+		if err := setValue(f, v.FieldByIndex(f.Index), text, false); err != nil {
 			return refusal.On(name, "%s %v.", formfield.Label(f), err)
 		}
 	}
 	return nil
+}
+
+// showFields is setFields for a preview, while the form is being filled in: a value that could
+// not be saved leaves its field as it was.
+func showFields(inst reflect.Value, vals map[string]string) {
+	v := reflect.Indirect(inst)
+	for _, f := range formfield.Of(v.Type()) {
+		if text, sent := vals[formfield.Name(f)]; sent {
+			_ = setValue(f, v.FieldByIndex(f.Index), text, true)
+		}
+	}
 }
 
 // bindForm is setFields for a whole form: it also refuses an empty required field. With

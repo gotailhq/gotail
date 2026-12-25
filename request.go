@@ -3,6 +3,7 @@ package gotail
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"sync"
@@ -72,6 +73,32 @@ func (r *Request) DB() *gorm.DB { return r.app.DB().WithContext(visit{r}.In(cont
 func (r *Request) Config() Config      { return r.app.Config() }
 func (r *Request) Pages() *page.Store  { return r.app.Pages() }
 func (r *Request) Media() *media.Store { return r.app.Media() }
+
+// IsPreview reports whether an editor, or somebody with a link, only looks at the page.
+func (r *Request) IsPreview() bool { return page.IsPreview(r.http.Context()) }
+
+// Preview fills in the page that a link to Config.PreviewURL is about, as its editor has it
+// in the form. It takes the content type and the token from the query of the request. A link
+// that has ended gives page.ErrNotFound, and so does a page of another type.
+func (r *Request) Preview(into page.PageInterface) error {
+	contentType, token, _ := page.PreviewAsked(r.HTTP().URL)
+	if contentType != into.ContentType() {
+		return page.ErrNotFound
+	}
+	ctx := context.WithoutCancel(r.http.Context())
+	found, err := r.app.pages.GetPreview(ctx, contentType, token)
+	if err != nil {
+		return err
+	}
+	if reflect.TypeOf(found) != reflect.TypeOf(into) {
+		return fmt.Errorf("gotail: Preview needs a %T for %s, and got a %T", found, contentType, into)
+	}
+	shown := page.InPreview(page.Showing(context.Background(), found.GetBasePage().ID))
+	streamfield.Bind(visit{r}.In(shown), found)
+	r.http = r.http.WithContext(page.InPreview(r.http.Context()))
+	reflect.ValueOf(into).Elem().Set(reflect.ValueOf(found).Elem())
+	return nil
+}
 
 type withContext interface {
 	GetContext(request *Request) (any, error)

@@ -1,13 +1,17 @@
 package admin
 
 import (
+	"encoding/json"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"gotail.org/core/media"
 	"gotail.org/core/richtext"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 )
 
 type testRef struct{}
@@ -87,5 +91,34 @@ func TestSetFieldsReadsReferences(t *testing.T) {
 	}
 	if err := setFields(reflect.ValueOf(&m), map[string]string{"hero_image": "x"}, nil); err == nil {
 		t.Error("a reference that is not an id was accepted")
+	}
+}
+
+type quotes struct{}
+
+func (quotes) Blocks() []streamfield.Block { return []streamfield.Block{blocks.BlockQuoteBlock{}} }
+
+// strictStream has a rule of the project's own, which saving keeps.
+type strictStream struct{ streamfield.Schema[quotes] }
+
+func (s strictStream) Validate() error {
+	if raw, _ := json.Marshal(s.Items); strings.Contains(string(raw), "forbidden") {
+		return errors.New("this word is not allowed")
+	}
+	return s.Schema.Validate()
+}
+
+func TestAPreviewKeepsTheRulesOfAProject(t *testing.T) {
+	m := struct {
+		Body strictStream `json:"body"`
+	}{}
+	quote := func(text string) string {
+		return `{"type":"block_quote","value":{"content":"` + text + `","citation":""}}`
+	}
+	for _, text := range []string{"fine", "forbidden"} {
+		showFields(reflect.ValueOf(&m), map[string]string{"body": `{"items":[` + quote("") + "," + quote(text) + `]}`})
+	}
+	if len(m.Body.Items) != 1 || !strings.Contains(string(m.Body.Items[0].Value), "fine") {
+		t.Errorf("the preview has %+v", m.Body.Items)
 	}
 }

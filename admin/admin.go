@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sync"
 
 	"gorm.io/gorm"
@@ -51,6 +52,7 @@ type Server struct {
 	revisionMax int
 	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
+	previewURL    func(*page.BasePage) *url.URL // nil without a front end that shows previews
 	// loginLimits is built on first use, because the limit can be set after NewServer.
 	loginOnce     sync.Once
 	loginLimits   *ratelimit.Limiter

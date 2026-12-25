@@ -31,15 +31,19 @@ const (
 	serverErrorTemplatePath = "templates/500.html"
 )
 
-//go:embed templates/404.html templates/500.html
+//go:embed templates/404.html templates/500.html templates/preview.html
 var shippedPages embed.FS
 
-// shippedErrorTemplate parses the shipped page for a status, once per process.
+// shippedErrorTemplate is the shipped page for a status.
 func shippedErrorTemplate(status int) (*template.Template, error) {
-	name := "templates/404.html"
 	if status == http.StatusInternalServerError {
-		name = "templates/500.html"
+		return shippedTemplate("templates/500.html")
 	}
+	return shippedTemplate("templates/404.html")
+}
+
+// shippedTemplate parses one of the shipped pages, once per process.
+func shippedTemplate(name string) (*template.Template, error) {
 	if cached, ok := shippedTemplates.Load(name); ok {
 		return cached.(*template.Template), nil
 	}

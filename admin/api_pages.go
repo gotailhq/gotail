@@ -257,7 +257,8 @@ func (s *Server) apiPageGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "reading the last change", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": fields, "version": versionOf(fields), "changed": changed, "review": review})
+	writeJSON(w, http.StatusOK, H{"page": rowOf(draft), "crumbs": crumbs, "fields": fields, "version": versionOf(fields),
+		"changed": changed, "review": review, "preview": s.previewLink(obj, "") != "", "published": fmtTime(draft.LastPublishedAt)})
 }
 
 // apiPageUpdate saves raw form values keyed by field name, and answers what has become of them.
@@ -291,7 +292,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		err = s.mayRename(r, b, slug)
 	}
 	if err == nil {
-		err = s.pages.SavePage(r.Context(), obj, asSeen(r))
+		err = s.savePage(r.Context(), obj, asSeen(r))
 	}
 	if err != nil {
 		s.saveError(w, r, err)

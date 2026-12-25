@@ -337,7 +337,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, u)
 	if !active {
-		s.sessions.DestroyUser(b.ID)
+		s.lockOut(ctx, b.ID)
 	}
 	if password != "" && self {
 		// A new password ends every session of the account but this one.
@@ -368,9 +368,17 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	s.sessions.DestroyUser(b.ID)
+	s.lockOut(r.Context(), b.ID)
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, u)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// lockOut ends the sessions of an account, and the links to previews that it has given away.
+func (s *Server) lockOut(ctx context.Context, id uint) {
+	s.sessions.DestroyUser(id)
+	if err := s.pages.EndPreviews(ctx, id); err != nil {
+		s.logf("the previews of account %d: %v", id, err)
+	}
 }
 
 // loadUser resolves :id, answering 404 when the account does not exist.
