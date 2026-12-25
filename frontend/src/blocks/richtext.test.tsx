@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { openAdmin } from "../../test/admin";
-import { answer } from "../../test/server";
+import { answer, superuser } from "../../test/server";
 import type { RichText } from "../actions";
 import type { RichTextEditorSpec } from "../extensions";
 
@@ -127,4 +127,25 @@ it("a script's own editor that fails does not take the form with it", async () =
   expect(await save()).toBe("one two!");
   expect(error).toHaveBeenCalledWith("gotailAdmin: rich text editor failed", new Error("nothing is selected"));
   error.mockRestore();
+});
+
+it.each([
+  ["may not see pages", undefined, { ...superuser, is_superuser: false, permissions: ["admin:access", "settings:view", "settings:edit"] }],
+  ["changes an address", "https://example.com", superuser],
+])("the link dialog does not ask for the pages when somebody %s", async (_, now, account) => {
+  register("registerRichTextEditor", {
+    render(el, ctx) {
+      const { destroy, ...rest } = plain.render(el, ctx);
+      const link = Object.assign(document.createElement("button"), { type: "button", textContent: "Link", onclick: () => void ctx.chooseLink(now) });
+      el.append(link);
+      return { ...rest, destroy: () => (link.remove(), destroy?.()) };
+    },
+  } satisfies RichTextEditorSpec);
+  answer("get", "/settings/options", { label: "Options", fields: [{ name: "motto", label: "Motto", kind: "rich_text", value: "one" }] });
+  const asked = answer("get", "/pages", { error: "You may not do this." }, 403);
+  const user = await openAdmin("/settings/options", account);
+  await user.click(await screen.findByRole("button", { name: "Link" }));
+  expect(await screen.findByPlaceholderText("example.com/tickets")).toBeInTheDocument();
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(asked).toEqual([]);
 });

@@ -227,14 +227,15 @@ export function ChooseModal<T>({
     return () => clearTimeout(t);
   }, [query]);
 
+  const isListed = open && !form && !creating; // or it asks for what is not on the screen, and maybe not allowed
   const { data: level, isPending: levelPending, error: levelError, refetch: loadLevel } = useApiQuery<T>(browse && browsing ? browse.path(current, page) : "", {
-    enabled: open && browsing,
+    enabled: isListed && browsing,
   });
 
   // The previous page stays on screen while the next one loads.
   const path = list.path(q, page);
   const { data, isPending, error: listError, refetch: loadList } = useApiQuery<T>(path, {
-    enabled: open && !browsing && path !== "",
+    enabled: isListed && !browsing && path !== "",
     placeholderData: (rows, from) => (resourcePath(String(from?.queryKey[1])) === resource ? rows : undefined),
   });
   const loaded: FetchResult =
