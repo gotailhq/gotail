@@ -56,8 +56,9 @@ type BasePage struct {
 	UpdatedAt time.Time `json:"updated_at"`
 
 	// Unexported, so they are not columns.
-	urlBase urlBase
-	ctx     context.Context
+	urlBase     urlBase
+	ctx         context.Context
+	unscheduled *Schedule
 }
 
 func (BasePage) TableName() string { return "gotail_pages" }

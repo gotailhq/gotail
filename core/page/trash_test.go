@@ -405,3 +405,46 @@ func TestAMarkedPageThatATableOfTheProjectNeedsStopsTheStart(t *testing.T) {
 		t.Errorf("the error is %v", err)
 	}
 }
+
+func TestARestoredPageGoesOnlineAtItsTimeUnlessThatIsOver(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx, db := context.Background(), s.DB()
+	news := mustCreate(t, s, root, "news")
+	planned, missed := mustCreate(t, s, news.GetBasePage(), "planned"), mustCreate(t, s, news.GetBasePage(), "missed")
+	failed := mustCreate(t, s, news.GetBasePage(), "failed")
+	at := time.Now().Add(48 * time.Hour)
+	for _, p := range []page.PageInterface{planned, missed, failed} {
+		if err := s.SchedulePublish(ctx, p, at, 7); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := s.Schedules(ctx, []uint{planned.GetBasePage().ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&page.Schedule{}).Where("page_id <> ?", planned.GetBasePage().ID).Update("at", time.Now().UTC().Add(-time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FailSchedule(ctx, *scheduleOf(t, s, failed.ID), "It could not."); err != nil {
+		t.Fatal(err)
+	}
+
+	entry := deletePage(t, s, news)
+	if due, err := s.DueSchedules(ctx); err != nil || len(due) != 0 {
+		t.Errorf("%v are due while they are in the trash (%v)", due, err)
+	}
+	back, err := s.RestorePage(ctx, entry.ID, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(back.Missed) != 1 || back.Missed[0].PageID != missed.ID {
+		t.Errorf("%+v will not go online any more, want only page %d", back.Missed, missed.ID)
+	}
+	got, err := s.Schedules(ctx, []uint{planned.ID, missed.ID, failed.ID})
+	if err != nil || len(got) != 1 || !got[planned.GetBasePage().ID].At.Equal(want[planned.GetBasePage().ID].At) || got[planned.GetBasePage().ID].SetBy != 7 {
+		t.Errorf("after they came back %v are scheduled (%v), want %v", got, err, want)
+	}
+	if next, err := s.NextSchedules(ctx, 10); err != nil || len(next) != 1 {
+		t.Errorf("next is %v (%v)", next, err)
+	}
+}

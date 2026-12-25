@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
@@ -151,5 +152,31 @@ func TestOfPublishingAndDiscardingAtTheSameMomentOneWins(t *testing.T) {
 		if discarded != nil && !strings.Contains(discarded.Error(), "visitors see this version already") {
 			t.Errorf("%s: discarding gives %v", slug, discarded)
 		}
+	}
+}
+
+func TestADiscardedDraftNoLongerGoesOnlineByItself(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	p := mustCreate(t, s, root, "news")
+	if err := s.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	p.Title = "Later"
+	if err := s.SavePage(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	if err := s.SchedulePublish(ctx, p, at, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DiscardDraft(ctx, p, 7); err != nil {
+		t.Fatal(err)
+	}
+	if was := p.GetBasePage().Unscheduled(); was == nil || !was.At.Equal(at) {
+		t.Errorf("it says that %v was cancelled, want %v", was, at)
+	}
+	if next, err := s.NextSchedules(ctx, 10); err != nil || len(next) != 0 {
+		t.Errorf("%v are still scheduled (%v)", next, err)
 	}
 }

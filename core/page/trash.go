@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"gotail.org/core/hooks"
 	"gotail.org/internal/refusal"
@@ -21,6 +24,7 @@ var belongings = []struct {
 }{
 	{"gotail_page_drafts", "page_id", true},
 	{"gotail_page_reviews", "page_id", true},
+	{"gotail_page_schedules", "page_id", true},
 	{"gotail_page_previews", "page_id", false},
 	{"gotail_redirects", "page_id", true}, // those that lead there
 }
@@ -70,6 +74,8 @@ type Restored struct {
 	IsRenamed bool
 	// Drafts are the pages that were online and are not any more.
 	Drafts []uint
+	// Missed are the schedules whose time came in the trash bin. They are gone.
+	Missed []Schedule
 }
 
 var errPlaceGone = refusal.On("parent", "The place where it was is gone. Choose a new one.")
@@ -114,6 +120,12 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 		if err := writeSection(tx, e); err != nil {
 			return err
 		}
+		// What was planned for a time that is over would go online at once.
+		section := subtreeWhere(tx.Model(&BasePage{}).Select("id"), path, true)
+		if err := tx.Clauses(clause.Returning{}).Where("page_id IN (?) AND at <= ?", section, time.Now().UTC()).Delete(&back.Missed).Error; err != nil {
+			return err
+		}
+		back.Missed = slices.DeleteFunc(back.Missed, func(missed Schedule) bool { return missed.Failure != "" })
 		if back.IsRenamed = path.Slug() != Path(was).Slug(); back.IsRenamed {
 			if err := tx.Model(&BasePage{}).Where("id = ?", e.ObjectID).UpdateColumn("slug", path.Slug()).Error; err != nil {
 				return err

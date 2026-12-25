@@ -91,9 +91,12 @@ func (s *Store) SendBack(ctx context.Context, p PageInterface, by uint, comment 
 }
 
 func (s *Store) decide(ctx context.Context, p PageInterface, status string, by uint, comment string, when []Condition) (review *Review, err error) {
-	err = s.changePage(ctx, p.GetBasePage().ID, when, func(tx *gorm.DB, _ *BasePage) error {
-		review, err = decideReview(tx, p.GetBasePage().ID, status, by, comment)
-		return err
+	base := p.GetBasePage()
+	err = s.changePage(ctx, base.ID, when, func(tx *gorm.DB, _ *BasePage) error {
+		if review, err = decideReview(tx, base.ID, status, by, comment); err != nil || status != ReviewRejected {
+			return err
+		}
+		return base.unschedule(tx)
 	})
 	return review, err
 }
@@ -136,17 +139,19 @@ func (s *Store) Approve(ctx context.Context, p PageInterface, by uint, when ...C
 
 // PublishBy is Publish for the account by. It approves an open request of somebody else, and withdraws its own.
 func (s *Store) PublishBy(ctx context.Context, p PageInterface, by uint, when ...Condition) error {
-	return s.publish(ctx, p, when, func(tx *gorm.DB) error {
-		id := p.GetBasePage().ID
-		review, err := decideReview(tx, id, ReviewApproved, by, "")
-		if err == nil && review.SubmittedBy == by {
-			err = tx.Model(review).Update("status", ReviewWithdrawn).Error
-		}
-		if err != nil && !errors.Is(err, errNotWaiting) {
-			return err
-		}
-		return reviewsOf(tx, id, ReviewRejected).Update("status", ReviewWithdrawn).Error
-	})
+	return s.publish(ctx, p, when, func(tx *gorm.DB) error { return settleReviews(tx, p.GetBasePage().ID, ReviewApproved, by) })
+}
+
+// settleReviews ends what is open: a waiting request with status, and one that was sent back.
+func settleReviews(tx *gorm.DB, page uint, status string, by uint) error {
+	review, err := decideReview(tx, page, status, by, "")
+	if err == nil && review.SubmittedBy == by {
+		err = tx.Model(review).Update("status", ReviewWithdrawn).Error
+	}
+	if err != nil && !errors.Is(err, errNotWaiting) {
+		return err
+	}
+	return reviewsOf(tx, page, ReviewRejected).Update("status", ReviewWithdrawn).Error
 }
 
 // OpenReviews returns the open requests by page.
@@ -170,12 +175,14 @@ func (s *Store) PageReviews(ctx context.Context, page uint) (found []Review, err
 }
 
 // ReviewsFor returns what waits for a decision of the account, which is not its own, and
-// what was sent back to it. The oldest come first, 50 of each at most.
+// what was sent back to it. A page that is going to go online at a set time needs nobody. The
+// oldest come first, 50 of each at most.
 func (s *Store) ReviewsFor(ctx context.Context, account uint) (waiting, sentBack []Review, err error) {
-	db := s.db.WithContext(ctx)
-	if err = db.Where("status = ? AND submitted_by <> ?", ReviewWaiting, account).Order("submitted_at, id").Limit(50).Find(&waiting).Error; err != nil {
+	planned := s.db.Model(&Schedule{}).Select("page_id").Where("failure = ''")
+	db := s.db.WithContext(ctx).Where("page_id NOT IN (?)", planned).Limit(50).Session(&gorm.Session{})
+	if err = db.Where("status = ? AND submitted_by <> ?", ReviewWaiting, account).Order("submitted_at, id").Find(&waiting).Error; err != nil {
 		return nil, nil, err
 	}
-	err = db.Where("status = ? AND submitted_by = ?", ReviewRejected, account).Order("decided_at, id").Limit(50).Find(&sentBack).Error
+	err = db.Where("status = ? AND submitted_by = ?", ReviewRejected, account).Order("decided_at, id").Find(&sentBack).Error
 	return waiting, sentBack, err
 }

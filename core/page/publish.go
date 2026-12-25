@@ -28,6 +28,9 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 	renamed := false
 	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
 		base.takePlace(existing)
+		if err := base.unschedule(tx); err != nil {
+			return err
+		}
 		if existing.Live && !IsRoot(existing) {
 			return saveDraft(ctx, tx, existing, p)
 		}
@@ -79,7 +82,10 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 		if err := deletePreviews(tx, base.ID); err != nil { // or an old link would show what comes next
 			return err
 		}
-		return also(tx)
+		if err := also(tx); err != nil {
+			return err
+		}
+		return deleteSchedules(tx, base.ID).Error
 	})
 	if err != nil {
 		return err
@@ -88,6 +94,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 	base.Live = true
 	base.HasUnpublishedChanges = false
 	base.FirstPublishedAt, base.LastPublishedAt = first, &now
+	base.unscheduled = nil
 	s.siteChanged(ctx)
 	s.stampURL(ctx, base)
 	hooks.Fire(s.hookContext(ctx), hooks.HookAfterPublish, p)
@@ -102,6 +109,9 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
 	err := s.changePage(ctx, base.ID, nil, func(tx *gorm.DB, existing *BasePage) error {
 		base.takePlace(existing)
+		if err := base.unschedule(tx); err != nil {
+			return err
+		}
 		return tx.Model(existing).UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error
 	})
 	if err != nil {

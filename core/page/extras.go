@@ -255,12 +255,12 @@ func removeMarked(db *gorm.DB) error {
 	return nil
 }
 
-// MigrateExtras migrates the tables of the registered page types, drafts, previews and
-// reviews, and their views. On PostgreSQL that is one step for the servers that are running already.
+// MigrateExtras migrates the tables of the registered page types, drafts, previews, reviews
+// and schedules, and their views. On PostgreSQL that is one step for the servers that are running already.
 func MigrateExtras(db *gorm.DB) error {
 	tables := func(db *gorm.DB) error {
-		if err := migrate.Tables(db, &pageDraft{}, &preview{}, &Review{}); err != nil {
-			return fmt.Errorf("page: migrating drafts, previews and reviews: %w", err)
+		if err := migrate.Tables(db, &pageDraft{}, &preview{}, &Review{}, &Schedule{}); err != nil {
+			return fmt.Errorf("page: migrating drafts, previews, reviews and schedules: %w", err)
 		}
 		for ct, model := range AllExtrasModels() {
 			if err := migrate.Tables(db.Table(ExtrasTableName(ct)), model); err != nil {

@@ -2,7 +2,6 @@ package page
 
 import (
 	"context"
-	"errors"
 
 	"gorm.io/gorm"
 
@@ -32,13 +31,13 @@ func (s *Store) DiscardDraft(ctx context.Context, p PageInterface, by uint, when
 		if err := tx.Model(stored).UpdateColumn("has_unpublished_changes", false).Error; err != nil {
 			return err
 		}
-		if _, err := decideReview(tx, base.ID, ReviewWithdrawn, by, ""); err != nil && !errors.Is(err, errNotWaiting) {
-			return err
-		}
-		if err := reviewsOf(tx, base.ID, ReviewRejected).Update("status", ReviewWithdrawn).Error; err != nil {
+		if err := settleReviews(tx, base.ID, ReviewWithdrawn, by); err != nil {
 			return err
 		}
 		if err := deletePreviews(tx, base.ID); err != nil {
+			return err
+		}
+		if err := stored.unschedule(tx); err != nil {
 			return err
 		}
 		content, err := contentOf(ctx, tx, live)
