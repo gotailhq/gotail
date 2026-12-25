@@ -174,10 +174,7 @@ func UseDefaultCache(c cache.Cache) { defaultGens.Store(cache.NewGenerations(c))
 
 // NewStore returns a group store on db. en may be nil.
 func NewStore(db *gorm.DB, en *Enforcer) *Store {
-	s := &Store{db: db, en: en}
-	if g := defaultGens.Load(); g != nil {
-		s.gens = g
-	}
+	s := &Store{db: db, en: en, gens: defaultGens.Load()}
 	if en != nil {
 		en.refresh = func() { s.WatchPolicies(context.Background()) }
 	}
@@ -491,17 +488,5 @@ func (s *Store) permissionsByRole() (map[string][]Perm, error) {
 
 // uniquePermissions returns the known permissions that are in perms, each once, in catalog order.
 func uniquePermissions(perms []Perm) []Perm {
-	want := map[Perm]bool{}
-	for _, p := range perms {
-		if IsPermission(p.Key()) {
-			want[p] = true
-		}
-	}
-	out := make([]Perm, 0, len(want))
-	for _, p := range AllPermissions() {
-		if want[p] {
-			out = append(out, p)
-		}
-	}
-	return out
+	return slices.DeleteFunc(AllPermissions(), func(p Perm) bool { return !slices.Contains(perms, p) })
 }

@@ -71,9 +71,10 @@ func TestASecondSite(t *testing.T) {
 		t.Errorf("example.com/cart = %d, want 404", w.Code)
 	}
 
-	page.UseDefaultDB(db)
-	page.SetDefaultBaseURL("https://example.com")
-	t.Cleanup(page.ResetDefaults)
+	pages := page.NewStore(db)
+	pages.SetBaseURL("https://example.com")
+	page.UseDefaultStore(pages)
+	t.Cleanup(func() { page.UseDefaultStore(nil) })
 	for _, tc := range []struct {
 		site   page.Site
 		target *page.BasePage

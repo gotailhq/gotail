@@ -156,7 +156,7 @@ func (n *numberInstance) RenderPublic(_ context.Context) (template.HTML, error) 
 }
 
 func (n *numberInstance) Describe() streamfield.BlockView {
-	v := metaView(n, "number")
+	v := streamfield.ViewOf(n, "number")
 	if n.kind == NumberDecimal {
 		v.Kind = "decimal"
 	}
@@ -172,9 +172,5 @@ func (n *numberInstance) Describe() streamfield.BlockView {
 // RegisterNumberBlock registers a number block with declared bounds, like a model
 // field's gotail:"min=0,max=5,step=0.01" tag.
 func RegisterNumberBlock(typeID string, kind numberKind, p NumberParams) streamfield.Block {
-	inst := &numberInstance{TypeID: typeID, kind: kind, Params: p}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &numberInstance{TypeID: typeID, kind: kind, Params: p}
-	})
-	return inst
+	return streamfield.RegisterBlock(&numberInstance{TypeID: typeID, kind: kind, Params: p})
 }

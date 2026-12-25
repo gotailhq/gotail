@@ -51,7 +51,7 @@ func (p BasePage) livePagesAt(around func(root, path Path) []Path) ([]PageInterf
 	wanted := around(p.urlSource().root, p.Path)
 	others := func() []Path {
 		all := slices.Clone(wanted)
-		for _, path := range together.Listed(*defaultDB.Load(), p.TableName(), p.Path) {
+		for _, path := range together.Listed(defaultStore.Load().db, p.TableName(), p.Path) {
 			all = append(all, around(defaultURLBase(path).root, path)...)
 		}
 		return all
@@ -93,7 +93,7 @@ func (p BasePage) Site() (site SiteTree) {
 
 // FindLive is the page with an ID, of its own type, or nil when it is not online.
 func FindLive(ctx context.Context, id uint) (PageInterface, error) {
-	others := func() []uint { return together.Listed(*defaultDB.Load(), BasePage{}.TableName(), id) }
+	others := func() []uint { return together.Listed(defaultStore.Load().db, BasePage{}.TableName(), id) }
 	return shownPage(ctx, id, others, func(ids []uint) (map[uint]PageInterface, error) {
 		found, err := livePages(func(q *gorm.DB) *gorm.DB { return q.Where("id IN ?", ids) })
 		byID := make(map[uint]PageInterface, len(found))
@@ -107,11 +107,11 @@ func FindLive(ctx context.Context, id uint) (PageInterface, error) {
 // shownPage returns what read finds for a key, or nil. Other visitors may get the same page, so
 // each one has a copy, with blocks that know what ctx does.
 func shownPage[Key comparable](ctx context.Context, key Key, others func() []Key, read func(keys []Key) (map[Key]PageInterface, error)) (PageInterface, error) {
-	db, table := defaultDB.Load(), BasePage{}.TableName()
-	if db == nil {
+	store, table := defaultStore.Load(), BasePage{}.TableName()
+	if store == nil {
 		return nil, nil
 	}
-	shared, ok, err := together.Find(*db, table, key, others, table, "page", read)
+	shared, ok, err := together.Find(store.db, table, key, others, table, "page", read)
 	if !ok {
 		return nil, err
 	}
@@ -152,18 +152,14 @@ func showOn(ctx context.Context, pages []PageInterface) {
 }
 
 func livePages(which func(q *gorm.DB) *gorm.DB) ([]PageInterface, error) {
-	db := defaultDB.Load()
-	if db == nil {
+	store := defaultStore.Load()
+	if store == nil {
 		return nil, nil
 	}
 	var bases []BasePage
-	if err := which((*db).Model(&BasePage{}).Where("live = ?", true)).Find(&bases).Error; err != nil {
+	if err := which(store.db.Model(&BasePage{}).Where("live = ?", true)).Find(&bases).Error; err != nil {
 		return nil, err
 	}
-	if sites := defaultSiteTable(); sites != nil {
-		for i, p := range bases {
-			bases[i].urlBase = sites.urlBaseOf(p.Path)
-		}
-	}
-	return MaterializePages(context.Background(), *db, bases)
+	store.stampURLs(context.Background(), bases)
+	return MaterializePages(context.Background(), store.db, bases)
 }

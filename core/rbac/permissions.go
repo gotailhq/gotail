@@ -240,9 +240,6 @@ func IsPermission(key string) bool {
 
 // SplitPerm splits a permission key like "page:create" into ("page", "create").
 func SplitPerm(perm string) (obj, act string) {
-	i := strings.IndexByte(perm, ':')
-	if i < 0 {
-		return perm, ""
-	}
-	return perm[:i], perm[i+1:]
+	obj, act, _ = strings.Cut(perm, ":")
+	return obj, act
 }

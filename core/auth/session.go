@@ -101,12 +101,10 @@ func tokenHash(token string) string {
 }
 
 // randomToken returns a URL-safe random token (32 bytes hex).
-func randomToken() (string, error) {
+func randomToken() string {
 	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("auth: generating session token: %w", err)
-	}
-	return hex.EncodeToString(buf), nil
+	rand.Read(buf) // never fails
+	return hex.EncodeToString(buf)
 }
 
 // Create starts a session for an account and returns its cookie token. A remembered one
@@ -116,10 +114,7 @@ func (s *Store) Create(userID uint, remember bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("auth: reading the account: %w", err)
 	}
-	token, err := randomToken()
-	if err != nil {
-		return "", err
-	}
+	token := randomToken()
 	row := sessionRow{
 		TokenHash:  tokenHash(token),
 		UserID:     userID,

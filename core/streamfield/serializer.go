@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 
 	"gotail.org/internal/samejson"
@@ -31,17 +32,9 @@ func (s Schema[T]) Value() (driver.Value, error) {
 }
 
 func (s Schema[T]) canonicalItems() []TypedBlock {
-	if s.Items == nil {
-		return nil
-	}
-	out := make([]TypedBlock, len(s.Items))
-	copy(out, s.Items)
-	for i := range out {
-		if b, ok := blockOf(s.allowedBlocks(), out[i].Type); ok {
-			out[i].Value = FlatPayload(b, out[i].Value)
-		}
-	}
-	return out
+	s.Items = slices.Clone(s.Items)
+	s.Rewrite(FlatPayload)
+	return s.Items
 }
 
 // Scan loads a stored stream, with the blocks that are no longer allowed. Validate refuses those.
@@ -83,7 +76,7 @@ func (s *Schema[T]) fromText(raw []byte) ([]TypedBlock, bool) {
 	text := string(raw)
 	_ = json.Unmarshal(raw, &text) // it is raw in a text column, and a string in JSON
 	for _, kind := range []string{"rich_text", "textarea", "text"} {
-		for _, b := range s.allowedBlocks() {
+		for _, b := range s.AllowedBlocks() {
 			if DescribeBlock(b).Kind != kind {
 				continue
 			}

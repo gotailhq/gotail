@@ -254,14 +254,8 @@ func ValidateURL(raw string) error {
 	if raw == "" {
 		return invalid("A URL is required.")
 	}
-	if raw == "#" {
+	if raw == "#" || strings.HasPrefix(raw, "/") {
 		return nil
-	}
-	if strings.HasPrefix(raw, "//") {
-		return nil // protocol-relative, resolved by the client
-	}
-	if strings.HasPrefix(raw, "/") {
-		return nil // site-relative path
 	}
 	u, err := url.Parse(raw)
 	if err != nil || !u.IsAbs() || u.Host == "" {
@@ -292,14 +286,5 @@ func NormalizePath(p string) string {
 	if text, err := url.PathUnescape(p); err == nil && utf8.ValidString(text) && !strings.Contains(text, "\x00") {
 		p = text
 	}
-	parts := make([]string, 0, 4)
-	for _, seg := range strings.Split(p, "/") {
-		if seg != "" {
-			parts = append(parts, seg)
-		}
-	}
-	if len(parts) == 0 {
-		return "/"
-	}
-	return "/" + strings.Join(parts, "/")
+	return "/" + strings.Join(strings.FieldsFunc(p, func(r rune) bool { return r == '/' }), "/")
 }

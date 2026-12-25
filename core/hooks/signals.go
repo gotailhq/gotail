@@ -1,6 +1,9 @@
 package hooks
 
-import "context"
+import (
+	"context"
+	"reflect"
+)
 
 // BeforeSave runs before a model is created or updated. An error refuses the save and
 // goes back to the editor.
@@ -31,23 +34,8 @@ func AfterUnpublish[T any](fn func(ctx context.Context, p T) error, models ...Mo
 // AfterMove runs after a page's URL has changed, by a move or a new slug, with the old
 // and the new URL. It does not run for the pages below it.
 func AfterMove[T any](fn func(ctx context.Context, p T, from, to string) error, models ...Model) {
-	name, arg := "AfterMove", subjectType(fn)
-	requireModel(name, arg)
-	narrowed := narrow(name, arg, models)
-	file(HookAfterMove, entry{
-		match: func(args []any) bool { return len(args) > 0 && narrowed(args[0]) },
-		call: func(ctx context.Context, args []any) error {
-			if len(args) < 3 {
-				return nil
-			}
-			p, ok := subjectArgument[T](args[0])
-			if !ok {
-				return nil
-			}
-			from, _ := args[1].(string)
-			to, _ := args[2].(string)
-			return fn(ctx, p, from, to)
-		},
+	on("AfterMove", HookAfterMove, models, func(ctx context.Context, p T, more []any) error {
+		return fn(ctx, p, more[0].(string), more[1].(string))
 	})
 }
 
@@ -74,39 +62,25 @@ func AfterSendBack[T any](fn func(ctx context.Context, p T, r Review) error, mod
 	reviewed("AfterSendBack", HookAfterSendBack, fn, models)
 }
 
-func reviewed[T any](name string, hookType HookType, fn func(context.Context, T, Review) error, models []Model) {
-	arg := subjectType(fn)
-	requireModel(name, arg)
-	narrowed := narrow(name, arg, models)
-	file(hookType, entry{
-		match: func(args []any) bool { return len(args) > 1 && narrowed(args[0]) },
-		call: func(ctx context.Context, args []any) error {
-			p, ok := subjectArgument[T](args[0])
-			review, known := args[1].(Review)
-			if !ok || !known {
-				return nil
-			}
-			return fn(ctx, p, review)
-		},
-	})
+func reviewed[T any](name string, event HookType, fn func(context.Context, T, Review) error, models []Model) {
+	on(name, event, models, func(ctx context.Context, p T, more []any) error { return fn(ctx, p, more[0].(Review)) })
 }
 
-// generic files one handler for one event.
-func generic[T any](name string, hookType HookType, fn func(context.Context, T) error, models []Model) {
-	arg := subjectType(fn)
+func generic[T any](name string, event HookType, fn func(context.Context, T) error, models []Model) {
+	on(name, event, models, func(ctx context.Context, m T, _ []any) error { return fn(ctx, m) })
+}
+
+// on registers a handler for one event. more is what Fire got behind the model.
+func on[T any](name string, event HookType, models []Model, call func(ctx context.Context, m T, more []any) error) {
+	arg := reflect.TypeFor[T]()
 	requireModel(name, arg)
-	narrowed := narrow(name, arg, models)
-	file(hookType, entry{
-		match: func(args []any) bool { return len(args) > 0 && narrowed(args[0]) },
-		call: func(ctx context.Context, args []any) error {
-			if len(args) == 0 {
-				return nil
-			}
-			m, ok := subjectArgument[T](args[0])
-			if !ok {
-				return nil
-			}
-			return fn(ctx, m)
-		},
+	wanted := narrow(name, arg, models)
+	mu.Lock()
+	defer mu.Unlock()
+	registry[event] = append(registry[event], func(ctx context.Context, model any, more []any) error {
+		if m, ok := subjectArgument[T](model); ok && wanted(model) {
+			return call(ctx, m, more)
+		}
+		return nil
 	})
 }

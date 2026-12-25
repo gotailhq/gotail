@@ -2,176 +2,117 @@ package blocks
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"gotail.org/core/page"
 	"gotail.org/core/streamfield"
 )
 
-// pageChooserInstance is a registered page chooser. Its configuration is unexported,
-// so json.Unmarshal cannot overwrite it from a stored payload.
+// pageChooserInstance is a PageChooserBlock for published pages of some types.
 type pageChooserInstance struct {
-	PageID uint `json:"page_id"`
-
-	typeID  string
-	allowed streamfield.Constraints
-	shownAs string // allowed types, for the block picker's wording
+	PageChooserBlock
+	typeID string
+	types  []string // content types, empty for any page
 }
 
-func (p *pageChooserInstance) Type() string                         { return p.typeID }
-func (p *pageChooserInstance) ScalarKey() string                    { return "page_id" }
-func (p *pageChooserInstance) Constraints() streamfield.Constraints { return p.allowed }
+func (p *pageChooserInstance) Type() string { return p.typeID }
 func (p *pageChooserInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{
-		Label:       chooserLabel("Page Chooser", p.shownAs),
-		Icon:        "link",
-		Description: chooserDescription("Link to a page", p.shownAs),
-		Category:    "Chooser",
-	}
+	return onlyFor(p.PageChooserBlock.Meta(), p.types)
 }
-
-// Validate checks nothing, because it has no database to look the page up in. The
-// picker and the render path enforce the constraint.
-func (p *pageChooserInstance) Validate() error { return nil }
 
 func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if p.PageID != 0 {
-		if err := p.check(ctx); err != nil {
-			return "", refusal(err)
-		}
+	if ok, err := p.accepts(ctx); !ok {
+		return "", err
 	}
-	return PageChooserBlock{p.PageID}.RenderPublic(ctx)
+	return p.PageChooserBlock.RenderPublic(ctx)
 }
 
-// check verifies the reference against the allowed types and the publish rule. It
-// allows everything if the application installed no resolver.
-func (p *pageChooserInstance) check(ctx context.Context) error {
+// accepts reports whether the page may be shown: it may have been taken offline since.
+func (p *pageChooserInstance) accepts(ctx context.Context) (bool, error) {
 	info := streamfield.ResolversFrom(ctx).PageInfo
-	if info == nil {
-		return nil
+	if p.PageID == 0 || len(p.types) == 0 || info == nil {
+		return true, nil
 	}
 	contentType, live, err := info(ctx, p.PageID)
-	if err != nil {
-		return err
+	switch {
+	case err != nil:
+		return false, err
+	case !live:
+		return refuse(p.typeID, "page #%d, which is not published", p.PageID)
+	case !slices.Contains(p.types, contentType):
+		return refuse(p.typeID, "page #%d of type %q, which it does not allow (%s)", p.PageID, contentType, strings.Join(p.types, ", "))
 	}
-	if p.allowed.LiveOnly && !live {
-		logRefusal(p.typeID, fmt.Sprintf("page #%d, which is not published", p.PageID))
-		return errRefused
-	}
-	if !p.allowed.AllowsPageType(contentType) {
-		logRefusal(p.typeID, fmt.Sprintf("page #%d of type %q, which it does not allow (%s)",
-			p.PageID, contentType, strings.Join(p.allowed.PageTypes, ", ")))
-		return errRefused
-	}
-	return nil
+	return true, nil
 }
 
-// documentChooserInstance is a document chooser restricted to some file extensions.
+// documentChooserInstance is a DocumentChooserBlock for some file extensions.
 type documentChooserInstance struct {
-	DocumentID uint `json:"document_id"`
-
-	typeID  string
-	allowed streamfield.Constraints
-	shownAs string
+	DocumentChooserBlock
+	typeID     string
+	extensions []string
 }
 
-func (d *documentChooserInstance) Type() string                         { return d.typeID }
-func (d *documentChooserInstance) ScalarKey() string                    { return "document_id" }
-func (d *documentChooserInstance) Constraints() streamfield.Constraints { return d.allowed }
+func (d *documentChooserInstance) Type() string { return d.typeID }
 func (d *documentChooserInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{
-		Label:       chooserLabel("Document Chooser", d.shownAs),
-		Icon:        "file",
-		Description: chooserDescription("Downloadable document", d.shownAs),
-		Category:    "Chooser",
-	}
+	return onlyFor(d.DocumentChooserBlock.Meta(), d.extensions)
 }
-func (d *documentChooserInstance) Validate() error { return nil }
 
 func (d *documentChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if d.DocumentID != 0 {
-		if err := d.check(ctx); err != nil {
-			return "", refusal(err)
-		}
+	if ok, err := d.accepts(ctx); !ok {
+		return "", err
 	}
-	return DocumentChooserBlock{d.DocumentID}.RenderPublic(ctx)
+	return d.DocumentChooserBlock.RenderPublic(ctx)
 }
 
-// check verifies the reference against the allowed extensions.
-func (d *documentChooserInstance) check(ctx context.Context) error {
-	if len(d.allowed.DocumentTypes) == 0 {
-		return nil
-	}
-	types := streamfield.ResolversFrom(ctx).DocumentType
-	if types == nil {
-		return nil
-	}
-	mime, err := types(ctx, d.DocumentID)
-	if err != nil {
-		return err
-	}
-	if !d.allowed.AllowsDocumentExt(streamfield.ExtOfMime(mime)) {
-		logRefusal(d.typeID, fmt.Sprintf("document #%d (%s), which it does not allow (%s)",
-			d.DocumentID, mime, strings.Join(d.allowed.DocumentTypes, ", ")))
-		return errRefused
-	}
-	return nil
+func (d *documentChooserInstance) accepts(ctx context.Context) (bool, error) {
+	return acceptsFile(ctx, d.typeID, "document", d.DocumentID, d.extensions, streamfield.ResolversFrom(ctx).DocumentType)
 }
 
-// imageChooserInstance is an image chooser restricted to some image formats.
+// imageChooserInstance is an ImageChooserBlock for some image formats.
 type imageChooserInstance struct {
-	ImageID uint `json:"image_id"`
-
+	ImageChooserBlock
 	typeID  string
-	allowed streamfield.Constraints
-	shownAs string
+	formats []string
 }
 
-func (i *imageChooserInstance) Type() string                         { return i.typeID }
-func (i *imageChooserInstance) ScalarKey() string                    { return "image_id" }
-func (i *imageChooserInstance) Constraints() streamfield.Constraints { return i.allowed }
+func (i *imageChooserInstance) Type() string { return i.typeID }
 func (i *imageChooserInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{
-		Label:       chooserLabel("Image Chooser", i.shownAs),
-		Icon:        "image",
-		Description: chooserDescription("Image from the media library", i.shownAs),
-		Category:    "Chooser",
-	}
+	return onlyFor(i.ImageChooserBlock.Meta(), i.formats)
 }
-func (i *imageChooserInstance) Validate() error { return nil }
 
 func (i *imageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if i.ImageID != 0 {
-		if err := i.check(ctx); err != nil {
-			return "", refusal(err)
-		}
+	if ok, err := i.accepts(ctx); !ok {
+		return "", err
 	}
-	return ImageChooserBlock{i.ImageID}.RenderPublic(ctx)
+	return i.ImageChooserBlock.RenderPublic(ctx)
 }
 
-// check verifies the reference against the allowed formats.
-func (i *imageChooserInstance) check(ctx context.Context) error {
-	if len(i.allowed.ImageTypes) == 0 {
-		return nil
+func (i *imageChooserInstance) accepts(ctx context.Context) (bool, error) {
+	return acceptsFile(ctx, i.typeID, "image", i.ImageID, i.formats, streamfield.ResolversFrom(ctx).ImageType)
+}
+
+func acceptsFile(ctx context.Context, typeID, what string, id uint, allowed []string, mimeOf func(context.Context, uint) (string, error)) (bool, error) {
+	if id == 0 || len(allowed) == 0 || mimeOf == nil {
+		return true, nil
 	}
-	types := streamfield.ResolversFrom(ctx).ImageType
-	if types == nil {
-		return nil
-	}
-	mime, err := types(ctx, i.ImageID)
+	mime, err := mimeOf(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !i.allowed.AllowsImageExt(streamfield.ExtOfMime(mime)) {
-		logRefusal(i.typeID, fmt.Sprintf("image #%d (%s), which it does not allow (%s)",
-			i.ImageID, mime, strings.Join(i.allowed.ImageTypes, ", ")))
-		return errRefused
+	if !slices.Contains(allowed, streamfield.CanonicalExt(streamfield.ExtOfMime(mime))) {
+		return refuse(typeID, "%s #%d (%s), which it does not allow (%s)", what, id, mime, strings.Join(allowed, ", "))
 	}
-	return nil
+	return true, nil
+}
+
+// refuse logs why nothing is shown. It is no error: one stale reference does not fail the page.
+func refuse(typeID, reason string, args ...any) (bool, error) {
+	slog.Error("gotail: streamfield: nothing rendered", "block", typeID, "reason", fmt.Sprintf(reason, args...))
+	return false, nil
 }
 
 // RegisterPageChooser registers a page chooser that accepts only published pages of
@@ -184,52 +125,26 @@ func (i *imageChooserInstance) check(ctx context.Context) error {
 // accept, because a stored block holds only its type and an id. A stored reference that is
 // no longer allowed renders nothing and is logged.
 func RegisterPageChooser(typeID string, protos ...page.PageInterface) streamfield.Block {
-	types := make([]string, 0, len(protos))
+	var types []string
 	for _, proto := range protos {
 		if proto == nil {
 			panic("blocks: RegisterPageChooser(" + typeID + ") got a nil page prototype")
 		}
 		types = append(types, proto.ContentType())
 	}
-	inst := &pageChooserInstance{
-		typeID:  typeID,
-		allowed: streamfield.Constraints{PageTypes: types, LiveOnly: len(types) > 0},
-		shownAs: describeTypes(types),
-	}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &pageChooserInstance{typeID: typeID, allowed: inst.allowed, shownAs: inst.shownAs}
-	})
-	return inst
+	return streamfield.RegisterBlock(&pageChooserInstance{typeID: typeID, types: types})
 }
 
 // RegisterDocumentChooser registers a document chooser restricted to the given
 // extensions, such as "pdf". With no extensions it accepts any document.
 func RegisterDocumentChooser(typeID string, extensions ...string) streamfield.Block {
-	exts := normalizeList(extensions)
-	inst := &documentChooserInstance{
-		typeID:  typeID,
-		allowed: streamfield.Constraints{DocumentTypes: exts},
-		shownAs: describeTypes(exts),
-	}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &documentChooserInstance{typeID: typeID, allowed: inst.allowed, shownAs: inst.shownAs}
-	})
-	return inst
+	return streamfield.RegisterBlock(&documentChooserInstance{typeID: typeID, extensions: normalizeList(extensions)})
 }
 
 // RegisterImageChooser registers an image chooser restricted to the given formats,
 // such as "jpeg". With no formats it accepts any image.
 func RegisterImageChooser(typeID string, formats ...string) streamfield.Block {
-	exts := normalizeList(formats)
-	inst := &imageChooserInstance{
-		typeID:  typeID,
-		allowed: streamfield.Constraints{ImageTypes: exts},
-		shownAs: describeTypes(exts),
-	}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &imageChooserInstance{typeID: typeID, allowed: inst.allowed, shownAs: inst.shownAs}
-	})
-	return inst
+	return streamfield.RegisterBlock(&imageChooserInstance{typeID: typeID, formats: normalizeList(formats)})
 }
 
 // normalizeList returns the extensions in canonical spelling, without empty ones. It takes "image/png"
@@ -248,54 +163,24 @@ func normalizeList(in []string) []string {
 	return out
 }
 
-// describeTypes renders an allowed set for the block picker: "PDF", "JPEG or PNG".
-func describeTypes(items []string) string {
-	if len(items) == 0 {
-		return ""
+// onlyFor adds what a chooser accepts to its wording: "Page Chooser (JPEG or PNG)".
+func onlyFor(m streamfield.BlockMeta, allowed []string) streamfield.BlockMeta {
+	if len(allowed) == 0 {
+		return m
 	}
-	labels := make([]string, 0, len(items))
-	for _, item := range items {
-		labels = append(labels, readableType(item))
+	names := make([]string, len(allowed))
+	for i, name := range allowed {
+		if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
+			names[i] = name[dot+1:] // "ProductPage"
+		} else {
+			names[i] = strings.ToUpper(name) // "PDF"
+		}
 	}
-	if len(labels) == 1 {
-		return labels[0]
+	only := names[0]
+	if last := len(names) - 1; last > 0 {
+		only = strings.Join(names[:last], ", ") + " or " + names[last]
 	}
-	return strings.Join(labels[:len(labels)-1], ", ") + " or " + labels[len(labels)-1]
-}
-
-// readableType spells one constraint for a reader: "PDF", "ProductPage".
-func readableType(s string) string {
-	if i := strings.LastIndexByte(s, '.'); i >= 0 {
-		return s[i+1:]
-	}
-	return strings.ToUpper(s)
-}
-
-func chooserLabel(base, restriction string) string {
-	if restriction == "" {
-		return base
-	}
-	return base + " (" + restriction + ")"
-}
-
-func chooserDescription(base, restriction string) string {
-	if restriction == "" {
-		return base
-	}
-	return base + " — only " + restriction
-}
-
-// logRefusal logs a reference its block no longer allows.
-func logRefusal(typeID, detail string) {
-	slog.Error("gotail: streamfield: nothing rendered", "block", typeID, "reason", detail)
-}
-
-var errRefused = errors.New("block reference is outside the block's constraints")
-
-// refusal drops errRefused, so that one stale reference does not fail the whole page.
-func refusal(err error) error {
-	if errors.Is(err, errRefused) {
-		return nil
-	}
-	return err
+	m.Label += " (" + only + ")"
+	m.Description += " — only " + only
+	return m
 }

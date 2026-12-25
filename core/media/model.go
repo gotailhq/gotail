@@ -60,14 +60,6 @@ func RegisterDocumentModel(m DocumentModel) {
 	documentModel.Store(&m)
 }
 
-// elemType strips the pointer from a model registered as one.
-func elemType(t reflect.Type) reflect.Type {
-	if t.Kind() == reflect.Pointer {
-		return t.Elem()
-	}
-	return t
-}
-
 // ImagePrototype is the registered image model.
 func ImagePrototype() ImageModel {
 	if m := imageModel.Load(); m != nil {
@@ -92,10 +84,10 @@ func DocumentTable() string { return DocumentPrototype().TableName() }
 
 // NewImage allocates an empty image of the registered model.
 func NewImage() ImageModel {
-	return reflect.New(elemType(reflect.TypeOf(ImagePrototype()))).Interface().(ImageModel)
+	return reflect.New(reflect.TypeOf(ImagePrototype()).Elem()).Interface().(ImageModel)
 }
 
 // NewDocument allocates an empty document of the registered model.
 func NewDocument() DocumentModel {
-	return reflect.New(elemType(reflect.TypeOf(DocumentPrototype()))).Interface().(DocumentModel)
+	return reflect.New(reflect.TypeOf(DocumentPrototype()).Elem()).Interface().(DocumentModel)
 }

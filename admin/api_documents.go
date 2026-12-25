@@ -51,7 +51,7 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, H{"documents": []documentRow{row}, "total": 1, "page": 1, "per_page": 1})
 		return
 	}
-	docs, total, err := s.Media.DocumentsPage(r.Context(), media.DocumentFilter{
+	docs, total, err := s.Media.DocumentsPage(r.Context(), media.LibraryFilter{
 		Query:  p.Query,
 		Mimes:  mimesForFormats(formats),
 		Limit:  p.PerPage,

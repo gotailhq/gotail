@@ -10,14 +10,24 @@ import (
 // Validate checks that every item is an allowed type and valid, and that each type
 // respects its MinCount and MaxCount.
 func (s Schema[T]) Validate() error {
-	if err := ValidateItems(s.allowedBlocks(), s.Items); err != nil {
+	if err := ValidateItems(s.AllowedBlocks(), s.Items); err != nil {
 		return err
 	}
 	counts := map[string]int{}
 	for _, item := range s.Items {
 		counts[item.Type]++
 	}
-	return s.checkCounts(counts)
+	for _, b := range s.AllowedBlocks() {
+		meta := b.Meta()
+		n := counts[b.Type()]
+		if meta.MinCount > 0 && n < meta.MinCount {
+			return fmt.Errorf("the number of “%s” blocks is %d, and the minimum is %d", meta.Label, n, meta.MinCount)
+		}
+		if meta.MaxCount > 0 && n > meta.MaxCount {
+			return fmt.Errorf("the number of “%s” blocks is %d, and the maximum is %d", meta.Label, n, meta.MaxCount)
+		}
+	}
+	return nil
 }
 
 // ValidateItems checks that every item is allowed and valid. Its errors are for editors.
@@ -36,7 +46,7 @@ func ValidateItems(allowed []Block, items []TypedBlock) error {
 
 // KeepValid leaves out the blocks that Validate refuses, such as one that has only just been
 // added. It is for showing a stream that somebody is still writing.
-func (s *Schema[T]) KeepValid() { s.Items = ValidItems(s.allowedBlocks(), s.Items) }
+func (s *Schema[T]) KeepValid() { s.Items = ValidItems(s.AllowedBlocks(), s.Items) }
 
 // Unfinished is a block with others inside that can go on without the ones that are not valid.
 type Unfinished interface {
@@ -90,19 +100,4 @@ func ValidatePayload(declared Block, payload json.RawMessage) error {
 		return errors.New("the value is not a whole number")
 	}
 	return errors.New("the value is of the wrong kind")
-}
-
-// checkCounts enforces MinCount/MaxCount per allowed block type.
-func (s Schema[T]) checkCounts(counts map[string]int) error {
-	for _, b := range s.allowedBlocks() {
-		meta := b.Meta()
-		n := counts[b.Type()]
-		if meta.MinCount > 0 && n < meta.MinCount {
-			return fmt.Errorf("the number of “%s” blocks is %d, and the minimum is %d", meta.Label, n, meta.MinCount)
-		}
-		if meta.MaxCount > 0 && n > meta.MaxCount {
-			return fmt.Errorf("the number of “%s” blocks is %d, and the maximum is %d", meta.Label, n, meta.MaxCount)
-		}
-	}
-	return nil
 }

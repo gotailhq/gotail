@@ -15,7 +15,6 @@ type Memory struct {
 	values map[string]*memEntry
 	order  *list.List // keys, least recently used first
 	max    int
-	now    func() time.Time // replaceable, so a test can age a ttl
 }
 
 // maxValues is the default limit of a Memory.
@@ -34,7 +33,6 @@ func NewMemory() *Memory {
 		values: map[string]*memEntry{},
 		order:  list.New(),
 		max:    maxValues,
-		now:    time.Now,
 	}
 }
 
@@ -47,7 +45,7 @@ func (m *Memory) Get(_ context.Context, key string) ([]byte, bool, error) {
 	if !ok {
 		return nil, false, nil
 	}
-	if !e.expires.IsZero() && !m.now().Before(e.expires) {
+	if !e.expires.IsZero() && !time.Now().Before(e.expires) {
 		m.removeLocked(key, e)
 		return nil, false, nil
 	}
@@ -77,20 +75,10 @@ func (m *Memory) Incr(_ context.Context, key string) (int64, error) {
 	return n, nil
 }
 
-// Delete removes a value or a counter.
-func (m *Memory) Delete(_ context.Context, key string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if e, ok := m.values[key]; ok {
-		m.removeLocked(key, e)
-	}
-	return nil
-}
-
 func (m *Memory) storeLocked(key string, value []byte, ttl time.Duration, counter bool) {
 	var expires time.Time
 	if ttl > 0 {
-		expires = m.now().Add(ttl)
+		expires = time.Now().Add(ttl)
 	}
 	if e, ok := m.values[key]; ok {
 		e.value, e.expires, e.counter = value, expires, counter
@@ -104,10 +92,8 @@ func (m *Memory) storeLocked(key string, value []byte, ttl time.Duration, counte
 // cullLocked drops the least recently used values, never counters, down to the limit.
 func (m *Memory) cullLocked() {
 	for e := m.order.Front(); e != nil && len(m.values) > m.max; {
-		key := e.Value.(string)
-		next := e.Next()
-		entry, ok := m.values[key]
-		if ok && !entry.counter {
+		key, next := e.Value.(string), e.Next()
+		if entry := m.values[key]; !entry.counter {
 			m.removeLocked(key, entry)
 		}
 		e = next
@@ -116,20 +102,7 @@ func (m *Memory) cullLocked() {
 
 func (m *Memory) removeLocked(key string, e *memEntry) {
 	delete(m.values, key)
-	if e.elem != nil {
-		m.order.Remove(e.elem)
-	}
-}
-
-// SetClock replaces the clock, so a test can age a ttl without sleeping.
-func (m *Memory) SetClock(now func() time.Time) *Memory {
-	if now == nil {
-		return m
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.now = now
-	return m
+	m.order.Remove(e.elem)
 }
 
 // SetMaxValues changes how many entries are held before culling.

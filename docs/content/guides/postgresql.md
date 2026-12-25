@@ -123,7 +123,7 @@ Several copies of your program can work on one database. When you start a new ve
 
 **Uploads.** Every server needs the same pictures. Put `media` on a disk that all of them see, or give the setting [Storage](../reference/configuration.md#storage) a type of yours that keeps files somewhere else. It has five methods: `Save`, `Get`, `Delete`, `URL` and `Exists`.
 
-**News.** Every server keeps finished pages in its own memory. When an editor publishes on one of them, the others show the page itself at once, but a list of pages, such as the front page, may be up to a minute old. If that is too long, give the setting [Cache](../reference/configuration.md#cache) something that all of them share, such as Redis. It has four methods: `Get`, `Set`, `Delete` and `Incr`.
+**News.** Every server keeps finished pages in its own memory. When an editor publishes on one of them, the others show the page itself at once, but a list of pages, such as the front page, may be up to a minute old. If that is too long, give the setting [Cache](../reference/configuration.md#cache) something that all of them share, such as Redis. It has three methods: `Get`, `Set` and `Incr`.
 
 ## Save it every night {#save-the-container-every-night data-for="docker"}
 

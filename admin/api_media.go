@@ -151,7 +151,7 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, H{"images": []mediaRow{row}, "total": 1, "page": 1, "per_page": 1})
 		return
 	}
-	imgs, total, err := s.Media.ImagesPage(r.Context(), media.ImageFilter{
+	imgs, total, err := s.Media.ImagesPage(r.Context(), media.LibraryFilter{
 		Query:  p.Query,
 		Mimes:  mimesForFormats(formats),
 		Limit:  p.PerPage,

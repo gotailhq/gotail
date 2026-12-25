@@ -288,8 +288,8 @@ func TestDeletingOneOfTwoIdenticalDocumentsKeepsTheOther(t *testing.T) {
 	if got := readStored(t, storage, second.File); got != "same" {
 		t.Errorf("the other document holds %q", got)
 	}
-	if name := store.TitleForFile(ctx, second.File); name != "b" {
-		t.Errorf("the file belongs to %q, want b", name)
+	if doc, err := store.GetDocument(ctx, second.ID); err != nil || doc.Title != "b" {
+		t.Errorf("the other document is %+v, %v", doc, err)
 	}
 	if ok, _ := storage.Exists(ctx, first.File); ok {
 		t.Errorf("%s outlived its document", first.File)
@@ -307,7 +307,7 @@ func TestDeletingARecordKeepsAFileAnotherRecordNames(t *testing.T) {
 	}
 	copied := *first
 	copied.ID = 0
-	if err := store.CreateImage(ctx, &copied); err != nil {
+	if err := store.SaveImage(ctx, &copied); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Delete(ctx, first.ID); err != nil {

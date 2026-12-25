@@ -11,7 +11,7 @@ import (
 
 	"gorm.io/gorm"
 	"gotail.org/core/cache"
-
+	"gotail.org/core/hooks"
 	"gotail.org/core/seo"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
@@ -40,11 +40,7 @@ type Store struct {
 }
 
 func NewStore(db *gorm.DB) *Store {
-	s := &Store{db: db}
-	if g := defaultGens.Load(); g != nil {
-		s.gens = g
-	}
-	return s
+	return &Store{db: db, gens: defaultGens.Load()}
 }
 
 // UseCache shares site changes with other instances through c.
@@ -86,18 +82,10 @@ func (s *Store) SetBaseURL(baseURL string) {
 
 func (s *Store) BaseURL() string { return s.baseURL }
 
-func (s *Store) stampURLBases(ctx context.Context, pages ...*BasePage) {
-	if len(pages) == 0 {
-		return
-	}
-	sites, err := s.siteTable(ctx)
-	if err != nil {
-		return
-	}
-	for _, p := range pages {
-		if p != nil {
-			p.urlBase = sites.urlBaseOf(p.Path)
-		}
+// stampURL tells p where its URL starts. If the sites cannot be read now, p.URL() tries again.
+func (s *Store) stampURL(ctx context.Context, p *BasePage) {
+	if sites, err := s.siteTable(ctx); err == nil {
+		p.urlBase = sites.urlBaseOf(p.Path)
 	}
 }
 
@@ -183,35 +171,14 @@ func checkFront(tx *gorm.DB, id uint) error {
 	return refusal.On("root_page", "The page %s would be at /%s, where GoTail itself is. Please give it another slug first.", hidden[0].Title, hidden[0].Slug)
 }
 
-// parentAllowsChildType reports whether parentCT accepts childCT. Unknown parents do.
-func parentAllowsChildType(parentCT, childCT string) bool {
-	proto, ok := LookupPageType(parentCT)
-	if !ok {
-		return true
+// fits reports whether a page of type child may be right below one of type parent. It may be
+// below an unknown type.
+func fits(child PageInterface, parent string) bool {
+	allows := func(types []string, contentType string) bool {
+		return len(types) == 0 || slices.Contains(types, contentType)
 	}
-	allowed := proto.AllowedChildTypes()
-	if len(allowed) == 0 {
-		return true
-	}
-	for _, a := range allowed {
-		if a == childCT {
-			return true
-		}
-	}
-	return false
-}
-
-func childAllowsParentType(p PageInterface, parentCT string) bool {
-	allowed := p.AllowedParentTypes()
-	if len(allowed) == 0 {
-		return true
-	}
-	for _, a := range allowed {
-		if a == parentCT {
-			return true
-		}
-	}
-	return false
+	above, ok := LookupPageType(parent)
+	return (!ok || allows(above.AllowedChildTypes(), child.ContentType())) && allows(child.AllowedParentTypes(), parent)
 }
 
 // change runs fn in a transaction that is the only one changing the pages.
@@ -252,7 +219,7 @@ func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.stampURLBases(ctx, p)
+	s.stampURL(ctx, p)
 	return p, nil
 }
 
@@ -280,7 +247,7 @@ func (s *Store) GetPageByPath(ctx context.Context, path Path) (*BasePage, error)
 	if err != nil {
 		return nil, err
 	}
-	s.stampURLBases(ctx, &p)
+	s.stampURL(ctx, &p)
 	return &p, nil
 }
 
@@ -334,23 +301,17 @@ func validateBase(base *BasePage) error {
 
 // CreatePage inserts p under parent, as its last child.
 func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterface) error {
-	base := p.GetBasePage()
-	if base == nil {
-		return errors.New("page: GetBasePage returned nil")
-	}
-	if !parentAllowsChildType(parent.ContentType, p.ContentType()) {
-		return refusePlace(p.ContentType(), parent)
-	}
-	if !childAllowsParentType(p, parent.ContentType) {
+	if !fits(p, parent.ContentType) {
 		return refusePlace(p.ContentType(), parent)
 	}
 
+	base := p.GetBasePage()
 	base.Path = parent.Path.ChildPath(base.Slug)
 	base.Depth = parent.Depth + 1
 	base.ContentType = p.ContentType()
 
 	// The hook may fill in the title or the slug, so both are checked after it.
-	if err := RunBeforeSave(ctx, p); err != nil {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
 		return err
 	}
 	if err := validateBase(base); err != nil {
@@ -380,8 +341,8 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		return err
 	}
 
-	s.stampURLBases(ctx, base)
-	RunAfterSave(s.hookContext(ctx), p)
+	s.stampURL(ctx, base)
+	hooks.Fire(s.hookContext(ctx), hooks.HookAfterSave, p)
 	return nil
 }
 
@@ -406,10 +367,7 @@ func (p *BasePage) takePlace(stored *BasePage) {
 // and Publish puts on the site.
 func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition) error {
 	base := p.GetBasePage()
-	if base == nil {
-		return errors.New("page: GetBasePage returned nil")
-	}
-	if err := RunBeforeSave(ctx, p); err != nil {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
 		return err
 	}
 	if err := validateBase(base); err != nil {
@@ -434,8 +392,8 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 	if renamed {
 		s.siteChanged(ctx)
 	}
-	s.stampURLBases(ctx, base)
-	RunAfterSave(s.hookContext(ctx), p)
+	s.stampURL(ctx, base)
+	hooks.Fire(s.hookContext(ctx), hooks.HookAfterSave, p)
 	if renamed {
 		s.reportMove(ctx, p, oldURL)
 	}
@@ -448,14 +406,14 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInterface, updates map[string]any) (renamed bool, err error) {
 	base := p.GetBasePage()
 	if !IsRoot(existing) && existing.Slug != base.Slug {
-		if err := checkPathFree(tx, parentPathOf(existing.Path).ChildPath(base.Slug)); err != nil {
+		path := parentPathOf(existing.Path).ChildPath(base.Slug)
+		if err := checkPathFree(tx, path); err != nil {
 			return false, err
 		}
-		if err := s.renameSubtreePaths(tx, existing, base.Slug); err != nil {
+		if err := rewriteSubtreePaths(tx, existing.Path, path, 0); err != nil {
 			return false, err
 		}
-		base.Path = existing.Path
-		renamed = true
+		base.Path, renamed = path, true
 	}
 	// A map, because Updates skips the zero values of a struct.
 	updates["title"] = base.Title
@@ -483,7 +441,7 @@ func (s *Store) urlOf(ctx context.Context, id uint) string {
 // reportMove runs the after_move hooks when p's URL is no longer oldURL.
 func (s *Store) reportMove(ctx context.Context, p PageInterface, oldURL string) {
 	if newURL := p.GetBasePage().URL(); newURL != oldURL {
-		RunAfterMove(s.hookContext(ctx), p, oldURL, newURL)
+		hooks.Fire(s.hookContext(ctx), hooks.HookAfterMove, p, oldURL, newURL)
 	}
 }
 
@@ -500,27 +458,14 @@ func seoColumns(s seo.SEOFields) map[string]any {
 	}
 }
 
-// renameSubtreePaths renames page's own path segment to newSlug in its whole subtree.
-func (s *Store) renameSubtreePaths(tx *gorm.DB, page *BasePage, newSlug string) error {
-	oldPath := string(page.Path)
-	newPath := string(parentPathOf(Path(oldPath)).ChildPath(newSlug))
-
-	if err := s.rewriteSubtreePaths(tx, oldPath, newPath, 0); err != nil {
-		return err
-	}
-	page.Path = Path(newPath)
-	return nil
-}
-
 // rewriteSubtreePaths replaces oldPrefix with newPrefix in the whole subtree and shifts
 // the depths by depthDelta.
-func (s *Store) rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix string, depthDelta int) error {
+func rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix Path, depthDelta int) error {
 	from := len(oldPrefix) + 1 // substr counts from 1, so this is just past the prefix
-	updates := map[string]any{"path": gorm.Expr("? || substr(path, ?)", newPrefix, from)}
-	if depthDelta != 0 {
-		updates["depth"] = gorm.Expr("depth + ?", depthDelta)
-	}
-	return subtreeWhere(tx.Model(&BasePage{}), Path(oldPrefix), true).Updates(updates).Error
+	return subtreeWhere(tx.Model(&BasePage{}), oldPrefix, true).Updates(map[string]any{
+		"path":  gorm.Expr("? || substr(path, ?)", newPrefix, from),
+		"depth": gorm.Expr("depth + ?", depthDelta),
+	}).Error
 }
 
 // Publish makes p's content the live version of the page. It replaces any draft, and ends
@@ -529,9 +474,6 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.P
 
 func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, also func(tx *gorm.DB) error) error {
 	base := p.GetBasePage()
-	if base == nil {
-		return errors.New("page: GetBasePage returned nil")
-	}
 	if err := validateBase(base); err != nil {
 		return err
 	}
@@ -565,8 +507,8 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 	base.HasUnpublishedChanges = false
 	base.LastPublishedAt = &now
 	s.siteChanged(ctx)
-	s.stampURLBases(ctx, base)
-	RunAfterPublish(s.hookContext(ctx), p)
+	s.stampURL(ctx, base)
+	hooks.Fire(s.hookContext(ctx), hooks.HookAfterPublish, p)
 	if renamed {
 		s.reportMove(ctx, p, oldURL)
 	}
@@ -576,9 +518,6 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 // Unpublish takes the page offline. A draft is kept for GetDraft.
 func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
-	if base == nil {
-		return errors.New("page: GetBasePage returned nil")
-	}
 	err := s.changePage(ctx, base.ID, nil, func(tx *gorm.DB, existing *BasePage) error {
 		base.takePlace(existing)
 		return tx.Model(existing).UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error
@@ -589,8 +528,8 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	base.Live = false
 	base.HasUnpublishedChanges = false
 	s.siteChanged(ctx)
-	s.stampURLBases(ctx, base)
-	RunAfterUnpublish(s.hookContext(ctx), p)
+	s.stampURL(ctx, base)
+	hooks.Fire(s.hookContext(ctx), hooks.HookAfterUnpublish, p)
 	return nil
 }
 
@@ -602,15 +541,12 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	if p.ID == newParent.ID {
 		return refusal.New("A page cannot be moved under itself.")
 	}
-	destCT := newParent.ContentType
-	if IsRoot(newParent) {
-		destCT = RootPageContentType
-	}
-	if !parentAllowsChildType(destCT, p.ContentType) {
-		return refusePlace(p.ContentType, newParent)
-	}
 	moved, err := MaterializePage(ctx, s.db, p)
-	if err == nil && !childAllowsParentType(moved, destCT) {
+	child := moved
+	if err != nil {
+		child = &OrphanPage{BasePage: *p}
+	}
+	if !fits(child, newParent.ContentType) {
 		return refusePlace(p.ContentType, newParent)
 	}
 
@@ -648,7 +584,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 			return err
 		}
 		// Descendants keep their parents, so their types need no check.
-		return s.rewriteSubtreePaths(tx, string(stored.Path), string(path), dest.Depth+1-stored.Depth)
+		return rewriteSubtreePaths(tx, stored.Path, path, dest.Depth+1-stored.Depth)
 	})
 	if err != nil {
 		return err
@@ -720,8 +656,8 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 
 	s.siteChanged(ctx)
 	for _, full := range deleted {
-		s.stampURLBases(ctx, full.GetBasePage())
-		RunAfterDelete(s.hookContext(ctx), full)
+		s.stampURL(ctx, full.GetBasePage())
+		hooks.Fire(s.hookContext(ctx), hooks.HookAfterDelete, full)
 	}
 	return nil
 }

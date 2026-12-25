@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"reflect"
@@ -53,25 +51,12 @@ func RegisterUserModel(m UserModel) {
 	userModel.Store(&m)
 }
 
-// elemType strips a pointer type.
-func elemType(t reflect.Type) reflect.Type {
-	if t.Kind() == reflect.Pointer {
-		return t.Elem()
-	}
-	return t
-}
-
-// userModelType is the concrete type of the registered model (never a pointer).
-func userModelType() reflect.Type { return elemType(reflect.TypeOf(UserPrototype())) }
-
-func defaultUserModel() UserModel { return &User{} }
-
 // UserPrototype returns the registered account model.
 func UserPrototype() UserModel {
 	if m := userModel.Load(); m != nil {
 		return *m
 	}
-	return defaultUserModel()
+	return &User{}
 }
 
 // UserTable is the table accounts live in.
@@ -79,7 +64,7 @@ func UserTable() string { return UserPrototype().TableName() }
 
 // NewUser allocates an empty, active account of the registered model.
 func NewUser() UserModel {
-	u := reflect.New(userModelType()).Interface().(UserModel)
+	u := reflect.New(reflect.TypeOf(UserPrototype()).Elem()).Interface().(UserModel)
 	u.Base().IsActive = true
 	return u
 }
@@ -119,23 +104,19 @@ func (s *UserStore) ByEmail(ctx context.Context, email string) (UserModel, error
 // Search returns the accounts with every word of text in the email address or the name, by
 // email address, and how many match in total. A limit of 0 returns them all.
 func (s *UserStore) Search(ctx context.Context, text string, limit, offset int) ([]UserModel, int, error) {
-	build := func() *gorm.DB {
-		q := s.query(ctx)
-		for _, word := range lookup.Words(text) {
-			q = q.Where(lookup.Contains(word, "email", "first_name", "last_name"))
-		}
-		return q
+	q := s.query(ctx)
+	for _, word := range lookup.Words(text) {
+		q = q.Where(lookup.Contains(word, "email", "first_name", "last_name"))
 	}
 	var total int64
-	if err := build().Count(&total).Error; err != nil {
+	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	q := build().Order("email ASC")
 	if limit > 0 {
 		q = q.Limit(limit).Offset(offset)
 	}
-	found := reflect.New(reflect.SliceOf(userModelType()))
-	if err := q.Find(found.Interface()).Error; err != nil {
+	found := reflect.New(reflect.SliceOf(reflect.TypeOf(UserPrototype()).Elem()))
+	if err := q.Order("email ASC").Find(found.Interface()).Error; err != nil {
 		return nil, 0, err
 	}
 	out := make([]UserModel, found.Elem().Len())
@@ -221,12 +202,7 @@ func (s *UserStore) Authenticate(ctx context.Context, email, password string) (U
 // absentPasswordHash is what Authenticate compares with when the account does not exist.
 // It is made once: hashing on every attempt would itself show in the response time.
 var absentPasswordHash = sync.OnceValue(func() string {
-	// The password is random and thrown away: only the cost matters.
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		panic(err)
-	}
-	hash, err := HashPassword(hex.EncodeToString(buf))
+	hash, err := HashPassword(randomToken()) // thrown away: only the cost matters
 	if err != nil {
 		panic(err)
 	}

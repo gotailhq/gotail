@@ -16,17 +16,17 @@ import (
 
 // RenderPublic renders the blocks in order. It leaves out those that fail and returns why.
 func (s Schema[T]) RenderPublic(ctx context.Context) (template.HTML, error) {
-	return RenderItems(ctx, s.Items, s.resolveItem)
+	return RenderItems(ctx, s.AllowedBlocks(), s.Items)
 }
 
 // RenderItems is RenderPublic for the items of any block that holds others.
-func RenderItems(ctx context.Context, items []TypedBlock, decode func(TypedBlock) (Block, error)) (template.HTML, error) {
+func RenderItems(ctx context.Context, allowed []Block, items []TypedBlock) (template.HTML, error) {
 	var sb strings.Builder
 	var failed []error
 	fail := func(i int, err error) { failed = append(failed, fmt.Errorf("item %d (%s): %w", i, items[i].Type, err)) }
 	blocks := make([]Block, len(items))
 	for i, item := range items {
-		b, err := decode(item)
+		b, err := DecodeItem(allowed, item)
 		if err != nil {
 			fail(i, err)
 			continue

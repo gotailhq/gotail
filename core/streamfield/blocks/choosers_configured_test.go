@@ -59,9 +59,8 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 
 	// A block read back from storage knows the same constraint.
 	stored := decode(t, "page_chooser.product", "5")
-	got, ok := streamfield.BlockConstraints(stored)
-	if !ok || len(got.PageTypes) != 2 || !got.LiveOnly {
-		t.Errorf("stored constraints = %+v, %v", got, ok)
+	if got := streamfield.DescribeBlock(stored); len(got.PageTypes) != 2 || !got.LiveOnly {
+		t.Errorf("stored constraints = %+v", got)
 	}
 
 	ctx := streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
@@ -78,9 +77,6 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 	av := streamfield.DescribeBlock(anyInst)
 	if len(av.PageTypes) != 0 || av.LiveOnly {
 		t.Errorf("an unconstrained chooser described itself as %+v", av)
-	}
-	if ac, ok := streamfield.BlockConstraints(anyInst); !ok || len(ac.PageTypes) != 0 || ac.LiveOnly {
-		t.Errorf("unconstrained constraints = %+v, %v", ac, ok)
 	}
 }
 

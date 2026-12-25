@@ -14,9 +14,8 @@ func TestURL(t *testing.T) {
 	ctx := context.Background()
 	store.SetBaseURL("https://example.com")
 	// For the hand-built page below, which has no URL base.
-	page.SetDefaultBaseURL("https://example.com")
-	page.UseDefaultDB(store.DB())
-	t.Cleanup(page.ResetDefaults)
+	page.UseDefaultStore(store)
+	t.Cleanup(func() { page.UseDefaultStore(nil) })
 
 	section := &SectionPage{}
 	section.Title, section.Slug = "Blog", "blog"

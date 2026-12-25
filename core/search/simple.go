@@ -1,9 +1,10 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -137,40 +138,25 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	for _, row := range rows {
 		titleL := strings.ToLower(row.Title)
 		bodyL := strings.ToLower(row.BodyText)
-		s := 0.0
-		matched := false
+		score := 0.0
 		for _, term := range queryTerms {
 			if matchText(titleL, term, opts.Fuzzy) {
-				s += 3.0
-				matched = true
+				score += 3
 			}
 			if matchText(bodyL, term, opts.Fuzzy) {
-				s += 1.0
-				matched = true
+				score++
 			}
 		}
-		if !matched {
-			continue
+		if score > 0 {
+			hits = append(hits, scored{row, score})
 		}
-		hits = append(hits, scored{row: row, score: s})
 	}
-
-	sort.Slice(hits, func(i, j int) bool {
-		if hits[i].score != hits[j].score {
-			return hits[i].score > hits[j].score
-		}
-		return hits[i].row.ID < hits[j].row.ID
+	slices.SortFunc(hits, func(a, b scored) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.row.ID, b.row.ID))
 	})
-
-	if opts.Offset > 0 {
-		if opts.Offset >= len(hits) {
-			hits = nil
-		} else {
-			hits = hits[opts.Offset:]
-		}
-	}
-	if opts.Limit > 0 && len(hits) > opts.Limit {
-		hits = hits[:opts.Limit]
+	hits = hits[min(max(opts.Offset, 0), len(hits)):]
+	if opts.Limit > 0 {
+		hits = hits[:min(opts.Limit, len(hits))]
 	}
 
 	out := make([]SearchResult, 0, len(hits))

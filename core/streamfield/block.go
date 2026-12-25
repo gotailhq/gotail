@@ -34,10 +34,3 @@ type ScalarBlock interface {
 	// ScalarKey is the JSON key of the value in the object form, {"value":"Hello"}.
 	ScalarKey() string
 }
-
-// RawDefaulter is implemented by blocks that store an object but accept a bare value
-// as their StructField default.
-type RawDefaulter interface {
-	// DefaultKey is the JSON key a bare default is wrapped under.
-	DefaultKey() string
-}

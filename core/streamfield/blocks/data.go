@@ -90,7 +90,9 @@ func (c *choiceInstance) chosen(value string) ChoiceOption {
 	return ChoiceOption{}
 }
 
-func (c *multiChoiceInstance) TemplateData(context.Context) (any, error) {
+func (c *multiChoiceInstance) TemplateData(context.Context) (any, error) { return c.chosen(), nil }
+
+func (c *multiChoiceInstance) chosen() []ChoiceOption {
 	chosen := make([]ChoiceOption, 0, len(c.Values))
 	for _, v := range c.Values {
 		for _, o := range c.Options {
@@ -99,7 +101,7 @@ func (c *multiChoiceInstance) TemplateData(context.Context) (any, error) {
 			}
 		}
 	}
-	return chosen, nil
+	return chosen
 }
 
 // TemplateData has every field. One that fails is as if it had not been filled in.
@@ -127,10 +129,8 @@ func (b ImageChooserBlock) TemplateData(context.Context) (any, error) {
 }
 
 func (i *imageChooserInstance) TemplateData(ctx context.Context) (any, error) {
-	if i.ImageID != 0 {
-		if err := i.check(ctx); err != nil {
-			return media.ImageRef(0), refusal(err)
-		}
+	if ok, err := i.accepts(ctx); !ok {
+		return media.ImageRef(0), err
 	}
 	return media.ImageRef(i.ImageID), nil
 }
@@ -140,10 +140,8 @@ func (b DocumentChooserBlock) TemplateData(context.Context) (any, error) {
 }
 
 func (d *documentChooserInstance) TemplateData(ctx context.Context) (any, error) {
-	if d.DocumentID != 0 {
-		if err := d.check(ctx); err != nil {
-			return media.DocumentRef(0), refusal(err)
-		}
+	if ok, err := d.accepts(ctx); !ok {
+		return media.DocumentRef(0), err
 	}
 	return media.DocumentRef(d.DocumentID), nil
 }
@@ -154,10 +152,8 @@ func (b PageChooserBlock) TemplateData(ctx context.Context) (any, error) {
 }
 
 func (p *pageChooserInstance) TemplateData(ctx context.Context) (any, error) {
-	if p.PageID != 0 {
-		if err := p.check(ctx); err != nil {
-			return nil, refusal(err)
-		}
+	if ok, err := p.accepts(ctx); !ok {
+		return nil, err
 	}
 	return livePage(ctx, p.PageID)
 }

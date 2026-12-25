@@ -22,33 +22,13 @@ type BlockList interface {
 type Schema[T BlockList] struct {
 	Items []TypedBlock `json:"items"`
 
-	allowedList []Block // cached from T
-	ctx         context.Context
+	ctx context.Context
 }
 
 // TypedBlock is one stored item: a block type and its raw JSON payload.
 type TypedBlock struct {
 	Type  string          `json:"type"`
 	Value json.RawMessage `json:"value"`
-
-	resolved Block // cached
-}
-
-// Resolved lazily deserializes and returns the concrete block for this item.
-func (tb *TypedBlock) Resolved() (Block, error) {
-	if tb.resolved != nil {
-		return tb.resolved, nil
-	}
-	b, ok := LookupBlock(tb.Type)
-	if !ok {
-		return nil, fmt.Errorf("streamfield: unknown block type %q", tb.Type)
-	}
-	b, err := decodeBlock(b, tb.Value)
-	if err != nil {
-		return nil, fmt.Errorf("streamfield: decoding block %q: %w", tb.Type, err)
-	}
-	tb.resolved = b
-	return b, nil
 }
 
 // decodeBlock unmarshals a stored payload, in either shape, into b.
@@ -67,16 +47,20 @@ func Decode(declared Block, payload json.RawMessage) (Block, error) {
 	return decodeBlock(cloneBlock(declared), payload)
 }
 
-func (s Schema[T]) resolveItem(item TypedBlock) (Block, error) {
-	return DecodeItem(s.allowedBlocks(), item)
-}
-
-// DecodeItem is Decode with the declared block of the item's type.
+// DecodeItem is Decode with the declared block of the item's type, or else the registered one.
 func DecodeItem(declared []Block, item TypedBlock) (Block, error) {
 	if proto, ok := blockOf(declared, item.Type); ok {
 		return Decode(proto, item.Value)
 	}
-	return item.Resolved()
+	b, ok := LookupBlock(item.Type)
+	if !ok {
+		return nil, fmt.Errorf("streamfield: unknown block type %q", item.Type)
+	}
+	b, err := decodeBlock(b, item.Value)
+	if err != nil {
+		return nil, fmt.Errorf("streamfield: decoding block %q: %w", item.Type, err)
+	}
+	return b, nil
 }
 
 func blockOf(list []Block, blockType string) (Block, bool) {
@@ -90,32 +74,23 @@ func blockOf(list []Block, blockType string) (Block, bool) {
 
 // cloneBlock copies a prototype, so that decoding never writes into a shared one.
 func cloneBlock(proto Block) Block {
-	t := concreteType(proto)
-	if reflect.TypeOf(proto).Kind() == reflect.Pointer {
-		fresh := reflect.New(t)
-		fresh.Elem().Set(reflect.ValueOf(proto).Elem())
-		return fresh.Interface().(Block)
-	}
-	fresh := reflect.New(t)
-	fresh.Elem().Set(reflect.ValueOf(proto))
+	v := reflect.Indirect(reflect.ValueOf(proto))
+	fresh := reflect.New(v.Type())
+	fresh.Elem().Set(v)
 	return fresh.Interface().(Block)
 }
 
-func (s *Schema[T]) allowedBlocks() []Block {
-	if s.allowedList == nil {
-		var m T
-		s.allowedList = m.Blocks()
-	}
-	return s.allowedList
-}
-
 // AllowedBlocks returns the prototypes of the blocks that the schema allows.
-func (s Schema[T]) AllowedBlocks() []Block { return s.allowedBlocks() }
+func (Schema[T]) AllowedBlocks() []Block {
+	var list T
+	return list.Blocks()
+}
 
 // Rewrite puts what fn returns in place of the payload of every block.
 func (s *Schema[T]) Rewrite(fn CanonicaliseFunc) {
+	allowed := s.AllowedBlocks()
 	for i, item := range s.Items {
-		if b, ok := blockOf(s.allowedBlocks(), item.Type); ok {
+		if b, ok := blockOf(allowed, item.Type); ok {
 			s.Items[i].Value = fn(b, item.Value)
 		}
 	}
@@ -123,7 +98,7 @@ func (s *Schema[T]) Rewrite(fn CanonicaliseFunc) {
 
 // Allowed reports whether blockType is one of the schema's allowed types.
 func (s Schema[T]) Allowed(blockType string) bool {
-	_, ok := blockOf(s.allowedBlocks(), blockType)
+	_, ok := blockOf(s.AllowedBlocks(), blockType)
 	return ok
 }
 

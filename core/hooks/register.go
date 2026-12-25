@@ -13,8 +13,8 @@ type contentTyper interface{ ContentType() string }
 type tableNamer interface{ TableName() string }
 
 var (
-	contentTyperType = reflect.TypeOf((*contentTyper)(nil)).Elem()
-	tableNamerType   = reflect.TypeOf((*tableNamer)(nil)).Elem()
+	contentTyperType = reflect.TypeFor[contentTyper]()
+	tableNamerType   = reflect.TypeFor[tableNamer]()
 )
 
 // identify returns the content type of a page, or the table of anything else.
@@ -27,9 +27,6 @@ func identify(v any) string {
 	}
 	return ""
 }
-
-// subjectType answers the type of a handler's subject argument.
-func subjectType(fn any) reflect.Type { return reflect.TypeOf(fn).In(1) }
 
 // subjectArgument returns an event's subject as the type the handler declared, or its
 // base page if the handler asked for that. GetBasePage is called by name because

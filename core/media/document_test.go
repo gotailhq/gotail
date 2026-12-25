@@ -60,16 +60,12 @@ func TestStoreDocumentUpload(t *testing.T) {
 		t.Errorf("title = %q", got.Title)
 	}
 
-	// TitleForFile finds documents and images by storage path.
-	if title := s.TitleForFile(ctx, doc.File); title != "Annual Report 2025" {
-		t.Errorf("TitleForFile(document) = %q", title)
-	}
 	imgRec, err := s.UploadImage(ctx, media.Image{Title: "Pic", UploadedBy: 1}, bytes.NewReader(makeJPEG(t, 10, 10)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if title := s.TitleForFile(ctx, imgRec.File); title != "Pic" {
-		t.Errorf("TitleForFile(image) = %q", title)
+	if title := s.DownloadNameForFile(ctx, imgRec.File); title != "Pic" {
+		t.Errorf("an image is downloaded as %q", title)
 	}
 
 	// Delete removes the record and the file.

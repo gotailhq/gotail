@@ -1,6 +1,9 @@
 package streamfield
 
-import "slices"
+import (
+	"cmp"
+	"slices"
+)
 
 type BlockOption struct {
 	Value string `json:"value"`
@@ -68,24 +71,22 @@ type Describer interface {
 // DescribeBlock returns the admin description of a block. Blocks without a Describer
 // get a raw JSON editor.
 func DescribeBlock(b Block) BlockView {
-	meta := b.Meta()
-	if d, ok := b.(Describer); ok {
-		v := d.Describe()
-		if v.Type == "" {
-			v.Type = b.Type()
-		}
-		if v.Label == "" {
-			v.Label = meta.Label
-		}
-		return v
+	d, ok := b.(Describer)
+	if !ok {
+		return ViewOf(b, "raw_json")
 	}
+	v := d.Describe()
+	v.Type = cmp.Or(v.Type, b.Type())
+	v.Label = cmp.Or(v.Label, b.Meta().Label)
+	return v
+}
+
+// ViewOf is a BlockView with the metadata of b, and the editor for kind.
+func ViewOf(b Block, kind string) BlockView {
+	m := b.Meta()
 	return BlockView{
-		Type:        b.Type(),
-		Label:       meta.Label,
-		Icon:        meta.Icon,
-		Description: meta.Description,
-		Category:    meta.Category,
-		Kind:        "raw_json",
+		Type: b.Type(), Label: m.Label, Icon: m.Icon, Description: m.Description, Category: m.Category,
+		Kind: kind,
 	}
 }
 

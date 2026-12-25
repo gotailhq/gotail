@@ -6,9 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -111,12 +111,7 @@ func (p BasePage) urlSource() urlBase {
 func (BasePage) TableName() string { return "gotail_pages" }
 
 // GetBasePage returns the embedded BasePage itself, not a copy.
-func (b *BasePage) GetBasePage() *BasePage {
-	if b == nil {
-		return nil
-	}
-	return b
-}
+func (b *BasePage) GetBasePage() *BasePage { return b }
 
 // PageInterface must be implemented by all page types.
 type PageInterface interface {
@@ -143,7 +138,6 @@ type pageTypeEntry struct {
 var (
 	typeMu            sync.RWMutex
 	pageTypes         = map[string]pageTypeEntry{}
-	typeOrder         []string // sorted content types
 	registrationOrder []string
 )
 
@@ -176,17 +170,12 @@ func RegisterPageType(proto PageInterface) {
 		}
 	}
 	pageTypes[ct] = pageTypeEntry{proto: proto, extras: extras}
-	typeOrder = append(typeOrder, ct)
-	sort.Strings(typeOrder)
 	registrationOrder = append(registrationOrder, ct)
 }
 
 // HasTemplate reports whether contentType is registered and renders a public page.
 func HasTemplate(contentType string) bool {
-	proto, ok := LookupPageType(contentType)
-	if !ok {
-		return false
-	}
+	proto, _ := LookupPageType(contentType)
 	return HasPublicTemplate(proto)
 }
 
@@ -203,19 +192,7 @@ func AnyPageType() bool {
 }
 
 // AnyPublicTemplate reports whether any registered type has a template.
-func AnyPublicTemplate() bool {
-	typeMu.RLock()
-	defer typeMu.RUnlock()
-	for ct, e := range pageTypes {
-		if ct == RootPageContentType {
-			continue
-		}
-		if HasPublicTemplate(e.proto) {
-			return true
-		}
-	}
-	return false
-}
+func AnyPublicTemplate() bool { return slices.ContainsFunc(AllPageTypes(), HasTemplate) }
 
 func LookupPageType(contentType string) (PageInterface, bool) {
 	typeMu.RLock()
@@ -257,7 +234,7 @@ func ChildTypes(parent string) []string {
 	var out []string
 	for _, ct := range PageTypesInRegistrationOrder() {
 		proto, ok := LookupPageType(ct)
-		if ok && ct != RootPageContentType && parentAllowsChildType(parent, ct) && childAllowsParentType(proto, parent) {
+		if ok && ct != RootPageContentType && fits(proto, parent) {
 			out = append(out, ct)
 		}
 	}
@@ -268,18 +245,14 @@ func ChildTypes(parent string) []string {
 func AllPageTypes() []string {
 	typeMu.RLock()
 	defer typeMu.RUnlock()
-	out := make([]string, len(typeOrder))
-	copy(out, typeOrder)
-	return out
+	return slices.Sorted(maps.Keys(pageTypes))
 }
 
 // PageTypesInRegistrationOrder returns content types in the order they were registered.
 func PageTypesInRegistrationOrder() []string {
 	typeMu.RLock()
 	defer typeMu.RUnlock()
-	out := make([]string, len(registrationOrder))
-	copy(out, registrationOrder)
-	return out
+	return slices.Clone(registrationOrder)
 }
 
 // ErrUnknownType is returned for a page whose type the project has not registered.
@@ -287,15 +260,11 @@ var ErrUnknownType = errors.New("page: unknown content type")
 
 // NewPageInstance allocates a fresh concrete page of the given content type.
 func NewPageInstance(contentType string) (PageInterface, error) {
-	typeMu.RLock()
-	e, ok := pageTypes[contentType]
-	typeMu.RUnlock()
+	proto, ok := LookupPageType(contentType)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrUnknownType, contentType)
 	}
-	t := reflect.ValueOf(e.proto).Elem().Type()
-	v := reflect.New(t)
-	return v.Interface().(PageInterface), nil
+	return reflect.New(protoType(proto)).Interface().(PageInterface), nil
 }
 
 // OrphanPage stands in for a page whose type the project no longer has.
@@ -311,7 +280,6 @@ func ResetPageTypes() {
 	typeMu.Lock()
 	defer typeMu.Unlock()
 	pageTypes = map[string]pageTypeEntry{}
-	typeOrder = nil
 	registrationOrder = nil
 }
 

@@ -46,34 +46,23 @@ type Refusal struct{ Err error }
 func (r *Refusal) Error() string { return r.Err.Error() }
 func (r *Refusal) Unwrap() error { return r.Err }
 
-// entry is one handler: whether an event is meant for it, and how to call it.
-type entry struct {
-	match func(args []any) bool
-	call  func(ctx context.Context, args []any) error
-}
+// handler passes an event on, if it is meant for it.
+type handler func(ctx context.Context, model any, more []any) error
 
 var (
 	mu       sync.RWMutex
-	registry = map[HookType][]entry{}
+	registry = map[HookType][]handler{}
 )
 
-func file(hookType HookType, e entry) {
-	mu.Lock()
-	defer mu.Unlock()
-	registry[hookType] = append(registry[hookType], e)
-}
-
-// Fire runs the handlers of hookType in order. GoTail calls it, applications never
-// do. Only an error from a BeforeSave handler is returned, as a Refusal.
-func Fire(ctx context.Context, hookType HookType, args ...any) error {
+// Fire runs the handlers of hookType in order. GoTail calls it, applications never do.
+// more is what the event has besides its model, such as the old and the new URL of a page
+// that was moved. Only an error from a BeforeSave handler is returned, as a Refusal.
+func Fire(ctx context.Context, hookType HookType, model any, more ...any) error {
 	mu.RLock()
-	entries := slices.Clone(registry[hookType])
+	handlers := slices.Clone(registry[hookType])
 	mu.RUnlock()
-	for _, e := range entries {
-		if !e.match(args) {
-			continue
-		}
-		err := e.call(ctx, args)
+	for _, handle := range handlers {
+		err := handle(ctx, model, more)
 		if err != nil && hookType == HookBeforeSave {
 			return &Refusal{Err: err}
 		}
@@ -88,5 +77,5 @@ func Fire(ctx context.Context, hookType HookType, args ...any) error {
 func Reset() {
 	mu.Lock()
 	defer mu.Unlock()
-	registry = map[HookType][]entry{}
+	registry = map[HookType][]handler{}
 }

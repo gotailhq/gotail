@@ -92,15 +92,15 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 		t.Errorf("cached rendition = %+v, %v", cached, err)
 	}
 
-	imgs, _, err := store.ImagesPage(ctx, media.ImageFilter{Query: "sq"})
+	imgs, _, err := store.ImagesPage(ctx, media.LibraryFilter{Query: "sq"})
 	if err != nil || len(imgs) != 1 || imgs[0].ID != img.ID {
 		t.Fatalf("ImagesPage = %+v, %v", imgs, err)
 	}
-	if other, _, err := store.ImagesPage(ctx, media.ImageFilter{Query: "nope"}); err != nil || len(other) != 0 {
+	if other, _, err := store.ImagesPage(ctx, media.LibraryFilter{Query: "nope"}); err != nil || len(other) != 0 {
 		t.Errorf("ImagesPage(nope) = %+v, %v", other, err)
 	}
-	if title := store.TitleForFile(ctx, img.File); title != "Square" {
-		t.Errorf("TitleForFile = %q", title)
+	if title := store.DownloadNameForFile(ctx, img.File); title != "Square" {
+		t.Errorf("DownloadNameForFile = %q", title)
 	}
 
 	if err := store.Delete(ctx, img.ID); err != nil {
@@ -109,7 +109,7 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	if _, err := store.GetImage(ctx, img.ID); err == nil {
 		t.Error("deleted image still readable")
 	}
-	if left, _, err := store.ImagesPage(ctx, media.ImageFilter{}); err != nil || len(left) != 0 {
+	if left, _, err := store.ImagesPage(ctx, media.LibraryFilter{}); err != nil || len(left) != 0 {
 		t.Errorf("images after delete = %+v, %v", left, err)
 	}
 
@@ -130,12 +130,12 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	if got := (func() *string { m, _ := store.DocumentByID(ctx, doc.ID); return m.(*projectDocument).Category })(); got == nil || *got != "Handouts" {
 		t.Errorf("category = %v", got)
 	}
-	docs, _, err := store.DocumentsPage(ctx, media.DocumentFilter{Query: "handout"})
+	docs, _, err := store.DocumentsPage(ctx, media.LibraryFilter{Query: "handout"})
 	if err != nil || len(docs) != 1 || docs[0].ID != doc.ID {
 		t.Fatalf("DocumentsPage = %+v, %v", docs, err)
 	}
-	if title := store.TitleForFile(ctx, doc.File); title != "Handout" {
-		t.Errorf("TitleForFile(document) = %q", title)
+	if title := store.DownloadNameForFile(ctx, doc.File); title != "handout.txt" {
+		t.Errorf("DownloadNameForFile(document) = %q", title)
 	}
 	if err := store.DeleteDocument(ctx, doc.ID); err != nil {
 		t.Fatal(err)

@@ -39,43 +39,37 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 			return nil, 0, err
 		}
 	}
-	build := func() *gorm.DB {
-		tx := s.db.WithContext(ctx).Model(&BasePage{})
-		if q.ID != 0 {
-			tx = tx.Where("id = ?", q.ID)
-		}
-		if q.ChildrenOf != "" {
-			tx = childrenWhere(tx, q.ChildrenOf)
-		}
-		if q.Types != nil {
-			tx = tx.Where("content_type IN ?", q.Types)
-		}
-		if q.Live {
-			tx = tx.Where("live = ?", true)
-		}
-		if q.Search != "" {
-			tx = tx.Where(lookup.Contains(q.Search, "title"))
-		}
-		if len(q.NotIn) > 0 {
-			tx = tx.Where("id NOT IN ?", q.NotIn)
-		}
-		return withoutSubtreesWhere(tx, excluded)
+	tx := withoutSubtreesWhere(s.db.WithContext(ctx).Model(&BasePage{}), excluded)
+	order := "path"
+	if q.ID != 0 {
+		tx = tx.Where("id = ?", q.ID)
+	}
+	if q.ChildrenOf != "" {
+		tx = childrenWhere(tx, q.ChildrenOf)
+		order = "sort_order, id"
+	}
+	if q.Types != nil {
+		tx = tx.Where("content_type IN ?", q.Types)
+	}
+	if q.Live {
+		tx = tx.Where("live = ?", true)
+	}
+	if q.Search != "" {
+		tx = tx.Where(lookup.Contains(q.Search, "title"))
+	}
+	if len(q.NotIn) > 0 {
+		tx = tx.Where("id NOT IN ?", q.NotIn)
 	}
 
 	var total int64
-	if err := build().Count(&total).Error; err != nil {
+	if err := tx.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	order := "path ASC"
-	if q.ChildrenOf != "" {
-		order = "sort_order ASC, id ASC"
-	}
-	tx := build().Order(order)
 	if q.Limit > 0 {
 		tx = tx.Limit(q.Limit).Offset(q.Offset)
 	}
 	var out []BasePage
-	if err := tx.Find(&out).Error; err != nil {
+	if err := tx.Order(order).Find(&out).Error; err != nil {
 		return nil, 0, err
 	}
 	s.stampURLs(ctx, out)
@@ -113,33 +107,16 @@ func (s *Store) GetDescendants(ctx context.Context, page *BasePage) ([]BasePage,
 
 // GetAncestors returns the ancestors of page, from the root down to its parent.
 func (s *Store) GetAncestors(ctx context.Context, page *BasePage) ([]BasePage, error) {
-	segs := page.Path.Segments()
-	if len(segs) <= 1 {
+	var paths []Path
+	for path := parentPathOf(page.Path); path != ""; path = parentPathOf(path) {
+		paths = append(paths, path)
+	}
+	if len(paths) == 0 {
 		return nil, nil
 	}
-	paths := make([]string, 0, len(segs)-1)
-	for i := 0; i < len(segs)-1; i++ {
-		paths = append(paths, strings.Join(segs[:i+1], "."))
-	}
-
-	var rows []BasePage
-	if err := s.db.WithContext(ctx).
-		Model(&BasePage{}).
-		Where("path IN ?", paths).
-		Find(&rows).Error; err != nil {
+	var out []BasePage
+	if err := s.db.WithContext(ctx).Where("path IN ?", paths).Order("depth").Find(&out).Error; err != nil {
 		return nil, err
-	}
-
-	// The query returns rows in no particular order.
-	byPath := make(map[string]BasePage, len(rows))
-	for _, r := range rows {
-		byPath[string(r.Path)] = r
-	}
-	out := make([]BasePage, 0, len(paths))
-	for _, p := range paths {
-		if r, ok := byPath[p]; ok {
-			out = append(out, r)
-		}
 	}
 	s.stampURLs(ctx, out)
 	return out, nil
@@ -185,33 +162,21 @@ func RelativeURL(base, path Path) string {
 		return "/"
 	}
 	// base is a strict ancestor here, so path is base + "." + the rest.
-	rest := string(path)[len(base)+1:]
-	if !strings.Contains(rest, ".") {
-		return "/" + rest
-	}
-	return "/" + strings.ReplaceAll(rest, ".", "/")
+	return "/" + strings.ReplaceAll(string(path[len(base)+1:]), ".", "/")
 }
 
 // GetPages returns the pages with the given ids, keyed by id. Unknown ids are left out.
 func (s *Store) GetPages(ctx context.Context, ids []uint) (map[uint]BasePage, error) {
 	out := make(map[uint]BasePage, len(ids))
-	wanted := make([]uint, 0, len(ids))
-	seen := make(map[uint]bool, len(ids))
-	for _, id := range ids {
-		if id != 0 && !seen[id] {
-			seen[id] = true
-			wanted = append(wanted, id)
-		}
-	}
 	// A statement holds a limited number of values.
-	for some := range slices.Chunk(wanted, 1000) {
+	for some := range slices.Chunk(ids, 1000) {
 		var rows []BasePage
 		if err := s.db.WithContext(ctx).Where("id IN ?", some).Find(&rows).Error; err != nil {
 			return nil, err
 		}
 		s.stampURLs(ctx, rows)
-		for i := range rows {
-			out[rows[i].ID] = rows[i]
+		for _, p := range rows {
+			out[p.ID] = p
 		}
 	}
 	return out, nil

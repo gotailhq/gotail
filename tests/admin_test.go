@@ -302,7 +302,7 @@ func TestAdminAssetsAreCompressed(t *testing.T) {
 func TestAPIOnlyMode(t *testing.T) {
 	page.ResetPageTypes()
 	// The default root path is cached process-wide: drop the one of an earlier test.
-	page.ResetDefaults()
+	page.UseDefaultStore(nil)
 	streamfield.SetDefaultResolvers(streamfield.Resolvers{})
 	page.RegisterPageType(&apiOnlyPage{})
 

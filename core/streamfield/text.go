@@ -9,13 +9,14 @@ import (
 // blocks and not the rendered HTML, which would need the resolvers.
 func (s Schema[T]) Text() string {
 	var b strings.Builder
+	allowed := s.AllowedBlocks()
 	for _, item := range s.Items {
 		var value any
 		if err := json.Unmarshal(item.Value, &value); err != nil {
 			continue
 		}
 		var view BlockView
-		if block, ok := blockOf(s.allowedBlocks(), item.Type); ok {
+		if block, ok := blockOf(allowed, item.Type); ok {
 			view = DescribeBlock(block)
 		}
 		writeWords(&b, view, value)

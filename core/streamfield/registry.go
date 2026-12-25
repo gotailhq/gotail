@@ -2,73 +2,46 @@ package streamfield
 
 import (
 	"fmt"
-	"reflect"
 	"sync"
 )
 
-type blockEntry struct {
-	proto Block
-	new   func() Block
-}
-
 var (
 	regMu    sync.RWMutex
-	blockReg = map[string]blockEntry{}
+	blockReg = map[string]Block{}
 )
 
-func concreteType(b Block) reflect.Type {
-	v := reflect.ValueOf(b)
-	if v.Kind() == reflect.Pointer {
-		return v.Elem().Type()
-	}
-	return v.Type()
-}
-
-// RegisterBlock registers a block under its Type(). New instances are zero values of
-// its Go type: settings on b are not kept.
-func RegisterBlock(b Block) {
+// RegisterBlock registers a block under its Type(), with its settings, and returns it.
+func RegisterBlock(b Block) Block {
 	if b == nil {
 		panic("streamfield: cannot register nil block")
 	}
-	t := b.Type()
-	if t == "" {
-		panic("streamfield: block has empty Type()")
-	}
-	typ := concreteType(b)
-	RegisterNamed(t, b, func() Block { return reflect.New(typ).Interface().(Block) })
-}
-
-// RegisterNamed registers a block under an explicit type ID. The factory carries the
-// block's configuration, which is not part of the stored value.
-func RegisterNamed(typeID string, proto Block, factory func() Block) {
+	typeID := b.Type()
 	if typeID == "" {
-		panic("streamfield: cannot register block with empty type ID")
-	}
-	if proto == nil || factory == nil {
-		panic("streamfield: RegisterNamed requires a prototype and a factory")
+		panic("streamfield: block has empty Type()")
 	}
 	regMu.Lock()
 	defer regMu.Unlock()
 	if _, exists := blockReg[typeID]; exists {
 		panic(fmt.Sprintf("streamfield: block type %q already registered", typeID))
 	}
-	blockReg[typeID] = blockEntry{proto: proto, new: factory}
+	blockReg[typeID] = b
+	return b
 }
 
-// LookupBlock returns a fresh instance of the registered block type.
+// LookupBlock returns a copy of the registered block.
 func LookupBlock(blockType string) (Block, bool) {
 	regMu.RLock()
-	e, ok := blockReg[blockType]
+	b, ok := blockReg[blockType]
 	regMu.RUnlock()
 	if !ok {
 		return nil, false
 	}
-	return e.new(), true
+	return cloneBlock(b), true
 }
 
 // ResetBlocks clears the registry. Intended for tests.
 func ResetBlocks() {
 	regMu.Lock()
 	defer regMu.Unlock()
-	blockReg = map[string]blockEntry{}
+	blockReg = map[string]Block{}
 }

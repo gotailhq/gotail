@@ -55,29 +55,10 @@ var loopbackHosts = []string{"localhost", "127.0.0.1", "::1"}
 // a port: an IPv6 address has several.
 func requestHostname(host string) string {
 	host = strings.ToLower(strings.TrimSpace(host))
-	if strings.HasPrefix(host, "[") {
-		if end := strings.IndexByte(host, ']'); end > 0 {
-			return host[1:end]
-		}
-		return host
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		return name
 	}
-	first := strings.IndexByte(host, ':')
-	if first >= 0 && strings.LastIndexByte(host, ':') == first && isDigits(host[first+1:]) {
-		return host[:first]
-	}
-	return host
-}
-
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
+	return strings.Trim(host, "[]")
 }
 
 func loopbackName(host string) bool {

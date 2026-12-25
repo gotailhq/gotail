@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math/big"
 	"net/http"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"gorm.io/gorm"
 	"gotail.org/core/hooks"
@@ -138,15 +136,13 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	img.MimeType = "image/" + format
 	img.UploadedBy = info.UploadedBy
 	img.OriginalFilename = filename
-	if err := s.CreateImage(ctx, record); err != nil {
+	if err := s.SaveImage(ctx, record); err != nil {
 		s.deleteFile(ctx, originalDir, path)
 		return nil, err
 	}
 	// The image is usable without a thumbnail, so a failure is only logged.
-	if s.hasRenditionsTable() {
-		if _, err := s.Thumbnail(ctx, img.ID); err != nil {
-			s.logf("thumbnail for image %d: %v", img.ID, err)
-		}
+	if _, err := s.Thumbnail(ctx, img.ID); err != nil {
+		s.logf("thumbnail for image %d: %v", img.ID, err)
 	}
 	return img, nil
 }
@@ -154,25 +150,6 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 // storable drops what PostgreSQL cannot store: NUL characters and broken UTF-8.
 func storable(s string) string {
 	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
-}
-
-// hasRenditionsTable lets a store without that table, as in some tests, still upload.
-func (s *Store) hasRenditionsTable() bool {
-	return s.db.Migrator().HasTable(Rendition{})
-}
-
-func (s *Store) CreateImage(ctx context.Context, m ImageModel) error {
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
-		return err
-	}
-	if err := unique.Check(s.db.WithContext(ctx), m, "image"); err != nil {
-		return err
-	}
-	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
-		return fmt.Errorf("media: recording image: %w", err)
-	}
-	hooks.Fire(ctx, hooks.HookAfterSave, m)
-	return nil
 }
 
 func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
@@ -189,9 +166,9 @@ func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
 	return nil
 }
 
-// ImageFilter narrows the image library for a picker or a list screen.
-type ImageFilter struct {
-	// Query searches the title and the alt text.
+// LibraryFilter narrows the images or the documents for a picker or a list screen.
+type LibraryFilter struct {
+	// Query searches the title, and the alt text of an image.
 	Query string
 	// Mimes keeps only these MIME types; nil keeps every one.
 	Mimes []string
@@ -201,31 +178,28 @@ type ImageFilter struct {
 }
 
 // ImagesPage returns one page of images, newest first, and how many match in total.
-func (s *Store) ImagesPage(ctx context.Context, f ImageFilter) ([]Image, int, error) {
-	build := func() *gorm.DB {
-		tx := s.db.WithContext(ctx).Model(NewImage())
-		if f.Query != "" {
-			tx = tx.Where(lookup.Contains(f.Query, "title", "alt_text"))
-		}
-		if f.Mimes != nil {
-			tx = tx.Where("mime_type IN ?", f.Mimes)
-		}
-		return tx
-	}
+func (s *Store) ImagesPage(ctx context.Context, f LibraryFilter) ([]Image, int, error) {
+	var out []Image
+	total, err := f.find(s.db.WithContext(ctx).Model(NewImage()), &out, "title", "alt_text")
+	return out, total, err
+}
 
-	var total int64
-	if err := build().Count(&total).Error; err != nil {
-		return nil, 0, err
+// find fills out, and returns how many rows match in total.
+func (f LibraryFilter) find(q *gorm.DB, out any, searched ...string) (int, error) {
+	if f.Query != "" {
+		q = q.Where(lookup.Contains(f.Query, searched...))
 	}
-	q := build().Order("id DESC")
+	if f.Mimes != nil {
+		q = q.Where("mime_type IN ?", f.Mimes)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return 0, err
+	}
 	if f.Limit > 0 {
 		q = q.Limit(f.Limit).Offset(f.Offset)
 	}
-	var out []Image
-	if err := q.Find(&out).Error; err != nil {
-		return nil, 0, err
-	}
-	return out, int(total), nil
+	return int(total), q.Order("id DESC").Find(out).Error
 }
 
 // ImageByID loads an image of the registered model, with a project's own fields.
@@ -455,7 +429,7 @@ const maxStoredName = 255
 func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (path string, release func(), err error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	for candidate := name; ; candidate = stem + "_" + randomSuffix(suffixLen) + ext {
+	for candidate := name; ; candidate = stem + "_" + strings.ToLower(rand.Text()[:7]) + ext {
 		if len(candidate) > maxStoredName {
 			return "", nil, errors.New("media: no free name is left for this file")
 		}
@@ -497,23 +471,6 @@ func (s *Store) isNamed(ctx context.Context, dir, path string) (bool, error) {
 	var n int64
 	err := s.db.WithContext(ctx).Table(table).Where("file = ?", path).Count(&n).Error
 	return n > 0, err
-}
-
-const suffixLen = 7
-
-const suffixAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
-
-func randomSuffix(n int) string {
-	b := make([]byte, n)
-	for i := range b {
-		v, err := rand.Int(rand.Reader, big.NewInt(int64(len(suffixAlphabet))))
-		if err != nil {
-			// A predictable suffix still beats failing the upload.
-			v = big.NewInt(int64(time.Now().UnixNano() % int64(len(suffixAlphabet))))
-		}
-		b[i] = suffixAlphabet[v.Int64()]
-	}
-	return string(b)
 }
 
 var documentMimes = map[string]string{
@@ -566,25 +523,11 @@ func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) 
 	base.MimeType = mime
 	base.UploadedBy = info.UploadedBy
 	base.DownloadFilename = filename
-	if err := s.CreateDocument(ctx, doc); err != nil {
+	if err := s.SaveDocument(ctx, doc); err != nil {
 		s.deleteFile(ctx, documentsDir, path)
 		return nil, err
 	}
 	return base, nil
-}
-
-func (s *Store) CreateDocument(ctx context.Context, m DocumentModel) error {
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
-		return err
-	}
-	if err := unique.Check(s.db.WithContext(ctx), m, "document"); err != nil {
-		return err
-	}
-	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
-		return fmt.Errorf("media: recording document: %w", err)
-	}
-	hooks.Fire(ctx, hooks.HookAfterSave, m)
-	return nil
 }
 
 func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
@@ -601,43 +544,11 @@ func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
 	return nil
 }
 
-// DocumentFilter narrows the document library for a picker or a list screen.
-type DocumentFilter struct {
-	// Query searches the title.
-	Query string
-	// Mimes keeps only these MIME types; nil keeps every one.
-	Mimes []string
-	// Limit and Offset page the result; Limit 0 means every matching row.
-	Limit  int
-	Offset int
-}
-
 // DocumentsPage returns one page of documents, newest first, and how many match in total.
-func (s *Store) DocumentsPage(ctx context.Context, f DocumentFilter) ([]Document, int, error) {
-	build := func() *gorm.DB {
-		tx := s.db.WithContext(ctx).Model(NewDocument())
-		if f.Query != "" {
-			tx = tx.Where(lookup.Contains(f.Query, "title"))
-		}
-		if f.Mimes != nil {
-			tx = tx.Where("mime_type IN ?", f.Mimes)
-		}
-		return tx
-	}
-
-	var total int64
-	if err := build().Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-	q := build().Order("id DESC")
-	if f.Limit > 0 {
-		q = q.Limit(f.Limit).Offset(f.Offset)
-	}
+func (s *Store) DocumentsPage(ctx context.Context, f LibraryFilter) ([]Document, int, error) {
 	var out []Document
-	if err := q.Find(&out).Error; err != nil {
-		return nil, 0, err
-	}
-	return out, int(total), nil
+	total, err := f.find(s.db.WithContext(ctx).Model(NewDocument()), &out, "title")
+	return out, total, err
 }
 
 // DocumentByID loads a document of the registered model, with a project's own fields.
@@ -670,32 +581,20 @@ func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 	return nil
 }
 
-// TitleForFile returns the title of the document or image stored at path;
-// empty when no record matches (for example a rendition file).
-func (s *Store) TitleForFile(ctx context.Context, path string) string {
-	doc := NewDocument()
+// DownloadNameForFile returns the name a download of the file at path should be saved
+// under: a document's DownloadFilename, or else the record's title. A rendition has none.
+func (s *Store) DownloadNameForFile(ctx context.Context, path string) string {
+	doc, img := NewDocument(), NewImage()
 	if err := lookup.First(s.db.WithContext(ctx).Where("file = ?", path), doc); err == nil {
+		if name := doc.Base().DownloadFilename; strings.TrimSpace(name) != "" {
+			return name
+		}
 		return doc.Base().Title
 	}
-	img := NewImage()
 	if err := lookup.First(s.db.WithContext(ctx).Where("file = ?", path), img); err == nil {
 		return img.Base().Title
 	}
 	return ""
-}
-
-// DownloadNameForFile returns the name a download of the file at path should be saved
-// under: a document's DownloadFilename, or else the record's title.
-func (s *Store) DownloadNameForFile(ctx context.Context, path string) string {
-	doc := NewDocument()
-	if err := lookup.First(s.db.WithContext(ctx).Where("file = ?", path), doc); err == nil {
-		base := doc.Base()
-		if strings.TrimSpace(base.DownloadFilename) != "" {
-			return base.DownloadFilename
-		}
-		return base.Title
-	}
-	return s.TitleForFile(ctx, path)
 }
 
 func (s *Store) FileURL(path string) string { return s.storage.URL(path) }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"gotail.org/core/cache"
@@ -50,22 +51,6 @@ func runContract(t *testing.T, newCache func() cache.Cache) {
 		got, ok, err := c.Get(ctx, "k")
 		if err != nil || !ok || len(got) != 0 {
 			t.Fatalf("got %q ok=%v err=%v, want an empty value stored and found", got, ok, err)
-		}
-	})
-
-	t.Run("delete", func(t *testing.T) {
-		c := newCache()
-		if err := c.Set(ctx, "k", []byte("v"), time.Minute); err != nil {
-			t.Fatal(err)
-		}
-		if err := c.Delete(ctx, "k"); err != nil {
-			t.Fatal(err)
-		}
-		if _, ok, _ := c.Get(ctx, "k"); ok {
-			t.Error("the value survived Delete")
-		}
-		if err := c.Delete(ctx, "absent"); err != nil {
-			t.Errorf("deleting a missing key must not fail: %v", err)
 		}
 	})
 
@@ -139,24 +124,24 @@ func TestMemoryContract(t *testing.T) {
 
 // TestMemoryTTLFollowsTheClock also checks that reading an expired entry drops it.
 func TestMemoryTTLFollowsTheClock(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	m := cache.NewMemory().SetClock(func() time.Time { return now })
-
-	if err := m.Set(ctx, "k", []byte("v"), time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	now = now.Add(30 * time.Second)
-	if _, ok, _ := m.Get(ctx, "k"); !ok {
-		t.Fatal("the value expired early")
-	}
-	now = now.Add(31 * time.Second)
-	if _, ok, _ := m.Get(ctx, "k"); ok {
-		t.Error("the value outlived its ttl")
-	}
-	if n := m.Size(); n != 0 {
-		t.Errorf("the cache holds %d entries after the only one expired, want 0", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		m := cache.NewMemory()
+		if err := m.Set(ctx, "k", []byte("v"), time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Second)
+		if _, ok, _ := m.Get(ctx, "k"); !ok {
+			t.Fatal("the value expired early")
+		}
+		time.Sleep(31 * time.Second)
+		if _, ok, _ := m.Get(ctx, "k"); ok {
+			t.Error("the value outlived its ttl")
+		}
+		if n := m.Size(); n != 0 {
+			t.Errorf("the cache holds %d entries after the only one expired, want 0", n)
+		}
+	})
 }
 
 func TestMemoryCullsLeastRecentlyUsed(t *testing.T) {
@@ -225,14 +210,14 @@ func TestGenerationsStamp(t *testing.T) {
 	ctx := context.Background()
 	gens := cache.NewGenerations(cache.NewMemory())
 
-	if stamp := gens.Stamp(ctx, cache.ScopeSites, cache.ScopePolicy); stamp != "0.0" {
-		t.Errorf("stamp before any write = %q, want \"0.0\"", stamp)
+	if stamp := gens.Stamp(ctx, cache.ScopeSites); stamp != "0" {
+		t.Errorf("stamp before any write = %q, want \"0\"", stamp)
 	}
 	if err := gens.Bump(ctx, cache.ScopeSites); err != nil {
 		t.Fatal(err)
 	}
-	if stamp := gens.Stamp(ctx, cache.ScopeSites, cache.ScopePolicy); stamp != "1.0" {
-		t.Errorf("stamp = %q, want \"1.0\"", stamp)
+	if stamp := gens.Stamp(ctx, cache.ScopeSites); stamp != "1" {
+		t.Errorf("stamp = %q, want \"1\"", stamp)
 	}
 	if err := gens.Bump(ctx, cache.ScopeSites); err != nil {
 		t.Fatal(err)

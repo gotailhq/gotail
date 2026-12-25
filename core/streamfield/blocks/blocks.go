@@ -14,10 +14,11 @@ import (
 	"html"
 	"html/template"
 	"net/url"
-	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/microcosm-cc/bluemonday"
@@ -57,15 +58,8 @@ func humanize(typeID string) string {
 		return typeID
 	}
 	r := []rune(s)
-	r[0] = upperRune(r[0])
+	r[0] = unicode.ToUpper(r[0])
 	return string(r)
-}
-
-func upperRune(r rune) rune {
-	if r >= 'a' && r <= 'z' {
-		return r - 'a' + 'A'
-	}
-	return r
 }
 
 const defaultCharMaxLength = 200
@@ -279,11 +273,7 @@ func RegisterRegexBlock(typeID, pattern, hint string) streamfield.Block {
 	if _, err := block.compiled(); err != nil {
 		panic("streamfield: " + err.Error())
 	}
-	streamfield.RegisterNamed(typeID, block, func() streamfield.Block {
-		fresh := *block
-		return &fresh
-	})
-	return block
+	return streamfield.RegisterBlock(block)
 }
 
 func (b RegexBlock) RenderPublic(_ context.Context) (template.HTML, error) {
@@ -429,11 +419,7 @@ func (r *richTextInstance) Meta() streamfield.BlockMeta {
 
 // RegisterRichTextBlock registers a rich text block for richtext.Only or richtext.Without some features.
 func RegisterRichTextBlock(typeID string, offers richtext.Features) streamfield.Block {
-	inst := &richTextInstance{typeID: typeID, offers: offers}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &richTextInstance{typeID: typeID, offers: offers}
-	})
-	return inst
+	return streamfield.RegisterBlock(&richTextInstance{typeID: typeID, offers: offers})
 }
 
 var rawHTMLPolicy = func() *bluemonday.Policy {
@@ -490,10 +476,7 @@ func (b BlockQuoteBlock) RenderPublic(_ context.Context) (template.HTML, error) 
 	return template.HTML(out + "</blockquote>"), nil
 }
 
-type ChoiceOption struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
-}
+type ChoiceOption = streamfield.BlockOption
 
 type choiceInstance struct {
 	TypeID  string         `json:"-"`
@@ -510,12 +493,10 @@ func (c *choiceInstance) Validate() error {
 	if c.Value == "" {
 		return nil
 	}
-	for _, o := range c.Options {
-		if o.Value == c.Value {
-			return nil
-		}
+	if !slices.ContainsFunc(c.Options, func(o ChoiceOption) bool { return o.Value == c.Value }) {
+		return fmt.Errorf("“%s” is not one of the choices", c.Value)
 	}
-	return fmt.Errorf("“%s” is not one of the choices", c.Value)
+	return nil
 }
 func (c *choiceInstance) RenderPublic(_ context.Context) (template.HTML, error) {
 	return template.HTML(html.EscapeString(c.chosen(c.Value).Label)), nil
@@ -523,11 +504,7 @@ func (c *choiceInstance) RenderPublic(_ context.Context) (template.HTML, error) 
 
 // RegisterChoiceBlock registers a single choice block with the given options.
 func RegisterChoiceBlock(typeID string, options ...ChoiceOption) streamfield.Block {
-	inst := &choiceInstance{TypeID: typeID, Options: options}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &choiceInstance{TypeID: typeID, Options: options}
-	})
-	return inst
+	return streamfield.RegisterBlock(&choiceInstance{TypeID: typeID, Options: options})
 }
 
 type multiChoiceInstance struct {
@@ -554,24 +531,16 @@ func (c *multiChoiceInstance) Validate() error {
 	return nil
 }
 func (c *multiChoiceInstance) RenderPublic(_ context.Context) (template.HTML, error) {
-	labels := make([]string, 0, len(c.Values))
-	for _, v := range c.Values {
-		for _, o := range c.Options {
-			if o.Value == v {
-				labels = append(labels, html.EscapeString(o.Label))
-			}
-		}
+	var labels []string
+	for _, o := range c.chosen() {
+		labels = append(labels, html.EscapeString(o.Label))
 	}
 	return template.HTML(strings.Join(labels, ", ")), nil
 }
 
 // RegisterMultipleChoiceBlock registers a multiple choice block with the given options.
 func RegisterMultipleChoiceBlock(typeID string, options ...ChoiceOption) streamfield.Block {
-	inst := &multiChoiceInstance{TypeID: typeID, Options: options}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &multiChoiceInstance{TypeID: typeID, Options: options}
-	})
-	return inst
+	return streamfield.RegisterBlock(&multiChoiceInstance{TypeID: typeID, Options: options})
 }
 
 // StructField is one named field of a struct block.
@@ -591,8 +560,7 @@ func resolveDefault(d any) (any, bool) {
 		return nil, false
 	}
 	if f, ok := d.(func() any); ok {
-		rv := reflect.ValueOf(f)
-		if rv.Kind() == reflect.Func && rv.IsNil() { // typed-nil func inside an any
+		if f == nil {
 			return nil, false
 		}
 		return f(), true
@@ -603,29 +571,7 @@ func resolveDefault(d any) (any, bool) {
 // isChooserType reports whether a block references another record. Such a block takes
 // no default, which would select real data the author never chose.
 func isChooserType(b streamfield.Block) bool {
-	switch b.Type() {
-	case "page_chooser", "document_chooser", "image_chooser":
-		return true
-	}
-	if _, constrained := streamfield.BlockConstraints(b); constrained {
-		return true // a registered chooser, whatever it was named
-	}
-	return strings.HasPrefix(b.Type(), "snippet_ref.")
-}
-
-// defaultPayload converts a resolved default to the block's stored JSON shape. A map
-// is taken to be in that shape already.
-func defaultPayload(b streamfield.Block, val any) any {
-	if _, isPayload := val.(map[string]any); isPayload {
-		return val
-	}
-	if _, scalar := b.(streamfield.ScalarBlock); scalar {
-		return val
-	}
-	if key, ok := b.(streamfield.RawDefaulter); ok {
-		return map[string]any{key.DefaultKey(): val}
-	}
-	return val
+	return strings.HasSuffix(streamfield.DescribeBlock(b).Kind, "_chooser")
 }
 
 // checkStructDefaults panics if a declared default does not fit its field's block.
@@ -638,7 +584,6 @@ func checkStructDefaults(typeID string, fields []StructField) {
 		if isChooserType(f.Block) {
 			panic(fmt.Sprintf("streamfield: block %q field %q is a chooser; defaults must not point at records", typeID, f.Name))
 		}
-		val = defaultPayload(f.Block, val)
 		raw, err := json.Marshal(val)
 		if err != nil {
 			panic(fmt.Sprintf("streamfield: block %q field %q Default does not marshal to JSON: %v", typeID, f.Name, err))
@@ -771,12 +716,8 @@ func (s *structInstance) RenderPublic(ctx context.Context) (template.HTML, error
 // RegisterStructBlock registers a named group of fields. It panics if a field's
 // default does not fit its block.
 func RegisterStructBlock(typeID string, fields ...StructField) streamfield.Block {
-	inst := &structInstance{typeID: typeID, fields: fields}
 	checkStructDefaults(typeID, fields)
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &structInstance{typeID: typeID, fields: fields}
-	})
-	return inst
+	return streamfield.RegisterBlock(&structInstance{typeID: typeID, fields: fields})
 }
 
 // streamInstance is an ordered list of blocks from an allowed set.
@@ -865,21 +806,13 @@ func (s *streamInstance) Validate() error {
 
 func (s *streamInstance) KeepValid() { s.items = streamfield.ValidItems(s.allowed, s.items) }
 
-func (s *streamInstance) decode(item streamfield.TypedBlock) (streamfield.Block, error) {
-	return streamfield.DecodeItem(s.allowed, item)
-}
-
 func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	return streamfield.RenderItems(ctx, s.items, s.decode)
+	return streamfield.RenderItems(ctx, s.allowed, s.items)
 }
 
 // RegisterStreamBlock registers a nested list of the allowed blocks.
 func RegisterStreamBlock(typeID string, allowed ...streamfield.Block) streamfield.Block {
-	inst := &streamInstance{typeID: typeID, allowed: allowed}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &streamInstance{typeID: typeID, allowed: allowed}
-	})
-	return inst
+	return streamfield.RegisterBlock(&streamInstance{typeID: typeID, allowed: allowed})
 }
 
 type PageChooserBlock struct {
@@ -969,8 +902,7 @@ type snippetRefInstance struct {
 	SnippetID   uint   `json:"snippet_id"`
 }
 
-func (c *snippetRefInstance) Type() string       { return c.TypeID }
-func (c *snippetRefInstance) DefaultKey() string { return "snippet_id" }
+func (c *snippetRefInstance) Type() string { return c.TypeID }
 func (c *snippetRefInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "boxes", Description: "Reference to one snippet of the registered type", Category: "Chooser"}
 }
@@ -995,11 +927,7 @@ func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, e
 // type ID is saved with the content, so renaming it orphans existing blocks.
 func RegisterSnippetChooser(typeID string, proto snippet.SnippetInterface) streamfield.Block {
 	table := proto.TableName()
-	inst := &snippetRefInstance{TypeID: typeID, Table: table}
-	streamfield.RegisterNamed(typeID, inst, func() streamfield.Block {
-		return &snippetRefInstance{TypeID: typeID, Table: table}
-	})
-	return inst
+	return streamfield.RegisterBlock(&snippetRefInstance{TypeID: typeID, Table: table})
 }
 
 // EmbedBlock embeds media by URL: YouTube and Vimeo in a player, the rest as a link.

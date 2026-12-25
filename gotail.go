@@ -112,12 +112,11 @@ func New(cfg Config) (*App, error) {
 	pages := page.NewStore(db).UseCache(appCache)
 	pages.SetBaseURL(cfg.BaseURL)
 	// These defaults are process-wide.
-	page.UseDefaultDB(db)
+	page.UseDefaultStore(pages)
 	snippet.UseDefaultDB(db)
 	page.UseDefaultCache(appCache)
 	rbac.UseDefaultCache(appCache)
 	auth.UseDefaultStore(sessions)
-	page.SetDefaultBaseURL(cfg.BaseURL)
 	richtext.UseDefaultBackend(cfg.RichText)
 	storage := cfg.Storage
 	if storage == nil {

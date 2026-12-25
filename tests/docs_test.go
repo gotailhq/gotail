@@ -19,6 +19,8 @@ import (
 	"testing"
 
 	"gotail.org"
+	"gotail.org/core/cache"
+	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 	"gotail.org/core/streamfield/blocks"
@@ -342,6 +344,20 @@ func TestTheReferenceIsComplete(t *testing.T) {
 	for _, name := range headings(t, "reference/configuration.md") {
 		if _, ok := known.FieldByName(name); !ok {
 			t.Errorf("there is no setting %s", name)
+		}
+	}
+
+	// What a project can replace with a type of its own.
+	sentences := regexp.MustCompile("It has (\\w+) methods: ([^.]+)").FindAllStringSubmatch(read(t, docs+"guides/postgresql.md"), -1)
+	for i, what := range []reflect.Type{reflect.TypeFor[media.StorageBackend](), reflect.TypeFor[cache.Cache]()} {
+		said, there := strings.FieldsFunc(sentences[i][2], func(r rune) bool { return strings.ContainsRune("`, ", r) }), []string{"and"}
+		for n := range what.NumMethod() {
+			there = append(there, what.Method(n).Name)
+		}
+		slices.Sort(said)
+		slices.Sort(there)
+		if count := []string{"no", "one", "two", "three", "four", "five", "six"}[what.NumMethod()]; !slices.Equal(said, there) || sentences[i][1] != count {
+			t.Errorf("%s has %s methods, %v: the guide says %s, %v", what, count, there, sentences[i][1], said)
 		}
 	}
 
