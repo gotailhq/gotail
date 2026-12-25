@@ -255,3 +255,10 @@ func cspSources(urls []string) string {
 	}
 	return b.String()
 }
+
+// DefaultAdminCSP is the admin's content security policy. Inline styles are allowed
+// because the admin sets them on elements. Inline script is not: the rich text editor
+// renders stored HTML into the page.
+const DefaultAdminCSP = "default-src 'self'; script-src 'self'; script-src-attr 'none'; " +
+	"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; " +
+	"connect-src 'self' ws:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"

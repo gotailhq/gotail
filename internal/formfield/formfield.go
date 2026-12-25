@@ -44,7 +44,7 @@ func stored(t reflect.Type) []reflect.StructField {
 		return nil
 	}
 	var out []reflect.StructField
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		f := t.Field(i)
 		if f.Anonymous && f.Type.Kind() == reflect.Struct {
 			if !f.IsExported() {
@@ -78,7 +78,7 @@ func Features(f reflect.StructField) (allowed streamfield.Features) {
 
 // CheckEmbedded panics when model type t embeds a struct that GORM would not store.
 func CheckEmbedded(t reflect.Type) {
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		f := t.Field(i)
 		if !f.Anonymous || f.Type.Kind() != reflect.Struct || ownForm[f.Type.String()] {
 			continue

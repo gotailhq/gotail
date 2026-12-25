@@ -9,20 +9,12 @@ import (
 	"log/slog"
 	"mime"
 	"mime/multipart"
-	"net"
 	"net/http"
-	"net/netip"
-	"net/url"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+	"time"
 
-	"gorm.io/gorm"
-
-	"gotail.org/core/hooks"
 	"gotail.org/core/media"
-	"gotail.org/core/page"
-	"gotail.org/internal/refusal"
 )
 
 // H is a JSON object, the shape the API answers with.
@@ -37,89 +29,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		// The status is already sent, so this can only be logged.
 		slog.Error("gotail admin: encoding JSON response: " + err.Error())
-	}
-}
-
-// apiError writes a JSON error response: {"error": "..."}.
-func apiError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, H{"error": msg})
-}
-
-const serverFailure = "Something went wrong on the server. Its log has the details."
-
-func (s *Server) fail(w http.ResponseWriter, r *http.Request, doing string, err error) {
-	s.logFailure(r, doing, err)
-	apiError(w, http.StatusInternalServerError, serverFailure)
-}
-
-func (s *Server) unavailable(w http.ResponseWriter, r *http.Request, err error) {
-	s.logFailure(r, "checking the account", err)
-	apiError(w, http.StatusServiceUnavailable, "The database does not answer. Try again in a moment.")
-}
-
-func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
-	status, text, field := s.explain(r, "saving", err)
-	if field != "" {
-		apiFieldError(w, status, text, field)
-		return
-	}
-	apiError(w, status, text)
-}
-
-// explain returns what to tell an editor about err, and the form field to blame, if any. An
-// error that was not written for editors is logged.
-func (s *Server) explain(r *http.Request, doing string, err error) (status int, text, field string) {
-	var ofHook *hooks.Refusal
-	var refused *refusal.Error
-	switch {
-	case errors.As(err, &ofHook):
-		return http.StatusUnprocessableEntity, ofHook.Error(), ""
-	case errors.As(err, &refused) && refused.Taken:
-		return http.StatusConflict, refused.Error(), refused.Field
-	case errors.As(err, &refused):
-		return http.StatusBadRequest, refused.Error(), refused.Field
-	case errors.Is(err, errOutdated):
-		return http.StatusPreconditionFailed, "This has changed since you opened it. Please look at it again.", ""
-	case errors.Is(err, page.ErrUnknownType):
-		return http.StatusBadRequest, "The project no longer has the type of this page. It can only be moved or deleted.", ""
-	case notFound(err):
-		return http.StatusNotFound, "This no longer exists: it may have been deleted in the meantime.", ""
-	}
-	s.logFailure(r, doing, err)
-	if status, text := s.refusedByDatabase(r, err); status > 0 {
-		return status, text, ""
-	}
-	return http.StatusInternalServerError, serverFailure, ""
-}
-
-func (s *Server) refusedByDatabase(r *http.Request, err error) (status int, text string) {
-	translator, ok := s.DB.Dialector.(gorm.ErrorTranslator)
-	for ; ok && err != nil; err = errors.Unwrap(err) {
-		known := translator.Translate(err)
-		var state interface{ SQLState() string }
-		switch {
-		case errors.Is(known, gorm.ErrDuplicatedKey):
-			return http.StatusConflict, "One of these values is already taken."
-		case errors.Is(known, gorm.ErrForeignKeyViolated) && r.Method == http.MethodDelete:
-			return http.StatusConflict, "Something else still uses this, so it cannot be deleted."
-		case errors.Is(known, gorm.ErrForeignKeyViolated):
-			return http.StatusConflict, "Something that was chosen here does not exist."
-		case errors.Is(known, gorm.ErrCheckConstraintViolated), strings.Contains(err.Error(), "CHECK constraint failed"):
-			return http.StatusBadRequest, "One of these values is not allowed."
-		case errors.As(err, &state) && (strings.HasPrefix(state.SQLState(), "22") || state.SQLState() == "54000"):
-			return http.StatusBadRequest, "One of these values does not fit its field."
-		}
-	}
-	return 0, ""
-}
-
-func notFound(err error) bool {
-	return errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, page.ErrNotFound)
-}
-
-func (s *Server) logFailure(r *http.Request, doing string, err error) {
-	if r.Context().Err() == nil { // else the browser has left
-		s.logf("%s %s: %s: %v", r.Method, r.URL.Path, doing, err)
 	}
 }
 
@@ -150,18 +59,6 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 
 // withoutNUL drops NUL, which PostgreSQL cannot store, from a JSON text but keeps "\\u0000".
 var withoutNUL = strings.NewReplacer(`\\`, `\\`, `\u0000`, "")
-
-// readable refuses an address that is not text, since PostgreSQL cannot search for it.
-func readable(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		query, err := url.QueryUnescape(r.URL.RawQuery)
-		if text := r.URL.Path + query; err != nil || !utf8.ValidString(text) || strings.Contains(text, "\x00") {
-			apiError(w, http.StatusBadRequest, "The address has characters that cannot be read.")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
 
 func isJSONContentType(ct string) bool {
 	mediaType, _, err := mime.ParseMediaType(ct)
@@ -236,34 +133,25 @@ func routeID(w http.ResponseWriter, r *http.Request, what string) (uint, bool) {
 	return id, ok
 }
 
-func (s *Server) loadError(w http.ResponseWriter, r *http.Request, err error, what string) {
-	if notFound(err) {
-		apiError(w, http.StatusNotFound, what+" not found")
-		return
+// idValue is the value of a field for something that is chosen by its id, or "" for none.
+// optionalID reads it.
+func idValue(id *uint) string {
+	if id == nil || *id == 0 {
+		return ""
 	}
-	s.fail(w, r, "loading "+what, err)
+	return fmt.Sprint(*id)
 }
 
-// requestCtxKey keys the values the admin keeps on a request context.
-type requestCtxKey int
-
-const auditStateKey requestCtxKey = iota
-
-// clientIP is where a request came from, for the audit log. Anybody can write an X-Forwarded-For,
-// so it only counts from this computer and from a private network, such as Docker's, where a proxy
-// may be, and there only the last address, which the proxy has added. Without a proxy, somebody
-// in that network can still write what they like.
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+func optionalID(value string) *uint {
+	if id := parseID(value); id != 0 {
+		return &id
 	}
-	if near, err := netip.ParseAddr(host); err == nil && (near.IsLoopback() || near.IsPrivate()) {
-		forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
-		last := strings.TrimSpace(forwarded[strings.LastIndexByte(forwarded, ',')+1:])
-		if visitor, err := netip.ParseAddr(last); err == nil {
-			return visitor.Unmap().WithZone("").String()
-		}
+	return nil
+}
+
+func fmtTime(t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return ""
 	}
-	return host
+	return t.UTC().Format("2006-01-02T15:04:05Z")
 }

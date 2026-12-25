@@ -1,0 +1,216 @@
+package admin
+
+import (
+	"fmt"
+	"net/http"
+	"reflect"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"gotail.org/core/media"
+	"gotail.org/core/rbac"
+	"gotail.org/core/snippet"
+	"gotail.org/internal/formfield"
+	"gotail.org/internal/lookup"
+)
+
+// apiSnippetList returns the table headers and one page of rows that match q, or one id.
+func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.snippetReg(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	p := parseListPaging(r)
+
+	t := reflect.TypeOf(reg.Proto)
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	listFields := make([]reflect.StructField, len(reg.ListFields()))
+	for i, name := range reg.ListFields() {
+		listFields[i], _ = formfield.FindAny(t, name) // checked at registration
+	}
+	query := s.DB.WithContext(ctx).Model(reg.Proto)
+	if p.ID != 0 {
+		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.ID})
+	} else if p.Query != "" {
+		query = query.Where(s.searchIn(reg, p.Query))
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		s.fail(w, r, "listing snippets", err)
+		return
+	}
+	slicePtr := reflect.New(reflect.SliceOf(t)) // *[]T
+	page := query.Order(clause.OrderByColumn{Column: clause.PrimaryColumn})
+	if p.PerPage > 0 {
+		page = page.Limit(p.PerPage).Offset((p.Page - 1) * p.PerPage)
+	}
+	if err := page.Find(slicePtr.Interface()).Error; err != nil {
+		s.fail(w, r, "listing snippets", err)
+		return
+	}
+	slice := slicePtr.Elem()
+
+	headers := make([]string, len(listFields))
+	names := make([]map[uint]string, len(listFields))
+	for i, f := range listFields {
+		headers[i] = formfield.Label(f)
+		var err error
+		if names[i], err = s.namesIn(r, slice, f); err != nil {
+			s.fail(w, r, "listing snippets", err)
+			return
+		}
+	}
+	type row struct {
+		ID    uint     `json:"id"`
+		Cells []string `json:"cells"`
+	}
+	rows := make([]row, 0, slice.Len())
+	for i := 0; i < slice.Len(); i++ {
+		e := slice.Index(i)
+		r := row{ID: reg.ID(e.Interface())}
+		for i, f := range listFields {
+			text := cellText(f, e.FieldByIndex(f.Index))
+			if name, found := names[i][parseID(text)]; found {
+				text = name
+			}
+			r.Cells = append(r.Cells, text)
+		}
+		rows = append(rows, r)
+	}
+
+	writeJSON(w, http.StatusOK, H{
+		"type_name":   reg.DisplayName,
+		"description": reg.Meta.Description,
+		"headers":     headers,
+		"rows":        rows,
+		"total":       int(total),
+		"page":        p.Page,
+		"per_page":    effectivePerPage(p, int(total)),
+	})
+}
+
+func cellText(f reflect.StructField, v reflect.Value) string {
+	v = reflect.Indirect(v)
+	if !v.IsValid() {
+		return ""
+	}
+	switch x := v.Interface().(type) {
+	case bool:
+		if x {
+			return "Yes"
+		}
+		return "No"
+	case time.Time:
+		if x.IsZero() || dateMode(f) != "datetime" {
+			return valueText(f, v)
+		}
+		return x.Local().Format("2006-01-02 15:04")
+	}
+	return valueText(f, v)
+}
+
+// searchIn looks for text in SearchFields, or in ListFields when there are none.
+func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
+	found := s.DB.Where("1 = 0")
+	stmt := &gorm.Statement{DB: s.DB}
+	if err := stmt.Parse(reg.Proto); err != nil {
+		return found
+	}
+	names := reg.SearchFields()
+	if len(names) == 0 {
+		names = reg.ListFields()
+	}
+	for _, name := range names {
+		f, _ := formfield.FindAny(stmt.Schema.ModelType, name)
+		col := stmt.Schema.LookUpField(f.Name)
+		if col == nil || col.DBName == "" {
+			continue
+		}
+		if model, key, name := s.refersTo(f); model != nil {
+			found = found.Or("? IN (?)", clause.Column{Name: col.DBName}, s.DB.Model(model).Select(key).Where(lookup.Contains(text, name)))
+			continue
+		}
+		switch kind, mode := controlOf(f), dateMode(f); {
+		case kind == kindTime && mode != "date":
+			if from, to, ok := timeSpan(mode, text); ok {
+				found = found.Or(clause.And(clause.Gte{Column: col.DBName, Value: from}, clause.Lt{Column: col.DBName, Value: to}))
+			}
+		case kind != kindCheckbox:
+			found = found.Or(lookup.Contains(text, col.DBName))
+		}
+	}
+	return found
+}
+
+// timeSpan is the month, day or minute that text names the way a list writes it.
+func timeSpan(mode, text string) (from, to time.Time, ok bool) {
+	var err error
+	if mode == "time" {
+		from, err = time.Parse("2006-01-02 15:04", "2000-01-01 "+text)
+		return from, from.Add(time.Minute), err == nil
+	}
+	if from, err = time.ParseInLocation("2006-01", text, time.Local); err == nil {
+		return from, from.AddDate(0, 1, 0), true
+	}
+	if from, err = time.ParseInLocation("2006-01-02", text, time.Local); err == nil {
+		return from, from.AddDate(0, 0, 1), true
+	}
+	from, err = time.ParseInLocation("2006-01-02 15:04", text, time.Local)
+	return from, from.Add(time.Minute), err == nil
+}
+
+// refersTo returns the model behind a field of references, and its columns for the key and the name.
+func (s *Server) refersTo(f reflect.StructField) (model any, key, name string) {
+	switch ref := reflect.Zero(baseType(f.Type)).Interface().(type) {
+	case media.ImageRef:
+		return media.NewImage(), "id", "title"
+	case media.DocumentRef:
+		return media.NewDocument(), "id", "title"
+	case snippetRef:
+		reg, ok := snippet.LookupSnippet(ref.SnippetTable())
+		stmt := &gorm.Statement{DB: s.DB}
+		if !ok || len(reg.ListFields()) == 0 || stmt.Parse(reg.Proto) != nil {
+			break
+		}
+		first, _ := formfield.FindAny(stmt.Schema.ModelType, reg.ListFields()[0])
+		if col := stmt.Schema.LookUpField(first.Name); col != nil && col.DBName != "" {
+			return reg.Proto, stmt.Schema.PrioritizedPrimaryField.DBName, col.DBName
+		}
+	}
+	return nil, "", ""
+}
+
+func (s *Server) namesIn(r *http.Request, rows reflect.Value, f reflect.StructField) (map[uint]string, error) {
+	model, key, name := s.refersTo(f)
+	if model == nil {
+		return nil, nil
+	}
+	names := map[uint]string{0: ""}
+	if controlOf(f) != kindSnippet && !s.can(r, rbac.PermMediaView) {
+		return names, nil
+	}
+	var ids []uint
+	for i := range rows.Len() {
+		if id := parseID(cellText(f, rows.Index(i).FieldByIndex(f.Index))); id != 0 {
+			ids = append(ids, id)
+		}
+	}
+	var found []struct {
+		ID   uint
+		Name *string
+	}
+	db := s.DB.WithContext(r.Context())
+	columns := fmt.Sprintf("%s AS id, CAST(%s AS TEXT) AS name", db.Statement.Quote(key), db.Statement.Quote(name))
+	err := db.Model(model).Select(columns).Where(map[string]any{key: ids}).Scan(&found).Error
+	for _, row := range found {
+		if row.Name != nil {
+			names[row.ID] = *row.Name
+		}
+	}
+	return names, err
+}

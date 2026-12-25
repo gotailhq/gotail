@@ -7,10 +7,12 @@ import (
 	"hash"
 	"html/template"
 	"maps"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"text/template/parse"
 	"time"
 )
@@ -215,4 +217,28 @@ func usedNames(file *template.Template) (parent string, partials []string) {
 	}
 	delete(used, parent)
 	return parent, slices.Sorted(maps.Keys(used))
+}
+
+var defaultHandler atomic.Pointer[Handler]
+
+func UseDefault(h *Handler) { defaultHandler.Store(h) }
+
+// Render answers with a template, for a route of your own.
+func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
+	h := defaultHandler.Load()
+	if h == nil {
+		http.Error(w, "gotail: app.Setup has to run first", http.StatusInternalServerError)
+		return
+	}
+	tmpl, err := h.pageTemplate(path)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	body, err := tmpl.render(data)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	writePage(w, body, Everybody)
 }

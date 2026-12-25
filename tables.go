@@ -4,11 +4,18 @@ import (
 	"fmt"
 	"reflect"
 
+	"gorm.io/gorm"
+
+	"gotail.org/core/audit"
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/core/redirect"
+	"gotail.org/core/search"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/migrate"
 )
 
 func ownTables() []string {
@@ -65,5 +72,26 @@ func claim(owners map[string]string, table, owner string) error {
 		return fmt.Errorf("the table %q is used by %s and by %s: rename one of them", table, other, owner)
 	}
 	owners[table] = owner
+	return nil
+}
+
+func migrateCore(db *gorm.DB) error {
+	for _, m := range []any{
+		media.ImagePrototype(), // the built-in images table, or the project's model
+		&media.Rendition{},
+		media.DocumentPrototype(),
+		auth.UserPrototype(), // the built-in users table, or the project's model
+		&versioning.Revision{},
+		&search.ContentIndex{},
+	} {
+		if err := migrate.Tables(db, m); err != nil {
+			return fmt.Errorf("migrating %T: %w", m, err)
+		}
+	}
+	for _, tables := range []func(*gorm.DB) error{page.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
+		if err := tables(db); err != nil {
+			return err
+		}
+	}
 	return nil
 }

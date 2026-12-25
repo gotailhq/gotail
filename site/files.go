@@ -4,10 +4,13 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -77,4 +80,133 @@ func (h *Handler) serveStaticFile(w http.ResponseWriter, r *http.Request, name s
 	w.Header().Set("Cache-Control", askAgain)
 	http.ServeFileFS(w, r, static, name)
 	return true
+}
+
+// RegisterAssets mounts the files alone. The admin needs them in a project without pages too.
+func (h *Handler) RegisterAssets(mux *http.ServeMux) {
+	mux.HandleFunc("GET /media/{path...}", h.serveMedia)
+	mux.HandleFunc("GET /static/{path...}", h.serveStatic)
+	mux.HandleFunc("GET /favicon.ico", h.serveFavicon)
+}
+
+func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
+	if h.serveStaticFile(w, r, "favicon.ico") {
+		return
+	}
+	if len(h.Favicon) == 0 {
+		h.notFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/x-icon")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(h.Favicon)
+}
+
+func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
+	if !h.serveStaticFile(w, r, strings.TrimPrefix(r.PathValue("path"), "/")) {
+		h.notFound(w, r)
+	}
+}
+
+// staticFile is the full path of a file in the static directory. It refuses any other path.
+func (h *Handler) staticFile(name string) (string, fs.FileInfo) {
+	if !filepath.IsLocal(name) {
+		return "", nil
+	}
+	full := filepath.Join(h.StaticDir, name)
+	if info, err := os.Stat(full); err == nil && !info.IsDir() {
+		return full, info
+	}
+	return "", nil
+}
+
+// serveMedia serves a stored file: images inline, all others as downloads.
+func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	path := strings.TrimPrefix(r.PathValue("path"), "/")
+	if path == "" {
+		h.notFound(w, r)
+		return
+	}
+	rc, err := h.Media.Storage().Get(ctx, path)
+	if err != nil {
+		h.notFound(w, r)
+		return
+	}
+	defer rc.Close()
+	contentType := mimeForExt(filepath.Ext(path))
+	w.Header().Set("Content-Type", contentType)
+	// An uploaded SVG could run scripts on this origin. The sandbox stops that, not an <img>.
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	if !strings.HasPrefix(contentType, "image/") {
+		w.Header().Set("Content-Disposition", attachment(h.Media.DownloadNameForFile(ctx, path), filepath.Ext(path)))
+	}
+	// Not for long: once a file is deleted, another upload can take its name.
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	file, ok := rc.(io.ReadSeeker)
+	if !ok {
+		_, _ = io.Copy(w, rc)
+		return
+	}
+	var modified time.Time
+	if f, ok := rc.(interface{ Stat() (os.FileInfo, error) }); ok {
+		if info, err := f.Stat(); err == nil {
+			modified = info.ModTime()
+			w.Header().Set("ETag", fileTag(info))
+		}
+	}
+	http.ServeContent(w, r, "", modified, file)
+}
+
+// attachment is the Content-Disposition of a download whose name ends in ext.
+func attachment(name, ext string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "attachment"
+	}
+	if !strings.EqualFold(filepath.Ext(name), ext) {
+		name += ext
+	}
+	return mime.FormatMediaType("attachment", map[string]string{"filename": name})
+}
+
+func mimeForExt(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".svg":
+		return "image/svg+xml"
+	case ".pdf":
+		return "application/pdf"
+	case ".doc":
+		return "application/msword"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".xls":
+		return "application/vnd.ms-excel"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case ".ppt":
+		return "application/vnd.ms-powerpoint"
+	case ".pptx":
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case ".rtf":
+		return "application/rtf"
+	case ".txt":
+		return "text/plain; charset=utf-8"
+	case ".md":
+		return "text/markdown"
+	case ".csv":
+		return "text/csv"
+	case ".zip":
+		return "application/zip"
+	default:
+		return "application/octet-stream"
+	}
 }

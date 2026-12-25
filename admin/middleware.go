@@ -1,9 +1,13 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"gotail.org/core/audit"
 	"gotail.org/core/auth"
@@ -77,4 +81,31 @@ func (s *Server) refusePerm(w http.ResponseWriter, r *http.Request, perm rbac.Pe
 	s.recordAction(r, audit.ActionViewForbidden, "permission", http.StatusForbidden,
 		"Refused "+perm.Key()+" on "+r.Method+" "+routePattern(r))
 	apiError(w, http.StatusForbidden, "permission denied")
+}
+
+// finished runs h to its end even if the browser leaves, or a save could stop halfway.
+func finished(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h(w, r.WithContext(context.WithoutCancel(r.Context())))
+	}
+}
+
+// readable refuses an address that is not text, since PostgreSQL cannot search for it.
+func readable(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query, err := url.QueryUnescape(r.URL.RawQuery)
+		if text := r.URL.Path + query; err != nil || !utf8.ValidString(text) || strings.Contains(text, "\x00") {
+			apiError(w, http.StatusBadRequest, "The address has characters that cannot be read.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// accountID is the signed-in account's id, or 0 when there is no session.
+func accountID(ctx context.Context) uint {
+	if sess := auth.SessionFrom(ctx); sess != nil {
+		return sess.UserID
+	}
+	return 0
 }

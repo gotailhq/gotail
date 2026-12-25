@@ -9,6 +9,7 @@ import (
 
 	"gotail.org/core/auth"
 	"gotail.org/core/page"
+	"gotail.org/core/snippet"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/samejson"
 )
@@ -34,33 +35,6 @@ func contentSnapshot(fields []FieldView) map[string]any {
 	return m
 }
 
-// snippetContentType is a snippet type's revision key, prefixed to tell it from a page's.
-func snippetContentType(table string) string { return "snippet:" + table }
-
-func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any) error {
-	b := obj.GetBasePage()
-	slug := b.Slug
-	vals := snapshotStrings(data)
-	// A revision without a title or slug keeps the page's current one.
-	delete(vals, "title")
-	delete(vals, "slug")
-	if t, ok := data["title"].(string); ok && t != "" {
-		vals["title"] = t
-	}
-	if sl, ok := data["slug"].(string); ok && sl != "" {
-		vals["slug"] = sl
-	}
-	applyBaseFields(b, vals)
-
-	if err := setFields(obj, vals, nil); err != nil {
-		return err
-	}
-	if err := s.mayRename(r, b, slug); err != nil {
-		return err
-	}
-	return s.savePage(r.Context(), obj)
-}
-
 // snapshotStrings turns a revision into the strings the edit form would have sent.
 func snapshotStrings(data map[string]any) map[string]string {
 	vals := make(map[string]string, len(data))
@@ -77,6 +51,9 @@ func snapshotStrings(data map[string]any) map[string]string {
 	}
 	return vals
 }
+
+// snippetContentType is a snippet type's revision key, prefixed to tell it from a page's.
+func snippetContentType(table string) string { return "snippet:" + table }
 
 // recordRevision adds a revision by the signed-in account and applies the revision limit.
 // It only logs an error, because that must not fail the save that triggered it.
@@ -109,6 +86,31 @@ func (s *Server) recordPageRevision(ctx context.Context, id uint, comment string
 		UpdateColumn("latest_revision_id", rev.ID).Error // the live page did not change
 }
 
+// recordSnippetRevision stores a snippet as the database has it as a revision, unless the
+// latest one is identical. The status is always "published": a snippet has no draft.
+func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registration, id uint, comment string) {
+	inst, err := s.snippetInstance(ctx, reg, id)
+	if err != nil {
+		s.logf("recording a revision of %s %d: %v", reg.Proto.TableName(), id, err)
+		return
+	}
+	contentType, data := snippetContentType(reg.Proto.TableName()), contentSnapshot(snippetFormFields(reg, inst))
+	if s.revisionMatchesLatest(ctx, contentType, id, data) {
+		return
+	}
+	s.recordRevision(ctx, contentType, id, data, comment, "published")
+}
+
+// revisionMatchesLatest reports whether the newest revision already holds this content.
+func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, id uint, data map[string]any) bool {
+	latest, err := s.revisions.LatestRevision(ctx, contentType, id)
+	if err != nil {
+		return false
+	}
+	stored, err := latest.Content()
+	return err == nil && len(versioning.Diff(stored, data)) == 0
+}
+
 // markLatestRevisionPublished marks the newest revision as published, or records one when
 // there is none, it tells of going offline, or code has changed the page since.
 func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageInterface) {
@@ -123,6 +125,37 @@ func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageI
 		return
 	}
 	_ = s.revisions.MarkPublished(ctx, latest.ID)
+}
+
+func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any) error {
+	b := obj.GetBasePage()
+	slug := b.Slug
+	vals := snapshotStrings(data)
+	// A revision without a title or slug keeps the page's current one.
+	delete(vals, "title")
+	delete(vals, "slug")
+	if t, ok := data["title"].(string); ok && t != "" {
+		vals["title"] = t
+	}
+	if sl, ok := data["slug"].(string); ok && sl != "" {
+		vals["slug"] = sl
+	}
+	applyBaseFields(b, vals)
+
+	if err := setFields(obj, vals, nil); err != nil {
+		return err
+	}
+	if err := s.mayRename(r, b, slug); err != nil {
+		return err
+	}
+	return s.savePage(r.Context(), obj)
+}
+
+func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst any, data map[string]any) error {
+	if err := setFields(inst, snapshotStrings(data), nil); err != nil {
+		return err
+	}
+	return s.saveSnippet(r, reg, inst)
 }
 
 func (s *Server) revisionAuthors(ctx context.Context, revs []versioning.Revision) (map[uint]string, error) {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"gorm.io/gorm"
 
@@ -34,13 +33,6 @@ type userDetail struct {
 }
 
 func displayName(u *auth.User) string { return strings.TrimSpace(u.FirstName + " " + u.LastName) }
-
-func fmtTime(t *time.Time) string {
-	if t == nil || t.IsZero() {
-		return ""
-	}
-	return t.UTC().Format("2006-01-02T15:04:05Z")
-}
 
 func userRowOf(u *auth.User, groupLabels map[string]string) userRow {
 	return userRow{

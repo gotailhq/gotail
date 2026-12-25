@@ -12,7 +12,6 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/search"
-	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/refusal"
 )
@@ -169,26 +168,6 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 		"page":     p.Page,
 		"per_page": effectivePerPage(p, total),
 	})
-}
-
-// mimesForFormats turns formats ("jpeg", "pdf") into MIME types, ignoring unknown ones.
-func mimesForFormats(formats map[string]bool) []string {
-	if len(formats) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(formats))
-	for ext := range formats {
-		out = append(out, streamfield.MimesForExt(ext)...)
-	}
-	return out
-}
-
-// effectivePerPage is the per_page of a list response: the total when there is no paging.
-func effectivePerPage(p listPaging, total int) int {
-	if p.PerPage > 0 {
-		return p.PerPage
-	}
-	return total
 }
 
 // apiMediaUpload accepts a multipart upload: file, and optionally title and alt_text.

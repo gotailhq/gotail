@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"gotail.org/core/audit"
@@ -191,4 +193,28 @@ func sessionUserID(r *http.Request) *uint {
 		return &sess.UserID
 	}
 	return nil
+}
+
+// requestCtxKey keys the values the admin keeps on a request context.
+type requestCtxKey int
+
+const auditStateKey requestCtxKey = iota
+
+// clientIP is where a request came from, for the audit log. Anybody can write an X-Forwarded-For,
+// so it only counts from this computer and from a private network, such as Docker's, where a proxy
+// may be, and there only the last address, which the proxy has added. Without a proxy, somebody
+// in that network can still write what they like.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	if near, err := netip.ParseAddr(host); err == nil && (near.IsLoopback() || near.IsPrivate()) {
+		forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+		last := strings.TrimSpace(forwarded[strings.LastIndexByte(forwarded, ',')+1:])
+		if visitor, err := netip.ParseAddr(last); err == nil {
+			return visitor.Unmap().WithZone("").String()
+		}
+	}
+	return host
 }

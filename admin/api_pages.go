@@ -6,140 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 
 	"gotail.org/core/page"
+	"gotail.org/core/rbac"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/refusal"
 )
-
-type pageRow struct {
-	ID                    uint   `json:"id"`
-	Title                 string `json:"title"`
-	Type                  string `json:"type"`
-	TypeLabel             string `json:"type_label"`
-	URL                   string `json:"url,omitempty"`
-	Live                  bool   `json:"live"`
-	HasUnpublishedChanges bool   `json:"has_unpublished_changes,omitempty"`
-	NumChild              int    `json:"numchild"`
-	TakesPages            bool   `json:"takes_pages"` // some type may be placed below it
-	// Location names the pages above it, set only in the flat listing.
-	Location string `json:"location,omitempty"`
-	Review   string `json:"review,omitempty"` // "waiting", or "rejected" when it was sent back
-}
-
-// apiPagesList lists one level of the page tree: the children of parent_id, or the top
-// level. With flat=true it lists every page instead, narrowed by types and live_only.
-// For the move dialog, exclude leaves out pages with everything below them, and with
-// child_type takes_pages is about that type alone.
-func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
-	ctx, params := r.Context(), r.URL.Query()
-	p := parseListPaging(r)
-	root, err := s.Pages.EnsureAbstractRoot(ctx)
-	if err != nil {
-		s.fail(w, r, "listing pages", err)
-		return
-	}
-	q := page.PageQuery{Search: p.Query, NoSubtree: p.Exclude, Limit: p.PerPage, Offset: (p.Page - 1) * p.PerPage}
-	flat, section := params.Get("flat") == "true", root
-	if flat {
-		q.ID, q.Live = p.ID, params.Get("live_only") == "true"
-		// The move dialog asks for the hidden root by id, to name the top level.
-		if p.ID == 0 {
-			q.NotIn = []uint{root.ID}
-		}
-		if types := params.Get("types"); types != "" {
-			q.Types = strings.Split(types, ",")
-		}
-	} else {
-		if parent := params.Get("parent_id"); parent != "" {
-			id := parseID(parent)
-			if id == 0 {
-				apiError(w, http.StatusBadRequest, "invalid parent_id")
-				return
-			}
-			if section, err = s.Pages.GetPage(ctx, id); err != nil {
-				s.loadError(w, r, err, "page")
-				return
-			}
-		}
-		q.ChildrenOf = section.Path
-	}
-	pages, total, err := s.Pages.PageList(ctx, q)
-	if err != nil {
-		s.fail(w, r, "listing pages", err)
-		return
-	}
-	child := params.Get("child_type")
-	takesPages := func(contentType string) bool {
-		types := page.ChildTypes(contentType)
-		return len(types) > 0 && (child == "" || slices.Contains(types, child))
-	}
-	rows := make([]pageRow, len(pages))
-	for i := range pages {
-		rows[i] = rowOf(&pages[i])
-		rows[i].TakesPages = takesPages(rows[i].Type)
-	}
-	if err := s.addReviews(ctx, rows); err != nil {
-		s.fail(w, r, "listing the reviews", err)
-		return
-	}
-	out := H{"rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
-	if flat {
-		err = s.addLocations(ctx, pages, rows)
-	} else {
-		out["takes_pages"] = takesPages(section.ContentType)
-		out["crumbs"], err = s.pageCrumbs(ctx, section)
-	}
-	if err != nil {
-		s.fail(w, r, "listing pages", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) addLocations(ctx context.Context, pages []page.BasePage, rows []pageRow) error {
-	var above []string
-	for _, p := range pages {
-		segments := p.Path.Segments()
-		for depth := 2; depth < len(segments); depth++ {
-			above = append(above, strings.Join(segments[:depth], "."))
-		}
-	}
-	titles := map[string]string{}
-	slices.Sort(above)
-	for some := range slices.Chunk(slices.Compact(above), 1000) {
-		var found []page.BasePage
-		if err := s.DB.WithContext(ctx).Select("path", "title").Where("path IN ?", some).Find(&found).Error; err != nil {
-			return err
-		}
-		for _, p := range found {
-			titles[string(p.Path)] = p.Title
-		}
-	}
-	for i, p := range pages {
-		segments, names := p.Path.Segments(), []string(nil)
-		for depth := 2; depth < len(segments); depth++ {
-			names = append(names, titles[strings.Join(segments[:depth], ".")])
-		}
-		rows[i].Location = strings.Join(names, " › ")
-	}
-	return nil
-}
-
-func rowOf(p *page.BasePage) pageRow {
-	return pageRow{
-		ID:                    p.ID,
-		Title:                 p.Title,
-		Type:                  p.ContentType,
-		TypeLabel:             page.TypeLabel(p.ContentType),
-		URL:                   p.URL(),
-		Live:                  p.Live,
-		HasUnpublishedChanges: p.HasUnpublishedChanges,
-		NumChild:              p.NumChild,
-		TakesPages:            len(page.ChildTypes(p.ContentType)) > 0,
-	}
-}
 
 // apiPageNewForm offers the types that fit under ?parent=, where 0 is the top level.
 // Without a parent the page goes below the home page of the default site.
@@ -397,6 +270,72 @@ func (s *Server) deletePage(ctx context.Context, p page.PageInterface) error {
 		if _, err := s.Redirects.DeleteByPage(ctx, ids...); err != nil {
 			s.logf("redirects: cleaning up after page %d: %v", base.ID, err)
 		}
+	}
+	return nil
+}
+
+// loadPage loads the page in the route and its concrete type, or answers with an error.
+func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePage, page.PageInterface, bool) {
+	id, ok := routeID(w, r, "page")
+	if !ok {
+		return nil, nil, false
+	}
+	base, obj, err := s.findPage(r.Context(), id)
+	if err != nil {
+		s.loadError(w, r, err, "page")
+		return nil, nil, false
+	}
+	auditObject(r, "page", id, base.Title)
+	return base, obj, true
+}
+
+// findPage loads one page and its concrete type. The hidden root is refused.
+func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.PageInterface, error) {
+	var base page.BasePage
+	if err := lookup.First(s.DB.WithContext(ctx), &base, id); err != nil {
+		return nil, nil, err
+	}
+	if page.IsRoot(&base) {
+		return nil, nil, page.ErrNotFound
+	}
+	obj, err := s.Pages.GetDraft(ctx, id)
+	if errors.Is(err, page.ErrUnknownType) {
+		return &base, &page.OrphanPage{BasePage: base}, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return &base, obj, nil
+}
+
+// mayRename is mayTouchLive for a new slug. A page that is online keeps the old one until it is published.
+func (s *Server) mayRename(r *http.Request, p *page.BasePage, was string) error {
+	if p.Live || p.Slug == was {
+		return nil
+	}
+	return s.mayTouchLive(r, "move", p)
+}
+
+// mayTouchLive refuses to delete or move what visitors see to an account that could not
+// take it offline or publish it.
+func (s *Server) mayTouchLive(r *http.Request, action string, p *page.BasePage) error {
+	needed, does := rbac.PermPageUnpublish, "take it offline"
+	switch action {
+	case "delete":
+	case "move":
+		needed, does = rbac.PermPagePublish, "change its address"
+	default:
+		return nil
+	}
+	if s.can(r, needed) {
+		return nil
+	}
+	live, err := s.Pages.HasLivePages(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	if live {
+		return refusal.New("“%s” or a page below it is published, and your group may not %s.", p.Title, does)
 	}
 	return nil
 }

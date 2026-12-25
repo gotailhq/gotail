@@ -198,35 +198,3 @@ func (s *Server) reviewedPages(ctx context.Context, reviews []page.Review) ([]re
 	}
 	return out, nil
 }
-
-// mayRename is mayTouchLive for a new slug. A page that is online keeps the old one until it is published.
-func (s *Server) mayRename(r *http.Request, p *page.BasePage, was string) error {
-	if p.Live || p.Slug == was {
-		return nil
-	}
-	return s.mayTouchLive(r, "move", p)
-}
-
-// mayTouchLive refuses to delete or move what visitors see to an account that could not
-// take it offline or publish it.
-func (s *Server) mayTouchLive(r *http.Request, action string, p *page.BasePage) error {
-	needed, does := rbac.PermPageUnpublish, "take it offline"
-	switch action {
-	case "delete":
-	case "move":
-		needed, does = rbac.PermPagePublish, "change its address"
-	default:
-		return nil
-	}
-	if s.can(r, needed) {
-		return nil
-	}
-	live, err := s.Pages.HasLivePages(r.Context(), p)
-	if err != nil {
-		return err
-	}
-	if live {
-		return refusal.New("“%s” or a page below it is published, and your group may not %s.", p.Title, does)
-	}
-	return nil
-}
