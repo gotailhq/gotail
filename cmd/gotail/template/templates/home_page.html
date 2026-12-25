@@ -74,15 +74,16 @@ body { margin: 0; }
   .cloud--high, .stars :nth-child(-n+7), .stone, .plant { display: none; }
 }
 
+@media (min-width: 40rem) { .words h1 { font-size: 2.75rem; white-space: nowrap; } }
+
 /* From here on the rooms are next to each other */
 @media (min-width: 62rem) {
-  .switch { top: 1.6rem; right: max(4rem, (100% - 94rem) / 2); }
   .welcome { --u: clamp(.66px, .0695vw, 1.15px); --gap: clamp(4rem, 6vw, 6rem); --door: calc((100% - 2 * var(--gap)) / 6); }
   .inner { width: min(100% - 8rem, 94rem); }
   .sky { align-content: center; padding: 2rem 0 calc(70 * var(--u)); }
   .words { display: grid; grid-template-columns: 49% 1fr; }
   .words > * { grid-column: 2; }
-  .words h1 { font-size: clamp(3rem, 5.2vw, 6rem); }
+  .words h1 { font-size: min(3.2vw, 3.6rem); }
   .words p { max-width: 24em; font-size: clamp(1.125rem, 1.5vw, 1.5rem); }
   .steps { grid-template-columns: repeat(3, 1fr); padding: calc(122 * var(--u)) 0 2.6rem; }
   .steps li { display: block; text-align: center; }
@@ -96,6 +97,7 @@ body { margin: 0; }
 /* Day and night. The switch is a checkbox: a sun in the sky, or the moon and two stars. */
 .switch { appearance: none; position: absolute; z-index: 6; top: .7rem; right: 1.5rem; width: 4rem; height: 2.25rem; margin: 0; border: 4px solid var(--ink); border-radius: 2rem; background: #47a0fd; cursor: pointer; }
 .switch:focus-visible { border-radius: 2rem; }
+@media (min-width: 62rem) { .switch { top: 1rem; right: max(4rem, (100% - 94rem) / 2); } }
 .switch::before { content: ""; position: absolute; left: .5rem; top: .43rem; width: .9rem; height: .9rem; border-radius: 50%; background: #f9fbfd; box-shadow: .66rem 0 0 -.33rem #f9fbfd, .47rem .47rem 0 -.33rem #f9fbfd, 0 .66rem 0 -.33rem #f9fbfd, -.47rem .47rem 0 -.33rem #f9fbfd, -.66rem 0 0 -.33rem #f9fbfd, -.47rem -.47rem 0 -.33rem #f9fbfd, 0 -.66rem 0 -.33rem #f9fbfd, .47rem -.47rem 0 -.33rem #f9fbfd; }
 .switch:checked { border-color: #74b5fa; background: radial-gradient(circle at 24% 34%, #f9fbfd 1.5px, #0000 2px), radial-gradient(circle at 44% 68%, #f9fbfd 1px, #0000 1.5px), #0b3780; }
 .switch:checked::before { translate: 1.45rem -.12rem; width: 1.15rem; height: 1.15rem; background: #0000; box-shadow: inset -.34rem -.13rem #f9fbfd; }
