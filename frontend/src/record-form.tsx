@@ -29,6 +29,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   whyReadOnly,
   isEdited,
   whyNotReady,
+  editsOnly,
   body = (typed) => typed,
   saved,
   invalidates,
@@ -43,6 +44,8 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   whyReadOnly?: (data: D) => string;
   isEdited?: (data: D) => boolean;
   whyNotReady?: (typed: Body) => string;
+  // The server keeps what it is not sent. So nobody undoes what somebody else has saved meanwhile.
+  editsOnly?: boolean;
   body?: (typed: Body, data: D) => unknown;
   saved: (answer: A, typed: Body) => string;
   invalidates: string[];
@@ -79,11 +82,16 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
       failure.show(missing);
       return;
     }
+    // The server still has to refuse a required field that is empty.
+    const isSent = ([name, value]: [string, string]) => value !== form.saved[name] || (!value && data.fields.some((f) => f.name === name && f.required));
     setBusy(true);
     setLocked(moves(typed));
     failure.clear();
     try {
-      const answer = await submit((sent, version) => (id ? api.put<A>(path + version, body(sent, data)) : api.post<A>(base, body(sent, data))));
+      const answer = await submit((all, version) => {
+        const sent = body(editsOnly ? Object.fromEntries(Object.entries(all).filter(isSent)) : all, data);
+        return id ? api.put<A>(path + version, sent) : api.post<A>(base, sent);
+      });
       toast("ok", saved(answer, typed));
       await invalidateApi(...invalidates);
       const to = next?.(answer);

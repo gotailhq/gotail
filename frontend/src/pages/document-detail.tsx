@@ -15,6 +15,7 @@ export function DocumentDetailPage() {
     id,
     noun: "document",
     perm: PERM.mediaEdit,
+    editsOnly: true,
     saved: () => "Document saved",
     invalidates: ["/documents"],
   });

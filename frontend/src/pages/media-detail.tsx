@@ -18,6 +18,7 @@ export function MediaDetailPage() {
     id,
     noun: "image",
     perm: PERM.mediaEdit,
+    editsOnly: true,
     saved: () => "Image saved",
     invalidates: ["/media"],
   });

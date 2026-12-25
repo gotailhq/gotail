@@ -104,6 +104,26 @@ test("the marker can be dragged, and moved with the arrow keys", async ({ page, 
   await expect(marker(page)).toBeFocused();
 });
 
+test("two people at the same image keep what the other one has changed", async ({ page, cms }) => {
+  const path = await cms.image("crane.png", WIDE);
+  await page.goto(`.${path}`);
+  await expect(marker(page)).toBeVisible();
+  await cms.send("PUT", path, { focal_point: "300,40" }); // somebody else
+  await page.getByRole("textbox", { name: "Alt text" }).fill("A crane");
+  await saveKey(page);
+  await expect(page.getByText("Image saved")).toBeVisible();
+  expect([await cms.field(path, "alt_text"), await cms.field(path, "focal_point")]).toEqual(["A crane", "300,40"]);
+
+  await page.reload();
+  await expect(page.locator("#picture")).toHaveCount(0); // of the screen before
+  await expect(marker(page)).toBeVisible();
+  await cms.send("PUT", path, { alt_text: "A crane at dawn" });
+  await marker(page).press("ArrowRight");
+  await saveKey(page);
+  await expect(page.getByText("Image saved")).toBeVisible();
+  expect([await cms.field(path, "alt_text"), await cms.field(path, "focal_point")]).toEqual(["A crane at dawn", "304,40"]);
+});
+
 test("on a phone a finger taps on the picture, drags the marker, and scrolls over both", async ({ browser, admin, baseURL, cms }) => {
   const path = await cms.image("crane.png", WIDE);
   const page = await (await browser.newContext({ storageState: admin, baseURL, viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true })).newPage();
