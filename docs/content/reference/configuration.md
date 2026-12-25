@@ -163,7 +163,7 @@ The addresses of scripts that the admin loads. What they can do is in [Admin scr
 
 `auth.UserModel`
 
-Your own type for accounts: a struct that embeds `auth.User`, has more fields, and names its table. Choose it before there are accounts. GoTail's own tables all start with `gotail_`.
+Your own type for accounts: a struct that embeds `auth.User` and has more fields. [Extend users, images and documents](../guides/users-and-files/index.md) shows how.
 
 Default: `auth.User`
 
@@ -171,7 +171,7 @@ Default: `auth.User`
 
 `media.ImageModel`
 
-The same for pictures, with `media.Image`.
+The same for [pictures](../guides/users-and-files/index.md#say-who-took-a-picture), with `media.Image`.
 
 Default: `media.Image`
 
@@ -179,7 +179,7 @@ Default: `media.Image`
 
 `media.DocumentModel`
 
-The same for documents, with `media.Document`.
+The same for [documents](../guides/users-and-files/index.md#the-same-for-documents), with `media.Document`.
 
 Default: `media.Document`
 

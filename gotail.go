@@ -114,12 +114,11 @@ type Config struct {
 	RevisionMaxPerObject int
 	// Debug prints a line for every request and keeps informational log messages.
 	Debug bool
-	// AuthUserModel is the project's own account model: a struct that embeds auth.User,
-	// adds fields and names its own table. Changing it on a project that has accounts
-	// needs a data migration.
+	// AuthUserModel is the project's own account model: a struct that embeds auth.User and
+	// adds fields. The accounts that are there stay, and get them too.
 	AuthUserModel auth.UserModel
-	// ImageModel is the project's own image model: a struct that embeds media.Image, adds
-	// fields and names its own table.
+	// ImageModel is the project's own image model: a struct that embeds media.Image and
+	// adds fields.
 	ImageModel media.ImageModel
 	// DocumentModel is the same for documents, embedding media.Document.
 	DocumentModel media.DocumentModel

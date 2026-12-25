@@ -43,6 +43,13 @@ type project struct {
 func newProject(t *testing.T, cfg gotail.Config, templates map[string]string, types ...page.PageInterface) *project {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	cfg.DB, cfg.SecretKey = testutil.NewTestDB(t), testutil.SecretKey
+	return startProject(t, cfg, templates, types...)
+}
+
+// startProject starts a project in the folder and with the database that are there.
+func startProject(t *testing.T, cfg gotail.Config, templates map[string]string, types ...page.PageInterface) *project {
+	t.Helper()
 	for name, text := range templates {
 		file := filepath.Join("templates", name)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -56,12 +63,11 @@ func newProject(t *testing.T, cfg gotail.Config, templates map[string]string, ty
 	for _, p := range types {
 		page.RegisterPageType(p)
 	}
-	cfg.DB, cfg.SecretKey = testutil.NewTestDB(t), testutil.SecretKey
 	app, err := gotail.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { app.Close(); media.UseDefaultStore(nil); media.ResetModels() })
+	t.Cleanup(func() { app.Close(); media.UseDefaultStore(nil); media.ResetModels(); auth.ResetUserModel() })
 	app.Setup()
 	_, home, err := app.SiteRoot(context.Background())
 	if err != nil {

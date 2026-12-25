@@ -360,23 +360,17 @@ type Account struct {
 	Avatar    media.ImageRef `json:"avatar"`
 }
 
-func (Account) TableName() string { return "accounts" }
-
 type MediaImage struct {
 	media.Image `gorm:"embedded"`
 	Credit      *string `json:"credit" label:"Credit"`
 	Licence     *string `json:"license" gorm:"size:64"`
 }
 
-func (MediaImage) TableName() string { return "media_images" }
-
 type MediaDocument struct {
 	media.Document `gorm:"embedded"`
 	Category       *string `json:"category"`
 	Confidential   bool    `json:"confidential"`
 }
-
-func (MediaDocument) TableName() string { return "media_documents" }
 ```
 
 ```go

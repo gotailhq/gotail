@@ -149,12 +149,6 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 func TestMediaModelRegistrationGuards(t *testing.T) {
 	defer media.ResetModels()
 
-	if !panics(func() { media.RegisterImageModel(&sharedImageModel{}) }) {
-		t.Error("registering an image model on the built-in table did not panic")
-	}
-	if !panics(func() { media.RegisterDocumentModel(&sharedDocumentModel{}) }) {
-		t.Error("registering a document model on the built-in table did not panic")
-	}
 	if !panics(func() { media.RegisterImageModel(nil) }) {
 		t.Error("registering a nil image model did not panic")
 	}
@@ -169,11 +163,6 @@ func TestMediaModelRegistrationGuards(t *testing.T) {
 		t.Errorf("tables = %q, %q", media.ImageTable(), media.DocumentTable())
 	}
 }
-
-// The two models below failed to name their own tables.
-type sharedImageModel struct{ media.Image }
-
-type sharedDocumentModel struct{ media.Document }
 
 func panics(fn func()) (panicked bool) {
 	defer func() { panicked = recover() != nil }()

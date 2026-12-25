@@ -5,14 +5,15 @@ import (
 	"sync/atomic"
 )
 
-// ImageModel is what a project's own image model must satisfy: embed Image, add fields,
-// name the table, and set it as gotail.Config.ImageModel.
+// ImageModel is what a project's own image model must satisfy: embed Image, add fields, and
+// set it as gotail.Config.ImageModel.
 //
-// It decides which table images live in, so changing it later is a data migration.
+// The fields are added to the table of Image, so the images that are in it stay. A model that
+// names another table starts without any.
 type ImageModel interface {
 	// Base is the embedded image record; embedding Image provides it.
 	Base() *Image
-	// TableName is where images live. A custom model needs one of its own.
+	// TableName is where images live. Embedding Image provides it too.
 	TableName() string
 }
 
@@ -40,9 +41,6 @@ func RegisterImageModel(m ImageModel) {
 	if m.Base() == nil {
 		panic("media: an image model must embed media.Image")
 	}
-	if m.TableName() == (Image{}).TableName() && elemType(reflect.TypeOf(m)) != reflect.TypeOf(Image{}) {
-		panic("media: a custom image model must use its own table name, not " + (Image{}).TableName())
-	}
 	imageModel.Store(&m)
 }
 
@@ -56,9 +54,6 @@ func RegisterDocumentModel(m DocumentModel) {
 	}
 	if m.Base() == nil {
 		panic("media: a document model must embed media.Document")
-	}
-	if m.TableName() == (Document{}).TableName() && elemType(reflect.TypeOf(m)) != reflect.TypeOf(Document{}) {
-		panic("media: a custom document model must use its own table name, not " + (Document{}).TableName())
 	}
 	documentModel.Store(&m)
 }

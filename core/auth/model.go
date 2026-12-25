@@ -17,21 +17,20 @@ import (
 	"gotail.org/internal/unique"
 )
 
-// UserModel is the account model. A project may bring its own: embed User, name the table
-// and set it as gotail.Config.AuthUserModel.
+// UserModel is the account model. A project may bring its own: embed User, add fields, and set
+// it as gotail.Config.AuthUserModel.
 //
 //	type Account struct {
 //	    auth.User `gorm:"embedded"`
 //	    Timezone  string `json:"timezone" gorm:"size:64"`
 //	}
 //
-//	func (Account) TableName() string { return "accounts" }
-//
-// Choose it before the project has accounts: existing rows are not moved to its table.
+// The fields are added to the table of User, so the accounts that are in it stay. A model that
+// names another table starts without any.
 type UserModel interface {
 	// Base returns the embedded account record. Embedding User provides it.
 	Base() *User
-	// TableName is where the accounts live. A custom model must declare its own.
+	// TableName is where the accounts live. Embedding User provides it too.
 	TableName() string
 }
 
@@ -49,9 +48,6 @@ func RegisterUserModel(m UserModel) {
 	}
 	if m.Base() == nil {
 		panic("auth: an account model must embed auth.User")
-	}
-	if m.TableName() == (&User{}).TableName() && elemType(reflect.TypeOf(m)) != reflect.TypeOf(User{}) {
-		panic("auth: a custom account model must use its own table name, not " + (&User{}).TableName())
 	}
 	userModel.Store(&m)
 }

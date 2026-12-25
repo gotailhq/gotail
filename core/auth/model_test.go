@@ -107,10 +107,6 @@ func TestCustomAccountModelRoundTrip(t *testing.T) {
 func TestAccountModelRegistrationGuards(t *testing.T) {
 	defer auth.ResetUserModel()
 
-	shared := &sharedTableAccount{}
-	if !panics(func() { auth.RegisterUserModel(shared) }) {
-		t.Error("registering a custom model on the built-in table did not panic")
-	}
 	if !panics(func() { auth.RegisterUserModel(nil) }) {
 		t.Error("registering a nil model did not panic")
 	}
@@ -121,9 +117,6 @@ func TestAccountModelRegistrationGuards(t *testing.T) {
 		t.Errorf("UserTable = %q", auth.UserTable())
 	}
 }
-
-// sharedTableAccount is a project model that failed to name its own table.
-type sharedTableAccount struct{ auth.User }
 
 func panics(fn func()) (panicked bool) {
 	defer func() { panicked = recover() != nil }()
