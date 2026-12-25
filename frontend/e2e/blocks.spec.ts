@@ -103,6 +103,7 @@ test("the view stays where it is when somebody else adds a block above it", asyn
 test("Escape during a drag keeps what somebody else has changed meanwhile", async ({ page, cms }) => {
   const { path, changeAs } = await openShared(page, cms, char("a"), char("b"), char("c"));
   const grip = page.getByTitle("Drag to reorder").nth(1);
+  await toTheTop(cards(page).first());
   await grip.hover();
   await page.mouse.down();
   const { x, y } = (await grip.boundingBox())!;

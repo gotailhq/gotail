@@ -1,23 +1,18 @@
 // The list of blocks of a stream field: adding, moving, dragging and removing them.
 
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Button, Header, ListBox, Select } from "@heroui/react";
 import { BlockEditor } from "./block-editor";
 import { initialBlockValue, type StreamItem, textOf } from "./streamfield";
 import { IconAction } from "../buttons";
 import { BlockActions } from "../action-buttons";
-import { afterPaint, useLatest } from "../hooks";
+import { useLatest } from "../hooks";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { originsOf } from "../mergeblocks";
+import { EASE, moved, reduceMotion, useSorting } from "../sorting";
 import type { BlockView } from "../types";
 
-const SLIDE_MS = 250;
 const EXIT_MS = 160;
-const EASE = "cubic-bezier(0.165, 0.84, 0.44, 1)"; // HeroUI's --ease-out-quart
-const SNAP_MARGIN = 10; // in pixels
-
-const reduceMotion =
-  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function StreamEditor({
   allowed,
@@ -32,25 +27,9 @@ export function StreamEditor({
   nested?: boolean;
   excludePageId?: number;
 }) {
-  // The card being dragged. Pointer events are used instead of HTML5 drag-and-drop, whose
-  // drag image cannot be styled and is unreliable.
-  const [dragUid, setDragUid] = useState<number | null>(null);
-  const [dragSize, setDragSize] = useState<{ w: number; h: number } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
 
-  const editorRef = useRef<HTMLDivElement>(null);
-  const cardEls = useRef(new Map<number, HTMLLIElement>());
-  // The dragged card's placeholder, kept apart because it has the same uid as the card.
-  const placeholderEls = useRef(new Map<number, HTMLLIElement>());
-  const places = useRef<Map<number, number>>(null); // of the cards, just before a change
   const shown = useRef<Set<number>>(null);
-  const list = useRef<HTMLOListElement>(null);
-  const rememberPlaces = () => {
-    places.current = new Map([...cardEls.current].map(([uid, el]) => [uid, topOf(el)]));
-    const { style } = list.current!;
-    style.overflowAnchor = "none"; // or the browser scrolls with the card that it wants to keep in view
-    afterPaint(() => (style.overflowAnchor = ""));
-  };
   // The order before the drag, which Esc restores.
   const dragSnapshot = useRef<{ uids: number[]; items: StreamItem[] } | null>(null);
 
@@ -72,11 +51,20 @@ export function StreamEditor({
     onChange(items);
   };
 
-  // The grab point and the latest pointer position. They are refs, so that a pointermove
-  // costs no render.
-  const dragStart = useRef<{ uid: number; x: number; y: number; dx: number; dy: number; cy: number } | null>(null);
-  const dragPos = useRef<{ x: number; y: number } | null>(null);
-  const floatRef = useRef<HTMLLIElement | null>(null);
+  const sorting = useSorting({
+    ids: uids,
+    onStart: () => (dragSnapshot.current = { uids: uidsRef.current, items: itemsRef.current }),
+    onMove: (from, to) => send(moved(itemsRef.current, from, to), moved(uidsRef.current, from, to)),
+    onEnd: (uid, isDropped) => {
+      const snap = dragSnapshot.current;
+      dragSnapshot.current = null;
+      if (!isDropped && snap && snap.uids.join(",") !== uidsRef.current.join(",")) {
+        sorting.remember();
+        send(snap.items, snap.uids);
+      } else shown.current?.delete(uid); // it fades in where it lands
+    },
+  });
+  const { lifted } = sorting;
 
   const toggleCollapsed = (uid: number) =>
     setCollapsed((prev) => {
@@ -89,36 +77,33 @@ export function StreamEditor({
     [itemsRef.current, uidsRef.current] = [known.items, uids];
   });
 
-  // After a change of one's own the cards slide to their new places. A new one fades in. A hidden tab has them all at 0.
+  // A new card fades in, but not those that the editor opens with. A hidden tab shows nothing.
   useLayoutEffect(() => {
-    const [from, before] = [places.current, shown.current];
-    [places.current, shown.current] = [null, new Set(uids)];
-    if (!before || reduceMotion || !editorRef.current?.offsetParent) return;
-    for (const [uid, el] of [...cardEls.current, ...placeholderEls.current]) {
-      const was = from?.get(uid);
-      if (el === floatRef.current) {
-        for (const running of el.getAnimations()) running.cancel(); // or it would not follow the pointer
-      } else if (!before.has(uid)) {
-        el.classList.add("block-enter");
-        el.addEventListener("animationend", () => el.classList.remove("block-enter"), { once: true });
-      } else if (was !== undefined) slide(el, was);
+    const before = shown.current;
+    shown.current = new Set(uids);
+    if (!before || reduceMotion) return;
+    for (const uid of uids) {
+      const el = sorting.items.get(uid);
+      if (!el?.offsetParent || before.has(uid) || uid === lifted?.id) continue;
+      el.classList.add("block-enter");
+      el.addEventListener("animationend", () => el.classList.remove("block-enter"), { once: true });
     }
-  }, [uids, dragUid]);
+  }, [uids, lifted]);
 
   const add = (type: string) => {
     const view = allowed.find((b) => b.type === type);
     if (!view) return;
     const uid = ++uidCounter.current;
-    rememberPlaces();
+    sorting.remember();
     send([...known.items, { type: view.type, value: initialBlockValue(view) }], [...uids, uid]);
     requestAnimationFrame(() => {
-      cardEls.current.get(uid)?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select")?.focus();
+      sorting.items.get(uid)?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select")?.focus();
     });
   };
 
   const removeAt = (uid: number) => {
-    if (!reduceMotion) fadeOutCopyOf(cardEls.current.get(uid)!);
-    rememberPlaces();
+    if (!reduceMotion) fadeOutCopyOf(sorting.items.get(uid)!);
+    sorting.remember();
     send(itemsRef.current.filter((_, i) => uidsRef.current[i] !== uid), uidsRef.current.filter((x) => x !== uid));
   };
 
@@ -126,142 +111,28 @@ export function StreamEditor({
     const from = uids.indexOf(uid);
     const to = from + by;
     if (from === -1 || to < 0 || to >= uids.length) return;
-    rememberPlaces();
+    sorting.remember();
     send(moved(known.items, from, to), moved(uids, from, to));
   };
 
   const changeOne = (uid: number, value: unknown) =>
     send(itemsRef.current.map((item, i) => (uidsRef.current[i] === uid ? { type: item.type, value } : item)), uidsRef.current);
 
-  const act = useLatest<Card["act"]["current"]>({ itemOf: (uid) => known.items[uids.indexOf(uid)], add, move, remove: removeAt, toggle: toggleCollapsed, change: changeOne });
-
-  // Move the dragged card to the slot nearest its centre. It has to pass a neighbour's
-  // middle by SNAP_MARGIN, or it would flicker between two slots there. The order is read
-  // from refs, because several pointer events can arrive between two renders.
-  const snapToPointer = (clientY: number) => {
-    if (dragUid === null) return;
-    const started = dragStart.current;
-    if (!started) return;
-    const k = uidsRef.current.indexOf(dragUid);
-    if (k === -1) return;
-    const y = clientY + started.cy + window.scrollY;
-    // The middles of the other cards, in list order. The free slot is between k-1 and k.
-    const mids: number[] = [];
-    for (const [u, el] of cardEls.current) {
-      if (u === dragUid || !el.isConnected) continue;
-      const r = el.getBoundingClientRect();
-      mids.push(r.top + window.scrollY + r.height / 2);
-    }
-    let p = 0;
-    for (const m of mids) if (y >= m) p++;
-    if (p > k && y < mids[k] + SNAP_MARGIN) return; // not far enough down yet
-    if (p < k && y > mids[k - 1] - SNAP_MARGIN) return; // not far enough up yet
-    if (p === k) return; // already there
-    rememberPlaces();
-    send(moved(itemsRef.current, k, p), moved(uidsRef.current, k, p));
-  };
-
-  const placeFloat = () => {
-    const el = floatRef.current;
-    const s = dragStart.current;
-    const p = dragPos.current;
-    if (!el || !s || !p) return;
-    el.style.transform = `translate3d(${p.x - s.dx}px, ${p.y - s.dy}px, 0)`;
-  };
-  useLayoutEffect(placeFloat);
-
-  const endDrag = (commit: boolean) => {
-    dragStart.current = null;
-    dragPos.current = null;
-    floatRef.current = null;
-    const uid = dragUid;
-    const snap = dragSnapshot.current;
-    dragSnapshot.current = null;
-    setDragUid(null);
-    setDragSize(null);
-    if (uid === null) return;
-    if (!commit && snap && snap.uids.join(",") !== uidsRef.current.join(",")) {
-      rememberPlaces();
-      send(snap.items, snap.uids);
-    } else shown.current?.delete(uid); // it fades in where it lands
-  };
-
-  const onCardPointerDown = (uid: number) => (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    const grip = (e.target as HTMLElement).closest("[data-drag-grip]");
-    if (!grip) return;
-    const el = cardEls.current.get(uid);
-    if (!el) return;
-    // The grip of a nested stream's card must not drag the card around it too.
-    if (grip.closest("[data-block-card]") !== el) return;
-    const r = el.getBoundingClientRect();
-    dragStart.current = {
-      uid,
-      x: e.clientX,
-      y: e.clientY,
-      dx: e.clientX - r.left,
-      dy: e.clientY - r.top,
-      // From the pointer to the card's centre, which decides the slot. A tall card grabbed
-      // by its header would otherwise jump as soon as the drag starts.
-      cy: r.top + r.height / 2 - e.clientY,
-    };
-    setDragSize({ w: r.width, h: r.height });
-    dragPos.current = { x: e.clientX, y: e.clientY };
-  };
-
-  // On the window, so that a drag keeps working outside the list.
-  useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      const s = dragStart.current;
-      if (!s) return;
-      // Within 4px it is still a click.
-      if (dragUid === null) {
-        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < 4) return;
-        dragSnapshot.current = { uids: uidsRef.current, items: itemsRef.current };
-        setDragUid(s.uid);
-      }
-      dragPos.current = { x: e.clientX, y: e.clientY };
-      placeFloat();
-      // Scroll the page when the pointer is near an edge.
-      const y = e.clientY;
-      if (y < 90) window.scrollBy(0, -18);
-      else if (y > window.innerHeight - 90) window.scrollBy(0, 18);
-      snapToPointer(y);
-    };
-    const onUp = () => {
-      if (!dragStart.current) return;
-      endDrag(true);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dragStart.current) endDrag(false);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      window.removeEventListener("keydown", onKey);
-    };
-  });
+  const act = useLatest<Card["act"]["current"]>({ itemOf: (uid) => known.items[uids.indexOf(uid)], add, move, remove: removeAt, toggle: toggleCollapsed, change: changeOne, grab: sorting.grab });
 
   return (
-    <div ref={editorRef} className={nested ? "relative" : "relative mt-1"}>
+    <div className={nested ? "relative" : "relative mt-1"}>
       {items.length === 0 && (
         <div className="block-enter rounded-xl border border-dashed border-border bg-surface-secondary p-4 text-sm text-muted">
           No blocks yet — pick a block type below to add one.
         </div>
       )}
-      <ol ref={list} className="space-y-3">
+      <ol ref={sorting.listRef} className="space-y-3">
         {known.items.map((item, i) => {
           const uid = uids[i];
           const view = allowed.find((b) => b.type === item.type);
-          const isDragging = dragUid === uid;
+          const isDragging = lifted?.id === uid;
           const isCollapsed = collapsed.has(uid);
-          const grab = dragStart.current;
-          const pos = dragPos.current;
           return (
             <Fragment key={uid}>
               {/* Where the dragged card will land. */}
@@ -269,40 +140,16 @@ export function StreamEditor({
                 <li
                   key="placeholder"
                   aria-hidden="true"
-                  ref={(el) => {
-                    if (el) placeholderEls.current.set(uid, el);
-                    else placeholderEls.current.delete(uid);
-                  }}
+                  ref={sorting.gapRef}
                   className="rounded-xl border-2 border-dashed border-accent bg-accent-soft/40"
-                  style={{ height: dragSize?.h }}
+                  style={{ height: lifted.height }}
                 />
               )}
               <li
                 key="card"
                 data-block-card
-                ref={(el) => {
-                  if (el) {
-                    cardEls.current.set(uid, el);
-                    if (uid === dragUid) floatRef.current = el;
-                  } else {
-                    cardEls.current.delete(uid);
-                  }
-                }}
-                onPointerDown={onCardPointerDown(uid)}
-                style={
-                  isDragging && dragSize && grab && pos
-                    ? {
-                        position: "fixed",
-                        left: 0,
-                        top: 0,
-                        width: dragSize.w,
-                        margin: 0,
-                        zIndex: 50,
-                        pointerEvents: "none",
-                        transform: `translate3d(${pos.x - grab.dx}px, ${pos.y - grab.dy}px, 0)`,
-                      }
-                    : undefined
-                }
+                ref={sorting.itemRef(uid)}
+                style={isDragging ? { position: "fixed", left: 0, top: 0, width: lifted.width, margin: 0, zIndex: 50, pointerEvents: "none" } : undefined}
                 className={`stream-card rounded-xl border p-3 ${
                   isDragging
                     ? "border-accent bg-surface shadow-xl"
@@ -353,6 +200,7 @@ type Card = {
       remove: (uid: number) => void;
       toggle: (uid: number) => void;
       change: (uid: number, value: unknown) => void;
+      grab: (uid: number, e: PointerEvent) => void;
     };
   };
 };
@@ -375,7 +223,7 @@ const CardHeader = memo(function CardHeader({ uid, type, label, isFirst, isLast,
     >
       <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
         <span
-          data-drag-grip
+          onPointerDown={(e) => act.current.grab(uid, e)}
           // Dragging must not select text.
           onMouseDown={(e) => e.preventDefault()}
           className={`grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded text-muted select-none ${isDragging ? "cursor-grabbing" : ""}`}
@@ -453,21 +301,6 @@ const AddBlock = memo(function AddBlock({ allowed, isNested, act }: { allowed: B
     </div>
   );
 });
-
-function moved<T>(list: T[], from: number, to: number): T[] {
-  const next = [...list];
-  next.splice(to, 0, ...next.splice(from, 1));
-  return next;
-}
-
-const topOf = (el: Element) => el.getBoundingClientRect().top + window.scrollY; // scrolling is not a move
-
-// slide moves a card from where it was drawn to its new place, also in the middle of another slide.
-function slide(el: Element, from: number) {
-  for (const running of el.getAnimations()) if (running.id === "slide") running.cancel();
-  const by = from - topOf(el);
-  if (Math.abs(by) > 0.5) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { id: "slide", duration: SLIDE_MS, easing: EASE });
-}
 
 function fadeOutCopyOf(card: HTMLElement) {
   const { offsetLeft, offsetTop, offsetWidth, offsetParent } = card;
