@@ -16,6 +16,7 @@ import (
 	"gotail.org/core/seo"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/samejson"
+	"gotail.org/internal/stored"
 )
 
 // pageDraft holds the unpublished changes of a page, apart from the row visitors see.
@@ -33,88 +34,35 @@ type pageContent struct {
 	Title  string
 	Slug   string
 	SEO    seo.SEOFields
-	Fields map[string]columnValue
+	Fields map[string]stored.Value
 }
 
-// columnValue is what the database would store for a field. Plain JSON would lose the
-// fields and types that a page type leaves out of its own JSON.
-type columnValue struct {
-	Int   *int64     `json:",omitempty"`
-	Float *float64   `json:",omitempty"`
-	Bool  *bool      `json:",omitempty"`
-	Text  *string    `json:",omitempty"`
-	Bytes *[]byte    `json:",omitempty"`
-	Time  *time.Time `json:",omitempty"`
-}
-
-func newColumnValue(ctx context.Context, f *schema.Field, row any) (columnValue, error) {
+// storedValue is what the database would store for a field. JSON would lose what a page type
+// leaves out of its own.
+func storedValue(ctx context.Context, f *schema.Field, row any) (stored.Value, error) {
 	v, _ := f.ValueOf(ctx, reflect.ValueOf(row).Elem())
-	stored, err := driver.DefaultParameterConverter.ConvertValue(v)
+	v, err := driver.DefaultParameterConverter.ConvertValue(v)
 	if err != nil {
-		return columnValue{}, err
+		return stored.Value{}, err
 	}
 	if strings.Contains(strings.ToLower(string(f.DataType)), "json") {
-		raw, _ := stored.([]byte)
-		if text, ok := stored.(string); ok {
+		raw, _ := v.([]byte)
+		if text, ok := v.(string); ok {
 			raw = []byte(text)
 		}
 		if same, err := samejson.Canonical(raw); err == nil {
-			stored = string(same)
+			v = string(same)
 		}
 	}
-	switch x := stored.(type) {
-	case nil:
-		return columnValue{}, nil
-	case int64:
-		return columnValue{Int: &x}, nil
-	case float64:
-		return columnValue{Float: &x}, nil
-	case bool:
-		return columnValue{Bool: &x}, nil
-	case string:
-		return columnValue{Text: &x}, nil
-	case []byte:
-		return columnValue{Bytes: &x}, nil
-	case time.Time:
-		x = x.Truncate(time.Microsecond)
-		if _, offset := x.Zone(); offset%60 != 0 { // of a year long ago; JSON would round it
-			x = x.UTC()
-		}
-		return columnValue{Time: &x}, nil
-	default:
-		return columnValue{}, fmt.Errorf("unsupported type %T", stored)
+	if t, ok := v.(time.Time); ok {
+		v = t.Truncate(time.Microsecond) // PostgreSQL keeps no more
 	}
-}
-
-func (c columnValue) value() any {
-	switch {
-	case c.Int != nil:
-		return *c.Int
-	case c.Float != nil:
-		return *c.Float
-	case c.Bool != nil:
-		return *c.Bool
-	case c.Text != nil:
-		return *c.Text
-	case c.Bytes != nil:
-		return *c.Bytes
-	case c.Time != nil:
-		return *c.Time
-	default:
-		return nil
-	}
-}
-
-func (c columnValue) equal(o columnValue) bool {
-	if c.Time != nil && o.Time != nil {
-		return c.Time.Equal(*o.Time)
-	}
-	return reflect.DeepEqual(c, o)
+	return stored.Of(v)
 }
 
 func (c pageContent) equal(o pageContent) bool {
 	return c.Title == o.Title && c.Slug == o.Slug && reflect.DeepEqual(c.SEO, o.SEO) &&
-		maps.EqualFunc(c.Fields, o.Fields, columnValue.equal)
+		maps.EqualFunc(c.Fields, o.Fields, stored.Value.Equal)
 }
 
 func contentOf(ctx context.Context, db *gorm.DB, p PageInterface) (pageContent, error) {
@@ -124,9 +72,9 @@ func contentOf(ctx context.Context, db *gorm.DB, p PageInterface) (pageContent, 
 	if err != nil || row == nil {
 		return c, err
 	}
-	c.Fields = make(map[string]columnValue, len(fields))
+	c.Fields = make(map[string]stored.Value, len(fields))
 	for _, f := range fields {
-		if c.Fields[f.DBName], err = newColumnValue(ctx, f, row); err != nil {
+		if c.Fields[f.DBName], err = storedValue(ctx, f, row); err != nil {
 			return c, fmt.Errorf("page: %s field %q: %w", p.ContentType(), f.Name, err)
 		}
 	}
@@ -143,16 +91,11 @@ func (c pageContent) apply(ctx context.Context, db *gorm.DB, p PageInterface) er
 	}
 	rv := reflect.ValueOf(row).Elem()
 	for _, f := range fields {
-		stored, ok := c.Fields[f.DBName]
+		value, ok := c.Fields[f.DBName]
 		if !ok {
 			continue
 		}
-		if f.Serializer != nil {
-			err = f.Serializer.Scan(ctx, f, rv, stored.value())
-		} else {
-			err = f.Set(ctx, rv, stored.value())
-		}
-		if err != nil {
+		if err := value.SetOn(ctx, f, rv); err != nil {
 			// The field has another type now. The draft must still open.
 			logs.Default().Warn("gotail page: a draft value no longer fits its field",
 				"page", base.ID, "field", f.Name, "error", err)
