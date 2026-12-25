@@ -49,7 +49,7 @@ img { display: block; width: 100%; height: auto; }
 .card p { color: var(--soft); font-size: 17px; line-height: 1.5; }
 
 .story > * { max-width: 720px; margin-inline: auto; padding-inline: 24px; }
-.story > img { max-width: none; height: 440px; padding: 0; object-fit: cover; }
+.story > img { max-width: none; height: 440px; padding: 0; object-fit: cover; object-position: var(--focal-point); }
 .story h1 { margin-top: 48px; font-size: clamp(40px, 7vw, 64px); }
 .lead { margin-top: 18px; font-size: 24px; line-height: 1.45; }
 .by { margin-top: 18px; color: var(--soft); font-size: 16px; }

@@ -2,9 +2,9 @@
 title: Pictures in every size
 description: Upload a picture once, and ask for the size you need where you need it.
 weight: 5
-also: image images resize thumbnail rendition crop webp list latest
+also: image images resize thumbnail rendition crop focal point focus object-position webp list latest
 thing: frame
-things: [frame, magnifier, newspaper, pencil]
+things: [frame, camera, magnifier, newspaper, pencil]
 ---
 
 The pictures on your site are as large as the photographer made them, and every phone has to load them like that. In this chapter you ask for smaller copies, and the front page gets a small picture for every story.
@@ -23,12 +23,22 @@ In `templates/story.html`, give the cover a filter:
 |---|---|
 | `width-800` | 800 pixels wide, as high as it has to be |
 | `height-400` | 400 pixels high, as wide as it has to be |
-| `fill-300x200` | exactly 300 x 200, cropped |
+| `fill-300x200` | exactly 300 x 200, cropped around the [focal point](#keep-what-matters-in-view) |
 | `max-800x600` | as large as fits into 800 x 600, and never enlarged |
 | `format-webp` | another format: `webp`, `jpeg` or `png` |
 | `quality-70` | a smaller file for a little less quality |
 
 Join as many as you like with `|`.
+
+## Keep what matters in view
+
+`fill` cuts off what is too much, and keeps the middle. But a face is rarely in the middle, and neither is the ferry. Open the picture under **Images** in the admin, and click on what matters most:
+
+![An image in the admin. A ring marks the ferry, and below it are three samples: a wide, a square and a tall one, all of them with the ferry.](focal-point.webp)
+
+The ring is the focal point. The samples below the picture show at once what a crop makes of it. Press **Save**, and your site has new copies.
+
+A browser crops, too. On a phone the cover of a story is higher than it is wide, so both of its sides are cut off. The style sheet from the first chapter has `object-position: var(--focal-point)` for that, and `.HTML` writes this value into every picture that has a focal point.
 
 ## Find the newest stories
 
@@ -96,4 +106,4 @@ Start the program again, write two or three more stories, and look at the front 
 
 ## What you have now
 
-A front page that fills itself, and pictures that are only as heavy as they have to be. The same picture is a wide strip in the story and a small card on the front page.
+A front page that fills itself, and pictures that are only as heavy as they have to be, with what matters in view. The same picture is a wide strip in the story and a small card on the front page.

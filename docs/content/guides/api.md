@@ -63,6 +63,9 @@ func whole(request *gotail.Request, text string) string {
 
 An app is not on your site, so `/media/crane.jpg` leads nowhere there. `whole` puts your address in front, as soon as your program knows its [BaseURL](../reference/configuration.md#baseurl).
 
+> [!TIP]
+> **Does your front end crop pictures itself?** Then it keeps the middle of them. Send it the [focal point](../tutorial/pictures/index.md#keep-what-matters-in-view), too: `s.Cover.FocalPoint("fill-1200x800")` is `"63% 40%"`, just as `object-position` wants it. Take the same filter as for the address.
+
 What there is to answer has nothing to do with the router. So this file only says what comes back, and with which status:
 
 ```go {file="answers.go"}

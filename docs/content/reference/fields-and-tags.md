@@ -55,7 +55,7 @@ A date and a time, in the time zone of the server. It has to be filled in, unles
 
 ### media.ImageRef
 
-A picture from the library, or none. In a template: `{{.Cover.HTML}}`, in another size `{{.Cover.HTML "fill-800x450"}}`, only the address `{{.Cover.URL "width-1200"}}`, and the record itself `{{.Cover.Get.AltText}}`.
+A picture from the library, or none. In a template: `{{.Cover.HTML}}`, in another size `{{.Cover.HTML "fill-800x450"}}`, only the address `{{.Cover.URL "width-1200"}}`, and the record itself `{{.Cover.Get.AltText}}`. A crop keeps the [focal point](../tutorial/pictures/index.md#keep-what-matters-in-view) in view, which an editor sets on the page of the image. `{{.Cover.FocalPoint "width-1200"}}` says where it is in that size, such as `63% 40%`. That is for an `<img>` of your own with `object-position`. `.HTML` writes it into a `style` attribute, which a content security policy of yours has to allow: `style-src-attr 'unsafe-inline'`.
 
 ![The chosen picture, small, with its name and a button to change it.](pictures/fields/image.webp)
 
