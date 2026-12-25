@@ -64,9 +64,9 @@ img { display: block; width: 100%; height: auto; }
 .author img { width: 64px; border-radius: 50%; }
 ```
 
-Then the frame that all pages share. In `templates/base.html`, the line with `block "topbar"` is the place for a header. Put yours there:
+Then the frame that all pages share, `templates/base.html`. The line with `block "body"` is where each page puts its own content, so a header goes right above it:
 
-```go-html-template {file="templates/base.html" at="in place of block \"topbar\""}
+```go-html-template {file="templates/base.html" at="above block \"body\""}
 <header class="top"><a class="name" href="/">The Harbour Post</a></header>
 ```
 

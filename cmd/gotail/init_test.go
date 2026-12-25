@@ -81,13 +81,6 @@ func TestInitUsesTheSiteName(t *testing.T) {
 	if !strings.Contains(string(main), `SiteName:  "Acme"`) {
 		t.Errorf("main.go does not carry the site's name:\n%s", main)
 	}
-	page, err := os.ReadFile(filepath.Join(dir, "templates", "home_page.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(page), `>Acme</a>`) {
-		t.Errorf("the top bar does not carry the site's name:\n%s", page)
-	}
 	// Quotes in the name must be escaped in the Go source.
 	dir2 := filepath.Join(t.TempDir(), "other")
 	if err := runInit([]string{dir2, "--site-name", `He said "hi" <b>`}, nil); err != nil {
@@ -175,13 +168,6 @@ func TestInitWithoutASiteNameTakesTheDirectoryName(t *testing.T) {
 	}
 	if !strings.Contains(string(main), `SiteName:  "acme"`) {
 		t.Errorf("the site is not named after the directory:\n%s", main)
-	}
-	page, err := os.ReadFile(filepath.Join(dir, "templates", "home_page.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(page), `>acme</a>`) {
-		t.Errorf("the top bar does not carry the name:\n%s", page)
 	}
 }
 
@@ -278,14 +264,9 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<title>My Site</title>",
-		"Welcome to your new GoTail project!",
-		// The embedded template still has the placeholder.
-		`<a class="topbar__brand" href="/">` + siteNameHolder + `</a>`,
-		`class="topbar__github" href="https://github.com/gotailhq/gotail"`,
-		`<img class="landing__mark" src="/static/gotail-mark.svg"`,
-		`<span class="landing__here">My Site</span>`,
-		`<a href="https://gotail.org">documentation</a>`,
-		`<a href="/admin/">/admin/</a>`,
+		"In the admin it is the page “My Site”.",
+		`href="/admin/">Open the admin</a>`,
+		`href="https://gotail.org/tutorial/">Start the tutorial</a>`,
 		`href="/static/style.css"`,
 		"<!doctype html>",
 	} {
@@ -330,7 +311,6 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 	for _, want := range []string{
 		`{{define "body"}}`,
 		`href="/admin/"`,
-		"landing__title",
 		`{{.Title}}`,
 	} {
 		if !strings.Contains(home, want) {
@@ -358,8 +338,7 @@ func TestInitWritesTheSite(t *testing.T) {
 		filepath.Join("templates", "base.html"),
 		filepath.Join("templates", "home_page.html"),
 		filepath.Join("static", "style.css"),
-		filepath.Join("static", "gotail-mark.svg"),
-		filepath.Join("static", "github-mark.svg"),
+		filepath.Join("static", "welcome.svg"),
 	} {
 		if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
 			t.Errorf("the scaffold did not write %s: %v", want, err)
@@ -375,12 +354,15 @@ func TestInitWritesTheSite(t *testing.T) {
 		return nil
 	})
 
-	mark, err := os.ReadFile(filepath.Join(dir, "static", "gotail-mark.svg"))
-	if err != nil {
-		t.Fatal(err)
+	drawings := scaffoldFile(t, "static/welcome.svg")
+	shown := regexp.MustCompile(`src="/static/welcome\.svg#(\w+)"`).FindAllStringSubmatch(scaffoldFile(t, "templates/home_page.html"), -1)
+	if len(shown) == 0 {
+		t.Error("the welcome page shows no drawing")
 	}
-	if !strings.HasPrefix(string(mark), "<svg") {
-		t.Error("the scaffolded mark is not an SVG")
+	for _, m := range shown {
+		if !strings.Contains(drawings, `<view id="`+m[1]+`"`) {
+			t.Errorf("welcome.svg has no drawing %q", m[1])
+		}
 	}
 	if !strings.Contains(scaffoldFile(t, "models/page.go.tmpl"), `"templates/home_page.html"`) {
 		t.Error("the scaffolded page type points at a template the scaffold does not write")
@@ -388,6 +370,9 @@ func TestInitWritesTheSite(t *testing.T) {
 	stylesheet := scaffoldFile(t, "static/style.css")
 	if !strings.Contains(stylesheet, "--measure") {
 		t.Error("the scaffolded stylesheet is empty or not the one written")
+	}
+	if strings.Contains(stylesheet, "welcome") {
+		t.Error("the stylesheet speaks of the welcome page, which goes away with home_page.html")
 	}
 	if strings.Contains(stylesheet, "{{") {
 		t.Error("the stylesheet is static: it must not contain template actions")

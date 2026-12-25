@@ -59,7 +59,7 @@ not a patch over ours. Files may use these placeholders, and files ending in
 .tmpl are written without that suffix.
 
   [[Project]]        the project's name, which is also its Go module
-  [[SiteName]]       the site's name, as the top bar and the admin show it
+  [[SiteName]]       the site's name, as the admin shows it
   [[SiteNameQuoted]] the same, as a Go string literal
   [[SecretKey]]      the generated secret, and [[SecretKeyQuoted]]
   [[Module]]         the GoTail module path, for imports
