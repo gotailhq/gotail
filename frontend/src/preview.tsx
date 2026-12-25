@@ -240,6 +240,7 @@ export function PreviewPanel({ preview, title, readOnly }: { preview: Preview; t
     try {
       // Safari allows it only while the click is being answered, but it waits for the text.
       const text = link.then((url) => new Blob([url], { type: "text/plain" }));
+      text.catch(() => {}); // refuse says it below
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
       toast("ok", "Link copied. It works for a day, and longer while you go on writing. Publishing the page ends it.");
     } catch {

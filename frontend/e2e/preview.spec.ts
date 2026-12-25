@@ -203,6 +203,24 @@ test.describe("with a template", () => {
     await expect(stranger.getByRole("heading", { level: 2 })).toHaveText("Fog and rain");
   });
 
+  test("without HTTPS there is no clipboard, and the link comes in a window", async ({ page, browser, cms }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+    const path = await cms.page({ headline: "Fog" }, "2");
+    await page.goto(`.${path}`);
+    await button(page).click();
+    await expect(second(page)).toHaveText("Fog");
+    const asked = page.waitForEvent("dialog");
+    await page.getByRole("button", { name: "Copy link" }).click();
+    const link = (await asked).defaultValue();
+    await (await asked).dismiss();
+    const stranger = await (await browser.newContext()).newPage();
+    await stranger.goto(link);
+    await expect(stranger.getByRole("heading", { level: 2 })).toHaveText("Fog");
+    await cms.send("DELETE", path);
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect(page.getByText("There is no link: page not found")).toBeVisible();
+  });
+
   test("a link that cannot be had says why", async ({ page, cms }) => {
     const path = await cms.page();
     await page.goto(`.${path}`);
