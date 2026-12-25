@@ -96,7 +96,7 @@ func TestTemplateFromDirectory(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dest, ".git")); err == nil {
 		t.Error("the template's git history came along")
 	}
-	if _, err := os.Stat(filepath.Join(dest, "static", "style.css")); err == nil {
+	if _, err := os.Stat(filepath.Join(dest, "static", "welcome.css")); err == nil {
 		t.Error("the built-in scaffold's stylesheet came along with a custom template")
 	}
 }

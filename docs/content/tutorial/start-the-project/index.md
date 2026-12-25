@@ -29,7 +29,7 @@ The program has printed a link that works once. Open it, create your account, an
 
 ## Give it the look of a newspaper
 
-Replace everything in `static/style.css` with this. It is all the CSS this tutorial needs.
+Put this into a new file, `static/style.css`. It is all the CSS this tutorial needs.
 
 ```css {file="static/style.css"}
 :root { --ink: #001f52; --blue: #0160e0; --soft: #5b77a8; --pale: #d3e7fa; --serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif; }
@@ -64,7 +64,13 @@ img { display: block; width: 100%; height: auto; }
 .author img { width: 64px; border-radius: 50%; }
 ```
 
-Then the frame that all pages share, `templates/base.html`. The line with `block "body"` is where each page puts its own content, so a header goes right above it:
+Then the frame that all pages share, `templates/base.html`. It gets two lines from you. The first one loads the style sheet, above the line with `block "head"`:
+
+```go-html-template {file="templates/base.html" at="above block \"head\""}
+<link rel="stylesheet" href="/static/style.css">
+```
+
+The second one is a header. The line with `block "body"` is where each page puts its own content, so the header goes above that:
 
 ```go-html-template {file="templates/base.html" at="above block \"body\""}
 <header class="top"><a class="name" href="/">The Harbour Post</a></header>
@@ -82,7 +88,7 @@ And the front page, which only shows its own title for now:
 {{template "base.html" .}}
 ```
 
-The last line puts the page into `base.html`, and `{{define "body"}}` is what goes into its middle. Reload the site: GoTail reads templates and styles again whenever they change.
+The last line puts the page into `base.html`, and `{{define "body"}}` is what goes into its middle. The rabbit is gone now, so you can delete `welcome.css` and `welcome.svg` in `static`. Reload the site: GoTail reads templates and styles again whenever they change.
 
 ## Name the front page
 

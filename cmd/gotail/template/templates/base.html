@@ -12,7 +12,6 @@
 <meta property="og:type" content="{{block "og_type" .}}website{{end}}">
 <meta property="og:url" content="{{or .CanonicalURL .AbsoluteURL}}">
 {{with .OGImageURL}}<meta property="og:image" content="{{.}}">{{end}}
-<link rel="stylesheet" href="/static/style.css">
 {{block "head" .}}{{end}}
 </head>
 <body>

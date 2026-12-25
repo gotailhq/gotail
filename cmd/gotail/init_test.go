@@ -267,7 +267,7 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 		"In the admin it is the page “My Site”.",
 		`href="/admin/">Open the admin</a>`,
 		`href="https://gotail.org/tutorial/">Start the tutorial</a>`,
-		`href="/static/style.css"`,
+		`href="/static/welcome.css"`,
 		"<!doctype html>",
 	} {
 		if !strings.Contains(rendered, want) {
@@ -294,7 +294,6 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 		`rel="canonical"`,
 		`content="noindex, follow"`,
 		`property="og:`,
-		`href="/static/style.css"`,
 	} {
 		if !strings.Contains(base, want) {
 			t.Errorf("the scaffolded document does not use %s", want)
@@ -337,7 +336,7 @@ func TestInitWritesTheSite(t *testing.T) {
 		filepath.Join("models", "page.go"),
 		filepath.Join("templates", "base.html"),
 		filepath.Join("templates", "home_page.html"),
-		filepath.Join("static", "style.css"),
+		filepath.Join("static", "welcome.css"),
 		filepath.Join("static", "welcome.svg"),
 	} {
 		if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
@@ -367,15 +366,23 @@ func TestInitWritesTheSite(t *testing.T) {
 	if !strings.Contains(scaffoldFile(t, "models/page.go.tmpl"), `"templates/home_page.html"`) {
 		t.Error("the scaffolded page type points at a template the scaffold does not write")
 	}
-	stylesheet := scaffoldFile(t, "static/style.css")
-	if !strings.Contains(stylesheet, "--measure") {
-		t.Error("the scaffolded stylesheet is empty or not the one written")
+}
+
+func TestTheScaffoldHasTheStaticFilesThatItsTemplatesUse(t *testing.T) {
+	used := map[string]bool{}
+	templates := scaffoldFile(t, "templates/base.html") + scaffoldFile(t, "templates/home_page.html")
+	for _, m := range regexp.MustCompile(`"/static/([\w.-]+)`).FindAllStringSubmatch(templates, -1) {
+		used[m[1]] = true
+		scaffoldFile(t, "static/"+m[1])
 	}
-	if strings.Contains(stylesheet, "welcome") {
-		t.Error("the stylesheet speaks of the welcome page, which goes away with home_page.html")
+	files, err := scaffold.ReadDir(scaffoldRoot + "/static")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(stylesheet, "{{") {
-		t.Error("the stylesheet is static: it must not contain template actions")
+	for _, f := range files {
+		if !used[f.Name()] {
+			t.Errorf("no template uses static/%s", f.Name())
+		}
 	}
 }
 
