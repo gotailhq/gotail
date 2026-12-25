@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"log/slog"
 	"reflect"
 	"strings"
 
+	"gotail.org/internal/logs"
 	"gotail.org/internal/together"
 )
 
@@ -111,7 +111,7 @@ func (s Schema[T]) HTML() (out template.HTML) {
 		out, err = s.RenderPublic(ctx)
 	}
 	if err != nil {
-		slog.Error("gotail: streamfield: blocks left out", "error", err)
+		logs.Default().Error("gotail: streamfield: blocks left out", "error", err)
 	}
 	return out
 }

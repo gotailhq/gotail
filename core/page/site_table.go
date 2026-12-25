@@ -3,7 +3,6 @@ package page
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net"
 	"net/url"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/cache"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/together"
 )
 
@@ -226,7 +226,7 @@ func (s *Store) SiteStamp(ctx context.Context) string {
 func (s *Store) siteChanged(ctx context.Context) {
 	localSiteVersion.Add(1)
 	if err := s.gens.Bump(ctx, cache.ScopeSites); err != nil {
-		slog.Error("gotail page: bumping the sites counter", "error", err)
+		logs.Default().Error("gotail page: bumping the sites counter", "error", err)
 	}
 }
 

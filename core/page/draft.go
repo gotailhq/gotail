@@ -5,7 +5,6 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"maps"
 	"reflect"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"gotail.org/core/seo"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/samejson"
 )
 
@@ -153,7 +153,7 @@ func (c pageContent) apply(ctx context.Context, db *gorm.DB, p PageInterface) er
 		}
 		if err != nil {
 			// The field has another type now. The draft must still open.
-			slog.Warn("gotail page: a draft value no longer fits its field",
+			logs.Default().Warn("gotail page: a draft value no longer fits its field",
 				"page", base.ID, "field", f.Name, "error", err)
 		}
 	}

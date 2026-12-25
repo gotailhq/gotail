@@ -1,8 +1,10 @@
 package gotail
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -28,7 +30,7 @@ func TestStoppingWaitsForRunningRequests(t *testing.T) {
 	})
 	ctx, stop := context.WithCancel(context.Background())
 	stopped, answer := make(chan error, 1), make(chan string, 1)
-	go func() { stopped <- serve(ctx, l, handler) }()
+	go func() { stopped <- (&App{}).serve(ctx, l, handler) }()
 	go func() {
 		res, err := http.Get("http://" + l.Addr().String())
 		if err != nil {
@@ -52,6 +54,31 @@ func TestStoppingWaitsForRunningRequests(t *testing.T) {
 	}
 	if err := <-stopped; err != nil {
 		t.Errorf("stopping reported %v", err)
+	}
+}
+
+func TestTheServerHasTheLoggerOfTheApp(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	var logged bytes.Buffer
+	app := &App{cfg: Config{Logger: slog.New(slog.NewTextHandler(&logged, nil))}}
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- app.serve(ctx, l, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("a handler has failed") }))
+	}()
+	if res, err := http.Get("http://" + l.Addr().String()); err == nil {
+		res.Body.Close()
+		t.Errorf("a handler that panics answers %s", res.Status)
+	}
+	stop()
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logged.String(), "a handler has failed") {
+		t.Errorf("the logger does not hear of a panic: %q", &logged)
 	}
 }
 

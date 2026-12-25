@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html"
 	"html/template"
-	"log/slog"
 	"slices"
 	"strings"
 
@@ -16,6 +15,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/logs"
 )
 
 type PageChooserBlock struct {
@@ -318,7 +318,7 @@ func acceptsFile(ctx context.Context, typeID, what string, id uint, allowed []st
 
 // refuse logs why nothing is shown. It is no error: one stale reference does not fail the page.
 func refuse(typeID, reason string, args ...any) (bool, error) {
-	slog.Error("gotail: streamfield: nothing rendered", "block", typeID, "reason", fmt.Sprintf(reason, args...))
+	logs.Default().Error("gotail: streamfield: nothing rendered", "block", typeID, "reason", fmt.Sprintf(reason, args...))
 	return false, nil
 }
 

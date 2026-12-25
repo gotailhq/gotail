@@ -26,6 +26,7 @@ import (
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/together"
 	"gotail.org/site"
@@ -112,6 +113,7 @@ func New(cfg Config) (*App, error) {
 	pages := page.NewStore(db).UseCache(appCache)
 	pages.SetBaseURL(cfg.BaseURL)
 	// These defaults are process-wide.
+	logs.UseDefault(cfg.Logger)
 	page.UseDefaultStore(pages)
 	snippet.UseDefaultDB(db)
 	page.UseDefaultCache(appCache)
@@ -151,7 +153,7 @@ func New(cfg Config) (*App, error) {
 		appCache:   appCache,
 		extras:     extras,
 		previewAt:  previewAt,
-		logger:     defaultLogger(cfg.Debug),
+		logger:     cmp.Or(cfg.Logger, defaultLogger(cfg.Debug)),
 	}
 	extras.frames = app.previewOrigins
 	app.warnSecretKey(cfg.SecretKey)
@@ -192,13 +194,6 @@ func (a *App) Mux() *http.ServeMux { return a.mux }
 // ReloadSite shows visitors at once what code has changed in the database: a site, a snippet,
 // a setting. Without it that takes up to a minute.
 func (a *App) ReloadSite() { a.pages.ReloadSites(context.Background()) }
-
-// SetLogger replaces the app's logger. Call it before Setup.
-func (a *App) SetLogger(l *slog.Logger) {
-	if l != nil {
-		a.logger = l
-	}
-}
 
 // defaultLogger is the standard logger, limited to warnings and errors without debug.
 func defaultLogger(debug bool) *slog.Logger {

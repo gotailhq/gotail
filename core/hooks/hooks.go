@@ -20,9 +20,10 @@ package hooks
 
 import (
 	"context"
-	"log"
 	"slices"
 	"sync"
+
+	"gotail.org/internal/logs"
 )
 
 // HookType identifies a point in the CMS lifecycle.
@@ -67,7 +68,7 @@ func Fire(ctx context.Context, hookType HookType, model any, more ...any) error 
 			return &Refusal{Err: err}
 		}
 		if err != nil {
-			log.Printf("hooks: %s: %v", hookType, err)
+			logs.Default().Error("gotail hooks: a handler failed", "hook", hookType, "error", err)
 		}
 	}
 	return nil

@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"html/template"
-	"log/slog"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/logs"
 )
 
 // RegisterStreamBlock registers a nested list of the allowed blocks.
@@ -77,7 +77,7 @@ func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error
 func (s *streamInstance) TemplateData(ctx context.Context) (any, error) {
 	out, err := s.RenderPublic(ctx)
 	if err != nil {
-		slog.Error("gotail: streamfield: blocks left out", "in", s.typeID, "error", err)
+		logs.Default().Error("gotail: streamfield: blocks left out", "in", s.typeID, "error", err)
 	}
 	return out, nil
 }

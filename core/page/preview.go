@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/url"
 	"reflect"
 	"slices"
@@ -15,6 +14,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"gotail.org/internal/logs"
 )
 
 // PreviewLife is how long the link to a preview works after the last edit, or after it was
@@ -111,7 +112,7 @@ func (s *Store) clearPreviews(ctx context.Context, ended time.Time) {
 		}
 	}
 	if err != nil {
-		slog.Error("gotail page: clearing away previews", "error", err)
+		logs.Default().Error("gotail page: clearing away previews", "error", err)
 	}
 }
 

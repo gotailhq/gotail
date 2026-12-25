@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"html"
 	"html/template"
-	"log/slog"
 	"strings"
 
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/logs"
 )
 
 // StructField is one named field of a struct block.
@@ -203,7 +203,7 @@ func (s *structInstance) TemplateData(ctx context.Context) (any, error) {
 		}
 		value, failed := streamfield.Data(ctx, b)
 		if err = errors.Join(err, failed); err != nil {
-			slog.Error("gotail: streamfield: a field left out", "in", s.typeID, "field", f.Name, "error", err)
+			logs.Default().Error("gotail: streamfield: a field left out", "in", s.typeID, "field", f.Name, "error", err)
 		}
 		if ref, ok := b.(*snippetRefInstance); ok && value == nil {
 			value = snippet.Empty(ref.Table) // so that {{.author.Name}} prints nothing

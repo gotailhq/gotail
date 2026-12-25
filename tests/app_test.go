@@ -3,8 +3,10 @@ package tests
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	stdlog "log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -21,8 +23,13 @@ import (
 	"gotail.org"
 	"gotail.org/core/audit"
 	"gotail.org/core/auth"
+	"gotail.org/core/cache"
+	"gotail.org/core/hooks"
+	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/core/streamfield"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/testutil"
 )
 
@@ -321,6 +328,64 @@ func TestMaintenanceLogFollowsDebug(t *testing.T) {
 		})
 	}
 }
+
+type noCounters struct{ cache.Cache }
+
+func (noCounters) Incr(context.Context, string) (int64, error) { return 0, errors.New("no counters") }
+
+type stuckStorage struct{ media.StorageBackend }
+
+func (stuckStorage) Delete(context.Context, string) error { return errors.New("disk is stuck") }
+
+func TestALoggerOfYourOwnGetsEverything(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var elsewhere, logged bytes.Buffer
+	defer captureDefaultLog(&elsewhere)() // what goes to the log package gets there, too
+	hooks.AfterSave(func(context.Context, *page.BasePage) error { return errors.New("a hook has failed") })
+	defer hooks.Reset()
+
+	project := startProject(t, gotail.Config{
+		DB: testutil.NewMemoryDB(t), SecretKey: "short",
+		Logger:  slog.New(slog.NewTextHandler(&logged, nil)),
+		Cache:   noCounters{cache.NewMemory()},
+		Storage: stuckStorage{media.NewLocalBackend("media")},
+	}, map[string]string{"contact.html": `{{.Nonsense}}`}, &contact{})
+	defer logs.UseDefault(nil)
+	project.publish(project.home, "contact", &contact{})
+	project.visit("/contact")
+	if err := project.DB().Create(&audit.Entry{Action: "old.action", CreatedAt: time.Now().UTC().AddDate(0, 0, -10)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	project.StartAuditRetention()
+	doc, err := project.Media().UploadDocument(t.Context(), media.Document{Title: "a"}, strings.NewReader("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := project.Media().DeleteDocument(t.Context(), doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	var body streamfield.Schema[noBlocks]
+	if err := json.Unmarshal([]byte(`{"items":[{"type":"gone","value":"a"}]}`), &body); err != nil {
+		t.Fatal(err)
+	}
+	body.HTML()
+
+	for _, want := range []string{
+		"shorter than it should be", "purged audit log", "a hook has failed", "bumping the sites counter",
+		"site: server error", "disk is stuck", "blocks left out",
+	} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("the logger does not hear of: %s", want)
+		}
+	}
+	if elsewhere.Len() > 0 {
+		t.Errorf("this went elsewhere:\n%s", &elsewhere)
+	}
+}
+
+type noBlocks struct{}
+
+func (noBlocks) Blocks() []streamfield.Block { return nil }
 
 func TestNewProjectHasADefaultSite(t *testing.T) {
 	env := newEnv(t)

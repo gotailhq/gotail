@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"gotail.org/core/media"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/lookup"
 )
 
@@ -29,7 +29,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		// The status is already sent, so this can only be logged.
-		slog.Error("gotail admin: encoding JSON response: " + err.Error())
+		logs.Default().Error("gotail admin: encoding JSON response: " + err.Error())
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"html/template"
 	"io/fs"
+	"log/slog"
 	"strings"
 
 	"github.com/glebarez/sqlite"
@@ -79,6 +80,10 @@ type Config struct {
 	RevisionMaxPerObject int
 	// Debug prints a line for every request and keeps informational log messages.
 	Debug bool
+	// Logger gets everything that GoTail logs, and its own level decides what is kept. Unset
+	// uses slog.Default, for warnings and errors only unless Debug is on. The packages in core
+	// share one logger in the whole process: that of the app made last.
+	Logger *slog.Logger
 	// AuthUserModel is the project's own account model: a struct that embeds auth.User and
 	// adds fields. The accounts that are there stay, and get them too.
 	AuthUserModel auth.UserModel

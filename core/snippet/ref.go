@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"log/slog"
 	"reflect"
 	"sync/atomic"
 
 	"gorm.io/gorm"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/together"
 )
 
@@ -80,7 +80,7 @@ func (r Ref[T]) HTML() template.HTML {
 	}
 	out, err := renderer(ctx, r.SnippetTable(), uint(r))
 	if err != nil {
-		slog.Error("gotail: snippet left out", "table", r.SnippetTable(), "id", uint(r), "error", err)
+		logs.Default().Error("gotail: snippet left out", "table", r.SnippetTable(), "id", uint(r), "error", err)
 	}
 	return out
 }

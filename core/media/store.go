@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
 
 	"gorm.io/gorm"
 
+	"gotail.org/internal/logs"
 	"gotail.org/internal/lookup"
 )
 
@@ -51,22 +51,14 @@ type Store struct {
 	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
 	busy          claims
-	logger        *slog.Logger
 }
 
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
-	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, logger: slog.Default()}
-}
-
-// SetLogger replaces the logger for internal failures that do not fail a call.
-func (s *Store) SetLogger(l *slog.Logger) {
-	if l != nil {
-		s.logger = l
-	}
+	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize}
 }
 
 func (s *Store) logf(format string, args ...any) {
-	s.logger.Error("gotail media: " + fmt.Sprintf(format, args...))
+	logs.Default().Error("gotail media: " + fmt.Sprintf(format, args...))
 }
 
 // SetMaxUploadSize limits a single upload, in bytes; zero or negative means no limit.

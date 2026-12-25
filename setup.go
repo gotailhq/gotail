@@ -81,7 +81,6 @@ func (a *App) setup() error {
 	a.watchContentForSearch()
 	a.rebuildSearchIndex()
 
-	a.mediaStore.SetLogger(a.logger)
 	a.mountAdmin()
 	a.mountPublicSite()
 	return nil

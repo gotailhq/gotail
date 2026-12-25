@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 
 	"gotail.org/core/auth"
 	"gotail.org/core/cache"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
 )
@@ -66,7 +66,7 @@ func (s *Store) WatchPolicies(ctx context.Context) {
 		return
 	}
 	if err := s.Reload(); err != nil {
-		slog.Error("gotail rbac: reloading policies", "error", err)
+		logs.Default().Error("gotail rbac: reloading policies", "error", err)
 		return
 	}
 	s.policyGen, s.policyRead = stamp, time.Now()
@@ -78,7 +78,7 @@ func (s *Store) policiesChanged() error {
 		return err
 	}
 	if err := s.gens.Bump(context.Background(), cache.ScopePolicy); err != nil {
-		slog.Error("gotail rbac: bumping the policy counter", "error", err)
+		logs.Default().Error("gotail rbac: bumping the policy counter", "error", err)
 	}
 	return nil
 }

@@ -4,13 +4,13 @@ package richtext
 import (
 	"context"
 	"html/template"
-	"log/slog"
 	"strings"
 	"sync/atomic"
 
 	"golang.org/x/net/html"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/logs"
 )
 
 // RichText is what the editor in the admin has stored.
@@ -20,7 +20,7 @@ type RichText string
 func (r RichText) HTML() template.HTML {
 	out, err := HTML(context.Background(), string(r))
 	if err != nil {
-		slog.Error("gotail: a rich text cannot be shown", "error", err)
+		logs.Default().Error("gotail: a rich text cannot be shown", "error", err)
 	}
 	return out
 }

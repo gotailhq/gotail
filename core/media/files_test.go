@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/media"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/testutil"
 )
 
@@ -501,7 +502,8 @@ func TestAFileThatCannotBeRemovedIsLogged(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Document{})
 	store := media.NewStore(db, stuckStorage{media.NewLocalBackend(t.TempDir())})
 	var log bytes.Buffer
-	store.SetLogger(slog.New(slog.NewTextHandler(&log, nil)))
+	logs.UseDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer logs.UseDefault(nil)
 	doc, err := store.UploadDocument(context.Background(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
 	if err != nil {
 		t.Fatal(err)

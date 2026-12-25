@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -44,7 +45,7 @@ func (a *App) RunWith(addr string, handler http.Handler) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	context.AfterFunc(ctx, stop) // a second signal ends the program at once
 	defer stop()
-	return serve(ctx, l, handler)
+	return a.serve(ctx, l, handler)
 }
 
 // Handler returns the whole app as an http.Handler, for serving it from your own server.
@@ -71,8 +72,11 @@ func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 
 const shutdownTimeout = 10 * time.Second
 
-func serve(ctx context.Context, l net.Listener, handler http.Handler) error {
+func (a *App) serve(ctx context.Context, l net.Listener, handler http.Handler) error {
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	if a.cfg.Logger != nil {
+		srv.ErrorLog = slog.NewLogLogger(a.cfg.Logger.Handler(), slog.LevelError) // such as a panic of a handler
+	}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(l) }()
 	select {

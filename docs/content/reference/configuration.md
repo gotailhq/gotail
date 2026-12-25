@@ -19,6 +19,7 @@ config:
   - { name: BaseURL, value: '"https://harbour.example"' }
   - { name: PreviewURL, value: '"/preview"' }
   - { name: Debug, value: "true" }
+  - { name: Logger, value: logger }
   - { name: MediaDir, value: '"media"' }
   - { name: StaticDir, value: '"static"' }
   - { name: Embed, value: files }
@@ -89,6 +90,14 @@ Where a front end of your own shows a page while somebody writes it: a path on t
 `bool`
 
 Prints every request, and tells what GoTail is doing.
+
+### Logger
+
+`*slog.Logger`
+
+Gets everything that GoTail writes to the log, such as why a page could not be shown. Its own level decides what is kept. The requests that `Debug` prints are not part of it.
+
+Default: `slog.Default()`, with warnings and errors only unless `Debug` is on
 
 ## Files and templates
 
