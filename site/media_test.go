@@ -21,7 +21,7 @@ import (
 
 func newMediaEnv(t *testing.T, storage media.StorageBackend) (*media.Store, func(path string, header ...string) *httptest.ResponseRecorder) {
 	t.Helper()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.Rendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.Document{})
 	store := media.NewStore(db, storage)
 	mux := http.NewServeMux()
 	site.New(site.Options{DB: db, Pages: page.NewStore(db), Media: store, StaticDir: t.TempDir()}).RegisterAssets(mux)

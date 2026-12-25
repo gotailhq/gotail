@@ -5,9 +5,9 @@ meta:
   title: "Headless CMS in Go: a JSON API of your own"
   description: Write a REST API next to your pages with net/http, Gin, chi or Echo. With CORS, API keys, and a front end in React, Vue or Next.js if you want one.
 weight: 6
-also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith nethttp servemux middleware
+also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith nethttp servemux middleware image picture thumbnail rendition resize size
 thing: plug
-things: [paper, bubble, globe, block, mailbox, key, signpost, browser]
+things: [paper, bubble, globe, frame, block, mailbox, key, signpost, browser]
 choices: [router, server]
 ---
 
@@ -25,31 +25,33 @@ import (
 	"time"
 
 	"gotail.org"
+	"gotail.org/core/media"
 
 	"harbour/models"
 )
 
 type storyJSON struct {
-	ID      uint      `json:"id"`
-	Title   string    `json:"title"`
-	Summary string    `json:"summary"`
-	Date    time.Time `json:"date"`
-	Author  string    `json:"author"`
-	Cover   string    `json:"cover"`
-	Address string    `json:"address"`
-	Body    string    `json:"body,omitempty"`
+	ID      uint            `json:"id"`
+	Title   string          `json:"title"`
+	Summary string          `json:"summary"`
+	Date    time.Time       `json:"date"`
+	Author  string          `json:"author"`
+	Cover   media.Rendition `json:"cover"`
+	Address string          `json:"address"`
+	Body    string          `json:"body,omitempty"`
 }
 
 func public(request *gotail.Request, s models.Story) storyJSON {
 	author, _ := s.Author.Get()
-	cover, _ := s.Cover.URL("fill-1200x800")
+	cover, _ := s.Cover.Rendition("fill-640x420|format-webp")
+	cover.URL = whole(request, cover.URL)
 	return storyJSON{
 		ID:      s.ID,
 		Title:   s.Title,
 		Summary: s.Summary,
 		Date:    s.Date,
 		Author:  author.Name,
-		Cover:   whole(request, cover),
+		Cover:   cover,
 		Address: s.AbsoluteURL(),
 	}
 }
@@ -65,9 +67,6 @@ func whole(request *gotail.Request, text string) string {
 ```
 
 An app is not on your site, so `/media/crane.jpg` leads nowhere there. `whole` puts your address in front, as soon as your program knows its [BaseURL](../reference/configuration.md#baseurl).
-
-> [!TIP]
-> **Does your front end crop pictures itself?** Then it keeps the middle of them. Send it the [focal point](../tutorial/pictures/index.md#keep-what-matters-in-view), too: `s.Cover.FocalPoint("fill-1200x800")` is `"63% 40%"`, just as `object-position` wants it. Take the same filter as for the address.
 
 What there is to answer has nothing to do with the router. So this file only says what comes back, and with which status:
 
@@ -306,6 +305,30 @@ Browsers also ask with `OPTIONS` before they send some JSON, and this is the ans
 > [!WARNING]
 > **This opens the answers, and it stops nobody.** A page on another website can still send a request, and sometimes the cookie of your reader comes with it. So nothing on this router may act for somebody who is signed in. How to do that safely is [further down](#take-something-in).
 
+## Send pictures in the right size
+
+Nobody wants to load a photo of ten megabytes into a list on a phone. So `public` asks for a rendition, which is a copy in the size you need: `s.Cover.Rendition("fill-640x420|format-webp")`. It takes the same [filters](../tutorial/pictures/index.md#ask-for-a-size) as a template, and gives you all that an app has to know:
+
+```json
+"cover": {
+  "url": "http://localhost:8080/media/images/renditions/….webp",
+  "alt": "The harbour at dawn",
+  "width": 640,
+  "height": 420
+}
+```
+
+With the width and the height, an app keeps the place free until the picture is there. If somebody has set a [focal point](../tutorial/pictures/index.md#keep-what-matters-in-view), there is also a `focus`, such as `"63% 40%"`. It is for a front end that crops the picture once more, and just what `object-position` wants.
+
+A single story has room for a larger one:
+
+```go {file="answers.go" at="below story.Body ="}
+	story.Cover, _ = s.Cover.Rendition("width-1600|format-webp")
+	story.Cover.URL = whole(request, story.Cover.URL)
+```
+
+When the address is all you need, `s.Cover.URL("width-1600")` is shorter. Without a filter, both give you the original.
+
 ## Send blocks instead of HTML
 
 A front end in React or Vue may want to draw every block with a component of its own. `Items` has them, each with its type and its stored value. Only texts and pictures refer to something else, so these two need a hand:
@@ -338,14 +361,11 @@ func blocksOf(request *gotail.Request, s models.Story) []blockJSON {
 			json.Unmarshal(b.Value, &text)
 			value = whole(request, string(text.HTML()))
 		case "image_chooser":
-			var picture media.ImageRef
-			json.Unmarshal(b.Value, &picture)
-			address, _ := picture.URL("max-1200x1200")
-			record, _ := picture.Get()
-			value = map[string]string{
-				"address": whole(request, address),
-				"alt":     record.Base().AltText,
-			}
+			var image media.ImageRef
+			json.Unmarshal(b.Value, &image)
+			picture, _ := image.Rendition("max-1200x1200")
+			picture.URL = whole(request, picture.URL)
+			value = picture
 		}
 		answer = append(answer, blockJSON{b.Type, value})
 	}
@@ -363,7 +383,7 @@ func blocksOf(request *gotail.Request, s models.Story) []blockJSON {
 	story.Blocks = blocksOf(request, s)
 ```
 
-A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`.
+A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`, and a picture just like the cover.
 
 ## Take something in
 

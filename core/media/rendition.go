@@ -11,8 +11,11 @@ import (
 	"gotail.org/internal/together"
 )
 
-// Rendition is a derived image variant for a filter spec.
-type Rendition struct {
+// Rendition is an image as a page shows it, in its original size or as a copy.
+type Rendition = streamfield.Rendition
+
+// StoredRendition is a copy that has been made.
+type StoredRendition struct {
 	ID         uint   `gorm:"primarykey"`
 	ImageID    uint   `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"`
 	FilterSpec string `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"` // see copyFor
@@ -21,28 +24,24 @@ type Rendition struct {
 	Height     int
 }
 
-func (Rendition) TableName() string { return "gotail_renditions" }
+func (StoredRendition) TableName() string { return "gotail_renditions" }
 
 var errNoStore = errors.New("media: gotail.New has to run first")
 
-// Rendition returns the public URL of this image at a given size, making the rendition on
-// first use. The spec is a filter chain (see ParseFilter): "fill-300x200|format-webp".
-func (i *Image) Rendition(ctx context.Context, spec string) (string, error) {
-	s := defaultStore.Load()
-	if s == nil {
-		return "", errNoStore
-	}
-	rd, err := s.Rendition(ctx, i.ID, spec)
+// Rendition is this image at a given size, made on first use. The spec is a filter chain (see
+// ParseFilter): "fill-300x200|format-webp".
+func (i *Image) Rendition(ctx context.Context, spec string) (Rendition, error) {
+	sizes, err := i.Renditions(ctx, spec)
 	if err != nil {
-		return "", err
+		return Rendition{}, err
 	}
-	return s.FileURL(rd.File), nil
+	return sizes[0], nil
 }
 
-// Renditions returns the public URLs for several sizes, in the order asked for.
+// Renditions are several sizes in one call, in the order asked for.
 //
-//	urls, err := img.Renditions(ctx, "width-400", "width-800", "width-1600")
-func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, error) {
+//	sizes, err := img.Renditions(ctx, "width-400", "width-800", "width-1600")
+func (i *Image) Renditions(ctx context.Context, specs ...string) ([]Rendition, error) {
 	s := defaultStore.Load()
 	if s == nil {
 		return nil, errNoStore
@@ -52,36 +51,40 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, erro
 	for _, spec := range specs {
 		wanted = append(wanted, i.copyFor(spec))
 	}
-	urls := make(map[string]string, len(wanted))
-	var stored []Rendition
+	var rows []StoredRendition
 	if err := s.db.WithContext(ctx).
 		Where("image_id = ? AND filter_spec IN ?", i.ID, wanted).
-		Find(&stored).Error; err != nil {
+		Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("media: reading renditions: %w", err)
 	}
-	for _, rd := range stored {
-		urls[rd.FilterSpec] = s.FileURL(rd.File)
+	stored := make(map[string]*StoredRendition, len(wanted))
+	for n := range rows {
+		stored[rows[n].FilterSpec] = &rows[n]
 	}
 
-	out := make([]string, 0, len(specs))
+	out := make([]Rendition, 0, len(specs))
 	for n, spec := range specs {
-		url, ok := urls[wanted[n]]
-		if !ok {
-			rd, err := s.Rendition(ctx, i.ID, spec)
-			if err != nil {
+		rd := stored[wanted[n]]
+		if rd == nil {
+			var err error
+			if rd, err = s.MakeRendition(ctx, i.ID, spec); err != nil {
 				return nil, fmt.Errorf("%s: %w", spec, err)
 			}
-			url = s.FileURL(rd.File)
-			urls[wanted[n]] = url
+			stored[wanted[n]] = rd
 		}
-		out = append(out, url)
+		out = append(out, s.rendition(i, spec, rd))
 	}
 	return out, nil
 }
 
-// Rendition returns the rendition for spec, generating it on first use. Its File is a
+func (s *Store) rendition(img *Image, spec string, rd *StoredRendition) Rendition {
+	filters, _ := ParseFilter(spec)
+	return Rendition{URL: s.FileURL(rd.File), Alt: img.AltText, Width: rd.Width, Height: rd.Height, Focus: img.focusIn(filters)}
+}
+
+// MakeRendition returns the stored copy for spec, making it on first use. Its File is a
 // storage path; FileURL turns it into a URL.
-func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rendition, error) {
+func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*StoredRendition, error) {
 	filters, err := ParseFilter(spec)
 	if err != nil {
 		return nil, err
@@ -148,7 +151,7 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 	}
 	defer releasePath()
 
-	rd := Rendition{
+	rd := StoredRendition{
 		ImageID:    imageID,
 		FilterSpec: kept,
 		File:       path,
@@ -158,7 +161,7 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 	if err := s.db.WithContext(ctx).Create(&rd).Error; err != nil {
 		s.deleteFile(ctx, renditionsDir, path)
 		// Another process may have stored the same rendition first.
-		var theirs []Rendition
+		var theirs []StoredRendition
 		if s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", imageID, kept).Find(&theirs); len(theirs) > 0 {
 			return &theirs[0], nil
 		}
@@ -167,45 +170,41 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 	return &rd, nil
 }
 
-// Picture is an image for a page, as the copy that filter describes unless that is empty.
-func (s *Store) Picture(ctx context.Context, id uint, filter string) (streamfield.Picture, error) {
+// Rendition is an image for a page, as the copy that filter describes unless that is empty.
+func (s *Store) Rendition(ctx context.Context, id uint, filter string) (Rendition, error) {
 	m := NewImage()
 	if err := together.First(s.db.WithContext(ctx), m, id); err != nil {
-		return streamfield.Picture{}, err
+		return Rendition{}, err
 	}
 	img := m.Base()
-	p := streamfield.Picture{URL: s.FileURL(img.File), Alt: img.AltText, Width: img.Width, Height: img.Height, Focus: img.focusIn(nil)}
+	original := Rendition{URL: s.FileURL(img.File), Alt: img.AltText, Width: img.Width, Height: img.Height, Focus: img.focusIn(nil)}
 	if filter == "" {
-		return p, nil
+		return original, nil
 	}
 	others := func() []uint { return together.Listed(s.db, ImageTable(), id) }
-	rd, ok, err := together.Find(s.db, ImageTable(), id, others, (Rendition{}).TableName(), filter, func(ids []uint) (map[uint]*Rendition, error) {
+	rd, ok, err := together.Find(s.db, ImageTable(), id, others, (StoredRendition{}).TableName(), filter, func(ids []uint) (map[uint]*StoredRendition, error) {
 		return s.storedRenditions(ctx, ids, filter)
 	})
 	if !ok || err != nil || rd.FilterSpec != img.copyFor(filter) { // the point has just been moved
-		rd, err = s.Rendition(ctx, id, filter)
+		rd, err = s.MakeRendition(ctx, id, filter)
 	}
 	if err != nil {
 		s.logf("image %d stays in its original size, not %s: %v", id, filter, err)
-		return p, nil
+		return original, nil
 	}
-	p.URL, p.Width, p.Height = s.FileURL(rd.File), rd.Width, rd.Height
-	if filters, err := ParseFilter(filter); err == nil {
-		p.Focus = img.focusIn(filters)
-	}
-	return p, nil
+	return s.rendition(img, filter, rd), nil
 }
 
 // storedRendition returns nil when the rendition has not been made yet.
-func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) (*Rendition, error) {
+func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) (*StoredRendition, error) {
 	found, err := s.storedRenditions(ctx, []uint{imageID}, spec)
 	return found[imageID], err
 }
 
-func (s *Store) storedRenditions(ctx context.Context, imageIDs []uint, spec string) (map[uint]*Rendition, error) {
-	var rows []Rendition
+func (s *Store) storedRenditions(ctx context.Context, imageIDs []uint, spec string) (map[uint]*StoredRendition, error) {
+	var rows []StoredRendition
 	err := whereCopyFor(s.db.WithContext(ctx).Where("gotail_renditions.image_id IN ?", imageIDs), spec).Find(&rows).Error
-	found := make(map[uint]*Rendition, len(rows))
+	found := make(map[uint]*StoredRendition, len(rows))
 	for i := range rows {
 		found[rows[i].ImageID] = &rows[i]
 	}
@@ -215,13 +214,13 @@ func (s *Store) storedRenditions(ctx context.Context, imageIDs []uint, spec stri
 const thumbSpec = "max-400x400|format-webp"
 
 // Thumbnail returns the small copy of an image that lists show, making it if needed.
-func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*Rendition, error) {
-	return s.Rendition(ctx, imageID, thumbSpec)
+func (s *Store) Thumbnail(ctx context.Context, imageID uint) (*StoredRendition, error) {
+	return s.MakeRendition(ctx, imageID, thumbSpec)
 }
 
 // Thumbnails returns the stored thumbnails of several images, keyed by image id. An
 // image without one is absent from the map.
-func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Rendition, error) {
+func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*StoredRendition, error) {
 	if len(imageIDs) == 0 {
 		return nil, nil
 	}

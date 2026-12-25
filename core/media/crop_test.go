@@ -43,7 +43,7 @@ func rowOf(t *testing.T, w, h int, focalX *int, spec string) (left, right int) {
 			t.Fatal(err)
 		}
 	}
-	rd, err := store.Rendition(ctx, img.ID, spec)
+	rd, err := store.MakeRendition(ctx, img.ID, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestVeryWideAndTallImagesGetAThumbnail(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, spec := range []string{"max-400x400|format-webp", "width-100", "height-100", "fill-10x10"} {
-			rd, err := store.Rendition(ctx, img.ID, spec)
+			rd, err := store.MakeRendition(ctx, img.ID, spec)
 			if err != nil {
 				t.Errorf("%dx%d %s: %v", size[0], size[1], spec, err)
 			} else if rd.Width < 1 || rd.Height < 1 {

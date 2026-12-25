@@ -35,13 +35,13 @@ func TestANewFocalPointMakesANewCrop(t *testing.T) {
 	media.UseDefaultStore(store)
 	defer media.UseDefaultStore(nil)
 	ctx := context.Background()
-	img, err := store.UploadImage(ctx, media.Image{Title: "ramp"}, bytes.NewReader(rampPNG(t, 400, 200)))
+	img, err := store.UploadImage(ctx, media.Image{Title: "ramp", AltText: "A ramp"}, bytes.NewReader(rampPNG(t, 400, 200)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	made := func(spec string) string {
 		t.Helper()
-		rd, err := store.Rendition(ctx, img.ID, spec)
+		rd, err := store.MakeRendition(ctx, img.ID, spec)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,9 +64,21 @@ func TestANewFocalPointMakesANewCrop(t *testing.T) {
 	if now := made(whole); now != uncut {
 		t.Errorf("a copy that is not cropped was made again: %s", now)
 	}
-	urls, err := img.Renditions(ctx, crop, whole)
-	if want := []string{store.FileURL(right), store.FileURL(uncut)}; err != nil || !slices.Equal(urls, want) {
-		t.Errorf("together there are %v, %v, want %v", urls, err, want)
+	sizes, err := img.Renditions(ctx, crop, whole)
+	want := []media.Rendition{
+		{URL: store.FileURL(right), Alt: "A ramp", Width: 100, Height: 100, Focus: "95% 50%"},
+		{URL: store.FileURL(uncut), Alt: "A ramp", Width: 100, Height: 50, Focus: "98% 50%"},
+	}
+	if err != nil || !slices.Equal(sizes, want) {
+		t.Errorf("together there are %v, %v, want %v", sizes, err, want)
+	}
+	for i, spec := range []string{crop, whole} {
+		if one, err := img.Rendition(ctx, spec); err != nil || one != want[i] {
+			t.Errorf("%s is %v, %v, want %v", spec, one, err, want[i])
+		}
+		if one, err := store.Rendition(ctx, img.ID, spec); err != nil || one != want[i] {
+			t.Errorf("%s of the store is %v, %v, want %v", spec, one, err, want[i])
+		}
 	}
 
 	focus(t, store, img, 10, 100)
@@ -106,7 +118,7 @@ func TestACropIsMadeForEachImageAroundItsOwnPoint(t *testing.T) {
 				}
 				focus(t, store, img, at...)
 			}
-			p, err := store.Picture(ctx, id, "fill-100x100")
+			p, err := store.Rendition(ctx, id, "fill-100x100")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +140,7 @@ func TestWhereTheFocalPointIsInACopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := store.Picture(ctx, img.ID, "fill-100x100"); err != nil || p.Focus != "" || img.FocalPoint() != "50% 50%" {
+	if p, err := store.Rendition(ctx, img.ID, "fill-100x100"); err != nil || p.Focus != "" || img.FocalPoint() != "50% 50%" {
 		t.Errorf("without a focal point it is at %q and %q, %v", p.Focus, img.FocalPoint(), err)
 	}
 	focus(t, store, img, 300, 20)
@@ -143,7 +155,7 @@ func TestWhereTheFocalPointIsInACopy(t *testing.T) {
 		"fill-400x50":           "75% 40%", // the upper 50 of 200
 		"height-100|fill-50x50": "50% 10%",
 	} {
-		p, err := store.Picture(ctx, img.ID, spec)
+		p, err := store.Rendition(ctx, img.ID, spec)
 		if err != nil || p.Focus != want {
 			t.Errorf("in %q it is at %s, %v, want %s", spec, p.Focus, err, want)
 		}
@@ -159,7 +171,7 @@ func TestWhereTheFocalPointIsInACopy(t *testing.T) {
 		t.Errorf("in an image without a size it is at %s", at)
 	}
 	for _, spec := range []string{"", "width-100", "fill-100x100"} {
-		if p, err := store.Picture(ctx, img.ID, spec); err != nil || p.Focus != "" {
+		if p, err := store.Rendition(ctx, img.ID, spec); err != nil || p.Focus != "" {
 			t.Errorf("in %q of an image without a size it is at %s, %v", spec, p.Focus, err)
 		}
 	}
@@ -178,7 +190,7 @@ func (oddImage) TableName() string { return "Order" }
 func TestCropsOfAnImageModelOfTheProject(t *testing.T) {
 	media.RegisterImageModel(&oddImage{})
 	defer media.RegisterImageModel(nil)
-	store := media.NewStore(testutil.NewTestDB(t, &oddImage{}, &media.Rendition{}), media.NewLocalBackend(t.TempDir()))
+	store := media.NewStore(testutil.NewTestDB(t, &oddImage{}, &media.StoredRendition{}), media.NewLocalBackend(t.TempDir()))
 	ctx := context.Background()
 	img, err := store.UploadImage(ctx, media.Image{Title: "ramp"}, bytes.NewReader(rampPNG(t, 400, 200)))
 	if err != nil {
@@ -186,7 +198,7 @@ func TestCropsOfAnImageModelOfTheProject(t *testing.T) {
 	}
 	focus(t, store, img, 390, 100)
 	for range 2 { // made, and then found
-		if rd, err := store.Rendition(ctx, img.ID, "fill-100x100"); err != nil || !strings.HasSuffix(rd.File, ".at-390-100.png") {
+		if rd, err := store.MakeRendition(ctx, img.ID, "fill-100x100"); err != nil || !strings.HasSuffix(rd.File, ".at-390-100.png") {
 			t.Fatalf("the crop is %+v, %v", rd, err)
 		}
 	}

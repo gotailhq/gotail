@@ -23,7 +23,7 @@ func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *redirect.
 	page.ResetPageTypes()
 	page.RegisterPageType(&testPage{})
 
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &redirect.Redirect{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &redirect.Redirect{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}

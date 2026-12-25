@@ -67,11 +67,11 @@ func library() context.Context {
 			}
 			return "/media/times.pdf", "Times", nil
 		},
-		Media: func(_ context.Context, id uint, _ string) (streamfield.Picture, error) {
+		Media: func(_ context.Context, id uint, _ string) (streamfield.Rendition, error) {
 			if id != 5 {
-				return streamfield.Picture{}, gone
+				return streamfield.Rendition{}, gone
 			}
-			return streamfield.Picture{URL: "https://cdn.example/crane.jpg", Alt: `A "red" crane`}, nil
+			return streamfield.Rendition{URL: "https://cdn.example/crane.jpg", Alt: `A "red" crane`}, nil
 		},
 	})
 }

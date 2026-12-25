@@ -34,7 +34,7 @@ func registerMediaModels(t *testing.T) {
 func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	registerMediaModels(t)
 	ctx := context.Background()
-	db := testutil.NewTestDB(t, media.ImagePrototype(), &media.Rendition{}, media.DocumentPrototype())
+	db := testutil.NewTestDB(t, media.ImagePrototype(), &media.StoredRendition{}, media.DocumentPrototype())
 	store := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	if got := media.ImageTable(); got != "project_images" {
@@ -81,14 +81,14 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	}
 
 	// Renditions stay in the framework's own table.
-	rd, err := store.Rendition(ctx, img.ID, "width-8")
+	rd, err := store.MakeRendition(ctx, img.ID, "width-8")
 	if err != nil {
 		t.Fatalf("Rendition: %v", err)
 	}
 	if rd.ImageID != img.ID || rd.Width != 8 || rd.File == "" {
 		t.Errorf("rendition = %+v", rd)
 	}
-	if cached, err := store.Rendition(ctx, img.ID, "width-8"); err != nil || cached.ID != rd.ID {
+	if cached, err := store.MakeRendition(ctx, img.ID, "width-8"); err != nil || cached.ID != rd.ID {
 		t.Errorf("cached rendition = %+v, %v", cached, err)
 	}
 

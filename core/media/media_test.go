@@ -170,7 +170,7 @@ func TestLocalBackendRejectsTraversalOnEveryOperation(t *testing.T) {
 }
 
 func TestStoreUploadAndRenditions(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{})
 	storage := media.NewLocalBackend(t.TempDir())
 	s := media.NewStore(db, storage)
 	ctx := context.Background()
@@ -190,7 +190,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 	}
 
 	// width-50: 100x50 -> 50x25.
-	rd, err := s.Rendition(ctx, img.ID, "width-50")
+	rd, err := s.MakeRendition(ctx, img.ID, "width-50")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("rendition dims = %dx%d", rd.Width, rd.Height)
 	}
 
-	rd2, err := s.Rendition(ctx, img.ID, "width-50")
+	rd2, err := s.MakeRendition(ctx, img.ID, "width-50")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 	}
 
 	// fill-40x20: exact crop.
-	rd3, err := s.Rendition(ctx, img.ID, "fill-40x20")
+	rd3, err := s.MakeRendition(ctx, img.ID, "fill-40x20")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 	}
 
 	// max-80x80 on a 100x50 image: fits width-wise -> 80x40.
-	rd4, err := s.Rendition(ctx, img.ID, "max-80x80")
+	rd4, err := s.MakeRendition(ctx, img.ID, "max-80x80")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("max dims = %dx%d", rd4.Width, rd4.Height)
 	}
 
-	rd5, err := s.Rendition(ctx, img.ID, "width-50|format-webp")
+	rd5, err := s.MakeRendition(ctx, img.ID, "width-50|format-webp")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("webp decode failed: %v", err)
 	}
 
-	rd6, err := s.Rendition(ctx, img.ID, "width-50|format-jpeg|quality-80")
+	rd6, err := s.MakeRendition(ctx, img.ID, "width-50|format-jpeg|quality-80")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rd7, err := s.Rendition(ctx, trImg.ID, "format-jpeg")
+	rd7, err := s.MakeRendition(ctx, trImg.ID, "format-jpeg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 		t.Errorf("transparent area = %d,%d,%d, want white", r>>8, g>>8, b>>8)
 	}
 
-	rd8, err := s.Rendition(ctx, img.ID, "width-20|format-png")
+	rd8, err := s.MakeRendition(ctx, img.ID, "width-20|format-png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestStoreUploadAndRenditions(t *testing.T) {
 }
 
 func TestOneRowPerSpec(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{})
 
 	img := media.NewImage().Base()
 	img.Title = "Photo"
@@ -315,14 +315,14 @@ func TestOneRowPerSpec(t *testing.T) {
 	if err := db.Create(img).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&media.Rendition{ImageID: img.ID, FilterSpec: "width-50", File: "images/renditions/one.jpg"}).Error; err != nil {
+	if err := db.Create(&media.StoredRendition{ImageID: img.ID, FilterSpec: "width-50", File: "images/renditions/one.jpg"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&media.Rendition{ImageID: img.ID, FilterSpec: "width-50", File: "images/renditions/two.jpg"}).Error; err == nil {
+	if err := db.Create(&media.StoredRendition{ImageID: img.ID, FilterSpec: "width-50", File: "images/renditions/two.jpg"}).Error; err == nil {
 		t.Error("a second row for the same spec was accepted")
 	}
 	// A different spec, and the same spec on another image, are both fine.
-	if err := db.Create(&media.Rendition{ImageID: img.ID, FilterSpec: "width-60", File: "images/renditions/three.jpg"}).Error; err != nil {
+	if err := db.Create(&media.StoredRendition{ImageID: img.ID, FilterSpec: "width-60", File: "images/renditions/three.jpg"}).Error; err != nil {
 		t.Errorf("a different spec was refused: %v", err)
 	}
 	other := media.NewImage().Base()
@@ -332,7 +332,7 @@ func TestOneRowPerSpec(t *testing.T) {
 	if err := db.Create(other).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&media.Rendition{ImageID: other.ID, FilterSpec: "width-50", File: "images/renditions/four.jpg"}).Error; err != nil {
+	if err := db.Create(&media.StoredRendition{ImageID: other.ID, FilterSpec: "width-50", File: "images/renditions/four.jpg"}).Error; err != nil {
 		t.Errorf("the same spec on another image was refused: %v", err)
 	}
 }
@@ -340,7 +340,7 @@ func TestOneRowPerSpec(t *testing.T) {
 // TestRenditionsInOneCall: several sizes in one call come back in the order
 // asked for, and a spec named twice is made once.
 func TestRenditionsInOneCall(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{})
 	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	media.UseDefaultStore(s)
 	defer media.UseDefaultStore(nil)
@@ -356,23 +356,23 @@ func TestRenditionsInOneCall(t *testing.T) {
 	}
 
 	specs := []string{"width-50", "height-25", "fill-30x20", "width-50", "max-40x40"}
-	urls, err := rec.Renditions(ctx, specs...)
+	sizes, err := rec.Renditions(ctx, specs...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(urls) != len(specs) {
-		t.Fatalf("got %d urls for %d specs", len(urls), len(specs))
+	if len(sizes) != len(specs) {
+		t.Fatalf("got %d sizes for %d specs", len(sizes), len(specs))
 	}
 	for i, spec := range specs {
-		if urls[i] == "" {
-			t.Errorf("urls[%d] (%s) is empty", i, spec)
+		if sizes[i].URL == "" {
+			t.Errorf("sizes[%d] (%s) has no address", i, spec)
 		}
 	}
-	if urls[0] != urls[3] {
-		t.Errorf("width-50 twice gave %q and %q", urls[0], urls[3])
+	if sizes[0] != sizes[3] {
+		t.Errorf("width-50 twice gave %v and %v", sizes[0], sizes[3])
 	}
 
-	var rows []media.Rendition
+	var rows []media.StoredRendition
 	if err := db.Where("image_id = ?", img.ID).Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestRenditionsInOneCall(t *testing.T) {
 }
 
 func TestRenditionsManySpecs(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{})
 	s := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	media.UseDefaultStore(s)
 	defer media.UseDefaultStore(nil)
@@ -422,21 +422,21 @@ func TestRenditionsManySpecs(t *testing.T) {
 	for w := 10; w <= 100; w += 10 {
 		specs = append(specs, fmt.Sprintf("width-%d", w))
 	}
-	urls, err := rec.Renditions(ctx, specs...)
+	sizes, err := rec.Renditions(ctx, specs...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(urls) != len(specs) {
-		t.Fatalf("got %d urls for %d specs", len(urls), len(specs))
+	if len(sizes) != len(specs) {
+		t.Fatalf("got %d sizes for %d specs", len(sizes), len(specs))
 	}
-	for i := range urls {
-		if urls[i] == "" {
-			t.Errorf("urls[%d] (%s) is empty", i, specs[i])
+	for i, spec := range specs {
+		if want := 10 * (i + 1); sizes[i].URL == "" || sizes[i].Width != want {
+			t.Errorf("%s is %+v", spec, sizes[i])
 		}
 	}
 
 	var n int64
-	if err := db.Model(&media.Rendition{}).
+	if err := db.Model(&media.StoredRendition{}).
 		Where("image_id = ? AND filter_spec LIKE 'width-%'", img.ID).Count(&n).Error; err != nil {
 		t.Fatal(err)
 	}

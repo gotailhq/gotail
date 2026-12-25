@@ -78,7 +78,7 @@ func claim(owners map[string]string, table, owner string) error {
 func migrateCore(db *gorm.DB) error {
 	for _, m := range []any{
 		media.ImagePrototype(), // the built-in images table, or the project's model
-		&media.Rendition{},
+		&media.StoredRendition{},
 		media.DocumentPrototype(),
 		auth.UserPrototype(), // the built-in users table, or the project's model
 		&versioning.Revision{},

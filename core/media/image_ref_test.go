@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -11,11 +12,11 @@ import (
 
 func TestImageRef(t *testing.T) {
 	streamfield.SetDefaultResolvers(streamfield.Resolvers{
-		Media: func(_ context.Context, id uint, filter string) (streamfield.Picture, error) {
+		Media: func(_ context.Context, id uint, filter string) (Rendition, error) {
 			if id != 7 {
-				return streamfield.Picture{URL: "/media/broken.webp"}, errors.New("gone")
+				return Rendition{URL: "/media/broken.webp"}, errors.New("gone")
 			}
-			p := streamfield.Picture{URL: "/media/img.webp?" + filter, Alt: `"so"`, Width: 8, Height: 6}
+			p := Rendition{URL: "/media/img.webp?" + filter, Alt: `"so"`, Width: 8, Height: 6}
 			if filter == "fill-4x4" {
 				p.Focus = "63% 40%"
 			}
@@ -45,6 +46,13 @@ func TestImageRef(t *testing.T) {
 		if got, err := ImageRef(7).FocalPoint(filter); got != want || err != nil {
 			t.Errorf("FocalPoint in %s = %s, %v", filter, got, err)
 		}
+	}
+	cropped, err := ImageRef(7).Rendition("fill-4x4")
+	if got, _ := json.Marshal(cropped); err != nil || string(got) != `{"url":"/media/img.webp?fill-4x4","alt":"\"so\"","width":8,"height":6,"focus":"63% 40%"}` {
+		t.Errorf("Rendition = %s, %v", got, err)
+	}
+	if none, err := ImageRef(0).Rendition("fill-4x4"); none != (Rendition{}) || err != nil {
+		t.Errorf("Rendition without an image = %+v, %v", none, err)
 	}
 	if got, err := ImageRef(0).FocalPoint(); got != "50% 50%" || err != nil {
 		t.Errorf("FocalPoint without an image = %s, %v", got, err)

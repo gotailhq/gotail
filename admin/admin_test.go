@@ -216,7 +216,7 @@ func (e *testEnv) setMaxUploadSize(n int64) {
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -1113,7 +1113,7 @@ func makeMultipart(filename string, data []byte) (io.Reader, string) {
 }
 
 func TestSetupFlow(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &auth.User{}, &versioning.Revision{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &auth.User{}, &versioning.Revision{})
 	if err := auth.Migrate(db); err != nil {
 		t.Fatal(err)
 	}

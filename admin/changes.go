@@ -254,8 +254,8 @@ func (w wording) find(kind string, id uint) (string, error) {
 var asStored = streamfield.Resolvers{
 	Page:     func(_ context.Context, id uint) (string, string, error) { return fmt.Sprint("page:", id), "", nil },
 	Document: func(_ context.Context, id uint) (string, string, error) { return fmt.Sprint("document:", id), "", nil },
-	Media: func(_ context.Context, id uint, _ string) (streamfield.Picture, error) {
-		return streamfield.Picture{URL: fmt.Sprint("image:", id)}, nil
+	Media: func(_ context.Context, id uint, _ string) (streamfield.Rendition, error) {
+		return streamfield.Rendition{URL: fmt.Sprint("image:", id)}, nil
 	},
 }
 

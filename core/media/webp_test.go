@@ -60,7 +60,7 @@ func TestAnimatedWebPIsAccepted(t *testing.T) {
 	if err := enc.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s := NewStore(testutil.NewTestDB(t, &Image{}, &Rendition{}), NewLocalBackend(t.TempDir()))
+	s := NewStore(testutil.NewTestDB(t, &Image{}, &StoredRendition{}), NewLocalBackend(t.TempDir()))
 	img, err := s.UploadImage(t.Context(), Image{Title: "Animated", OriginalFilename: "a.webp"}, &file)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestAnimatedWebPIsAccepted(t *testing.T) {
 	if img.Width != 40 || img.Height != 30 || !strings.HasSuffix(img.File, ".webp") {
 		t.Errorf("stored as %+v", img)
 	}
-	if _, err := s.Rendition(t.Context(), img.ID, "max-20x20|format-webp"); err != nil {
+	if _, err := s.MakeRendition(t.Context(), img.ID, "max-20x20|format-webp"); err != nil {
 		t.Errorf("a thumbnail: %v", err)
 	}
 }

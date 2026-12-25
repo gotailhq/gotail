@@ -42,7 +42,7 @@ func newMediaModelEnv(t *testing.T) *testEnv {
 	media.RegisterDocumentModel(&mediaDocumentFixture{})
 	t.Cleanup(func() { media.RegisterImageModel(nil); media.RegisterDocumentModel(nil) })
 
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, media.ImagePrototype(), &media.Rendition{},
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, media.ImagePrototype(), &media.StoredRendition{},
 		media.DocumentPrototype(), &auth.User{}, &versioning.Revision{}, &author{}, &testDirectSnippet{},
 		&testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
 	if err := page.MigrateExtras(db); err != nil {
@@ -120,7 +120,7 @@ func TestCustomMediaModelsThroughAdmin(t *testing.T) {
 	if img.Base().Title != "shot.jpg" || img.Base().Width != 12 {
 		t.Errorf("base fields = %+v", img.Base())
 	}
-	rd, err := env.media.Rendition(ctx, imageID, "width-6")
+	rd, err := env.media.MakeRendition(ctx, imageID, "width-6")
 	if err != nil || rd.ImageID != imageID || rd.Width != 6 {
 		t.Fatalf("rendition = %+v, %v", rd, err)
 	}

@@ -67,7 +67,7 @@ func (p testPage) AllowedChildTypes() []string  { return nil }
 func (p testPage) TemplatePath() string { return testTemplatePath }
 
 func TestServePageSeeded(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestServePageSeeded(t *testing.T) {
 }
 
 func TestServePageNoSite(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestServePageNoSite(t *testing.T) {
 }
 
 func TestServeMedia(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{})
 	pages := page.NewStore(db)
 	pages.SetBaseURL("https://example.com")
 	storage := media.NewLocalBackend(t.TempDir())
@@ -209,7 +209,7 @@ func TestServeMedia(t *testing.T) {
 }
 
 func TestSitemapAndRobots(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestSitemapAndRobots(t *testing.T) {
 }
 
 func TestServeStatic(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
 	pages := page.NewStore(db)
 	pages.SetBaseURL("https://example.com")
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))

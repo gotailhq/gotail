@@ -166,7 +166,7 @@ func (s *Store) isNamed(ctx context.Context, dir, path string) (bool, error) {
 	case documentsDir:
 		table = NewDocument().TableName()
 	case renditionsDir:
-		table = Rendition{}.TableName()
+		table = StoredRendition{}.TableName()
 	}
 	var n int64
 	err := s.db.WithContext(ctx).Table(table).Where("file = ?", path).Count(&n).Error

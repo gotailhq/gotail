@@ -31,7 +31,7 @@ func (i *Image) focusIn(filters []Filter) string {
 // crops reports whether a filter cuts something off, so that the focal point matters.
 func crops(spec string) bool { return strings.Contains(spec, "fill-") }
 
-// copyFor is what a copy is kept under, as Rendition.FilterSpec: its filter, and for a crop the
+// copyFor is what a copy is kept under, as StoredRendition.FilterSpec: its filter, and for a crop the
 // focal point behind it: "fill-300x200@820,410". So a new point makes a new copy, with an
 // address that no browser has seen. The old one stays for the pages that somebody else keeps.
 func (i *Image) copyFor(spec string) string {

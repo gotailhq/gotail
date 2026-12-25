@@ -18,7 +18,7 @@ type ImageRef uint
 
 // HTML is the image as an <img>, in any size: {{.Cover.HTML "fill-800x450|format-webp"}}.
 func (r ImageRef) HTML(filter ...string) (template.HTML, error) {
-	p, err := r.picture(filter)
+	p, err := r.Rendition(filter...)
 	if p.URL == "" {
 		return "", err
 	}
@@ -27,7 +27,7 @@ func (r ImageRef) HTML(filter ...string) (template.HTML, error) {
 
 // URL is the address alone: {{.Cover.URL "width-1200"}}.
 func (r ImageRef) URL(filter ...string) (string, error) {
-	p, err := r.picture(filter)
+	p, err := r.Rendition(filter...)
 	return p.URL, err
 }
 
@@ -35,7 +35,7 @@ func (r ImageRef) URL(filter ...string) (string, error) {
 // filter makes, once more. It is meant for object-position: {{.Cover.FocalPoint "width-1200"}}
 // is "63% 40%", and "50% 50%" for an image without a focal point.
 func (r ImageRef) FocalPoint(filter ...string) (string, error) {
-	p, err := r.picture(filter)
+	p, err := r.Rendition(filter...)
 	return cmp.Or(p.Focus, "50% 50%"), err
 }
 
@@ -52,8 +52,9 @@ func (r ImageRef) Get() (ImageModel, error) {
 	return m, err
 }
 
-// picture fails only for a filter that is not one.
-func (r ImageRef) picture(filter []string) (p streamfield.Picture, err error) {
+// Rendition is the image for code of your own, in any size: its address, width, height and alt
+// text. It is empty without an image, and fails only for a filter that is not one.
+func (r ImageRef) Rendition(filter ...string) (p Rendition, err error) {
 	spec := strings.Join(filter, "|")
 	if spec != "" {
 		if _, err := ParseFilter(spec); err != nil {
@@ -63,7 +64,7 @@ func (r ImageRef) picture(filter []string) (p streamfield.Picture, err error) {
 	ctx := context.Background()
 	if resolve := streamfield.ResolversFrom(ctx).Media; resolve != nil && r != 0 {
 		if p, err = resolve(ctx, uint(r), spec); err != nil {
-			return streamfield.Picture{}, nil
+			return Rendition{}, nil
 		}
 	}
 	return p, nil

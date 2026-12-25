@@ -41,7 +41,7 @@ func (a *App) mountPublicSite() {
 	site.UseDefault(h)
 	// Process-wide: what a template prints has no request context.
 	streamfield.SetDefaultResolvers(streamfield.Resolvers{
-		Media:        a.mediaStore.Picture,
+		Media:        a.mediaStore.Rendition,
 		Document:     a.resolveDocument,
 		Snippet:      a.renderSnippet,
 		Page:         a.resolvePage,

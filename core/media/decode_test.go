@@ -77,7 +77,7 @@ func TestRenditionsOfATurnedPhotoStandUpright(t *testing.T) {
 		if img.Width != w || img.Height != h {
 			t.Errorf("orientation %d: recorded as %dx%d, want %dx%d", o, img.Width, img.Height, w, h)
 		}
-		rd, err := store.Rendition(ctx, img.ID, "max-40x40|format-jpeg|quality-95")
+		rd, err := store.MakeRendition(ctx, img.ID, "max-40x40|format-jpeg|quality-95")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestALowerUploadLimitDoesNotTouchStoredImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.SetMaxUploadSize(10)
-	if _, err := store.Rendition(ctx, img.ID, "width-50"); err != nil {
+	if _, err := store.MakeRendition(ctx, img.ID, "width-50"); err != nil {
 		t.Errorf("rendition of an image stored earlier: %v", err)
 	}
 }

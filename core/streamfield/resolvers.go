@@ -8,16 +8,18 @@ import (
 	"sync/atomic"
 )
 
-// Picture is an image as a page shows it, in its original size or as a copy.
-type Picture struct {
-	URL, Alt      string
-	Width, Height int
+// Rendition is an image as a page shows it, in its original size or as a copy.
+type Rendition struct {
+	URL    string `json:"url"`
+	Alt    string `json:"alt"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 	// Focus is where the focal point is, in the words of CSS: "63% 40%". It is empty when the
 	// image has none.
-	Focus string
+	Focus string `json:"focus,omitempty"`
 }
 
-func (p Picture) HTML() template.HTML {
+func (p Rendition) HTML() template.HTML {
 	more := ""
 	if p.Width > 0 && p.Height > 0 {
 		more = fmt.Sprintf(` width="%d" height="%d"`, p.Width, p.Height)
@@ -32,7 +34,7 @@ func (p Picture) HTML() template.HTML {
 
 // Resolvers turn the ids in blocks into addresses, texts and HTML. Each may be nil.
 type Resolvers struct {
-	Media    func(ctx context.Context, imageID uint, filter string) (Picture, error)
+	Media    func(ctx context.Context, imageID uint, filter string) (Rendition, error)
 	Document func(ctx context.Context, documentID uint) (url, title string, err error)
 	Snippet  func(ctx context.Context, snippetType string, id uint) (template.HTML, error)
 	Page     func(ctx context.Context, pageID uint) (url, title string, err error)

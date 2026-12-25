@@ -32,7 +32,7 @@ func newAccountEnv(t *testing.T) *testEnv {
 	auth.RegisterUserModel(&accountFixture{})
 	t.Cleanup(func() { auth.RegisterUserModel(nil) })
 
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Rendition{}, &media.Document{},
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.Document{},
 		auth.UserPrototype(), &versioning.Revision{}, &author{}, &testDirectSnippet{},
 		&testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
 	if err := page.MigrateExtras(db); err != nil {

@@ -34,7 +34,7 @@ func (s *recordingStorage) Save(ctx context.Context, path string, r io.Reader) e
 
 func newProbeStore(t *testing.T) (*media.Store, *recordingStorage) {
 	t.Helper()
-	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
 	rec := &recordingStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
 	return media.NewStore(db, rec), rec
 }
@@ -76,7 +76,7 @@ func TestRenditionsAreSeparateFromOriginals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rd, err := store.Rendition(ctx, img.ID, "width-10")
+	rd, err := store.MakeRendition(ctx, img.ID, "width-10")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 		"fill-300x150|format-jpeg|quality-60": "images/renditions/team-photo-final.fill-300x150.format-jpeg.quality-60.jpg",
 		"max-400x400|format-webp":             "images/renditions/team-photo-final.max-400x400.format-webp.webp",
 	} {
-		rd, err := store.Rendition(ctx, img.ID, spec)
+		rd, err := store.MakeRendition(ctx, img.ID, spec)
 		if err != nil {
 			t.Fatalf("%s: %v", spec, err)
 		}
@@ -115,7 +115,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rd, err := store.Rendition(ctx, plain.ID, "width-50")
+	rd, err := store.MakeRendition(ctx, plain.ID, "width-50")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +132,11 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ra, err := store.Rendition(ctx, first.ID, "width-100")
+	ra, err := store.MakeRendition(ctx, first.ID, "width-100")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rb, err := store.Rendition(ctx, second.ID, "width-100")
+	rb, err := store.MakeRendition(ctx, second.ID, "width-100")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestARenditionHasTheExtensionOfItsFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rd, err := store.Rendition(ctx, img.ID, "width-50")
+	rd, err := store.MakeRendition(ctx, img.ID, "width-50")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestARenditionHasTheExtensionOfItsFormat(t *testing.T) {
 	if img, err = store.UploadImage(ctx, media.Image{OriginalFilename: "anim.gif"}, &buf); err != nil {
 		t.Fatal(err)
 	}
-	if rd, err = store.Rendition(ctx, img.ID, "width-50"); err != nil {
+	if rd, err = store.MakeRendition(ctx, img.ID, "width-50"); err != nil {
 		t.Fatal(err)
 	}
 	if rd.File != "images/renditions/anim.width-50.png" {
@@ -337,7 +337,7 @@ func TestDeletingAMissingRecordIsAnError(t *testing.T) {
 }
 
 func TestAFailedUploadLeavesNoFileAndHurtsNoOther(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
 	storage := &recordingStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
 	store := media.NewStore(db, storage)
 	ctx := context.Background()
@@ -422,7 +422,7 @@ func TestConcurrentUploadsOfOneNameKeepTheirOwnBytes(t *testing.T) {
 
 // Two stores over one database stand for two processes.
 func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
 	storage := media.NewLocalBackend(t.TempDir())
 	stores := []*media.Store{media.NewStore(db, storage), media.NewStore(db, storage)}
 	ctx := context.Background()
@@ -435,7 +435,7 @@ func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range files {
 		wg.Go(func() {
-			rd, err := stores[i%2].Rendition(ctx, img.ID, "width-120")
+			rd, err := stores[i%2].MakeRendition(ctx, img.ID, "width-120")
 			if err != nil {
 				t.Errorf("request %d: %v", i, err)
 				return
@@ -455,7 +455,7 @@ func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
 }
 
 func TestImagesDeletedAtTheSameMoment(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.Rendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
 	storage := media.NewLocalBackend(t.TempDir())
 	store := media.NewStore(db, storage)
 	ctx := context.Background()
@@ -467,7 +467,7 @@ func TestImagesDeletedAtTheSameMoment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rd, err := store.Rendition(ctx, img.ID, "width-20")
+		rd, err := store.MakeRendition(ctx, img.ID, "width-20")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -483,7 +483,7 @@ func TestImagesDeletedAtTheSameMoment(t *testing.T) {
 	}
 	wg.Wait()
 	var left int64
-	db.Model(&media.Rendition{}).Count(&left)
+	db.Model(&media.StoredRendition{}).Count(&left)
 	if left != 0 {
 		t.Errorf("%d renditions of deleted images are left", left)
 	}

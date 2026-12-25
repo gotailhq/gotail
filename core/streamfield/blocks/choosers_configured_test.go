@@ -156,8 +156,8 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 
 	imgCtx := func(ext string, err error) context.Context {
 		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
-			Media: func(context.Context, uint, string) (streamfield.Picture, error) {
-				return streamfield.Picture{URL: "/media/portrait.jpg", Alt: "A portrait"}, nil
+			Media: func(context.Context, uint, string) (streamfield.Rendition, error) {
+				return streamfield.Rendition{URL: "/media/portrait.jpg", Alt: "A portrait"}, nil
 			},
 			ImageType: func(context.Context, uint) (string, error) { return ext, err },
 		})

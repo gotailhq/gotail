@@ -62,7 +62,7 @@ A date and a time, in the time zone of the server. It may also stay empty when t
 
 ### media.ImageRef
 
-A picture from the library. In a template: `{{.Cover.HTML}}`, in another size `{{.Cover.HTML "fill-800x450"}}`, only the address `{{.Cover.URL "width-1200"}}`, and the record itself `{{.Cover.Get.AltText}}`. A crop keeps the [focal point](../tutorial/pictures/index.md#keep-what-matters-in-view) in view, which an editor sets on the page of the image. `{{.Cover.FocalPoint "width-1200"}}` says where it is in that size, such as `63% 40%`. That is for an `<img>` of your own with `object-position`. `.HTML` writes it into a `style` attribute, which a content security policy of yours has to allow: `style-src-attr 'unsafe-inline'`.
+A picture from the library. In a template: `{{.Cover.HTML}}`, in another size `{{.Cover.HTML "fill-800x450"}}`, only the address `{{.Cover.URL "width-1200"}}`, and the record itself `{{.Cover.Get.AltText}}`. In Go, `story.Cover.Rendition("width-1200")` has [the address, the size and the alt text](../guides/api.md#send-pictures-in-the-right-size). A crop keeps the [focal point](../tutorial/pictures/index.md#keep-what-matters-in-view) in view, which an editor sets on the page of the image. `{{.Cover.FocalPoint "width-1200"}}` says where it is in that size, such as `63% 40%`. That is for an `<img>` of your own with `object-position`. `.HTML` writes it into a `style` attribute, which a content security policy of yours has to allow: `style-src-attr 'unsafe-inline'`.
 
 ![The chosen picture, small, with its name and a button to change it.](pictures/fields/image.webp)
 

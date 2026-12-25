@@ -124,7 +124,7 @@ func address(ctx context.Context, kind string, id uint) (url, alt string) {
 	case kind == "document" && r.Document != nil:
 		url, _, err = r.Document(ctx, id)
 	case kind == "image" && r.Media != nil:
-		var p streamfield.Picture
+		var p streamfield.Rendition
 		p, err = r.Media(ctx, id, "")
 		url, alt = p.URL, p.Alt
 	}
