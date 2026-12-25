@@ -19,7 +19,7 @@ type Image struct {
 	MimeType string `gorm:"not null" json:"mime_type"`
 
 	OriginalFilename string    `json:"original_filename"`
-	FocalPointX      *int      `json:"focal_point_x"`
+	FocalPointX      *int      `json:"focal_point_x"` // In pixels. A crop keeps this point in view, or else the middle.
 	FocalPointY      *int      `json:"focal_point_y"`
 	UploadedBy       uint      `json:"uploaded_by"`
 	CreatedAt        time.Time `json:"created_at"`
@@ -57,14 +57,9 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, erro
 	}
 
 	wanted := make([]string, 0, len(specs))
-	seen := make(map[string]bool, len(specs))
 	for _, spec := range specs {
-		if !seen[spec] {
-			seen[spec] = true
-			wanted = append(wanted, spec)
-		}
+		wanted = append(wanted, i.copyFor(spec))
 	}
-
 	urls := make(map[string]string, len(wanted))
 	var stored []Rendition
 	if err := s.db.WithContext(ctx).
@@ -76,20 +71,18 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, erro
 		urls[rd.FilterSpec] = s.FileURL(rd.File)
 	}
 
-	for _, spec := range wanted {
-		if _, ok := urls[spec]; ok {
-			continue
-		}
-		rd, err := s.Rendition(ctx, i.ID, spec)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", spec, err)
-		}
-		urls[spec] = s.FileURL(rd.File)
-	}
-
 	out := make([]string, 0, len(specs))
-	for _, spec := range specs {
-		out = append(out, urls[spec])
+	for n, spec := range specs {
+		url, ok := urls[wanted[n]]
+		if !ok {
+			rd, err := s.Rendition(ctx, i.ID, spec)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", spec, err)
+			}
+			url = s.FileURL(rd.File)
+			urls[wanted[n]] = url
+		}
+		out = append(out, url)
 	}
 	return out, nil
 }
@@ -98,7 +91,7 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]string, erro
 type Rendition struct {
 	ID         uint   `gorm:"primarykey"`
 	ImageID    uint   `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"`
-	FilterSpec string `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"`
+	FilterSpec string `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"` // see copyFor
 	File       string `gorm:"not null"`
 	Width      int
 	Height     int

@@ -15,7 +15,11 @@ func TestImageRef(t *testing.T) {
 			if id != 7 {
 				return streamfield.Picture{URL: "/media/broken.webp"}, errors.New("gone")
 			}
-			return streamfield.Picture{URL: "/media/img.webp?" + filter, Alt: `"so"`, Width: 8, Height: 6}, nil
+			p := streamfield.Picture{URL: "/media/img.webp?" + filter, Alt: `"so"`, Width: 8, Height: 6}
+			if filter == "fill-4x4" {
+				p.Focus = "63% 40%"
+			}
+			return p, nil
 		},
 	})
 	defer streamfield.SetDefaultResolvers(streamfield.Resolvers{})
@@ -36,6 +40,14 @@ func TestImageRef(t *testing.T) {
 	}
 	if got, err := ImageRef(7).URL("width-8"); got != "/media/img.webp?width-8" || err != nil {
 		t.Errorf("URL = %s, %v", got, err)
+	}
+	for filter, want := range map[string]string{"fill-4x4": "63% 40%", "width-8": "50% 50%"} {
+		if got, err := ImageRef(7).FocalPoint(filter); got != want || err != nil {
+			t.Errorf("FocalPoint in %s = %s, %v", filter, got, err)
+		}
+	}
+	if got, err := ImageRef(0).FocalPoint(); got != "50% 50%" || err != nil {
+		t.Errorf("FocalPoint without an image = %s, %v", got, err)
 	}
 	if got := html(0) + html(3, "width-8"); got != "" {
 		t.Errorf("without an image there is %s", got)

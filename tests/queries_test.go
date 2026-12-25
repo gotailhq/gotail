@@ -89,7 +89,7 @@ func newPost(t *testing.T) *post {
 	longreadBlocks = []streamfield.Block{blocks.ImageChooserBlock{}, blocks.PageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.RichTextBlock{}, byline, stamp,
 		blocks.RegisterStreamBlock("stream.stamps", stamp), blocks.RegisterImageChooser("image_chooser.png", "png"), blocks.RegisterPageChooser("page_chooser.card", &postcard{})}
 	p := &post{project: newProject(t, gotail.Config{}, map[string]string{
-		"album.html":               `{{range .Cards}}{{.Title}}: {{.Cover.HTML "width-10"}}{{.Cover.Get.AltText}}, {{.Map.HTML}}{{.Map.Get.Title}}, {{.Sender.Get.Name}} {{.Sender.Get.Portrait.URL "width-10"}}{{.Sender.HTML}}, {{.Parent.Subtitle}} in {{.Home.Title}}{{range .Ancestors}}/{{.Slug}}{{end}}` + "\n{{end}}",
+		"album.html":               `{{range .Cards}}{{.Title}}: {{.Cover.HTML "width-10"}}{{.Cover.Get.AltText}} {{.Cover.URL "fill-10x10"}}, {{.Map.HTML}}{{.Map.Get.Title}}, {{.Sender.Get.Name}} {{.Sender.Get.Portrait.URL "width-10"}}{{.Sender.HTML}}, {{.Parent.Subtitle}} in {{.Home.Title}}{{range .Ancestors}}/{{.Slug}}{{end}}` + "\n{{end}}",
 		"postcard.html":            `{{.Body.HTML}}|{{.Text.HTML}}`,
 		"blocks/struct.stamp.html": `<i>{{.photo.HTML "width-10"}}{{.by.Name}}{{.more.Title}}</i>`,
 	}, &album{}, &postcard{})}
@@ -113,6 +113,10 @@ func (p *post) send(cards int) {
 		picture, err := p.Media().UploadImage(context.Background(), media.Image{Title: name, AltText: "alt " + name, OriginalFilename: name + ".png"}, &file)
 		if err != nil || picture.ID != uint(n) {
 			p.t.Fatal(picture, err)
+		}
+		picture.FocalPointX, picture.FocalPointY = new(n), new(5) // another one in every picture
+		if err := p.Media().SaveImage(context.Background(), picture); err != nil {
+			p.t.Fatal(err)
 		}
 		document, err := p.Media().UploadDocument(context.Background(), media.Document{Title: "map " + name, DownloadFilename: name + ".txt"}, strings.NewReader(name))
 		if err != nil || document.ID != uint(n) {
@@ -181,7 +185,7 @@ func TestQueriesDoNotGrowWithAPage(t *testing.T) {
 	}
 	for n := range p.cards {
 		name := fmt.Sprint("n", n+1)
-		want := []string{`alt="alt ` + name + `" width="10" height="5">alt ` + name, ">map " + name + "</a>map " + name, "Sender " + name + " /media/", "From the sea in " + p.home.Title + "/" + p.home.Slug + "/album"}
+		want := []string{`alt="alt ` + name + `" width="10" height="5" style="--focal-point: `, `">alt ` + name, fmt.Sprintf("%s.fill-10x10.at-%d-5.png", name, n+1), ">map " + name + "</a>map " + name, "Sender " + name + " /media/", "From the sea in " + p.home.Title + "/" + p.home.Slug + "/album"}
 		line := strings.Split(list, "\n")[n]
 		for _, part := range want {
 			if !strings.Contains(line, part) {

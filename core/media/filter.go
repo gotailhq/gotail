@@ -95,49 +95,76 @@ func renditionFormat(mime string) string {
 	return strings.TrimPrefix(mime, "image/")
 }
 
-// applyFilters runs the resize steps. The focal point is in pixels of src, and is the centre
-// when it is nil.
-func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image.Image, error) {
-	img := src
-	w, h := float64(src.Bounds().Dx()), float64(src.Bounds().Dy())
-	fx, fy := w/2, h/2
+// frame is a picture on its way through the filters: its size, and where the focal point is.
+type frame struct{ w, h, focusX, focusY float64 }
+
+// frameOf is a picture before the first filter. Without a focal point the middle takes its place.
+func frameOf(w, h int, focalX, focalY *int) frame {
+	fr := frame{w: float64(w), h: float64(h), focusX: float64(w) / 2, focusY: float64(h) / 2}
 	if focalX != nil {
-		fx = float64(*focalX)
+		fr.focusX = float64(*focalX)
 	}
 	if focalY != nil {
-		fy = float64(*focalY)
+		fr.focusY = float64(*focalY)
 	}
-	// resize makes the part of img that starts at x, y and is cw by ch into an nw by nh image.
-	resize := func(x, y, cw, ch, nw, nh float64) {
-		nw, nh = max(1, math.Round(nw)), max(1, math.Round(nh))
-		part := image.Rect(int(x), int(y), int(x+cw), int(y+ch)).Add(img.Bounds().Min)
-		dst := image.NewRGBA(image.Rect(0, 0, int(nw), int(nh)))
-		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, part, xdraw.Src, nil)
-		img, fx, fy, w, h = dst, (fx-x)*nw/cw, (fy-y)*nh/ch, nw, nh
+	return fr
+}
+
+// part is what a filter keeps of a frame, from the point x, y on.
+type part struct{ x, y, w, h float64 }
+
+// through returns what f makes of fr, and out of which part.
+func (fr frame) through(f Filter) (to frame, kept part, err error) {
+	kept = part{w: fr.w, h: fr.h}
+	w, h := float64(f.Width), float64(f.Height)
+	switch f.Op {
+	case "width":
+		h = fr.h * w / fr.w
+	case "height":
+		w = fr.w * h / fr.h
+	case "max":
+		r := min(w/fr.w, h/fr.h, 1) // never upscale
+		w, h = fr.w*r, fr.h*r
+	case "fill":
+		r := max(w/fr.w, h/fr.h)
+		kept.w = min(fr.w, max(1, math.Round(w/r)))
+		kept.h = min(fr.h, max(1, math.Round(h/r)))
+		kept.x = min(max(math.Round(fr.focusX-kept.w/2), 0), fr.w-kept.w)
+		kept.y = min(max(math.Round(fr.focusY-kept.h/2), 0), fr.h-kept.h)
+	case "format", "quality": // for encodeImage
+		return fr, kept, nil
+	default:
+		return fr, kept, fmt.Errorf("media: unknown filter op %q", f.Op)
 	}
+	to.w, to.h = max(1, math.Round(w)), max(1, math.Round(h))
+	to.focusX, to.focusY = (fr.focusX-kept.x)*to.w/kept.w, (fr.focusY-kept.y)*to.h/kept.h
+	return to, kept, nil
+}
+
+// position is where the focal point is, in the words of CSS.
+func (fr frame) position() string {
+	if fr.w <= 0 || fr.h <= 0 {
+		return "50% 50%"
+	}
+	percent := func(at, size float64) float64 { return math.Round(100 * min(max(at/size, 0), 1)) }
+	return fmt.Sprintf("%v%% %v%%", percent(fr.focusX, fr.w), percent(fr.focusY, fr.h))
+}
+
+// applyFilters runs the steps that change the size. The focal point is in pixels of src.
+func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image.Image, error) {
+	img, fr := src, frameOf(src.Bounds().Dx(), src.Bounds().Dy(), focalX, focalY)
 	for _, f := range filters {
-		fw, fh := float64(f.Width), float64(f.Height)
-		switch f.Op {
-		case "width":
-			resize(0, 0, w, h, fw, h*fw/w)
-		case "height":
-			resize(0, 0, w, h, w*fh/h, fh)
-		case "max":
-			if r := min(fw/w, fh/h); r < 1 { // never upscale
-				resize(0, 0, w, h, w*r, h*r)
-			}
-		case "fill":
-			r := max(fw/w, fh/h)
-			cw := min(w, max(1, math.Round(fw/r)))
-			ch := min(h, max(1, math.Round(fh/r)))
-			x := min(max(math.Round(fx-cw/2), 0), w-cw)
-			y := min(max(math.Round(fy-ch/2), 0), h-ch)
-			resize(x, y, cw, ch, fw, fh)
-		case "format", "quality":
-			// Handled at encode time.
-		default:
-			return nil, fmt.Errorf("media: unknown filter op %q", f.Op)
+		to, kept, err := fr.through(f)
+		if err != nil {
+			return nil, err
 		}
+		if to == fr {
+			continue
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, int(to.w), int(to.h)))
+		from := image.Rect(int(kept.x), int(kept.y), int(kept.x+kept.w), int(kept.y+kept.h)).Add(img.Bounds().Min)
+		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, from, xdraw.Src, nil)
+		img, fr = dst, to
 	}
 	return img, nil
 }

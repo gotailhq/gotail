@@ -1,6 +1,7 @@
 package media
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"html/template"
@@ -28,6 +29,14 @@ func (r ImageRef) HTML(filter ...string) (template.HTML, error) {
 func (r ImageRef) URL(filter ...string) (string, error) {
 	p, err := r.picture(filter)
 	return p.URL, err
+}
+
+// FocalPoint is what has to stay in view when a style sheet crops the image, or the copy that
+// filter makes, once more. It is meant for object-position: {{.Cover.FocalPoint "width-1200"}}
+// is "63% 40%", and "50% 50%" for an image without a focal point.
+func (r ImageRef) FocalPoint(filter ...string) (string, error) {
+	p, err := r.picture(filter)
+	return cmp.Or(p.Focus, "50% 50%"), err
 }
 
 // Get is the record, an empty one without an image: {{.Cover.Get.Credit}}.

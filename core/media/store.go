@@ -308,8 +308,8 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 		return nil, err
 	}
 
-	b := out.Bounds()
-	path, releasePath, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, spec, format), encoded)
+	b, kept := out.Bounds(), img.copyFor(spec)
+	path, releasePath, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, format), encoded)
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +317,7 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 
 	rd := Rendition{
 		ImageID:    imageID,
-		FilterSpec: spec,
+		FilterSpec: kept,
 		File:       path,
 		Width:      b.Dx(),
 		Height:     b.Dy(),
@@ -325,8 +325,9 @@ func (s *Store) Rendition(ctx context.Context, imageID uint, spec string) (*Rend
 	if err := s.db.WithContext(ctx).Create(&rd).Error; err != nil {
 		s.deleteFile(ctx, renditionsDir, path)
 		// Another process may have stored the same rendition first.
-		if theirs, _ := s.storedRendition(ctx, imageID, spec); theirs != nil {
-			return theirs, nil
+		var theirs []Rendition
+		if s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", imageID, kept).Find(&theirs); len(theirs) > 0 {
+			return &theirs[0], nil
 		}
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
@@ -340,7 +341,7 @@ func (s *Store) Picture(ctx context.Context, id uint, filter string) (streamfiel
 		return streamfield.Picture{}, err
 	}
 	img := m.Base()
-	p := streamfield.Picture{URL: s.FileURL(img.File), Alt: img.AltText, Width: img.Width, Height: img.Height}
+	p := streamfield.Picture{URL: s.FileURL(img.File), Alt: img.AltText, Width: img.Width, Height: img.Height, Focus: img.focusIn(nil)}
 	if filter == "" {
 		return p, nil
 	}
@@ -348,7 +349,7 @@ func (s *Store) Picture(ctx context.Context, id uint, filter string) (streamfiel
 	rd, ok, err := together.Find(s.db, ImageTable(), id, others, (Rendition{}).TableName(), filter, func(ids []uint) (map[uint]*Rendition, error) {
 		return s.storedRenditions(ctx, ids, filter)
 	})
-	if !ok || err != nil {
+	if !ok || err != nil || rd.FilterSpec != img.copyFor(filter) { // the point has just been moved
 		rd, err = s.Rendition(ctx, id, filter)
 	}
 	if err != nil {
@@ -356,6 +357,9 @@ func (s *Store) Picture(ctx context.Context, id uint, filter string) (streamfiel
 		return p, nil
 	}
 	p.URL, p.Width, p.Height = s.FileURL(rd.File), rd.Width, rd.Height
+	if filters, err := ParseFilter(filter); err == nil {
+		p.Focus = img.focusIn(filters)
+	}
 	return p, nil
 }
 
@@ -367,7 +371,7 @@ func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) 
 
 func (s *Store) storedRenditions(ctx context.Context, imageIDs []uint, spec string) (map[uint]*Rendition, error) {
 	var rows []Rendition
-	err := s.db.WithContext(ctx).Where("image_id IN ? AND filter_spec = ?", imageIDs, spec).Find(&rows).Error
+	err := whereCopyFor(s.db.WithContext(ctx).Where("gotail_renditions.image_id IN ?", imageIDs), spec).Find(&rows).Error
 	found := make(map[uint]*Rendition, len(rows))
 	for i := range rows {
 		found[rows[i].ImageID] = &rows[i]
@@ -391,11 +395,11 @@ func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Rend
 	return s.storedRenditions(ctx, imageIDs, thumbSpec)
 }
 
-// renditionFilename joins the image's filename, the spec and the extension:
-// "roman-popov.fill-300x150.format-jpeg.quality-60.jpg".
-func renditionFilename(img *Image, spec, format string) string {
+// renditionFilename joins the image's filename, what the copy is kept under and the extension:
+// "roman-popov.fill-300x150.format-jpeg.quality-60.at-820-410.jpg".
+func renditionFilename(img *Image, kept, format string) string {
 	stem := firstSlug(withoutExt(img.OriginalFilename), withoutExt(baseName(img.File)))
-	end := "." + strings.ReplaceAll(spec, "|", ".") + formatExts[format]
+	end := "." + strings.NewReplacer("|", ".", "@", ".at-", ",", "-").Replace(kept) + formatExts[format]
 	stem = stem[:max(1, min(len(stem), maxStoredName-len(end)))]
 	return strings.Trim(stem, "-") + end
 }

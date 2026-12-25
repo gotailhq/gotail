@@ -122,14 +122,22 @@ func (s Schema[T]) HTML() (out template.HTML) {
 type Picture struct {
 	URL, Alt      string
 	Width, Height int
+	// Focus is where the focal point is, in the words of CSS: "63% 40%". It is empty when the
+	// image has none.
+	Focus string
 }
 
 func (p Picture) HTML() template.HTML {
-	size := ""
+	more := ""
 	if p.Width > 0 && p.Height > 0 {
-		size = fmt.Sprintf(` width="%d" height="%d"`, p.Width, p.Height)
+		more = fmt.Sprintf(` width="%d" height="%d"`, p.Width, p.Height)
 	}
-	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s"%s>`, html.EscapeString(p.URL), html.EscapeString(p.Alt), size))
+	if p.Focus != "" {
+		// For a style sheet that crops: object-position: var(--focal-point). Set right here, it
+		// would also move a picture that fits into its box.
+		more += fmt.Sprintf(` style="--focal-point: %s"`, html.EscapeString(p.Focus))
+	}
+	return template.HTML(fmt.Sprintf(`<img src="%s" alt="%s"%s>`, html.EscapeString(p.URL), html.EscapeString(p.Alt), more))
 }
 
 // Resolvers turn the ids in blocks into addresses, texts and HTML. Each may be nil.

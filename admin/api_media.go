@@ -1,15 +1,19 @@
 package admin
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
+	"gotail.org/internal/refusal"
 )
 
 type mediaRow struct {
@@ -22,17 +26,18 @@ type mediaRow struct {
 	Mime     string `json:"mime"`
 	FileURL  string `json:"file_url"`
 	ThumbURL string `json:"thumb_url"`
+	Position string `json:"position"` // of the focal point, for object-position
 }
 
 // A project's own fields cannot take the names of the base fields.
 var (
-	imageFieldNames    = formfield.Names(reflect.TypeFor[media.Image]())
+	imageFieldNames    = formfield.Names(reflect.TypeFor[media.Image](), "focal_point")
 	documentFieldNames = formfield.Names(reflect.TypeFor[media.Document]())
 	accountFieldNames  = formfield.Names(reflect.TypeFor[auth.User](), "password")
 )
 
-// imageFormFields is the image edit form, with the fields of Config.ImageModel. It does
-// not offer the focal point.
+// imageFormFields is the image edit form, with the fields of Config.ImageModel. The focal point
+// has its place on the picture, beside the other fields.
 func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 	img := m.Base()
 	fields := []FieldView{
@@ -44,8 +49,34 @@ func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 			Value:    img.AltText,
 			HelpText: "Says what the picture shows, for people who cannot see it.",
 		},
+		{Name: "focal_point", Label: "Focal point", Kind: "focal_point", Value: focalPoint(img)},
 	}
 	return append(fields, modelExtraFields(m, imageFieldNames)...)
+}
+
+// focalPoint is the value of the field: "820,410", in pixels of the original, or "" for none.
+func focalPoint(img *media.Image) string {
+	x, y := img.FocalPointX, img.FocalPointY
+	if x == nil && y == nil {
+		return ""
+	}
+	middleX, middleY := img.Width/2, img.Height/2 // for one that code has set only halfway
+	return fmt.Sprintf("%d,%d", *cmp.Or(x, &middleX), *cmp.Or(y, &middleY))
+}
+
+func setFocalPoint(img *media.Image, value string) error {
+	if value == "" {
+		img.FocalPointX, img.FocalPointY = nil, nil
+		return nil
+	}
+	across, down, _ := strings.Cut(value, ",")
+	x, errX := strconv.Atoi(across)
+	y, errY := strconv.Atoi(down)
+	if errX != nil || errY != nil || x < 0 || y < 0 || x > img.Width || y > img.Height {
+		return refusal.On("focal_point", "The focal point has to be inside the picture.")
+	}
+	img.FocalPointX, img.FocalPointY = &x, &y
+	return nil
 }
 
 // mediaRowFrom builds a list row, making the thumbnail if the upload did not.
@@ -100,14 +131,15 @@ func (s *Server) mediaRows(ctx context.Context, imgs []media.Image) []mediaRow {
 // mediaRowOf is a row's own fields, without the thumbnail.
 func mediaRowOf(img *media.Image) mediaRow {
 	return mediaRow{
-		ID:      img.ID,
-		Title:   img.Title,
-		AltText: img.AltText,
-		Width:   img.Width,
-		Height:  img.Height,
-		Size:    img.FileSize,
-		Mime:    img.MimeType,
-		FileURL: img.URL(),
+		ID:       img.ID,
+		Title:    img.Title,
+		AltText:  img.AltText,
+		Width:    img.Width,
+		Height:   img.Height,
+		Size:     img.FileSize,
+		Mime:     img.MimeType,
+		FileURL:  img.URL(),
+		Position: img.FocalPoint(),
 	}
 }
 
@@ -259,6 +291,12 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if alt, carried := in["alt_text"]; carried {
 		img.AltText = strings.TrimSpace(alt)
+	}
+	if point, carried := in["focal_point"]; carried {
+		if err := setFocalPoint(img, point); err != nil {
+			s.saveError(w, r, err)
+			return
+		}
 	}
 	if err := bindForm(reflect.ValueOf(m), in, imageFieldNames, true); err != nil {
 		s.saveError(w, r, err)
