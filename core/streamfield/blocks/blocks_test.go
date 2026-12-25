@@ -456,6 +456,49 @@ func TestEmbedBlock(t *testing.T) {
 	}
 }
 
+func TestAVideoPlaysFromEveryAddressThatPeopleCopy(t *testing.T) {
+	const youtube, vimeo = "https://www.youtube-nocookie.com/embed/", "https://player.vimeo.com/video/"
+	for address, want := range map[string]string{
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ":                         youtube + "dQw4w9WgXcQ",
+		"https://www.youtube.com/watch?list=PL1&v=dQw4w9WgXcQ&t=1m30s":        youtube + "dQw4w9WgXcQ?start=90",
+		"https://m.youtube.com/watch?v=dQw4w9WgXcQ":                           youtube + "dQw4w9WgXcQ",
+		"https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=x":                  youtube + "dQw4w9WgXcQ",
+		"https://youtu.be/dQw4w9WgXcQ?si=abc&t=43":                            youtube + "dQw4w9WgXcQ?start=43",
+		"https://youtu.be/dQw4w9WgXcQ/":                                       youtube + "dQw4w9WgXcQ",
+		"https://www.youtube.com/shorts/a-b_c?feature=share":                  youtube + "a-b_c",
+		"https://youtube.com/live/jfKfPfyJRdk?si=x":                           youtube + "jfKfPfyJRdk",
+		"https://www.youtube.com/embed/dQw4w9WgXcQ?start=10&end=20":           youtube + "dQw4w9WgXcQ?start=10&end=20",
+		"https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ":                  youtube + "dQw4w9WgXcQ",
+		"https://www.youtube.com/embed/videoseries?list=PL1":                  youtube + "videoseries?list=PL1",
+		"https://www.youtube.com/@somebody":                                   "",
+		"https://www.youtube.com/playlist?list=PL1":                           "",
+		"https://www.youtube.com/watch?v=":                                    "",
+		"https://www.youtube.com/watch?v=../x":                                "",
+		"https://youtu.be/":                                                   "",
+		"https://vimeo.com/76979871":                                          vimeo + "76979871",
+		"https://www.vimeo.com/76979871/?share=copy#t=30s":                    vimeo + "76979871#t=30s",
+		"https://vimeo.com/76979871/8272103f6e":                               vimeo + "76979871?h=8272103f6e",
+		"https://vimeo.com/76979871/8272103f6e?share=copy":                    vimeo + "76979871?h=8272103f6e",
+		"https://vimeo.com/76979871?h=8272103f6e":                             vimeo + "76979871?h=8272103f6e",
+		"https://vimeo.com/channels/staffpicks/76979871":                      vimeo + "76979871",
+		"https://vimeo.com/groups/shortfilms/videos/76979871":                 vimeo + "76979871",
+		"https://vimeo.com/showcase/123/video/76979871":                       vimeo + "76979871",
+		"https://vimeo.com/album/123/video/76979871":                          vimeo + "76979871",
+		"https://vimeo.com/manage/videos/76979871":                            vimeo + "76979871",
+		"https://player.vimeo.com/video/76979871":                             vimeo + "76979871",
+		"https://player.vimeo.com/video/76979871?h=8272103f6e&title=0#t=1m2s": vimeo + "76979871?h=8272103f6e&title=0#t=1m2s",
+		"https://vimeo.com/showcase/123":                                      "",
+		"https://vimeo.com/event/123":                                         "",
+		"https://vimeo.com/somebody":                                          "",
+		"https://vimeo.com/":                                                  "",
+		"ftp://vimeo.com/76979871":                                            "",
+	} {
+		if got := (blocks.EmbedBlock{URL: address}).Player(); got != want {
+			t.Errorf("%s\nplays %q\nwant  %q", address, got, want)
+		}
+	}
+}
+
 func TestNumberBlockBounds(t *testing.T) {
 	setup(t)
 	rating := blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(0), Max: blocks.F64(5)})
