@@ -72,7 +72,7 @@ func TestTemplateFromDirectory(t *testing.T) {
 	writeTemplate(t, templateDir)
 
 	dest := filepath.Join(t.TempDir(), "acme")
-	if err := runInit([]string{dest, "--site-name", "Acme", "--template", templateDir}, nil); err != nil {
+	if err := runInit([]string{dest, "--site-name", "Acme", "--template", templateDir}); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 
@@ -110,7 +110,7 @@ func TestTemplateFromZip(t *testing.T) {
 	zipTemplate(t, templateDir, zipPath)
 
 	dest := filepath.Join(t.TempDir(), "acme")
-	if err := runInit([]string{dest, "--site-name", "Acme", "--template", zipPath}, nil); err != nil {
+	if err := runInit([]string{dest, "--site-name", "Acme", "--template", zipPath}); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 	page, err := os.ReadFile(filepath.Join(dest, "templates", "page.html"))
@@ -122,40 +122,34 @@ func TestTemplateFromZip(t *testing.T) {
 	}
 }
 
-func TestClassifyTemplate(t *testing.T) {
+func TestGitHubRef(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{"house/style", "house/style"},
+		{"C:/not-there-yet", ""},
+		{`house\not-there-yet/x`, ""},
+		{"./not-there-yet", ""},
+		{"./not-there-yet.zip", ""},
+		{"acme/gotail-template", "acme/gotail-template"},
+		{"github.com/acme/gotail-template", "acme/gotail-template"},
+		{"https://github.com/acme/gotail-template", "acme/gotail-template"},
+		{"https://github.com/acme/gotail-template.git", "acme/gotail-template"},
+		{"git@github.com:acme/gotail-template.git", "acme/gotail-template"},
+		{"https://github.com/acme/gotail-template/tree/main/templates", "acme/gotail-template/tree/main/templates"},
+		{"https://gitlab.com/acme/tpl", ""},
+	} {
+		if got, _ := githubRef(tc.value); got != tc.want {
+			t.Errorf("githubRef(%q) = %q, want %q", tc.value, got, tc.want)
+		}
+	}
+}
+
+func TestADirectoryGoesBeforeGitHub(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.MkdirAll("house/style", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	zipPath := filepath.Join(t.TempDir(), "t.zip")
-	if err := os.WriteFile(zipPath, []byte("PK"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		value string
-		want  templateSource
-		where string
-	}{
-		{dir, templateDir, dir},
-		{zipPath, templateZip, zipPath},
-		{"house/style", templateDir, "house/style"},
-		{"C:/not-there-yet", templateDir, "C:/not-there-yet"},
-		{`house\not-there-yet/x`, templateDir, `house\not-there-yet/x`},
-		{"./not-there-yet", templateDir, "./not-there-yet"},
-		{"./not-there-yet.zip", templateZip, "./not-there-yet.zip"},
-		{"acme/gotail-template", templateGitHub, "acme/gotail-template"},
-		{"github.com/acme/gotail-template", templateGitHub, "acme/gotail-template"},
-		{"https://github.com/acme/gotail-template", templateGitHub, "acme/gotail-template"},
-		{"https://github.com/acme/gotail-template.git", templateGitHub, "acme/gotail-template"},
-		{"git@github.com:acme/gotail-template.git", templateGitHub, "acme/gotail-template"},
-		{"https://github.com/acme/gotail-template/tree/main/templates", templateGitHub, "acme/gotail-template/tree/main/templates"},
-		{"https://gitlab.com/acme/tpl", templateDir, "https://gitlab.com/acme/tpl"},
-	} {
-		source, where := classifyTemplate(tc.value)
-		if source != tc.want || where != tc.where {
-			t.Errorf("classifyTemplate(%q) = %v %q, want %v %q", tc.value, source, where, tc.want, tc.where)
-		}
+	if _, _, err := openTemplate("house/style"); err != nil {
+		t.Error(err)
 	}
 }
 

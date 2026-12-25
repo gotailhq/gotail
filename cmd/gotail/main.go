@@ -15,14 +15,14 @@ func main() {
 	}
 	switch args[0] {
 	case "init":
-		if err := runInit(args[1:], nil); err != nil {
+		if err := runInit(args[1:]); err != nil {
 			die(err)
 		}
 	case "secret":
 		if len(args) > 1 {
 			die(fmt.Errorf("gotail secret takes no arguments"))
 		}
-		if err := runSecret(os.Stdout); err != nil {
+		if _, err := fmt.Println(newSecretKey()); err != nil {
 			die(err)
 		}
 	case "runserver":

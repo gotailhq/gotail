@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/base64"
 	"go/parser"
 	"go/token"
@@ -33,7 +32,7 @@ func TestParseInitArgs(t *testing.T) {
 		{args: []string{"a", "b"}, wantErr: true},
 		{args: nil, wantErr: true},
 	} {
-		name, siteName, err := parseInitArgs(tc.args)
+		name, siteName, _, err := parseInitFlags(tc.args)
 		if tc.wantErr {
 			if err == nil {
 				t.Errorf("%v: expected an error", tc.args)
@@ -50,6 +49,16 @@ func TestParseInitArgs(t *testing.T) {
 	}
 }
 
+func TestInitHelpIsNoError(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := runInit([]string{"-h"}); err != nil {
+		t.Errorf("gotail init -h: %v", err)
+	}
+	if files, _ := os.ReadDir("."); len(files) > 0 {
+		t.Errorf("it made %v", files)
+	}
+}
+
 func TestPromptSiteName(t *testing.T) {
 	for _, tc := range []struct{ typed, want string }{
 		{"Acme\n", "Acme"},
@@ -58,11 +67,7 @@ func TestPromptSiteName(t *testing.T) {
 		{"", "mysite"},
 	} {
 		var out strings.Builder
-		got, err := promptSiteName(strings.NewReader(tc.typed), &out, "mysite")
-		if err != nil {
-			t.Fatalf("typed %q: %v", tc.typed, err)
-		}
-		if got != tc.want {
+		if got := promptSiteName(strings.NewReader(tc.typed), &out, "mysite"); got != tc.want {
 			t.Errorf("typed %q: got %q, want %q", tc.typed, got, tc.want)
 		}
 		if !strings.Contains(out.String(), "[mysite]") {
@@ -73,7 +78,7 @@ func TestPromptSiteName(t *testing.T) {
 
 func TestInitUsesTheSiteName(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "mysite")
-	if err := runInit([]string{dir, "--site-name", "Acme"}, nil); err != nil {
+	if err := runInit([]string{dir, "--site-name", "Acme"}); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 	main, err := os.ReadFile(filepath.Join(dir, "main.go"))
@@ -85,7 +90,7 @@ func TestInitUsesTheSiteName(t *testing.T) {
 	}
 	// Quotes in the name must be escaped in the Go source.
 	dir2 := filepath.Join(t.TempDir(), "other")
-	if err := runInit([]string{dir2, "--site-name", `He said "hi" <b>`}, nil); err != nil {
+	if err := runInit([]string{dir2, "--site-name", `He said "hi" <b>`}); err != nil {
 		t.Fatalf("runInit with punctuation: %v", err)
 	}
 	main2, err := os.ReadFile(filepath.Join(dir2, "main.go"))
@@ -99,7 +104,7 @@ func TestInitUsesTheSiteName(t *testing.T) {
 
 func TestScaffoldedFilesCarryNoPlaceholder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "mysite")
-	if err := runInit([]string{dir, "--site-name", "Acme"}, nil); err != nil {
+	if err := runInit([]string{dir, "--site-name", "Acme"}); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 	markers := []string{namePlaceholder, modulePlaceholder, siteNameHolder, siteNameQuotedHolder, secretKeyHolder, secretKeyQuoted, frameworkHolder, replaceLineHolder}
@@ -132,7 +137,7 @@ func scaffoldFile(t *testing.T, path string) string {
 
 func TestInitIntoAPathNamesTheModuleAfterTheDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sites", "acme")
-	if err := runInit([]string{dir}, nil); err != nil {
+	if err := runInit([]string{dir}); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 	goMod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -161,7 +166,7 @@ func TestInitIntoAPathNamesTheModuleAfterTheDirectory(t *testing.T) {
 
 func TestInitWithoutASiteNameTakesTheDirectoryName(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sites", "acme")
-	if err := runInit([]string{dir}, nil); err != nil {
+	if err := runInit([]string{dir}); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 	main, err := os.ReadFile(filepath.Join(dir, "main.go"))
@@ -228,7 +233,7 @@ func TestModuleNameRefusesSomethingUnusable(t *testing.T) {
 func TestInitRejectsAProjectNameThatIsNotAModule(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "123sites")
 
-	err := runInit([]string{dir}, nil)
+	err := runInit([]string{dir})
 	if err == nil {
 		t.Fatal("init accepted a directory name that cannot be a module")
 	}
@@ -329,7 +334,7 @@ func TestScaffoldedTemplatesCompose(t *testing.T) {
 
 func TestInitWritesTheSite(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "mysite")
-	if err := runInit([]string{dir}, nil); err != nil {
+	if err := runInit([]string{dir}); err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
 	for _, want := range []string{
@@ -399,16 +404,12 @@ func TestTheWelcomePageAndTheAdminShareDayAndNight(t *testing.T) {
 	}
 }
 
-func TestSecretPrintsAKeyThatGoTailIsHappyWith(t *testing.T) {
+func TestGoTailIsHappyWithANewSecretKey(t *testing.T) {
 	printed := map[string]bool{}
 	for range 3 {
-		var out bytes.Buffer
-		if err := runSecret(&out); err != nil {
-			t.Fatal(err)
-		}
-		key, ok := strings.CutSuffix(out.String(), "\n")
-		if !ok || !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(key) {
-			t.Fatalf("not one line that needs no quotes: %q", out.String())
+		key := newSecretKey()
+		if !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(key) {
+			t.Fatalf("it needs quotes: %q", key)
 		}
 		if len(key) < gotail.SecretKeyMinLength {
 			t.Errorf("GoTail would warn about a key of %d characters", len(key))
@@ -424,7 +425,7 @@ func TestSecretKeyIsGenerated(t *testing.T) {
 	one := filepath.Join(t.TempDir(), "one")
 	two := filepath.Join(t.TempDir(), "two")
 	for _, dir := range []string{one, two} {
-		if err := runInit([]string{dir}, nil); err != nil {
+		if err := runInit([]string{dir}); err != nil {
 			t.Fatalf("runInit: %v", err)
 		}
 	}

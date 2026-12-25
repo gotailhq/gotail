@@ -20,56 +20,30 @@ import (
 // maxTemplateBytes limits the unpacked size of a GitHub template.
 const maxTemplateBytes = 64 << 20
 
-// templateSource is where a project's template comes from.
-type templateSource int
-
-const (
-	templateEmbedded templateSource = iota
-	templateDir
-	templateZip
-	templateGitHub
-)
-
-// resolveTemplate returns the built-in template.
-func resolveTemplate() (fs.FS, error) { return fs.Sub(scaffold, scaffoldRoot) }
-
-// resolveTemplateArg opens the template that --template names.
-func resolveTemplateArg(value string) (fs.FS, error) {
-	source, where := classifyTemplate(value)
-
-	switch source {
-	case templateGitHub:
-		return fetchGitHubTemplate(where)
-	case templateZip:
-		return openTemplateZip(where)
-	case templateDir:
-		return openTemplateDir(where)
-	default:
-		return nil, fmt.Errorf("cannot tell what kind of template %q is", value)
+// openTemplate opens what --template names, or the built-in template without it. What is on the
+// disk wins, so that "house/style" can be a directory as well as a GitHub repository. done
+// closes it.
+func openTemplate(where string) (files fs.FS, done func(), err error) {
+	nothing := func() {}
+	if where == "" {
+		files, err = fs.Sub(scaffold, scaffoldRoot)
+		return files, nothing, err
 	}
-}
-
-// classifyTemplate tells what kind of template value names. What is on the disk wins, so
-// that "house/style" can be a directory as well as a GitHub repository.
-func classifyTemplate(value string) (templateSource, string) {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return templateEmbedded, ""
+	info, err := os.Stat(where)
+	if repo, ok := githubRef(where); ok && err != nil {
+		return fetchGitHubTemplate(repo)
 	}
-	if info, err := os.Stat(trimmed); err == nil {
-		if info.IsDir() {
-			return templateDir, trimmed
-		}
-		return templateZip, trimmed
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading the template: %w", err)
 	}
-	if ref, ok := githubRef(trimmed); ok {
-		return templateGitHub, ref
+	if info.IsDir() {
+		return os.DirFS(where), nothing, nil
 	}
-	// A local path that is not there yet, but names a zip.
-	if strings.HasSuffix(strings.ToLower(trimmed), ".zip") {
-		return templateZip, trimmed
+	archive, err := zip.OpenReader(where)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading the template archive %q: %w", where, err)
 	}
-	return templateDir, trimmed
+	return archive, func() { _ = archive.Close() }, nil
 }
 
 // githubRef reports whether value names a GitHub repository, and returns its owner/repo
@@ -112,67 +86,43 @@ func githubRef(value string) (string, bool) {
 	return trimmed, true
 }
 
-func openTemplateDir(dir string) (fs.FS, error) {
-	info, err := os.Stat(dir)
-	if err != nil {
-		return nil, fmt.Errorf("reading the template: %w", err)
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("the template %q is not a directory", dir)
-	}
-	return os.DirFS(dir), nil
-}
-
-func openTemplateZip(file string) (fs.FS, error) {
-	reader, err := zip.OpenReader(file)
-	if err != nil {
-		return nil, fmt.Errorf("reading the template archive %q: %w", file, err)
-	}
-	// The archive must stay open while the template is read.
-	return &closingFS{FS: reader, closers: []io.Closer{reader}}, nil
-}
-
 // fetchGitHubTemplate downloads a repository's tarball, which needs no git, and unpacks
 // it into a temporary directory.
-func fetchGitHubTemplate(repoRef string) (fs.FS, error) {
+func fetchGitHubTemplate(repoRef string) (files fs.FS, done func(), err error) {
 	owner, repo, ref, sub := splitRepoRef(repoRef)
-	if owner == "" || repo == "" {
-		return nil, fmt.Errorf("cannot read a GitHub repository from %q", repoRef)
-	}
-
 	tarballURL := "https://codeload.github.com/" + owner + "/" + repo + "/tar.gz/" + ref
 	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Get(tarballURL)
 	if err != nil {
-		return nil, fmt.Errorf("downloading %s: %w", tarballURL, err)
+		return nil, nil, fmt.Errorf("downloading %s: %w", tarballURL, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("downloading %s: %s", tarballURL, resp.Status)
+		return nil, nil, fmt.Errorf("downloading %s: %s", tarballURL, resp.Status)
 	}
 
 	dir, err := os.MkdirTemp("", "gotail-template")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	done = func() { _ = os.RemoveAll(dir) }
+	defer func() {
+		if err != nil {
+			done()
+		}
+	}()
 	if err := extractTarGz(resp.Body, dir, maxTemplateBytes); err != nil {
-		os.RemoveAll(dir)
-		return nil, fmt.Errorf("unpacking %s: %w", tarballURL, err)
+		return nil, nil, fmt.Errorf("unpacking %s: %w", tarballURL, err)
 	}
-
 	root, err := stripArchiveRoot(dir)
 	if err != nil {
-		os.RemoveAll(dir)
-		return nil, err
+		return nil, nil, err
 	}
-	if sub != "" {
-		root = filepath.Join(root, filepath.FromSlash(sub))
-		if info, err := os.Stat(root); err != nil || !info.IsDir() {
-			os.RemoveAll(dir)
-			return nil, fmt.Errorf("the repository has no %q directory", sub)
-		}
+	root = filepath.Join(root, filepath.FromSlash(sub))
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return nil, nil, fmt.Errorf("the repository has no %q directory", sub)
 	}
-	return &closingFS{FS: os.DirFS(root), closers: []io.Closer{removeAll{dir}}}, nil
+	return os.DirFS(root), done, nil
 }
 
 // splitRepoRef reads owner/repo, owner/repo@ref and owner/repo/tree/ref/sub/dir.
@@ -276,31 +226,4 @@ func stripArchiveRoot(dir string) (string, error) {
 		return filepath.Join(dir, entries[0].Name()), nil
 	}
 	return dir, nil
-}
-
-// closingFS is a filesystem to release once the scaffold is written.
-type closingFS struct {
-	fs.FS
-	closers []io.Closer
-}
-
-func (c *closingFS) Close() error {
-	var errs []error
-	for _, closer := range c.closers {
-		if err := closer.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// removeAll is an io.Closer that deletes a temporary directory.
-type removeAll struct{ dir string }
-
-func (r removeAll) Close() error { return os.RemoveAll(r.dir) }
-
-func closeTemplate(files fs.FS) {
-	if closer, ok := files.(io.Closer); ok {
-		_ = closer.Close()
-	}
 }

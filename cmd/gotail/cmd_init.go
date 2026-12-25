@@ -2,12 +2,16 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"embed"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -40,23 +44,21 @@ const (
 	replaceLineHolder    = "[[Replace]]"
 )
 
-// runInit scaffolds a new GoTail project. Without a template it uses the one that args
-// name, or the built-in one.
-func runInit(args []string, template fs.FS) error {
-	name, siteName, templateArg, err := parseInitFlags(args)
+// runInit scaffolds a new GoTail project.
+func runInit(args []string) error {
+	name, siteName, where, err := parseInitFlags(args)
+	if errors.Is(err, flag.ErrHelp) {
+		printUsage(os.Stdout)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if template == nil {
-		if templateArg != "" {
-			if template, err = resolveTemplateArg(templateArg); err != nil {
-				return err
-			}
-			defer closeTemplate(template)
-		} else if template, err = resolveTemplate(); err != nil {
-			return err
-		}
+	template, done, err := openTemplate(where)
+	if err != nil {
+		return err
 	}
+	defer done()
 
 	entries, err := os.ReadDir(name)
 	if err == nil && len(entries) > 0 {
@@ -67,11 +69,7 @@ func runInit(args []string, template fs.FS) error {
 	if siteName == "" {
 		siteName = nameOrFallback(name)
 		if stdinIsTerminal() {
-			answer, err := promptSiteName(os.Stdin, os.Stdout, siteName)
-			if err != nil {
-				return err
-			}
-			siteName = answer
+			siteName = promptSiteName(os.Stdin, os.Stdout, siteName)
 		}
 	}
 
@@ -79,11 +77,7 @@ func runInit(args []string, template fs.FS) error {
 	if err != nil {
 		return err
 	}
-	secretKey, err := newSecretKey()
-	if err != nil {
-		return err
-	}
-	replacements, err := scaffoldReplacements(name, siteName, secretKey, modulePath, version, root)
+	replacements, err := scaffoldReplacements(name, siteName, newSecretKey(), modulePath, version, root)
 	if err != nil {
 		return err
 	}
@@ -191,33 +185,12 @@ func nameOrFallback(dir string) string {
 	return "GoTail"
 }
 
-// nameFromPath returns the last element of p if it can name a module.
+var moduleNames = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+
+// nameFromPath returns the last element of p, and whether it can name a module.
 func nameFromPath(p string) (string, bool) {
 	base := filepath.Base(strings.TrimRight(p, `/\`))
-	if base == "" || base == "." || base == ".." ||
-		base == string(filepath.Separator) || strings.Trim(base, ".") == "" {
-		return "", false
-	}
-	if !validModuleName(base) {
-		return "", false
-	}
-	return base, true
-}
-
-// validModuleName reports whether init accepts name as a module name.
-func validModuleName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for i, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r == '_':
-		case i > 0 && (r >= '0' && r <= '9' || r == '.' || r == '-'):
-		default:
-			return false
-		}
-	}
-	return true
+	return base, moduleNames.MatchString(base)
 }
 
 func fillPlaceholders(body string, values map[string]string) string {
@@ -228,49 +201,26 @@ func fillPlaceholders(body string, values map[string]string) string {
 	return strings.NewReplacer(pairs...).Replace(body)
 }
 
-// parseInitArgs is parseInitFlags without the template.
-func parseInitArgs(args []string) (name, siteName string, err error) {
-	name, siteName, _, err = parseInitFlags(args)
-	return name, siteName, err
-}
-
-// parseInitFlags reads `<name> [--site-name <name>] [--template <where>]`.
+// parseInitFlags reads `<name> [--site-name <name>] [--template <where>]`, in any order.
 func parseInitFlags(args []string) (name, siteName, template string, err error) {
-	value := func(i *int, flag string) (string, error) {
-		if *i+1 >= len(args) {
-			return "", fmt.Errorf("%s needs a value", flag)
+	const usage = "usage: gotail init <name> [--site-name <name>] [--template <where>]"
+	flags := flag.NewFlagSet("init", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&siteName, "site-name", "", "")
+	flags.StringVar(&template, "template", "", "")
+	for err = flags.Parse(args); err == nil && flags.NArg() > 0; err = flags.Parse(flags.Args()[1:]) {
+		if name != "" {
+			return "", "", "", errors.New(usage)
 		}
-		*i++
-		return strings.TrimSpace(args[*i]), nil
+		name = flags.Arg(0)
 	}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--site-name" || arg == "-site-name":
-			if siteName, err = value(&i, "--site-name"); err != nil {
-				return "", "", "", err
-			}
-		case arg == "--template" || arg == "-template":
-			if template, err = value(&i, "--template"); err != nil {
-				return "", "", "", err
-			}
-		case strings.HasPrefix(arg, "--site-name="):
-			siteName = strings.TrimSpace(strings.TrimPrefix(arg, "--site-name="))
-		case strings.HasPrefix(arg, "--template="):
-			template = strings.TrimSpace(strings.TrimPrefix(arg, "--template="))
-		case strings.HasPrefix(arg, "-"):
-			return "", "", "", fmt.Errorf("unknown flag %q (usage: gotail init <name> [--site-name <name>] [--template <where>])", arg)
-		default:
-			if name != "" {
-				return "", "", "", fmt.Errorf("usage: gotail init <name> [--site-name <name>] [--template <where>]")
-			}
-			name = arg
-		}
+	if err != nil {
+		return "", "", "", fmt.Errorf("%w (%s)", err, usage)
 	}
 	if name == "" {
-		return "", "", "", fmt.Errorf("usage: gotail init <name> [--site-name <name>] [--template <where>]")
+		return "", "", "", errors.New(usage)
 	}
-	return name, siteName, template, nil
+	return name, strings.TrimSpace(siteName), strings.TrimSpace(template), nil
 }
 
 // stdinIsTerminal reports whether somebody is there to answer a question.
@@ -283,17 +233,10 @@ func stdinIsTerminal() bool {
 }
 
 // promptSiteName asks what the site is called. An empty answer means fallback.
-func promptSiteName(in io.Reader, out io.Writer, fallback string) (string, error) {
+func promptSiteName(in io.Reader, out io.Writer, fallback string) string {
 	fmt.Fprintf(out, "\nWhat should the site be called? [%s] ", fallback)
-	answer, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && answer == "" {
-		// A closed stdin on its own is not worth failing a scaffold over.
-		return fallback, nil
-	}
-	if answer = strings.TrimSpace(answer); answer != "" {
-		return answer, nil
-	}
-	return fallback, nil
+	answer, _ := bufio.NewReader(in).ReadString('\n') // a closed terminal is no answer
+	return cmp.Or(strings.TrimSpace(answer), fallback)
 }
 
 // frameworkRoot finds the GoTail that a new project is to use: a published version, or
