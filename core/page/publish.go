@@ -1,6 +1,7 @@
 package page
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -62,15 +63,15 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 	oldURL := s.urlOf(ctx, base.ID)
 	renamed := false
 	now := time.Now()
+	first := &now
 	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
 		base.takePlace(existing)
+		first = cmp.Or(existing.FirstPublishedAt, first)
 		updates := map[string]any{
 			"live":                    true,
 			"has_unpublished_changes": false,
+			"first_published_at":      first,
 			"last_published_at":       now,
-		}
-		if existing.FirstPublishedAt == nil {
-			updates["first_published_at"] = now
 		}
 		if renamed, err = s.writePage(ctx, tx, existing, p, updates); err != nil {
 			return err
@@ -86,7 +87,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 
 	base.Live = true
 	base.HasUnpublishedChanges = false
-	base.LastPublishedAt = &now
+	base.FirstPublishedAt, base.LastPublishedAt = first, &now
 	s.siteChanged(ctx)
 	s.stampURL(ctx, base)
 	hooks.Fire(s.hookContext(ctx), hooks.HookAfterPublish, p)

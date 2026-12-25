@@ -3,6 +3,7 @@ package page_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"gotail.org/core/hooks"
@@ -49,5 +50,38 @@ func TestPageSignals(t *testing.T) {
 	s.DB().Model(&page.BasePage{}).Where("slug = ?", "s2").Count(&count)
 	if count != 0 {
 		t.Error("aborted page must not be persisted")
+	}
+}
+
+// So that it can tell a new page from one that has only changed.
+func TestAfterPublishKnowsWhetherThePageIsNew(t *testing.T) {
+	s, root := newTestStore(t)
+	defer hooks.Reset()
+	ctx := context.Background()
+	var isNew []bool
+	hooks.AfterPublish(func(_ context.Context, p *page.BasePage) error {
+		isNew = append(isNew, p.FirstPublishedAt != nil && p.FirstPublishedAt.Equal(*p.LastPublishedAt))
+		return nil
+	})
+	p := &SectionPage{}
+	p.Title, p.Slug = "P", "p"
+	if err := s.CreatePage(ctx, root, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.GetDraft(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Publish(ctx, stored); err != nil {
+		t.Fatal(err)
+	}
+	if want := []bool{true, false, false}; !slices.Equal(isNew, want) {
+		t.Errorf("new: %v, want %v", isNew, want)
 	}
 }
