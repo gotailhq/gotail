@@ -1,15 +1,17 @@
 import { Chip } from "@heroui/react";
 import { Allowed, PERM } from "../auth";
 import { api } from "../api";
-import { RowActions } from "../extension-actions";
+import { RowActions } from "../action-buttons";
 import { count } from "../format";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { GroupsIcon, PlusIcon } from "../icons";
 import { EditLink, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
-import { useToast } from "../toast";
+import { toast } from "../toast";
 import type { RoleRow } from "../types";
-import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
+import { ButtonLink, TextLink } from "../buttons";
+import { DeleteAction } from "../confirm";
+import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
 
 // The sections a group reaches, or a count when there are many.
 function reachOf(role: RoleRow) {
@@ -21,7 +23,6 @@ function reachOf(role: RoleRow) {
 }
 
 export function GroupsListPage() {
-  const toast = useToast();
   useDocumentTitle("Groups");
   const { data, error, refetch } = useApiQuery<{ roles: RoleRow[] }>("/roles");
   const failure = useFailure(error, "Failed to load groups");
@@ -34,9 +35,9 @@ export function GroupsListPage() {
 
   const newGroup = (
     <Allowed perm={PERM.settingsEdit}>
-      <ActionButton to="/settings/groups/new" icon={<PlusIcon className="size-4" />}>
+      <ButtonLink to="/settings/groups/new" icon={<PlusIcon className="size-4" />}>
         New group
-      </ActionButton>
+      </ButtonLink>
     </Allowed>
   );
   return (
@@ -67,9 +68,9 @@ export function GroupsListPage() {
               title: "Group",
               cell: (r) => (
                 <>
-                  <LinkButton to={`/settings/groups/${r.name}`} className="font-medium">
+                  <TextLink to={`/settings/groups/${r.name}`} className="font-medium">
                     {r.label}
-                  </LinkButton>
+                  </TextLink>
                   {r.description && <MutedText className="mt-0.5 block text-xs">{r.description}</MutedText>}
                 </>
               ),

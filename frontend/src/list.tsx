@@ -1,14 +1,17 @@
 // What the list screens share.
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { Pagination, SearchField } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useCan } from "./auth";
 import { CHOOSER_PER_PAGE, listParams } from "./blocks/chooserdata";
 import { count } from "./format";
-import { useFailure, useListSearch } from "./hooks";
-import { EyeIcon, PencilIcon } from "./icons";
+import { useFailure } from "./hooks";
+import { useListSearch } from "./list-address";
+import { ChevronLeftIcon, ChevronRightIcon, EyeIcon, PencilIcon } from "./icons";
 import { useApiQuery } from "./query";
-import { IconLink, MutedText, Pager, SearchInput } from "./ui";
+import { IconLink } from "./buttons";
+import { MutedText } from "./ui";
 
 export type Column<T> = {
   title: ReactNode;
@@ -138,4 +141,65 @@ export function ListSearch({ list, placeholder, noun, nouns, children }: { list:
 export function ListPager({ list }: { list: SearchList }) {
   if (list.total === undefined) return null; // the pager would go back to the first page
   return <Pager page={list.page} totalPages={Math.ceil(list.total / CHOOSER_PER_PAGE)} onPage={list.setPage} />;
+}
+
+export function Pager({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (p: number) => void }) {
+  // Deleting the last rows can leave the list on a page that is gone.
+  const last = Math.max(1, totalPages);
+  useEffect(() => {
+    if (page > last) onPage(last);
+  }, [page, last, onPage]);
+  if (!Number.isFinite(totalPages) || totalPages <= 1) return null;
+  const pages = pagerWindow(page, totalPages);
+  return (
+    <Pagination.Root className="mt-3 justify-end">
+      <Pagination.Content>
+        <Pagination.Item>
+          <Pagination.Previous isDisabled={page <= 1} onPress={() => onPage(page - 1)}>
+            <Pagination.PreviousIcon>
+              <ChevronLeftIcon className="size-4" />
+            </Pagination.PreviousIcon>
+          </Pagination.Previous>
+        </Pagination.Item>
+        {pages.map((p, i) =>
+          p === null ? (
+            <Pagination.Item key={`gap-${i}`}>
+              <Pagination.Ellipsis />
+            </Pagination.Item>
+          ) : (
+            <Pagination.Item key={p}>
+              <Pagination.Link isActive={p === page} onPress={() => onPage(p)}>
+                {p}
+              </Pagination.Link>
+            </Pagination.Item>
+          )
+        )}
+        <Pagination.Item>
+          <Pagination.Next isDisabled={page >= totalPages} onPress={() => onPage(page + 1)}>
+            <Pagination.NextIcon>
+              <ChevronRightIcon className="size-4" />
+            </Pagination.NextIcon>
+          </Pagination.Next>
+        </Pagination.Item>
+      </Pagination.Content>
+    </Pagination.Root>
+  );
+}
+
+// pagerWindow has the first and the last page, and those around the current one. null is a gap.
+function pagerWindow(page: number, total: number): (number | null)[] {
+  const shown = Array.from({ length: total }, (_, i) => i + 1).filter((p) => total <= 7 || p === 1 || p === total || Math.abs(p - page) <= 2);
+  return shown.flatMap((p, i) => (i > 0 && p > shown[i - 1] + 1 ? [null, p] : [p]));
+}
+
+export function SearchInput({ value, onChange, placeholder = "Search" }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <SearchField.Root aria-label={placeholder} value={value} onChange={onChange} fullWidth>
+      <SearchField.Group>
+        <SearchField.SearchIcon />
+        <SearchField.Input placeholder={placeholder} />
+        {value && <SearchField.ClearButton onPress={() => onChange("")} />}
+      </SearchField.Group>
+    </SearchField.Root>
+  );
 }

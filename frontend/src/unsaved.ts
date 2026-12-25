@@ -1,0 +1,73 @@
+// Edits that are not saved: the question before they are lost, and Ctrl+S.
+
+import { useCallback, useEffect, useRef } from "react";
+import { useBlocker } from "react-router-dom";
+import { useLatest } from "./hooks";
+
+export type UnsavedGuard = {
+  blocked: boolean;
+  proceed: () => void;
+  reset: () => void;
+  // Lets navigation through for a second, after a save or a delete.
+  allow: () => void;
+};
+
+const forms = new Set<() => boolean>();
+
+export const hasUnsavedEdits = () => [...forms].some((hasEdits) => hasEdits());
+
+// Guards unsaved edits with the browser's own prompt on reload or close, and with a dialog on navigation.
+export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
+  const allowRef = useRef(false);
+  const ask = useLatest(hasEdits);
+  const blocker = useBlocker(useCallback(() => !allowRef.current && hasUnsavedEdits(), []));
+
+  useEffect(() => {
+    const hasEdits = () => ask.current();
+    forms.add(hasEdits);
+    return () => void forms.delete(hasEdits);
+  }, []);
+
+  const allow = useCallback(() => {
+    allowRef.current = true;
+    window.setTimeout(() => {
+      allowRef.current = false;
+    }, 1000);
+  }, []);
+
+  return {
+    blocked: blocker.state === "blocked",
+    proceed: () => blocker.proceed?.(),
+    reset: () => blocker.reset?.(),
+    allow,
+  };
+}
+
+// useSaveShortcut runs save on Ctrl+S. During a save it waits for the end of that one, and
+// then saves what was typed meanwhile.
+export function useSaveShortcut(save: () => void | Promise<void>, busy: boolean, hasEdits: () => boolean) {
+  const latest = useLatest({ save, busy, hasEdits });
+  const again = useRef(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (e.repeat) return; // the keys are held down
+      setTimeout(() => {
+        again.current = latest.current.busy;
+        if (!again.current) void latest.current.save();
+      });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  useEffect(() => {
+    if (busy || !again.current) return;
+    again.current = false;
+    if (latest.current.hasEdits()) void latest.current.save();
+  }, [busy]);
+}
+
+window.addEventListener("beforeunload", (e) => hasUnsavedEdits() && e.preventDefault());

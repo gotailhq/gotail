@@ -1,12 +1,12 @@
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, Chip } from "@heroui/react";
 import { PERM, useAuth, useCan } from "../auth";
-import { formatDateTime, parseServerTime } from "../format";
+import { formatDateTime } from "../format";
 import { LogoutIcon } from "../icons";
 import { RecordScreen, SEE_ONLY, useRecordForm } from "../record-form";
 import { Appearance } from "../theme";
 import type { FieldView, UserDetail } from "../types";
-import { ActionButton } from "../ui";
+import { ButtonLink } from "../buttons";
 
 export function UserDetailPage() {
   const { id = "" } = useParams();
@@ -40,7 +40,7 @@ export function UserDetailPage() {
       title={name}
       description={
         user &&
-        (user.last_login_at ? `Last signed in ${formatDateTime(parseServerTime(user.last_login_at))}` : "Has not signed in yet")
+        (user.last_login_at ? `Last signed in ${formatDateTime(user.last_login_at)}` : "Has not signed in yet")
       }
       crumbs={crumbs}
       chips={
@@ -52,9 +52,9 @@ export function UserDetailPage() {
             </Chip>
           )}
           {managesGroups && !isSelf && (
-            <ActionButton to="/settings/groups" variant="outline">
+            <ButtonLink to="/settings/groups" variant="outline">
               Manage groups
-            </ActionButton>
+            </ButtonLink>
           )}
           {isSelf && (
             <Button size="sm" variant="danger" onPress={() => nav("/logout", { state: "asked" })}>

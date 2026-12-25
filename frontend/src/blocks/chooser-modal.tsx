@@ -8,23 +8,17 @@ import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
 import { ListTable } from "../list";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { invalidateApi, useApiQuery } from "../query";
-import { FailureBanner, MutedText, PageStatus, Pager, SearchInput, Thumbnail } from "../ui";
+import { FailureBanner, MutedText, PageStatus, Thumbnail } from "../ui";
+import { Pager, SearchInput } from "../list";
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
-// ChooserList says how a chooser reads its endpoint. With browse, the modal walks a tree
-// while the search box is empty.
+// ChooserList says how a chooser reads its endpoint. With browse the rows are a table, and the modal
+// walks a tree while the search box is empty.
 export type ChooserList<T> = {
   path: (q: string, page: number) => string;
   items: (data: T) => FetchResult;
-  // table shows title, type and status columns instead of compact rows.
-  table?: boolean;
-  browse?: {
-    path: (parent: number, page: number) => string;
-    items: (data: any) => FetchResult;
-    // The name of the top of the tree ("All pages").
-    rootLabel?: string;
-  };
+  browse?: { path: (parent: number, page: number) => string; items: (data: T) => FetchResult };
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -34,58 +28,21 @@ function resourcePath(path: string): string {
   return path.split("?")[0];
 }
 
-// ChooserRow has separate buttons to pick a row and to open what is below it: a row that
-// cannot be picked can still be opened.
-function ChooserRow({
-  noun,
-  item,
-  selected,
-  onSelect,
-  onOpen,
-}: {
-  noun: string;
-  item: ChooserItem;
-  selected: boolean;
-  onSelect: () => void;
-  onOpen?: () => void;
-}) {
-  const unchoosable = item.selectable === false;
+function ChooserRow({ noun, item, selected, onSelect }: { noun: string; item: ChooserItem; selected: boolean; onSelect: () => void }) {
   return (
-    <div className="flex items-stretch gap-1">
-      <button
-        type="button"
-        onClick={unchoosable ? undefined : onSelect}
-        aria-selected={selected}
-        aria-disabled={unchoosable || undefined}
-        title={item.why || undefined}
-        className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${
-          unchoosable
-            ? "cursor-default border-border bg-surface-secondary text-muted"
-            : selected
-              ? "border-focus bg-accent-soft"
-              : "border-border bg-surface hover:bg-surface-hover"
-        }`}
-      >
-        {item.thumbnail && <Thumbnail of={item.thumbnail} className="size-10 shrink-0 rounded-md" />}
-        <span className="min-w-0 flex-1">
-          <span className={`block truncate text-sm font-medium ${unchoosable ? "" : "text-text"}`}>
-            {item.title || `${noun} #${item.id}`}
-          </span>
-          {item.subtitle && <span className="block truncate text-xs text-muted">{item.subtitle}</span>}
-        </span>
-        {selected && <CheckIcon className="size-4 shrink-0 text-accent-soft-foreground" />}
-      </button>
-      {onOpen && (
-        <button
-          type="button"
-          onClick={onOpen}
-          aria-label={`Open ${item.title || `${noun} #${item.id}`}`}
-          className="shrink-0 rounded-lg border border-border bg-surface px-2 text-muted transition-colors hover:bg-surface-hover hover:text-text"
-        >
-          <ChevronRightIcon className="size-4" />
-        </button>
-      )}
-    </div>
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-selected={selected}
+      className={`flex w-full min-w-0 items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${selected ? "border-focus bg-accent-soft" : "border-border bg-surface hover:bg-surface-hover"}`}
+    >
+      {item.thumbnail && <Thumbnail of={item.thumbnail} className="size-10 shrink-0 rounded-md" />}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{item.title || `${noun} #${item.id}`}</span>
+        {item.subtitle && <span className="block truncate text-xs text-muted">{item.subtitle}</span>}
+      </span>
+      {selected && <CheckIcon className="size-4 shrink-0 text-accent-soft-foreground" />}
+    </button>
   );
 }
 
@@ -161,11 +118,9 @@ function ChooserTable({
 
 // Trail shows the pages opened to get to this level. Each leads back up.
 function Trail({
-  root,
   trail,
   onUp,
 }: {
-  root: string;
   trail: ChooserItem[];
   onUp: (depth: number) => void;
 }) {
@@ -175,10 +130,10 @@ function Trail({
         type="button"
         onClick={() => onUp(0)}
         className={`rounded px-1.5 py-0.5 transition-colors ${
-          trail.length === 0 ? "font-medium text-text" : "text-accent-soft-foreground hover:bg-surface-hover"
+          trail.length === 0 ? "font-medium" : "text-accent-soft-foreground hover:bg-surface-hover"
         }`}
       >
-        {root}
+        All pages
       </button>
       {trail.map((node, i) => (
         <span key={node.id} className="flex items-center gap-1">
@@ -189,7 +144,7 @@ function Trail({
             type="button"
             onClick={() => onUp(i + 1)}
             className={`rounded px-1.5 py-0.5 transition-colors ${
-              i === trail.length - 1 ? "font-medium text-text" : "text-accent-soft-foreground hover:bg-surface-hover"
+              i === trail.length - 1 ? "font-medium" : "text-accent-soft-foreground hover:bg-surface-hover"
             }`}
           >
             {node.title}
@@ -229,7 +184,7 @@ export function ChooseModal<T>({
   form?: { label: string; render: (formId: string) => ReactNode };
   // A button that replaces the list with a form for a new record, which is then the choice. The footer
   // submits that form by formId, so the panel must not have a submit button of its own.
-  create?: { label: string; render: (formId: string, onCreated: (id: number) => void, onCancel: () => void) => ReactNode };
+  create?: { label: string; render: (formId: string, onCreated: (id: number) => void) => ReactNode };
   // A creation area that is always visible above the search box, such as the upload panel.
   inlineCreate?: { render: (onCreated: (id: number) => void) => ReactNode };
   emptyHint?: ReactNode;
@@ -272,7 +227,7 @@ export function ChooseModal<T>({
     return () => clearTimeout(t);
   }, [query]);
 
-  const { data: level, isPending: levelPending, error: levelError, refetch: loadLevel } = useApiQuery<any>(browse && browsing ? browse.path(current, page) : "", {
+  const { data: level, isPending: levelPending, error: levelError, refetch: loadLevel } = useApiQuery<T>(browse && browsing ? browse.path(current, page) : "", {
     enabled: open && browsing,
   });
 
@@ -332,7 +287,7 @@ export function ChooseModal<T>({
       <Modal.Backdrop>
         <Modal.Container placement="center" size="lg">
           {/* A table does not fit the dialog's lg width. */}
-          <Modal.Dialog className={list.table ? "max-w-3xl" : undefined}>
+          <Modal.Dialog className={browse ? "max-w-3xl" : undefined}>
             <Modal.Header>
               <Modal.Heading>{heading ?? `Choose ${noun}`}</Modal.Heading>
               <Modal.CloseTrigger aria-label={`Close ${noun} chooser`} />
@@ -353,7 +308,7 @@ export function ChooseModal<T>({
 
               {creating && create ? (
                 <div className="rounded-lg border border-border bg-surface-secondary p-3">
-                  {create.render(formId, handleNew, () => setCreating(false))}
+                  {create.render(formId, handleNew)}
                 </div>
               ) : form ? null : (
                 <>
@@ -361,7 +316,6 @@ export function ChooseModal<T>({
 
                 {browsing && (
                   <Trail
-                    root={browse?.rootLabel ?? `All ${noun}s`}
                     trail={trail}
                     onUp={(depth) => {
                       setTrail((t) => t.slice(0, depth));
@@ -388,7 +342,7 @@ export function ChooseModal<T>({
                         : `No ${noun}s yet.`}
                     {emptyHint}
                   </div>
-                ) : list.table ? (
+                ) : browse ? (
                   <div className="max-h-[420px] overflow-y-auto pr-1">
                     <ChooserTable
                       noun={noun}
@@ -408,7 +362,6 @@ export function ChooseModal<T>({
                         item={item}
                         selected={selected === item.id}
                         onSelect={() => setSelected(item.id)}
-                        onOpen={browsing && item.hasChildren ? () => drill(item) : undefined}
                       />
                     ))}
                   </div>
@@ -416,7 +369,7 @@ export function ChooseModal<T>({
 
                 {greyed.length > 0 && (
                   <MutedText className="text-xs">
-                    Greyed {noun}s cannot be chosen here{browsing && greyed.some((i) => i.hasChildren) && ", but you can open them"}.
+                    Greyed {noun}s cannot be chosen here{browsing && greyed.some((i) => i.subpages) && ", but you can open them"}.
                   </MutedText>
                 )}
 

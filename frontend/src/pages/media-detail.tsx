@@ -7,7 +7,8 @@ import type { FormState } from "../formstate";
 import { ExternalLinkIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { MediaDetailData, MediaImage } from "../types";
-import { IconAction, MutedText, SectionTitle } from "../ui";
+import { IconAction } from "../buttons";
+import { MutedText, SectionTitle } from "../ui";
 
 // The editable fields include those that the project's Config.ImageModel adds.
 export function MediaDetailPage() {

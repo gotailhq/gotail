@@ -4,21 +4,23 @@ import { Button, Checkbox, Chip } from "@heroui/react";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChangesDialog } from "../changes";
-import { formatDateTime, parseServerTime, timeAgo } from "../format";
+import { formatDateTime, timeAgo } from "../format";
 import { useDocumentTitle, useIsOpen } from "../hooks";
 import { HistoryIcon } from "../icons";
 import { ListPager, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { ReviewStory } from "../review";
-import { useToast } from "../toast";
+import { toast } from "../toast";
 import type { Crumb, Version } from "../types";
-import { ActionButton, EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
+import { ButtonLink } from "../buttons";
+import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
+import { Tick } from "../form-layout";
 
 type Data = { title: string; crumbs: Crumb[]; published_id?: number; rows: Version[]; total: number; page: number; per_page: number; limit?: number };
 
 type Compared = { from: string; to: number; title: string; restores?: boolean };
 
-const when = (v: Version) => formatDateTime(parseServerTime(v.created_at));
+const when = (v: Version) => formatDateTime(v.created_at);
 
 export function PageHistoryPage() {
   const { id } = useParams();
@@ -36,7 +38,6 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
   const mayRestore = useCan()(noun === "page" ? PERM.pageEdit : PERM.snippetEdit);
   const nav = useNavigate();
   const isOpen = useIsOpen();
-  const toast = useToast();
   const [picked, setPicked] = useState<Version[]>([]);
   const [compared, setCompared] = useState<Compared | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,9 +76,9 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
         description={data && `${data.limit ? `The last ${data.limit} saves of “${data.title}” are` : `Every save of “${data.title}” is`} kept. See what a save changed, or bring a version back.`}
         crumbs={[...(data?.crumbs ?? []), { label: "History" }]}
       >
-        <ActionButton to={record} variant="outline">
+        <ButtonLink to={record} variant="outline">
           {`Back to the ${noun}`}
-        </ActionButton>
+        </ButtonLink>
       </PageHeader>
       <FailureBanner failure={failure} retry={list.refetch} />
 
@@ -119,11 +120,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
                       isDisabled={!isPicked && picked.length === 2}
                       onChange={(on) => setPicked(on ? [...picked, v] : picked.filter((p) => p.id !== v.id))}
                     >
-                      <Checkbox.Content>
-                        <Checkbox.Control>
-                          <Checkbox.Indicator />
-                        </Checkbox.Control>
-                      </Checkbox.Content>
+                      <Tick />
                     </Checkbox>
                   );
                 },
@@ -137,7 +134,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
                       {when(v)}
                       {v.id === newest && <Chip color="accent" variant="soft">Current</Chip>}
                     </span>
-                    <MutedText className="block text-xs">{[`#${v.id}`, v.comment || "Saved", timeAgo(parseServerTime(v.created_at))].join(" · ")}</MutedText>
+                    <MutedText className="block text-xs">{[`#${v.id}`, v.comment || "Saved", timeAgo(v.created_at)].join(" · ")}</MutedText>
                   </>
                 ),
               },

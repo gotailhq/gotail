@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { currentPath, openAdmin } from "../test/admin";
 import { answer, signedIn, superuser } from "../test/server";
 import type { User } from "./auth";
-import type { ActionSpec, Extras } from "./extensions";
+import type { ActionSpec } from "./actions";
+import type { Extras } from "./extensions";
 import type { FieldView, PageRow } from "./types";
 
 // Runs before the admin's own code, like the scripts of a project.

@@ -35,17 +35,14 @@ export function dayRange(days: DateRangeDays, now: Date = new Date()): DayRange 
 
 // matchesPreset returns the preset that covers exactly this range, or null.
 export function matchesPreset(range: DayRange, now: Date = new Date()): DateRangeDays | null {
-  if (!range.start || !range.end) return null;
-  for (const days of DAY_RANGE_DAYS) {
-    const preset = dayRange(days, now);
-    if (preset.start === range.start && preset.end === range.end) return days;
-  }
-  return null;
+  const isIt = (days: DateRangeDays) => {
+    const { start, end } = dayRange(days, now);
+    return start === range.start && end === range.end;
+  };
+  return DAY_RANGE_DAYS.find(isIt) ?? null;
 }
 
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
+export const pad2 = (n: number) => String(n).padStart(2, "0");
 
 // Local getters, because toISOString would give the UTC day.
 function localDayOf(d: Date): string {
@@ -71,14 +68,12 @@ export function endDay(range: DayRange): string | undefined {
   return localDayOf(d);
 }
 
-// monthDay renders "19 Sep" for a day or a timestamp, in local time.
-export function monthDay(value?: string): string {
-  if (!value) return "";
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  const d = value.length > 10 ? new Date(value) : m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return `${d.getDate()} ${names[d.getMonth()]}`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// monthDay turns "2026-09-19" into "19 Sep".
+function monthDay(day: string): string {
+  const [, month, date] = day.split("-").map(Number);
+  return `${date} ${MONTHS[month - 1]}`;
 }
 
 // dayRangeLabel is the text on the filter's button.
@@ -87,8 +82,7 @@ export function dayRangeLabel(range: DayRange, now: Date = new Date()): string {
   if (preset) return DAY_RANGE_LABELS[preset];
   const first = startDay(range);
   const last = endDay(range);
-  const singleDay = first && last && first === last;
-  if (first && last) return singleDay ? monthDay(first) : `${monthDay(first)} – ${monthDay(last)}`;
+  if (first && last) return first === last ? monthDay(first) : `${monthDay(first)} – ${monthDay(last)}`;
   if (first) return `From ${monthDay(first)}`;
   if (last) return `Until ${monthDay(last)}`;
   return "Any dates";

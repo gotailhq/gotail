@@ -15,6 +15,15 @@
   scrollbar-width: none;
 }
 
+/* Larger buttons for fingers. */
+@media (max-width: 639px) {
+  .rich-text-toolbar button {
+    width: 2.25rem;
+    min-width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
 .rich-text {
   caret-color: currentColor;
   color: var(--field-foreground);

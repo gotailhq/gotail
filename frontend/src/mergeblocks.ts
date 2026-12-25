@@ -1,16 +1,5 @@
 import { parseStreamValue, serializeStreamItems, textOf, type StreamItem } from "./blocks/streamfield";
-
-function matches(a: string[], b: string[]): [number, number][] {
-  const best = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--) best[i][j] = a[i] === b[j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
-  const pairs: [number, number][] = [];
-  for (let i = 0, j = 0; i < a.length && j < b.length; )
-    if (a[i] === b[j]) pairs.push([i++, j++]);
-    else if (best[i + 1][j] >= best[i][j + 1]) i++;
-    else j++;
-  return pairs;
-}
+import { commonOf } from "./worddiff";
 
 // trace tells which block of was each block of next is, or -1 for a new one, and which have moved. Those
 // between the same two neighbours have been edited there.
@@ -21,7 +10,7 @@ function trace(was: string[], next: string[]) {
     from[j] = i;
     left.delete(i);
   };
-  const pairs = matches(was, next);
+  const pairs = commonOf(was, next);
   for (const [i, j] of pairs) take(i, j);
   const moved = new Set<number>();
   next.forEach((text, j) => {

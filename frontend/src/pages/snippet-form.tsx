@@ -4,7 +4,7 @@ import { useSnippetTypes } from "../blocks/chooserdata";
 import { HistoryIcon, PlusIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { Crumb, FieldView } from "../types";
-import { ActionButton } from "../ui";
+import { ButtonLink } from "../buttons";
 
 export function SnippetFormPage() {
   const { table = "", id } = useParams();
@@ -31,9 +31,9 @@ export function SnippetFormPage() {
       crumbs={crumbs}
       chips={
         id && can(PERM.snippetCreate) && (
-          <ActionButton to={`${list}/new`} variant="outline" icon={<PlusIcon className="size-4" />}>
+          <ButtonLink to={`${list}/new`} variant="outline" icon={<PlusIcon className="size-4" />}>
             New entry
-          </ActionButton>
+          </ButtonLink>
         )
       }
       target={{ resource: "snippets", label: () => title, type: table }}
@@ -41,9 +41,9 @@ export function SnippetFormPage() {
       heading="Details"
       links={
         id && (
-          <ActionButton to={`${list}/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
+          <ButtonLink to={`${list}/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
             History
-          </ActionButton>
+          </ButtonLink>
         )
       }
       deletionWarning={

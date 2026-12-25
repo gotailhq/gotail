@@ -7,6 +7,7 @@ import { GroupsIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { PermissionGroupView, RoleForm } from "../types";
 import { MutedText, SectionTitle } from "../ui";
+import { Tick } from "../form-layout";
 
 function PermissionSection({
   group,
@@ -35,12 +36,9 @@ function PermissionSection({
               isDisabled={readOnly}
               onChange={(on: boolean) => onToggle(keys, on)}
             >
-              <Checkbox.Content>
-                <Checkbox.Control>
-                  <Checkbox.Indicator />
-                </Checkbox.Control>
+              <Tick>
                 <span className="text-xs text-muted">{all ? "Clear all" : "Select all"}</span>
-              </Checkbox.Content>
+              </Tick>
             </Checkbox>
           }
         >
@@ -57,14 +55,9 @@ function PermissionSection({
               isDisabled={p.unavailable || readOnly}
               onChange={(on: boolean) => onToggle([p.key], on)}
             >
-              <Checkbox.Content>
-                <Checkbox.Control>
-                  <Checkbox.Indicator />
-                </Checkbox.Control>
-                <span className="flex flex-col">
-                  <span className="text-sm" title={p.key}>{p.label}</span>
-                </span>
-              </Checkbox.Content>
+              <Tick>
+                <span className="text-sm" title={p.key}>{p.label}</span>
+              </Tick>
             </Checkbox>
           ))}
         </div>

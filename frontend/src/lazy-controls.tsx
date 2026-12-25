@@ -5,8 +5,6 @@ import type { ComponentType } from "react";
 import { useLoaded } from "./opening";
 import { ErrorBanner } from "./ui";
 
-export type { DayRange } from "./shared-controls";
-
 type Controls = typeof import("./shared-controls");
 let controls: Controls | undefined;
 export const load = async () => (controls ??= await import("./shared-controls"));

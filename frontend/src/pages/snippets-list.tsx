@@ -2,13 +2,15 @@ import { useParams } from "react-router-dom";
 import { Allowed, PERM, useAuth } from "../auth";
 import { api } from "../api";
 import { useSnippetTypes } from "../blocks/chooserdata";
-import { RowActions } from "../extension-actions";
+import { RowActions } from "../action-buttons";
 import { useDocumentTitle } from "../hooks";
 import { PlusIcon, SnippetIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
-import { useToast } from "../toast";
-import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, PageHeader } from "../ui";
+import { toast } from "../toast";
+import { ButtonLink, TextLink } from "../buttons";
+import { DeleteAction } from "../confirm";
+import { EmptyState, FailureBanner, PageHeader } from "../ui";
 
 type Row = { id: number; cells: string[] };
 type ListData = { type_name: string; description?: string; headers: string[]; rows: Row[]; total: number };
@@ -19,7 +21,6 @@ export function SnippetsListPage() {
   const path = `/snippets/${table}`;
   const list = useSearchList<ListData>(path, "the entries");
   const { data, failure, q, total } = list;
-  const toast = useToast();
   const type = useSnippetTypes().find((t) => t.table === table);
   const name = data?.type_name ?? type?.display_name ?? "Snippets";
   useDocumentTitle(name);
@@ -32,9 +33,9 @@ export function SnippetsListPage() {
 
   const newEntry = (
     <Allowed perm={PERM.snippetCreate}>
-      <ActionButton to={`${path}/new`} icon={<PlusIcon className="size-4" />}>
+      <ButtonLink to={`${path}/new`} icon={<PlusIcon className="size-4" />}>
         New entry
-      </ActionButton>
+      </ButtonLink>
     </Allowed>
   );
   const nameOf = (r: Row) => r.cells[0] || "entry";
@@ -72,9 +73,9 @@ export function SnippetsListPage() {
                 i ? (
                   r.cells[i]
                 ) : (
-                  <LinkButton to={`${path}/${r.id}`} className="font-medium">
+                  <TextLink to={`${path}/${r.id}`} className="font-medium">
                     {r.cells[0] || "(untitled)"}
-                  </LinkButton>
+                  </TextLink>
                 ),
             }))}
             actions={(r) => (

@@ -3,7 +3,7 @@
 import { Input, Switch, TextArea } from "@heroui/react";
 import type { BlockView } from "../types";
 import { DateControl, NumberControl } from "../lazy-controls";
-import { LengthHint } from "../ui";
+import { LengthHint } from "../form-layout";
 
 export function PrimitiveEditor({
   kind,

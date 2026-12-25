@@ -7,15 +7,23 @@ import { ChangesDialog } from "../changes";
 import { Asked, OthersNotice, useShared } from "../parallel";
 import { forgetApi, invalidateApi } from "../query";
 import { Field, fieldSections } from "../fields";
-import { PreviewPanel, usePreview } from "../preview";
+import { PreviewPanel } from "../preview/panel";
+import { usePreview } from "../preview/keeper";
 import { NoteDialog, ReviewBanner } from "../review";
 import type { Crumb, FieldView, PageRow, Review } from "../types";
-import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, ToggleAction, UnsavedChangesDialog } from "../ui";
-import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon, TrashIcon } from "../icons";
-import { useToast } from "../toast";
-import { backTo, useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
-import { publish as publishEvent, Slot, type FormScope } from "../extensions";
-import { FormActions, ScopedForm } from "../extension-actions";
+import { ButtonLink, ExternalButton, ExternalLink, ToggleAction } from "../buttons";
+import { ConfirmAction, UnsavedChangesDialog } from "../confirm";
+import { FormActionBar, FormSection, FormSkeleton } from "../form-layout";
+import { LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
+import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon } from "../icons";
+import { toast } from "../toast";
+import { backTo } from "../list-address";
+import { useDocumentTitle, useFailure } from "../hooks";
+import { useSaveShortcut, useUnsavedChanges } from "../unsaved";
+import { publish as publishEvent } from "../extensions";
+import { Slot } from "../extension-hosts";
+import type { FormScope } from "../actions";
+import { FormActions, ScopedForm } from "../action-buttons";
 import { SEE_ONLY } from "../record-form";
 
 type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null; preview: boolean; published: string };
@@ -79,7 +87,6 @@ export function PageEditPage() {
   const preview = usePreview(`/pages/${id}`, form, state, data);
   const failure = useFailure(null, "");
   const nav = useNavigate();
-  const toast = useToast();
   const guard = useUnsavedChanges(() => form.dirty);
 
   useSaveShortcut(save, busy, () => form.dirty);
@@ -290,9 +297,9 @@ export function PageEditPage() {
                 </ExternalButton>
               </span>
             )}
-            <ActionButton to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
+            <ButtonLink to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
               History
-            </ActionButton>
+            </ButtonLink>
             <FormActions {...scope} />
           </>
         }
@@ -305,9 +312,7 @@ export function PageEditPage() {
                   <strong>{title}</strong> {page.numchild > 0 && "and everything below it "}will be removed from the site. This cannot be undone.
                 </>
               }
-              label="Delete"
               confirmLabel="Delete page"
-              icon={<TrashIcon className="size-4" />}
               action={del}
             />
           )
@@ -340,7 +345,7 @@ export function PageEditPage() {
                   aria-label="Publishing actions"
                   isDisabled={busy}
                 >
-                  <ButtonGroup.Separator className="gotail-group-separator" />
+                  <ButtonGroup.Separator />
                   <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
                 </Button>
                 <Dropdown.Popover placement="bottom end">
@@ -385,9 +390,9 @@ export function PageEditPage() {
             Submit for review
           </Button>
         )}
-        <ActionButton to={list} variant="outline">
+        <ButtonLink to={list} variant="outline">
           Back
-        </ActionButton>
+        </ButtonLink>
       </FormActionBar>
 
       {preview.isOpen && (

@@ -396,7 +396,7 @@ func TestTheReferenceIsComplete(t *testing.T) {
 	}
 
 	scripts := read(t, docs+"reference/admin-scripts.md")
-	for _, m := range regexp.MustCompile(`(?m)^  (register\w+|on|ready): `).FindAllStringSubmatch(read(t, "../frontend/src/extensions.tsx"), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^  (register\w+|on|ready): `).FindAllStringSubmatch(read(t, "../frontend/src/extensions.ts"), -1) {
 		if !strings.Contains(scripts, "### "+m[1]+"\n") {
 			t.Errorf("the admin scripts lack %s", m[1])
 		}

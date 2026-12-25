@@ -1,20 +1,21 @@
 import { Allowed, PERM } from "../auth";
 import { api } from "../api";
 import { extOf, fileSize } from "../format";
-import { RowActions } from "../extension-actions";
+import { RowActions } from "../action-buttons";
 import { useDocumentTitle } from "../hooks";
 import { DownloadIcon, FileIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
-import { useToast } from "../toast";
+import { toast } from "../toast";
 import type { MediaDocument } from "../types";
-import { DeleteAction, EmptyState, FailureBanner, IconAction, LinkButton, PageHeader } from "../ui";
+import { DeleteAction } from "../confirm";
+import { EmptyState, FailureBanner, PageHeader } from "../ui";
+import { IconAction, TextLink } from "../buttons";
 import { UploadPanel } from "../upload";
 
 export function DocumentsListPage() {
   const list = useSearchList<{ documents: MediaDocument[]; total: number }>("/documents", "documents");
   const { data, failure, q, total } = list;
-  const toast = useToast();
   useDocumentTitle("Documents");
 
   async function remove(doc: MediaDocument) {
@@ -45,9 +46,9 @@ export function DocumentsListPage() {
               {
                 title: "Title",
                 cell: (doc) => (
-                  <LinkButton to={`/documents/${doc.id}`} className="font-medium">
+                  <TextLink to={`/documents/${doc.id}`} className="font-medium">
                     {doc.title}
-                  </LinkButton>
+                  </TextLink>
                 ),
               },
               { title: "Type", className: "text-muted", cell: (doc) => extOf(doc.file_url) || "File" },

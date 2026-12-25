@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, Checkbox, Modal } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -6,16 +6,20 @@ import { api, ApiError } from "../api";
 import { Allowed, PERM, useCan } from "../auth";
 import { ChooseModal } from "../blocks/chooser-modal";
 import { pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
-import { ActionControls, RowActions, useActionItems } from "../extension-actions";
-import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../extensions";
+import { ActionControls, RowActions, useActionItems } from "../action-buttons";
+import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../actions";
 import { andList, count } from "../format";
-import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
+import { useDocumentTitle, useFailure } from "../hooks";
+import { useListSearch } from "../list-address";
 import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
-import { useToast } from "../toast";
+import { toast } from "../toast";
 import type { Crumb, PageRow } from "../types";
-import { ActionButton, ConfirmDialog, EmptyState, ExternalLink, FailureBanner, IconLink, LinkButton, MutedText, PageHeader, PageStatus } from "../ui";
+import { ButtonLink, ExternalLink, IconLink, TextLink } from "../buttons";
+import { ConfirmDialog } from "../confirm";
+import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus } from "../ui";
+import { Tick } from "../form-layout";
 
 type ListData = { rows: PageRow[]; total: number; takes_pages?: boolean; crumbs?: Crumb[] };
 
@@ -45,18 +49,18 @@ function PagesLevel({ section }: { section: string }) {
 
   const newPage = level.current?.takes_pages && (
     <Allowed perm={PERM.pageCreate}>
-      <ActionButton to={section ? `/pages/new?parent=${section}` : "/pages/new"} icon={<PlusIcon className="size-4" />}>
+      <ButtonLink to={section ? `/pages/new?parent=${section}` : "/pages/new"} icon={<PlusIcon className="size-4" />}>
         New page
-      </ActionButton>
+      </ButtonLink>
     </Allowed>
   );
   return (
     <div>
       <PageHeader title={title} description={section ? undefined : "The pages of the site, as a tree."} crumbs={crumbs.length > 1 ? crumbs : undefined}>
         {section && (
-          <ActionButton to={`/pages/${section}`} variant="outline" icon={mayEdit ? <PencilIcon className="size-4" /> : <EyeIcon className="size-4" />}>
+          <ButtonLink to={`/pages/${section}`} variant="outline" icon={mayEdit ? <PencilIcon className="size-4" /> : <EyeIcon className="size-4" />}>
             {mayEdit ? "Edit this page" : "Open this page"}
-          </ActionButton>
+          </ButtonLink>
         )}
         {newPage}
       </PageHeader>
@@ -79,15 +83,9 @@ function PagesLevel({ section }: { section: string }) {
   );
 }
 
-type BulkResult = { id: number; title: string; ok: boolean; error?: string; message?: string };
+type BulkResult = { id: number; title: string; ok: boolean; error?: string };
 
-// past completes "3 pages …", done completes "could not be …".
-const VERB: Record<string, { past: string; done: string }> = {
-  publish: { past: "published", done: "published" },
-  unpublish: { past: "unpublished", done: "unpublished" },
-  delete: { past: "deleted", done: "deleted" },
-  move: { past: "moved", done: "moved" },
-};
+const DONE: Record<string, string> = { publish: "published", unpublish: "unpublished", delete: "deleted", move: "moved" };
 
 type PagesAction = {
   key: string;
@@ -101,18 +99,8 @@ type PagesAction = {
 
 const refused = (results: BulkResult[]) => results.filter((r) => !r.ok);
 
-const Tick = ({ children }: { children?: ReactNode }) => (
-  <Checkbox.Content>
-    <Checkbox.Control>
-      <Checkbox.Indicator />
-    </Checkbox.Control>
-    {children}
-  </Checkbox.Content>
-);
-
 function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error: Error | null; nothing?: string }) {
   const rows = loaded ?? [];
-  const toast = useToast();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState("");
   const [moving, setMoving] = useState(false);
@@ -139,10 +127,8 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       const failed = report(results);
       const done = results.length - failed.length;
       await invalidateApi("/pages");
-      if (done > 0) toast("ok", `${done} page${done === 1 ? "" : "s"} ${VERB[action].past}`);
-      if (failed.length > 0) {
-        toast("err", `${failed.length} page${failed.length === 1 ? "" : "s"} could not be ${VERB[action].done}`);
-      }
+      if (done > 0) toast("ok", `${count(done, "page")} ${DONE[action]}`);
+      if (failed.length > 0) toast("err", `${count(failed.length, "page")} could not be ${DONE[action]}`);
       return failed.length === 0;
     } catch (e) {
       toast("err", e instanceof ApiError ? e.message : "The action failed");
@@ -196,7 +182,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
     targets: chosen.map(targetOf),
     refresh: () => void invalidateApi("/pages"),
   };
-  const registered = useActionItems(useActions(toolbar), () => actionContext("pages", "toolbar", toolbar.targets, toolbar), {
+  const registered = useActionItems(useActions(toolbar), () => actionContext(toolbar), {
     onRunning: setBusy,
     onResults: (results) => report(results as BulkResult[]),
   });
@@ -277,9 +263,9 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
             cell: (r) => (
               <>
                 <span className="flex flex-wrap items-baseline gap-x-3">
-                  <LinkButton to={"/pages/" + r.id} className="font-medium">
+                  <TextLink to={"/pages/" + r.id} className="font-medium">
                     {r.title || "(untitled)"}
-                  </LinkButton>
+                  </TextLink>
                   {r.numchild > 0 && (
                     <Link to={`/pages?section=${r.id}`} className="inline-flex items-center text-xs text-accent-soft-foreground hover:underline">
                       {count(r.numchild, "page")}
@@ -335,7 +321,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       )}
 
       <ConfirmDialog
-        title={`Delete ${inDialog.length} page${inDialog.length === 1 ? "" : "s"}?`}
+        title={`Delete ${count(inDialog.length, "page")}?`}
         body={
           <>
             <strong>{andList(inDialog.map((p) => p.title || "(untitled)"), 5)}</strong> will be removed from the site, with everything below {inDialog.length === 1 ? "it" : "them"}. This cannot be undone.
@@ -404,12 +390,7 @@ function MoveDialog({
       list={{
         path: (q, page) => pagesPath(q, page, only),
         items: choices,
-        table: true,
-        browse: {
-          path: (parent, page) => pagesBrowsePath(parent, page, only),
-          items: choices,
-          rootLabel: "All pages",
-        },
+        browse: { path: (parent, page) => pagesBrowsePath(parent, page, only), items: choices },
       }}
       topLevel={top?.takes_pages ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined}
       emptyHint={<span className="mt-1 block">There is nowhere to move this to.</span>}

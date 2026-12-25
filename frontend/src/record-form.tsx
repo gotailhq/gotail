@@ -4,17 +4,21 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Card } from "@heroui/react";
 import { api } from "./api";
 import { useCan } from "./auth";
-import { FormActions, ScopedForm } from "./extension-actions";
-import type { ActionResource, FormScope } from "./extensions";
+import { FormActions, ScopedForm } from "./action-buttons";
+import type { ActionResource, FormScope } from "./actions";
 import { Field, fieldSections } from "./fields";
 import { FOCAL_POINT } from "./focal-point";
-import { backTo, useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "./hooks";
-import { TrashIcon } from "./icons";
+import { backTo } from "./list-address";
+import { useDocumentTitle, useFailure, useIsOpen } from "./hooks";
+import { useSaveShortcut, useUnsavedChanges } from "./unsaved";
 import { Asked, OthersNotice, useShared } from "./parallel";
 import { forgetApi, invalidateApi } from "./query";
-import { useToast } from "./toast";
+import { toast } from "./toast";
 import type { Crumb, FieldView } from "./types";
-import { ActionButton, ConfirmAction, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "./ui";
+import { ButtonLink } from "./buttons";
+import { ConfirmAction, UnsavedChangesDialog } from "./confirm";
+import { FormActionBar, FormSection, FormSkeleton } from "./form-layout";
+import { LoadFailure, MutedText, PageHeader, SectionTitle } from "./ui";
 
 type Body = Record<string, string>;
 
@@ -65,7 +69,6 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
   const isOpen = useIsOpen();
-  const toast = useToast();
   const otherEdits = !!data && !!isEdited?.(data);
   const hasEdits = () => form.dirty || otherEdits;
   const guard = useUnsavedChanges(hasEdits);
@@ -216,9 +219,7 @@ export function RecordScreen({
                 <ConfirmAction
                   title={`Delete this ${record.noun}?`}
                   body={deletionWarning}
-                  label="Delete"
                   confirmLabel={`Delete ${record.noun}`}
-                  icon={<TrashIcon className="size-4" />}
                   action={async () => {
                     await record.remove();
                     nav(backTo(back));
@@ -232,9 +233,9 @@ export function RecordScreen({
                 {saveLabel}
               </Button>
             )}
-            <ActionButton to={backTo(back)} variant="outline">
+            <ButtonLink to={backTo(back)} variant="outline">
               {id ? "Back" : "Cancel"}
-            </ActionButton>
+            </ButtonLink>
           </FormActionBar>
         </>
       )}

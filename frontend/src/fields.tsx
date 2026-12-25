@@ -1,14 +1,18 @@
 // The control for one FieldView, the API's description of a form field.
 
 import { memo, useMemo, useRef, type ReactNode } from "react";
-import { Description, Input, Label, ListBox, Select, Switch, TextArea, TextField } from "@heroui/react";
+import { Description, Input, Label, Select, Switch, TextArea, TextField } from "@heroui/react";
 import { useFieldValue, type FormState } from "./formstate";
 import type { BlockView, FieldView } from "./types";
 import { DateControl, NumberControl } from "./lazy-controls";
-import { StreamEditor, parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks";
-import { MediaChooser, PageChooser, SnippetPicker } from "./blocks/choosers";
+import { MediaChooser } from "./blocks/media-chooser";
+import { PageChooser } from "./blocks/page-chooser";
+import { SnippetChooser } from "./blocks/snippet-chooser";
+import { StreamEditor } from "./blocks/stream-editor";
 import { ReadOnly, RichTextEditor } from "./blocks/richtext";
-import { LengthHint } from "./ui";
+import { parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks/streamfield";
+import { ExtensionEditor, useFieldEditor } from "./extension-hosts";
+import { LengthHint, SelectList } from "./form-layout";
 
 export type FieldSection = { title: string; fields: FieldView[] };
 
@@ -25,37 +29,6 @@ export function fieldSections(fields: FieldView[]): FieldSection[] {
   }
   return out;
 }
-
-function SnippetSelect({
-  label,
-  helpText,
-  table,
-  value,
-  onChange,
-}: {
-  label: ReactNode;
-  helpText?: string;
-  table: string;
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  return (
-    <div>
-      {label}
-      <SnippetPicker table={table} value={Number(value || "0")} onChange={(id) => onChange(String(id))} />
-      {helpText && <Description className="mt-1">{helpText}</Description>}
-    </div>
-  );
-}
-
-// On an account form Chrome would fill in the signed-in admin's saved password, and saving
-// would set it on the account being edited. It ignores "off" on a password input, but not
-// "new-password".
-function autoCompleteFor(kind: string): string {
-  return kind === "password" ? "new-password" : "off";
-}
-
-import { ExtensionFieldEditor, useFieldEditor } from "./extensions";
 
 // Field is drawn again for its own value only, and not for every key in another field.
 export const Field = memo(function Field(props: FieldProps) {
@@ -91,6 +64,7 @@ type FieldProps = {
 };
 
 function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
+  const value = form.values[field.name] ?? "";
   const set = (value: string) => {
     form.setValue(field.name, value);
     onValueChange?.(field.name, value);
@@ -109,11 +83,19 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
     </>
   );
   const help = field.help_text ? <Description>{field.help_text}</Description> : null;
-  const room = <LengthHint text={form.values[field.name] ?? ""} max={field.max_length} />;
-  const autoComplete = autoCompleteFor(field.kind);
+  const room = <LengthHint text={value} max={field.max_length} />;
   // The hint goes outside the control: a react-aria Text without a slot throws inside a
   // TextField or a Select.
   const withHint = (control: ReactNode) => (hint ? <div>{control}{hint}</div> : control);
+  // For a control that has no label of its own.
+  const labelled = (control: ReactNode) => (
+    <div>
+      <Label className="block text-sm font-medium">{labelText}</Label>
+      {control}
+      {help}
+      {hint}
+    </div>
+  );
 
   // An editor that a script registered for this kind.
   const custom = useFieldEditor(field.kind);
@@ -121,12 +103,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
     return (
       <div role="group" aria-label={field.label}>
         <Label className="block text-sm font-medium">{labelText}</Label>
-        <ExtensionFieldEditor
-          spec={custom}
-          view={field}
-          value={form.values[field.name] ?? ""}
-          onChange={(v) => set(v as string)}
-        />
+        <ExtensionEditor spec={custom} view={field} value={value} onChange={set} />
         {help}
         {hint}
       </div>
@@ -134,33 +111,18 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
   }
 
   switch (field.kind) {
-    case "select": {
-      const value = form.values[field.name] ?? field.options?.find((o) => o.selected)?.value ?? "";
+    case "select":
       return withHint(
         <Select className="w-full" name={field.name} value={value} placeholder="— Choose —" onChange={(v) => set(String(v ?? ""))}>
           <Label>{labelText}</Label>
-          <Select.Trigger>
-            <Select.Value />
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover>
-            <ListBox>
-              {(field.options ?? []).map((o) => (
-                <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
-                  {o.label}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              ))}
-            </ListBox>
-          </Select.Popover>
+          <SelectList options={field.options ?? []} />
           {help}
         </Select>
       );
-    }
     case "checkbox":
       return (
         <div>
-          <Switch isSelected={form.values[field.name] === "1"} onChange={(isOn) => set(isOn ? "1" : "")}>
+          <Switch isSelected={value === "1"} onChange={(isOn) => set(isOn ? "1" : "")}>
             <Switch.Content>
               <Switch.Control>
                 <Switch.Thumb />
@@ -172,118 +134,62 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
           {hint}
         </div>
       );
-    case "stream": {
-      if (field.allowed_blocks && field.allowed_blocks.length > 0) {
-        return (
-          <div>
-            <Label className="block text-sm font-medium">{labelText}</Label>
-            <StreamField allowed={field.allowed_blocks} value={form.values[field.name] ?? ""} onChange={set} excludePageId={form.excludePageId} />
-            {help}
-            {hint}
-          </div>
-        );
+    case "stream":
+      if (field.allowed_blocks?.length) {
+        return labelled(<StreamField allowed={field.allowed_blocks} value={value} onChange={set} excludePageId={form.excludePageId} />);
       }
       // No block descriptions (unknown/custom field): fall back to raw JSON.
       return withHint(
-        <TextField className="w-full" name={field.name} value={form.values[field.name] ?? ""} onChange={set}>
+        <TextField className="w-full" name={field.name} value={value} onChange={set}>
           <Label>{labelText}</Label>
           <TextArea rows={8} className="font-mono text-xs" />
           <Description>Raw JSON — this field type has no editor description.</Description>
           {help}
         </TextField>
       );
-    }
     case "rich_text":
-      return (
-        <div>
-          <Label className="block text-sm font-medium">{labelText}</Label>
-          <RichTextEditor html={form.values[field.name] ?? ""} onChange={set} label={field.label} name={field.name} features={field.features} />
-          {help}
-          {hint}
-        </div>
-      );
+      return labelled(<RichTextEditor html={value} onChange={set} label={field.label} name={field.name} features={field.features} />);
     case "page":
-      return (
-        <div>
-          <Label className="block text-sm font-medium">{labelText}</Label>
-          <PageChooser
-            value={Number(form.values[field.name] ?? "0") || 0}
-            asParent={field.is_parent}
-            // 0 is the top level for a parent, and no page for any other field.
-            onChange={(id) => set(field.is_parent || id ? String(id) : "")}
-          />
-          {help}
-          {hint}
-        </div>
-      );
+      // 0 is the top level for a parent, and no page for any other field.
+      return labelled(<PageChooser value={Number(value) || 0} asParent={field.is_parent} onChange={(id) => set(field.is_parent || id ? String(id) : "")} />);
     case "image":
     case "document":
-      return (
-        <div>
-          <Label className="block text-sm font-medium">{labelText}</Label>
-          <MediaChooser
-            kind={field.kind === "document" ? "document" : "image"}
-            value={Number(form.values[field.name] ?? "0")}
-            onChange={(id) => set(String(id))}
-          />
-          {help}
-          {hint}
-        </div>
-      );
-    case "snippet":
-      return (
-        <SnippetSelect
-          label={<Label className="block text-sm font-medium">{labelText}</Label>}
-          helpText={field.help_text}
-          table={field.snippet_table ?? ""}
-          value={form.values[field.name] ?? "0"}
-          onChange={set}
-        />
-      );
+      return labelled(<MediaChooser kind={field.kind} value={Number(value)} onChange={(id) => set(String(id))} />);
+    case "snippet": {
+      const type = field.snippet_table ?? "";
+      return labelled(<SnippetChooser value={{ type, id: Number(value) }} types={[type]} onChange={(_, id) => set(String(id))} />);
+    }
     case "textarea":
       return withHint(
-        <TextField className="w-full" name={field.name} value={form.values[field.name] ?? ""} onChange={set}>
+        <TextField className="w-full" name={field.name} value={value} onChange={set}>
           <Label>{labelText}</Label>
           <TextArea rows={5} />
           {help}
           {room}
         </TextField>
       );
-    case "number": {
-      const raw = form.values[field.name] ?? "";
+    case "number":
       return withHint(
-        <NumberControl value={raw} onChange={(n) => set(n == null ? "" : String(n))} min={field.min} max={field.max} step={field.step} label={<Label>{labelText}</Label>} help={help} />
+        <NumberControl value={value} onChange={(n) => set(n == null ? "" : String(n))} min={field.min} max={field.max} step={field.step} label={<Label>{labelText}</Label>} help={help} />
       );
-    }
-    case "datetime": {
-      const mode = field.date_mode ?? "datetime";
-      return withHint(<DateControl mode={mode} value={form.values[field.name] ?? ""} onChange={set} label={<Label>{labelText}</Label>} help={help} />);
-    }
+    case "datetime":
+      return withHint(<DateControl mode={field.date_mode ?? "datetime"} value={value} onChange={set} label={<Label>{labelText}</Label>} help={help} />);
     case "file":
       // A native input, because HeroUI's TextField does not expose the chosen file.
-      return (
-        <div>
-          <Label className="block text-sm font-medium">{labelText}</Label>
-          <input
-            type="file"
-            className="mt-1 block w-full cursor-pointer text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-accent-soft-foreground hover:file:bg-accent-soft-hover"
-            onChange={(e) => set(e.target.files?.[0]?.name ?? "")}
-          />
-          {help}
-          {hint}
-        </div>
+      return labelled(
+        <input
+          type="file"
+          className="mt-1 block w-full cursor-pointer text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-accent-soft-foreground hover:file:bg-accent-soft-hover"
+          onChange={(e) => set(e.target.files?.[0]?.name ?? "")}
+        />
       );
     default: // text, email, password
       return withHint(
-        <TextField
-          className="w-full"
-          name={field.name}
-          type={field.kind === "email" ? "email" : field.kind === "password" ? "password" : "text"}
-          value={form.values[field.name] ?? ""}
-          onChange={set}
-        >
+        <TextField className="w-full" name={field.name} type={field.kind === "email" || field.kind === "password" ? field.kind : "text"} value={value} onChange={set}>
           <Label>{labelText}</Label>
-          <Input autoComplete={autoComplete} />
+          {/* On an account form Chrome would fill in the signed-in admin's saved password, and saving would set it
+              on the account being edited. It ignores "off" on a password input, but not "new-password". */}
+          <Input autoComplete={field.kind === "password" ? "new-password" : "off"} />
           {help}
           {room}
         </TextField>

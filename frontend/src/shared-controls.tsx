@@ -4,10 +4,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Calendar, DateField, DatePicker, Label, NumberField, Popover, RangeCalendar, TimeField } from "@heroui/react";
 import { CalendarDate, CalendarDateTime, Time } from "@internationalized/date";
-import type { DateValue } from "react-aria-components";
+import { DAY_RANGE_DAYS, dayRange, dayRangeLabel, endDay, localBounds, matchesPreset, pad2, presetLabel, startDay, type DayRange } from "./dayrange";
 import { CalendarIcon } from "./icons";
-
-const pad2 = (n: number) => String(n).padStart(2, "0");
 
 // The year has four digits even while it is being typed: 2, 20, 202, 2026.
 const dayText = (d: { year: number; month: number; day: number }) => `${String(d.year).padStart(4, "0")}-${pad2(d.month)}-${pad2(d.day)}`;
@@ -133,55 +131,16 @@ export function DateControl({
       </TimeField.Root>
     );
   }
-  const calendar = (
-    <Calendar.Root>
-      <Calendar.Header>
-        <Calendar.YearPickerTrigger>
-          <Calendar.YearPickerTriggerHeading />
-          <Calendar.YearPickerTriggerIndicator />
-        </Calendar.YearPickerTrigger>
-        <Calendar.NavButton slot="previous" />
-        <Calendar.NavButton slot="next" />
-      </Calendar.Header>
-      <Calendar.Grid>
-        <Calendar.GridHeader>{(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}</Calendar.GridHeader>
-        <Calendar.GridBody>{(date) => <Calendar.Cell date={date} />}</Calendar.GridBody>
-      </Calendar.Grid>
-      <Calendar.YearPickerGrid>
-        <Calendar.YearPickerGridBody>{({ year }) => <Calendar.YearPickerCell year={year} />}</Calendar.YearPickerGridBody>
-      </Calendar.YearPickerGrid>
-    </Calendar.Root>
-  );
-  if (mode === "date") {
-    return (
-      <DatePicker.Root className="w-full" aria-label={name} granularity="day" value={parseLocalDate(value)} onChange={(d) => onChange(d ? dayText(d) : "")}>
-        {() => (
-          <>
-            {label}
-            <DateField.Group fullWidth>
-              <DateField.Input>
-                {(segment) => <DateField.Segment segment={segment} />}
-              </DateField.Input>
-              <DateField.Suffix>
-                <DatePicker.Trigger>
-                  <DatePicker.TriggerIndicator />
-                </DatePicker.Trigger>
-              </DateField.Suffix>
-            </DateField.Group>
-            <DatePicker.Popover className="flex flex-col gap-3">{calendar}</DatePicker.Popover>
-            {help}
-          </>
-        )}
-      </DatePicker.Root>
-    );
-  }
+  const hasTime = mode === "datetime";
+  // With minutes the picker gives a CalendarDateTime, else a CalendarDate.
+  const textOf = (d: CalendarDate | CalendarDateTime) => dayText(d) + ("hour" in d ? `T${pad2(d.hour)}:${pad2(d.minute)}:${pad2(d.second)}` : "");
   return (
     <DatePicker.Root
       className="w-full"
       aria-label={name}
-      granularity="minute"
-      value={parseLocalDateTime(value)}
-      onChange={(dt) => onChange(dt ? `${dayText(dt)}T${pad2(dt.hour)}:${pad2(dt.minute)}:${pad2(dt.second)}` : "")}
+      granularity={hasTime ? "minute" : "day"}
+      value={hasTime ? parseLocalDateTime(value) : parseLocalDate(value)}
+      onChange={(d) => onChange(d ? textOf(d) : "")}
     >
       {({ state }) => (
         <>
@@ -197,43 +156,39 @@ export function DateControl({
             </DateField.Suffix>
           </DateField.Group>
           <DatePicker.Popover className="flex flex-col gap-3">
-            {calendar}
-            <div className="flex items-center justify-between">
-              <Label>Time</Label>
-              <TimeField aria-label="Time" granularity="minute" value={state.timeValue ?? undefined} onChange={(v) => v && state.setTimeValue(v)}>
-                <TimeField.Group variant="secondary">
-                  <TimeField.Input>{(segment) => <TimeField.Segment segment={segment} />}</TimeField.Input>
-                </TimeField.Group>
-              </TimeField>
-            </div>
+            <Calendar.Root>
+              <Calendar.Header>
+                <Calendar.YearPickerTrigger>
+                  <Calendar.YearPickerTriggerHeading />
+                  <Calendar.YearPickerTriggerIndicator />
+                </Calendar.YearPickerTrigger>
+                <Calendar.NavButton slot="previous" />
+                <Calendar.NavButton slot="next" />
+              </Calendar.Header>
+              <Calendar.Grid>
+                <Calendar.GridHeader>{(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}</Calendar.GridHeader>
+                <Calendar.GridBody>{(date) => <Calendar.Cell date={date} />}</Calendar.GridBody>
+              </Calendar.Grid>
+              <Calendar.YearPickerGrid>
+                <Calendar.YearPickerGridBody>{({ year }) => <Calendar.YearPickerCell year={year} />}</Calendar.YearPickerGridBody>
+              </Calendar.YearPickerGrid>
+            </Calendar.Root>
+            {hasTime && (
+              <div className="flex items-center justify-between">
+                <Label>Time</Label>
+                <TimeField aria-label="Time" granularity="minute" value={state.timeValue ?? undefined} onChange={(v) => v && state.setTimeValue(v)}>
+                  <TimeField.Group variant="secondary">
+                    <TimeField.Input>{(segment) => <TimeField.Segment segment={segment} />}</TimeField.Input>
+                  </TimeField.Group>
+                </TimeField>
+              </div>
+            )}
           </DatePicker.Popover>
           {help}
         </>
       )}
     </DatePicker.Root>
   );
-}
-
-import {
-  DAY_RANGE_DAYS,
-  dayRange,
-  dayRangeLabel,
-  endDay,
-  localBounds,
-  matchesPreset,
-  presetLabel,
-  startDay,
-  type DayRange,
-} from "./dayrange";
-
-export type { DayRange };
-
-// Not through a Date, which would read the day as UTC.
-function parseDay(day?: string): CalendarDate | null {
-  if (!day) return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
-  if (!m) return null;
-  return new CalendarDate(Number(m[1]), Number(m[2]), Number(m[3]));
 }
 
 // DateRangeControl is the date filter: a button that opens presets and a calendar.
@@ -246,8 +201,8 @@ export function DateRangeControl({
 }) {
   const selection = matchesPreset(value) ?? (value.start || value.end ? "custom" : null);
   // The calendar's last day is inclusive, the range's end is not.
-  const start = parseDay(startDay(value));
-  const end = parseDay(endDay(value));
+  const start = parseLocalDate(startDay(value) ?? "");
+  const end = parseLocalDate(endDay(value) ?? "");
   const [open, setOpen] = useState(false);
   const apply = (range: DayRange) => {
     onChange(range);

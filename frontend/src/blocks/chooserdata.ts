@@ -22,7 +22,6 @@ export type ChooserItem = {
   selectable?: boolean;
   // Why it cannot be chosen.
   why?: string;
-  hasChildren?: boolean;
   // Only for the table: the type, the state and the number of pages below.
   meta?: string;
   live?: boolean;
@@ -123,14 +122,12 @@ function pageItem(row: PageRow, why: string): ChooserItem {
   return {
     id: row.id,
     title: row.title || `#${row.id}`,
-    subtitle: row.location || row.url || "Not on any site",
     meta: row.type_label,
     live: row.live,
     changed: row.has_unpublished_changes,
-    subpages: row.numchild ?? 0,
+    subpages: row.numchild,
     selectable: why === "",
     why,
-    hasChildren: (row.numchild ?? 0) > 0,
   };
 }
 

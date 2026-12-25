@@ -1,12 +1,14 @@
 // Global search: a modal over /search, opened from the sidebar or with Ctrl/Cmd+K.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Chip, Modal, Spinner } from "@heroui/react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "./api";
+import { useLatest } from "./hooks";
 import { useApiQuery } from "./query";
 import { SearchIcon } from "./icons";
-import { Named, SearchInput } from "./ui";
+import { Named } from "./buttons";
+import { SearchInput } from "./list";
 
 // url is a router path, without the /admin prefix.
 type SearchResult = {
@@ -25,7 +27,7 @@ type SearchResponse = { q: string; count: number; results: SearchResult[] };
 const SEARCH_DEBOUNCE_MS = 250;
 const RESULT_LIMIT = 20;
 
-export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const nav = useNavigate();
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
@@ -66,13 +68,10 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
     bodyRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  const openResult = useCallback(
-    (r: SearchResult) => {
-      nav(r.url);
-      onOpenChange(false);
-    },
-    [nav, onOpenChange]
-  );
+  const openResult = (r: SearchResult) => {
+    nav(r.url);
+    onOpenChange(false);
+  };
 
   // On the wrapper, so that the arrows also work while a row has focus.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -154,32 +153,26 @@ export function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChang
   );
 }
 
+const MOD = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl";
+
 // The sidebar's search button. onOpen runs just before the modal opens.
-export function SearchButton({ narrow = false, onOpen }: { narrow?: boolean; onOpen?: () => void }) {
+export function SearchButton({ narrow, onOpen }: { narrow: boolean; onOpen: () => void }) {
   const [open, setOpen] = useState(false);
-
-  // The listener is registered once, so it reads the latest callback through a ref.
-  const onOpenRef = useRef(onOpen);
-  useEffect(() => {
-    onOpenRef.current = onOpen;
-  });
-
-  const show = useCallback(() => {
-    onOpenRef.current?.();
+  const show = () => {
+    onOpen();
     setOpen(true);
-  }, []);
+  };
+  const latest = useLatest(show);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k") return;
       e.preventDefault();
-      show();
+      latest.current();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [show]);
-
-  const mod = useMemo(() => (/mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl"), []);
+  }, []);
 
   return (
     <>
@@ -195,7 +188,7 @@ export function SearchButton({ narrow = false, onOpen }: { narrow?: boolean; onO
             <>
               <span>Search</span>
               <span className="ms-auto inline-flex gap-0.5">
-                <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 font-sans text-xs">{mod}</kbd>
+                <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 font-sans text-xs">{MOD}</kbd>
                 <kbd className="rounded-md border border-white/20 bg-white/10 px-1.5 font-sans text-xs">K</kbd>
               </span>
             </>

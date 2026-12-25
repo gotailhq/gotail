@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { createBrowserRouter, Outlet, useLocation } from "react-router-dom";
 import { LogoutPage, PERM, RequireAuth } from "./auth";
 import { Shell } from "./chrome";
-import { ExtensionRoute } from "./extensions";
+import { ExtensionRoute } from "./extension-hosts";
 import { RequireAdminAccess, RequirePermission } from "./guard";
 import { AuditLogPage } from "./pages/audit-log";
 import { DashboardPage } from "./pages/dashboard";

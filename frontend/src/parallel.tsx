@@ -5,13 +5,13 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { Button } from "@heroui/react";
 import { ApiError } from "./api";
 import { ChangesDialog } from "./changes";
-import { andList, parseServerTime, timeAgo } from "./format";
+import { andList, timeAgo } from "./format";
 import { useFormState, type FormState } from "./formstate";
 import { usePoll } from "./hooks";
 import { answerApi, stopApi, useApiQuery } from "./query";
-import { useToast } from "./toast";
+import { toast } from "./toast";
 import type { FieldView } from "./types";
-import { BarNotice } from "./ui";
+import { BarNotice } from "./form-layout";
 
 type Shared = { fields: FieldView[]; version?: string; changed?: { by: string; at: string; own: boolean } | null };
 
@@ -46,7 +46,6 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
   const [isAsking, ask] = useState(false);
   const { reviews = false, ...opts } = options(newest ?? seen);
   const form = useFormState(seen?.fields ?? [], opts);
-  const toast = useToast();
 
   const isOther = !!newest && !!seen && newest.version !== seen.version;
   const waits = isOther && (form.dirty || reviews);
@@ -118,7 +117,6 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
 
 export function OthersNotice({ others }: { others: Others }) {
   const { path, noun, form, newer, gone, isAsking, ask, answer } = others;
-  const toast = useToast();
   useSyncExternalStore(form.observe, () => newer && form.values);
   if (!newer && !gone) return null;
   const both = newer ? form.clashes(newer.fields).map((f) => f.label) : [];
@@ -133,7 +131,7 @@ export function OthersNotice({ others }: { others: Others }) {
           )
         }
       >
-        {newer ? `${news(newer, noun)}${newer.changed ? ` ${timeAgo(parseServerTime(newer.changed.at))}` : ""}.` : `This ${noun} has been deleted, so your edits cannot be saved.`}
+        {newer ? `${news(newer, noun)}${newer.changed ? ` ${timeAgo(newer.changed.at)}` : ""}.` : `This ${noun} has been deleted, so your edits cannot be saved.`}
       </BarNotice>
       {newer && isAsking && (
         <ChangesDialog

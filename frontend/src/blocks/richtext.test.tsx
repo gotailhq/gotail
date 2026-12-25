@@ -2,7 +2,8 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { openAdmin } from "../../test/admin";
 import { answer } from "../../test/server";
-import type { RichText, RichTextEditorSpec } from "../extensions";
+import type { RichText } from "../actions";
+import type { RichTextEditorSpec } from "../extensions";
 
 const gotail = (window as any).gotailAdmin;
 const register = (name: string, spec: unknown) => act(() => void gotail[name](spec));

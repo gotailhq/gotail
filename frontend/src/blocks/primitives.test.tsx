@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { BlockEditor } from "./editor";
+import { BlockEditor } from "./block-editor";
 import { PrimitiveEditor } from "./primitives";
 
 it("a switch in a block says what it is set to", () => {

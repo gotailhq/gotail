@@ -2,12 +2,12 @@ import { useState, type ReactNode } from "react";
 import { Button, Label, Modal, TextArea, TextField } from "@heroui/react";
 import { ApiError } from "./api";
 import { PERM, useCan } from "./auth";
-import { formatDateTime, parseServerTime, timeAgo } from "./format";
 import { usePoll } from "./hooks";
 import { CheckIcon, HistoryIcon, ReturnIcon } from "./icons";
 import { Asked } from "./parallel";
 import { useApiQuery } from "./query";
 import type { PageRow, Review } from "./types";
+import { When } from "./ui";
 
 type Reviewed = PageRow & { request: Review };
 
@@ -18,8 +18,6 @@ export function useReviews() {
   usePoll(() => enabled && refetch(), 60);
   return data;
 }
-
-const When = ({ at }: { at?: string }) => <span title={formatDateTime(parseServerTime(at ?? ""))}>{timeAgo(parseServerTime(at ?? ""))}</span>;
 
 export type ReviewActions = {
   see: () => void;

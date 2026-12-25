@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, Button, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { AuthLayout, MutedText, PasswordField } from "../ui";
+import { AuthLayout, PasswordField } from "../sign-in-layout";
+import { MutedText } from "../ui";
 import { useDocumentTitle } from "../hooks";
 
 // The server prints the link here, with a one-time token, while no superuser exists.

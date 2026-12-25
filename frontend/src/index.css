@@ -12,6 +12,7 @@
   --danger: oklch(57% 0.2328 25.74);
   --muted: oklch(51.5% 0.0138 285.94);
   --success: oklch(72% 0.1935 150.81);
+  --admin-content-width: 72rem;
 }
 
 /* On a dark card the usual border is too faint for an empty box. */
@@ -25,8 +26,6 @@
 }
 
 .label::after,
-.field-error,
-.error-message,
 [data-invalid="true"] .label {
   color: var(--danger-soft-foreground);
 }
@@ -68,10 +67,6 @@ body {
   overflow: hidden;
 }
 
-.card .table-card {
-  border-color: var(--separator);
-}
-
 /* HeroUI rounds both ends of the header row. */
 .table-card .table__column:first-child,
 .table-card .table__column:last-child {
@@ -89,7 +84,7 @@ body {
   transition: none;
 }
 
-/* FormSection in ui.tsx. The animated grid row needs no measured height, and the delayed
+/* FormSection in form-layout.tsx. The animated grid row needs no measured height, and the delayed
    visibility takes collapsed fields out of the tab order. */
 .form-section__body {
   display: grid;
@@ -126,8 +121,9 @@ body {
   overflow-clip-margin: 6px;
 }
 
-/* Clips with 6px of room, so that focus rings are not cut off. */
+/* Clips with 6px of room, so that focus rings are not cut off. A block card may be narrower than its longest line. */
 .ring-room {
+  min-width: 0;
   overflow: clip;
   overflow-clip-margin: 6px;
 }
@@ -278,17 +274,4 @@ body {
   .item-list thead th:not(:has(input)) {
     display: none;
   }
-}
-
-/* Larger toolbar buttons for fingers. */
-@media (max-width: 639px) {
-  .rich-text-toolbar button {
-    width: 2.25rem;
-    min-width: 2.25rem;
-    height: 2.25rem;
-  }
-}
-/* Lets a block card be narrower than its longest line. */
-.ring-room {
-  min-width: 0;
 }

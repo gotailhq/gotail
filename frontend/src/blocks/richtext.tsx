@@ -2,8 +2,9 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { RichTextActions } from "../extension-actions";
-import { extras, guard, ownTextEditor, useRegistry, type RichText, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
+import { RichTextActions } from "../action-buttons";
+import { extras, guard, ownTextEditor, useRegistry, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
+import type { RichText } from "../actions";
 import { useLatest } from "../hooks";
 import { useLoaded } from "../opening";
 import type { Features } from "../types";

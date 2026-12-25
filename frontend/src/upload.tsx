@@ -5,8 +5,9 @@ import { count, fileSize } from "./format";
 import { useIsOpen } from "./hooks";
 import { CloseIcon, UploadIcon, WarningIcon } from "./icons";
 import { invalidateApi } from "./query";
-import { useToast } from "./toast";
-import { IconAction, MutedText } from "./ui";
+import { toast } from "./toast";
+import { IconAction } from "./buttons";
+import { MutedText } from "./ui";
 
 export function DropZone({ accept, multiple = false, onFiles, choose, children, className = "" }: {
   accept?: string;
@@ -64,7 +65,6 @@ type Upload = { file: File; refused?: string };
 // UploadPanel names each upload after its file, and keeps the refused ones with the reason.
 export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
   const { path, accept, types, send } = KINDS[kind];
-  const toast = useToast();
   const queue = useRef<Upload[]>([]);
   const running = useRef(false);
   const isOpen = useIsOpen();

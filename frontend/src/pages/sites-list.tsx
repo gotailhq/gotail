@@ -1,17 +1,18 @@
 import { Chip } from "@heroui/react";
 import { Allowed, PERM } from "../auth";
 import { api } from "../api";
-import { RowActions } from "../extension-actions";
+import { RowActions } from "../action-buttons";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { GlobeIcon, PlusIcon } from "../icons";
 import { EditLink, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
-import { useToast } from "../toast";
+import { toast } from "../toast";
 import type { SiteRow } from "../types";
-import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
+import { ButtonLink, TextLink } from "../buttons";
+import { DeleteAction } from "../confirm";
+import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
 
 export function SitesListPage() {
-  const toast = useToast();
   useDocumentTitle("Sites");
   const { data, error, refetch } = useApiQuery<{ sites: SiteRow[] }>("/sites");
   const failure = useFailure(error, "Failed to load sites");
@@ -24,9 +25,9 @@ export function SitesListPage() {
 
   const newSite = (
     <Allowed perm={PERM.settingsEdit}>
-      <ActionButton to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
+      <ButtonLink to="/settings/sites/new" icon={<PlusIcon className="size-4" />}>
         New site
-      </ActionButton>
+      </ButtonLink>
     </Allowed>
   );
   return (
@@ -49,9 +50,9 @@ export function SitesListPage() {
                 title: "Hostname",
                 cell: (s) => (
                   <span className="flex flex-wrap items-center gap-2">
-                    <LinkButton to={`/settings/sites/${s.id}`} className="font-medium">
+                    <TextLink to={`/settings/sites/${s.id}`} className="font-medium">
                       {s.port && s.port !== 80 ? `${s.hostname}:${s.port}` : s.hostname}
-                    </LinkButton>
+                    </TextLink>
                     {s.is_default_site && <Chip color="accent" variant="soft">Default</Chip>}
                   </span>
                 ),

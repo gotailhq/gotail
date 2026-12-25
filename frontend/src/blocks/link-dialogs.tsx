@@ -8,7 +8,8 @@ import type { RichTextContext } from "../extensions";
 import { fetchApiQuery } from "../query";
 import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, mediaItemPath, pageItemPath } from "./chooserdata";
-import { pagesToChoose, useMediaToChoose } from "./choosers";
+import { pagesToChoose } from "./page-chooser";
+import { useMediaToChoose } from "./media-chooser";
 
 const REFERENCE = /^(page|document|image):(\d+)/;
 const itemPath = { page: pageItemPath, document: documentItemPath, image: mediaItemPath };

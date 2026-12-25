@@ -1,30 +1,14 @@
-// The buttons and menus for actions that scripts registered (see extensions.tsx).
+// The buttons and menus for actions that scripts registered (see actions.ts).
 import { useContext, useEffect, useReducer, useRef, useState, type Key, type ReactNode } from "react";
 import { Button, ButtonGroup, Description, Dropdown, Label } from "@heroui/react";
 
-import {
-  ExtensionIcon,
-  FormScopeContext,
-  actionContext,
-  askConfirm,
-  invokeAction,
-  scopeContext,
-  useActions,
-  useFormActions,
-  useBlockActions,
-  useRegistry,
-  useRichTextActions,
-  type ActionContext,
-  type ActionResource,
-  type ActionSpecBase,
-  type ActionTarget,
-  type ActionView,
-  type FormScope,
-  type RichText,
-} from "./extensions";
-import { ChevronDownIcon, EllipsisIcon } from "./icons";
+import { FormScopeContext, actionContext, askConfirm, invokeAction, scopeContext, useActions, useBlockActions, useFormActions, useRichTextActions } from "./actions";
+import type { ActionContext, ActionQuery, ActionResource, ActionSpecBase, ActionTarget, ActionView, FormScope, RichText } from "./actions";
+import { IconAction } from "./buttons";
+import { ConfirmDialog } from "./confirm";
+import { useRegistry } from "./extensions";
+import { ChevronDownIcon, EllipsisIcon, ExtensionIcon } from "./icons";
 import { invalidateApi } from "./query";
-import { ConfirmDialog, IconAction } from "./ui";
 
 // resourcePath is a resource's path in the JSON API, where groups are called roles.
 function resourcePath(resource: ActionResource): string {
@@ -42,13 +26,11 @@ type ActionItem = {
 
 type Press = { question: string; run: () => void };
 
-const DEFAULT_LIMIT = 3;
-
 export function ActionControls({
   actions,
   layout,
   variant = "tertiary",
-  limit = DEFAULT_LIMIT,
+  limit = 3,
   leading = false,
   keepFocus = false,
   groupDisabled = false,
@@ -209,7 +191,7 @@ function ActionMenu({ actions, press, ...shared }: Shared & { actions: ActionIte
           aria-label="More actions"
           isDisabled={busy}
         >
-          <ButtonGroup.Separator className="gotail-group-separator" />
+          <ButtonGroup.Separator />
           <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
         </Button>
         <Dropdown.Popover placement="bottom end">{menu}</Dropdown.Popover>
@@ -261,8 +243,8 @@ export function RowActions({
   ...reports
 }: { resource: ActionResource; target: ActionTarget; isDisabled?: boolean } & Reports) {
   const refresh = () => void invalidateApi(resourcePath(resource));
-  const views = useActions({ resource, place: "row", targets: [target], refresh });
-  const items = useActionItems(views, () => actionContext(resource, "row", [target], { refresh }), reports);
+  const query: ActionQuery = { resource, place: "row", targets: [target], refresh };
+  const items = useActionItems(useActions(query), () => actionContext(query), reports);
   return <ActionControls layout="row" leading groupDisabled={isDisabled} actions={items} />;
 }
 

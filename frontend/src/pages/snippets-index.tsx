@@ -5,7 +5,8 @@ import { PlusIcon, SnippetIcon } from "../icons";
 import { ListTable } from "../list";
 import { useApiQuery } from "../query";
 import type { TypeEntry } from "../types";
-import { EmptyState, FailureBanner, IconLink, LinkButton, MutedText, PageHeader } from "../ui";
+import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
+import { IconLink, TextLink } from "../buttons";
 
 export function SnippetsIndexPage() {
   const { data, error, refetch } = useApiQuery<{ types: TypeEntry[] }>("/snippet-types?counts=true", { staleTime: 0 });
@@ -32,9 +33,9 @@ export function SnippetsIndexPage() {
                 <span className="flex items-start gap-3">
                   <span className="mt-1 text-muted">{typeIcon(t.icon, <SnippetIcon className="size-4" />)}</span>
                   <span>
-                    <LinkButton to={`/snippets/${t.table}`} className="font-medium">
+                    <TextLink to={`/snippets/${t.table}`} className="font-medium">
                       {t.display_name}
-                    </LinkButton>
+                    </TextLink>
                     {t.description && <MutedText className="block text-xs">{t.description}</MutedText>}
                   </span>
                 </span>

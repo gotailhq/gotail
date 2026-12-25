@@ -33,23 +33,27 @@ function compare(a: string[], b: string[]): Part[] {
 }
 
 function alongLongestCommon(a: string[], b: string[]): Part[] {
-  const width = b.length + 1;
-  if ((a.length + 1) * width > MAX_CELLS) return [{ kind: "old", text: a.join("") }, { kind: "new", text: b.join("") }];
-  const common = new Uint32Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--)
-      common[i * width + j] = a[i] === b[j] ? common[(i + 1) * width + j + 1] + 1 : Math.max(common[(i + 1) * width + j], common[i * width + j + 1]);
+  const pairs = (a.length + 1) * (b.length + 1) > MAX_CELLS ? [] : commonOf(a, b);
   const parts: Part[] = [];
   let [i, j] = [0, 0];
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) {
-      parts.push({ kind: "same", text: a[i] });
-      i++;
-      j++;
-    } else if (j >= b.length || (i < a.length && common[(i + 1) * width + j] >= common[i * width + j + 1])) parts.push({ kind: "old", text: a[i++] });
-    else parts.push({ kind: "new", text: b[j++] });
+  for (const [nextI, nextJ] of [...pairs, [a.length, b.length]]) {
+    parts.push({ kind: "old", text: a.slice(i, nextI).join("") }, { kind: "new", text: b.slice(j, nextJ).join("") }, { kind: "same", text: a[nextI] ?? "" });
+    [i, j] = [nextI + 1, nextJ + 1];
   }
   return parts;
+}
+
+// commonOf finds the longest list that is in both, in order, as pairs of their positions.
+export function commonOf(a: string[], b: string[]): [number, number][] {
+  const best = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--) best[i][j] = a[i] === b[j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+  const pairs: [number, number][] = [];
+  for (let i = 0, j = 0; i < a.length && j < b.length; )
+    if (a[i] === b[j]) pairs.push([i++, j++]);
+    else if (best[i + 1][j] >= best[i][j + 1]) i++;
+    else j++;
+  return pairs;
 }
 
 // tidy joins neighbours, and a space between two changed words to both of them.

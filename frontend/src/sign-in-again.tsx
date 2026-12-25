@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Modal } from "@heroui/react";
 import { api, ApiError, onSignedOut, SIGNED_IN } from "./api";
 import { useAuth } from "./auth";
-import { hasUnsavedEdits } from "./hooks";
+import { hasUnsavedEdits } from "./unsaved";
 import { REMEMBER } from "./pages/login";
-import { useToast } from "./toast";
-import { PasswordField } from "./ui";
+import { toast } from "./toast";
+import { PasswordField } from "./sign-in-layout";
 
 const isWriting = () => !!document.querySelector("[role=dialog], [role=alertdialog]") || !!document.activeElement?.matches("input, textarea, [contenteditable=true]");
 
@@ -17,7 +17,6 @@ export function SignInAgain() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const wasClosed = useRef(false);
-  const toast = useToast();
 
   useEffect(() => {
     onSignedOut((isWrite) => {

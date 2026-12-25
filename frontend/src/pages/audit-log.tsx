@@ -1,15 +1,17 @@
 import { startTransition, useState } from "react";
-import { Button, Chip, ListBox, Select, Switch } from "@heroui/react";
+import { Button, Chip, Select, Switch } from "@heroui/react";
 import { download } from "../api";
-import { formatDateTime, parseServerTime } from "../format";
+import type { DayRange } from "../dayrange";
+import { formatDateTime } from "../format";
 import { useDocumentTitle } from "../hooks";
 import { DownloadIcon, HistoryIcon } from "../icons";
-import { DateRangeControl, type DayRange } from "../lazy-controls";
+import { DateRangeControl } from "../lazy-controls";
 import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { useApiQuery } from "../query";
-import { useToast } from "../toast";
+import { toast } from "../toast";
 import type { AuditRow } from "../types";
 import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
+import { SelectList } from "../form-layout";
 
 const EVERY = "every";
 
@@ -24,7 +26,6 @@ export function AuditLogPage() {
   const [failedOnly, setFailedOnly] = useState(false);
   const [range, setRange] = useState<DayRange>({});
   const [exporting, setExporting] = useState(false);
-  const toast = useToast();
   useDocumentTitle("Audit log");
 
   const filters = {
@@ -75,20 +76,7 @@ export function AuditLogPage() {
       <ListSearch list={list} placeholder="Search by action, object, address or person" noun="entry" nouns="entries">
         <DateRangeControl value={range} onChange={narrow(setRange)} />
         <Select aria-label="Action" className="w-52" value={action} onChange={(v) => narrow(setAction)(String(v ?? EVERY))}>
-          <Select.Trigger>
-            <Select.Value />
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover>
-            <ListBox>
-              {[EVERY, ...actions].map((a) => (
-                <ListBox.Item key={a} id={a} textValue={a === EVERY ? "Every action" : actionLabel(a)}>
-                  {a === EVERY ? "Every action" : actionLabel(a)}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              ))}
-            </ListBox>
-          </Select.Popover>
+          <SelectList options={[{ value: EVERY, label: "Every action" }, ...actions.map((a) => ({ value: a, label: actionLabel(a) }))]} />
         </Select>
         <Switch isSelected={failedOnly} onChange={narrow(setFailedOnly)}>
           <Switch.Content>
@@ -110,7 +98,7 @@ export function AuditLogPage() {
           id={(row) => row.id}
           nothing="Nothing matches these filters."
           columns={[
-            { title: "When", className: "whitespace-nowrap text-muted", cell: (row) => formatDateTime(parseServerTime(row.created_at)) },
+            { title: "When", className: "whitespace-nowrap text-muted", cell: (row) => formatDateTime(row.created_at) },
             {
               title: "What happened",
               names: true,

@@ -1,323 +1,23 @@
-// BlockEditor edits one block, and StreamEditor the list of blocks of a stream field. They
-// share a file because each contains the other.
+// The list of blocks of a stream field: adding, moving, dragging and removing them.
 
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Button, Checkbox, Header, Input, Label, ListBox, Select } from "@heroui/react";
-import type { BlockField, BlockView } from "../types";
-import { PrimitiveEditor } from "./primitives";
-import { RichTextEditor } from "./richtext";
-import { PageChooser, MediaChooser, SnippetChooser } from "./choosers";
-import { RawJsonEditor } from "./rawjson";
-import { ExtensionBlockEditor, useBlockEditor } from "../extensions";
+import { Button, Header, ListBox, Select } from "@heroui/react";
+import { BlockEditor } from "./block-editor";
+import { initialBlockValue, type StreamItem, textOf } from "./streamfield";
+import { IconAction } from "../buttons";
+import { BlockActions } from "../action-buttons";
 import { afterPaint, useLatest } from "../hooks";
-import { defaultBlockValue, initialBlockValue, textOf, type StreamItem } from "./streamfield";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { originsOf } from "../mergeblocks";
-import { IconAction } from "../ui";
-import { BlockActions } from "../extension-actions";
-
-// BlockEditor picks the editor by view.kind. excludePageId is the page being edited, which
-// page choosers must not offer.
-export function BlockEditor({
-  view,
-  value,
-  onChange,
-  excludePageId = 0,
-}: {
-  view: BlockView;
-  value: any;
-  onChange: (v: any) => void;
-  excludePageId?: number;
-}) {
-  const v = value ?? {};
-  const newest = useLatest(v);
-  const setPart = (part: Record<string, any>) => onChange((newest.current = { ...newest.current, ...part }));
-  const custom = useBlockEditor(view.type);
-  if (custom) return <ExtensionBlockEditor spec={custom} value={value} onChange={onChange} />;
-
-  switch (view.kind) {
-    case "text":
-    case "email":
-    case "url":
-    case "regex":
-    case "textarea":
-    case "number":
-    case "decimal":
-    case "checkbox":
-    case "date":
-    case "time":
-    case "datetime":
-      return <PrimitiveEditor kind={view.kind} value={value} onChange={onChange} view={view} />;
-    case "rich_text":
-      return (
-        <RichTextEditor html={typeof v === "string" ? v : ""} onChange={onChange} label={view.label} name="html" features={view.features} />
-      );
-    case "raw_html":
-      return (
-        <textarea
-          aria-label={view.label}
-          className="mt-1 min-h-24 w-full rounded-lg border border-border bg-field p-3 font-mono text-xs text-foreground"
-          value={typeof v === "string" ? v : ""}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      );
-    case "embed":
-      return (
-        <Input
-          type="url"
-          aria-label={view.label}
-          className="mt-1 w-full"
-          placeholder="https://www.youtube.com/watch?v=…"
-          value={typeof v === "string" ? v : ""}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      );
-    case "choice":
-      return (
-        <Select aria-label={view.label} className="mt-1 w-full" name={`choice-${view.type}`} value={typeof v === "string" ? v : ""} placeholder="— Choose —" onChange={(nv) => onChange(String(nv ?? ""))}>
-          <Select.Trigger>
-            <Select.Value />
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover>
-            <ListBox>
-              {(view.options ?? []).map((o) => (
-                <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
-                  {o.label}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              ))}
-            </ListBox>
-          </Select.Popover>
-        </Select>
-      );
-    case "multi_choice": {
-      const values: string[] = Array.isArray(v) ? v : [];
-      return (
-        <div className="mt-1 flex flex-wrap gap-3">
-          {(view.options ?? []).map((o) => (
-            <Checkbox key={o.value} isSelected={values.includes(o.value)} onChange={(b) => {
-              const next = b ? [...values, o.value] : values.filter((x) => x !== o.value);
-              onChange(next);
-            }}>
-              <Checkbox.Content>
-                <Checkbox.Control>
-                  <Checkbox.Indicator />
-                </Checkbox.Control>
-                {o.label}
-              </Checkbox.Content>
-            </Checkbox>
-          ))}
-        </div>
-      );
-    }
-    case "page_chooser":
-      return (
-        <PageChooser
-          value={typeof v === "number" ? v : 0}
-          onChange={onChange}
-          excludeId={excludePageId}
-          types={view.page_types}
-          liveOnly={view.live_only}
-        />
-      );
-    case "document_chooser":
-      return (
-        <MediaChooser
-          kind="document"
-          value={typeof v === "number" ? v : 0}
-          onChange={onChange}
-          formats={view.document_types}
-        />
-      );
-    case "image_chooser":
-      return <MediaChooser value={typeof v === "number" ? v : 0} onChange={onChange} formats={view.image_types} />;
-    case "snippet_chooser":
-      return (
-        <SnippetChooser
-          value={{ type: typeof v.snippet_type === "string" ? v.snippet_type : "", id: v.snippet_id ?? 0 }}
-          onChange={(type, id) => setPart({ snippet_type: type, snippet_id: id })}
-          types={view.snippet_types}
-        />
-      );
-    case "struct":
-      const fieldValues = (view.fields ?? []).map((f: BlockField) => {
-        // Not the declared default: it is for new blocks, and is not what the site shows.
-        return v[f.name] ?? (f.block ? defaultBlockValue(f.block.kind) : undefined);
-      });
-      return (
-        <div className="mt-1 space-y-3">
-          {(view.fields ?? []).map((f: BlockField, i: number) => (
-            <div key={f.name}>
-              <Label className="block text-sm font-medium">{f.label}</Label>
-              {f.kind ? (
-                <PrimitiveEditor kind={f.kind} value={fieldValues[i]} onChange={(nv) => setPart({ [f.name]: nv })} name={f.label} />
-              ) : f.block ? (
-                <BlockEditor
-                  view={{ ...f.block, label: f.label }}
-                  value={fieldValues[i]}
-                  onChange={(nv) => setPart({ [f.name]: nv })}
-                  excludePageId={excludePageId}
-                />
-              ) : null}
-            </div>
-          ))}
-        </div>
-      );
-    case "stream":
-      return (
-        <StreamEditor
-          allowed={view.allowed ?? []}
-          items={Array.isArray(v.items) ? v.items : []}
-          onChange={(items) => setPart({ items })}
-          nested
-          excludePageId={excludePageId}
-        />
-      );
-    default:
-      return <RawJsonEditor value={v} onChange={onChange} />;
-  }
-}
+import type { BlockView } from "../types";
 
 const SLIDE_MS = 250;
 const EXIT_MS = 160;
-const SNAP_MARGIN = 10;
-// HeroUI's --ease-out-quart.
-const EASE = "cubic-bezier(0.165, 0.84, 0.44, 1)";
+const EASE = "cubic-bezier(0.165, 0.84, 0.44, 1)"; // HeroUI's --ease-out-quart
+const SNAP_MARGIN = 10; // in pixels
 
 const reduceMotion =
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-const topOf = (el: Element) => el.getBoundingClientRect().top + window.scrollY; // scrolling is not a move
-
-// slide moves a card from where it was drawn to its new place, also in the middle of another slide.
-function slide(el: Element, from: number) {
-  for (const running of el.getAnimations()) if (running.id === "slide") running.cancel();
-  const by = from - topOf(el);
-  if (Math.abs(by) > 0.5) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { id: "slide", duration: SLIDE_MS, easing: EASE });
-}
-
-function fadeOutCopyOf(card: HTMLElement) {
-  const { offsetLeft, offsetTop, offsetWidth, offsetParent } = card;
-  const copy = card.cloneNode(true) as HTMLElement;
-  copy.inert = true;
-  copy.removeAttribute("data-block-card");
-  copy.style.cssText = `position: absolute; left: ${offsetLeft}px; top: ${offsetTop}px; width: ${offsetWidth}px; margin: 0`;
-  offsetParent!.append(copy);
-  copy.animate([{}, { opacity: 0, transform: "translateY(-8px) scale(0.97)" }], { duration: EXIT_MS, easing: EASE }).onfinish = () => copy.remove();
-}
-
-type Card = {
-  uid: number;
-  item: StreamItem;
-  act: {
-    current: {
-      itemOf: (uid: number) => StreamItem | undefined;
-      add: (type: string) => void;
-      move: (uid: number, by: number) => void;
-      remove: (uid: number) => void;
-      toggle: (uid: number) => void;
-      change: (uid: number, value: unknown) => void;
-    };
-  };
-};
-
-// Memoized, as is CardBody: a key in one block must not draw all the others again.
-const CardHeader = memo(function CardHeader({ uid, type, label, isFirst, isLast, isCollapsed, isDragging, act }: Omit<Card, "item"> & {
-  type: string;
-  label: string;
-  isFirst: boolean;
-  isLast: boolean;
-  isCollapsed: boolean;
-  isDragging: boolean;
-}) {
-  return (
-    <div
-      data-block-header
-      className={`flex items-center justify-between gap-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
-        isCollapsed ? "" : "mb-2"
-      }`}
-    >
-      <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-        <span
-          data-drag-grip
-          // Dragging must not select text.
-          onMouseDown={(e) => e.preventDefault()}
-          className={`grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded text-muted select-none ${isDragging ? "cursor-grabbing" : ""}`}
-          title="Drag to reorder"
-        >
-          <GripIcon className="size-4" />
-        </span>
-        <button
-          type="button"
-          onClick={() => act.current.toggle(uid)}
-          aria-expanded={!isCollapsed}
-          title={isCollapsed ? "Expand block" : "Collapse block"}
-          className="min-w-0 cursor-pointer truncate text-left hover:text-accent-soft-foreground"
-        >
-          {label}
-        </button>
-      </span>
-      <span className="flex shrink-0 items-center gap-1">
-        <BlockActions read={() => ({ id: uid, label, type, value: act.current.itemOf(uid) })} />
-        <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
-        <IconAction label="Move down" icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />
-        <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} onPress={() => act.current.remove(uid)} />
-      </span>
-    </div>
-  );
-});
-
-const CardBody = memo(function CardBody({ uid, item, view, excludePageId, act }: Card & { view?: BlockView; excludePageId: number }) {
-  if (!view) return <p className="mt-2 text-xs text-danger-soft-foreground">Unknown block type “{item.type}”</p>;
-  return <BlockEditor view={view} value={item.value ?? initialBlockValue(view)} excludePageId={excludePageId} onChange={(value) => act.current.change(uid, value)} />;
-});
-
-const AddBlock = memo(function AddBlock({ allowed, isNested, act }: { allowed: BlockView[]; isNested: boolean; act: Card["act"] }) {
-  const [type, setType] = useState(allowed[0]?.type ?? "");
-  const picked = allowed.find((b) => b.type === type);
-  const byCategory = useMemo(() => {
-    const m = new Map<string, BlockView[]>();
-    for (const b of allowed) {
-      const cat = b.category || "Other";
-      const arr = m.get(cat) ?? [];
-      arr.push(b);
-      m.set(cat, arr);
-    }
-    return [...m.entries()];
-  }, [allowed]);
-
-  return (
-    <div className={`flex flex-wrap items-center gap-2 ${isNested ? "mt-3" : "mt-4"}`}>
-      <Select className="w-auto min-w-48" name="block-type" value={type} onChange={(v) => setType(String(v ?? ""))}>
-        <Select.Trigger>
-          <Select.Value />
-          <Select.Indicator />
-        </Select.Trigger>
-        <Select.Popover>
-          <ListBox>
-            {byCategory.map(([cat, list]) => (
-              <ListBox.Section key={cat}>
-                <Header>{cat}</Header>
-                {list.map((b) => (
-                  <ListBox.Item key={b.type} id={b.type} textValue={b.label}>
-                    {b.label}
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                ))}
-              </ListBox.Section>
-            ))}
-          </ListBox>
-        </Select.Popover>
-      </Select>
-      <Button type="button" size="sm" variant="secondary" onPress={() => act.current.add(type)}>
-        <PlusIcon className="size-4" />
-        Add block
-      </Button>
-      {picked?.description && <span className="text-xs text-muted">{picked.description}</span>}
-    </div>
-  );
-});
 
 export function StreamEditor({
   allowed,
@@ -405,14 +105,6 @@ export function StreamEditor({
     }
   }, [uids, dragUid]);
 
-  useLayoutEffect(() => {
-    const el = floatRef.current;
-    const s = dragStart.current;
-    const p = dragPos.current;
-    if (!el || !s || !p) return;
-    el.style.transform = `translate3d(${p.x - s.dx}px, ${p.y - s.dy}px, 0)`;
-  });
-
   const add = (type: string) => {
     const view = allowed.find((b) => b.type === type);
     if (!view) return;
@@ -435,12 +127,7 @@ export function StreamEditor({
     const to = from + by;
     if (from === -1 || to < 0 || to >= uids.length) return;
     rememberPlaces();
-    const moved = <T,>(list: T[]) => {
-      const next = [...list];
-      next.splice(to, 0, ...next.splice(from, 1));
-      return next;
-    };
-    send(moved(known.items), moved(uids));
+    send(moved(known.items, from, to), moved(uids, from, to));
   };
 
   const changeOne = (uid: number, value: unknown) =>
@@ -455,9 +142,7 @@ export function StreamEditor({
     if (dragUid === null) return;
     const started = dragStart.current;
     if (!started) return;
-    const uidsNow = uidsRef.current;
-    const itemsNow = itemsRef.current;
-    const k = uidsNow.indexOf(dragUid);
+    const k = uidsRef.current.indexOf(dragUid);
     if (k === -1) return;
     const y = clientY + started.cy + window.scrollY;
     // The middles of the other cards, in list order. The free slot is between k-1 and k.
@@ -471,13 +156,9 @@ export function StreamEditor({
     for (const m of mids) if (y >= m) p++;
     if (p > k && y < mids[k] + SNAP_MARGIN) return; // not far enough down yet
     if (p < k && y > mids[k - 1] - SNAP_MARGIN) return; // not far enough up yet
-    const without = uidsNow.filter((x) => x !== dragUid);
-    const at = Math.max(0, Math.min(p, without.length));
-    const next = [...without];
-    next.splice(at, 0, dragUid);
-    if (next.join(",") === uidsNow.join(",")) return; // already there
+    if (p === k) return; // already there
     rememberPlaces();
-    send(next.map((uid) => itemsNow[uidsNow.indexOf(uid)]), next);
+    send(moved(itemsRef.current, k, p), moved(uidsRef.current, k, p));
   };
 
   const placeFloat = () => {
@@ -487,6 +168,7 @@ export function StreamEditor({
     if (!el || !s || !p) return;
     el.style.transform = `translate3d(${p.x - s.dx}px, ${p.y - s.dy}px, 0)`;
   };
+  useLayoutEffect(placeFloat);
 
   const endDrag = (commit: boolean) => {
     dragStart.current = null;
@@ -658,4 +340,141 @@ export function StreamEditor({
       <AddBlock allowed={allowed} isNested={nested} act={act} />
     </div>
   );
+}
+
+type Card = {
+  uid: number;
+  item: StreamItem;
+  act: {
+    current: {
+      itemOf: (uid: number) => StreamItem | undefined;
+      add: (type: string) => void;
+      move: (uid: number, by: number) => void;
+      remove: (uid: number) => void;
+      toggle: (uid: number) => void;
+      change: (uid: number, value: unknown) => void;
+    };
+  };
+};
+
+// Memoized, as is CardBody: a key in one block must not draw all the others again.
+const CardHeader = memo(function CardHeader({ uid, type, label, isFirst, isLast, isCollapsed, isDragging, act }: Omit<Card, "item"> & {
+  type: string;
+  label: string;
+  isFirst: boolean;
+  isLast: boolean;
+  isCollapsed: boolean;
+  isDragging: boolean;
+}) {
+  return (
+    <div
+      data-block-header
+      className={`flex items-center justify-between gap-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
+        isCollapsed ? "" : "mb-2"
+      }`}
+    >
+      <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+        <span
+          data-drag-grip
+          // Dragging must not select text.
+          onMouseDown={(e) => e.preventDefault()}
+          className={`grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded text-muted select-none ${isDragging ? "cursor-grabbing" : ""}`}
+          title="Drag to reorder"
+        >
+          <GripIcon className="size-4" />
+        </span>
+        <button
+          type="button"
+          onClick={() => act.current.toggle(uid)}
+          aria-expanded={!isCollapsed}
+          title={isCollapsed ? "Expand block" : "Collapse block"}
+          className="min-w-0 cursor-pointer truncate text-left hover:text-accent-soft-foreground"
+        >
+          {label}
+        </button>
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        <BlockActions read={() => ({ id: uid, label, type, value: act.current.itemOf(uid) })} />
+        <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
+        <IconAction label="Move down" icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />
+        <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} onPress={() => act.current.remove(uid)} />
+      </span>
+    </div>
+  );
+});
+
+const CardBody = memo(function CardBody({ uid, item, view, excludePageId, act }: Card & { view?: BlockView; excludePageId: number }) {
+  if (!view) return <p className="mt-2 text-xs text-danger-soft-foreground">Unknown block type “{item.type}”</p>;
+  return <BlockEditor view={view} value={item.value ?? initialBlockValue(view)} excludePageId={excludePageId} onChange={(value) => act.current.change(uid, value)} />;
+});
+
+const AddBlock = memo(function AddBlock({ allowed, isNested, act }: { allowed: BlockView[]; isNested: boolean; act: Card["act"] }) {
+  const [type, setType] = useState(allowed[0]?.type ?? "");
+  const picked = allowed.find((b) => b.type === type);
+  const byCategory = useMemo(() => {
+    const m = new Map<string, BlockView[]>();
+    for (const b of allowed) {
+      const cat = b.category || "Other";
+      const arr = m.get(cat) ?? [];
+      arr.push(b);
+      m.set(cat, arr);
+    }
+    return [...m.entries()];
+  }, [allowed]);
+
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${isNested ? "mt-3" : "mt-4"}`}>
+      <Select className="w-auto min-w-48" name="block-type" value={type} onChange={(v) => setType(String(v ?? ""))}>
+        <Select.Trigger>
+          <Select.Value />
+          <Select.Indicator />
+        </Select.Trigger>
+        <Select.Popover>
+          <ListBox>
+            {byCategory.map(([cat, list]) => (
+              <ListBox.Section key={cat}>
+                <Header>{cat}</Header>
+                {list.map((b) => (
+                  <ListBox.Item key={b.type} id={b.type} textValue={b.label}>
+                    {b.label}
+                    <ListBox.ItemIndicator />
+                  </ListBox.Item>
+                ))}
+              </ListBox.Section>
+            ))}
+          </ListBox>
+        </Select.Popover>
+      </Select>
+      <Button type="button" size="sm" variant="secondary" onPress={() => act.current.add(type)}>
+        <PlusIcon className="size-4" />
+        Add block
+      </Button>
+      {picked?.description && <span className="text-xs text-muted">{picked.description}</span>}
+    </div>
+  );
+});
+
+function moved<T>(list: T[], from: number, to: number): T[] {
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
+const topOf = (el: Element) => el.getBoundingClientRect().top + window.scrollY; // scrolling is not a move
+
+// slide moves a card from where it was drawn to its new place, also in the middle of another slide.
+function slide(el: Element, from: number) {
+  for (const running of el.getAnimations()) if (running.id === "slide") running.cancel();
+  const by = from - topOf(el);
+  if (Math.abs(by) > 0.5) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { id: "slide", duration: SLIDE_MS, easing: EASE });
+}
+
+function fadeOutCopyOf(card: HTMLElement) {
+  const { offsetLeft, offsetTop, offsetWidth, offsetParent } = card;
+  const copy = card.cloneNode(true) as HTMLElement;
+  copy.inert = true;
+  copy.removeAttribute("data-block-card");
+  copy.style.cssText = `position: absolute; left: ${offsetLeft}px; top: ${offsetTop}px; width: ${offsetWidth}px; margin: 0`;
+  offsetParent!.append(copy);
+  copy.animate([{}, { opacity: 0, transform: "translateY(-8px) scale(0.97)" }], { duration: EXIT_MS, easing: EASE }).onfinish = () => copy.remove();
 }

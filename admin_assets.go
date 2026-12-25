@@ -14,7 +14,7 @@ import (
 )
 
 // adminBootstrap is the first script on an admin page. It defines window.gotailAdmin and
-// queues the calls that scripts make until the SPA (frontend/src/extensions.tsx) repeats them.
+// queues the calls that scripts make until the SPA (frontend/src/extensions.ts) repeats them.
 const adminBootstrap = `(function () {
   var g = (window.gotailAdmin = window.gotailAdmin || {});
   g.version = 5;

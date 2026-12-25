@@ -4,7 +4,8 @@ import { fileSize } from "../format";
 import { ExternalLinkIcon, FileIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { DocumentDetailData } from "../types";
-import { IconAction, MutedText } from "../ui";
+import { IconAction } from "../buttons";
+import { MutedText } from "../ui";
 
 // The editable fields include those that the project's Config.DocumentModel adds.
 export function DocumentDetailPage() {

@@ -3,14 +3,16 @@ import { Link } from "react-router-dom";
 import { Allowed, PERM, useCan } from "../auth";
 import { api } from "../api";
 import { fileSize } from "../format";
-import { RowActions } from "../extension-actions";
+import { RowActions } from "../action-buttons";
 import { useDocumentTitle } from "../hooks";
 import { ExternalLinkIcon, GridIcon, ImageIcon, ListIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
-import { useToast } from "../toast";
+import { toast } from "../toast";
 import type { MediaImage } from "../types";
-import { DeleteAction, EmptyState, FailureBanner, IconAction, LinkButton, MutedText, PageHeader, Thumbnail } from "../ui";
+import { DeleteAction } from "../confirm";
+import { EmptyState, FailureBanner, MutedText, PageHeader, Thumbnail } from "../ui";
+import { IconAction, TextLink } from "../buttons";
 import { UploadPanel } from "../upload";
 
 const VIEW = "gotail.images";
@@ -18,7 +20,6 @@ const VIEW = "gotail.images";
 export function MediaListPage() {
   const list = useSearchList<{ images: MediaImage[]; total: number }>("/media", "images");
   const { data, failure, q, total } = list;
-  const toast = useToast();
   const canEdit = useCan()(PERM.mediaEdit);
   const [view, setView] = useState(() => localStorage.getItem(VIEW) ?? "grid");
   useDocumentTitle("Images");
@@ -103,9 +104,9 @@ export function MediaListPage() {
                 title: "Title",
                 names: true,
                 cell: (img) => (
-                  <LinkButton to={`/media/${img.id}`} className="font-medium">
+                  <TextLink to={`/media/${img.id}`} className="font-medium">
                     {img.title}
-                  </LinkButton>
+                  </TextLink>
                 ),
               },
               {

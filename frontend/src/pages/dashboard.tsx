@@ -1,14 +1,14 @@
 import { PERM, useAuth, useCan } from "../auth";
 import { StatCard, typeIcon } from "../cards";
-import { ExtensionCards, Slot } from "../extensions";
-import { formatDateTime, parseServerTime, timeAgo } from "../format";
+import { ExtensionCards, Slot } from "../extension-hosts";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { FileIcon, HistoryIcon, ImageIcon, PagesIcon, SnippetIcon } from "../icons";
 import { ListTable } from "../list";
 import { useApiQuery } from "../query";
 import { useReviews } from "../review";
 import type { PageRow, Review, TypeEntry } from "../types";
-import { ActionButton, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader, PageStatus, SectionTitle } from "../ui";
+import { ButtonLink, TextLink } from "../buttons";
+import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus, SectionTitle, When } from "../ui";
 
 type Edit = { edited_by: string; edited_at: string };
 type EditedEntry = Edit & { title: string; url: string; type_label: string };
@@ -18,7 +18,7 @@ type Dash = { live_pages?: number; images?: number; documents?: number; edited?:
 
 const lastEdit = [
   { title: "Edited by", className: "text-muted", cell: (row: Edit) => row.edited_by },
-  { title: "When", className: "text-muted", cell: (row: Edit) => <span title={formatDateTime(parseServerTime(row.edited_at))}>{timeAgo(parseServerTime(row.edited_at))}</span> },
+  { title: "When", className: "text-muted", cell: (row: Edit) => <When at={row.edited_at} /> },
 ];
 
 export function DashboardPage() {
@@ -60,7 +60,7 @@ export function DashboardPage() {
         <section className="mb-8">
           <SectionTitle>Recently edited</SectionTitle>
           {data?.edited?.length === 0 ? (
-            <EmptyState icon={<HistoryIcon className="size-5" />} title="Nothing has been edited yet" description="The pages that somebody saved last are listed here." action={<ActionButton to="/pages" variant="outline">Go to pages</ActionButton>} />
+            <EmptyState icon={<HistoryIcon className="size-5" />} title="Nothing has been edited yet" description="The pages that somebody saved last are listed here." action={<ButtonLink to="/pages" variant="outline">Go to pages</ButtonLink>} />
           ) : (
             <ListTable
               label="Recently edited pages"
@@ -71,9 +71,9 @@ export function DashboardPage() {
                 {
                   title: "Title",
                   cell: (p) => (
-                    <LinkButton to={`/pages/${p.id}`} className="font-medium">
+                    <TextLink to={`/pages/${p.id}`} className="font-medium">
                       {p.title || "(untitled)"}
-                    </LinkButton>
+                    </TextLink>
                   ),
                 },
                 { title: "Status", cell: (p) => <PageStatus live={p.live} changed={p.has_unpublished_changes} /> },
@@ -95,9 +95,9 @@ export function DashboardPage() {
               {
                 title: "Name",
                 cell: (e) => (
-                  <LinkButton to={e.url} className="font-medium">
+                  <TextLink to={e.url} className="font-medium">
                     {e.title || "(untitled)"}
-                  </LinkButton>
+                  </TextLink>
                 ),
               },
               { title: "Kind", className: "text-muted", cell: (e) => e.type_label },
@@ -132,21 +132,21 @@ function ReviewList({ title, rows, who, by, words, at, open }: {
             title: "Title",
             cell: (p) => (
               <>
-                <LinkButton to={`/pages/${p.id}`} className="font-medium">
+                <TextLink to={`/pages/${p.id}`} className="font-medium">
                   {p.title || "(untitled)"}
-                </LinkButton>
+                </TextLink>
                 {p.location && <MutedText className="block text-xs">{p.location}</MutedText>}
               </>
             ),
           },
           { title: who, className: "text-muted", cell: (p) => by(p.request) },
           { title: "Note", className: "text-muted", cell: (p) => words(p.request) && <span className="line-clamp-2 break-words">{words(p.request)}</span> },
-          { title: "When", className: "whitespace-nowrap text-muted", cell: (p) => <span title={formatDateTime(parseServerTime(at(p.request) ?? ""))}>{timeAgo(parseServerTime(at(p.request) ?? ""))}</span> },
+          { title: "When", className: "whitespace-nowrap text-muted", cell: (p) => <When at={at(p.request)} /> },
         ]}
         actions={(p) => (
-          <ActionButton to={`/pages/${p.id}`} variant="outline">
+          <ButtonLink to={`/pages/${p.id}`} variant="outline">
             {open}
-          </ActionButton>
+          </ButtonLink>
         )}
       />
     </section>

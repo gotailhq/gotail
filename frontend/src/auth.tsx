@@ -1,11 +1,11 @@
 // The signed-in account. The session is a cookie of the Go server, and /admin/api/me
 // answers with the account and its permissions.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { ApiError, api, setMaxUpload } from "./api";
 import { waitForAnswers } from "./opening";
-import { queryClient, useApiQuery } from "./query";
+import { apiKey, queryClient, useApiQuery } from "./query";
 
 export type User = {
   id: number;
@@ -27,13 +27,12 @@ function shellSiteName(): string {
   return document.querySelector('meta[name="gotail-site"]')?.getAttribute("content")?.trim() ?? "";
 }
 
-type AuthState = { user: User | null; siteName: string; hasPages: boolean; loading: boolean; failure: Error | null };
+type Auth = { user: User | null; siteName: string; hasPages: boolean; loading: boolean; failure: Error | null };
 
-// refresh asks /me again. Without it RequireAuth would send a user who has just signed in
-// back to /login.
-type AuthValue = AuthState & { refresh: () => Promise<void> };
+const AuthContext = createContext<Auth>({ user: null, siteName: "", hasPages: true, loading: true, failure: null });
 
-const AuthContext = createContext<AuthValue>({ user: null, siteName: "", hasPages: true, loading: true, failure: null, refresh: async () => {} });
+// askWhoIsIn asks /me again. Without it RequireAuth would send a user who has just signed in back to /login.
+export const askWhoIsIn = () => queryClient.invalidateQueries({ queryKey: apiKey("/me") });
 
 export function useAuth() {
   return useContext(AuthContext);
@@ -93,11 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => setMaxUpload(me.data?.max_upload_size ?? 0), [me.data]);
 
-  const refresh = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: ["api", "/me"] });
-  }, []);
-
-  const state = useMemo<AuthState>(
+  const auth = useMemo<Auth>(
     () => ({
       user: me.data?.user ?? null,
       siteName: shellSiteName() || me.data?.site_name || "",
@@ -108,8 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [me.data, me.isPending, me.error]
   );
 
-  const value = useMemo<AuthValue>(() => ({ ...state, refresh }), [state, refresh]);
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={auth}>{children}</AuthContext.Provider>;
 }
 
 // RequireAuth sends visitors without a session to /login, and back here afterwards.

@@ -4,16 +4,21 @@ import { Button, Card } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
-import { ScopedForm } from "../extension-actions";
-import type { FormScope } from "../extensions";
+import { ScopedForm } from "../action-buttons";
+import type { FormScope } from "../actions";
 import { Field } from "../fields";
 import { joinPath, slugify } from "../format";
 import { useFieldValue, useFormState } from "../formstate";
-import { backTo, useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "../hooks";
+import { backTo } from "../list-address";
+import { useDocumentTitle, useFailure, useIsOpen } from "../hooks";
+import { useSaveShortcut, useUnsavedChanges } from "../unsaved";
 import { invalidateApi, useApiQuery } from "../query";
-import { useToast } from "../toast";
+import { toast } from "../toast";
 import type { Crumb, FieldView } from "../types";
-import { ActionButton, FormActionBar, FormSkeleton, LoadFailure, MutedText, PageHeader, SectionTitle, UnsavedChangesDialog } from "../ui";
+import { ButtonLink } from "../buttons";
+import { FormActionBar, FormSkeleton } from "../form-layout";
+import { LoadFailure, MutedText, PageHeader, SectionTitle } from "../ui";
+import { UnsavedChangesDialog } from "../confirm";
 
 type Form = { fields: FieldView[]; crumbs: Crumb[]; parent_url: string };
 
@@ -28,7 +33,6 @@ export function PageNewPage() {
   const form = useFormState(data?.fields ?? []);
   const [busy, setBusy] = useState(false);
   const nav = useNavigate();
-  const toast = useToast();
   const guard = useUnsavedChanges(() => form.dirty);
   const isOpen = useIsOpen();
   // The slug follows the title until the editor edits it themselves.
@@ -118,9 +122,9 @@ export function PageNewPage() {
             <Button type="submit" form="page-new-form" isPending={busy} isDisabled={!ready}>
               Create page
             </Button>
-            <ActionButton to={back} variant="outline">
+            <ButtonLink to={back} variant="outline">
               Cancel
-            </ActionButton>
+            </ButtonLink>
           </FormActionBar>
         </>
       )}

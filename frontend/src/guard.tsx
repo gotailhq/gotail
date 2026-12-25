@@ -1,7 +1,7 @@
 // Permission checks for whole screens. They only explain a refusal; the API is what
 // refuses the request (Go: requirePerm).
 
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { EmptyState, PageHeader } from "./ui";
@@ -50,17 +50,14 @@ export function NoAdminAccessPage() {
 }
 
 export function RequireAdminAccess({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth();
-  if (loading) return null;
+  const { user } = useAuth();
   if (user && !hasPermission(user, PERM.adminAccess)) return <NoAdminAccessPage />;
   return children;
 }
 
-export function ForbiddenPage({ perm }: { perm?: string }) {
+export function ForbiddenPage({ perm }: { perm: string }) {
   const { user } = useAuth();
   useDocumentTitle("No access");
-
-  const what = perm ? reasons[perm] : undefined;
 
   return (
     <div>
@@ -70,7 +67,7 @@ export function ForbiddenPage({ perm }: { perm?: string }) {
         title="You do not have access to this section"
         description={
           <>
-            {what ? `Your group does not allow ${what}. ` : "Your group does not allow this. "}
+            Your group does not allow {reasons[perm] ?? "this"}.{" "}
             Ask an account manager to grant your group the permission, or to move you to another group.
           </>
         }
@@ -96,9 +93,8 @@ export function ForbiddenPage({ perm }: { perm?: string }) {
 }
 
 export function RequirePermission({ perm, children }: { perm: string; children: ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user } = useAuth();
   const can = useCan();
-  if (loading) return null;
   if (can(perm)) return children;
   return hasPermission(user, perm) ? <NotFoundPage /> : <ForbiddenPage perm={perm} />;
 }

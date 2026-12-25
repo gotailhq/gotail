@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Alert, Button, Checkbox, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
-import { AuthLayout, PasswordField } from "../ui";
-import { useAuth } from "../auth";
+import { AuthLayout, PasswordField } from "../sign-in-layout";
+import { askWhoIsIn, useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
 
 // Mirrors RememberedSessionTTL in core/auth/session.go: change both together.
@@ -30,7 +30,7 @@ export function LoginPage() {
   const loc = useLocation();
   const from = (loc.state as { from?: string } | null)?.from ?? "/";
   const next = siteAddress(loc.search);
-  const { refresh, siteName, user, loading } = useAuth();
+  const { siteName, user, loading } = useAuth();
   useDocumentTitle("Sign in");
 
   // Wait for the session, so that the form does not flash before the redirect.
@@ -47,8 +47,8 @@ export function LoginPage() {
       await api.post("/login", { email, password, remember: remember ? "1" : "" });
       localStorage.setItem(REMEMBER, remember ? "1" : "");
       if (next) return window.location.replace(next);
-      // Refresh first: RequireAuth would still see no user and go back to /login.
-      await refresh();
+      // First, or RequireAuth would still see no user and go back to /login.
+      await askWhoIsIn();
       nav(from, { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");

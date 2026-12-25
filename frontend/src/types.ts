@@ -4,8 +4,6 @@ export type Option = { value: string; label: string; selected?: boolean };
 
 // Block descriptions (Go: core/streamfield/describe.go).
 
-export type BlockOption = { value: string; label: string };
-
 export type BlockField = {
   name: string;
   label: string;
@@ -23,7 +21,7 @@ export type BlockView = {
   description?: string;
   category?: string;
   kind: string; // which editor to show; the Go BlockView lists them
-  options?: BlockOption[];
+  options?: Option[];
   fields?: BlockField[]; // kind == "struct"
   allowed?: BlockView[]; // kind == "stream"
   snippet_types?: string[]; // kind == "snippet_chooser": the registered snippet table(s)

@@ -2,13 +2,16 @@ import { Chip } from "@heroui/react";
 import { Allowed, PERM } from "../auth";
 import { api } from "../api";
 import { CHOOSER_PER_PAGE } from "../blocks/chooserdata";
-import { RowActions } from "../extension-actions";
-import { useDocumentTitle, useFailure, useListSearch } from "../hooks";
+import { RowActions } from "../action-buttons";
+import { useDocumentTitle, useFailure } from "../hooks";
+import { useListSearch } from "../list-address";
 import { LinkIcon, PlusIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
-import { useToast } from "../toast";
-import { ActionButton, DeleteAction, EmptyState, FailureBanner, LinkButton, MutedText, PageHeader } from "../ui";
+import { toast } from "../toast";
+import { ButtonLink, TextLink } from "../buttons";
+import { DeleteAction } from "../confirm";
+import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
 
 // One row of the list (Go: redirectRow in admin/api_redirects.go).
 export type RedirectRow = {
@@ -29,7 +32,6 @@ export type RedirectRow = {
 };
 
 export function RedirectsPage() {
-  const toast = useToast();
   useDocumentTitle("Redirects");
   const { data, error, refetch } = useApiQuery<{ redirects: RedirectRow[] }>("/redirects");
   const failure = useFailure(error, "Failed to load redirects");
@@ -50,9 +52,9 @@ export function RedirectsPage() {
 
   const newRedirect = (
     <Allowed perm={PERM.settingsEdit}>
-      <ActionButton to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
+      <ButtonLink to="/settings/redirects/new" icon={<PlusIcon className="size-4" />}>
         New redirect
-      </ActionButton>
+      </ButtonLink>
     </Allowed>
   );
   return (
@@ -86,9 +88,9 @@ export function RedirectsPage() {
                 title: "Old path",
                 cell: (r) => (
                   <>
-                    <LinkButton to={`/settings/redirects/${r.id}`} className="font-mono break-all">
+                    <TextLink to={`/settings/redirects/${r.id}`} className="font-mono break-all">
                       {r.old_path}
-                    </LinkButton>
+                    </TextLink>
                     {showSite && <MutedText className="block text-xs">{r.hostname || "A site that no longer exists"}</MutedText>}
                   </>
                 ),

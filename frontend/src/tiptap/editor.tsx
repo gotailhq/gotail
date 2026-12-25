@@ -11,7 +11,7 @@ import {
   BoldIcon, ChevronsRightIcon, CodeIcon, EraserIcon, ExternalLinkIcon, ImageIcon, ItalicIcon, LinkIcon, ListIcon, NumberedListIcon, PencilIcon,
   QuoteIcon, RedoIcon, RuleIcon, StrikeIcon, TableIcon, TrashIcon, UnderlineIcon, UndoIcon,
 } from "../icons";
-import { IconAction } from "../ui";
+import { IconAction } from "../buttons";
 import { Text } from "./text";
 
 export const editor: RichTextEditorSpec = {

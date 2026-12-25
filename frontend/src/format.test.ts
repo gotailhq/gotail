@@ -5,7 +5,6 @@ import {
   humanizeContentType,
   initials,
   joinPath,
-  parseServerTime,
   slugify,
   timeAgo,
   titleFromFile,
@@ -36,16 +35,6 @@ describe("a time of the server", () => {
   it("is shown in the reader's own zone", () => {
     expect(formatDateTime("2026-03-14T09:05:00Z")).toMatch(/14.*2026.*11:05/);
     expect(formatDateTime("no date")).toBe("no date");
-  });
-
-  it.each([
-    ["2026-03-14T09:00:00", "2026-03-14T09:00:00Z"],
-    ["2026-03-14T09:00:00Z", "2026-03-14T09:00:00Z"],
-    ["2026-03-14T09:00:00+02:00", "2026-03-14T09:00:00+02:00"],
-    ["2026-03-14T09:00:00-0500", "2026-03-14T09:00:00-0500"],
-    ["", ""],
-  ])("without a zone counts as UTC: %s", (time, utc) => {
-    expect(parseServerTime(time)).toBe(utc);
   });
 });
 
