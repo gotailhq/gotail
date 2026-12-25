@@ -742,8 +742,11 @@ func TestPageRequiredField(t *testing.T) {
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin, map[string]string{
 		"title": "Req Page", "slug": "req-page",
 	})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("empty headline should 400: %d %v", w.Code, out)
+	if w.Code != http.StatusOK {
+		t.Fatalf("a draft without a headline: %d %v", w.Code, out)
+	}
+	if w, out = doJSON(t, env, "POST", "/admin/api/pages/"+idStr+"/publish", env.admin, nil); w.Code != http.StatusBadRequest || out["error"] != "Headline is required." {
+		t.Fatalf("publishing it: %d %v", w.Code, out)
 	}
 
 	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+idStr, env.admin, map[string]string{

@@ -201,9 +201,7 @@ func TestPageSaveBlamesFields(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create required-field page: %d %v", w.Code, out)
 	}
-	w, out = doJSON(t, env, "PUT", "/admin/api/pages/"+fmt.Sprint(out["id"]), env.admin, map[string]string{
-		"title": "Reqs", "slug": "reqs", "headline": "",
-	})
+	w, out = doJSON(t, env, "POST", "/admin/api/pages/"+fmt.Sprint(out["id"])+"/publish", env.admin, nil)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("missing required field: %d %v", w.Code, out)
 	}

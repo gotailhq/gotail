@@ -54,6 +54,9 @@ func TestReviewWorkflow(t *testing.T) {
 		t.Helper()
 		return ok(session, "PUT", path, map[string]string{"title": "News", "slug": "news", "headline": headline, "rating": "1"})["version"].(string)
 	}
+	save(editor, "") // a draft may be unfinished
+	refused(editor, "POST", path+"/submit", map[string]string{}, http.StatusBadRequest, "Headline is required")
+	refused(moderator, "POST", path+"/publish", map[string]string{}, http.StatusBadRequest, "Headline is required")
 	save(editor, "First")
 	ok(editor, "POST", path+"/submit", map[string]string{"note": "Please look"})
 	refused(editor, "POST", path+"/submit", map[string]string{}, http.StatusBadRequest, "already")

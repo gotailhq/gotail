@@ -487,11 +487,8 @@ func TestPreviewOfAPageThatChoosesItsTemplate(t *testing.T) {
 	p.wantPreview(link, "slim Typed")
 
 	// Somebody saves it without a template. The link ends all the same when the edits are thrown away.
-	if w := p.ask("PUT", fmt.Sprintf("/admin/api/pages/%d", id), map[string]string{"title": "X", "slug": "x", "layout": ""}); w.Code != http.StatusBadRequest {
-		t.Fatalf("a text may be empty now: %d %s", w.Code, w.Body)
-	}
-	if err := p.DB().Exec("UPDATE news_layouts SET layout = ''").Error; err != nil {
-		t.Fatal(err)
+	if w := p.ask("PUT", fmt.Sprintf("/admin/api/pages/%d", id), map[string]string{"title": "X", "slug": "x", "layout": ""}); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
 	}
 	if w := p.ask("PUT", fmt.Sprintf("/admin/api/pages/%d/preview?version=before", id), map[string]string{}); w.Code != http.StatusPreconditionFailed {
 		t.Errorf("throwing the edits away: %d %s", w.Code, w.Body)

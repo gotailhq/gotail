@@ -160,7 +160,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := bindForm(obj, vals, nil, false)
+	err := setFields(obj, vals, nil) // a draft may be unfinished: publishing asks for what is missing
 	if err == nil {
 		err = s.mayRename(r, b, slug)
 	}
