@@ -1,10 +1,9 @@
 // The control for one FieldView, the API's description of a form field.
 
 import { memo, useMemo, useRef, type ReactNode } from "react";
-import { Description, Input, Label, Select, Switch, TextArea, TextField } from "@heroui/react";
+import { Description, Label, Select } from "@heroui/react";
 import { useFieldValue, type FormState } from "./formstate";
 import type { BlockView, FieldView } from "./types";
-import { DateControl, NumberControl } from "./lazy-controls";
 import { MediaChooser } from "./blocks/media-chooser";
 import { PageChooser } from "./blocks/page-chooser";
 import { SnippetChooser } from "./blocks/snippet-chooser";
@@ -12,7 +11,8 @@ import { StreamEditor } from "./blocks/stream-editor";
 import { ReadOnly, RichTextEditor } from "./blocks/richtext";
 import { parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks/streamfield";
 import { ExtensionEditor, useFieldEditor } from "./extension-hosts";
-import { LengthHint, SelectList } from "./form-layout";
+import { SelectList } from "./form-layout";
+import { ValueControl } from "./value-control";
 
 export type FieldSection = { title: string; fields: FieldView[] };
 
@@ -83,7 +83,6 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
     </>
   );
   const help = field.help_text ? <Description>{field.help_text}</Description> : null;
-  const room = <LengthHint text={value} max={field.max_length} />;
   // The hint goes outside the control: a react-aria Text without a slot throws inside a
   // TextField or a Select.
   const withHint = (control: ReactNode) => (hint ? <div>{control}{hint}</div> : control);
@@ -120,20 +119,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
         </Select>
       );
     case "checkbox":
-      return (
-        <div>
-          <Switch isSelected={value === "1"} onChange={(isOn) => set(isOn ? "1" : "")}>
-            <Switch.Content>
-              <Switch.Control>
-                <Switch.Thumb />
-              </Switch.Control>
-              {field.label}
-            </Switch.Content>
-          </Switch>
-          {help}
-          {hint}
-        </div>
-      );
+      return withHint(<ValueControl kind="checkbox" value={value === "1"} onChange={(isOn) => set(isOn ? "1" : "")} label={field.label} help={help} />);
     case "stream":
       return labelled(<StreamField allowed={field.allowed_blocks ?? []} value={value} onChange={set} excludePageId={form.excludePageId} />);
     case "rich_text":
@@ -148,21 +134,10 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
       const type = field.snippet_table ?? "";
       return labelled(<SnippetChooser value={{ type, id: Number(value) }} types={[type]} onChange={(_, id) => set(String(id))} />);
     }
-    case "textarea":
-      return withHint(
-        <TextField className="w-full" name={field.name} value={value} onChange={set}>
-          <Label>{labelText}</Label>
-          <TextArea rows={5} />
-          {help}
-          {room}
-        </TextField>
-      );
     case "number":
-      return withHint(
-        <NumberControl value={value} onChange={(n) => set(n == null ? "" : String(n))} min={field.min} max={field.max} step={field.step} label={<Label>{labelText}</Label>} help={help} />
-      );
+      return withHint(<ValueControl kind="number" value={value} onChange={(n) => set(n == null ? "" : String(n))} limits={field} label={labelText} help={help} />);
     case "datetime":
-      return withHint(<DateControl mode={field.date_mode ?? "datetime"} value={value} onChange={set} label={<Label>{labelText}</Label>} help={help} />);
+      return withHint(<ValueControl kind={field.date_mode ?? "datetime"} value={value} onChange={set} label={labelText} help={help} />);
     case "file":
       // A native input, because HeroUI's TextField does not expose the chosen file.
       return labelled(
@@ -172,16 +147,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
           onChange={(e) => set(e.target.files?.[0]?.name ?? "")}
         />
       );
-    default: // text, email, password
-      return withHint(
-        <TextField className="w-full" name={field.name} type={field.kind === "email" || field.kind === "password" ? field.kind : "text"} value={value} onChange={set}>
-          <Label>{labelText}</Label>
-          {/* On an account form Chrome would fill in the signed-in admin's saved password, and saving would set it
-              on the account being edited. It ignores "off" on a password input, but not "new-password". */}
-          <Input autoComplete={field.kind === "password" ? "new-password" : "off"} />
-          {help}
-          {room}
-        </TextField>
-      );
+    default: // text, textarea, email, password
+      return withHint(<ValueControl kind={field.kind} name={field.name} value={value} onChange={set} limits={field} label={labelText} help={help} />);
   }
 }

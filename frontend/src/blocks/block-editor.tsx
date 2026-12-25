@@ -1,9 +1,8 @@
-// The editor of one block, by its kind.
+// The editor of one block, or of a field inside one, by its kind.
 
 import { Checkbox, Input, Label, Select } from "@heroui/react";
 import { MediaChooser } from "./media-chooser";
 import { PageChooser } from "./page-chooser";
-import { PrimitiveEditor } from "./primitives";
 import { RawJsonEditor } from "./rawjson";
 import { RichTextEditor } from "./richtext";
 import { SnippetChooser } from "./snippet-chooser";
@@ -13,39 +12,38 @@ import { ExtensionEditor, useBlockEditor } from "../extension-hosts";
 import { SelectList, Tick } from "../form-layout";
 import { useLatest } from "../hooks";
 import type { BlockField, BlockView } from "../types";
+import { VALUE_KINDS, ValueControl } from "../value-control";
 
-// BlockEditor picks the editor by view.kind. excludePageId is the page being edited, which
-// page choosers must not offer.
-export function BlockEditor({
-  view,
-  value,
-  onChange,
-  excludePageId = 0,
-}: {
+type Props = {
   view: BlockView;
   value: any;
   onChange: (v: any) => void;
-  excludePageId?: number;
-}) {
+  excludePageId?: number; // the page being edited, which page choosers must not offer
+};
+
+// BlockEditor picks the editor by view.kind. A field shows its label, which a block of its own
+// has in its head.
+export function BlockEditor({ isField = false, ...props }: Props & { isField?: boolean }) {
+  const { view, value, onChange } = props;
+  const custom = useBlockEditor(view.type);
+  if (!custom && VALUE_KINDS.includes(view.kind)) {
+    return <ValueControl kind={view.kind} value={value} onChange={onChange} limits={view} {...(isField ? { label: view.label } : { title: view.label })} />;
+  }
+  const editor = custom ? <ExtensionEditor spec={custom} value={value} onChange={onChange} /> : <KindEditor {...props} />;
+  if (!isField) return editor;
+  return (
+    <div>
+      <Label className="block text-sm font-medium">{view.label}</Label>
+      {editor}
+    </div>
+  );
+}
+
+function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
   const v = value ?? {};
   const newest = useLatest(v);
   const setPart = (part: Record<string, any>) => onChange((newest.current = { ...newest.current, ...part }));
-  const custom = useBlockEditor(view.type);
-  if (custom) return <ExtensionEditor spec={custom} value={value} onChange={onChange} />;
-
   switch (view.kind) {
-    case "text":
-    case "email":
-    case "url":
-    case "regex":
-    case "textarea":
-    case "number":
-    case "decimal":
-    case "checkbox":
-    case "date":
-    case "time":
-    case "datetime":
-      return <PrimitiveEditor kind={view.kind} value={value} onChange={onChange} view={view} />;
     case "rich_text":
       return (
         <RichTextEditor html={typeof v === "string" ? v : ""} onChange={onChange} label={view.label} name="html" features={view.features} />
@@ -79,7 +77,7 @@ export function BlockEditor({
     case "multi_choice": {
       const values: string[] = Array.isArray(v) ? v : [];
       return (
-        <div className="mt-1 flex flex-wrap gap-3">
+        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2">
           {(view.options ?? []).map((o) => (
             <Checkbox key={o.value} isSelected={values.includes(o.value)} onChange={(b) => {
               const next = b ? [...values, o.value] : values.filter((x) => x !== o.value);
@@ -121,26 +119,18 @@ export function BlockEditor({
         />
       );
     case "struct":
-      const fieldValues = (view.fields ?? []).map((f: BlockField) => {
-        // Not the declared default: it is for new blocks, and is not what the site shows.
-        return v[f.name] ?? (f.block ? defaultBlockValue(f.block.kind) : undefined);
-      });
       return (
-        <div className="mt-1 space-y-3">
-          {(view.fields ?? []).map((f: BlockField, i: number) => (
-            <div key={f.name}>
-              <Label className="block text-sm font-medium">{f.label}</Label>
-              {f.kind ? (
-                <PrimitiveEditor kind={f.kind} value={fieldValues[i]} onChange={(nv) => setPart({ [f.name]: nv })} name={f.label} />
-              ) : f.block ? (
-                <BlockEditor
-                  view={{ ...f.block, label: f.label }}
-                  value={fieldValues[i]}
-                  onChange={(nv) => setPart({ [f.name]: nv })}
-                  excludePageId={excludePageId}
-                />
-              ) : null}
-            </div>
+        <div className="mt-1 space-y-4">
+          {(view.fields ?? []).map((f: BlockField) => (
+            <BlockEditor
+              key={f.name}
+              isField
+              view={{ ...(f.block ?? { type: "", kind: f.kind ?? "" }), label: f.label }}
+              // Not the declared default: it is for new blocks, and is not what the site shows.
+              value={v[f.name] ?? (f.block ? defaultBlockValue(f.block.kind) : undefined)}
+              onChange={(nv) => setPart({ [f.name]: nv })}
+              excludePageId={excludePageId}
+            />
           ))}
         </div>
       );
