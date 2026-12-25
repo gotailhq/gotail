@@ -9,8 +9,8 @@ import { ExternalLinkIcon, GridIcon, ImageIcon, ListIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { useToast } from "../toast";
-import { thumbURL, type MediaImage } from "../types";
-import { DeleteAction, EmptyState, FailureBanner, IconAction, LinkButton, MutedText, PageHeader } from "../ui";
+import type { MediaImage } from "../types";
+import { DeleteAction, EmptyState, FailureBanner, IconAction, LinkButton, MutedText, PageHeader, Thumbnail } from "../ui";
 import { UploadPanel } from "../upload";
 
 const VIEW = "gotail.images";
@@ -96,7 +96,7 @@ export function MediaListPage() {
                 title: "Preview",
                 leads: true,
                 cell: (img) => (
-                  <img src={thumbURL(img)} alt="" loading="lazy" className="size-10 rounded border border-border bg-surface-secondary object-cover" />
+                  <Thumbnail of={img} className="size-10 rounded border border-border bg-surface-secondary" />
                 ),
               },
               {
@@ -148,7 +148,7 @@ function ImageGrid({ images, error, nothing, actions }: { images?: MediaImage[];
       {images?.map((img) => (
         <li key={img.id} className="group overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
           <Link to={`/media/${img.id}`} className="block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus">
-            <img src={thumbURL(img)} alt="" loading="lazy" className="aspect-[4/3] w-full bg-surface-secondary object-cover transition-opacity group-hover:opacity-90" />
+            <Thumbnail of={img} className="aspect-[4/3] w-full bg-surface-secondary transition-opacity group-hover:opacity-90" />
             <span className="block truncate px-3 pt-2.5 text-sm font-medium">{img.title}</span>
           </Link>
           <div className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">

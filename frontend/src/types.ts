@@ -99,11 +99,8 @@ export type MediaImage = {
   mime: string;
   file_url: string;
   thumb_url: string;
+  position: string; // of the focal point, for object-position
 };
-
-export function thumbURL(img: { file_url: string; thumb_url?: string }): string {
-  return img.thumb_url || img.file_url;
-}
 
 export type MediaDocument = {
   id: number;

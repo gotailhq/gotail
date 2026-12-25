@@ -86,6 +86,13 @@ export class CMS {
     return `/snippets/${table}/${(await this.send("POST", `/snippets/${table}`, values)).id}`;
   }
 
+  // image uploads a picture and returns its path, such as "/media/5".
+  async image(name = "quay.png", buffer = PNG) {
+    const res = await this.request.post("api/media/upload", { multipart: { file: { name, mimeType: "image/png", buffer } } });
+    expect(res.ok(), await res.text()).toBe(true);
+    return `/media/${(await res.json()).image.id}`;
+  }
+
   async field(path: string, name: string): Promise<string> {
     const { fields } = await this.send("GET", path);
     return fields.find((f: { name: string }) => f.name === name)?.value ?? "";
@@ -93,6 +100,9 @@ export class CMS {
 }
 
 export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+// WIDE is 400 by 200 pixels.
+export const WIDE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAZAAAADIAQAAAADubopPAAAAOklEQVR42u3LIQEAAAwCMPpHISUZLu42v/QsiqIoiqIoiqIoiqIoiqIoiqIoiqIoiqIoiqIoiqL8lAEktPIYsNm1tAAAAABJRU5ErkJggg==", "base64");
 
 // parts is the value of an article's stream field.
 export const parts = (...items: { type: string; value: unknown }[]) => JSON.stringify({ items });

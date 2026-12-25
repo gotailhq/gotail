@@ -8,7 +8,7 @@ import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
 import { ListTable } from "../list";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { invalidateApi, useApiQuery } from "../query";
-import { FailureBanner, MutedText, PageStatus, Pager, SearchInput } from "../ui";
+import { FailureBanner, MutedText, PageStatus, Pager, SearchInput, Thumbnail } from "../ui";
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
@@ -66,9 +66,7 @@ function ChooserRow({
               : "border-border bg-surface hover:bg-surface-hover"
         }`}
       >
-        {item.thumbnail && (
-          <img src={item.thumbnail} alt="" loading="lazy" className="size-10 shrink-0 rounded-md object-cover" />
-        )}
+        {item.thumbnail && <Thumbnail of={item.thumbnail} className="size-10 shrink-0 rounded-md" />}
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-sm font-medium ${unchoosable ? "" : "text-text"}`}>
             {item.title || `${noun} #${item.id}`}

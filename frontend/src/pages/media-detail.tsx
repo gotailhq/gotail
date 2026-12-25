@@ -1,7 +1,9 @@
 import { useParams } from "react-router-dom";
 import { Card } from "@heroui/react";
 import { PERM, useCan } from "../auth";
+import { FocalPointPicker } from "../focal-point";
 import { fileSize } from "../format";
+import type { FormState } from "../formstate";
 import { ExternalLinkIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { MediaDetailData, MediaImage } from "../types";
@@ -30,7 +32,7 @@ export function MediaDetailPage() {
       target={{ resource: "media", label: () => record.form.values["title"] || "Image", type: image?.mime }}
       back="/media"
       heading="Details"
-      aside={image && <Preview image={image} />}
+      aside={image && <Preview image={image} form={record.form} />}
       deletionWarning={
         can(PERM.mediaDelete) && (
           <>
@@ -43,18 +45,14 @@ export function MediaDetailPage() {
   );
 }
 
-function Preview({ image }: { image: MediaImage }) {
+function Preview({ image, form }: { image: MediaImage; form: FormState }) {
   return (
     <Card>
       <Card.Header>
         <SectionTitle>Preview</SectionTitle>
       </Card.Header>
       <Card.Content className="space-y-3">
-        <img
-          src={image.file_url}
-          alt={image.alt_text ?? ""}
-          className="max-h-[60dvh] w-full rounded-lg border border-border bg-surface-secondary object-contain"
-        />
+        <FocalPointPicker image={image} form={form} />
         <div className="flex items-center justify-between gap-2" title={image.file_url}>
           <div className="min-w-0">
             <p className="text-sm font-medium">Stored file</p>

@@ -7,6 +7,7 @@ import { useCan } from "./auth";
 import { FormActions, ScopedForm } from "./extension-actions";
 import type { ActionResource, FormScope } from "./extensions";
 import { Field, fieldSections } from "./fields";
+import { FOCAL_POINT } from "./focal-point";
 import { backTo, useDocumentTitle, useFailure, useIsOpen, useSaveShortcut, useUnsavedChanges } from "./hooks";
 import { TrashIcon } from "./icons";
 import { Asked, OthersNotice, useShared } from "./parallel";
@@ -137,7 +138,7 @@ export function RecordScreen({
   const nav = useNavigate();
   useDocumentTitle(title);
 
-  const sections = fieldSections(data?.fields ?? []);
+  const sections = fieldSections((data?.fields ?? []).filter((f) => f.kind !== FOCAL_POINT)); // that is on the picture
   const scope: FormScope = {
     resource: target.resource,
     form,
@@ -182,7 +183,7 @@ export function RecordScreen({
             {intro}
             {aside ? (
               // Beside the form, as with pages. On a phone it comes first.
-              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,48rem)_minmax(22rem,1fr)]">
+              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,48rem)_minmax(22rem,1fr)]">
                 {card}
                 <div className="max-lg:order-first lg:sticky lg:top-6">{aside}</div>
               </div>

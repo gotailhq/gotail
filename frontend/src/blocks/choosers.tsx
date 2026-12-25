@@ -10,7 +10,6 @@ import { Field } from "../fields";
 import { useFormState } from "../formstate";
 import { FormScopeContext, type FormScope } from "../extensions";
 import type { FieldView, MediaDocument, MediaImage, PageRow } from "../types";
-import { thumbURL } from "../types";
 import {
   documentItemPath,
   documentsPath,
@@ -33,7 +32,7 @@ import { useApiQuery } from "../query";
 import { ChooseModal } from "./chooser-modal";
 import { CloseIcon, FileIcon, PagesIcon, SnippetIcon, UploadIcon, WarningIcon } from "../icons";
 import { extOf, fileSize, titleFromFile } from "../format";
-import { IconAction, MutedText } from "../ui";
+import { IconAction, MutedText, Thumbnail, type Thumb } from "../ui";
 
 function ChooserCard({
   icon,
@@ -46,7 +45,7 @@ function ChooserCard({
   onClear,
 }: {
   icon: React.ReactNode;
-  thumbnail?: string;
+  thumbnail?: Thumb;
   title: string;
   gone?: string; // what was deleted, such as "image"
   subtitle?: string;
@@ -57,7 +56,7 @@ function ChooserCard({
   return (
     <div className="mt-1 flex items-center gap-3 rounded-lg border border-border bg-surface-secondary p-2.5">
       {thumbnail ? (
-        <img src={thumbnail} alt="" className="size-10 shrink-0 rounded-md object-cover" />
+        <Thumbnail of={thumbnail} className="size-10 shrink-0 rounded-md" />
       ) : (
         <span className={`grid size-10 shrink-0 place-items-center rounded-md bg-surface ${gone ? "text-danger-soft-foreground" : "text-muted"}`}>{gone ? <WarningIcon className="size-5" /> : icon}</span>
       )}
@@ -341,8 +340,6 @@ export const pagesToChoose = (limits: PageLimits): Choices => ({
   ),
 });
 
-type MediaChoice = { id: number; title: string; file_url: string; thumb_url?: string; width?: number; height?: number; size: number };
-
 export function MediaChooser({
   value,
   onChange,
@@ -361,27 +358,18 @@ export function MediaChooser({
   const { sel, isGone } = useSelected(
     value ? (isDoc ? documentItemPath(value) : mediaItemPath(value)) : "",
     PERM.mediaView,
-    (d: { images?: MediaImage[]; documents?: MediaDocument[] }): MediaChoice | null => d.documents?.[0] ?? d.images?.[0] ?? null
+    (d: { images?: MediaImage[]; documents?: MediaDocument[] }) => d.documents?.[0] ?? d.images?.[0] ?? null
   );
+  const image = isDoc ? undefined : (sel as MediaImage | undefined);
 
   return (
     <div>
       <ChooserCard
         icon={<FileIcon className="size-5" />}
-        thumbnail={isDoc || !sel ? undefined : thumbURL(sel)}
+        thumbnail={image}
         title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()}${noun.slice(1)} #${value}` : `No ${noun} chosen`}
         gone={isGone ? noun : undefined}
-        subtitle={
-          isDoc
-            ? sel
-              ? `${extOf(sel.file_url)} · ${fileSize(sel.size)}`
-              : undefined
-            : sel
-              ? sel.width
-                ? `${sel.width}×${sel.height}`
-                : undefined
-              : undefined
-        }
+        subtitle={image ? `${image.width}×${image.height}` : sel ? `${extOf(sel.file_url)} · ${fileSize(sel.size)}` : undefined}
         actionLabel={value ? `Change ${noun}` : `Choose ${noun}`}
         onOpen={() => setOpen(true)}
         onClear={value ? () => onChange(0) : undefined}
@@ -398,7 +386,7 @@ export function useMediaToChoose(kind: "image" | "document", formats?: string[])
     id: i.id,
     title: i.title || `${kind} #${i.id}`,
     subtitle: isDoc ? `${extOf(i.file_url)} · ${fileSize(i.size)}` : "width" in i && i.width ? `${i.width}×${i.height} · ${fileSize(i.size)}` : fileSize(i.size),
-    thumbnail: isDoc ? undefined : thumbURL(i),
+    thumbnail: isDoc ? undefined : (i as MediaImage),
   });
   return {
     noun: kind,

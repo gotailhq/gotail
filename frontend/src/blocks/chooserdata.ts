@@ -4,6 +4,7 @@ import { PERM, useCan } from "../auth";
 import type { PageRow, TypeEntry } from "../types";
 import { humanizeContentType } from "../format";
 import { useApiQuery } from "../query";
+import type { Thumb } from "../ui";
 
 export type PageChoice = { id: number; title: string; url?: string; live: boolean };
 export type SnippetRow = { id: number; label: string };
@@ -15,7 +16,7 @@ export type ChooserItem = {
   id: number;
   title: string;
   subtitle?: string;
-  thumbnail?: string;
+  thumbnail?: Thumb;
   // False greys the row instead of hiding it, because it may lead to rows that can be
   // chosen.
   selectable?: boolean;

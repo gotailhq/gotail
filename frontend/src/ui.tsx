@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Link, useHref, useLinkClickHandler, useNavigate } from "react-router-dom";
 import { Alert, AlertDialog, Button, Card, Chip, Focusable, Heading, InputGroup, Label, Link as HeroLink, Pagination, SearchField, TextField, Tooltip, TypographyRoot } from "@heroui/react";
 import type { Failure } from "./hooks";
-import type { Crumb } from "./types";
+import type { Crumb, MediaImage } from "./types";
 import { logo, mark, name as brandName } from "./brand";
 import { ApiError } from "./api";
 import { count } from "./format";
@@ -156,6 +156,13 @@ export function FormSection({ title, children }: { title: string; children: Reac
     </section>
   );
 }
+
+export type Thumb = Pick<MediaImage, "file_url" | "thumb_url" | "position">;
+
+// Thumbnail fills its box with an image, and keeps the focal point in view.
+export const Thumbnail = ({ of, className }: { of: Thumb; className: string }) => (
+  <img src={of.thumb_url || of.file_url} alt="" loading="lazy" className={`object-cover ${className}`} style={{ objectPosition: of.position }} />
+);
 
 export function MutedText({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (

@@ -45,11 +45,10 @@ test("images are shown as a grid or a list, and the choice stays", async ({ page
   await expect(card).toContainText("1×1");
 });
 
-test("an image is beside its form, as the preview of a page is, and above it on a phone", async ({ page, request }) => {
-  const upload = await request.post("api/media/upload", { multipart: { file: { name: "quay.png", mimeType: "image/png", buffer: PNG } } });
-  await page.goto(`./media/${(await upload.json()).image.id}`);
+test("an image is beside its form, as the preview of a page is, and above it on a phone", async ({ page, cms }) => {
+  await page.goto(`.${await cms.image()}`);
   const title = page.getByRole("textbox", { name: "Title" });
-  const picture = page.locator("#admin-main img");
+  const picture = page.locator("#admin-main img").first();
   await expect(title).toBeVisible();
   const [form, shown] = [(await title.boundingBox())!, (await picture.boundingBox())!];
   expect(shown.x).toBeGreaterThan(form.x + form.width);
