@@ -6,17 +6,18 @@ import {
   humanizeContentType,
   initials,
   joinPath,
+  relativeTime,
   slugify,
-  timeAgo,
   titleFromFile,
 } from "./format";
 
-describe("timeAgo", () => {
-  beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-09-19T12:00:00Z") }));
+describe("relativeTime", () => {
+  const now = new Date("2026-09-19T12:00:00Z");
+  beforeEach(() => void vi.useFakeTimers({ now }));
   afterEach(() => void vi.useRealTimers());
 
   it.each([
-    ["2026-09-19T12:00:30Z", "just now"],
+    ["2026-09-19T12:00:30Z", "just now"], // the clock of the server is ahead
     ["2026-09-19T11:59:01Z", "just now"],
     ["2026-09-19T11:59:00Z", "1 minute ago"],
     ["2026-09-19T11:01:00Z", "59 minutes ago"],
@@ -25,17 +26,78 @@ describe("timeAgo", () => {
     ["2026-09-18T12:00:00Z", "yesterday"],
     ["2026-09-17T12:00:00Z", "2 days ago"],
     ["2026-09-12T12:00:01Z", "6 days ago"],
-    ["2026-09-12T12:00:00Z", new Date(2026, 8, 12).toLocaleDateString()],
+    ["2026-09-12T12:00:00Z", "1 week ago"],
+    ["2026-08-19T12:00:00Z", "1 month ago"],
+    ["2025-09-18T12:00:00Z", "1 year ago"],
     ["no date", "no date"],
-  ])("says for %s: %s", (time, words) => {
-    expect(timeAgo(time)).toBe(words);
+  ])("says of what was at %s: %s", (time, words) => {
+    expect(relativeTime(time)).toBe(words);
+  });
+
+  it.each([
+    ["2026-09-19T11:00:00Z", "any moment now"],
+    ["2026-09-19T12:00:00Z", "any moment now"],
+    ["2026-09-19T12:00:01Z", "in less than a minute"],
+    ["2026-09-19T12:00:59Z", "in less than a minute"],
+    ["2026-09-19T12:01:00Z", "in 1 minute"],
+    ["2026-09-19T12:25:59Z", "in 25 minutes"],
+    ["2026-09-19T13:59:59Z", "in 119 minutes"], // "in 1 hour" would be far from right
+    ["2026-09-19T14:00:00Z", "in 2 hours"],
+    ["2026-09-19T15:59:59Z", "in 3 hours"],
+    ["2026-09-21T11:59:59Z", "in 47 hours"],
+    ["2026-09-21T12:00:00Z", "in 2 days"],
+    ["2026-10-03T11:59:59Z", "in 13 days"],
+    ["2026-10-03T12:00:00Z", "in 2 weeks"],
+    ["2026-10-24T12:00:00Z", "in 5 weeks"],
+    ["2026-11-19T12:59:00Z", "in 8 weeks"],
+    ["2026-11-19T13:00:00Z", "in 2 months"], // the clocks have changed in between
+    ["2026-12-19T12:59:00Z", "in 2 months"],
+    ["2026-12-19T13:00:00Z", "in 3 months"],
+    ["2027-09-19T12:00:00Z", "in 12 months"],
+    ["2095-09-18T12:00:00Z", "in 68 years"],
+    ["no date", "no date"],
+  ])("says of what is planned for %s: %s", (time, words) => {
+    expect(relativeTime(time, true)).toBe(words);
+  });
+
+  it("counts months as the calendar does", () => {
+    vi.setSystemTime(new Date(2027, 0, 31, 9));
+    const until = (month: number, day: number) => relativeTime(new Date(2027, month - 1, day, 9).toISOString(), true);
+    expect([until(3, 30), until(3, 31), until(4, 30), until(5, 31)]).toEqual(["in 8 weeks", "in 2 months", "in 2 months", "in 4 months"]);
+  });
+
+  it("never says that more time is left than there is", () => {
+    const minutes = { minute: 1, hour: 60, day: 24 * 60, week: 7 * 24 * 60 };
+    for (let left = 1; left < 59 * 24 * 60; left += 7) {
+      const [, n, unit] = relativeTime(new Date(+now + left * 60_000).toISOString(), true).match(/^in (\d+) (minute|hour|day|week)s?$/)!;
+      const said = Number(n) * minutes[unit as keyof typeof minutes];
+      expect(said).toBeLessThanOrEqual(left);
+      expect(said).toBeGreaterThan(left * 0.66);
+    }
   });
 });
 
 describe("a time of the server", () => {
+  afterEach(() => void vi.resetModules());
+
   it("is shown in the reader's own zone", () => {
     expect(formatDateTime("2026-03-14T09:05:00Z")).toMatch(/14.*2026.*11:05/);
     expect(formatDateTime("no date")).toBe("no date");
+  });
+
+  it.each([
+    ["en-GB", /^14 Mar 2026, 15:05$/],
+    ["en-US", /^Mar 14, 2026, 03:05\sPM$/],
+    ["uk-UA", /^14 Mar 2026, 15:05$/],
+    ["hi-IN", /^14 Mar 2026, 03:05\spm$/],
+  ])("is in English in a browser for %s, which only says how it counts the hours", async (locale, short) => {
+    const { DateTimeFormat } = Intl;
+    vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (of, options) {
+      return new DateTimeFormat(of ?? locale, options);
+    } as typeof DateTimeFormat);
+    const format = await import("./format");
+    vi.restoreAllMocks();
+    expect(format.formatDateTime("2026-03-14T13:05:00Z")).toMatch(short);
   });
 });
 

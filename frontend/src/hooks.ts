@@ -1,6 +1,6 @@
 // Small hooks that any screen may use.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError } from "./api";
 import { textOf } from "./blocks/streamfield";
 import { tabTitle } from "./brand";
@@ -96,5 +96,23 @@ export function usePoll(run: () => unknown, seconds: number) {
     return () => clearInterval(timer);
   }, [seconds]);
 }
+
+const looks = new Set<() => void>();
+let clock: ReturnType<typeof setInterval> | undefined;
+
+function watchClock(look: () => void) {
+  looks.add(look);
+  clock ??= setInterval(() => looks.forEach((look) => look()), 1000);
+  return () => {
+    looks.delete(look);
+    if (looks.size > 0) return;
+    clearInterval(clock);
+    clock = undefined;
+  };
+}
+
+// useClock returns what read makes of the time, and draws its component again only when that has changed. One clock
+// looks for all of them. It looks every second, so that nothing is late at the time itself or after the computer has slept.
+export const useClock = <T extends string | boolean>(read: () => T): T => useSyncExternalStore(watchClock, read);
 
 for (const kind of ["pointerdown", "pointermove", "keydown"]) window.addEventListener(kind, () => (lastInput = Date.now()), true);

@@ -1,16 +1,29 @@
-// Relative time for feeds and lists ("2 minutes ago", "yesterday", …).
-export function timeAgo(iso: string): string {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return iso;
-  const min = Math.floor((Date.now() - then) / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} minute${min === 1 ? "" : "s"} ago`;
-  const hrs = Math.floor(min / 60);
-  if (hrs < 24) return `${hrs} hour${hrs === 1 ? "" : "s"} ago`;
-  const days = Math.floor(hrs / 24);
-  if (days === 1) return "yesterday";
-  if (days < 7) return `${days} days ago`;
-  return new Date(then).toLocaleDateString();
+// monthsBetween counts whole months as the calendar does, because they are not of one length.
+function monthsBetween(from: Date, to: Date): number {
+  const months = (to.getFullYear() - from.getFullYear()) * 12 + to.getMonth() - from.getMonth();
+  const then = new Date(from);
+  then.setMonth(from.getMonth() + months);
+  return then > to ? months - 1 : months;
+}
+
+// relativeTime says how long ago something was ("just now", "2 minutes ago", "yesterday"), or how long it takes until
+// something that is planned ("in 3 hours"). That is never more than what is left, and at the time itself it is up to the
+// server. The caller says which of the two it is, because the clocks of the server and of this browser may differ.
+export function relativeTime(iso: string, isPlanned = false): string {
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) return iso;
+  const [from, to] = isPlanned ? [new Date(), then] : [then, new Date()];
+  if (isPlanned && from >= to) return "any moment now";
+  const minutes = Math.floor((to.getTime() - from.getTime()) / 60_000);
+  if (minutes < 1) return isPlanned ? "in less than a minute" : "just now";
+  const months = monthsBetween(from, to);
+  const days = Math.floor(minutes / (24 * 60));
+  const units = { year: Math.floor(months / 12), month: months, week: Math.floor(days / 7), day: days, hour: Math.floor(minutes / 60), minute: minutes };
+  const least = isPlanned ? 2 : 1; // "in 1 hour" would be far from right for almost two
+  const [unit, n] = Object.entries(units).find(([, n]) => n >= least) ?? ["minute", minutes];
+  const length = count(n, unit);
+  if (isPlanned) return `in ${length}`;
+  return length === "1 day" ? "yesterday" : `${length} ago`;
 }
 
 // daysLeft is how long something in the future is away. Only in its first hour it says the full
@@ -26,16 +39,21 @@ export function andList(words: string[], max = words.length): string {
   return new Intl.ListFormat("en").format(more > 0 ? [...words.slice(0, max), `${more} more`] : words);
 }
 
-// "2026-03-14T09:00:00Z" -> "14 Mar 2026, 09:00" (locale-aware, browser time).
+// Dates are in English, as the whole admin is. A browser in another language says only whether hours are counted to 12.
+const { locale, hourCycle } = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions();
+const english = locale.startsWith("en") ? locale : "en-GB";
+
+// "2026-03-14T07:00:00Z" -> "14 Mar 2026, 09:00", in the time of the browser.
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString(english, {
     day: "numeric",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle,
   });
 }
 

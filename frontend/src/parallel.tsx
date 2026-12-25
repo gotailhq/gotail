@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { Button } from "@heroui/react";
 import { ApiError } from "./api";
 import { ChangesDialog } from "./changes";
-import { andList, timeAgo } from "./format";
+import { andList, relativeTime } from "./format";
 import { useFormState, type FormState } from "./formstate";
 import { usePoll } from "./hooks";
 import { answerApi, stopApi, useApiQuery } from "./query";
@@ -131,7 +131,7 @@ export function OthersNotice({ others }: { others: Others }) {
           )
         }
       >
-        {newer ? `${news(newer, noun)}${newer.changed ? ` ${timeAgo(newer.changed.at)}` : ""}.` : `This ${noun} has been deleted, so your edits cannot be saved.`}
+        {newer ? `${news(newer, noun)}${newer.changed ? ` ${relativeTime(newer.changed.at)}` : ""}.` : `This ${noun} has been deleted, so your edits cannot be saved.`}
       </BarNotice>
       {newer && isAsking && (
         <ChangesDialog

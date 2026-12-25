@@ -5,8 +5,8 @@ import { Alert, Button, Chip, Heading, TypographyRoot } from "@heroui/react";
 import { Link } from "react-router-dom";
 import { ApiError } from "./api";
 import { ButtonLink } from "./buttons";
-import { formatDateTime, timeAgo } from "./format";
-import type { Failure } from "./hooks";
+import { formatDateTime, relativeTime } from "./format";
+import { useClock, type Failure } from "./hooks";
 import { ChevronRightIcon, CloseIcon, WarningIcon } from "./icons";
 import type { Crumb, MediaImage } from "./types";
 
@@ -186,8 +186,10 @@ export function PageStatus({ live, changed, review }: { live: boolean; changed?:
   );
 }
 
-// When says how long ago something was, and the time in its tooltip.
-export const When = ({ at = "" }: { at?: string }) => <span title={formatDateTime(at)}>{timeAgo(at)}</span>;
+// When says how long ago something was, or how long it takes until something that is planned. The time is in its tooltip.
+export function When({ at = "", isPlanned }: { at?: string; isPlanned?: boolean }) {
+  return <span className="whitespace-nowrap" title={formatDateTime(at)}>{useClock(() => relativeTime(at, isPlanned))}</span>;
+}
 
 export type Thumb = Pick<MediaImage, "file_url" | "thumb_url" | "position">;
 

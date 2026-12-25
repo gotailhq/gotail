@@ -4,7 +4,7 @@ import { Button, Checkbox, Chip } from "@heroui/react";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChangesDialog } from "../changes";
-import { formatDateTime, timeAgo } from "../format";
+import { formatDateTime, relativeTime } from "../format";
 import { useDocumentTitle, useIsOpen } from "../hooks";
 import { HistoryIcon } from "../icons";
 import { ListPager, ListTable, useSearchList } from "../list";
@@ -134,7 +134,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
                       {when(v)}
                       {v.id === newest && <Chip color="accent" variant="soft">Current</Chip>}
                     </span>
-                    <MutedText className="block text-xs">{[`#${v.id}`, v.comment || "Saved", timeAgo(v.created_at)].join(" · ")}</MutedText>
+                    <MutedText className="block text-xs">{[`#${v.id}`, v.comment || "Saved", relativeTime(v.created_at)].join(" · ")}</MutedText>
                   </>
                 ),
               },
