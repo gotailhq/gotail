@@ -35,7 +35,7 @@ type Story struct {
 }
 ```
 
-`page.BasePage` makes it a page: it has a title, an address, a draft and a history. Every other line is a field of your own. What else a field can be is in [Fields and tags](../../reference/fields-and-tags.md).
+`page.BasePage` makes it a page: it has a title, an address, a draft and a history. Every other line is a field of your own. What else a field can be is in [Fields and struct tags](../../reference/fields-and-tags.md).
 
 ## Tell GoTail about it
 

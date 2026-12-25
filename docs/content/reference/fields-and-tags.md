@@ -1,17 +1,17 @@
 ---
-title: Fields and tags
-description: Which Go type becomes which field in the admin, and the tags that change it.
+title: Fields and struct tags
+description: Which Go type becomes which field in the admin, and the struct tags that change it.
 layout: reference
 weight: 3
 also: types required optional validation
 thing: label
 things: [pencil, switch, frame, label, cog, clipboard]
 find:
-  label: Find a type or a tag
+  label: Find a type or a struct tag
   like: date, optional, picture
 ---
 
-Which Go type becomes which field in the admin, and the tags that change it. This is the same for page types, snippets, settings, and your own account, image and document models.
+Which Go type becomes which field in the admin, and the struct tags that change it. This is the same for page types, snippets, settings, and your own account, image and document models.
 
 ## Text
 
@@ -77,7 +77,15 @@ A list of blocks that editors put together. In a template: `{{.Body.HTML}}`. Whi
 
 ![Three blocks, two of them folded, and a button to add another.](pictures/fields/streamfield.webp)
 
-## Tags
+## Struct tags
+
+A struct tag is the text in backticks behind a field. Several of them stand side by side, with a space in between:
+
+```go
+type Contact struct {
+	Phone string `label:"Phone number" help:"With the country code."`
+}
+```
 
 ### label
 
@@ -123,7 +131,9 @@ What the editor of a rich text offers: only these, or with `gotail:"without=tabl
 
 ![A text editor with only two buttons, bold and link.](pictures/fields/features.webp)
 
-## GORM's tags
+## GORM's struct tags
+
+Some of what GORM reads for the database changes the field in the admin as well.
 
 ### type:text
 

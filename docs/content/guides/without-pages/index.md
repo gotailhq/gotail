@@ -126,7 +126,7 @@ These methods are optional as well:
 | `EditFields() []snippet.FieldGroup` | Groups of fields in the form, each with a title |
 | `Defaults() map[string]any` | What a new entry starts with |
 
-Which field gets which control is in [Fields and tags](../../reference/fields-and-tags.md). An entry can also have [blocks](../../guides/blocks.md).
+Which field gets which control is in [Fields and struct tags](../../reference/fields-and-tags.md). An entry can also have [blocks](../../guides/blocks.md).
 
 When an entry belongs to another one, as a product to its maker, write a `snippet.Ref` in place of the bare id. The column stays the same, but in the form it becomes a chooser, and the list shows the name:
 
