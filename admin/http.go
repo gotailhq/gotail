@@ -266,17 +266,19 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // clientIP is where a request came from, for the audit log. Anybody can write an X-Forwarded-For,
-// so only a proxy on this computer is believed, and only the address that it added itself.
+// so it only counts from this computer and from a private network, such as Docker's, where a proxy
+// may be, and there only the last address, which the proxy has added. Without a proxy, somebody
+// in that network can still write what they like.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
-	if near, err := netip.ParseAddr(host); err == nil && near.IsLoopback() {
+	if near, err := netip.ParseAddr(host); err == nil && (near.IsLoopback() || near.IsPrivate()) {
 		forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
 		last := strings.TrimSpace(forwarded[strings.LastIndexByte(forwarded, ',')+1:])
 		if visitor, err := netip.ParseAddr(last); err == nil {
-			return visitor.String()
+			return visitor.Unmap().WithZone("").String()
 		}
 	}
 	return host
