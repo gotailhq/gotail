@@ -58,7 +58,7 @@ var auditVerbs = map[string]string{
 	"create": "Created", "update": "Changed", "delete": "Deleted", "upload": "Uploaded",
 	"publish": "Published", "unpublish": "Unpublished", "move": "Moved",
 	"submit": "Asked for a review of", "withdraw": "Withdrew the review of", "approve": "Approved", "reject": "Sent back",
-	"restore": "Restored an earlier version of",
+	"restore": "Restored an earlier version of", "reorder": "Reordered",
 }
 
 // auditSummary words an action on an object, such as "Published page “Home”".
@@ -133,6 +133,7 @@ var routeActions = map[string]string{
 	"/admin/api/pages/{id}":                                      "page.update",
 	"/admin/api/pages/{id}/publish":                              "page.publish",
 	"/admin/api/pages/{id}/unpublish":                            "page.unpublish",
+	"/admin/api/pages/{id}/position":                             "page.reorder",
 	"/admin/api/pages/{id}/submit":                               "page.submit",
 	"/admin/api/pages/{id}/withdraw":                             "page.withdraw",
 	"/admin/api/pages/{id}/approve":                              "page.approve",

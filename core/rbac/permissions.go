@@ -75,7 +75,7 @@ var (
 	PermPagePublish   = SectionPages.Add("page:publish", "Publish pages without a review.")
 	PermPageUnpublish = SectionPages.Add("page:unpublish", "Take published pages offline.")
 	PermPageDelete    = SectionPages.Add("page:delete", "Delete pages.")
-	PermPageMove      = SectionPages.Add("page:move", "Move pages to another place in the tree.")
+	PermPageMove      = SectionPages.Add("page:move", "Move pages to another place in the tree, and change their order.")
 	PermPageApprove   = SectionPages.Add("page:approve", "Approve pages that wait for a review, which publishes them.")
 	PermPageReject    = SectionPages.Add("page:reject", "Send pages that wait for a review back to their author.")
 
