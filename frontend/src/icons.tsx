@@ -112,6 +112,12 @@ export const ChevronUpIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const ChevronsUpDownIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7 15l5 5 5-5M7 9l5-5 5 5" />
+  </Svg>
+);
+
 export const EllipsisIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="5" r="1" />

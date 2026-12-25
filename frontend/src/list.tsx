@@ -1,6 +1,6 @@
 // What the list screens share.
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type ReactNode, type Ref } from "react";
 import { Pagination, SearchField } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useCan } from "./auth";
@@ -26,7 +26,7 @@ export type Column<T> = {
 const Bar = ({ width }: { width: number }) => <span className="block h-4 animate-pulse rounded bg-surface-secondary" style={{ width: `${width}%` }} />;
 
 // ListTable looks like HeroUI's Table, whose rows the Tab key cannot reach. Without room, each row is an item (.item-list).
-export function ListTable<T>({ label, columns, rows, error, id, rowClass, actions, hasWideActions, nothing, fits }: {
+export function ListTable<T>({ label, columns, rows, error, id, rowClass, rowRef, bodyRef, actions, hasWideActions, nothing, fits }: {
   label: string;
   columns: Column<T>[];
   // Grey bars take their place while they load, and nothing after an error.
@@ -34,6 +34,8 @@ export function ListTable<T>({ label, columns, rows, error, id, rowClass, action
   error: Error | null;
   id: (row: T) => string | number;
   rowClass?: (row: T) => string;
+  rowRef?: (row: T) => Ref<HTMLTableRowElement>;
+  bodyRef?: Ref<HTMLTableSectionElement>;
   actions?: (row: T) => ReactNode;
   hasWideActions?: boolean;
   // Stands in for the rows when there are none.
@@ -44,8 +46,8 @@ export function ListTable<T>({ label, columns, rows, error, id, rowClass, action
   const naming = Math.max(0, columns.findIndex((c) => c.names));
   const heads = columns.map((c) => c.title);
   if (actions) heads.push(<span className="sr-only">Actions</span>);
-  const drawRow = (key: string | number, classes: string, valueOf: (c: Column<T>, i: number) => ReactNode, buttons: ReactNode) => (
-    <tr key={key} className={`table__row ${classes}`}>
+  const drawRow = (key: string | number, classes: string, valueOf: (c: Column<T>, i: number) => ReactNode, buttons: ReactNode, ref?: Ref<HTMLTableRowElement>) => (
+    <tr key={key} ref={ref} className={`table__row ${classes}`}>
       {columns.map((c, i) => {
         const value = valueOf(c, i);
         const isEmpty = !value && value !== 0;
@@ -84,7 +86,7 @@ export function ListTable<T>({ label, columns, rows, error, id, rowClass, action
                 ))}
               </tr>
             </thead>
-            <tbody className="table__body">
+            <tbody ref={bodyRef} className="table__body">
               {!rows && [0, 1, 2, 3].map((i) => drawRow(i, "late", (_, at) => <Bar width={70 - ((i + at) % 3) * 15} />, null))}
               {rows?.length === 0 && (
                 <tr className="table__row">
@@ -93,7 +95,7 @@ export function ListTable<T>({ label, columns, rows, error, id, rowClass, action
                   </td>
                 </tr>
               )}
-              {rows?.map((row) => drawRow(id(row), rowClass?.(row) ?? "", (c) => c.cell(row), actions?.(row)))}
+              {rows?.map((row) => drawRow(id(row), rowClass?.(row) ?? "", (c) => c.cell(row), actions?.(row), rowRef?.(row)))}
             </tbody>
           </table>
         </div>
@@ -121,7 +123,8 @@ export function useSearchList<D extends { total: number }>(path: string, what: s
 
 type SearchList = ReturnType<typeof useListSearch> & { total?: number };
 
-export function ListSearch({ list, placeholder, noun, nouns, children }: { list: SearchList; placeholder: string; noun: string; nouns?: string; children?: ReactNode }) {
+// children are filters, and action is a button behind the number of rows.
+export function ListSearch({ list, placeholder, noun, nouns, children, action }: { list: SearchList; placeholder: string; noun: string; nouns?: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
       <div className={`w-full ${children ? "sm:max-w-xs" : "sm:max-w-md"}`}>
@@ -134,6 +137,7 @@ export function ListSearch({ list, placeholder, noun, nouns, children }: { list:
           {list.q && " found"}
         </MutedText>
       )}
+      {action}
     </div>
   );
 }

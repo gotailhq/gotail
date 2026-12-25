@@ -202,6 +202,32 @@ body {
   border-end-end-radius: 0;
 }
 
+/* A page that gets another place (pages-order.tsx): in the hand of the keyboard, or under the pointer. */
+.order-hint,
+.table__row.row-taken {
+  background-color: color-mix(in oklab, var(--accent) 10%, var(--surface));
+}
+.order-hint ~ .table-card :is(tr, button) {
+  scroll-margin-top: 3.5rem; /* the hint stays at the top */
+}
+.table__row.row-lifted {
+  z-index: 1;
+  border-radius: 12px;
+  background-color: var(--surface);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
+  translate: 10px;
+  rotate: -0.4deg;
+}
+[data-theme="dark"] .table__row.row-lifted {
+  background-color: var(--surface-tertiary); /* a shadow does not show there */
+}
+.table__row:is(.row-taken, .row-lifted) .table__cell {
+  background: none;
+}
+.table__row.row-lifted .table__cell {
+  border-color: transparent;
+}
+
 /* Without room for a table a row is an item: its name and buttons, then a label and a value per line. */
 .item-list {
   container-type: inline-size;

@@ -192,6 +192,8 @@ func importStory(app *gotail.App, old oldStory) error {
 
 Call it after `app.Setup()`. A story that is here already stays as it is, so it does no harm when your program starts again. Without `Publish` the story is a draft, and somebody can look at it first. Its history begins with the first save in the admin.
 
+A new page comes last in its section. `app.Pages().ReorderPage(ctx, story.GetBasePage(), 0)` puts it first.
+
 Snippets and settings have no such rules, so there you use GORM for everything. Afterwards, `app.ReloadSite()` shows the change to visitors at once, otherwise it takes up to a minute. And `app.Search().IndexSnippet(ctx, "authors", author.ID)` lets the search find an author that is new.
 
 ## Notice a change

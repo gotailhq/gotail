@@ -34,10 +34,12 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!navOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setNavOpen(false);
+      if (e.key !== "Escape") return;
+      e.preventDefault(); // the screen below does nothing then, and hears it after this
+      setNavOpen(false);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [navOpen]);
 
   // Ctrl/Cmd+S must not open the browser's save dialog. A form screen saves with its own

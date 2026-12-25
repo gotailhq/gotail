@@ -80,7 +80,7 @@ The address of the page, such as `/the-last-crossing`, or with the address of it
 
 `page.PageInterface`
 
-The pages below it, the one above it, all those above it from the front page down, and the front page. Each has the fields of its own type, and only pages that are online are among them. This is a menu:
+The pages below it, the one above it, all those above it from the front page down, and the front page. Each has the fields of its own type, and only pages that are online are among them. `Children` has the order of the page list in the admin, where **Change order** gives them another one. This is a menu:
 
 ```go-html-template
 {{range .Home.Children}}<a href="{{.URL}}">{{.Title}}</a>{{end}}

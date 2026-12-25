@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, Checkbox, Modal } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -9,9 +9,9 @@ import { pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ActionControls, RowActions, useActionItems } from "../action-buttons";
 import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../actions";
 import { andList, count } from "../format";
-import { useDocumentTitle, useFailure } from "../hooks";
+import { reasonOf, useDocumentTitle, useFailure } from "../hooks";
 import { useListSearch } from "../list-address";
-import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
+import { ChevronRightIcon, ChevronsUpDownIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { toast } from "../toast";
@@ -20,6 +20,7 @@ import { ButtonLink, ExternalLink, IconLink, TextLink } from "../buttons";
 import { ConfirmDialog } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus } from "../ui";
 import { Tick } from "../form-layout";
+import { openOrder, PagesOrder } from "./pages-order";
 
 type ListData = { rows: PageRow[]; total: number; takes_pages?: boolean; crumbs?: Crumb[] };
 
@@ -37,7 +38,8 @@ function PagesLevel({ section }: { section: string }) {
     placeholderData: keepPreviousData,
   });
   const failure = useFailure(error, "Failed to load pages");
-  const mayEdit = useCan()(PERM.pageEdit);
+  const can = useCan();
+  const mayEdit = can(PERM.pageEdit);
   const list = { ...search, total: data?.total };
 
   // A search sends neither, so the last answer for the section is kept.
@@ -46,6 +48,26 @@ function PagesLevel({ section }: { section: string }) {
   const crumbs = level.current?.crumbs ?? [];
   const title = crumbs.length > 1 ? crumbs[crumbs.length - 1].label : "Pages";
   useDocumentTitle(title);
+
+  const [ordering, setOrdering] = useState<number>(); // the screen that it begins with
+  const [isOpening, setOpening] = useState(false);
+  const wasOrdering = useRef(false);
+  async function changeOrder() {
+    setOpening(true);
+    try {
+      setOrdering(await openOrder(section, page));
+      wasOrdering.current = true;
+    } catch (err) {
+      toast("err", reasonOf(err, "Failed to load pages"));
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  // Only the button that comes back after Done has the focus, not the one after each search.
+  useEffect(() => {
+    if (!ordering) wasOrdering.current = false;
+  }, [ordering]);
 
   const newPage = level.current?.takes_pages && (
     <Allowed perm={PERM.pageCreate}>
@@ -64,7 +86,7 @@ function PagesLevel({ section }: { section: string }) {
         )}
         {newPage}
       </PageHeader>
-      <FailureBanner failure={failure} retry={refetch} />
+      {!ordering && <FailureBanner failure={failure} retry={refetch} />}
       {data && data.total === 0 && !q && !search.query ? (
         <EmptyState
           icon={<PagesIcon className="size-5" />}
@@ -72,9 +94,23 @@ function PagesLevel({ section }: { section: string }) {
           description={section ? undefined : "Start with a home page. The other pages go below it."}
           action={newPage}
         />
+      ) : ordering ? (
+        <PagesOrder section={section} screen={ordering} onDone={() => setOrdering(undefined)} />
       ) : (
         <>
-          <ListSearch list={list} placeholder="Search all pages by title" noun="page" />
+          <ListSearch
+            list={list}
+            placeholder="Search all pages by title"
+            noun="page"
+            action={
+              data && data.total > 1 && !q && !search.query && can(PERM.pageMove) && (
+                <Button size="sm" variant="outline" autoFocus={wasOrdering.current} isPending={isOpening} onPress={() => void changeOrder()}>
+                  <ChevronsUpDownIcon className="size-4" />
+                  Change order
+                </Button>
+              )
+            }
+          />
           <PagesTable rows={data?.rows} error={error} nothing={q ? `No page matches “${q}”.` : undefined} />
           <ListPager list={list} />
         </>
