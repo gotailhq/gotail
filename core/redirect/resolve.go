@@ -20,7 +20,8 @@ type Resolution struct {
 	Path   string
 	// URL is set when the destination is a literal address.
 	URL string
-	// Temporary is true for a 302 and false for a 301.
+	// Temporary is true for a 302 and false for a 301. One temporary redirect on the way is
+	// enough, because a browser remembers a 301 for good.
 	Temporary bool
 }
 
@@ -41,7 +42,7 @@ func (s *Store) Resolve(ctx context.Context, siteID uint, path string) (Resoluti
 	if s == nil || siteID == 0 || !utf8.ValidString(path) || strings.Contains(path, "\x00") {
 		return Resolution{}, false
 	}
-	seen := map[string]bool{}
+	seen, temporary := map[string]bool{}, false
 	current := NormalizePath(path)
 	for hop := 0; hop < maxHops; hop++ {
 		if current == "" || seen[current] {
@@ -53,6 +54,7 @@ func (s *Store) Resolve(ctx context.Context, siteID uint, path string) (Resoluti
 		if err != nil || r == nil {
 			return Resolution{}, false // nothing answers for this path
 		}
+		temporary = temporary || r.Temporary
 
 		if url := strings.TrimSpace(r.URL); url != "" {
 			// A path on this site may have a redirect of its own.
@@ -65,7 +67,7 @@ func (s *Store) Resolve(ctx context.Context, siteID uint, path string) (Resoluti
 					continue
 				}
 			}
-			return Resolution{URL: url, Temporary: r.Temporary}, true
+			return Resolution{URL: url, Temporary: temporary}, true
 		}
 
 		if r.PageID == nil || *r.PageID == 0 {
@@ -75,7 +77,7 @@ func (s *Store) Resolve(ctx context.Context, siteID uint, path string) (Resoluti
 		if err != nil {
 			return Resolution{}, false // deleted, or a draft: not a public destination
 		}
-		return Resolution{PageID: *r.PageID, Path: s.urlFrom(ctx, siteID, target), Temporary: r.Temporary}, true
+		return Resolution{PageID: *r.PageID, Path: s.urlFrom(ctx, siteID, target), Temporary: temporary}, true
 	}
 	return Resolution{}, false
 }

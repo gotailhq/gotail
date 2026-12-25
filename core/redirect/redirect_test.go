@@ -3,6 +3,7 @@ package redirect_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -213,6 +214,30 @@ func TestCreateRefusesSelfRedirect(t *testing.T) {
 	}
 }
 
+// A browser remembers a permanent redirect for good, also when a temporary one on the way is long gone.
+func TestAChainIsPermanentOnlyIfAllOfItIs(t *testing.T) {
+	store, pages, site, home := newEnv(t)
+	about := mkPage(t, pages, home, "about").ID
+	for end, last := range map[string]redirect.Redirect{"page": {PageID: &about}, "address": {URL: "https://example.com/"}} {
+		for _, temporary := range [][3]bool{{}, {true, false, false}, {false, true, false}, {false, false, true}, {true, true, true}} {
+			path := fmt.Sprintf("/%s-%t-%t-%t", end, temporary[0], temporary[1], temporary[2])
+			for i, r := range []redirect.Redirect{{OldPath: path, URL: path + "/2"}, {OldPath: path + "/2", URL: path + "/3"}, last} {
+				if i == 2 {
+					r.OldPath = path + "/3"
+				}
+				r.SiteID, r.Temporary = site.ID, temporary[i]
+				if err := store.Create(t.Context(), &r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, ok := store.Resolve(t.Context(), site.ID, path)
+			if want := temporary != [3]bool{}; !ok || got.Temporary != want {
+				t.Errorf("%s leads to %+v (%v), want temporary %v", path, got, ok, want)
+			}
+		}
+	}
+}
+
 func TestResolve(t *testing.T) {
 	store, pages, site, home := newEnv(t)
 	ctx := context.Background()
@@ -246,8 +271,8 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("URL redirect resolved to %+v (ok=%v)", res, ok)
 	}
 
-	// A chain ends at its last destination and takes its status from it.
-	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/old", URL: "/middle", Temporary: true}); err != nil {
+	// A chain ends at its last destination.
+	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/old", URL: "/middle"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/middle", URL: "https://example.com/final"}); err != nil {
