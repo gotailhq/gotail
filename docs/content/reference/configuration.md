@@ -281,7 +281,7 @@ Default: `30`
 
 `bool`
 
-Deletes everything right away and for good, and hides the screen. What is in the trash bin already still goes when its time is over.
+There is no trash bin: what somebody deletes is gone right away. What is in it already goes when its time is over.
 
 ### DisableRedirects
 

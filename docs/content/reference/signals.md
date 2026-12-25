@@ -31,7 +31,7 @@ After it was written, new or changed. For a page that is online this is the draf
 
 `hooks.AfterDelete(fn, models...)`
 
-After it was deleted. Your code gets it as it was just before.
+After it was deleted, also when it only went to the trash bin. Your code gets it as it was just before. When somebody restores it, `AfterPublish` is called for a page that is online again, and `AfterSave` for everything else.
 
 ## When a page moves
 

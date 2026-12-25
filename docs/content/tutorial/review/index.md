@@ -7,7 +7,7 @@ meta:
 weight: 6
 also: workflow approval moderation roles draft
 thing: stamp
-things: [key, pencil, stamp, book]
+things: [key, pencil, stamp, book, buoy]
 ---
 
 Yann has started at the paper. He may write as much as he likes, but Ada wants to read it before it goes online. There is no code in this chapter: all of it is already in the admin.
@@ -49,6 +49,12 @@ Yann may go on writing while his story is waiting. Then you are told that it has
 ## Who did what
 
 The last 50 saves of a page are in its **History**. Compare two of them, or bring an old one back, also a draft that somebody has discarded. Who has changed what in the whole admin during the last seven days is in **Settings**, under **Audit log**. Both can go back further: see [RevisionMaxPerObject](../../reference/configuration.md#revisionmaxperobject) and [AuditRetentionDays](../../reference/configuration.md#auditretentiondays).
+
+## Get something back
+
+Whatever somebody deletes goes to the trash bin first: a page with everything below it, a snippet, a picture, a document. **Undo** in the message brings it back at once. Later you find it in **Settings**, under **Trash bin**. **Restore** puts it back where it was, and a story that was online is online again.
+
+After 30 days it is gone for good. You can [change that](../../reference/configuration.md#trashretentiondays), or [do without a trash bin](../../reference/configuration.md#disabletrash).
 
 ## What you have now
 
