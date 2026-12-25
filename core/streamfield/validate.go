@@ -7,31 +7,13 @@ import (
 	"reflect"
 )
 
-// Validate checks that every item is an allowed type and valid, and that each type
-// respects its MinCount and MaxCount.
-func (s Schema[T]) Validate() error {
-	if err := ValidateItems(s.AllowedBlocks(), s.Items); err != nil {
-		return err
-	}
-	counts := map[string]int{}
-	for _, item := range s.Items {
-		counts[item.Type]++
-	}
-	for _, b := range s.AllowedBlocks() {
-		meta := b.Meta()
-		n := counts[b.Type()]
-		if meta.MinCount > 0 && n < meta.MinCount {
-			return fmt.Errorf("the number of “%s” blocks is %d, and the minimum is %d", meta.Label, n, meta.MinCount)
-		}
-		if meta.MaxCount > 0 && n > meta.MaxCount {
-			return fmt.Errorf("the number of “%s” blocks is %d, and the maximum is %d", meta.Label, n, meta.MaxCount)
-		}
-	}
-	return nil
-}
+// Validate is ValidateItems for the blocks of the schema.
+func (s Schema[T]) Validate() error { return ValidateItems(s.AllowedBlocks(), s.Items) }
 
-// ValidateItems checks that every item is allowed and valid. Its errors are for editors.
+// ValidateItems checks that every item is allowed and valid, and that there are as many of
+// each type as its MinCount and MaxCount say. Its errors are for editors.
 func ValidateItems(allowed []Block, items []TypedBlock) error {
+	counts := map[string]int{}
 	for i, item := range items {
 		declared, ok := blockOf(allowed, item.Type)
 		if !ok {
@@ -40,9 +22,22 @@ func ValidateItems(allowed []Block, items []TypedBlock) error {
 		if err := ValidatePayload(declared, item.Value); err != nil {
 			return fmt.Errorf("block %d (%s): %w", i+1, declared.Meta().Label, err)
 		}
+		counts[item.Type]++
+	}
+	for _, b := range allowed {
+		meta, n := b.Meta(), counts[b.Type()]
+		if n < meta.MinCount {
+			return wrongCount{fmt.Errorf("the number of “%s” blocks is %d, and the minimum is %d", meta.Label, n, meta.MinCount)}
+		}
+		if meta.MaxCount > 0 && n > meta.MaxCount {
+			return wrongCount{fmt.Errorf("the number of “%s” blocks is %d, and the maximum is %d", meta.Label, n, meta.MaxCount)}
+		}
 	}
 	return nil
 }
+
+// wrongCount is no reason to leave out blocks that are still being written.
+type wrongCount struct{ error }
 
 // KeepValid leaves out the blocks that Validate refuses, such as one that has only just been
 // added. It is for showing a stream that somebody is still writing.
@@ -80,7 +75,7 @@ func ValidPart(declared Block, payload json.RawMessage) (part json.RawMessage, o
 		return nil, false
 	}
 	unfinished.KeepValid()
-	if b.Validate() != nil {
+	if err := b.Validate(); err != nil && !errors.As(err, new(wrongCount)) {
 		return nil, false
 	}
 	part, err = json.Marshal(b)

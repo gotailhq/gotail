@@ -158,6 +158,36 @@ func TestSchemaMinMaxCounts(t *testing.T) {
 	}
 }
 
+func TestCountsInAStreamInsideABlock(t *testing.T) {
+	setupRegistry(t)
+	column := blocks.RegisterStreamBlock("column", limitedBlock{}, blocks.URLBlock{})
+	card := blocks.RegisterStructBlock("card", blocks.StructField{Name: "content", Block: column})
+	const item, bad = `{"type":"limited","value":{"text":"a"}}`, `{"type":"url","value":"javascript:x"}`
+	for items, want := range map[string]string{
+		"":                             "the number of “Limited” blocks is 0, and the minimum is 1",
+		item:                           "",
+		item + "," + item + "," + item: "the number of “Limited” blocks is 3, and the maximum is 2",
+	} {
+		content := `{"items":[` + items + `]}`
+		if err := streamfield.ValidatePayload(column, json.RawMessage(content)); want == "" && err != nil || want != "" && (err == nil || err.Error() != want) {
+			t.Errorf("%s: %v, want %s", content, err, want)
+		}
+		err := streamfield.ValidatePayload(card, json.RawMessage(`{"content":`+content+`}`))
+		if want == "" && err != nil || want != "" && (err == nil || err.Error() != "Content: "+want) {
+			t.Errorf("%s in a struct: %v, want %s", content, err, want)
+		}
+
+		// The preview shows what there is so far, whatever the number.
+		part, ok := streamfield.ValidPart(column, json.RawMessage(strings.Replace(content, "]", ","+bad+"]", 1)))
+		if items == "" {
+			part, ok = streamfield.ValidPart(column, json.RawMessage(`{"items":[`+bad+`]}`))
+		}
+		if !ok || string(part) != content {
+			t.Errorf("%s with a block that is not valid leaves %s, %v", content, part, ok)
+		}
+	}
+}
+
 func TestSchemaAppendAndContent(t *testing.T) {
 	setupRegistry(t)
 
