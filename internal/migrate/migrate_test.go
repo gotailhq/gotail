@@ -185,3 +185,44 @@ func TestATableThatWasThereBefore(t *testing.T) {
 		}
 	}
 }
+
+type venue struct {
+	ID   uint
+	Size int
+}
+
+type venueNow struct {
+	ID   uint
+	Size float64 // another type, so GORM replaces the table on SQLite
+}
+
+func (venue) TableName() string    { return "venues" }
+func (venueNow) TableName() string { return "venues" }
+
+// What was deleted may lie in the trash bin, and would come back under its old ID.
+func TestAChangedTableNeverGivesAnIDAway(t *testing.T) {
+	for _, stay := range []int{0, 2} {
+		db := testutil.NewTestDB(t)
+		if err := migrate.Tables(db, &venue{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(make([]venue, stay+1)).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Delete(&venue{}, stay+1).Error; err != nil {
+			t.Fatal(err)
+		}
+		for range 2 { // the second start changes nothing
+			if err := migrate.Tables(db, &venueNow{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		added := venueNow{Size: 1.5}
+		if err := db.Create(&added).Error; err != nil {
+			t.Fatal(err)
+		}
+		if want := uint(stay + 2); added.ID != want {
+			t.Errorf("with %d other rows the new one has the ID %d, want %d", stay, added.ID, want)
+		}
+	}
+}

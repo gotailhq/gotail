@@ -2,6 +2,7 @@
 package migrate
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -56,10 +57,14 @@ func Tables(db *gorm.DB, models ...any) error {
 	if err != nil {
 		return err
 	}
+	ids, err := lastIDs(db)
+	if err != nil {
+		return err
+	}
 	if err := db.AutoMigrate(models...); err != nil {
 		return err
 	}
-	if err := bringBack(db, before); err != nil || !postgres || db.Statement.Table != "" {
+	if err := errors.Join(bringBack(db, before), keepLastIDs(db, ids)); err != nil || !postgres || db.Statement.Table != "" {
 		return err
 	}
 	for _, s := range schemas {
@@ -90,6 +95,38 @@ func bringBack(db *gorm.DB, before map[string]string) error {
 	for name, sql := range before {
 		if _, there := now[name]; !there && err == nil {
 			err = db.Exec(sql).Error
+		}
+	}
+	return err
+}
+
+// lastIDs returns the last ID that each table of an SQLite database has given away.
+func lastIDs(db *gorm.DB) (map[string]int64, error) {
+	last := map[string]int64{}
+	if db.Dialector.Name() != "sqlite" || !db.Migrator().HasTable("sqlite_sequence") {
+		return last, nil
+	}
+	var rows []struct {
+		Name string
+		Seq  int64
+	}
+	err := db.Raw("SELECT name, seq FROM sqlite_sequence").Scan(&rows).Error
+	for _, row := range rows {
+		last[row.Name] = row.Seq
+	}
+	return last, err
+}
+
+// keepLastIDs is for a table that GORM has replaced: the copy counts on from its last row. What was
+// deleted after that may still come back from the trash bin, under its old ID.
+func keepLastIDs(db *gorm.DB, before map[string]int64) error {
+	now, err := lastIDs(db)
+	for table, last := range before {
+		if err == nil && now[table] < last {
+			err = errors.Join(
+				db.Exec("DELETE FROM sqlite_sequence WHERE name = ?", table).Error,
+				db.Exec("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", table, last).Error,
+			)
 		}
 	}
 	return err
