@@ -217,6 +217,7 @@ func main() {
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	check(err)
+	app.StartJobs()
 	go func() { check(http.Serve(l, app.Handler())) }()
 	fmt.Println("http://" + l.Addr().String())
 	_, _ = io.Copy(io.Discard, os.Stdin)

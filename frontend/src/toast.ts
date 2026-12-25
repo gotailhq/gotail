@@ -2,12 +2,17 @@
 
 import { toast as hero } from "@heroui/react";
 
-// action is a button in the message, which stays longer then.
-export function toast(kind: "ok" | "err", text: string, { action }: { action?: { label: string; run: () => void } } = {}) {
-  const show = kind === "ok" ? hero.success : hero.danger;
+type More = { description?: string; action?: { label: string; run: () => void } };
+
+// toast shows a message, with a second line and a button if there are any.
+export function toast(kind: "ok" | "err", text: string, { description, action }: More = {}) {
   const press = () => {
-    hero.close(shown);
+    hero.close(id);
     action?.run();
   };
-  const shown = show(text, action && { timeout: 10_000, actionProps: { children: action.label, variant: "outline", onPress: press } });
+  const id = hero[kind === "ok" ? "success" : "danger"](text, {
+    description,
+    timeout: description || action ? 10_000 : undefined, // there is more to read, or something to press
+    actionProps: action && { children: action.label, variant: "outline", onPress: press },
+  });
 }

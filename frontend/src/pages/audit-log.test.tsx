@@ -3,6 +3,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAdmin } from "../../test/admin";
 import { answer } from "../../test/server";
+import { formatDateTime } from "../format";
 
 const row = (id: number, action: string, summary = "") => ({
   id,
@@ -50,6 +51,13 @@ async function expectClosed(label: string) {
 it("names the action in words, also when an entry has no sentence", async () => {
   await openLog();
   expect(screen.getAllByRole("rowheader").map((c) => c.textContent)).toEqual(["Published HomePage: publish", "Page: update"]);
+});
+
+it("shows a time in an entry as the one of whoever reads it", async () => {
+  answer("get", "/audit/actions", { actions: [] });
+  answer("get", "/audit", { rows: [row(1, "page.schedule", "Scheduled page “News” for 2026-12-28T07:00:00Z")], total: 1, page: 1, per_page: 25 });
+  await openAdmin("/audit");
+  expect(await screen.findByText(`Scheduled page “News” for ${formatDateTime("2026-12-28T07:00:00Z")}`)).toBeInTheDocument();
 });
 
 it("shows one action, and only what failed", async () => {

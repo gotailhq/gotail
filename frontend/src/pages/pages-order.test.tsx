@@ -1,8 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { openAdmin } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
+
+afterEach(() => void vi.useRealTimers());
 
 // tree answers for a section with this many pages, and really puts them in another order.
 function tree(count: number, refuse?: () => Response | undefined, listed?: (screen: number, size: number) => Response | undefined) {
@@ -218,4 +220,27 @@ it("somebody who may not move pages does not see the button", async () => {
   await openAdmin("/pages", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit"] });
   await screen.findByRole("rowheader", { name: "Page 1" });
   expect(screen.queryByRole("button", { name: "Change order" })).not.toBeInTheDocument();
+});
+
+it("says by itself that a page has gone live, but not while a page is taken", async () => {
+  const at = new Date(Date.now() - 1000).toISOString();
+  let isLive = false;
+  const row = (id: number, more = {}) => ({ id, title: `Page ${id}`, type: "models.Article", type_label: "Article", live: false, numchild: 0, ...more });
+  const asked = answer("get", "/pages", () => ({
+    rows: [row(1, isLive ? { live: true } : { schedule: { at, set_by: "Ada", set_at: at, own: true } }), row(2)], total: 2, page: 1, per_page: 100, crumbs: [{ label: "Pages" }],
+  }));
+  const user = await openAdmin("/pages");
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  await user.click(await changeOrder());
+  await handle(1);
+  await user.keyboard(" ");
+  isLive = true;
+  const seen = () => asked.filter((r) => r.query.includes("per_page=100")).length;
+  const before = seen();
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(seen()).toBe(before);
+  await user.keyboard("{Escape}");
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(await screen.findByText("Published")).toBeInTheDocument();
+  expect(screen.queryByText(/any moment now/)).not.toBeInTheDocument();
 });

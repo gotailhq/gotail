@@ -91,7 +91,7 @@ it("the reason of a refusal stands above the buttons, and the refused field gets
   answer("post", "/pages/5/publish", { error: "Summary is required.", fields: ["Summary"] }, 400);
   const user = await openAdmin("/pages/5");
   await user.click(await screen.findByRole("button", { name: "Publishing actions" }));
-  await user.click(await screen.findByRole("menuitem", { name: /^Publish/ }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Publish(?! later)/ }));
   const reason = await screen.findByRole("alert");
   expect(reason).toHaveTextContent("Summary is required.");
   expect(reason.closest(".action-bar")).not.toBeNull();

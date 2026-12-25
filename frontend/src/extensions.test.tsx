@@ -354,7 +354,7 @@ it("the save event also tells of edits that are saved before publishing", async 
   const { user } = await openPage("fx.Published");
   await user.type(screen.getByLabelText("Title"), "!");
   await user.click(button("Publishing actions"));
-  await user.click(await screen.findByRole("menuitem", { name: /^Publish/ }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Publish(?! later)/ }));
   await says("Page published");
   expect(saved).toHaveBeenCalledExactlyOnceWith({ id: "7", type: "fx.Published", data: { title: "About!" } });
 });

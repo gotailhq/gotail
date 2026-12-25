@@ -9,6 +9,7 @@ import { reasonOf, useFailure, useLatest } from "../hooks";
 import { GripIcon } from "../icons";
 import { ListTable, Pager } from "../list";
 import { fetchApiQuery, invalidateApi, useApiQuery } from "../query";
+import { useDue } from "../schedule";
 import { moved, useSorting } from "../sorting";
 import { toast } from "../toast";
 import type { PageRow } from "../types";
@@ -110,6 +111,7 @@ export function PagesOrder({ section, screen: first, onDone }: { section: string
 
   // What the server has counts again once everything is saved. After a refusal the page slides back.
   const isIdle = !saving && !lifted && !taken;
+  useDue(data?.rows, () => isIdle && refetch());
   useLayoutEffect(() => {
     if (!mine || !isIdle) return;
     sorting.remember();
@@ -246,7 +248,7 @@ export function PagesOrder({ section, screen: first, onDone }: { section: string
           { title: "Title", names: true, cell: (r) => <span className="font-medium">{nameOf(r)}</span> },
           { title: "Type", className: "text-muted", cell: (r) => r.type_label },
           { title: "Address", className: "text-muted", cell: (r) => <span className="break-all">{r.url || "Not on any site"}</span> },
-          { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} review={r.review} /> },
+          { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} review={r.review} schedule={r.schedule} /> },
         ]}
         actions={() => <span className="h-8 w-17" />} // the room of the buttons, so that nothing moves
       />

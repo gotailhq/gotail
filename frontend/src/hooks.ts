@@ -86,6 +86,9 @@ export function useIsOpen() {
 
 let lastInput = Date.now();
 
+// somebodyIsHere counts as a touch of the screen, for what people wait for without one.
+export const somebodyIsHere = () => void (lastInput = Date.now());
+
 // usePoll repeats run while somebody is at the screen: an open tab alone must not keep the session.
 export function usePoll(run: () => unknown, seconds: number) {
   const latest = useLatest(run);
@@ -115,4 +118,4 @@ function watchClock(look: () => void) {
 // looks for all of them. It looks every second, so that nothing is late at the time itself or after the computer has slept.
 export const useClock = <T extends string | boolean>(read: () => T): T => useSyncExternalStore(watchClock, read);
 
-for (const kind of ["pointerdown", "pointermove", "keydown"]) window.addEventListener(kind, () => (lastInput = Date.now()), true);
+for (const kind of ["pointerdown", "pointermove", "keydown"]) window.addEventListener(kind, somebodyIsHere, true);

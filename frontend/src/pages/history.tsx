@@ -8,8 +8,9 @@ import { formatDateTime, relativeTime } from "../format";
 import { useDocumentTitle, useIsOpen } from "../hooks";
 import { HistoryIcon } from "../icons";
 import { ListPager, ListTable, useSearchList } from "../list";
-import { invalidateApi } from "../query";
+import { fetchApiQuery, invalidateApi } from "../query";
 import { ReviewStory } from "../review";
+import { sayDone } from "../schedule";
 import { toast } from "../toast";
 import type { Crumb, Version } from "../types";
 import { ButtonLink } from "../buttons";
@@ -35,7 +36,8 @@ export function SnippetHistoryPage() {
 function HistoryPage({ record, noun, list: stale }: { record: string; noun: "page" | "entry"; list: string }) {
   const list = useSearchList<Data>(`${record}/revisions`, "the history", { staleTime: 0 });
   const { data, failure } = list;
-  const mayRestore = useCan()(noun === "page" ? PERM.pageEdit : PERM.snippetEdit);
+  const can = useCan();
+  const mayRestore = can(noun === "page" ? PERM.pageEdit : PERM.snippetEdit);
   const nav = useNavigate();
   const isOpen = useIsOpen();
   const [picked, setPicked] = useState<Version[]>([]);
@@ -52,9 +54,12 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
     setBusy(true);
     failure.clear();
     try {
-      await api.post(`${record}/revisions/${id}/restore`);
+      const { unscheduled } = await api.post<{ unscheduled?: string }>(`${record}/revisions/${id}/restore`);
       await invalidateApi(stale);
-      toast("ok", noun === "page" ? "Version restored as the draft" : "Version restored");
+      // The one that was restored, also when somebody else has edited the page before the button is pressed.
+      const version = unscheduled ? fetchApiQuery<{ version: string }>(record).then((page) => page.version) : undefined;
+      if (noun === "entry") toast("ok", "Version restored");
+      else sayDone("Version restored as the draft", unscheduled, can(PERM.pagePublish) ? { path: record, version: () => version } : undefined);
       if (isOpen.current) nav(record);
     } catch (err) {
       failure.show(err, "The version could not be restored");

@@ -244,6 +244,18 @@ it("keeps the note for the reviewer until the page is submitted", async () => {
   expect(site.stored).toMatchObject({ title: "Big news", headline: "Older" });
 });
 
+it("keeps the time that was chosen for Publish later until the page is scheduled", async () => {
+  const site = serve();
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByRole("textbox", { name: "Headline" }), "er");
+  site.change({ title: "Big news" });
+  await user.click(screen.getByRole("button", { name: "Publishing actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Publish later/ }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Publish later" }));
+  await user.click(await screen.findByRole("button", { name: "Keep my edits" }));
+  expect(screen.getByRole("dialog", { name: "Publish later" })).toBeInTheDocument();
+});
+
 it("takes a page offline without saving the unsaved edits", async () => {
   const site = serve();
   site.review(null, true);

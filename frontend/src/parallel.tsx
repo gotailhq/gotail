@@ -22,6 +22,7 @@ export type Others = {
   noun: string;
   form: FormState;
   newer?: Shared; // the version that waits
+  also?: string;
   gone: boolean;
   isAsking: boolean;
   ask: (open: boolean) => void;
@@ -36,12 +37,13 @@ function news({ changed }: Shared, noun: string): string {
   return changed ? `${changed.by || "Somebody"} changed this ${noun}` : `This ${noun} has changed`;
 }
 
-export function useShared<D extends Shared>(path: string, noun: string, options: (data?: D) => Options) {
+// alsoNew says what else a new version of somebody else has changed, in a sentence.
+export function useShared<D extends Shared>(path: string, noun: string, options: (data?: D) => Options, alsoNew?: (was: D, is: D) => string | undefined) {
   const { data: newest, error, refetch } = useApiQuery<D>(path);
   // The answer that the fields on the screen are from. now has it before React has drawn it.
   const [seen, setSeen] = useState(newest);
   const now = useRef(seen);
-  const [arrived, setArrived] = useState<D>();
+  const [arrived, setArrived] = useState<{ is: D; also?: string }>();
   const [isSending, setSending] = useState(false);
   const [isAsking, ask] = useState(false);
   const { reviews = false, ...opts } = options(newest ?? seen);
@@ -49,18 +51,20 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
 
   const isOther = !!newest && !!seen && newest.version !== seen.version;
   const waits = isOther && (form.dirty || reviews);
+  const also = isOther ? alsoNew?.(seen, newest) : undefined;
   if (newest && newest !== seen && !waits) {
     setSeen(newest);
-    if (isOther) setArrived(newest);
+    if (isOther) setArrived({ is: newest, also });
   }
   useLayoutEffect(() => void (now.current = seen), [seen]);
   useEffect(() => {
-    if (arrived && !arrived.changed?.own) toast("ok", `${news(arrived, noun)}. This is the new version.`);
+    if (arrived && !arrived.is.changed?.own) toast("ok", `${news(arrived.is, noun)}. This is the new version.`, { description: arrived.also });
   }, [arrived]);
   useEffect(() => {
     if (!waits) ask(false);
   }, [waits]);
-  usePoll(() => seen?.version && !isSending && refetch(), 20);
+  const look = () => seen?.version && !isSending && refetch();
+  usePoll(look, 20);
 
   async function send<A>(run: (query: string) => Promise<A>): Promise<A> {
     if (waits) {
@@ -87,7 +91,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
       if (saved?.fields) {
         answerApi(path, saved);
         setSeen((now.current = saved));
-        if (saved.changed?.own === false) setArrived(saved);
+        if (saved.changed?.own === false) setArrived({ is: saved });
       }
       return answer;
     } finally {
@@ -101,6 +105,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
     noun,
     form,
     newer: waits && !isSending ? newest : undefined,
+    also,
     gone: gone && form.dirty,
     isAsking,
     ask,
@@ -112,11 +117,11 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
   };
   // All but the fields is as new as it can be, such as whether the page is online.
   const data = waits ? { ...newest, fields: seen.fields, version: seen.version } : seen;
-  return { data: gone && !form.dirty ? undefined : data, error, refetch, form, send, submit, others };
+  return { data: gone && !form.dirty ? undefined : data, error, refetch, look, form, send, submit, others };
 }
 
 export function OthersNotice({ others }: { others: Others }) {
-  const { path, noun, form, newer, gone, isAsking, ask, answer } = others;
+  const { path, noun, form, newer, also, gone, isAsking, ask, answer } = others;
   useSyncExternalStore(form.observe, () => newer && form.values);
   if (!newer && !gone) return null;
   const both = newer ? form.clashes(newer.fields).map((f) => f.label) : [];
@@ -131,7 +136,14 @@ export function OthersNotice({ others }: { others: Others }) {
           )
         }
       >
-        {newer ? `${news(newer, noun)}${newer.changed ? ` ${relativeTime(newer.changed.at)}` : ""}.` : `This ${noun} has been deleted, so your edits cannot be saved.`}
+        {newer ? (
+          <>
+            {news(newer, noun)}
+            {newer.changed && ` ${relativeTime(newer.changed.at)}`}. {also}
+          </>
+        ) : (
+          `This ${noun} has been deleted, so your edits cannot be saved.`
+        )}
       </BarNotice>
       {newer && isAsking && (
         <ChangesDialog

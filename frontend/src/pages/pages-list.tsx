@@ -14,6 +14,7 @@ import { useListSearch } from "../list-address";
 import { ChevronRightIcon, ChevronsUpDownIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
+import { sayDone, useDue } from "../schedule";
 import { toast } from "../toast";
 import type { Crumb, PageRow } from "../types";
 import { ButtonLink, ExternalLink, IconLink, TextLink } from "../buttons";
@@ -39,6 +40,7 @@ function PagesLevel({ section }: { section: string }) {
     placeholderData: keepPreviousData,
   });
   const failure = useFailure(error, "Failed to load pages");
+  useDue(data?.rows, refetch);
   const can = useCan();
   const mayEdit = can(PERM.pageEdit);
   const list = { ...search, total: data?.total };
@@ -121,7 +123,7 @@ function PagesLevel({ section }: { section: string }) {
   );
 }
 
-type BulkResult = { id: number; title: string; ok: boolean; error?: string; trashed?: number };
+type BulkResult = { id: number; title: string; ok: boolean; error?: string; trashed?: number; unscheduled?: string };
 
 const DONE: Record<string, string> = { publish: "published", unpublish: "unpublished", delete: "deleted", move: "moved" };
 
@@ -136,6 +138,15 @@ type PagesAction = {
 };
 
 const refused = (results: BulkResult[]) => results.filter((r) => !r.ok);
+
+// sayAllDone is sayDone for several pages.
+function sayAllDone(text: string, done: number, results: BulkResult[]) {
+  const off = results.flatMap((r) => r.unscheduled ?? []);
+  if (done === 1) return sayDone(text, off[0]);
+  const who = off.length === done ? "They" : `${off.length} of them`;
+  const words = off.length === 1 ? "One of them no longer goes live by itself." : `${who} no longer go live by themselves.`;
+  toast("ok", text, { description: off.length > 0 ? words : undefined });
+}
 
 function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error: Error | null; nothing?: string }) {
   const rows = loaded ?? [];
@@ -165,7 +176,9 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       const failed = report(results);
       const done = results.length - failed.length;
       await invalidateApi("/pages");
-      if (done > 0) toastDeleted(`${count(done, "page")} ${DONE[action]}`, results, "/pages");
+      const text = `${count(done, "page")} ${DONE[action]}`;
+      if (done > 0 && action === "delete") toastDeleted(text, results, "/pages");
+      else if (done > 0) sayAllDone(text, done, results);
       if (failed.length > 0) toast("err", `${count(failed.length, "page")} could not be ${DONE[action]}`);
       return failed.length === 0;
     } catch (e) {
@@ -328,7 +341,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
                 <span className="break-all">{r.url || "Not on any site"}</span>
               ),
           },
-          { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} review={r.review} /> },
+          { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} review={r.review} schedule={r.schedule} /> },
         ]}
         actions={(r) => (
           <>

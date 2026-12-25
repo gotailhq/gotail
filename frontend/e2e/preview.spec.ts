@@ -192,7 +192,7 @@ test.describe("with a template", () => {
 
     const before = await linkOf(page);
     await page.getByRole("button", { name: "Publishing actions" }).click();
-    await page.getByRole("menuitem", { name: /^Publish/ }).click();
+    await page.getByRole("menuitem", { name: /^Publish(?! later)/ }).click();
     await expect(page.getByText("Page published")).toBeVisible();
     await expect.poll(() => linkOf(page)).not.toBe(before);
     await headline(page).fill("Secret");
@@ -689,7 +689,7 @@ for (const isLive of [false, true]) {
       expect(await shown(page).locator("html").evaluate((html) => html.scrollTop)).toBe(isLive ? 500 : 0);
 
       await page.getByRole("button", { name: "Publishing actions" }).click();
-      await page.getByRole("menuitem", { name: /^Publish/ }).click();
+      await page.getByRole("menuitem", { name: /^Publish(?! later)/ }).click();
       await expect(page.getByText("Page published")).toBeVisible();
       await expect.poll(async () => (await linkOf(page)) !== link.href).toBe(true);
       await headline(page).fill("Later");

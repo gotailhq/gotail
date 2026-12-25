@@ -9,12 +9,14 @@ import { forgetApi, invalidateApi } from "../query";
 import { Field, fieldSections } from "../fields";
 import { PreviewPanel } from "../preview/panel";
 import { usePreview } from "../preview/keeper";
+import { load as loadControls } from "../lazy-controls";
 import { NoteDialog, ReviewBanner } from "../review";
+import { calledOff, hasFailed, noLonger, openReview, plannedAt, sayDone, ScheduleBanner, ScheduleDialog, useDue, useShownSchedule } from "../schedule";
 import type { Crumb, FieldView, PageRow, Review } from "../types";
 import { ButtonLink, ExternalButton, ExternalLink, ToggleAction } from "../buttons";
 import { ConfirmAction, ConfirmDialog, UnsavedChangesDialog } from "../confirm";
 import { FormActionBar, FormSection, FormSkeleton } from "../form-layout";
-import { LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
+import { Gliding, LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon } from "../icons";
 import { toast } from "../toast";
 import { backTo } from "../list-address";
@@ -53,7 +55,7 @@ export function PageEditPage() {
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [discarding, setDiscarding] = useState<string>(); // the version that the question is about
-  const [asking, setAsking] = useState<"submit" | "send-back" | null>(null);
+  const [asking, setAsking] = useState<"submit" | "send-back" | "schedule" | null>(null);
   const words = useRef({ submit: { current: "" }, sendBack: { current: "" } });
   const [openTab, setOpenTab] = useState("");
   // The tab strip, and the scroll position before a tab switch.
@@ -80,16 +82,27 @@ export function PageEditPage() {
   }
 
   // This page cannot be chosen in its own blocks, where it would link to itself.
-  const { data, error, refetch, form, send, submit, others } = useShared<EditData>(`/pages/${id}`, "page", (d) => ({
-    excludePageId: Number(id) || 0,
-    readOnly,
-    reviews: d?.review?.status === "waiting" && !d.review.own && (can(PERM.pageApprove) || can(PERM.pageReject)),
-  }));
+  const { data, error, refetch, look, form, send, submit, others } = useShared<EditData>(
+    `/pages/${id}`,
+    "page",
+    (d) => {
+      const review = d && openReview(d);
+      return {
+        excludePageId: Number(id) || 0,
+        readOnly,
+        reviews: review?.status === "waiting" && !review.own && (can(PERM.pageApprove) || can(PERM.pageReject)),
+      };
+    },
+    calledOff
+  );
   const state = [data?.page.live, data?.page.has_unpublished_changes, data?.published, data?.review?.status].join();
   const preview = usePreview(`/pages/${id}`, form, state, data);
   const failure = useFailure(null, "");
   const nav = useNavigate();
   const guard = useUnsavedChanges(() => form.dirty);
+  const schedule = useShownSchedule(data?.page, data?.published);
+  const mine = useRef<string>(undefined); // the version that this account has saved, whatever somebody else has saved since
+  useDue(data && [data.page], look);
 
   useSaveShortcut(save, busy, () => form.dirty);
 
@@ -103,11 +116,17 @@ export function PageEditPage() {
   const publicPath = data?.page.url;
   const isLive = !!data?.page.live;
 
-  async function saveDraft() {
+  // saveDraft answers when the page was going to go live before this edit, whoever has set that.
+  async function saveDraft(): Promise<string | undefined> {
     let sent = {};
-    await submit((body, version) => api.put(`/pages/${id}${version}`, (sent = body)));
+    const saved = await submit((body, version) => api.put<{ version?: string; unscheduled?: string }>(`/pages/${id}${version}`, (sent = body)));
+    mine.current = saved.version;
     publishEvent("save", { id, type: data!.page.type, data: { ...sent } });
+    return saved.unscheduled;
   }
+
+  const say = (done: string, unscheduled?: string, mayGoLive = true) =>
+    sayDone(done, unscheduled, mayGoLive && can(PERM.pagePublish) ? { path: `/pages/${id}`, version: () => mine.current } : undefined);
 
   async function save() {
     if (!data || busy || readOnly) return;
@@ -119,8 +138,7 @@ export function PageEditPage() {
     setBusy(true);
     failure.clear();
     try {
-      await saveDraft();
-      toast("ok", "Draft saved");
+      say("Draft saved", await saveDraft());
       setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
@@ -135,13 +153,17 @@ export function PageEditPage() {
     if (!data) return;
     setBusy(true);
     failure.clear();
+    let unscheduled: string | undefined;
+    const run = (version = "") => api.post<{ unscheduled?: string }>(`/pages/${id}/${path}${version}`, body);
     try {
-      if (isAboutContent) {
-        if (form.dirty) await saveDraft();
-        await send((version) => api.post(`/pages/${id}/${path}${version}`, body));
-      } else await api.post(`/pages/${id}/${path}`, body);
-      toast("ok", done);
+      if (isAboutContent && form.dirty) unscheduled = await saveDraft();
+      const answer = await (isAboutContent ? send(run) : run());
+      const goesLive = ["publish", "approve", "schedule"].includes(path);
+      say(done, goesLive ? undefined : unscheduled ?? answer.unscheduled, path !== "send-back");
       setBlamedTab("");
+    } catch (err) {
+      if (unscheduled) say("Draft saved", unscheduled);
+      throw err;
     } finally {
       await invalidateApi("/pages", "/reviews"); // also after a refusal: the draft may be saved
       setBusy(false);
@@ -153,17 +175,25 @@ export function PageEditPage() {
     if (err instanceof ApiError) openBlamedTab(err.fields);
   };
   const publish = () => act("publish", isLive ? "Changes published" : "Page published").catch(refused("Failed to publish"));
-  const unpublish = () => act("unpublish", "Page unpublished", {}, false).catch(refused("Failed to unpublish"));
+  const unpublish = () => {
+    mine.current = data?.version;
+    return act("unpublish", "Page unpublished", {}, false).catch(refused("Failed to unpublish"));
+  };
   const approve = () => act("approve", "Approved and published").catch(refused("Failed to approve"));
+  const unschedule = () => act("unschedule", schedule && hasFailed(schedule) ? "Message dismissed" : "Schedule cancelled", {}, false).catch(refused("Failed to cancel the schedule"));
+  // The dialog opens in one piece, once the control for a date is here.
+  const askWhen = () => setAsking("schedule");
+  const publishLater = () => void loadControls().then(askWhen, askWhen);
   const withdraw = () => act("withdraw", "Review withdrawn", {}, false).catch(refused("Failed to withdraw"));
 
   // Unsaved edits are edits of the draft, so they go with it. The question says so.
   async function discard() {
     setBusy(true);
     failure.clear();
+    let unscheduled: string | undefined;
     try {
       // A newer one may have come in below the question. Nobody has said yes to that.
-      await send(() => api.post(`/pages/${id}/discard?version=${discarding}`));
+      ({ unscheduled } = await send(() => api.post<{ unscheduled?: string }>(`/pages/${id}/discard?version=${discarding}`)));
       form.discard();
       setBlamedTab("");
     } catch (err) {
@@ -173,7 +203,7 @@ export function PageEditPage() {
       await invalidateApi("/pages", "/reviews"); // the published version is in the form then
       setBusy(false);
     }
-    toast("ok", "Draft discarded");
+    say("Draft discarded", unscheduled, false); // there is nothing left that could go live
   }
 
   async function del() {
@@ -195,12 +225,14 @@ export function PageEditPage() {
     );
   }
 
-  const { page, fields, review } = data;
+  const { page, fields } = data;
+  const review = openReview(data);
   const offersUnpublish = page.live && can(PERM.pageUnpublish);
   const offersDiscard = !readOnly && page.live && !!page.has_unpublished_changes;
   const upToDate = page.live && !page.has_unpublished_changes && !form.dirty;
   const publishLabel = page.live ? "Publish changes" : "Publish";
-  const maySubmit = !readOnly && review?.status !== "waiting" && !upToDate;
+  const planned = plannedAt(page);
+  const maySubmit = !readOnly && !planned && review?.status !== "waiting" && !upToDate;
 
   const tabs = tabsOf(fields);
   const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
@@ -250,13 +282,16 @@ export function PageEditPage() {
         <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
 
-      {review && (
-        <ReviewBanner
-          review={review}
-          busy={busy}
-          on={{ see: () => setComparing(true), submit: () => setAsking("submit"), withdraw, approve, sendBack: () => setAsking("send-back") }}
-        />
-      )}
+      <Gliding>
+        {review && (
+          <ReviewBanner
+            review={review}
+            busy={busy}
+            on={{ see: () => setComparing(true), submit: () => setAsking("submit"), withdraw, approve, sendBack: () => setAsking("send-back") }}
+          />
+        )}
+      </Gliding>
+      <Gliding>{schedule && <ScheduleBanner schedule={schedule} page={page} busy={busy} on={{ publish, change: publishLater, cancel: unschedule }} />}</Gliding>
 
       {/* The panels stay mounted while hidden, so that their editors keep their state.
           index.css hides them (.tabs__panel[inert]). */}
@@ -343,6 +378,11 @@ export function PageEditPage() {
                 {publishLabel}
               </Button>
             )}
+            {can(PERM.pagePublish) && !upToDate && (
+              <Button type="button" variant="outline" isDisabled={busy} onPress={publishLater}>
+                Publish later
+              </Button>
+            )}
             {offersUnpublish && (
               <Button type="button" variant="outline" isDisabled={busy} onPress={unpublish}>
                 Unpublish
@@ -378,6 +418,12 @@ export function PageEditPage() {
                       >
                         <Label>{publishLabel}</Label>
                         <Description>Saves the draft and puts it on the site.</Description>
+                      </Dropdown.Item>
+                    ) : null}
+                    {can(PERM.pagePublish) ? (
+                      <Dropdown.Item id="schedule" textValue="Publish later" isDisabled={upToDate} onAction={publishLater} className="flex flex-col items-start gap-1">
+                        <Label>Publish later</Label>
+                        <Description>Saves the draft and publishes it at a time that you choose.</Description>
                       </Dropdown.Item>
                     ) : null}
                     {maySubmit && can(PERM.pagePublish) ? (
@@ -451,6 +497,7 @@ export function PageEditPage() {
           <>
             The page goes back to the version that visitors see. The draft stays in the history{form.dirty && ", but your unsaved edits do not"}.
             {review?.status === "waiting" && " Nobody has to review it any more."}
+            {planned && ` ${noLonger(planned)}`}
           </>
         }
         confirmLabel="Discard draft"
@@ -458,6 +505,7 @@ export function PageEditPage() {
         onOpenChange={() => setDiscarding(undefined)}
         action={discard}
       />
+      {asking === "schedule" && <ScheduleDialog schedule={page.schedule} onClose={() => setAsking(null)} action={(at) => act("schedule", "Page scheduled", { at })} />}
       {asking === "submit" && (
         <NoteDialog
           title="Submit for review?"

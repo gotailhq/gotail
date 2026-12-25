@@ -51,11 +51,17 @@ export function formatDateTime(iso: string): string {
     day: "numeric",
     month: "short",
     year: "numeric",
-    hour: "2-digit",
+    hour: hourCycle?.startsWith("h1") ? "numeric" : "2-digit", // "9:00 AM", but "09:00"
     minute: "2-digit",
     hourCycle,
   });
 }
+
+// "9:00", or "9:00 AM".
+export const formatTime = (d: Date) => d.toLocaleTimeString(english, { hour: "numeric", minute: "2-digit", hourCycle });
+
+// "2026-03-14T07:00:00Z" -> "Saturday, 14 March 2026 at 09:00".
+export const formatMoment = (iso: string) => new Date(iso).toLocaleString(english, { dateStyle: "full", timeStyle: "short", hourCycle });
 
 // "demo.ArticlePage" -> "Article page"; "root.RootPage" -> "Root page".
 export function humanizeContentType(contentType: string): string {

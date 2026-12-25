@@ -1,6 +1,6 @@
 // The small pieces of every screen: its header, what it says instead of content, and marks in a text.
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Chip, Heading, TypographyRoot } from "@heroui/react";
 import { Link } from "react-router-dom";
 import { ApiError } from "./api";
@@ -8,7 +8,7 @@ import { ButtonLink } from "./buttons";
 import { formatDateTime, relativeTime } from "./format";
 import { useClock, type Failure } from "./hooks";
 import { ChevronRightIcon, CloseIcon, WarningIcon } from "./icons";
-import type { Crumb, MediaImage } from "./types";
+import type { Crumb, MediaImage, Schedule } from "./types";
 
 export function PageHeader({
   title,
@@ -28,7 +28,7 @@ export function PageHeader({
       {crumbs && crumbs.length > 0 && <Crumbs crumbs={crumbs} />}
       <div className={`relative flex flex-wrap items-start justify-between gap-3 ${unsaved === undefined ? "mb-5" : "mb-10 sm:mb-5"}`}>
         <div className="min-w-0 grow basis-64">
-          <Heading level={2} className="[overflow-wrap:anywhere]">
+          <Heading level={2} tabIndex={-1} className="[overflow-wrap:anywhere] outline-none">
             {title}
           </Heading>
           {description && (
@@ -175,14 +175,79 @@ export function MutedText({ children, className = "" }: { children: ReactNode; c
   );
 }
 
-export function PageStatus({ live, changed, review }: { live: boolean; changed?: boolean; review?: string }) {
+// PageStatus says what visitors see and what comes next. More than two labels are too much for a list: whoever has set a
+// time has decided, so nobody has to review the page, and a review is about changes anyway.
+export function PageStatus({ live, changed, review, schedule }: { live: boolean; changed?: boolean; review?: string; schedule?: Schedule }) {
   return (
     <span className="inline-flex flex-wrap gap-1.5">
       {live ? <Chip color="success" variant="soft">Published</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
-      {live && changed && <Chip color="warning" variant="soft">Unpublished changes</Chip>}
-      {review === "waiting" && <Chip color="accent" variant="soft">Waiting for review</Chip>}
-      {review === "rejected" && <Chip color="danger" variant="soft">Sent back</Chip>}
+      {schedule ? (
+        <ScheduleChip isLive={live} {...schedule} />
+      ) : review === "waiting" ? (
+        <Chip color="accent" variant="soft">Waiting for review</Chip>
+      ) : review === "rejected" ? (
+        <Chip color="danger" variant="soft">Sent back</Chip>
+      ) : (
+        live && changed && <Chip color="warning" variant="soft">Unpublished changes</Chip>
+      )}
     </span>
+  );
+}
+
+function ScheduleChip({ isLive, at, set_by, failure }: Schedule & { isLive: boolean }) {
+  const words = useClock(() => (failure ? notLive(at) : `${isLive ? "Updates" : "Live"} ${relativeTime(at, true)}`));
+  const details = failure || `${formatDateTime(at)}${set_by && `, set by ${set_by}`}`;
+  return (
+    <span className="inline-flex" title={details}>
+      <Chip color={failure ? "danger" : "accent"} variant="soft">
+        {words}
+        <span className="sr-only">, {details}</span>
+      </Chip>
+    </span>
+  );
+}
+
+// notLive words a failure. That a page will not go live is often known before its time.
+export const notLive = (at: string) => (new Date(at) > new Date() ? "Cannot go live" : "Could not go live");
+
+// StateBanner is above the form of a page that waits for something or somebody.
+export function StateBanner({ label, icon, isBad = false, actions, children }: { label: string; icon: ReactNode; isBad?: boolean; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="mb-5 flex max-w-3xl gap-3.5 rounded-3xl border border-border bg-surface p-4 text-sm shadow-sm">
+      <span className={`grid size-9 shrink-0 place-items-center rounded-full ${isBad ? "bg-danger-soft text-danger-soft-foreground" : "bg-accent-soft text-accent-soft-foreground"}`}>{icon}</span>
+      <div className="min-w-0 flex-1">
+        {children}
+        {actions && <div className="mt-3 flex flex-wrap gap-2">{actions}</div>}
+      </div>
+    </section>
+  );
+}
+
+// Gliding opens and closes the place of a banner slowly, so that the form below it does not jump while somebody types.
+export function Gliding({ children }: { children: ReactNode }) {
+  const isOpen = !!children;
+  const [isThere, setThere] = useState(isOpen);
+  const place = useRef<HTMLDivElement>(null);
+  const last = useRef(children); // for its way out
+  if (isOpen) last.current = children;
+  useLayoutEffect(() => {
+    const arrive = () => setThere(isOpen);
+    if (isOpen === isThere) return;
+    // The keyboard goes on from the title, or it would have to begin at the top of the admin again.
+    if (place.current?.contains(document.activeElement)) document.querySelector<HTMLElement>("#admin-main h2")?.focus({ preventScroll: true });
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return arrive();
+    const shut = { height: 0, opacity: 0 };
+    const open = { height: `${place.current!.offsetHeight}px`, opacity: 1 };
+    // It stays shut until React has taken it away, or it would be back for a moment.
+    const glide = place.current!.animate(isOpen ? [shut, open] : [open, shut], { duration: 200, easing: "ease-out", fill: "forwards" });
+    glide.onfinish = arrive;
+    return () => glide.cancel();
+  }, [isOpen, isThere]);
+  if (!isOpen && !isThere) return null;
+  return (
+    <div ref={place} className="ring-room flow-root" inert={!isOpen}>
+      {last.current}
+    </div>
   );
 }
 

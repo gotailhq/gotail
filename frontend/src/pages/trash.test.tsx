@@ -3,6 +3,7 @@ import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { currentPath, openAdmin } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
+import { formatDateTime } from "../format";
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const ferry = { id: 11, kind: "page", kind_label: "Page", type: "models.Story", type_label: "Story", title: "The ferry", below: 2, deleted_by: "Ada Marsh", deleted_at: inDays(-2), until: inDays(28.5), may_delete: true };
@@ -38,6 +39,18 @@ describe("the trash", () => {
     expect(sent[0].body).toEqual({});
     await user.click(screen.getByRole("button", { name: "Open" }));
     await waitFor(() => expect(currentPath()).toBe("/pages/5"));
+  });
+
+  it.each([
+    [{ unscheduled: "2026-01-01T08:00:00Z" }, `Page restored. It no longer goes live on ${formatDateTime("2026-01-01T08:00:00Z")}, because that time is over.`],
+    [{ missed_below: 1 }, "Page restored. 1 page below it no longer goes live, because its time is over."],
+    [{ missed_below: 2 }, "Page restored. 2 pages below it no longer go live, because their time is over."],
+  ])("says when a page has missed its time: %#", async (more, text) => {
+    answer("get", "/trash", trash(ferry));
+    answer("post", "/trash/11/restore", { url: "/pages/5", missed_below: 0, ...more });
+    const user = await openAdmin("/trash", superuser, withTrash);
+    await user.click(await screen.findByRole("button", { name: "Restore The ferry" }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("asks for a new place when the page above is gone", async () => {
@@ -170,6 +183,10 @@ describe("a deletion", () => {
       [
         { 21: { url: "/pages/5", slug: "below-2" }, 22: { url: "/pages/6", is_draft: true }, 23: { url: "/pages/7", is_draft: true } },
         "They are back. 1 address had to change, because another page has the old one by now: “below-2”. 2 pages are drafts, because your group may not publish pages.",
+      ],
+      [
+        { 21: { url: "/pages/5", unscheduled: "2026-01-01T08:00:00Z", missed_below: 1 }, 22: { url: "/pages/6", unscheduled: "2026-01-01T08:00:00Z" } },
+        "They are back. 3 pages no longer go live, because their time is over.",
       ],
       [
         { 21: { url: "/pages/5", slug: "below-2" }, 22: { url: "/pages/6", slug: "above-2" }, 23: gone("Gone.") },

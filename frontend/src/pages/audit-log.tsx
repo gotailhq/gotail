@@ -21,6 +21,9 @@ function actionLabel(action: string): string {
   return first.charAt(0).toUpperCase() + first.slice(1) + (rest.length ? `: ${rest.join(" ")}` : "");
 }
 
+// A time in the sentence of an entry is in UTC, and here it is that of whoever reads it.
+const inOwnTime = (summary: string) => summary.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, formatDateTime);
+
 export function AuditLogPage() {
   const [action, setAction] = useState(EVERY);
   const [failedOnly, setFailedOnly] = useState(false);
@@ -105,7 +108,7 @@ export function AuditLogPage() {
               cell: (row) => (
                 <>
                   <span className="flex flex-wrap items-baseline gap-x-2">
-                    {row.summary || actionLabel(row.action)}
+                    {row.summary ? inOwnTime(row.summary) : actionLabel(row.action)}
                     {row.failed && (
                       <Chip color="danger" variant="soft">
                         {row.status === 403 ? "Refused" : "Failed"}

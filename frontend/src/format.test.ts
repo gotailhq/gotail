@@ -3,6 +3,7 @@ import {
   daysLeft,
   fileSize,
   formatDateTime,
+  formatMoment,
   humanizeContentType,
   initials,
   joinPath,
@@ -82,15 +83,16 @@ describe("a time of the server", () => {
 
   it("is shown in the reader's own zone", () => {
     expect(formatDateTime("2026-03-14T09:05:00Z")).toMatch(/14.*2026.*11:05/);
+    expect(formatMoment("2026-03-14T09:05:00Z")).toMatch(/Saturday.*14.*2026.*11:05/);
     expect(formatDateTime("no date")).toBe("no date");
   });
 
   it.each([
-    ["en-GB", /^14 Mar 2026, 15:05$/],
-    ["en-US", /^Mar 14, 2026, 03:05\sPM$/],
-    ["uk-UA", /^14 Mar 2026, 15:05$/],
-    ["hi-IN", /^14 Mar 2026, 03:05\spm$/],
-  ])("is in English in a browser for %s, which only says how it counts the hours", async (locale, short) => {
+    ["en-GB", /^14 Mar 2026, 15:05$/, /^Saturday,? 14 March 2026 at 15:05$/, /^9:00$/],
+    ["en-US", /^Mar 14, 2026, 3:05\sPM$/, /^Saturday, March 14, 2026 at 3:05\sPM$/, /^9:00\sAM$/],
+    ["uk-UA", /^14 Mar 2026, 15:05$/, /^Saturday,? 14 March 2026 at 15:05$/, /^9:00$/],
+    ["hi-IN", /^14 Mar 2026, 3:05\spm$/, /^Saturday,? 14 March 2026 at 0?3:05\spm$/, /^9:00\sam$/],
+  ])("is in English in a browser for %s, which only says how it counts the hours", async (locale, short, long, nine) => {
     const { DateTimeFormat } = Intl;
     vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (of, options) {
       return new DateTimeFormat(of ?? locale, options);
@@ -98,6 +100,8 @@ describe("a time of the server", () => {
     const format = await import("./format");
     vi.restoreAllMocks();
     expect(format.formatDateTime("2026-03-14T13:05:00Z")).toMatch(short);
+    expect(format.formatMoment("2026-03-14T13:05:00Z")).toMatch(long);
+    expect(format.formatTime(new Date(2026, 2, 14, 9))).toMatch(nine);
   });
 });
 

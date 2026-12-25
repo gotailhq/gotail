@@ -1,20 +1,22 @@
 import { PERM, useAuth, useCan } from "../auth";
 import { StatCard, typeIcon } from "../cards";
 import { ExtensionCards, Slot } from "../extension-hosts";
+import { formatDateTime } from "../format";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { FileIcon, HistoryIcon, ImageIcon, PagesIcon, SnippetIcon } from "../icons";
 import { ListTable } from "../list";
 import { useApiQuery } from "../query";
 import { useReviews } from "../review";
-import type { PageRow, Review, TypeEntry } from "../types";
+import { useDue } from "../schedule";
+import type { PageRow, Review, Schedule, TypeEntry } from "../types";
 import { ButtonLink, TextLink } from "../buttons";
-import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus, SectionTitle, When } from "../ui";
+import { EmptyState, FailureBanner, MutedText, notLive, PageHeader, PageStatus, SectionTitle, When } from "../ui";
 
 type Edit = { edited_by: string; edited_at: string };
 type EditedEntry = Edit & { title: string; url: string; type_label: string };
 
 // The API leaves out what the account may not see. Entries take the place of pages where there are none.
-type Dash = { live_pages?: number; images?: number; documents?: number; edited?: (PageRow & Edit)[]; edited_entries?: EditedEntry[] };
+type Dash = { live_pages?: number; images?: number; documents?: number; edited?: (PageRow & Edit)[]; scheduled?: PageRow[]; edited_entries?: EditedEntry[] };
 
 const lastEdit = [
   { title: "Edited by", className: "text-muted", cell: (row: Edit) => row.edited_by },
@@ -30,6 +32,7 @@ export function DashboardPage() {
   const { data, error, refetch } = useApiQuery<Dash>("/dashboard", { staleTime: 0 });
   const failure = useFailure(error, "Failed to load the dashboard");
   const reviews = useReviews();
+  useDue([...(data?.scheduled ?? []), ...(data?.edited ?? [])], refetch);
   return (
     <div>
       <PageHeader title="Dashboard" description={user?.first_name ? `Welcome back, ${user.first_name}.` : "Welcome back."} />
@@ -53,6 +56,23 @@ export function DashboardPage() {
         <ReviewList title="Sent back to you" rows={reviews.sent_back} who="Sent back by" by={(r) => r.decided_by} words={(r) => r.comment} at={(r) => r.decided_at} open="Open" />
       ) : null}
 
+      {data?.scheduled?.length ? (
+        <section className="mb-8">
+          <SectionTitle>Goes live next</SectionTitle>
+          <ListTable
+            label="Goes live next"
+            rows={data.scheduled}
+            error={null}
+            id={(p) => p.id}
+            columns={[
+              { title: "Title", cell: placed },
+              { title: "Set by", className: "text-muted", cell: (p) => p.schedule?.set_by },
+              { title: "Goes live", cell: ({ schedule }) => schedule && <GoesLive {...schedule} /> },
+            ]}
+          />
+        </section>
+      ) : null}
+
       <Slot name="dashboard.afterStats" />
       <ExtensionCards />
 
@@ -68,15 +88,8 @@ export function DashboardPage() {
               error={error}
               id={(p) => p.id}
               columns={[
-                {
-                  title: "Title",
-                  cell: (p) => (
-                    <TextLink to={`/pages/${p.id}`} className="font-medium">
-                      {p.title || "(untitled)"}
-                    </TextLink>
-                  ),
-                },
-                { title: "Status", cell: (p) => <PageStatus live={p.live} changed={p.has_unpublished_changes} /> },
+                { title: "Title", cell: placed },
+                { title: "Status", cell: (p) => <PageStatus live={p.live} changed={p.has_unpublished_changes} schedule={p.schedule} /> },
                 ...lastEdit,
               ]}
             />
@@ -110,6 +123,22 @@ export function DashboardPage() {
   );
 }
 
+const GoesLive = ({ at, failure }: Schedule) => (
+  <>
+    {failure ? <span className="text-danger-soft-foreground">{notLive(at)}</span> : <When at={at} isPlanned />}
+    <span className="mt-0.5 block max-w-md text-xs text-muted">{failure || formatDateTime(at)}</span>
+  </>
+);
+
+const placed = (p: PageRow) => (
+  <>
+    <TextLink to={`/pages/${p.id}`} className="font-medium">
+      {p.title || "(untitled)"}
+    </TextLink>
+    {p.location && <MutedText className="block text-xs">{p.location}</MutedText>}
+  </>
+);
+
 function ReviewList({ title, rows, who, by, words, at, open }: {
   title: string;
   rows: (PageRow & { request: Review })[];
@@ -128,17 +157,7 @@ function ReviewList({ title, rows, who, by, words, at, open }: {
         error={null}
         id={(p) => p.id}
         columns={[
-          {
-            title: "Title",
-            cell: (p) => (
-              <>
-                <TextLink to={`/pages/${p.id}`} className="font-medium">
-                  {p.title || "(untitled)"}
-                </TextLink>
-                {p.location && <MutedText className="block text-xs">{p.location}</MutedText>}
-              </>
-            ),
-          },
+          { title: "Title", cell: placed },
           { title: who, className: "text-muted", cell: (p) => by(p.request) },
           { title: "Note", className: "text-muted", cell: (p) => words(p.request) && <span className="line-clamp-2 break-words">{words(p.request)}</span> },
           { title: "When", className: "whitespace-nowrap text-muted", cell: (p) => <When at={at(p.request)} /> },

@@ -74,6 +74,16 @@ export type PageRow = {
   // The titles of the pages above ("Home › Stories"), sent only by the flat listing.
   location?: string;
   review?: "waiting" | "rejected";
+  schedule?: Schedule;
+};
+
+// A page that goes live at a set time, or could not.
+export type Schedule = {
+  at: string;
+  set_by: string;
+  set_at: string;
+  own: boolean; // set by the signed-in account
+  failure?: string;
 };
 
 export type Review = {

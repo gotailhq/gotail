@@ -23,7 +23,7 @@ it("a refused publish does not bring the old text back", async () => {
   await user.clear(await screen.findByLabelText("Headline"));
   await user.type(screen.getByLabelText("Headline"), "New");
   await user.click(screen.getByRole("button", { name: "Publishing actions" }));
-  await user.click(await screen.findByRole("menuitem", { name: /^Publish/ }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Publish(?! later)/ }));
   expect(await screen.findByText("not today")).toBeInTheDocument();
 
   await user.click(screen.getByRole("link", { name: "All pages" }));
