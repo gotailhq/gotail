@@ -29,3 +29,15 @@ describe("the settings screen", () => {
     expect(cards()).toHaveLength(2);
   });
 });
+
+it("a path of the site can be saved in a URL block, though a browser takes it for no address", async () => {
+  const link = { type: "url", label: "Link", kind: "url" };
+  answer("get", "/settings-types", { types });
+  answer("get", "/settings/shop", { type_name: "Shop", fields: [{ name: "links", label: "Links", kind: "stream", allowed_blocks: [link], value: '{"items":[{"type":"url","value":""}]}' }] });
+  const saved = answer("put", "/settings/shop", {});
+  const user = await openAdmin("/settings/shop");
+  await user.type(await screen.findByRole("textbox", { name: "Link" }), "/contact");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].body.links).toContain('"/contact"');
+});

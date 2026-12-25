@@ -259,6 +259,7 @@ export function ScopedForm({ id, scope, locked, children }: { id: string; scope:
     <form
       id={id}
       inert={locked}
+      noValidate // the server says what is wrong: a browser takes /contact for no address
       onSubmit={(e) => {
         e.preventDefault();
         void scope.save?.();

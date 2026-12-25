@@ -112,6 +112,7 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
   return (
     <form
       id={formId}
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         e.stopPropagation(); // or React also submits the form the chooser is in
