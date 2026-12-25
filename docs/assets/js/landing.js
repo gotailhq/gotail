@@ -6,7 +6,6 @@ const $$ = (what, from = document) => [...from.querySelectorAll(what)];
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const now = () => performance.now();
 const root = document.documentElement;
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const wide = matchMedia("(min-width: 1000px)");
 const drawn = matchMedia("(min-width: 1240px)");      // a room is one window, and everything has its place on the drawing
 
@@ -14,6 +13,62 @@ function make(html) {
   const box = document.createElement("template");
   box.innerHTML = html.trim();
   return box.content.firstElementChild;
+}
+
+
+/* 0  How much moves --------------------------------------------------------
+
+   Who has told the system to show less motion gets small life only: the rabbits breathe and blink, and one scrolls as everywhere. A note on the first
+   screen says so, and its button brings back the rest. The browser remembers that. */
+
+const asks = matchMedia("(prefers-reduced-motion: reduce)"), calm = Object.assign(new EventTarget(), { matches: false });
+let wanted;
+try { wanted = localStorage.motion; } catch {}
+
+function choose() {
+  calm.matches = asks.matches && wanted !== "all";
+  $("#movements").media = calm.matches ? "not all" : "all";
+  calm.dispatchEvent(new Event("change"));
+}
+asks.addEventListener("change", choose); choose();
+
+if (asks.matches) {
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: calm.matches ? "Let them play" : "Let the rabbits rest" });
+  button.addEventListener("click", () => {
+    try { if (calm.matches) localStorage.motion = "all"; else delete localStorage.motion; } catch {}
+    location.reload();
+  });
+  if (calm.matches) $("#surface").append(make('<div class="whisper" role="note"><span>Your system asks for less motion, so the rabbits keep still.</span></div>'));
+  $(calm.matches ? ".whisper" : ".foot__words").append(button);
+}
+
+/* And how fast is this computer? If its pictures come too late, what costs the most is left out: first the wind, the clouds that stay behind and the
+   father who falls past us (1), then the glide itself, and a veil falls between two rooms (2). This holds until the window is closed. */
+let slow = 0, late = 0;
+function slower(to) {
+  slow = clamp(to, 0, 2);
+  root.classList.toggle("is-light", slow > 0);
+  try { sessionStorage.slow = slow; } catch {}
+}
+try { slower(+(sessionStorage.slow ?? 0)); } catch {}
+
+// At rest: forty pictures in a row. A screen shows sixty in a second, so there is one every 17 ms.
+function weigh() {
+  const gaps = [];
+  let last = 0;
+  requestAnimationFrame(function look(time) {
+    if (slow || document.hidden || flight || ground.moves) return;
+    if (last) gaps.push(time - last);
+    last = time;
+    if (gaps.length < 40) requestAnimationFrame(look);
+    else if (gaps.sort((a, b) => a - b)[20] > 25) slower(1);
+  });
+}
+
+// After a glide, with the ms from one picture to the next. Everybody stumbles once.
+function weighGlide(each) {
+  late = Math.max(0, late + (each > 45 ? 2 : each > 30 ? 1 : -1));
+  if (late > 1) { late = 0; slower(slow + 1); }
 }
 
 
@@ -27,6 +82,7 @@ const GIVE = 12;                  // px it gives way before that
 const HOLD = 650;                 // ms it waits for the next push before it springs back
 const KEEP = 2500;                // ms it remembers a push after that, less and less
 const GLIDE = 820;                // ms from one room to the next
+const VEIL = 460;                 // ms from one room to the next where a glide would stutter
 const REST = 350;                 // ms after an arrival until a wheel that is still being turned counts again
 const PAUSE = 130;                // ms without an event: the next one is a new push
 const STRONGER = 2;               // or this many times stronger than the dying one before it
@@ -41,6 +97,8 @@ let flight = null, soft = null;   // a glide, and where the soft scrolling in a 
 let expected = null;              // where we have scrolled to; if the page is somewhere else, somebody else has scrolled
 let running = 0, before = 0;
 let behind = null;                // a room that is being prepared (see prepare), not in its place
+const veil = make('<div class="veil" aria-hidden="true"></div>');
+document.body.append(veil);
 
 function putBack() {
   if (behind) behind.style.translate = behind.style.zIndex = "";
@@ -84,6 +142,8 @@ function frame(time) {
 // Somebody has taken hold of the page in another way: it stays where it is.
 function halt() {
   flight = soft = expected = null;
+  veil.style.opacity = 0;
+  root.classList.remove("is-gliding");
   if (ground.dir) tell("lean", 0, ground.room, 0);
   ground.rest();
 }
@@ -91,21 +151,30 @@ function halt() {
 // Quick to start, soft to end; the way through several rooms is more even. It goes on with the speed the page has (speed, px per ms).
 function glide(room, { from = 1, speed = 0 } = {}) {
   const start = scrollY, to = stops[room][from > 0 ? 0 : 1], far = Math.abs(to - start), many = Math.max(1, Math.abs(room - place.room));
-  const ms = many > 1 ? Math.min(2500, GLIDE + 250 * (many - 1)) : GLIDE * clamp(Math.sqrt(far / (innerHeight * .8)), .45, 1);
+  const ms = slow > 1 ? VEIL : many > 1 ? Math.min(2500, GLIDE + 250 * (many - 1)) : GLIDE * clamp(Math.sqrt(far / (innerHeight * .8)), .45, 1);
   soft = null;
-  flight = { room, start, to, from, came: place.room, against: 0, many, speed, ms, began: now() - 8 };
+  flight = { room, start, to, from, came: place.room, against: 0, many, speed, ms, began: now() - 8, pictures: 0, veiled: slow > 1 };
   spent = true;
+  root.classList.add("is-gliding");
   tell("leave", flight.came, room);
   run();
 }
 
 function fly(time) {
   const f = flight, t = clamp((time - f.began) / f.ms), way = f.many > 1 ? t * t * (3 - 2 * t) : t * t * (6 - 8 * t + 3 * t * t);
-  const y = f.start + (f.to - f.start) * way + f.speed * f.ms * t * (1 - t) ** 2;
-  f.now = (y - (f.last ?? f.start)) / Math.max(time - (f.when ?? f.began), 1); f.last = y; f.when = time;
-  scrollToY(y);
+  if (f.veiled) {
+    veil.style.opacity = t < .4 ? t / .4 : (1 - t) / .6;
+    if (t >= .4) scrollToY(f.to);
+  } else {
+    const y = f.start + (f.to - f.start) * way + f.speed * f.ms * t * (1 - t) ** 2;
+    f.now = (y - (f.last ?? f.start)) / Math.max(time - (f.when ?? f.began), 1); f.last = y; f.when = time;
+    scrollToY(y);
+    if (f.pictures++ === 0) f.first = time;
+  }
   if (t < 1) return true;
+  if (f.pictures > 3) weighGlide((time - f.first) / (f.pictures - 1));
   flight = null; spent = true; push.low = push.now; push.arrived = time;
+  root.classList.remove("is-gliding");
   where(); tell("arrive", f.room);
   return false;
 }
@@ -326,10 +395,16 @@ addEventListener("load", () => { measure(); where(); });
    the rooms below are fetched, unpacked and copied one after the other. Then every room stands behind the present one for a
    moment, where nobody sees it: the browser paints it there for the first time, and that is what takes long. */
 const lazy = [...document.images].filter((i) => i.loading === "lazy"), fresh = rooms.slice(1).map((room) => room.closest("section, footer"));
+const woken = asks.matches && !calm.matches ? Promise.all($$("img[src*='family/']").map(wake)) : Promise.resolve();
 const whenIdle = window.requestIdleCallback ?? ((f) => setTimeout(f, 60));
+// A picture obeys the system by itself. To let its rabbit play all the same, it is loaded once more without that rule.
+async function wake(img) {
+  const text = await (await fetch(img.src)).text();
+  img.src = URL.createObjectURL(new Blob([text.replace("prefers-reduced-motion:reduce", "not all")], { type: "image/svg+xml" }));
+}
 async function prepare() {
   putBack();
-  if (!lazy.length && !fresh.length) return;
+  if (!lazy.length && !fresh.length) return weigh();
   if (!flight && !ground.moves) {
     if (lazy.length) { const next = lazy.shift(); next.loading = "eager"; await next.decode().catch(() => {}); freeze(next); }
     else {
@@ -340,7 +415,7 @@ async function prepare() {
   setTimeout(() => whenIdle(prepare, { timeout: 400 }), behind ? 70 : 20);
 }
 on("lean", putBack); on("leave", putBack); on("here", putBack);
-if (!free()) addEventListener("load", () => setTimeout(prepare, 200));
+addEventListener("load", () => (free() ? setTimeout(weigh, 1500) : woken.then(() => setTimeout(prepare, 200))));
 
 
 /* 2  Copy buttons ---------------------------------------------------------- */
@@ -400,10 +475,10 @@ function sign() {
 for (const what of ["pointermove", "pointerdown", "scroll", "keydown", "focus", "resize"]) addEventListener(what, sign, { passive: true });
 sign();
 
-// Something small that happens now and then, only while its room is seen and somebody is there.
-function nowAndThen(room, from, to, f) {
+// Something that happens now and then, only while its room is seen and somebody is there. small: also where the system asks for less motion.
+function nowAndThen(room, from, to, f, small = false) {
   let timer = 0;
-  const next = () => { clearTimeout(timer); if (awake.yes) timer = setTimeout(() => { if (!calm.matches && !document.hidden && !flight) f(); next(); }, chance(from, to)); };
+  const next = () => { clearTimeout(timer); if (awake.yes) timer = setTimeout(() => { if ((small || !calm.matches) && !document.hidden && !flight) f(); next(); }, chance(from, to)); };
   room.addEventListener("seen", next);
   room.addEventListener("unseen", () => clearTimeout(timer));
   awake.listeners.push((yes) => (yes && seen.get(room) ? next() : clearTimeout(timer)));
@@ -426,7 +501,10 @@ function live() {
   if (!flight) for (const room of rooms) room.classList.toggle("is-still", !awake.yes || !seen.get(room));
 }
 on("arrive", live); awake.listeners.push(live);
-on("leave", (from, to) => { if (!from || !to) rooms[1].classList.remove("is-still"); });      // the father slides already on the way
+on("leave", (from, to) => {
+  if (slow) rooms[from].classList.add("is-still");
+  else if (!from || !to) rooms[1].classList.remove("is-still");      // the father slides already on the way
+});
 
 let resized = 0;
 addEventListener("resize", () => {
@@ -464,7 +542,7 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
   const FALL = [[430, 132, -703, .5, 0], [600, 122, -388, .62, 9], [700, 80, -211, .82, 12], [800, 34, -88, .94, 8], [900, 8, -20, .99, 3], [1000, 0, 4, 1.01, -1], [1200, 0, 0, 1, 0]];
   const RISE = [[0, 0, 0, 1, 0], [100, 26, -68, .95, 4], [200, 84, -226, .8, 11], [300, 126, -419, .62, 9], [400, 132, -602, .55, 3], [470, 132, -705, .5, 0], [820, 132, -705, .5, 0]];
   function falls(way) {
-    if (!drawn.matches) return;      // there he already sits further down
+    if (!drawn.matches || slow) return;      // there he already sits further down
     const u = faller.offsetWidth / 460, delay = way[0][0], duration = way.at(-1)[0] - delay;
     faller.animate(way.map(([at, x, y, size, turn]) => ({ offset: (at - delay) / duration, transform: `translate(${x * u}px, ${y * u}px) rotate(${turn}deg) scale(${size})` })), { delay, duration, fill: "backwards" });
   }
@@ -472,7 +550,7 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
   // He gets ready while one leans on the ground, and nobody leaves before he is.
   on("lean", (dir, room, part) => { if (room === 0) pose(dir > 0 && part > 0 ? "crouches" : "sits"); });
   ready = (room, way) => {
-    if (room || way < 0) return 0;
+    if (room || way < 0 || slow > 1) return 0;
     pose("crouches");
     return Math.max(0, ducked + DUCK - now());
   };
@@ -482,7 +560,7 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
   }
   on("leave", (from, to) => {
     clearTimeout(next);
-    if (calm.matches) return;
+    if (calm.matches || slow > 1) return;
     if (from === 0 && to > 0 && scrollY < innerHeight * .3) {
       pose("leaps"); flight.began += AHEAD;
       if (to === 1) falls(FALL);
@@ -500,7 +578,7 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
   let last = -1;
   addEventListener("scroll", () => {
     const y = Math.min(scrollY, innerHeight * 1.1);
-    if (y === last || calm.matches) return;
+    if (y === last || calm.matches || slow) return;
     last = y; sky.style.setProperty("--down", `${y}px`);
   }, { passive: true });
 
@@ -600,11 +678,12 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
     for (const t of threads) t.at = t.goal = 0;
     draw();
     let grown = false;
-    on("here", (room) => {
-      if (room !== mine || grown) return;
+    const enter = (room) => {
+      if (room !== mine || grown || (slow && flight)) return;
       grown = true;
       threads.forEach((t, i) => setTimeout(() => { t.goal = isOn(t) ? 1 : 0; stir(); }, 120 + i * 90));
-    });
+    };
+    on("here", enter); on("arrive", enter);
   }
 }
 
@@ -635,7 +714,11 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
   let timer = 0, times = 1;
   state.parentElement.setAttribute("role", "status");
   // A picture plays once, from the moment it is seen: for the next time it has to be a new one.
-  const afresh = (img) => { const next = img.cloneNode(); next.src = `${img.src.split("?")[0]}?${times}`; img.replaceWith(next); };
+  const afresh = async (img) => {
+    const next = img.cloneNode();
+    next.src = img.src.startsWith("blob:") ? URL.createObjectURL(await (await fetch(img.src)).blob()) : `${img.src.split("?")[0]}?${times}`;
+    img.replaceWith(next);
+  };
   const set = (yes) => {
     if (!yes && room.classList.contains("is-approved")) { times++; $$(".figure--yann-glad, .figure--ada-stamps", room).forEach(afresh); }
     clearTimeout(timer);
@@ -663,7 +746,7 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
   const foot = $("#end"), him = $(".sitter", foot), eyes = $(".sitter__eyes", him), look = $(".sitter__look", him), ears = $$(".sitter__ear", him), head = $(".sitter__head", him);
   const blink = (twice) => eyes.animate(Array(twice ? 2 : 1).fill([{ transform: "scaleY(1)" }, { transform: "scaleY(.06)" }, { transform: "scaleY(1)" }]).flat(), { duration: twice ? 420 : 190 });
   const twitch = () => { const right = Math.random() < .5, turn = right ? 1 : -1; ears[+right].animate([0, 9, -2, 6, 0].map((a) => ({ transform: `rotate(${a * turn}deg)` })), { duration: 520, easing: "ease-in-out" }); };
-  nowAndThen(foot, 1800, 5200, () => (Math.random() < .68 ? blink(Math.random() < .25) : twitch()));
+  nowAndThen(foot, 1800, 5200, () => (calm.matches || Math.random() < .68 ? blink(Math.random() < .25) : twitch()), true);
 
   // Now and then he looks to where the pointer is, and after a while back at you.
   let rests = 0, back = 0;
@@ -683,7 +766,7 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
 // Only transform and opacity are moved, and no more pictures are painted than a movement needs.
 
 function heroRabbit(rabbit, tell = () => {}) {
-  const calm = matchMedia("(prefers-reduced-motion: reduce)"), elements = {}, part = (name) => (elements[name] ??= [...rabbit.querySelectorAll(".hero-" + name)]);
+  const elements = {}, part = (name) => (elements[name] ??= [...rabbit.querySelectorAll(".hero-" + name)]);
   const some = (a, b) => a + Math.random() * (b - a), pick = (list) => list[Math.floor(Math.random() * list.length)], maybe = (p) => Math.random() < p;
 
   /* 1  What he can do. For every part: [ms, turn in degrees, x, y, width, height], in the units of the drawing, seen from the pose at rest;
@@ -844,7 +927,7 @@ function heroRabbit(rabbit, tell = () => {}) {
   let wanted = false, seen = true, quiet = true, rests = 0, going = false;
   let attends = null, minds = "ahead", still = 0, patience = 0, keen = 0, tired = 0, blinked = 0, shut = [0, 0], busy = null, next = "", last = "", lastBig = "", lastEar = "", lastMind = "";
   const due = {}, lately = {};
-  const alive = () => wanted && seen && quiet && !document.hidden && !calm.matches;
+  const alive = () => wanted && seen && quiet && !document.hidden;
 
   function begin(time) {
     going = true; attends = null; minds = "ahead"; next = ""; shut = [0, 0]; still = time; patience = some(500, 1000);
@@ -883,7 +966,7 @@ function heroRabbit(rabbit, tell = () => {}) {
   function decide(time) {
     if (!going) begin(time);
     const free = !busy || time >= busy.from + busy.ms;
-    if (time >= due.breath) {
+    if (time >= due.breath && !slow) {
       const from = Math.max(due.breath, time - 200), ms = some(3000, 4000) * (time < tired ? .68 : 1), deep = some(.8, 1.2) * (time < tired ? 1.35 : 1), high = ms * some(.38, .46);
       act({ chest: [[0], [high, 0, 0, 0, 1 + .006 * deep, 1 + .0115 * deep], [ms * .88], [ms]], head: [[0], [high, -.35, 0, -3.4 * deep], [ms * .88]], near: [[0], [high + 160, .55], [ms * .92]], far: [[0], [high + 220, -.45], [ms * .94]] }, from);
       due.breath = from + ms;
@@ -897,6 +980,7 @@ function heroRabbit(rabbit, tell = () => {}) {
         const a = act({ [which]: quickly ? beats(60, 75, [turn, -turn * .7, turn * .3, 0]) : [[0], [220, turn], [220 + hold, turn * .9], [430 + hold, -turn * .2], [560 + hold]] }, time); note(a); tell(which + " ear", a.ms); due.ear = time + some(3000, 7000);
       }
     }
+    if (calm.matches) return;      // breath, eyes, nose and ears are small enough for everybody
     if (time >= due.mind) {
       if (!free) due.mind = time + some(150, 500);
       else {
@@ -948,7 +1032,7 @@ function heroRabbit(rabbit, tell = () => {}) {
 
   function halt(fade = 140) {
     going = false;
-    if (document.hidden || calm.matches) { for (const a of acts) { acts.delete(a); a.done(); } clearTimeout(timer); cancelAnimationFrame(asked); asked = 0; picture(); }
+    if (document.hidden) { for (const a of acts) { acts.delete(a); a.done(); } clearTimeout(timer); cancelAnimationFrame(asked); asked = 0; picture(); }
     for (const a of acts) leave(a, fade);
     if (acts.size) soon();
   }

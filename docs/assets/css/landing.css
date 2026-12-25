@@ -6,8 +6,8 @@
    4  Below 1240 px: a room grows with what is in it
    5  From 1240 px: a room is one window
    6  The foot
-   7  Movement
-*/
+
+   What moves is in landing-motion.css. */
 
 /* 1  Ground rules and small parts ---------------------------------------- */
 
@@ -606,80 +606,17 @@ button.line, label.line { cursor: pointer; }
   .sitter { width: max(100px, 7.4rem); }
 }
 
-/* 7  Movement --------------------------------------------------------------- */
-
-@media (prefers-reduced-motion: no-preference) {
-  html:has(.landing) { scroll-behavior: smooth; }
-
-  /* The wind. Every piece is moved by itself, nothing is painted again, and all of them take their steps together,
-     20 in a second: nobody sees that in something so slow, and it is a third of the work. The script lets the wind
-     die down when nobody has moved for a while. */
-  .cloud { animation: drift var(--time) steps(var(--steps)) calc(round(var(--time) * var(--at), 50ms) * -1) infinite; }
-  .clouds--1 { --time: 74s; --steps: 1480; }
-  .clouds--2 { --time: 104s; --steps: 2080; }
-  .clouds--3 { --time: 140s; --steps: 2800; }
-  .sun { animation: breathe 13s step-end infinite alternate; }
-  .sways { transform-origin: var(--foot); animation: sway 11s step-end calc(1.5s + var(--late)) infinite; }
-  .is-away :is(.cloud, .sun, .sways) { animation-play-state: paused; }
-  .clouds--1 { translate: 0 calc(var(--down, 0px) * .2); }
-  .clouds--2 { translate: 0 calc(var(--down, 0px) * .36); }
-  .clouds--3 { translate: 0 calc(var(--down, 0px) * .5); }
-  .sun { translate: 0 calc(var(--down, 0px) * .3); }
-
-  .guest .wing { animation: flap .2s steps(3, jump-none) infinite alternate; }
-  /* He ducks, his bottom wiggles, he sinks a little deeper, and off he goes. The script waits for that: DUCK and AHEAD. */
-  .hero :is(.hero__sits, .hero__crouches) { transform-origin: 50% 100%; }
-  .crouch { transform-origin: 400px 458px; }
-  .crouch-tail { transform-origin: 148px 420px; }
-  .crouch-near { transform-origin: 313px 277px; }
-  .crouch-far { transform-origin: 342px 261px; }
-  .hero[data-pose=crouches] .hero__sits { animation: ducks .1s ease-in; }
-  .hero[data-pose=crouches] .hero__crouches { animation: unseen .1s, lands .17s .1s; }
-  .hero[data-pose=crouches] .crouch { --turn: 1.5deg; animation: wiggles .147s .27s infinite; }
-  .hero[data-pose=crouches] .crouch-tail { --turn: -9deg; animation: wiggles .147s .29s infinite; }
-  .hero[data-pose=crouches] :is(.crouch-near, .crouch-far) { --turn: 3deg; animation: wiggles .147s .31s infinite; }
-  .hero[data-pose=leaps] .hero__crouches { animation: sinks .06s ease-out; }
-  .hero[data-pose=leaps] .hero__leaps { animation: unseen .06s, leap .36s .06s linear forwards; }
-  .hero[data-pose=returns] .hero__leaps { animation: returns .24s linear both; }
-  .hero[data-pose=turns] .hero__crouches { transform-origin: 50% 96%; animation: turns .13s linear both; }
-  .hero[data-pose=sits] .hero__sits { animation: rises .28s; }
-
-  .line code::before { transition: width .25s; }
-  .line input, .line input::before { transition: background .2s, translate .25s cubic-bezier(.3, 1.6, .5, 1); }
-  .piece { transition: grid-template-rows .4s cubic-bezier(.3, 0, .2, 1), margin .4s cubic-bezier(.3, 0, .2, 1), opacity .25s, translate .4s cubic-bezier(.3, 0, .2, 1); }
-  .room--hall:not(:has(.line input:checked)) .paper__empty { animation: rises .4s .3s backwards; }
-  .opened, .glow--off { transition: opacity .6s; }
-  .way .leaf { transform-origin: 38px 50%; transition: transform .35s; }
-  .way[href]:is(:hover, :focus-visible) .leaf { transform: scaleX(.72); }
-
-  .approve.is-calling::after { animation: call .8s steps(18); }
-  .is-approved .stamp { animation: stamp .18s .46s both cubic-bezier(.5, 0, 1, .6); }      /* when Ada's hand comes down */
-
-  .sitter__eyes { transform-origin: 0 -146px; }
-  .sitter__look, .sitter__head { transition: transform .32s cubic-bezier(.3, .9, .4, 1); }
-  .sitter__head { transform-origin: 0 -30px; }
-  .sitter__ear { transform-origin: -64px -262px; }
-  .sitter__ear--right { transform-origin: 68px -250px; }
-
+/* A veil that falls between two rooms where a glide would stutter, and a note for those whose system asks for less motion (landing.js). */
+.veil { position: fixed; inset: 0; z-index: 9; background: var(--navy); opacity: 0; pointer-events: none; }
+.whisper {
+  position: relative; z-index: 2; display: flex; align-items: center; gap: .9rem; width: fit-content; margin: .8rem 1.5rem 0; padding: .35rem .4rem .35rem 1.1rem;
+  border: 4px solid var(--navy); border-radius: 1rem; background: var(--white); color: var(--navy); font-size: max(16px, 1rem); line-height: 1.35;
 }
-
-@keyframes drift { from { transform: translateX(calc(var(--w) * var(--u) * -1)); } to { transform: translateX(100cqw); } }
-/* pieces of the wind */
-@keyframes breathe { 0% { transform: scale(1.0000); } 1.538% { transform: scale(1.0000); } 3.077% { transform: scale(1.0001); } 4.615% { transform: scale(1.0002); } 6.154% { transform: scale(1.0004); } 7.692% { transform: scale(1.0005); } 9.231% { transform: scale(1.0007); } 10.77% { transform: scale(1.0010); } 12.31% { transform: scale(1.0012); } 13.85% { transform: scale(1.0016); } 15.38% { transform: scale(1.0019); } 16.92% { transform: scale(1.0023); } 18.46% { transform: scale(1.0027); } 20% { transform: scale(1.0031); } 21.54% { transform: scale(1.0035); } 23.08% { transform: scale(1.0040); } 24.62% { transform: scale(1.0045); } 26.15% { transform: scale(1.0051); } 27.69% { transform: scale(1.0056); } 29.23% { transform: scale(1.0062); } 30.77% { transform: scale(1.0068); } 32.31% { transform: scale(1.0074); } 33.85% { transform: scale(1.0080); } 35.38% { transform: scale(1.0087); } 36.92% { transform: scale(1.0093); } 38.46% { transform: scale(1.0100); } 40% { transform: scale(1.0107); } 41.54% { transform: scale(1.0114); } 43.08% { transform: scale(1.0121); } 44.62% { transform: scale(1.0128); } 46.15% { transform: scale(1.0136); } 47.69% { transform: scale(1.0143); } 49.23% { transform: scale(1.0150); } 50.77% { transform: scale(1.0157); } 52.31% { transform: scale(1.0164); } 53.85% { transform: scale(1.0172); } 55.38% { transform: scale(1.0179); } 56.92% { transform: scale(1.0186); } 58.46% { transform: scale(1.0193); } 60% { transform: scale(1.0200); } 61.54% { transform: scale(1.0207); } 63.08% { transform: scale(1.0213); } 64.62% { transform: scale(1.0220); } 66.15% { transform: scale(1.0226); } 67.69% { transform: scale(1.0232); } 69.23% { transform: scale(1.0238); } 70.77% { transform: scale(1.0244); } 72.31% { transform: scale(1.0249); } 73.85% { transform: scale(1.0255); } 75.38% { transform: scale(1.0260); } 76.92% { transform: scale(1.0265); } 78.46% { transform: scale(1.0269); } 80% { transform: scale(1.0273); } 81.54% { transform: scale(1.0277); } 83.08% { transform: scale(1.0281); } 84.62% { transform: scale(1.0284); } 86.15% { transform: scale(1.0288); } 87.69% { transform: scale(1.0290); } 89.23% { transform: scale(1.0293); } 90.77% { transform: scale(1.0295); } 92.31% { transform: scale(1.0296); } 93.85% { transform: scale(1.0298); } 95.38% { transform: scale(1.0299); } 96.92% { transform: scale(1.0300); } 98.46% { transform: scale(1.0300); } to { transform: scale(1.03); } }
-@keyframes sway { 0% { transform: rotate(calc(0.03deg * var(--bend))); } 0.45455% { transform: rotate(calc(0.13deg * var(--bend))); } 0.90909% { transform: rotate(calc(0.28deg * var(--bend))); } 1.3636% { transform: rotate(calc(0.44deg * var(--bend))); } 1.8182% { transform: rotate(calc(0.62deg * var(--bend))); } 2.2727% { transform: rotate(calc(0.80deg * var(--bend))); } 2.7273% { transform: rotate(calc(0.95deg * var(--bend))); } 3.1818% { transform: rotate(calc(1.07deg * var(--bend))); } 3.6364% { transform: rotate(calc(1.16deg * var(--bend))); } 4.0909% { transform: rotate(calc(1.22deg * var(--bend))); } 4.5455% { transform: rotate(calc(1.25deg * var(--bend))); } 5% { transform: rotate(calc(1.28deg * var(--bend))); } 5.4545% { transform: rotate(calc(1.31deg * var(--bend))); } 5.9091% { transform: rotate(calc(1.38deg * var(--bend))); } 6.3636% { transform: rotate(calc(1.50deg * var(--bend))); } 6.8182% { transform: rotate(calc(1.68deg * var(--bend))); } 7.2727% { transform: rotate(calc(1.93deg * var(--bend))); } 7.7273% { transform: rotate(calc(2.23deg * var(--bend))); } 8.1818% { transform: rotate(calc(2.57deg * var(--bend))); } 8.6364% { transform: rotate(calc(2.93deg * var(--bend))); } 9.0909% { transform: rotate(calc(3.27deg * var(--bend))); } 9.5455% { transform: rotate(calc(3.56deg * var(--bend))); } 10% { transform: rotate(calc(3.78deg * var(--bend))); } 10.455% { transform: rotate(calc(3.90deg * var(--bend))); } 10.909% { transform: rotate(calc(3.91deg * var(--bend))); } 11.364% { transform: rotate(calc(3.82deg * var(--bend))); } 11.818% { transform: rotate(calc(3.64deg * var(--bend))); } 12.273% { transform: rotate(calc(3.40deg * var(--bend))); } 12.727% { transform: rotate(calc(3.13deg * var(--bend))); } 13.182% { transform: rotate(calc(2.88deg * var(--bend))); } 13.636% { transform: rotate(calc(2.67deg * var(--bend))); } 14.091% { transform: rotate(calc(2.54deg * var(--bend))); } 14.545% { transform: rotate(calc(2.49deg * var(--bend))); } 15% { transform: rotate(calc(2.54deg * var(--bend))); } 15.455% { transform: rotate(calc(2.68deg * var(--bend))); } 15.909% { transform: rotate(calc(2.87deg * var(--bend))); } 16.364% { transform: rotate(calc(3.10deg * var(--bend))); } 16.818% { transform: rotate(calc(3.32deg * var(--bend))); } 17.273% { transform: rotate(calc(3.50deg * var(--bend))); } 17.727% { transform: rotate(calc(3.61deg * var(--bend))); } 18.182% { transform: rotate(calc(3.62deg * var(--bend))); } 18.636% { transform: rotate(calc(3.54deg * var(--bend))); } 19.091% { transform: rotate(calc(3.37deg * var(--bend))); } 19.545% { transform: rotate(calc(3.11deg * var(--bend))); } 20% { transform: rotate(calc(2.79deg * var(--bend))); } 20.455% { transform: rotate(calc(2.45deg * var(--bend))); } 20.909% { transform: rotate(calc(2.11deg * var(--bend))); } 21.364% { transform: rotate(calc(1.79deg * var(--bend))); } 21.818% { transform: rotate(calc(1.52deg * var(--bend))); } 22.273% { transform: rotate(calc(1.31deg * var(--bend))); } 22.727% { transform: rotate(calc(1.15deg * var(--bend))); } 23.182% { transform: rotate(calc(1.04deg * var(--bend))); } 23.636% { transform: rotate(calc(0.97deg * var(--bend))); } 24.091% { transform: rotate(calc(0.92deg * var(--bend))); } 24.545% { transform: rotate(calc(0.86deg * var(--bend))); } 25% { transform: rotate(calc(0.79deg * var(--bend))); } 25.455% { transform: rotate(calc(0.69deg * var(--bend))); } 25.909% { transform: rotate(calc(0.58deg * var(--bend))); } 26.364% { transform: rotate(calc(0.44deg * var(--bend))); } 26.818% { transform: rotate(calc(0.29deg * var(--bend))); } 27.273% { transform: rotate(calc(0.15deg * var(--bend))); } 27.727% { transform: rotate(calc(0.04deg * var(--bend))); } 28.182% { transform: rotate(calc(-0.09deg * var(--bend))); } 28.636% { transform: rotate(calc(-0.26deg * var(--bend))); } 29.091% { transform: rotate(calc(-0.41deg * var(--bend))); } 29.545% { transform: rotate(calc(-0.55deg * var(--bend))); } 30% { transform: rotate(calc(-0.66deg * var(--bend))); } 30.455% { transform: rotate(calc(-0.74deg * var(--bend))); } 30.909% { transform: rotate(calc(-0.80deg * var(--bend))); } 31.364% { transform: rotate(calc(-0.84deg * var(--bend))); } 31.818% { transform: rotate(calc(-0.84deg * var(--bend))); } 32.273% { transform: rotate(calc(-0.83deg * var(--bend))); } 32.727% { transform: rotate(calc(-0.79deg * var(--bend))); } 33.182% { transform: rotate(calc(-0.73deg * var(--bend))); } 33.636% { transform: rotate(calc(-0.65deg * var(--bend))); } 34.091% { transform: rotate(calc(-0.56deg * var(--bend))); } 34.545% { transform: rotate(calc(-0.46deg * var(--bend))); } 35% { transform: rotate(calc(-0.36deg * var(--bend))); } 35.455% { transform: rotate(calc(-0.25deg * var(--bend))); } 35.909% { transform: rotate(calc(-0.15deg * var(--bend))); } 36.364% { transform: rotate(calc(-0.05deg * var(--bend))); } 36.818% { transform: rotate(calc(0.04deg * var(--bend))); } 37.273% { transform: rotate(calc(0.12deg * var(--bend))); } 37.727% { transform: rotate(calc(0.19deg * var(--bend))); } 38.182% { transform: rotate(calc(0.25deg * var(--bend))); } 38.636% { transform: rotate(calc(0.28deg * var(--bend))); } 39.091% { transform: rotate(calc(0.31deg * var(--bend))); } 39.545% { transform: rotate(calc(0.32deg * var(--bend))); } 40% { transform: rotate(calc(0.31deg * var(--bend))); } 40.455% { transform: rotate(calc(0.30deg * var(--bend))); } 40.909% { transform: rotate(calc(0.27deg * var(--bend))); } 41.364% { transform: rotate(calc(0.24deg * var(--bend))); } 41.818% { transform: rotate(calc(0.21deg * var(--bend))); } 42.273% { transform: rotate(calc(0.17deg * var(--bend))); } 42.727% { transform: rotate(calc(0.13deg * var(--bend))); } 43.182% { transform: rotate(calc(0.09deg * var(--bend))); } 43.636% { transform: rotate(calc(0.06deg * var(--bend))); } 44.091% { transform: rotate(calc(0.03deg * var(--bend))); } 44.545% { transform: rotate(calc(0.01deg * var(--bend))); } 45% { transform: rotate(calc(0.00deg * var(--bend))); } 45.455%, to { transform: none; } }
-/* end of the wind */
-@keyframes flap { from { transform: scaleX(1); } to { transform: scaleX(.25); } }
-@keyframes unseen { from, to { visibility: hidden; } }
-@keyframes ducks { from, to { visibility: visible; } to { transform: scale(1.1, .84); } }
-@keyframes lands { from { transform: scale(.88, 1.18); } 45% { transform: scale(1.05, .92); } 75% { transform: scale(.985, 1.02); } }
-@keyframes wiggles { from { transform: none; animation-timing-function: ease-out; } 25% { transform: rotate(var(--turn)); animation-timing-function: ease-in-out; } 75% { transform: rotate(calc(-1 * var(--turn))); animation-timing-function: ease-in; } to { transform: none; } }
-@keyframes sinks { from, to { visibility: visible; } to { transform: scale(1.06, .86); } }
-@keyframes leap { from { transform: translate(3%, 9%) rotate(-34deg) scale(1); } 10% { transform: translate(8.7%, 0.6%) rotate(-32.9deg) scale(1); } 20% { transform: translate(14.4%, -5.2%) rotate(-26.4deg) scale(1); } 30% { transform: translate(20.1%, -8.4%) rotate(-16.4deg) scale(0.999); } 40% { transform: translate(25.8%, -9%) rotate(-3.42deg) scale(0.964); } 50% { transform: translate(31.5%, -7%) rotate(8.3deg) scale(0.872); } 60% { transform: translate(37.2%, -2.4%) rotate(16.3deg) scale(0.737); } 70% { transform: translate(42.9%, 4.8%) rotate(21.4deg) scale(0.582); } 80% { transform: translate(48.6%, 14.6%) rotate(24.7deg) scale(0.434); } 90% { opacity: 1; transform: translate(54.3%, 27%) rotate(26deg) scale(0.323); } to { opacity: 0; transform: translate(60%, 42%) rotate(26deg) scale(0.28); } }
-@keyframes returns { from { opacity: 0; transform: translate(58%, 38%) rotate(66deg) scale(-.3, .3); } 16% { opacity: 1; } 50% { transform: translate(35%, 4%) rotate(48deg) scale(-.64, .64); } 78% { transform: translate(18%, -10%) rotate(34deg) scale(-.86, .86); } to { transform: translate(8%, -12%) rotate(24deg) scale(-.4, .94); } }
-@keyframes turns { from { transform: translate(8%, -12%) rotate(-5deg) scale(.6, .98); } 35% { transform: translate(4%, -8%) rotate(-3deg) scale(.96, 1.03); } to { transform: none; } }
-@keyframes rises { from { transform: scale(1.05, .9); } 60% { transform: scale(.985, 1.02); } }
-@keyframes call { from { opacity: .9; transform: none; } to { opacity: 0; transform: scale(1.12, 1.5); } }
-@keyframes stamp { from { opacity: 0; transform: scale(2.2); } to { opacity: 1; transform: none; } }
+.whisper button { flex: none; min-height: 2.6rem; padding: 0 1rem; border: 0; border-radius: .6rem; background: var(--blue); color: var(--white); font: 600 max(16px, 1rem)/1 var(--head); cursor: pointer; }
+.whisper button:hover { background: var(--navy); }
+@media (min-width: 37.5rem) { .whisper { margin-inline: calc(5% + 2rem); } }
+@media (min-width: 77.5rem) { .whisper { position: absolute; left: 50%; bottom: 1.4rem; margin: 0; translate: -50% 0; } }
+.foot__words button { margin-left: 1.1rem; padding: 0; border: 0; background: none; color: var(--white); font: inherit; text-decoration: underline; text-underline-offset: .22em; cursor: pointer; }
 
 /* Father on the first screen, for hero.html and hero.js. Made by kit/hero/build.py. */
 .hero-rabbit { aspect-ratio: 545 / 716; pointer-events: none; will-change: transform; }      /* so only he is painted again, not the meadow with him */
