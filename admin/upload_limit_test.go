@@ -1,8 +1,10 @@
 package admin_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,6 +106,23 @@ func TestStoreRefusesAnOversizedUploadWithoutHTTP(t *testing.T) {
 	}
 	if tooLarge.Size <= 64 {
 		t.Errorf("Size = %d, want the size that was refused", tooLarge.Size)
+	}
+}
+
+func TestTheLargestNumberIsNoLimit(t *testing.T) {
+	env := newEnv(t)
+	env.setMaxUploadSize(math.MaxInt64)
+	if w := uploadStatus(t, env, "/admin/api/media/upload", "image.jpg", makeJPEG(t, 48, 48)); w.Code != http.StatusCreated {
+		t.Errorf("an image: %d %s", w.Code, w.Body)
+	}
+	if w := uploadStatus(t, env, "/admin/api/documents/upload", "notes.txt", []byte("notes")); w.Code != http.StatusCreated {
+		t.Errorf("a document: %d %s", w.Code, w.Body)
+	}
+	if _, err := env.media.UploadImage(t.Context(), media.Image{Title: "x"}, bytes.NewReader(makeJPEG(t, 32, 32))); err != nil {
+		t.Errorf("an image from code: %v", err)
+	}
+	if _, me := doJSON(t, env, "GET", "/admin/api/me", env.admin, nil); me["max_upload_size"] != 0.0 {
+		t.Errorf("the admin is told a limit of %v", me["max_upload_size"])
 	}
 }
 

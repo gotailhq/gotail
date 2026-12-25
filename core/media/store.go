@@ -70,7 +70,12 @@ func (s *Store) logf(format string, args ...any) {
 }
 
 // SetMaxUploadSize limits a single upload, in bytes; zero or negative means no limit.
-func (s *Store) SetMaxUploadSize(n int64) { s.maxUploadSize = n }
+func (s *Store) SetMaxUploadSize(n int64) {
+	if n > 1<<50 {
+		n = 0 // no upload is that large, and what checks the limit adds to it
+	}
+	s.maxUploadSize = n
+}
 
 func (s *Store) MaxUploadSize() int64       { return s.maxUploadSize }
 func (s *Store) Storage() StorageBackend    { return s.storage }
