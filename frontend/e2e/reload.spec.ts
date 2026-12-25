@@ -15,6 +15,19 @@ test("a reload shows the screen from before until the new one is complete", asyn
   await expect(page.locator("#root tbody")).toContainText("admin@example.com");
 });
 
+test.describe("with a preview", () => {
+  test.use({ siteFlags: ["-templates"], viewport: { width: 1600, height: 900 } });
+
+  test("it does not slide in again", async ({ page, cms }) => {
+    await page.goto(`.${await cms.page()}`);
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    await expect(page.locator('iframe[title^="Preview of"]')).toBeVisible();
+    await holdAnswers(page);
+    await page.reload();
+    await expect(page.locator("#picture aside[aria-label=Preview]")).toHaveCSS("transition-property", "none");
+  });
+});
+
 test("a typed password is not kept for a reload", async ({ page }) => {
   await page.goto("./users/new");
   await page.getByRole("textbox", { name: /^Email/ }).fill("new@example.com");

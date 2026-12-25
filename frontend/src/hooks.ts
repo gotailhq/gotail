@@ -92,7 +92,7 @@ export type Failure = {
   dismiss: () => void;
 };
 
-const reasonOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
+export const reasonOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
 export function useFailure(loadError: Error | null, fallback: string): Failure {
   const [action, setAction] = useState({ text: "", field: "" });

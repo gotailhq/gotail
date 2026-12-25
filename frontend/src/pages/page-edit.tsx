@@ -7,17 +7,18 @@ import { ChangesDialog } from "../changes";
 import { Asked, OthersNotice, useShared } from "../parallel";
 import { forgetApi, invalidateApi } from "../query";
 import { Field, fieldSections } from "../fields";
+import { PreviewPanel, usePreview } from "../preview";
 import { NoteDialog, ReviewBanner } from "../review";
 import type { Crumb, FieldView, PageRow, Review } from "../types";
-import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, UnsavedChangesDialog } from "../ui";
-import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HistoryIcon, TrashIcon } from "../icons";
+import { ActionButton, ConfirmAction, ExternalButton, ExternalLink, FormActionBar, FormSection, FormSkeleton, LoadFailure, MutedText, PageHeader, PageStatus, ToggleAction, UnsavedChangesDialog } from "../ui";
+import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon, TrashIcon } from "../icons";
 import { useToast } from "../toast";
 import { backTo, useDocumentTitle, useSaveShortcut, useUnsavedChanges, useFailure } from "../hooks";
 import { publish as publishEvent, Slot, type FormScope } from "../extensions";
 import { FormActions, ScopedForm } from "../extension-actions";
 import { SEE_ONLY } from "../record-form";
 
-type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null };
+type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null; preview: boolean; published: string };
 
 // tabsOf groups the fields by tab, in order. The open tab is not in the URL, because
 // unsaved edits block every navigation (useUnsavedChanges).
@@ -74,6 +75,8 @@ export function PageEditPage() {
     readOnly,
     reviews: d?.review?.status === "waiting" && !d.review.own && (can(PERM.pageApprove) || can(PERM.pageReject)),
   }));
+  const state = [data?.page.live, data?.page.has_unpublished_changes, data?.published, data?.review?.status].join();
+  const preview = usePreview(`/pages/${id}`, form, state, data);
   const failure = useFailure(null, "");
   const nav = useNavigate();
   const toast = useToast();
@@ -274,10 +277,18 @@ export function PageEditPage() {
         hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
         secondary={
           <>
+            {data.preview && (
+              <ToggleAction isOn={preview.isOpen} icon={<EyeIcon className="size-4" />} onChange={preview.show}>
+                Preview
+              </ToggleAction>
+            )}
             {isLive && publicPath && (
-              <ExternalButton href={publicPath} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
-                View page
-              </ExternalButton>
+              // On a phone the address below the title has to do.
+              <span className="bar-spare flex">
+                <ExternalButton href={publicPath} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
+                  View page
+                </ExternalButton>
+              </span>
             )}
             <ActionButton to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
               History
@@ -379,6 +390,9 @@ export function PageEditPage() {
         </ActionButton>
       </FormActionBar>
 
+      {preview.isOpen && (
+        <PreviewPanel preview={preview} title={title} readOnly={readOnly} />
+      )}
       {comparing && (
         <ChangesDialog
           path={`/pages/${id}/revisions/diff?from=published&to=current`}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Modal } from "@heroui/react";
-import { api, ApiError, onSignedOut } from "./api";
+import { api, ApiError, onSignedOut, SIGNED_IN } from "./api";
 import { useAuth } from "./auth";
 import { hasUnsavedEdits } from "./hooks";
 import { REMEMBER } from "./pages/login";
@@ -43,6 +43,7 @@ export function SignInAgain() {
       await api.post("/login", { email: user?.email, password, remember: localStorage.getItem(REMEMBER) ?? "" });
       close();
       wasClosed.current = false;
+      window.dispatchEvent(new Event(SIGNED_IN));
       toast("ok", `You are signed in again.${hasUnsavedEdits() ? " Your edits are not saved yet" : ""}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");

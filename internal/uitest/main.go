@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"testing/fstest"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -74,8 +75,11 @@ type article struct {
 	Starts        *time.Time                       `json:"starts" gotail:"date"`
 }
 
+// articleTemplate is empty, unless GoTail shows the articles itself.
+var articleTemplate string
+
 func (article) ContentType() string          { return "models.Article" }
-func (article) TemplatePath() string         { return "" }
+func (article) TemplatePath() string         { return articleTemplate }
 func (article) AllowedParentTypes() []string { return nil }
 func (article) AllowedChildTypes() []string  { return nil }
 
@@ -119,10 +123,52 @@ func (movie) EditFields() []snippet.FieldGroup { return nil }
 func (movie) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{Direct: true} }
 func (movie) Defaults() map[string]any         { return nil }
 
+// articleHTML has what matters to a preview: a width, a height, links and a form.
+const articleHTML = `<!doctype html>
+<html><head><meta name="viewport" content="width=device-width"><title>{{.Title}}</title><style>
+	body { margin: 0 } main { display: block; min-height: 3000px }
+	i::after { content: "wide" } @media (max-width: 1000px) { i::after { content: "medium" } } @media (max-width: 500px) { i::after { content: "small" } }
+</style></head>
+<body><main><h1>{{.Title}}</h1><h2>{{.Headline}}</h2><i></i>{{if .IsPreview}}<b>A draft</b>{{end}} <output>{{.Price}}</output>
+{{.Body.HTML}}{{.Parts.HTML}}
+<p><a href="#end">Down</a> <a href="?page=2#end">Page 2</a> <a href="/other">Another page</a></p>
+<form method="post"><input name="email" aria-label="Email"><button>Send</button></form>
+</main><p id="end">The end</p></body></html>`
+
+// restlessHTML does what templates of other people do: it takes the focus, scrolls in a box, has
+// a base address and steps of its own, and leads away with scripts and pictures.
+const restlessHTML = `<!doctype html>
+<html><head><base href="/"><title>{{.Title}}</title></head>
+<body><main><h1>{{.Title}}</h1><h2>{{.Headline}}</h2>{{.Body.HTML}}
+<input aria-label="Search"><script>
+	const search = document.querySelector("input"), take = () => search.focus();
+	take(); addEventListener("load", () => { take(); requestAnimationFrame(take); setTimeout(take, 300) });
+	history.pushState({}, "");
+	if ({{.Headline}} === "Leads on") setInterval(() => { open("/other"); location.href = "/other" }, 200);
+</script><dialog>Do you like cookies? <button>Yes</button></dialog>
+<p><a href="#end">Down</a> <svg width="90" height="20"><a href="/other"><text y="15">A picture</text></a></svg>
+<button onclick="location.href = '/other'">Card</button></p>
+<div class="box" style="height: 200px; overflow: auto"><p style="height: 900px">In a box</p></div>
+<p style="height: 2000px"></p></main><p id="end">The end</p></body></html>`
+
+// front answers a front end on another origin, see frontend/e2e/preview.spec.ts.
+func front(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	var a article
+	if err := gotail.RequestOf(r).Preview(&a); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"title": a.Title, "headline": a.Headline})
+}
+
 func main() {
 	noAudit := flag.Bool("no-audit", false, "turn the audit log off")
 	empty := flag.Bool("empty", false, "create no superuser")
 	branded := flag.Bool("brand", false, "give the admin a name and a logo of its own")
+	templates := flag.Bool("templates", false, "give the articles a template")
+	restless := flag.Bool("restless", false, "and one that does a lot by itself")
+	previewURL := flag.String("preview-url", "", "let a front end at this address show them")
 	flag.Parse()
 	dir, err := os.MkdirTemp("", "gotail-uitest-")
 	check(err)
@@ -132,7 +178,15 @@ func main() {
 	if *branded {
 		name, logo = "Harbour CMS", "/favicon.ico"
 	}
+	if *templates {
+		articleTemplate = "templates/article.html"
+	}
+	if *restless {
+		articleTemplate = "templates/restless.html"
+	}
 	app, err := gotail.New(gotail.Config{
+		Embed:        fstest.MapFS{"templates/article.html": {Data: []byte(articleHTML)}, "templates/restless.html": {Data: []byte(restlessHTML)}},
+		PreviewURL:   *previewURL,
 		AdminName:    name,
 		AdminLogo:    logo,
 		DB:           db,
@@ -151,6 +205,7 @@ func main() {
 	check(err)
 	app.RegisterAdminScript("admin-extension.js", script)
 	app.Setup()
+	app.Mux().HandleFunc("GET /api/preview", front)
 	if !*empty {
 		_, err = app.CreateSuperuser("admin@example.com", "secret123", "Ada", "Admin")
 		check(err)

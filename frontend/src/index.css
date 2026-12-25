@@ -84,6 +84,11 @@ body {
   display: none;
 }
 
+/* What reload.js shows for a moment was there before, so nothing in it slides in again. */
+#picture * {
+  transition: none;
+}
+
 /* FormSection in ui.tsx. The animated grid row needs no measured height, and the delayed
    visibility takes collapsed fields out of the tab order. */
 .form-section__body {
@@ -128,8 +133,21 @@ body {
 }
 
 .action-bar {
+  container-type: inline-size;
   background-color: color-mix(in oklab, var(--background) 94%, transparent);
   backdrop-filter: blur(6px);
+}
+
+/* With a preview beside the form the bar is much smaller than the window. */
+@container (max-width: 44rem) {
+  .action-bar .bar-label {
+    display: none;
+  }
+}
+@container (max-width: 26rem) {
+  .action-bar .bar-spare {
+    display: none;
+  }
 }
 
 .stream-card {

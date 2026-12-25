@@ -70,10 +70,10 @@ export class CMS {
     return res.status() === 204 ? null : res.json();
   }
 
-  // page creates an article and returns its path, such as "/pages/5".
-  async page(values: Values = {}) {
+  // page creates an article and returns its path, such as "/pages/5". Below "2", the home page, it is on the site.
+  async page(values: Values = {}, parent = "1") {
     const title = `Page ${String(++made).padStart(3, "0")}`; // or a search for the first would find the tenth
-    const { id } = await this.send("POST", "/pages", { parent: "1", content_type: "models.Article", title, slug: `page-${made}` });
+    const { id } = await this.send("POST", "/pages", { parent, content_type: "models.Article", title, slug: `page-${made}` });
     const path = `/pages/${id}`;
     const { fields } = await this.send("GET", path);
     const all = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));

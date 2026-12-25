@@ -382,6 +382,28 @@ export const LinkIcon = (p: IconProps) => (
   </Svg>
 );
 
+// Lucide's smartphone, tablet and monitor.
+export const PhoneIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect width="14" height="20" x="5" y="2" rx="2" />
+    <path d="M12 18h.01" />
+  </Svg>
+);
+
+export const TabletIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect width="16" height="20" x="4" y="2" rx="2" />
+    <path d="M12 18h.01" />
+  </Svg>
+);
+
+export const DesktopIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect width="20" height="14" x="2" y="3" rx="2" />
+    <path d="M8 21h8M12 17v4" />
+  </Svg>
+);
+
 // Lucide's eye and eye-off.
 export const EyeIcon = (p: IconProps) => (
   <Svg {...p}>

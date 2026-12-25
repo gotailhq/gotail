@@ -223,6 +223,17 @@ function BarLabel({ icon, children }: { icon?: ReactNode; children: ReactNode })
   );
 }
 
+// Titled has the name of a button whose words a small bar hides. HeroUI's Button drops a title.
+function Titled({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return typeof title === "string" ? (
+    <span className="inline-flex" title={title}>
+      {children}
+    </span>
+  ) : (
+    children
+  );
+}
+
 // ActionButton is a button that navigates. Use "outline" for secondary actions and "ghost"
 // for quiet ones.
 export function ActionButton({
@@ -240,14 +251,27 @@ export function ActionButton({
 }) {
   const nav = useNavigate();
   return (
-    <Button
-      size={size}
-      variant={variant}
-      aria-label={icon && typeof children === "string" ? children : undefined}
-      onPress={() => nav(to)}
-    >
-      <BarLabel icon={icon}>{children}</BarLabel>
-    </Button>
+    <Titled title={icon && children}>
+      <Button
+        size={size}
+        variant={variant}
+        aria-label={icon && typeof children === "string" ? children : undefined}
+        onPress={() => nav(to)}
+      >
+        <BarLabel icon={icon}>{children}</BarLabel>
+      </Button>
+    </Titled>
+  );
+}
+
+// ToggleAction switches something on and off.
+export function ToggleAction({ isOn, icon, children, onChange }: { isOn: boolean; icon: ReactNode; children: string; onChange: (isOn: boolean) => void }) {
+  return (
+    <Titled title={children}>
+      <Button size="sm" variant={isOn ? "primary" : "tertiary"} aria-label={children} aria-pressed={isOn} onPress={() => onChange(!isOn)}>
+        <BarLabel icon={icon}>{children}</BarLabel>
+      </Button>
+    </Titled>
   );
 }
 
@@ -321,14 +345,16 @@ export function ExternalButton({
   size?: "sm" | "md" | "lg";
 }) {
   return (
-    <Button
-      size={size}
-      variant={variant}
-      aria-label={icon && typeof children === "string" ? children : undefined}
-      onPress={() => window.open(href, "_blank", "noopener")}
-    >
-      <BarLabel icon={icon}>{children}</BarLabel>
-    </Button>
+    <Titled title={icon && children}>
+      <Button
+        size={size}
+        variant={variant}
+        aria-label={icon && typeof children === "string" ? children : undefined}
+        onPress={() => window.open(href, "_blank", "noopener")}
+      >
+        <BarLabel icon={icon}>{children}</BarLabel>
+      </Button>
+    </Titled>
   );
 }
 
@@ -504,16 +530,18 @@ export function ConfirmAction({
       confirmLabel={confirmLabel ?? label}
       danger={danger}
       trigger={(open) => (
-        <Button
-          size="sm"
-          type="button"
-          variant={danger ? "danger-soft" : "secondary"}
-          className="shrink-0"
-          aria-label={icon ? label : undefined}
-          onPress={open}
-        >
-          <BarLabel icon={icon}>{label}</BarLabel>
-        </Button>
+        <Titled title={icon && label}>
+          <Button
+            size="sm"
+            type="button"
+            variant={danger ? "danger-soft" : "secondary"}
+            className="shrink-0"
+            aria-label={icon ? label : undefined}
+            onPress={open}
+          >
+            <BarLabel icon={icon}>{label}</BarLabel>
+          </Button>
+        </Titled>
       )}
       action={action}
     />  );
@@ -638,6 +666,9 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
 
 // The node below the content column, where FormActionBar puts the bar.
 export const ActionBarSlotContext = createContext<HTMLElement | null>(null);
+
+// SidePanelSlotContext is a place beside the content column, for what goes along with a form.
+export const SidePanelSlotContext = createContext<HTMLElement | null>(null);
 
 export function useActionBarSlot() {
   return useContext(ActionBarSlotContext);

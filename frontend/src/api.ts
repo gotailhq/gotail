@@ -31,14 +31,15 @@ let signedOut = (_isWrite: boolean) => false;
 
 // onSignedOut sets what to ask when the session has ended. After false the page loads again, by way of the sign-in screen.
 export const onSignedOut = (ask: typeof signedOut) => void (signedOut = ask);
+export const SIGNED_IN = "gotail:signed-in"; // an event on window, when the password was given
 
 // send throws an ApiError for every answer that is not a success.
-async function send(path: string, init?: RequestInit): Promise<Response> {
+async function send(path: string, init?: RequestInit, isWrite = !!init?.method && init.method !== "GET"): Promise<Response> {
   const res = await fetch(BASE + path, { credentials: "same-origin", ...init });
   if (res.ok) return res;
   // The session has expired. A 401 from /me or /login is for the caller to handle.
   if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {
-    if (!signedOut(!!init?.method && init.method !== "GET")) window.location.reload();
+    if (!signedOut(isWrite)) window.location.reload();
     throw new ApiError(401, "Session expired — sign in again.");
   }
   const body = parse(await res.text()) as { error?: unknown; fields?: unknown } | null;
@@ -46,9 +47,9 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   throw new ApiError(res.status, String(body?.error || noAnswer(res.status)), fields);
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, isWrite?: boolean, signal?: AbortSignal): Promise<T> {
   const json = body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  const res = await send(path, { method, ...json });
+  const res = await send(path, { method, signal, ...json }, isWrite);
   return (res.status === 204 ? undefined : parse(await res.text())) as T;
 }
 
@@ -56,8 +57,15 @@ export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
+  // keep is a PUT that changes no record. Unless it answers a click, it is like a GET when the session has ended.
+  keep: <T>(path: string, body: unknown, signal: AbortSignal, isClick: boolean) => request<T>("PUT", path, body, isClick, signal),
   del: <T>(path: string) => request<T>("DELETE", path),
 };
+
+// sendOnLeaving also arrives when the browser is closing the page. Nobody hears the answer.
+export function sendOnLeaving(method: string, path: string, body: unknown) {
+  void fetch(BASE + path, { method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" }, keepalive: true }).catch(() => {});
+}
 
 let maxUpload = 0; // in bytes, 0 for no limit
 export const setMaxUpload = (bytes: number) => void (maxUpload = bytes);

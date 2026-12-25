@@ -13,7 +13,7 @@ import { useSettingTypes, useSnippetTypes } from "./blocks/chooserdata";
 import { typeIcon } from "./cards";
 import { Opening } from "./opening";
 import { useReviews } from "./review";
-import { ActionBarSlotContext, Named } from "./ui";
+import { ActionBarSlotContext, Named, SidePanelSlotContext } from "./ui";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -110,6 +110,7 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(NARROW) === "narrow");
   const narrow = collapsed && !navOpen; // on a phone it opens over the page, in full
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
+  const [sideSlot, setSideSlot] = useState<HTMLDivElement | null>(null);
 
   // The bar covers the end of the page: messages and what is scrolled to stay clear of it.
   useEffect(() => {
@@ -341,13 +342,17 @@ export function Shell({ children, contentWidth = "72rem" }: { children: ReactNod
         >
           <ActionBarSlotContext.Provider value={barSlot}>
             <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">
-              <Opening>{children}</Opening>
+              <SidePanelSlotContext.Provider value={sideSlot}>
+                <Opening>{children}</Opening>
+              </SidePanelSlotContext.Provider>
             </div>
             {/* FormActionBar fills this; it is hidden while empty. */}
             <div ref={setBarSlot} className="sticky bottom-0 z-20 empty:hidden" />
           </ActionBarSlotContext.Provider>
         </main>
       </div>
+      {/* PreviewPanel fills this. */}
+      <div ref={setSideSlot} className="contents" />
     </div>
   );
 }

@@ -19,6 +19,7 @@
     if (!document.getElementById("admin-main")) return; // the sign-in screen
     const copy = document.implementation.createHTMLDocument().importNode(root, true); // where images are not loaded again
     for (const input of copy.querySelectorAll("[type=password]")) input.removeAttribute("value");
+    for (const frame of copy.querySelectorAll("iframe")) frame.removeAttribute("src"); // it loads again soon enough
     try {
       sessionStorage.setItem("gotail.picture", JSON.stringify({ url: location.href, title: document.title, html: copy.innerHTML }));
     } catch {
