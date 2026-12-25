@@ -1,6 +1,9 @@
 ---
 title: An API of your own
 description: JSON next to your pages, for an app, a front end or somebody else's program.
+meta:
+  title: "Headless CMS in Go: a JSON API of your own"
+  description: Write a REST API next to your pages with net/http, Gin, chi or Echo. With CORS, API keys, and a front end in React, Vue or Next.js if you want one.
 weight: 6
 also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith nethttp servemux middleware
 thing: plug
@@ -707,7 +710,7 @@ In `main.go`, `app.RunWith("localhost:8080", front(app))` takes the place of `ap
 
 ## When the website is somewhere else
 
-A front end in Next.js or Nuxt can show everything, and GoTail only keeps the content. Then no page type needs a template: `TemplatePath` returns `""`, `GetContext` goes, and `/` is free.
+A front end in Next.js or Nuxt can show everything, and GoTail only keeps the content, as a headless CMS. Then no page type needs a template: `TemplatePath` returns `""`, `GetContext` goes, and `/` is free.
 
 Give both one address, and there are no other websites to open anything for. The [web server in front](../tutorial/online/index.md#let-your-readers-in) passes on what is GoTail's:
 

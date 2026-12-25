@@ -1,6 +1,9 @@
 ---
 title: Previews
 description: See a page while you write it, and show it around before it is online.
+meta:
+  title: Live previews and draft links to share
+  description: See a page next to its form while you type, and share a draft with somebody who has no account. Also works with a front end in React or Vue.
 weight: 7
 also: preview draft live share link token uuid previewurl headless decoupled front end react vue next nuxt svelte iframe frame templ
 thing: browser

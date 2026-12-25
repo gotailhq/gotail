@@ -1,6 +1,9 @@
 ---
 title: Blocks of your own
 description: When a form with fields is not enough, write a block in Go.
+meta:
+  title: Write your own StreamField block in Go
+  description: Write a block for the page editor as a Go type, when a few fields are not enough. This guide builds a countdown and a list of the newest stories.
 weight: 2
 thing: block
 things: [braces, clipboard, block, paint, magnifier]

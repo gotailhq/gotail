@@ -1,5 +1,8 @@
 ---
 title: Reference
+meta:
+  title: "Reference: settings, fields, blocks, signals"
+  description: Look up every setting, field type, struct tag, block, page method, signal and admin script function of GoTail. Each one has a short explanation.
 weight: 4
 ---
 

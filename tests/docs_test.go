@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -274,6 +275,46 @@ func TestExamplesForEveryChoice(t *testing.T) {
 		if examples[name] == 0 {
 			t.Errorf("there are no examples for a %s", name)
 		}
+	}
+}
+
+// What a search engine or a chat shows of a page is `meta` in its front matter.
+func TestEveryPageSaysWhatItIsAbout(t *testing.T) {
+	about := regexp.MustCompile(`(?m)^meta:\n  title: "?(.+?)"?\n  description: "?(.+?)"?$`)
+	used := map[string]string{}
+	err := filepath.WalkDir(docs, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || filepath.Ext(path) != ".md" {
+			return err
+		}
+		meta := about.FindStringSubmatch(read(t, path))
+		if meta == nil {
+			t.Errorf("%s has no meta with a title and a description", path)
+			return nil
+		}
+		// Google cuts what is longer.
+		title := meta[1]
+		if path != filepath.Clean(docs+"_index.md") {
+			title += " | GoTail CMS"
+		}
+		if n := len(title); n > 60 {
+			t.Errorf("%s: a title of %d characters: %s", path, n, title)
+		}
+		if n := len(meta[2]); n < 110 || n > 155 {
+			t.Errorf("%s: a description of %d characters", path, n)
+		}
+		for _, text := range meta[1:] {
+			if used[text] != "" {
+				t.Errorf("%s and %s say the same: %s", used[text], path, text)
+			}
+			used[text] = path
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(used) == 0 {
+		t.Fatal("no page was looked at")
 	}
 }
 

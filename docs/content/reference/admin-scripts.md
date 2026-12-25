@@ -1,6 +1,9 @@
 ---
 title: Admin scripts
 description: Everything a script of yours can add to the admin.
+meta:
+  title: JavaScript API for the admin interface
+  description: Add buttons, screens, dashboard cards and field editors to the admin with a script of yours. Every function of gotailAdmin, with what it takes.
 layout: reference
 weight: 6
 also: javascript plugin extension customize

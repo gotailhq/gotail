@@ -1,5 +1,7 @@
-// Package gotail wires a GoTail application together. Register page types, snippets and
-// settings on an App, call Setup, then Run.
+// Package gotail is a CMS framework: a project describes its content as Go structs, and gets
+// an admin with drafts, reviews and a media library, and a public site from its templates.
+//
+// Register page types, snippets and settings on an App, call Setup, then Run.
 package gotail
 
 import (

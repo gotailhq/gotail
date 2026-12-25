@@ -1,6 +1,9 @@
 ---
 title: Page types
 description: What a page type says about itself, and what its template can use.
+meta:
+  title: Page types and template variables
+  description: The methods of a page type, the fields and methods for its template, what a request knows, and the template files that have a name of their own.
 layout: reference
 weight: 2
 also: basepage methods template base layout extends partial include block 404 error page menu navigation breadcrumbs

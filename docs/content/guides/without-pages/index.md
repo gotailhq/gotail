@@ -1,6 +1,9 @@
 ---
 title: The admin without pages
 description: For a shop, a booking tool, or any Go program that needs a place to edit its tables.
+meta:
+  title: Golang admin panel for your GORM models
+  description: Have a shop, a booking tool or a program with tables of its own? Use GoTail as the admin for them, next to net/http, Gin, chi or Echo routes.
 weight: 8
 also: pageless snippets only crud back office backoffice dashboard models tables existing database sidebar menu icon direct django admin
 thing: clipboard

@@ -1,6 +1,9 @@
 ---
 title: Forms
 description: A contact page that takes what readers send.
+meta:
+  title: Contact forms and file uploads in Go
+  description: "Add a contact form to a page, check what readers send, and let them upload pictures. Also here: pages for members only, and an RSS feed."
 weight: 3
 also: csrf submit contact upload redirect rss feed json file download
 thing: mailbox

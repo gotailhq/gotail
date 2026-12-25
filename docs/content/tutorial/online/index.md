@@ -1,6 +1,9 @@
 ---
 title: Put it online
 description: One small server, a few commands, and The Harbour Post has readers.
+meta:
+  title: "Deploy a Go site: Docker, nginx, HTTPS, systemd"
+  description: Run your site in a Docker container, or as one file with systemd, on a small Linux server with nginx and HTTPS. With backups and updates for both.
 weight: 7
 also: deploy deployment production hosting server systemd nginx caddy apache proxy proxy_pass certbot letsencrypt certificate ssl https domain dns ip address firewall environment docker dockerfile docker-compose compose container image volume
 thing: ship

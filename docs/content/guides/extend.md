@@ -1,6 +1,9 @@
 ---
 title: Extend the admin
 description: Your name on it, a button of yours in it, and an answer from your own Go code.
+meta:
+  title: "Customize the admin: logo, colors, buttons"
+  description: Put your own name, logo and colors on the admin, then add a button that asks a route in Go and downloads the selected stories as a CSV file.
 weight: 11
 also: theme brand white label colours colors css button plugin
 thing: puzzle

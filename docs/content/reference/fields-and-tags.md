@@ -1,6 +1,9 @@
 ---
 title: Fields and struct tags
 description: Which Go type becomes which field in the admin, and the struct tags that change it.
+meta:
+  title: Go types and struct tags for form fields
+  description: Which Go type becomes which field in the admin, from string to StreamField, and the struct tags that set labels, help texts, limits and sizes.
 layout: reference
 weight: 3
 also: types required optional validation

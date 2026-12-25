@@ -1,6 +1,9 @@
 ---
 title: Several sites
 description: One program and one admin, for more than one address.
+meta:
+  title: "Multi-site: several websites in one Go program"
+  description: Serve more than one domain with the same admin, accounts and pictures. Add a site, try it on localhost, and keep the queries of each site apart.
 weight: 4
 also: multisite multi-site domain subdomain hostname tenant
 thing: globe

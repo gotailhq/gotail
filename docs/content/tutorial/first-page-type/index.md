@@ -1,6 +1,9 @@
 ---
 title: Your first page type
 description: Describe what a story is, and GoTail gives you a form for it.
+meta:
+  title: From a Go struct to an admin form
+  description: Describe a story as a Go struct, get a form for it in the admin, show it with an HTML template, and publish the first story on your site.
 weight: 2
 also: model schema struct content type
 thing: braces

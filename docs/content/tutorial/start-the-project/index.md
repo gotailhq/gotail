@@ -1,6 +1,9 @@
 ---
 title: Start the project
 description: An empty newspaper with a name, a look and an editor in chief.
+meta:
+  title: Start a newspaper website in Go
+  description: Create the project, make yourself its first account, and give the site a style sheet, a header and a front page. The tutorial begins here.
 weight: 1
 thing: newspaper
 things: [terminal, key, newspaper, label]

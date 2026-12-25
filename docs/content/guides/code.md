@@ -1,6 +1,9 @@
 ---
 title: Your content in Go
 description: Read it, search it, and create pages from your own code.
+meta:
+  title: Query and import content with Go and GORM
+  description: Pages, snippets and settings are GORM models. Query them in your own code, give visitors a search page, and import old stories as new pages.
 weight: 5
 also: import migration script job cron settings setting opening hours search page full text find query gorm models
 thing: braces

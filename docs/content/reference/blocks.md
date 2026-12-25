@@ -1,6 +1,9 @@
 ---
 title: Blocks
 description: Every block that comes with GoTail, and what its template gets.
+meta:
+  title: All StreamField blocks and their templates
+  description: "Look up every block that comes with GoTail: texts, numbers, dates, choices, pictures, videos, pages and snippets, and what each template gets."
 layout: reference
 weight: 4
 thing: block
@@ -60,7 +63,7 @@ HTML that an editor writes. Only plain HTML is kept: texts, lists, tables, links
 
 `blocks.IntegerBlock{}`
 
-A number. With limits: `blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})`. `decimal` keeps every digit as it was typed.
+A number. With limits: `blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})`. `decimal` keeps every digit as it was typed. `{{.}}` is the number.
 
 ![Three blocks for numbers: 14, 2.5 and 4.50.](pictures/blocks/numbers.webp)
 
@@ -92,7 +95,7 @@ An address that is checked. `{{.}}` is the text.
 
 `blocks.RegisterRegexBlock("ship_number", "[A-Z]{2}-[0-9]{4}", "two letters and four digits, such as HP-1961")`
 
-A text that has to match a pattern as a whole. The last argument tells the editor how.
+A text that has to match a pattern as a whole. The last argument tells the editor how. `{{.}}` is the text.
 
 ![A block for the number of a ship.](pictures/blocks/regex.webp)
 

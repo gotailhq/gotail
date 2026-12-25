@@ -1,6 +1,9 @@
 ---
 title: Pictures in every size
 description: Upload a picture once, and ask for the size you need where you need it.
+meta:
+  title: Resize and crop images in Go templates
+  description: Ask for a picture in any size, as WebP if you like, and choose the focal point that a crop keeps in view. Then let the front page fill itself.
 weight: 5
 also: image images resize thumbnail rendition crop focal point focus object-position webp list latest
 thing: frame

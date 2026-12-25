@@ -1,6 +1,9 @@
 ---
 title: Your first site
 description: From an empty folder to a page you have changed yourself.
+meta:
+  title: Your first Go site with an admin
+  description: "From an empty folder to a running website: start a project with one command, create your account, change the home page and publish it."
 weight: 2
 also: init new project quick start quickstart superuser password
 thing: radish

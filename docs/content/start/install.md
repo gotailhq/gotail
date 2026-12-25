@@ -1,6 +1,9 @@
 ---
 title: Install
 description: One command, and Go is all you need for it.
+meta:
+  title: Install GoTail with one Go command
+  description: One go install, and the gotail command is ready to start your first project. You need Go 1.26 or newer, but no C compiler, Node or database server.
 weight: 1
 also: installation download setup requirements version windows mac linux
 thing: terminal

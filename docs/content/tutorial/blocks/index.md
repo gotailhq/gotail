@@ -1,6 +1,9 @@
 ---
 title: Blocks for longer stories
 description: Text, pictures, quotes and boxes, in any order the editor likes.
+meta:
+  title: "StreamField in Go: stories made of blocks"
+  description: Let editors put a story together from text, pictures, quotes and a fact box of your own, in any order. A template decides how each block looks.
 weight: 3
 also: streamfield page builder layout
 thing: block

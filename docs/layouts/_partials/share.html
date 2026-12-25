@@ -1,0 +1,6 @@
+{{- /* The picture that a chat shows with a link: the meadow of static/share.png with the headline of the page on it. */ -}}
+{{- $font := resources.Get "share/fredoka-bold.ttf" -}}
+{{- $words := (resources.Get "share/empty.png").Filter
+  (images.Text .CurrentSection.Title (dict "font" $font "size" 30 "color" "#0a5fe0" "x" 0 "y" 0))
+  (images.Text .Title (dict "font" $font "size" 62 "color" "#001f52" "x" 0 "y" 44 "linespacing" 8)) -}}
+{{- return (resources.Get "share/ground.png").Filter (images.Overlay $words 180 92) -}}

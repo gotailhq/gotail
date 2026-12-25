@@ -1,6 +1,9 @@
 ---
 title: Authors, written once
 description: Ada writes twenty stories, but her portrait is uploaded only once.
+meta:
+  title: "Snippets: reusable content, written only once"
+  description: A snippet is written once and used on many pages. Make one for authors, with a name and a portrait, and editors choose it for every story.
 weight: 4
 also: snippets reusable category tags relation reference
 thing: badge

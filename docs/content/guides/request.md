@@ -1,6 +1,9 @@
 ---
 title: What a template gets
 description: Its page, and whatever else you give it.
+meta:
+  title: Pass data to Go templates with GetContext
+  description: "Give a template more than the fields of its page: other stories from a GORM query, the name of the signed-in user, or page numbers for an archive."
 weight: 1
 also: getcontext get_context pagination paging view query custom email mail logged in user cookies session cache
 thing: browser

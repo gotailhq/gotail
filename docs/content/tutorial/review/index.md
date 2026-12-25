@@ -1,6 +1,9 @@
 ---
 title: Let somebody else publish
 description: Yann writes, Ada decides. Nobody has to hand over their password.
+meta:
+  title: Drafts, reviews and approval for editors
+  description: An editor submits a story, and a moderator publishes it or sends it back with a comment. There is no code to write, it is all in the admin.
 weight: 6
 also: workflow approval moderation roles draft
 thing: stamp

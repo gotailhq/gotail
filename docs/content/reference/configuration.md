@@ -1,6 +1,9 @@
 ---
 title: Configuration
 description: Every setting of gotail.Config, and what it does.
+meta:
+  title: "Configuration: all settings of gotail.Config"
+  description: "Every setting with its type and default: database, templates, uploads, sign-in, history, cache and more. Switch some on and copy the code."
 layout: reference
 weight: 1
 thing: cog

@@ -1,6 +1,9 @@
 ---
 title: Signals
 description: Run your own code when something happens to your content.
+meta:
+  title: "Signals: run Go code on save or publish"
+  description: Let a Go function of yours run when something is saved, published, moved or sent to review. It can refuse a save, or tell others about the news.
 layout: reference
 weight: 5
 also: hooks events webhook
