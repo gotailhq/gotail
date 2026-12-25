@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -111,7 +112,7 @@ func TestRevisionLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(t, app, gotail.DefaultRevisionMaxPerObject+10)
-	app.PruneRevisions()
+	app.StartJobs()
 	if n := countRevisions(t, app); n != int64(gotail.DefaultRevisionMaxPerObject) {
 		t.Errorf("the default cap kept %d revisions, want %d", n, gotail.DefaultRevisionMaxPerObject)
 	}
@@ -124,7 +125,7 @@ func TestRevisionLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(t, app2, 12)
-	app2.PruneRevisions()
+	app2.StartJobs()
 	if n := countRevisions(t, app2); n != 5 {
 		t.Errorf("configured cap kept %d revisions, want 5", n)
 	}
@@ -137,7 +138,7 @@ func TestRevisionLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(t, app3, 12)
-	app3.PruneRevisions()
+	app3.StartJobs()
 	if n := countRevisions(t, app3); n != 12 {
 		t.Errorf("a negative cap pruned anyway: %d revisions left, want 12", n)
 	}
@@ -172,7 +173,7 @@ func TestAuditRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(t, app)
-	app.StartAuditRetention()
+	app.StartJobs()
 	if n := count(t, app, oldEntry); n != 0 {
 		t.Errorf("an entry older than the window survived the default retention: %d", n)
 	}
@@ -188,7 +189,7 @@ func TestAuditRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(t, app2)
-	app2.StartAuditRetention()
+	app2.StartJobs()
 	if n := count(t, app2, oldEntry); n != 1 {
 		t.Errorf("a 10-day-old entry was purged with a 30-day window: %d", n)
 	}
@@ -201,13 +202,58 @@ func TestAuditRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(t, app3)
-	app3.StartAuditRetention()
+	app3.StartJobs()
 	if n := count(t, app3, oldEntry); n != 1 {
 		t.Errorf("retention was applied despite being disabled: %d", n)
 	}
 	if err := app3.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A program may run for months.
+func TestCleaningUpGoesOnUntilClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
+		if err != nil {
+			t.Fatal(err)
+		}
+		visitor, err := auth.CreateSuperuser(app.DB(), "ada@example.com", "secret123", "Ada", "Marsh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions := func() (n int64) {
+			t.Helper()
+			if err := app.DB().Table("gotail_sessions").Count(&n).Error; err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		signIn := func() {
+			t.Helper()
+			if _, err := auth.NewStore(app.DB(), testutil.SecretKey, 0).Create(visitor.ID, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		app.StartJobs()
+		signIn()
+		time.Sleep(23 * time.Hour)
+		if n := sessions(); n != 1 {
+			t.Fatalf("before the day is over there are %d sessions", n)
+		}
+		time.Sleep(2 * time.Hour)
+		if n := sessions(); n != 0 {
+			t.Errorf("a day later %d ended sessions are left", n)
+		}
+		signIn()
+		if err := app.Close(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(48 * time.Hour)
+		if n := sessions(); n != 1 {
+			t.Errorf("after Close the app still cleans up: %d sessions", n)
+		}
+	})
 }
 
 func TestDisableAuditConfig(t *testing.T) {
@@ -313,7 +359,7 @@ func TestMaintenanceLogFollowsDebug(t *testing.T) {
 			if err := app.DB().Create(old).Error; err != nil {
 				t.Fatal(err)
 			}
-			app.StartAuditRetention()
+			app.StartJobs()
 
 			var left int64
 			if err := app.DB().Model(&audit.Entry{}).Where("action = ?", "old.action").Count(&left).Error; err != nil {
@@ -322,7 +368,7 @@ func TestMaintenanceLogFollowsDebug(t *testing.T) {
 			if left != 0 {
 				t.Fatalf("the old entry was not purged, so there was nothing to log: %d left", left)
 			}
-			if got := strings.Contains(logged.String(), "purged audit log"); got != c.want {
+			if got := strings.Contains(logged.String(), "removed old entries of the audit log"); got != c.want {
 				t.Errorf("logged = %v, want %v: %q", got, c.want, logged.String())
 			}
 		})
@@ -356,7 +402,7 @@ func TestALoggerOfYourOwnGetsEverything(t *testing.T) {
 	if err := project.DB().Create(&audit.Entry{Action: "old.action", CreatedAt: time.Now().UTC().AddDate(0, 0, -10)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	project.StartAuditRetention()
+	project.StartJobs()
 	doc, err := project.Media().UploadDocument(t.Context(), media.Document{Title: "a"}, strings.NewReader("a"))
 	if err != nil {
 		t.Fatal(err)
@@ -371,7 +417,7 @@ func TestALoggerOfYourOwnGetsEverything(t *testing.T) {
 	body.HTML()
 
 	for _, want := range []string{
-		"shorter than it should be", "purged audit log", "a hook has failed", "bumping the sites counter",
+		"shorter than it should be", "removed old entries of the audit log", "a hook has failed", "bumping the sites counter",
 		"site: server error", "disk is stuck", "blocks left out",
 	} {
 		if !strings.Contains(logged.String(), want) {

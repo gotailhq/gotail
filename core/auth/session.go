@@ -201,10 +201,7 @@ func (s *Store) DestroyUser(userID uint) int {
 }
 
 // PruneExpired deletes the expired sessions and returns how many it removed.
-func (s *Store) PruneExpired() (int, error) {
-	res := s.db.Where("expires_at <= ?", time.Now()).Delete(&sessionRow{})
-	if res.Error != nil {
-		return 0, res.Error
-	}
-	return int(res.RowsAffected), nil
+func (s *Store) PruneExpired(ctx context.Context) (int64, error) {
+	res := s.db.WithContext(ctx).Where("expires_at <= ?", time.Now()).Delete(&sessionRow{})
+	return res.RowsAffected, res.Error
 }

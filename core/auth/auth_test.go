@@ -322,7 +322,7 @@ func TestSessionPruneExpired(t *testing.T) {
 	}
 
 	time.Sleep(5 * time.Millisecond)
-	n, err := f.store.PruneExpired()
+	n, err := f.store.PruneExpired(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
