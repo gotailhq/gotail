@@ -185,16 +185,32 @@ func find(fields []reflect.StructField, name string) (reflect.StructField, bool)
 	return fields[i], true
 }
 
-// Required reports whether a field must have a value. A new time with a default gets it from the database.
+// Required reports whether a field must have a value. A pointer makes any field optional, unless
+// its column allows no null. A switch and a list of blocks always have one, and a new time with a
+// default gets it from the database.
 func Required(f reflect.StructField, empty bool) bool {
-	if f.Type == timeType {
+	switch kind := f.Type.Kind(); {
+	case kind == reflect.Pointer:
+		return utils.CheckTruth(option(f, "NOT NULL"), option(f, "NOTNULL"))
+	case f.Type == timeType:
 		return !empty || option(f, "DEFAULT") == ""
+	default:
+		return kind == reflect.String || isNumber(kind)
 	}
-	return f.Type.Kind() == reflect.String || f.Type.Kind() == reflect.Pointer && utils.CheckTruth(option(f, "NOT NULL"), option(f, "NOTNULL"))
+}
+
+// Missing reports whether v, the value of a required field, is none.
+func Missing(v reflect.Value) bool { return v.IsZero() && !isCount(v.Type()) }
+
+// isCount reports whether t is a number for which 0 is a value: not a media.ImageRef or the like,
+// where it means that nothing is chosen.
+func isCount(t reflect.Type) bool {
+	_, refers := t.MethodByName("Get")
+	return isNumber(t.Kind()) && !refers
 }
 
 func CheckHidden(owner string, f reflect.StructField) {
-	if !Required(f, true) {
+	if !Required(f, true) || isCount(f.Type) {
 		return
 	}
 	way := "make it a *" + f.Type.String()

@@ -262,7 +262,7 @@ var storyTemplate string
 type storyPage struct {
 	page.BasePage
 	Text  richtext.RichText `json:"text"`
-	Cover media.ImageRef    `json:"cover"`
+	Cover *media.ImageRef   `json:"cover"`
 }
 
 func (storyPage) ContentType() string { return "e2e.StoryPage" }

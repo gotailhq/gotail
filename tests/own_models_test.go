@@ -20,9 +20,9 @@ import (
 
 type staff struct {
 	auth.User `gorm:"embedded"`
-	JobTitle  *string        `json:"job_title"`
-	Desk      string         `json:"desk"`
-	Portrait  media.ImageRef `json:"portrait"`
+	JobTitle  *string         `json:"job_title"`
+	Desk      string          `json:"desk"`
+	Portrait  *media.ImageRef `json:"portrait"`
 }
 
 type credited struct {
@@ -98,7 +98,7 @@ func TestOwnModelsForAProjectThatHasContent(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: p.cookie})
 	ada, ok := gotail.RequestOf(r).User().(*staff)
-	if !ok || ada.FirstName != "Ada" || ada.JobTitle == nil || *ada.JobTitle != "Editor" || ada.Desk != "Sea" || ada.Portrait != 1 {
+	if !ok || ada.FirstName != "Ada" || ada.JobTitle == nil || *ada.JobTitle != "Editor" || ada.Desk != "Sea" || ada.Portrait == nil || *ada.Portrait != 1 {
 		t.Errorf("the account is %+v", ada)
 	}
 	// Everybody can change what belongs to their own account.

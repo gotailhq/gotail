@@ -84,9 +84,9 @@ import (
 type Account struct {
 	auth.User `gorm:"embedded"`
 
-	JobTitle *string        `json:"job_title"`
-	Phone    *string        `json:"phone"`
-	Portrait media.ImageRef `json:"portrait"`
+	JobTitle *string         `json:"job_title"`
+	Phone    *string         `json:"phone"`
+	Portrait *media.ImageRef `json:"portrait"`
 }
 ```
 

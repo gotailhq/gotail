@@ -27,8 +27,8 @@ type concertPage struct {
 	Starts time.Time                        `json:"starts"`
 	Day    time.Time                        `json:"day" gotail:"date"`
 	Doors  *time.Time                       `json:"doors" gotail:"time"`
-	Cover  media.ImageRef                   `json:"cover"`
-	Maker  snippet.Ref[author]              `json:"maker"`
+	Cover  *media.ImageRef                  `json:"cover"`
+	Maker  *snippet.Ref[author]             `json:"maker"`
 	Body   streamfield.Schema[posterBlocks] `json:"body"`
 	Plan   *string                          `json:"plan" gorm:"type:jsonb"`
 }

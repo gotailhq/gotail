@@ -2,14 +2,17 @@ package admin_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
 )
 
 // hidingPage has two fields that its panels do not show.
@@ -243,7 +246,7 @@ func TestFormRefusesValuesThatDoNotFit(t *testing.T) {
 		{"small", "300", "Small must be at most 127."},
 		{"size", "256", "Size must be at most 5."},
 		{"size", "0", "Size must be at least 1."},
-		{"size", "", "Size must be at least 1."},
+		{"size", "", "Size is required."},
 		{"size", "-1", "Size must be at least 1."},
 		{"small", "1.5", "Small must be a whole number."},
 		{"ratio", "NaN", "Ratio must be a number."},
@@ -304,6 +307,74 @@ type letter struct {
 func (letter) TableName() string    { return "test_letters" }
 func (letter) DisplayName() string  { return "Letters" }
 func (letter) ListFields() []string { return []string{"Text", "arrived"} }
+
+type poster struct {
+	ID       uint                 `gorm:"primaryKey"`
+	Text     string               `json:"text"`
+	Note     *string              `json:"note"`
+	Copies   int                  `json:"copies"`
+	Price    *float64             `json:"price"`
+	Picture  media.ImageRef       `json:"picture"`
+	Back     *media.ImageRef      `json:"back"`
+	File     media.DocumentRef    `json:"file"`
+	Contract *media.DocumentRef   `json:"contract"`
+	By       snippet.Ref[author]  `json:"by"`
+	With     *snippet.Ref[author] `json:"with"`
+	Sold     bool                 `json:"sold"`
+}
+
+func (poster) TableName() string   { return "test_posters" }
+func (poster) DisplayName() string { return "Posters" }
+
+func TestAPointerMakesAFieldOptional(t *testing.T) {
+	env := newEnv(t)
+	const url = "/admin/api/snippets/test_posters"
+	_, form := doJSON(t, env, "GET", url+"/new", env.admin, nil)
+	var required []string
+	for _, raw := range form["fields"].([]any) {
+		if f := raw.(map[string]any); f["required"] == true {
+			required = append(required, f["name"].(string))
+		}
+	}
+	if fmt.Sprint(required) != "[text copies picture file by]" {
+		t.Errorf("the form asks for %v", required)
+	}
+
+	values := map[string]string{"text": "Ferry", "copies": "0", "picture": "1", "file": "2", "by": "3"}
+	for name, want := range map[string]string{"text": "Text is required.", "copies": "Copies is required.", "picture": "Picture is required.", "file": "File is required.", "by": "By is required."} {
+		for _, empty := range []string{"", "0"} {
+			if name == "text" && empty == "0" || name == "copies" && empty == "0" {
+				continue
+			}
+			sent := maps.Clone(values)
+			sent[name] = empty
+			if w, out := doJSON(t, env, "POST", url, env.admin, sent); w.Code != http.StatusBadRequest || out["error"] != want || fmt.Sprint(out["fields"]) != "["+name+"]" {
+				t.Errorf("%s = %q: %d %v, want %q", name, empty, w.Code, out, want)
+			}
+		}
+	}
+	if w, _ := doJSON(t, env, "POST", url, env.admin, values); w.Code != http.StatusCreated {
+		t.Fatalf("a poster with all that has to be there: %d %s", w.Code, w.Body)
+	}
+	var row poster
+	if err := env.db.First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Note != nil || row.Price != nil || row.Back != nil || row.Contract != nil || row.With != nil || row.Copies != 0 || row.Picture != 1 {
+		t.Errorf("stored %+v", row)
+	}
+	values["back"], values["with"] = "4", "5"
+	if w, _ := doJSON(t, env, "PUT", url+"/1", env.admin, values); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	values["back"], values["with"] = "0", ""
+	if w, _ := doJSON(t, env, "PUT", url+"/1", env.admin, values); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	if row = (poster{}); env.db.First(&row).Error != nil || row.Back != nil || row.With != nil {
+		t.Errorf("after clearing them the optional ones are %v and %v, want nil", row.Back, row.With)
+	}
+}
 
 func TestTimesThatFillThemselvesIn(t *testing.T) {
 	env := newEnv(t)

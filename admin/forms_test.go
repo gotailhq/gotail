@@ -50,11 +50,11 @@ func TestModelFieldsPicksTheControl(t *testing.T) {
 		{"name", "Name", "text", "Ada", true},
 		{"Bio", "Bio", "textarea", "b", true},
 		{"summary", "Summary", "rich_text", "<p>hi</p>", true},
-		{"hero_image", "HeroImage", "image", "7", false},
+		{"hero_image", "HeroImage", "image", "7", true},
 		{"attachment", "Attachment", "document", "3", false},
-		{"author_card", "AuthorCard", "snippet", "4", false},
+		{"author_card", "AuthorCard", "snippet", "4", true},
 		{"body", "Body", "stream", `{"items":[]}`, false},
-		{"price", "Price", "number", "1.25", false},
+		{"price", "Price", "number", "1.25", true},
 	}
 	if len(fields) != len(want) {
 		t.Fatalf("%d fields, want %d", len(fields), len(want))

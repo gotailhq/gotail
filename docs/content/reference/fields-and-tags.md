@@ -16,21 +16,25 @@ find:
 
 Which Go type becomes which field in the admin, and the struct tags that change it. This is the same for page types, snippets, settings, and your own account, image and document models.
 
+**A field has to be filled in, and a pointer makes it optional:** a `media.ImageRef` has to be chosen, a `*media.ImageRef` may stay empty. The form marks what has to be there with a star. The draft of a page may be unfinished; publishing asks for what is missing.
+
+In a template, an optional field that is empty prints nothing. In Go it is `nil`, so look before you use it.
+
 ## Text
 
 ### string
 
-A line of text. It has to be filled in.
+A line of text.
 
 ![A headline in a box of one line.](pictures/fields/string.webp)
 
 ### *string
 
-A line of text that may stay empty. A pointer makes any field optional, unless its `gorm` tag says `not null`.
+A line of text that may stay empty. The same goes for a pointer to any other type here, unless its `gorm` tag says `not null`.
 
 ### richtext.RichText
 
-A text editor with headings, lists, links, pictures and tables. It has to be filled in; a `*richtext.RichText` may stay empty. In a template: `{{.Body.HTML}}`.
+A text editor with headings, lists, links, pictures and tables. In a template: `{{.Body.HTML}}`.
 
 ![A text with the toolbar of the editor above it.](pictures/fields/richtext.webp)
 
@@ -44,13 +48,13 @@ A number, of any size that Go has. What does not fit the type is refused.
 
 ### bool
 
-A switch.
+A switch. It is on or off, so it is never missing.
 
 ![A switch that is on.](pictures/fields/bool.webp)
 
 ### time.Time
 
-A date and a time, in the time zone of the server. It has to be filled in, unless the column has a `default:`; a `*time.Time` may stay empty. What GORM sets by itself, with `autoCreateTime` or `autoUpdateTime`, is not in the form. With `gotail:"date"` it is only a day, with `gotail:"time"` only a time of day.
+A date and a time, in the time zone of the server. It may also stay empty when the column has a `default:`. What GORM sets by itself, with `autoCreateTime` or `autoUpdateTime`, is not in the form. With `gotail:"date"` it is only a day, with `gotail:"time"` only a time of day.
 
 ![A date and a time, with the calendar open.](pictures/fields/time.webp)
 
@@ -58,7 +62,7 @@ A date and a time, in the time zone of the server. It has to be filled in, unles
 
 ### media.ImageRef
 
-A picture from the library, or none. In a template: `{{.Cover.HTML}}`, in another size `{{.Cover.HTML "fill-800x450"}}`, only the address `{{.Cover.URL "width-1200"}}`, and the record itself `{{.Cover.Get.AltText}}`. A crop keeps the [focal point](../tutorial/pictures/index.md#keep-what-matters-in-view) in view, which an editor sets on the page of the image. `{{.Cover.FocalPoint "width-1200"}}` says where it is in that size, such as `63% 40%`. That is for an `<img>` of your own with `object-position`. `.HTML` writes it into a `style` attribute, which a content security policy of yours has to allow: `style-src-attr 'unsafe-inline'`.
+A picture from the library. In a template: `{{.Cover.HTML}}`, in another size `{{.Cover.HTML "fill-800x450"}}`, only the address `{{.Cover.URL "width-1200"}}`, and the record itself `{{.Cover.Get.AltText}}`. A crop keeps the [focal point](../tutorial/pictures/index.md#keep-what-matters-in-view) in view, which an editor sets on the page of the image. `{{.Cover.FocalPoint "width-1200"}}` says where it is in that size, such as `63% 40%`. That is for an `<img>` of your own with `object-position`. `.HTML` writes it into a `style` attribute, which a content security policy of yours has to allow: `style-src-attr 'unsafe-inline'`.
 
 ![The chosen picture, small, with its name and a button to change it.](pictures/fields/image.webp)
 
@@ -76,7 +80,7 @@ One entry of a snippet type of yours. `{{.Author.Get.Name}}` prints one of its f
 
 ### streamfield.Schema[StoryBody]
 
-A list of blocks that editors put together. In a template: `{{.Body.HTML}}`. Which blocks it offers is up to `StoryBody`; all of them are in [Blocks](blocks.md).
+A list of blocks that editors put together. It may have none. In a template: `{{.Body.HTML}}`. Which blocks it offers is up to `StoryBody`; all of them are in [Blocks](blocks.md).
 
 ![Three blocks, two of them folded, and a button to add another.](pictures/fields/streamfield.webp)
 

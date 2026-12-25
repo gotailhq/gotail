@@ -20,17 +20,17 @@ package models
 import "gotail.org/core/media"
 
 type Author struct {
-	ID       uint           `gorm:"primarykey"`
-	Name     string         `json:"name"`
-	Bio      *string        `json:"bio"`
-	Portrait media.ImageRef `json:"portrait"`
+	ID       uint            `gorm:"primarykey"`
+	Name     string          `json:"name"`
+	Bio      *string         `json:"bio"`
+	Portrait *media.ImageRef `json:"portrait"`
 }
 
 func (Author) TableName() string   { return "authors" }
 func (Author) DisplayName() string { return "Authors" }
 ```
 
-`Bio` is a pointer, and that makes it optional: a `string` has to be filled in, a `*string` may stay empty.
+`Bio` and `Portrait` are pointers, and that makes them optional. A name has to be there: a `string` has to be filled in, a `*string` may stay empty.
 
 One line in `main.go` tells GoTail about it:
 
@@ -40,7 +40,7 @@ One line in `main.go` tells GoTail about it:
 
 ## Choose one in a story
 
-A story refers to its author with one more field, `Author`:
+A story refers to its author with one more field, `Author`. It is no pointer, so from now on every story needs one:
 
 ```go {file="models/story.go" at="in place of type Story struct"}
 type Story struct {

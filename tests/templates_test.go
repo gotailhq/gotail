@@ -147,6 +147,51 @@ func TestTemplateAsksForPictures(t *testing.T) {
 	}
 }
 
+type optional struct {
+	page.BasePage `gorm:"embedded"`
+	Cover         *media.ImageRef      `json:"cover"`
+	Program       *media.DocumentRef   `json:"program"`
+	Author        *snippet.Ref[author] `json:"author"`
+	Subtitle      *string              `json:"subtitle"`
+}
+
+func (optional) ContentType() string          { return "news.Optional" }
+func (optional) TemplatePath() string         { return "templates/optional.html" }
+func (optional) AllowedParentTypes() []string { return nil }
+func (optional) AllowedChildTypes() []string  { return nil }
+
+func TestAnOptionalFieldThatIsEmptyPrintsNothing(t *testing.T) {
+	const one = `{{.Subtitle}}{{.Cover.HTML "width-10"}}{{.Cover.URL}}{{with .Cover}}{{.FocalPoint}}{{end}}{{.Cover.Get.AltText}}` +
+		`{{.Program.HTML}}{{.Program.Get.Title}}{{if .Program}}has a program{{end}}{{.Author.Get.Name}}{{printf "%s" .Author.Get.Name}}{{$p := .}}{{$p.Author.Get.Name}}{{($p).Cover.URL "width-10"}}`
+	snippet.ResetSnippets()
+	snippet.RegisterSnippet(&author{})
+	t.Cleanup(snippet.ResetSnippets)
+	project := newProject(t, gotail.Config{}, map[string]string{"optional.html": one + `{{range .Children}}|` + one + `{{end}}`}, &optional{})
+	above := project.publish(project.home, "empty", &optional{})
+	if code, body := project.visit("/empty"); code != 200 || body != "" {
+		t.Errorf("without anything a visitor gets %d %q", code, body)
+	}
+
+	var file bytes.Buffer
+	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
+		t.Fatal(err)
+	}
+	picture, err := project.Media().UploadImage(context.Background(), media.Image{AltText: "A crane", OriginalFilename: "crane.png"}, &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := author{Name: "Ada"}
+	if err := project.DB().Create(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	project.publish(above, "full", &optional{Cover: new(media.ImageRef(picture.ID)), Author: new(snippet.Ref[author](ada.ID)), Subtitle: new("Sea")})
+	project.publish(above, "none", &optional{})
+	want := regexp.MustCompile(`^\|Sea<img [^>]*width="10"[^>]*>/media/\S+\.png50% 50%A craneAdaAdaAda/media/\S+width-10\.png\|$`)
+	if code, body := project.visit("/empty"); code != 200 || !want.MatchString(body) {
+		t.Errorf("a list with a full and an empty one gives %d %s", code, body)
+	}
+}
+
 // The base template of the starter stands under pages and under a 404 page alike.
 func TestTheBaseTemplateOfTheStarter(t *testing.T) {
 	base, err := os.ReadFile("../cmd/gotail/template/templates/base.html")

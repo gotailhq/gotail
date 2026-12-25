@@ -50,7 +50,7 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	if set, ok := h.templates.Load(path); ok && h.isCurrent(set.(*pageSet)) {
 		return set.(*pageSet), nil
 	}
-	set := template.New("").Funcs(h.Funcs).Funcs(template.FuncMap{shown: orNothing})
+	set := template.New("").Funcs(h.Funcs).Funcs(template.FuncMap{shown: orNothing, chosen: orNone})
 	if strings.HasPrefix(path, blockTemplates) {
 		set.Option("missingkey=error") // {{.}} is a map there, which does not mind a wrong name
 	}
@@ -61,6 +61,7 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	}
 	for _, t := range l.set.Templates() {
 		if t.Tree != nil {
+			askNone(t.Tree.Root)
 			printNothing(t.Tree.Root)
 		}
 	}
@@ -107,6 +108,85 @@ func (nothing) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
 func orNothing(v any) any {
 	if p := reflect.ValueOf(v); p.Kind() == reflect.Pointer && p.IsNil() {
 		return nothing{}
+	}
+	return v
+}
+
+const chosen = "_gotail_chosen"
+
+// ofReferences are the methods of media.ImageRef, media.DocumentRef and snippet.Ref.
+var ofReferences = []string{"FocalPoint", "Get", "HTML", "ID", "URL"}
+
+// askNone lets {{.Cover.HTML}} print nothing for an optional reference that is empty, as it does
+// for one that is no pointer: it becomes {{(_gotail_chosen .Cover).HTML}}.
+func askNone(node parse.Node) {
+	branch := func(b *parse.BranchNode) { askNone(b.Pipe); askNone(b.List); askNone(b.ElseList) }
+	switch n := node.(type) {
+	case *parse.ListNode:
+		if n != nil {
+			for _, child := range n.Nodes {
+				askNone(child)
+			}
+		}
+	case *parse.IfNode:
+		branch(&n.BranchNode)
+	case *parse.RangeNode:
+		branch(&n.BranchNode)
+	case *parse.WithNode:
+		branch(&n.BranchNode)
+	case *parse.TemplateNode:
+		askNone(n.Pipe)
+	case *parse.ActionNode:
+		askNone(n.Pipe)
+	case *parse.PipeNode:
+		if n != nil {
+			for _, cmd := range n.Cmds {
+				for i, arg := range cmd.Args {
+					cmd.Args[i] = askedOfNone(arg)
+				}
+			}
+		}
+	}
+}
+
+func askedOfNone(arg parse.Node) parse.Node {
+	var on parse.Node // what names[0] is asked of
+	var names []string
+	switch n := arg.(type) {
+	case *parse.PipeNode:
+		askNone(n)
+	case *parse.FieldNode:
+		on, names = &parse.FieldNode{NodeType: n.NodeType, Pos: n.Pos, Ident: n.Ident[:1]}, n.Ident[1:]
+	case *parse.VariableNode:
+		on, names = &parse.VariableNode{NodeType: n.NodeType, Pos: n.Pos, Ident: n.Ident[:1]}, n.Ident[1:]
+	case *parse.ChainNode:
+		on, names = askedOfNone(n.Node), n.Field
+	}
+	if !slices.ContainsFunc(names, func(name string) bool { return slices.Contains(ofReferences, name) }) {
+		return arg
+	}
+	for _, name := range names {
+		pos := on.Position()
+		if slices.Contains(ofReferences, name) {
+			call := &parse.CommandNode{NodeType: parse.NodeCommand, Pos: pos, Args: []parse.Node{parse.NewIdentifier(chosen).SetPos(pos), on}}
+			on = &parse.PipeNode{NodeType: parse.NodePipe, Pos: pos, Cmds: []*parse.CommandNode{call}}
+		}
+		if before, ok := on.(*parse.ChainNode); ok {
+			before.Field = append(before.Field, name)
+		} else {
+			on = &parse.ChainNode{NodeType: parse.NodeChain, Pos: pos, Node: on, Field: []string{name}}
+		}
+	}
+	return on
+}
+
+func orNone(v reflect.Value) reflect.Value {
+	ref := v
+	if ref.Kind() == reflect.Interface {
+		ref = ref.Elem()
+	}
+	if ref.Kind() == reflect.Pointer && ref.IsNil() && ref.Type().Elem().Kind() == reflect.Uint {
+		return reflect.Zero(ref.Type().Elem())
 	}
 	return v
 }

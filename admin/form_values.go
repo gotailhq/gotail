@@ -36,7 +36,7 @@ func bindForm(model any, vals map[string]string, reserved map[string]bool, parti
 	}
 	for _, f := range required {
 		name := formfield.Name(f)
-		if _, sent := vals[name]; (sent || !partial) && v.FieldByIndex(f.Index).IsZero() {
+		if _, sent := vals[name]; (sent || !partial) && formfield.Missing(v.FieldByIndex(f.Index)) {
 			return refusal.On(name, "%s is required.", formfield.Label(f))
 		}
 	}
@@ -79,7 +79,7 @@ func setValue(f reflect.StructField, v reflect.Value, text string, unfinished bo
 		return nil // nothing sent, or as it was: a time may have fractions, and a text what is not allowed any more
 	}
 	if v.Kind() == reflect.Pointer {
-		if text == "" && kind != kindCheckbox {
+		if text == "" && kind != kindCheckbox || text == "0" && (kind == kindImage || kind == kindDocument || kind == kindSnippet) {
 			v.SetZero()
 			return nil
 		}
@@ -219,9 +219,12 @@ func columnOf(f reflect.StructField) column {
 
 var errNotWhole = errors.New("must be a whole number")
 
-// parseNumber reads an empty text as 0. Ids are numbers too, with 0 for none.
+// parseNumber reads an empty id as 0, which stands for none.
 func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 	if text == "" {
+		if controlOf(f) == kindNumber {
+			return errors.New("is required")
+		}
 		text = "0"
 	}
 	n, err := strconv.ParseFloat(text, 64)

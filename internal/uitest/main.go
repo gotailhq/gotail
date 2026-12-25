@@ -69,7 +69,7 @@ type article struct {
 	Notes         string                           `json:"notes" gorm:"type:text"`
 	Body          richtext.RichText                `json:"body"`
 	Parts         streamfield.Schema[articleParts] `json:"parts"`
-	Cover         media.ImageRef                   `json:"cover"`
+	Cover         *media.ImageRef                  `json:"cover"`
 	Rating        int                              `json:"rating" gotail:"min=1,max=5"`
 	Price         float64                          `json:"price"`
 	Starts        *time.Time                       `json:"starts" gotail:"date"`
@@ -110,7 +110,7 @@ func (author) Defaults() map[string]any         { return nil }
 type movie struct {
 	ID    uint `gorm:"primaryKey"`
 	Name  string
-	Maker snippet.Ref[author]
+	Maker *snippet.Ref[author]
 	Price float64
 	Stars *int `gotail:"min=1,max=5"`
 }

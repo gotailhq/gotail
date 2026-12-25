@@ -26,10 +26,10 @@ import (
 
 type Product struct {
 	ID      uint
-	Name    string         `json:"name"`
-	Price   float64        `json:"price" gotail:"min=0,step=0.01"`
-	InStock bool           `json:"in_stock"`
-	Picture media.ImageRef `json:"picture"`
+	Name    string          `json:"name"`
+	Price   float64         `json:"price" gotail:"min=0,step=0.01"`
+	InStock bool            `json:"in_stock"`
+	Picture *media.ImageRef `json:"picture"`
 }
 
 func (Product) TableName() string   { return "products" }
@@ -201,10 +201,10 @@ To keep a column exactly as it is, tell GORM so. This model adds a picture to a 
 ```go
 type Product struct {
 	ID      uint
-	Name    string         `json:"name" gorm:"-:migration"`
-	Price   float64        `json:"price" gorm:"-:migration"`
-	InStock bool           `json:"in_stock" gorm:"-:migration"`
-	Picture media.ImageRef `json:"picture"`
+	Name    string          `json:"name" gorm:"-:migration"`
+	Price   float64         `json:"price" gorm:"-:migration"`
+	InStock bool            `json:"in_stock" gorm:"-:migration"`
+	Picture *media.ImageRef `json:"picture"`
 }
 ```
 
