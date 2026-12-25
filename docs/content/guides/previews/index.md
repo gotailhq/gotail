@@ -5,7 +5,7 @@ weight: 7
 also: preview draft live share link token uuid previewurl headless decoupled front end react vue next nuxt svelte iframe frame templ
 thing: browser
 things: [browser, signpost, braces, plug, bell, magnifier]
-routers: true
+choices: [router]
 ---
 
 A page can be looked at before it is online. In the admin it stands beside its form and follows what you type, and with a link you can show it to somebody else.

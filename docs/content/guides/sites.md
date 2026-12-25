@@ -5,6 +5,7 @@ weight: 4
 also: multisite multi-site domain subdomain hostname tenant
 thing: globe
 things: [globe, signpost, magnifier, label]
+choices: [server]
 ---
 
 One program can serve several sites, each at an address of its own. They share the admin, the accounts and the pictures, and every site has its own part of the page tree.
@@ -17,12 +18,51 @@ One program can serve several sites, each at an address of its own. They share t
 
 On your own computer take `sea.localhost` as the hostname. Browsers know that this is your computer, so `http://sea.localhost:8080` leads there without any change to it.
 
-On a server the new name needs an entry in your DNS, and the web server in front has to know it, too:
+On a server the new name needs an entry in your DNS, and the [web server in front](../tutorial/online/index.md#give-it-a-name) has to know it, too:
 
-```caddy
-harbour.example, sea.harbour.example {
+```nginx {file="/etc/nginx/sites-enabled/sea" for="nginx"}
+# The same as for the first site, with the other name.
+server {
+	listen 80;
+	listen [::]:80;
+	server_name sea.YOUR_DOMAIN;
+	client_max_body_size 40m;
+
+	location / {
+		proxy_pass http://127.0.0.1:8080;
+		proxy_set_header Host $host;
+		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+	}
+}
+```
+
+```sh {for="nginx"}
+sudo systemctl reload nginx
+sudo certbot --nginx -d sea.YOUR_DOMAIN
+```
+
+```caddy {file="/etc/caddy/Caddyfile" for="Caddy"}
+YOUR_DOMAIN, sea.YOUR_DOMAIN {
 	reverse_proxy localhost:8080
 }
+```
+
+```sh {for="Caddy"}
+sudo systemctl reload caddy
+```
+
+```apache {file="/etc/apache2/sites-enabled/sea.conf" for="Apache"}
+# The same as for the first site, with the other name.
+<VirtualHost *:80>
+	ServerName sea.YOUR_DOMAIN
+	ProxyPreserveHost On
+	ProxyPass / http://127.0.0.1:8080/
+</VirtualHost>
+```
+
+```sh {for="Apache"}
+sudo systemctl reload apache2
+sudo certbot --apache -d sea.YOUR_DOMAIN
 ```
 
 ## Ask where you are

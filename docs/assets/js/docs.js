@@ -20,27 +20,37 @@ for (const button of $$(".copy")) button.addEventListener("click", async () => {
 });
 
 
-/* Examples for several routers. One click shows all of them for another one, and the example that was clicked stays where it is. */
+/* Examples for several routers or web servers, and pages with two ways through them. One click shows all that is for another one, and an
+   example that was clicked stays where it is. */
 
-if ($(".which")) {
-  const page = document.documentElement, press = () => $$(".which button").forEach((b) => b.setAttribute("aria-pressed", b.value === page.dataset.router));
+if ($(".choice")) {
+  const page = document.documentElement, tops = $$(".choice").filter((c) => !c.closest("[data-for]")); // those for the whole page
+  const press = () => { for (const c of tops) for (const b of $$("button", c)) b.setAttribute("aria-pressed", b.value === page.dataset[c.dataset.of]); };
+  const take = (of, name) => { page.dataset[of] = name; press(); dispatchEvent(new Event("scroll")); }; // the list of headlines looks anew
   const same = (box, name) => {
     while (box.previousElementSibling?.dataset.for) box = box.previousElementSibling;
     while (box.dataset.for !== name) box = box.nextElementSibling;
     return box;
   };
-  for (const button of $$(".routers button")) button.addEventListener("click", () => {
-    if (button.value === page.dataset.router) return;
+  for (const button of $$(".choice button")) button.addEventListener("click", () => {
+    const { of } = button.parentElement.dataset; // router, server or way
+    if (button.value === page.dataset[of]) return;
     const before = button.getBoundingClientRect().top, box = button.closest("[data-for]");
-    page.dataset.router = button.value; press();
-    try { localStorage.router = button.value; } catch { /* then it is for this visit */ }
+    take(of, button.value);
+    try { localStorage[of] = button.value; } catch { /* then it is for this visit */ }
     const at = new URL(location);
-    if (at.searchParams.has("router")) { at.searchParams.set("router", button.value); history.replaceState(null, "", at); }
+    if (at.searchParams.has(of)) { at.searchParams.set(of, button.value); history.replaceState(null, "", at); }
     if (!box) return;
     const now = $(`button[value="${button.value}"]`, same(box, button.value));
     scrollBy({ top: now.getBoundingClientRect().top - before, behavior: "instant" }); now.focus({ preventScroll: true });
   });
   press();
+  const lead = () => { // a link can lead to a headline of the other way
+    const to = document.getElementById(location.hash.slice(1)), name = to?.closest("[data-for]")?.dataset.for;
+    const top = name && tops.find((c) => $(`button[value="${name}"]`, c));
+    if (top && page.dataset[top.dataset.of] !== name) { take(top.dataset.of, name); to.scrollIntoView(); }
+  };
+  lead(); addEventListener("hashchange", lead);
 }
 
 
@@ -63,7 +73,7 @@ if ($(".toc")) {
   const links = $$(".toc a"), parts = links.map((a) => $(a.hash));
   const here = () => {
     const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 4; // the last part may be too short to get to the top
-    const now = end ? parts.length - 1 : Math.max(0, parts.findLastIndex((p) => p.getBoundingClientRect().top < Math.min(innerHeight * 0.4, 400)));
+    const now = Math.max(0, parts.findLastIndex((p) => p.offsetParent && (end || p.getBoundingClientRect().top < Math.min(innerHeight * 0.4, 400)))); // without those of the other way
     links.forEach((a, i) => (i === now ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")));
   };
   addEventListener("scroll", here, { passive: true }); here();

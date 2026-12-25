@@ -1,0 +1,3 @@
+{{- /* A headline for one way only says so, for those who hear the page, read it without scripts, or find it with the search. */ -}}
+{{- $way := index .Attributes "data-for" -}}
+<h{{ .Level }} id="{{ .Anchor }}"{{ with $way }} data-for="{{ . }}"{{ end }}>{{ with $way }}<span class="unseen">{{ index (dict "docker" "With Docker" "ancestors" "The ancestors’ way") . }}: </span>{{ end }}{{ .Text }}</h{{ .Level }}>

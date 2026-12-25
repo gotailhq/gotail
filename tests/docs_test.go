@@ -2,6 +2,7 @@ package tests
 
 import (
 	"cmp"
+	"fmt"
 	"go/ast"
 	"go/format"
 	"go/parser"
@@ -40,7 +41,8 @@ var (
 	fences = regexp.MustCompile("(?ms)^```[\\w-]* *(\\{[^\\n]*\\})?\\n(.*?)^```$")
 	file   = regexp.MustCompile(`file="([^"]+)"`)
 	place  = regexp.MustCompile(`at="((?:[^"\\]|\\.)*)"`)
-	router = regexp.MustCompile(`for="([^"]+)"`)
+	router = regexp.MustCompile(`[{ ]for="([^"]+)"`)
+	oneWay = regexp.MustCompile(`(?m)\{[^{}\n]*data-for="([^"]+)"\}$`)
 	weight = regexp.MustCompile(`(?m)^weight: (\d+)$`)
 )
 
@@ -68,7 +70,8 @@ func (f fence) write(t *testing.T, dir string) {
 			lines = slices.Insert(lines, i+1, f.code)
 		default:
 			end := i + 1
-			for strings.HasSuffix(lines[i], "{\n") && lines[end-1] != "}\n" { // a whole declaration
+			indent := lines[i][:len(lines[i])-len(strings.TrimLeft(lines[i], "\t"))]
+			for strings.HasSuffix(lines[i], "{\n") && lines[end-1] != indent+"}\n" { // the whole block
 				end++
 			}
 			lines = slices.Replace(lines, i, end, f.code)
@@ -108,7 +111,7 @@ func follow(t *testing.T, dir, with string, pages ...string) {
 			if is := router.FindStringSubmatch(m[1]); is != nil && is[1] != with {
 				continue
 			}
-			if name := file.FindStringSubmatch(m[1]); name != nil {
+			if name := file.FindStringSubmatch(m[1]); name != nil && name[1][0] != '/' { // that one is the server's
 				f := fence{from: page, file: name[1], code: m[2]}
 				if at := place.FindStringSubmatch(m[1]); at != nil {
 					f.at = strings.ReplaceAll(at[1], `\"`, `"`)
@@ -189,35 +192,88 @@ func TestTheCodeInTheDocsWorks(t *testing.T) {
 	}
 }
 
-// The switch above an example shows one router at a time, so every example needs all of them.
-func TestExamplesForEveryRouter(t *testing.T) {
-	text := read(t, docs+"guides/api.md") + read(t, docs+"guides/previews/index.md")
-	var names []string
+// The switch above an example shows one router or web server at a time, so every example needs
+// all of them, and its page names the choice in the front matter. A page with parts for one way
+// only needs some for the other one, too.
+func TestExamplesForEveryChoice(t *testing.T) {
+	choices := map[string][]string{}
+	for _, m := range regexp.MustCompile(`"(\w+)" \(slice ("[^)]+")\)`).FindAllStringSubmatch(read(t, docs+"../layouts/_partials/choices.html"), -1) {
+		choices[m[1]] = strings.Split(strings.Trim(m[2], `"`), `" "`)
+	}
+	var tested []string
 	for _, r := range routers {
-		names = append(names, r.name)
+		tested = append(tested, r.name)
 	}
-	var has []string
-	end, examples := 0, 0
-	check := func() {
-		if has != nil && !slices.Equal(has, names) {
-			t.Errorf("an example is for %v, want %v", has, names)
-		}
-		has = nil
+	if !slices.Equal(tested, choices["router"]) {
+		t.Errorf("the examples are tested for %v, and shown for %v", tested, choices["router"])
 	}
-	for _, m := range fences.FindAllStringSubmatchIndex(text, -1) {
-		if strings.TrimSpace(text[end:m[0]]) != "" {
-			check()
-		}
-		end = m[1]
-		if is := router.FindStringSubmatch(text[m[0]:m[1]]); is == nil {
-			check()
-		} else if len(has) == 0 || has[len(has)-1] != is[1] {
-			has, examples = append(has, is[1]), examples+1
+	style := read(t, docs+"../assets/css/docs/7-choices.css")
+	for name, all := range choices {
+		for _, one := range all {
+			if !strings.Contains(style, fmt.Sprintf(`html[data-%[1]s]:not([data-%[1]s="%[2]s"]) [data-for="%[2]s"]`, name, one)) {
+				t.Errorf("the style sheet does not hide the examples for %s", one)
+			}
 		}
 	}
-	check()
-	if examples == 0 {
-		t.Error("there are no examples for a router")
+	listed := regexp.MustCompile(`(?m)^choices: \[(.+)\]$`)
+	examples := map[string]int{}
+	pages, _ := filepath.Glob(docs + "*/*.md")
+	folders, _ := filepath.Glob(docs + "*/*/index.md")
+	for _, path := range append(pages, folders...) {
+		text := read(t, path)
+		var has, used []string
+		check := func() {
+			if has == nil {
+				return
+			}
+			for name, all := range choices {
+				if slices.Equal(has, all) {
+					has, used = nil, append(used, name)
+					examples[name]++
+					return
+				}
+			}
+			t.Errorf("%s: an example is only for %v", path, has)
+			has = nil
+		}
+		end := 0
+		for _, m := range fences.FindAllStringSubmatchIndex(text, -1) {
+			if strings.TrimSpace(text[end:m[0]]) != "" {
+				check()
+			}
+			end = m[1]
+			if is := router.FindStringSubmatch(text[m[0]:m[4]]); is == nil {
+				check()
+			} else if len(has) == 0 || has[len(has)-1] != is[1] {
+				has = append(has, is[1])
+			}
+		}
+		check()
+		for _, m := range oneWay.FindAllStringSubmatch(text, -1) {
+			has = append(has, m[1])
+		}
+		slices.Sort(has)
+		if has = slices.Compact(has); has != nil {
+			if !slices.Equal(has, slices.Sorted(slices.Values(choices["way"]))) {
+				t.Errorf("%s: it has parts only for %v", path, has)
+			}
+			used = append(used, "way")
+			examples["way"]++
+		}
+		slices.Sort(used)
+		var says []string
+		if m := listed.FindStringSubmatch(text); m != nil {
+			says = strings.Split(m[1], ", ")
+			slices.Sort(says)
+		}
+		if used = slices.Compact(used); !slices.Equal(used, says) {
+			t.Errorf("%s has choices %v in its front matter, and examples for %v", path, says, used)
+		}
+	}
+	for name := range choices {
+		if examples[name] == 0 {
+			t.Errorf("there are no examples for a %s", name)
+		}
 	}
 }
 

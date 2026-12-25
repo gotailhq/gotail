@@ -1,0 +1,5 @@
+{{- /* The big switch on top of a page with two ways through it. The one that is chosen at first is the first one in choices.html. */ -}}
+<div class="ways choice" data-of="way" role="group" aria-label="Which way">
+<button type="button" value="ancestors" aria-pressed="false"><img src="{{ "family/grandpa.svg" | relURL }}" alt="" width="170" height="140"><b>The ancestors’ way</b> <span>One program and systemd. Grandpa swears by it.</span></button>
+<button type="button" value="docker" aria-pressed="true"><img src="{{ "family/crate.svg" | relURL }}" alt="" width="480" height="360"><b>With Docker</b> <em>recommended</em> <span>One program, in a box of its own.</span></button>
+</div>

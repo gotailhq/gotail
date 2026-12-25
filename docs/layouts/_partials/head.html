@@ -22,7 +22,9 @@ addresses, because it asks for each package. It reads the head like XML, so this
 <link rel="icon" href="{{ "gotail-mark.svg" | relURL }}">
 {{ range slice "fredoka" "figtree" }}<link rel="preload" href="{{ printf "fonts/%s.woff2" . | relURL }}" as="font" type="font/woff2" crossorigin>
 {{ end }}
-{{- if .Params.routers }}<script>{ const known = ["net/http", "Gin", "chi", "Echo"], one = (r) => known.find((k) => k.toLowerCase() === r?.toLowerCase()); let kept; try { kept = localStorage.router; } catch {} document.documentElement.dataset.router = one(new URLSearchParams(location.search).get("router")) ?? one(kept) ?? "net/http"; }</script>
+{{- with .Params.choices }}{{ $all := partialCached "choices.html" $ -}}
+{{- /* Before anything is painted: what the address says (?router=chi), or what somebody took last time, or the first one. */ -}}
+<script>{{ range . }}{ const known = {{ index $all . }}, one = (name) => known.find((k) => k.toLowerCase() === name?.toLowerCase()); let kept; try { kept = localStorage[{{ . }}]; } catch {} document.documentElement.dataset[{{ . }}] = one(new URLSearchParams(location.search).get({{ . }})) ?? one(kept) ?? known[0]; } {{ end }}</script>
 {{ end }}
 {{- $name := cond .IsHome "landing" "docs" -}}
 {{- $css := slice (resources.Get "css/base.css") -}}

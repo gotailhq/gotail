@@ -1,0 +1,6 @@
+{{- /* Some examples exist for several routers, or for several web servers: for="Gin" stands beside the name of the file. A page can
+also have two ways through it: {data-for="docker"} below a paragraph or behind a headline makes it one for that way only. */ -}}
+{{- return (dict
+  "router" (slice "net/http" "Gin" "chi" "Echo")
+  "server" (slice "nginx" "Caddy" "Apache")
+  "way" (slice "docker" "ancestors")) -}}

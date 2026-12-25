@@ -1,17 +1,18 @@
 ---
 title: Put it online
-description: One file on a server, and The Harbour Post has readers.
+description: One small server, a few commands, and The Harbour Post has readers.
 weight: 7
-also: deploy deployment production hosting server systemd caddy https environment
+also: deploy deployment production hosting server systemd nginx caddy apache proxy proxy_pass certbot letsencrypt certificate ssl https domain dns ip address firewall environment docker dockerfile docker-compose compose container image volume
 thing: ship
-things: [lock, cog, server, signpost, buoy]
+things: [lock, cog, crate, server, browser, signpost, buoy, buoy]
+choices: [way, server]
 ---
 
-The Harbour Post is ready for readers. In this chapter it moves to a server: one file, and two values that are different there.
+The Harbour Post is ready for readers, and in this chapter it moves to a server. The smallest Linux one that you can rent is enough, and a domain can wait until the end. Which way would you like to go?
 
 ## Two values from outside
 
-The secret key signs the sessions of everybody who is signed in, so nobody else may know it. `gotail init` has made a long random one for you, but it is in `main.go`, where everybody can read it who can read your code. Copy it, because you need it in a moment. Then take it from the environment, together with the public address of the site:
+The secret key signs the sessions of everybody who is signed in, so nobody else may know it. `gotail init` has made a long random one for you, but it is in `main.go`, where everybody who can read your code can read it, too. Copy it, because you need it in a moment. Then take it from the environment, together with the public address of the site:
 
 ```go {file="main.go" at="in place of SecretKey:"}
 		SecretKey: os.Getenv("SECRET_KEY"),
@@ -40,101 +41,241 @@ In PowerShell the first line is `$env:SECRET_KEY = "..."`.
 gotail secret
 ```
 
-Where there is no `gotail` command, `openssl rand -base64 48` does the same. If a key ever gets into the wrong hands, put a new one in its place. Everybody has to sign in again then, and nothing else is lost.
+Where there is no `gotail` command, `openssl rand -base64 48` does the same. If a key ever gets into the wrong hands, put a new one in its place, and start the program again. Everybody has to sign in then, and nothing else is lost.
 
 ## Build the program
 
 ```sh
-go build -ldflags="-s -w" -o harbour .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+  go build -ldflags="-s -w" -o app .
 ```
 
-That is all there is to deploy. The admin, your templates and your styles are in that file, and it is about 20 MB. `-s -w` leaves out what only a debugger needs. If your server runs Linux and your own computer does not, say so:
-
-```sh
-GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o harbour .
-```
+That is all there is to deploy: one file, `app`, of about 20 MB. The admin, your templates and your styles are in it. It is made for Linux, whatever your own computer runs. If your server has an ARM processor, write `arm64`. `CGO_ENABLED=0` does without the C libraries of your computer, and `-s -w` leaves out what only a debugger needs.
 
 In PowerShell that is:
 
 ```powershell
-$env:GOOS = "linux"; $env:GOARCH = "amd64"
-go build -ldflags="-s -w" -o harbour .
-Remove-Item Env:GOOS, Env:GOARCH
+$env:CGO_ENABLED = "0"; $env:GOOS = "linux"; $env:GOARCH = "amd64"
+go build -ldflags="-s -w" -o app .
+Remove-Item Env:CGO_ENABLED, Env:GOOS, Env:GOARCH
 ```
 
-What is not in it is your content: that is in `gotail.db` and in the folder `media`. Take both with you if you want to go on with the stories you have.
+What is not in it is your content: that is in `gotail.db` and in the folder `media`.
 
-## Start it on the server
+## Start it on the server {#start-the-container data-for="docker"}
 
-Copy the program to your server. There it gets an account and a folder of its own:
+Copy `app` to your server, into a folder such as `/srv/YOUR_PROJECT`, and create two files next to it. The `Dockerfile` puts the program into an image:
+
+```dockerfile {file="Dockerfile"}
+FROM alpine:3
+RUN apk add --no-cache tzdata
+COPY --chmod=755 app /usr/local/bin/
+USER 1000
+WORKDIR /data
+CMD ["app"]
+```
+
+And `docker-compose.yaml` says how it runs. Fill in the IP address of your server and your time zone. Without `TZ` the container is in UTC, and so is every time that somebody types into a form. Then put the new key from `gotail secret` in place of `YOUR_SECRET_KEY`, in the file on your server and nowhere else:
+
+```yaml {file="docker-compose.yaml"}
+services:
+  app:
+    build: .
+    restart: always
+    network_mode: host
+    environment:
+      BASE_URL: http://YOUR_SERVER_IP
+      SECRET_KEY: YOUR_SECRET_KEY
+      TZ: Europe/Paris
+    volumes:
+      - ./data:/data
+```
+
+**Your content is not in the container.** A container is thrown away whenever there is a new version, and nothing that matters may go with it. So `gotail.db` and `media` are in the folder `data`, next to this file. With `network_mode: host` the program answers on the port that is in your `main.go`, `8080` if you have not changed it, and only to the server itself.
+
+Hide the key from everybody else, make the folder, and start the program:
 
 ```sh
-sudo useradd --system harbour
-sudo install -d -o harbour -g harbour /srv/harbour
-sudo install -m 755 harbour /srv/harbour/harbour
+chmod 600 docker-compose.yaml
+mkdir -p data
+sudo chown -R 1000:1000 data
+docker compose up -d --build
+docker compose logs -f
 ```
 
-If you have brought `gotail.db` and `media`, put them beside it. Then `sudo chown -R harbour: /srv/harbour` makes them the program's own.
+In the container the program runs as user 1000, so the folder has to belong to that user. If you want to go on with the stories you've made locally, put `gotail.db` and `media` into `data` before the third line.
 
-The two values go into a file that nobody else can read. This also makes a new key:
+The last line shows what the program prints, until you press Ctrl+C. If you left your database at home, the link for the first account is there. It works after the next step.
+
+**For a new version of your site**, build the program again, replace `app` on the server, and run `docker compose up -d --build`. GoTail changes the tables by itself when a struct has changed.
+
+## Start it on the server {data-for="ancestors"}
+
+Copy `app` to your server, into a folder such as `/srv/YOUR_PROJECT`. If you want to go on with the stories you've made locally, put `gotail.db` and `media` beside it. Then give the folder to an account that can do nothing but run the program:
 
 ```sh
-sudo install -m 600 /dev/null /etc/harbour.env
-echo "SECRET_KEY=$(openssl rand -base64 48)" | sudo tee -a /etc/harbour.env > /dev/null
-echo "BASE_URL=https://harbour.example" | sudo tee -a /etc/harbour.env > /dev/null
+sudo useradd --system YOUR_PROJECT
+sudo chown -R YOUR_PROJECT: /srv/YOUR_PROJECT
+sudo chmod 750 /srv/YOUR_PROJECT /srv/YOUR_PROJECT/app
 ```
 
-On most Linux servers systemd looks after the program, and starts it again when it stops:
+Now the server needs two files. The first one has the values from outside. Fill in the IP address of your server and your time zone. Without `TZ`, most servers are in UTC, and so is every time that somebody types into a form. Then put the new key from `gotail secret` in place of `YOUR_SECRET_KEY`, in the file on your server and nowhere else:
 
-```ini
-# /etc/systemd/system/harbour.service
+```text {file="/etc/YOUR_PROJECT.env"}
+SECRET_KEY=YOUR_SECRET_KEY
+BASE_URL=http://YOUR_SERVER_IP
+TZ=Europe/Paris
+```
+
+The second one is for systemd, which looks after the programs on most Linux servers. It starts yours, and starts it again when it stops:
+
+```ini {file="/etc/systemd/system/YOUR_PROJECT.service"}
 [Service]
-User=harbour
-WorkingDirectory=/srv/harbour
-ExecStart=/srv/harbour/harbour
-EnvironmentFile=/etc/harbour.env
+User=YOUR_PROJECT
+WorkingDirectory=/srv/YOUR_PROJECT
+ExecStart=/srv/YOUR_PROJECT/app
+EnvironmentFile=/etc/YOUR_PROJECT.env
 Restart=always
 
 [Install]
 WantedBy=multi-user.target
 ```
 
+Hide the key from everybody else, and start the program:
+
 ```sh
-sudo systemctl enable --now harbour
-sudo journalctl -u harbour
+sudo chmod 600 /etc/YOUR_PROJECT.env
+sudo systemctl enable --now YOUR_PROJECT
+sudo journalctl -u YOUR_PROJECT -o cat -f
 ```
 
-The second command shows what the program prints. If you left your database at home, the link for the first account is there.
+The last line shows what the program prints, until you press Ctrl+C. If you left your database at home, the link for the first account is there. It works after the next step.
 
-## Give it an address
+**For a new version of your site**, build the program again, replace `app` on the server, and run `sudo systemctl restart YOUR_PROJECT`. GoTail changes the tables by itself when a struct has changed.
 
-The program answers on `localhost:8080`, and only to its own computer. A web server in front of it takes care of HTTPS. With [Caddy](https://caddyserver.com/) that is three lines:
+## Let your readers in
 
-```caddy
-harbour.example {
+The program answers on `localhost:8080`, and only to its own computer. A web server in front of it passes on what your readers ask for. Take the one that you know. The files are where Debian and Ubuntu have them:
+
+```nginx {file="/etc/nginx/sites-enabled/default" for="nginx"}
+server {
+	listen 80;
+	listen [::]:80;
+	server_name YOUR_SERVER_IP;
+
+	# Without this, nginx refuses a picture of more than 1 MB.
+	client_max_body_size 40m;
+
+	location / {
+		proxy_pass http://127.0.0.1:8080;
+		# The site, and the visitor's address for the audit log:
+		proxy_set_header Host $host;
+		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+	}
+}
+```
+
+```sh {for="nginx"}
+sudo systemctl reload nginx
+```
+
+```caddy {file="/etc/caddy/Caddyfile" for="Caddy"}
+:80 {
 	reverse_proxy localhost:8080
 }
 ```
 
-Open `https://harbour.example`, and read your own newspaper.
-
-## Keep it safe
-
-Save `gotail.db` and `media` somewhere else, every night. A database that is in use is best copied by SQLite itself:
-
-```sh
-sqlite3 gotail.db ".backup backup.db"
+```sh {for="Caddy"}
+sudo systemctl reload caddy
 ```
 
-A new version of your site is a new file. Put it in place of the old one:
-
-```sh
-sudo install -m 755 harbour /srv/harbour/harbour
-sudo systemctl restart harbour
+```apache {file="/etc/apache2/sites-enabled/000-default.conf" for="Apache"}
+<VirtualHost *:80>
+	# GoTail has to know which site is meant.
+	ProxyPreserveHost On
+	ProxyPass / http://127.0.0.1:8080/
+</VirtualHost>
 ```
 
-GoTail changes the tables by itself when a struct has changed.
+```sh {for="Apache"}
+sudo a2enmod proxy_http
+sudo systemctl restart apache2
+```
+
+Open `http://YOUR_SERVER_IP`, and read your own newspaper. If nothing answers, a firewall may be in the way: port 80 has to be open.
+
+## Give it a name
+
+An IP address is fine for a first look. But nobody remembers it, and without HTTPS others can read along on the way, your password included. For a name and for HTTPS you need a domain.
+
+When you have one, add an `A` record with the IP address of your server, on the website where you bought it. Then tell your web server the name:
+
+```nginx {file="/etc/nginx/sites-enabled/default" at="in place of server_name YOUR_SERVER_IP;" for="nginx"}
+server_name YOUR_DOMAIN;
+```
+
+```sh {for="nginx"}
+sudo systemctl reload nginx
+# This gets a certificate, and changes the file to HTTPS.
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d YOUR_DOMAIN
+```
+
+```caddy {file="/etc/caddy/Caddyfile" for="Caddy"}
+# With a name in place of :80, Caddy gets a certificate for HTTPS.
+YOUR_DOMAIN {
+	reverse_proxy localhost:8080
+}
+```
+
+```sh {for="Caddy"}
+sudo systemctl reload caddy
+```
+
+```apache {file="/etc/apache2/sites-enabled/000-default.conf" at="below <VirtualHost *:80>" for="Apache"}
+ServerName YOUR_DOMAIN
+```
+
+```sh {for="Apache"}
+sudo systemctl reload apache2
+# This gets a certificate, and adds a second file for HTTPS.
+sudo apt install certbot python3-certbot-apache
+sudo certbot --apache -d YOUR_DOMAIN
+```
+
+HTTPS needs port 443, so that has to be open as well. And GoTail has to know its new address:
+
+In `docker-compose.yaml`, write `BASE_URL: https://YOUR_DOMAIN`, and run `docker compose up -d`.
+{data-for="docker"}
+
+In `/etc/YOUR_PROJECT.env`, write `BASE_URL=https://YOUR_DOMAIN`, and run `sudo systemctl restart YOUR_PROJECT`.
+{data-for="ancestors"}
+
+From now on you sign in at `https://YOUR_DOMAIN/admin/`, and only there.
+
+## Keep it safe {#keep-the-container-safe data-for="docker"}
+
+Save your content on another computer, every night: the folder `media`, and a copy of the database. SQLite itself makes the best one while the program is running:
+
+```sh
+sudo apt install sqlite3
+sudo sqlite3 data/gotail.db ".backup backup.db"
+```
+
+To bring it back, run `docker compose stop`, put `backup.db` in place of `data/gotail.db`, and your pictures into `data/media`. Then repeat `sudo chown -R 1000:1000 data`, and start the program again with `docker compose up -d`.
+
+## Keep it safe {data-for="ancestors"}
+
+Save your content on another computer, every night: the folder `media`, and a copy of the database. SQLite itself makes the best one while the program is running:
+
+```sh
+sudo apt install sqlite3
+sudo sqlite3 /srv/YOUR_PROJECT/gotail.db \
+  ".backup /srv/YOUR_PROJECT/backup.db"
+```
+
+To bring it back, stop the program with `sudo systemctl stop YOUR_PROJECT`, and put `backup.db` in place of `gotail.db` and `media` beside it. Then repeat `sudo chown -R YOUR_PROJECT: /srv/YOUR_PROJECT`, and start the program again.
 
 ## What you have now
 
-A newspaper on the internet, with stories, authors and a newsroom, that is one program and one folder. When it grows, [move it to PostgreSQL](../../guides/postgresql.md). When it needs something that GoTail does not have, [extend the admin](../../guides/extend.md).
+A newspaper on the internet, with stories, authors and a newsroom. When it grows, [move it to PostgreSQL](../../guides/postgresql.md). When it needs something that GoTail does not have, [extend the admin](../../guides/extend.md).

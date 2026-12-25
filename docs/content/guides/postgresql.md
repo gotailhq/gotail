@@ -2,21 +2,53 @@
 title: Go live with PostgreSQL
 description: For a site with many editors, or more than one server.
 weight: 12
-also: postgres database scale backup redis load balancer
+also: postgres database scale backup redis load balancer docker compose systemd
 thing: barrel
-things: [barrel, pencil, plug, server, buoy]
+things: [barrel, barrel, pencil, plug, server, buoy, buoy]
+choices: [way]
 ---
 
 SQLite is a good home for a site on one server, also for a busy one. PostgreSQL is the better one when many people write at the same time, when you have more than one server, or when somebody else looks after your databases.
 
-## Start with an empty database
+GoTail does not copy what is in an SQLite file, so switch before there is much to lose. This guide goes on where [Put it online](../tutorial/online/index.md) has ended, in the way that you have chosen there.
 
-```sql
-CREATE USER harbour WITH PASSWORD 'secret';
-CREATE DATABASE harbour OWNER harbour;
+## Start with an empty database {data-for="ancestors"}
+
+Install PostgreSQL on your server, and open its prompt:
+
+```sh
+sudo apt install postgresql
+sudo -u postgres psql
 ```
 
-GoTail makes its tables at the first start. It does not copy what is in an SQLite file, so switch before there is much to lose.
+Make an account for your program there, and a database that belongs to it:
+
+```sql
+CREATE USER gotail WITH PASSWORD 'YOUR_DB_PASSWORD';
+CREATE DATABASE gotail OWNER gotail;
+```
+
+`gotail secret` makes a good password, too. GoTail makes its tables at the first start. If somebody else looks after your database, all you need from them is its address.
+
+## Start with an empty database {#a-database-in-a-container data-for="docker"}
+
+In `docker-compose.yaml`, PostgreSQL becomes a second service, with a folder of its own on your server:
+
+```yaml {file="docker-compose.yaml" at="below services:"}
+  postgres:
+    image: postgres:17
+    restart: always
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: gotail
+      POSTGRES_PASSWORD: YOUR_DB_PASSWORD
+    volumes:
+      - ./postgres:/var/lib/postgresql/data
+
+```
+
+`gotail secret` makes a good password, too. GoTail makes its tables at the first start.
 
 ## Change two lines
 
@@ -36,20 +68,36 @@ In `main.go`, open the other database:
 
 If `os` is not among your imports yet, add it. The address of the database comes from the environment, like the secret key:
 
-```sh
-export DATABASE_URL="postgres://harbour:secret@localhost:5432/harbour?TimeZone=Europe/Paris"
+```text {file="/etc/YOUR_PROJECT.env" at="below SECRET_KEY=" data-for="ancestors"}
+DATABASE_URL=postgres://gotail:YOUR_DB_PASSWORD@localhost:5432/gotail?TimeZone=Europe/Paris
+```
+
+```yaml {file="docker-compose.yaml" at="below SECRET_KEY:" data-for="docker"}
+      DATABASE_URL: postgres://gotail:YOUR_DB_PASSWORD@localhost:5432/gotail?TimeZone=Europe/Paris
 ```
 
 `TimeZone` is the zone of your server. It makes sure that a time comes back exactly as somebody typed it, also when a connection pooler such as PgBouncer is in between.
 
-When the database is on the same server as your program, tell systemd to wait for it. Without that, the program may give up while the server is still starting:
+Build the program, put it in place of the old one, and `docker compose up -d --build` starts both services. Until the database is ready, the program tries again every few seconds.
+{data-for="docker"}
 
-```ini
+When the database is on the same server as your program, tell systemd to wait for it. Without that, the program may give up while the server is still starting:
+{data-for="ancestors"}
+
+```ini {file="/etc/systemd/system/YOUR_PROJECT.service" at="at the top" data-for="ancestors"}
 [Unit]
 After=postgresql.service
 
 [Service]
 RestartSec=5
+```
+
+Build the program, put it in place of the old one, and start it again:
+{data-for="ancestors"}
+
+```sh {data-for="ancestors"}
+sudo systemctl daemon-reload
+sudo systemctl restart YOUR_PROJECT
 ```
 
 ## Limit the connections
@@ -74,10 +122,18 @@ Several copies of your program can work on one database. When you start a new ve
 
 **News.** Every server keeps finished pages in its own memory. When an editor publishes on one of them, the others show the page itself at once, but a list of pages, such as the front page, may be up to a minute old. If that is too long, give the setting [Cache](../reference/configuration.md#cache) something that all of them share, such as Redis. It has four methods: `Get`, `Set`, `Delete` and `Incr`.
 
-## Save it every night
+## Save it every night {#save-the-container-every-night data-for="docker"}
 
 ```sh
-pg_dump "${DATABASE_URL%%\?*}" > new.sql && mv new.sql harbour.sql
+docker compose exec -T postgres pg_dump -U gotail > new.sql && mv new.sql backup.sql
 ```
 
-`pg_dump` does not know `TimeZone`, so this leaves out what stands behind the question mark. And when it fails, the file from last night is still there. Save the folder `media` as well, or wherever your pictures are.
+When it fails, the file from last night is still there. Save the folder `media` as well. But a copy of the folder `postgres` is no backup, because the database writes into it all the time.
+
+## Save it every night {data-for="ancestors"}
+
+```sh
+sudo -u postgres pg_dump gotail > new.sql && mv new.sql backup.sql
+```
+
+When it fails, the file from last night is still there. Save the folder `media` as well, or wherever your pictures are.

@@ -5,7 +5,7 @@ weight: 6
 also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith nethttp servemux middleware
 thing: plug
 things: [paper, bubble, globe, block, mailbox, key, signpost, browser]
-routers: true
+choices: [router, server]
 ---
 
 An API is a few routes of your own next to your pages. Write them with the router you like: GoTail takes any `http.Handler`. The addresses below `/admin/api/` belong to the admin and change with it, so build yours beside them.
@@ -709,14 +709,35 @@ In `main.go`, `app.RunWith("localhost:8080", front(app))` takes the place of `ap
 
 A front end in Next.js or Nuxt can show everything, and GoTail only keeps the content. Then no page type needs a template: `TemplatePath` returns `""`, `GetContext` goes, and `/` is free.
 
-Give both one address, and there are no other websites to open anything for. [Caddy](https://caddyserver.com/) passes on what is GoTail's:
+Give both one address, and there are no other websites to open anything for. The [web server in front](../tutorial/online/index.md#let-your-readers-in) passes on what is GoTail's:
 
-```caddy
-harbour.example {
-	@gotail path /admin* /media/* /static/* /api/*
+```nginx {file="/etc/nginx/sites-enabled/default" at="in place of location /" for="nginx"}
+location / {
+	proxy_pass http://127.0.0.1:3000;
+	proxy_set_header Host $host;
+}
+
+location ~ ^/(admin|media|static|api)(/|$) {
+	proxy_pass http://127.0.0.1:8080;
+	proxy_set_header Host $host;
+	proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+```caddy {file="/etc/caddy/Caddyfile" for="Caddy"}
+YOUR_DOMAIN {
+	@gotail path /admin /admin/* /media/* /static/* /api/*
 	reverse_proxy @gotail localhost:8080
 	reverse_proxy localhost:3000
 }
+```
+
+```apache {file="/etc/apache2/sites-enabled/000-default-le-ssl.conf" at="in place of ProxyPass" for="Apache"}
+ProxyPass /admin http://127.0.0.1:8080/admin
+ProxyPass /media http://127.0.0.1:8080/media
+ProxyPass /static http://127.0.0.1:8080/static
+ProxyPass /api http://127.0.0.1:8080/api
+ProxyPass / http://127.0.0.1:3000/
 ```
 
 On your own computer, the server that your front end runs on can do the same. With Vite:

@@ -1,0 +1,4 @@
+{{- /* The switch on top of an example that exists several times. A click shows the examples of the whole page for that one. */ -}}
+{{- range $of, $all := partialCached "choices.html" . }}{{ if in $all $.on -}}
+<span class="choice" data-of="{{ $of }}" role="group" aria-label="{{ cond (eq $of "router") "Router" "Web server" }}">{{ range $all }}<button type="button" value="{{ . }}" aria-pressed="{{ eq . $.on }}">{{ . }}</button>{{ end }}</span>
+{{- end }}{{ end -}}

@@ -89,7 +89,7 @@ func listProducts(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-`gotail secret` prints a long random text for the `SecretKey`. The icon belongs into `static/icons`, beside your program. Take this one for a start:
+`gotail secret` prints a long random text for the `SecretKey`. The icon belongs in `static/icons`, beside your program. Take this one for a start:
 
 [box.svg](box.svg)
 

@@ -1,16 +1,21 @@
 {{ define "main" }}
-{{- /* What stands above the first headline is the introduction, and every headline of the second level is a ledge with something on it. */ -}}
-{{- $parts := split .Content "<h2 " }}{{ $n := sub (len $parts) 1 }}{{ $things := .Params.things | default slice }}
+{{- /* What stands above the first headline is the introduction, and every headline of the second level is a ledge with something on it.
+       The deeper, the darker. A headline that is only for one way through the page makes its whole ledge so. */ -}}
+{{- $parts := split .Content "<h2 " }}{{ $things := .Params.things | default slice }}{{ $common := 0 }}{{ $own := dict -}}
 {{- with .CurrentSection.Params.book }}<p class="book"><a href="{{ $.CurrentSection.RelPermalink }}">{{ . }}</a></p>{{ end }}
     <h1>{{ .Title }}</h1>
     <div class="intro">{{ index $parts 0 | safeHTML }}</div>
-{{- if .Params.routers }}
-    <p class="which">Examples for {{ partial "routers.html" (dict "on" "net/http") }}</p>
+{{- if in .Params.choices "way" }}{{ partial "ways.html" . }}{{ end }}
+{{- if in .Params.choices "router" }}
+    <p class="which">Examples for {{ partial "choice.html" (dict "on" "net/http") }}</p>
 {{- end }}
-{{ range $i, $part := after 1 $parts }}{{ $two := split $part "</h2>" }}
-    <section class="step">
+{{ range $i, $part := after 1 $parts }}{{ $two := split $part "</h2>" }}{{ $way := "" }}{{ $deep := 0 -}}
+{{- with findRESubmatch `^[^>]* data-for="?([\w-]+)` (index $two 0) 1 }}{{ $way = index . 0 1 }}{{ end -}}
+{{- if $way }}{{ $deep = add 1 (index $own $way | default 0) }}{{ $own = merge $own (dict $way $deep) -}}
+{{- else }}{{ $common = add $common 1 }}{{ range $own }}{{ $deep = math.Max $deep . }}{{ end }}{{ end -}}
+    <section class="step"{{ with $way }} data-for="{{ . }}"{{ end }}>
       {{- if lt $i (len $things) }}
-      <div class="step-head d{{ cond (eq $i (sub (len $things) 1)) 8 (math.Min 7 (add $i 1)) }}">{{ partial "art/shelf.html" . }}{{ printf "<h2 %s</h2>" (index $two 0) | safeHTML }}{{ partial "thing.html" (dict "page" $ "name" (index $things $i) "i" $i "class" "on") }}</div>
+      <div class="step-head d{{ cond (eq $i (sub (len $things) 1)) 8 (math.Min 7 (add $common $deep)) }}">{{ partial "art/shelf.html" . }}{{ printf "<h2 %s</h2>" (index $two 0) | safeHTML }}{{ partial "thing.html" (dict "page" $ "name" (index $things $i) "i" $i "class" "on") }}</div>
       {{- else }}
       {{ printf "<h2 %s</h2>" (index $two 0) | safeHTML }}
       {{- end }}
@@ -20,7 +25,8 @@
 {{- partial "next.html" . }}
 {{ end }}
 
-{{ define "toc" }}{{ with (index (.Fragments.Headings | default (slice (dict "Headings" slice))) 0).Headings }}{{ if gt (len .) 1 }}<nav class="toc" aria-label="On this page">
+{{ define "toc" }}{{ $ways := dict }}{{ range findRESubmatch `<h2 id="([^"]+)" data-for="([^"]+)"` .Content }}{{ $ways = merge $ways (dict (index . 1) (index . 2)) }}{{ end -}}
+{{ with (index (.Fragments.Headings | default (slice (dict "Headings" slice))) 0).Headings }}{{ if gt (len .) 1 }}<nav class="toc" aria-label="On this page">
     <p>On this page</p>
-    <ul>{{ range . }}<li><a href="#{{ .ID }}">{{ .Title | safeHTML }}</a></li>{{ end }}</ul>
+    <ul>{{ range . }}<li{{ with index $ways .ID }} data-for="{{ . }}"{{ end }}><a href="#{{ .ID }}">{{ .Title | safeHTML }}</a></li>{{ end }}</ul>
   </nav>{{ end }}{{ end }}{{ end }}

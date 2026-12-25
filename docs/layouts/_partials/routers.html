@@ -1,2 +1,0 @@
-{{- /* One of these is on top of every example that exists for several routers. A click shows the examples of the whole page for that one. */ -}}
-<span class="routers" role="group" aria-label="Router">{{ range slice "net/http" "Gin" "chi" "Echo" }}<button type="button" value="{{ . }}" aria-pressed="{{ eq . $.on }}">{{ . }}</button>{{ end }}</span>
