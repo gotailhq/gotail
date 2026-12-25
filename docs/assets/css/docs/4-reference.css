@@ -90,8 +90,8 @@
   .setting :is(input, a) { scroll-margin-bottom: 112px; } /* what has the focus is not below it */
   .config { --peek: 78px; align-self: end; position: sticky; bottom: calc(var(--peek) - var(--tall, 317px)); }
   .docs .config { margin: 0 0 40px; border-radius: 0; }
-  .layers .l6 { height: calc(var(--tall, 317px) + 40px); padding-block: 0; }
-  .l6 :is(h2, p) { position: absolute; clip-path: inset(50%); }
+  .with-config .l6 { height: calc(var(--tall, 317px) + 40px); padding-block: 0; }
+  .with-config .l6 :is(h2, p) { position: absolute; clip-path: inset(50%); }
   .pull { position: absolute; right: 12px; top: 14px; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px; background: var(--blue); color: var(--white); }
   .pull svg { width: 24px; height: 24px; margin: 0 auto; fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .25s; }
   .pull::after { content: ""; position: absolute; inset: -14px -12px -16px -100vw; } .config figcaption { overflow-x: clip; } /* the whole bar, and no more */
@@ -123,6 +123,6 @@
   .setting label { cursor: auto; } .setting dd { padding-right: 0; }
   .config { grid-area: 6 / 1; align-self: end; justify-self: start; position: static; width: auto; }
   .docs .config { margin: 118px 0 74px 28px; } .docs .config pre { padding-left: 20px; tab-size: 4; }
-  .layers .l6 { height: auto; padding-top: 44px; } .l6 h2 { position: static; clip-path: none; } #config-code { max-height: none; }
+  .with-config .l6 { height: auto; padding-top: 44px; } .with-config .l6 h2 { position: static; clip-path: none; } #config-code { max-height: none; }
 }
 @media (scripting: none) and (max-width: 860px) { .docs .config { margin: 96px 0 40px; } }
