@@ -124,19 +124,8 @@ export type UnsavedGuard = {
   allow: () => void;
 };
 
-// A number field passes on what is typed only when it loses the focus.
-function passOn() {
-  const input = document.activeElement;
-  if (!(input instanceof HTMLInputElement)) return;
-  input.blur();
-  input.focus();
-}
-
 const forms = new Set<() => boolean>();
-export function hasUnsavedEdits() {
-  passOn();
-  return [...forms].some((hasEdits) => hasEdits());
-}
+export const hasUnsavedEdits = () => [...forms].some((hasEdits) => hasEdits());
 window.addEventListener("beforeunload", (e) => hasUnsavedEdits() && e.preventDefault());
 
 // Guards unsaved edits with the browser's own prompt on reload or close, and with a dialog on navigation.
@@ -213,7 +202,6 @@ export function useSaveShortcut(save: () => void | Promise<void>, busy: boolean,
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
       e.preventDefault();
       if (e.repeat) return; // the keys are held down
-      passOn();
       setTimeout(() => {
         again.current = latest.current.busy;
         if (!again.current) void latest.current.save();

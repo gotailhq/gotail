@@ -1,7 +1,7 @@
 // The number and date controls. DateControl's values have no time zone:
 // "YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD" or "HH:mm".
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Calendar, DateField, DatePicker, Label, NumberField, Popover, RangeCalendar, TimeField } from "@heroui/react";
 import { CalendarDate, CalendarDateTime, Time } from "@internationalized/date";
 import type { DateValue } from "react-aria-components";
@@ -51,7 +51,18 @@ export function NumberControl({
   help?: ReactNode;
 }) {
   const num = value == null || value === "" ? NaN : Number(value);
-  const whole = Number.isInteger(step) && (Number.isNaN(num) || Number.isInteger(num));
+  // While somebody types, the input goes on with the number from before: with a new one it would
+  // tidy up what is not finished, and "12." would lose its point.
+  const [typed, setTyped] = useState<{ number: number; before: number }>();
+  const before = typed && Object.is(typed.number, num) ? typed.before : num;
+  const whole = Number.isInteger(step) && (Number.isNaN(before) || Number.isInteger(before));
+  const pass = (n: number) => onChange(Number.isFinite(n) ? n : null);
+  const type = (text: string, number: number) => {
+    const next = text === "" || !Number.isNaN(number) ? number : before; // "-" is none yet
+    if (Object.is(next, num)) return;
+    setTyped({ number: next, before });
+    pass(next);
+  };
   return (
     <NumberField.Root
       className="w-full"
@@ -61,20 +72,37 @@ export function NumberControl({
       formatOptions={{ maximumFractionDigits: whole ? 0 : 15 }}
       commitBehavior="validate" // clamping would show another number than is stored
       validationBehavior="aria" // the server says what is wrong, where the browser would only block the form
-      isInvalid={num < (min ?? -Infinity) || num > (max ?? Infinity)}
+      isInvalid={before < (min ?? -Infinity) || before > (max ?? Infinity)}
       aria-label={name}
-      value={num}
-      onChange={(n) => onChange(Number.isFinite(n) ? n : null)}
+      value={before}
+      onChange={(n) => {
+        setTyped(undefined);
+        pass(n);
+      }}
     >
-      {label}
-      <NumberField.Group>
-        <NumberField.DecrementButton />
-        <NumberField.Input />
-        <NumberField.IncrementButton />
-      </NumberField.Group>
-      {help}
+      {({ state }) => (
+        <>
+          {label}
+          <NumberField.Group>
+            <NumberField.DecrementButton />
+            <TypedNumber text={state.inputValue} number={state.numberValue} onType={type} />
+            <NumberField.IncrementButton />
+          </NumberField.Group>
+          {help}
+        </>
+      )}
     </NumberField.Root>
   );
+}
+
+// TypedNumber tells about every key. The field itself passes on a number when it loses the focus.
+function TypedNumber({ text, number, onType }: { text: string; number: number; onType: (text: string, number: number) => void }) {
+  const isTyping = useRef(false);
+  useEffect(() => {
+    if (isTyping.current) onType(text, number);
+    isTyping.current = false;
+  }, [text]);
+  return <NumberField.Input onInput={() => (isTyping.current = true)} />;
 }
 
 export function DateControl({
