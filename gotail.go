@@ -85,6 +85,9 @@ func New(cfg Config) (*App, error) {
 	cfg.LoginRateLimitMax = cmp.Or(cfg.LoginRateLimitMax, admin.LoginRateLimitMax)
 	cfg.AuditRetentionDays = cmp.Or(cfg.AuditRetentionDays, DefaultAuditRetentionDays)
 	cfg.RevisionMaxPerObject = cmp.Or(cfg.RevisionMaxPerObject, DefaultRevisionMaxPerObject)
+	if cfg.RevisionMaxPerObject == 1 {
+		cfg.RevisionMaxPerObject = 2 // or discarding a draft would push it out of the history
+	}
 	// These models name their tables, so they are set before anything is migrated.
 	auth.RegisterUserModel(cfg.AuthUserModel)
 	media.RegisterImageModel(cfg.ImageModel)

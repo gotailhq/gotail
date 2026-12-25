@@ -59,6 +59,7 @@ var auditVerbs = map[string]string{
 	"publish": "Published", "unpublish": "Unpublished", "move": "Moved",
 	"submit": "Asked for a review of", "withdraw": "Withdrew the review of", "approve": "Approved", "reject": "Sent back",
 	"restore": "Restored an earlier version of", "reorder": "Reordered",
+	"discard": "Discarded the draft of",
 }
 
 // auditSummary words an action on an object, such as "Published page “Home”".
@@ -68,6 +69,9 @@ func auditSummary(action, kind, name string, failed bool) string {
 		object += " “" + name + "”"
 	}
 	if failed {
+		if verb == "discard" { // or it would sound as if the page were gone
+			verb = "discard the draft of"
+		}
 		return "Could not " + verb + " " + object
 	}
 	return auditVerbs[verb] + " " + object
@@ -134,6 +138,7 @@ var routeActions = map[string]string{
 	"/admin/api/pages/{id}/publish":                              "page.publish",
 	"/admin/api/pages/{id}/unpublish":                            "page.unpublish",
 	"/admin/api/pages/{id}/position":                             "page.reorder",
+	"/admin/api/pages/{id}/discard":                              "page.discard",
 	"/admin/api/pages/{id}/submit":                               "page.submit",
 	"/admin/api/pages/{id}/withdraw":                             "page.withdraw",
 	"/admin/api/pages/{id}/approve":                              "page.approve",

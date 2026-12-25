@@ -249,7 +249,7 @@ Never makes anybody wait.
 
 `int`
 
-How many versions of a page or a snippet are kept. `-1` keeps all.
+How many versions of a page or a snippet are kept, at least 2. `-1` keeps all.
 
 Default: `50`
 

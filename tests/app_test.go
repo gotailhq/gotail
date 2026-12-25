@@ -133,6 +133,20 @@ func TestRevisionLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// With only one, the entry that a draft was discarded would push out the draft.
+	least, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, RevisionMaxPerObject: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, least, 12)
+	least.StartJobs()
+	if n := countRevisions(t, least); n != 2 {
+		t.Errorf("a cap of 1 kept %d revisions, want 2", n)
+	}
+	if err := least.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	app3, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, RevisionMaxPerObject: -1})
 	if err != nil {
 		t.Fatal(err)

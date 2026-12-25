@@ -78,7 +78,7 @@ type Config struct {
 	// DisableRedirects turns redirects off. Stored redirects are kept.
 	DisableRedirects bool
 	// RevisionMaxPerObject is how many revisions a page or snippet keeps, besides the one that
-	// is online. 0 means DefaultRevisionMaxPerObject, negative keeps every revision.
+	// is online, and at least 2. 0 means DefaultRevisionMaxPerObject, negative keeps every revision.
 	RevisionMaxPerObject int
 	// Debug prints a line for every request and keeps informational log messages.
 	Debug bool
