@@ -71,17 +71,19 @@ export function PageHeader({
   title,
   description,
   crumbs,
+  unsaved,
   children,
 }: {
   title: ReactNode;
   description?: ReactNode;
   crumbs?: Crumb[];
+  unsaved?: boolean; // for a form
   children?: ReactNode;
 }) {
   return (
     <>
       {crumbs && crumbs.length > 0 && <Crumbs crumbs={crumbs} />}
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className={`relative flex flex-wrap items-start justify-between gap-3 ${unsaved === undefined ? "mb-5" : "mb-10 sm:mb-5"}`}>
         <div className="min-w-0 grow basis-64">
           <Heading level={2} className="[overflow-wrap:anywhere]">
             {title}
@@ -93,6 +95,12 @@ export function PageHeader({
           )}
         </div>
         {children && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{children}</div>}
+        {/* On a phone it has a place of its own, or the first letter would move the whole form down. */}
+        {unsaved && (
+          <Chip color="accent" variant="soft" className="max-sm:absolute max-sm:top-full max-sm:left-0 max-sm:mt-2">
+            Unsaved edits
+          </Chip>
+        )}
       </div>
     </>
   );

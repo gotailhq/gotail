@@ -1,7 +1,7 @@
 // What the screens with the form of one record share.
 import { useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Button, Card, Chip } from "@heroui/react";
+import { Button, Card } from "@heroui/react";
 import { api } from "./api";
 import { useCan } from "./auth";
 import { FormActions, ScopedForm } from "./extension-actions";
@@ -170,9 +170,8 @@ export function RecordScreen({
 
   return (
     <div>
-      <PageHeader title={title} description={description} crumbs={crumbs}>
+      <PageHeader title={title} description={description} crumbs={crumbs} unsaved={dirty}>
         {chips}
-        {dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
       </PageHeader>
 
       {!data ? (

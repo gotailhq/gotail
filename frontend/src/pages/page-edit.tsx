@@ -193,6 +193,7 @@ export function PageEditPage() {
     <div>
       <PageHeader
         title={title}
+        unsaved={form.dirty}
         crumbs={data.crumbs}
         description={
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
@@ -217,7 +218,6 @@ export function PageEditPage() {
             </Chip>
           </button>
         )}
-        {form.dirty && <Chip color="accent" variant="soft">Unsaved edits</Chip>}
         <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
 
