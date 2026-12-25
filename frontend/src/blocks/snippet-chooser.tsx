@@ -45,11 +45,12 @@ export function SnippetChooser({
   return (
     <div>
       <ChooserCard
+        noun="snippet"
         icon={<SnippetIcon className="size-5" />}
         title={sel?.label ?? (value.id ? `Snippet #${value.id}` : "No snippet chosen")}
-        gone={isGone ? "snippet" : undefined}
+        isChosen={!!value.type && !!value.id}
+        isGone={isGone}
         subtitle={typeName}
-        actionLabel={value.type && value.id ? "Change snippet" : "Choose snippet"}
         onOpen={() => setOpen(true)}
         onClear={wanted && value.id ? () => onChange(wanted, 0) : undefined}
       />

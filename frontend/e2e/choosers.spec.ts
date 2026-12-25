@@ -47,3 +47,13 @@ test("cancelling a chooser keeps the choice", async ({ page, cms }) => {
   await expect(page.getByText("Kept", { exact: true })).toBeVisible();
   await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
 });
+
+test("on a phone one can read what is chosen", async ({ page, cms }) => {
+  const id = Number((await cms.snippet("authors", { Name: "Wilhelmina Vandenberg" })).split("/").pop());
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: id } }) })}`);
+  const name = page.getByText("Wilhelmina Vandenberg", { exact: true });
+  await expect(name).toBeVisible();
+  expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight)).toBe(false); // cut off
+  await expect(page.getByRole("button", { name: "Change snippet" })).toBeVisible();
+});

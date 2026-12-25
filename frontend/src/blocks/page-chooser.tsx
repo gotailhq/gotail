@@ -35,11 +35,12 @@ export function PageChooser({
   return (
     <div>
       <ChooserCard
+        noun="page"
         icon={<PagesIcon className="size-5" />}
         title={atTopLevel ? topLevel.label : sel ? sel.title : value ? `Page #${value}` : "No page chosen"}
-        gone={isGone ? "page" : undefined}
+        isChosen={atTopLevel || !!value}
+        isGone={isGone}
         subtitle={atTopLevel ? topLevel.hint : sel?.url}
-        actionLabel={atTopLevel || value ? "Change page" : "Choose page"}
         onOpen={() => setOpen(true)}
         onClear={value && !asParent ? () => onChange(0) : undefined}
       />

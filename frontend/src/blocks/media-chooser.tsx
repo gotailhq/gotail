@@ -9,7 +9,7 @@ import { type Choices, ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, documentsPath, mediaItemPath, mediaPath } from "./chooserdata";
 import { extOf, fileSize, titleFromFile } from "../format";
-import { FileIcon } from "../icons";
+import { FileIcon, ImageIcon } from "../icons";
 import type { MediaDocument, MediaImage } from "../types";
 import { MutedText } from "../ui";
 import { DropZone } from "../upload";
@@ -39,12 +39,13 @@ export function MediaChooser({
   return (
     <div>
       <ChooserCard
-        icon={<FileIcon className="size-5" />}
+        noun={noun}
+        icon={isDoc ? <FileIcon className="size-5" /> : <ImageIcon className="size-5" />}
         thumbnail={image}
         title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()}${noun.slice(1)} #${value}` : `No ${noun} chosen`}
-        gone={isGone ? noun : undefined}
+        isChosen={!!value}
+        isGone={isGone}
         subtitle={image ? `${image.width}×${image.height}` : sel ? `${extOf(sel.file_url)} · ${fileSize(sel.size)}` : undefined}
-        actionLabel={value ? `Change ${noun}` : `Choose ${noun}`}
         onOpen={() => setOpen(true)}
         onClear={value ? () => onChange(0) : undefined}
       />
