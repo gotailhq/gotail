@@ -53,7 +53,7 @@ function Preview({ image }: { image: MediaImage }) {
         <img
           src={image.file_url}
           alt={image.alt_text ?? ""}
-          className="w-full rounded-lg border border-border bg-surface-secondary object-contain"
+          className="max-h-[60dvh] w-full rounded-lg border border-border bg-surface-secondary object-contain"
         />
         <div className="flex items-center justify-between gap-2" title={image.file_url}>
           <div className="min-w-0">

@@ -45,6 +45,18 @@ test("images are shown as a grid or a list, and the choice stays", async ({ page
   await expect(card).toContainText("1×1");
 });
 
+test("an image is beside its form, as the preview of a page is, and above it on a phone", async ({ page, request }) => {
+  const upload = await request.post("api/media/upload", { multipart: { file: { name: "quay.png", mimeType: "image/png", buffer: PNG } } });
+  await page.goto(`./media/${(await upload.json()).image.id}`);
+  const title = page.getByRole("textbox", { name: "Title" });
+  const picture = page.locator("#admin-main img");
+  await expect(title).toBeVisible();
+  const [form, shown] = [(await title.boundingBox())!, (await picture.boundingBox())!];
+  expect(shown.x).toBeGreaterThan(form.x + form.width);
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect((await picture.boundingBox())!.y).toBeLessThan((await title.boundingBox())!.y);
+});
+
 test("a search that finds nothing keeps its box", async ({ page, cms }) => {
   await cms.snippet("movies", { Name: "Alien" });
   await page.goto("./snippets/movies");

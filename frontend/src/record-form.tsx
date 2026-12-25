@@ -182,9 +182,10 @@ export function RecordScreen({
           <div inert={record.locked}>
             {intro}
             {aside ? (
-              <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
-                {aside}
+              // Beside the form, as with pages. On a phone it comes first.
+              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,48rem)_minmax(22rem,1fr)]">
                 {card}
+                <div className="max-lg:order-first lg:sticky lg:top-6">{aside}</div>
               </div>
             ) : (
               card
