@@ -54,6 +54,45 @@ if ($(".choice")) {
 }
 
 
+/* Names such as YOUR_SERVER_IP. A click makes a field of one, and what is written there stands in its place on the whole page, and on all
+   other pages. */
+
+if ($(".yours")) {
+  const last = {}, tidy = {
+    YOUR_PROJECT: (text) => text.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-\d]+|-+$/g, ""), // the name of an account and of files
+    YOUR_SERVER_IP: (text) => text.replace(/^\w+:\/\//, "").replace(/[/\s].*/, ""),
+    YOUR_DOMAIN: (text) => text.toLowerCase().replace(/^\w+:\/\//, "").replace(/[/\s].*/, ""),
+  };
+  const show = (name, text) => {
+    for (const y of $$(`span[data-name=${name}]`)) { y.textContent = text || name; y.classList.toggle("filled", !!text); }
+  };
+  const keep = (name, text) => {
+    last[name] = text = tidy[name](text.trim()); show(name, text);
+    try { text ? (localStorage[name] = text) : localStorage.removeItem(name); } catch { /* then it is for this page */ }
+  };
+  const write = (y) => {
+    const { name } = y.dataset, box = document.createElement("input"), before = last[name] ?? "";
+    box.className = "yours"; box.value = before; box.placeholder = name; box.spellcheck = false; box.autocomplete = box.autocapitalize = "off";
+    box.setAttribute("aria-label", name.replaceAll("_", " ").toLowerCase());
+    const fit = () => (box.style.width = `calc(${box.value.length || name.length}ch + 6px)`); // the font has letters of one width
+    box.addEventListener("input", () => { fit(); show(name, box.value.trim()); });
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") box.value = before;
+      if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); box.blur(); y.focus({ preventScroll: true }); }
+    });
+    box.addEventListener("blur", () => { box.replaceWith(y); keep(name, box.value); });
+    y.replaceWith(box); fit(); box.focus({ preventScroll: true }); box.select();
+  };
+  for (const y of $$(".yours")) {
+    const { name } = y.dataset;
+    y.title = "Write your own"; y.tabIndex = name in last ? -1 : 0; // the keyboard stops at the first of each
+    if (!(name in last)) { try { last[name] = localStorage[name]; } catch { last[name] = undefined; } if (last[name]) show(name, last[name]); }
+    y.addEventListener("click", () => write(y));
+    y.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); write(y); } });
+  }
+}
+
+
 /* The list of all pages: the bite is in view, also when the window is lower than the list */
 
 {

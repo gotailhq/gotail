@@ -1,11 +1,17 @@
 {{ define "main" }}
 {{- /* What stands above the first headline is the introduction, and every headline of the second level is a ledge with something on it.
-       The deeper, the darker. A headline that is only for one way through the page makes its whole ledge so. */ -}}
-{{- $parts := split .Content "<h2 " }}{{ $things := .Params.things | default slice }}{{ $common := 0 }}{{ $own := dict -}}
+       The deeper, the darker. A headline that is only for one way through the page makes its whole ledge so. docs.js makes fields of the names
+       that readers fill in, but a key or a password is not among them: nobody should type a secret into a web page. */ -}}
+{{- $names := `YOUR_(?:PROJECT|SERVER_IP|DOMAIN)` -}}
+{{- $parts := split (replaceRE $names `<span class="yours" data-name="$0">$0</span>` .Content) "<h2 " }}{{ $things := .Params.things | default slice }}{{ $common := 0 }}{{ $own := dict -}}
 {{- with .CurrentSection.Params.book }}<p class="book"><a href="{{ $.CurrentSection.RelPermalink }}">{{ . }}</a></p>{{ end }}
     <h1>{{ .Title }}</h1>
     <div class="intro">{{ index $parts 0 | safeHTML }}</div>
 {{- if in .Params.choices "way" }}{{ partial "ways.html" . }}{{ end }}
+{{- with findRE $names .Content | uniq }}{{ if gt (len .) 2 }}
+    <p class="names"><b>Make it yours.</b> Click on one of these names, here or further down, and write your own. It changes everywhere on this page, and stays in your browser.
+    <span>{{ range . }}<code><span class="yours" data-name="{{ . }}">{{ . }}</span></code> {{ end }}</span></p>
+{{- end }}{{ end }}
 {{- if in .Params.choices "router" }}
     <p class="which">Examples for {{ partial "choice.html" (dict "on" "net/http") }}</p>
 {{- end }}

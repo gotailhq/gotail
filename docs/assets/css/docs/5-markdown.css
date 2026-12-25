@@ -12,7 +12,7 @@
 .page a:hover { text-decoration-thickness: 3px; }
 .docs .bare pre { padding-top: 22px; padding-right: 100px; }
 @media (max-width: 620px) { .docs .bare pre { padding-top: 58px; padding-right: 24px; } }      /* below the button, not under it */
-.docs .code figcaption span { color: var(--light); font-family: var(--text); }
+.docs .code figcaption span:not(.yours) { color: var(--light); font-family: var(--text); }
 
 .aside { margin-top: 26px; padding: 20px 26px; border-left: 8px solid var(--bright); border-radius: 18px; background: var(--pale); }
 .aside.warning, .aside.caution { border-color: var(--pink); }
