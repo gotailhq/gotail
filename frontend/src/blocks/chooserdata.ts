@@ -122,6 +122,7 @@ function pageItem(row: PageRow, why: string): ChooserItem {
   return {
     id: row.id,
     title: row.title || `#${row.id}`,
+    subtitle: row.location,
     meta: row.type_label,
     live: row.live,
     changed: row.has_unpublished_changes,

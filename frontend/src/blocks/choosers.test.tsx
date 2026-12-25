@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { openAdmin } from "../../test/admin";
@@ -43,4 +43,18 @@ it("the place to drop a file is in proper English", async () => {
   await openPage();
   await userEvent.click(await screen.findByRole("button", { name: "Change image" }));
   expect(await screen.findByText("Drag an image here, or choose a file")).toBeInTheDocument();
+});
+
+it("the search for a page says where each of them is", async () => {
+  const about = (id: number, location: string) => ({ id, title: "About", type: "models.Page", type_label: "Page", live: true, numchild: 0, location });
+  answer("get", "/media", { images: [], total: 0 });
+  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/snippets/authors", { rows: [], total: 0 });
+  answer("get", "/pages", ({ query }) => (query.includes("q=About") ? { rows: [about(8, "Home › Harbour"), about(9, "Home › Museum")], total: 2 } : { rows: [], total: 0 }));
+  await openPage();
+  await userEvent.click(await screen.findByRole("button", { name: "Change page" }));
+  await userEvent.type(await screen.findByRole("searchbox", { name: "Search pages" }), "About");
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "About" })).toHaveLength(2));
+  expect(screen.getByText("Home › Harbour")).toBeInTheDocument();
+  expect(screen.getByText("Home › Museum")).toBeInTheDocument();
 });

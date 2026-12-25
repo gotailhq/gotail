@@ -65,7 +65,7 @@ function ChooserTable({
   return (
     <ListTable
       label={`${noun} choices`}
-      rows={topLevel ? [{ id: topLevel.value, title: topLevel.label }, ...items] : items}
+      rows={topLevel ? [{ id: topLevel.value, title: topLevel.label, subtitle: topLevel.hint }, ...items] : items}
       error={null}
       id={(item) => item.id}
       rowClass={(item) => `group relative ${selected === item.id ? "bg-accent-soft" : item.selectable === false ? "" : "hover:bg-surface-hover"}`}
@@ -104,7 +104,7 @@ function ChooserTable({
                     </button>
                   )}
                 </span>
-                {item.id === topLevel?.value && <MutedText className="block text-xs">{topLevel.hint}</MutedText>}
+                {item.subtitle && <MutedText className="block text-xs">{item.subtitle}</MutedText>}
               </>
             );
           },
