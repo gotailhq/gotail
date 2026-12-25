@@ -328,6 +328,31 @@ func TestEveryPageSaysWhatItIsAbout(t *testing.T) {
 	}
 }
 
+// The last part of a chapter, "What you have now", is the only one without a drawing.
+func TestEveryHeadlineHasItsDrawing(t *testing.T) {
+	parts, drawings := regexp.MustCompile(`(?m)^## .+$`), regexp.MustCompile(`(?m)^things: \[(.+)\]$`)
+	looked := 0
+	err := filepath.WalkDir(docs, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || filepath.Ext(path) != ".md" {
+			return err
+		}
+		text := fences.ReplaceAllString(read(t, path), "")
+		things := drawings.FindStringSubmatch(text)
+		if things == nil {
+			return nil
+		}
+		looked++
+		headlines := slices.DeleteFunc(parts.FindAllString(text, -1), func(h string) bool { return h == "## What you have now" })
+		if n := len(strings.Split(things[1], ", ")); n != len(headlines) {
+			t.Errorf("%s has %d drawings for %d headlines", path, n, len(headlines))
+		}
+		return nil
+	})
+	if err != nil || looked == 0 {
+		t.Fatalf("%d pages were looked at, %v", looked, err)
+	}
+}
+
 func headings(t *testing.T, page string) []string {
 	t.Helper()
 	var names []string
