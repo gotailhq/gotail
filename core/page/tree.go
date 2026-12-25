@@ -523,7 +523,8 @@ func (s *Store) rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix string, de
 	return subtreeWhere(tx.Model(&BasePage{}), Path(oldPrefix), true).Updates(updates).Error
 }
 
-// Publish makes p's content the live version of the page. It replaces any draft.
+// Publish makes p's content the live version of the page. It replaces any draft, and ends
+// the links to previews.
 func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.PublishBy(ctx, p, 0) }
 
 func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, also func(tx *gorm.DB) error) error {
@@ -549,6 +550,9 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 			updates["first_published_at"] = now
 		}
 		if renamed, err = s.writePage(ctx, tx, existing, p, updates); err != nil {
+			return err
+		}
+		if err := deletePreviews(tx, base.ID); err != nil { // or an old link would show what comes next
 			return err
 		}
 		return also(tx)
@@ -697,6 +701,9 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 			return err
 		}
 		if err := deleteDrafts(tx, section); err != nil {
+			return err
+		}
+		if err := deletePreviews(tx, section); err != nil {
 			return err
 		}
 		if err := tx.Where("page_id IN (?)", section).Delete(&Review{}).Error; err != nil {

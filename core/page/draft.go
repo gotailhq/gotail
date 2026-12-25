@@ -192,22 +192,31 @@ func (s *Store) GetDraft(ctx context.Context, id uint) (PageInterface, error) {
 }
 
 func draftOf(ctx context.Context, db *gorm.DB, base *BasePage) (PageInterface, error) {
-	p, err := MaterializePage(ctx, db, base)
-	if err != nil {
-		return nil, err
-	}
 	var found []pageDraft
 	if err := db.Where("page_id = ?", base.ID).Limit(1).Find(&found).Error; err != nil {
 		return nil, fmt.Errorf("page: reading the draft of page %d: %w", base.ID, err)
 	}
 	if len(found) == 0 {
-		return p, nil
+		return MaterializePage(ctx, db, base)
 	}
+	return withContent(ctx, db, base, found[0].Data)
+}
+
+// withContent is the page base with other content, as it was stored beside it.
+func withContent(ctx context.Context, db *gorm.DB, base *BasePage, data string) (PageInterface, error) {
+	p, err := MaterializePage(ctx, db, base)
+	if err != nil {
+		return nil, err
+	}
+	return p, setContent(ctx, db, p, data)
+}
+
+func setContent(ctx context.Context, db *gorm.DB, p PageInterface, data string) error {
 	var c pageContent
-	if err := json.Unmarshal([]byte(found[0].Data), &c); err != nil {
-		return nil, fmt.Errorf("page: reading the draft of page %d: %w", base.ID, err)
+	if err := json.Unmarshal([]byte(data), &c); err != nil {
+		return fmt.Errorf("page: reading the content beside page %d: %w", p.GetBasePage().ID, err)
 	}
-	return p, c.apply(ctx, db, p)
+	return c.apply(ctx, db, p)
 }
 
 // saveDraft stores p's content beside the live page existing, or drops the draft when the

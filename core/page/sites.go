@@ -167,5 +167,19 @@ func (s *Store) SiteForHost(ctx context.Context, host string) (SiteTree, error) 
 	return SiteTree{}, ErrNoSite
 }
 
+// Origins are the public addresses of all sites, but for a single one without a base URL.
+func (s *Store) Origins(ctx context.Context) (origins []string, err error) {
+	t, err := s.siteTable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, tree := range t.trees {
+		if tree.Origin != "" {
+			origins = append(origins, tree.Origin)
+		}
+	}
+	return origins, nil
+}
+
 // ReloadSites is for a change by other means: of a site, or of what a rendered page shows.
 func (s *Store) ReloadSites(ctx context.Context) { s.siteChanged(ctx) }

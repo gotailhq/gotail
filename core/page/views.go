@@ -90,6 +90,11 @@ func (r typeReader) Initialize(db *gorm.DB) error {
 		db.Callback().Query().Before("gorm:query").Register(r.Name(), r.read),
 		db.Callback().Query().Before("gorm:preload").Register(r.Name()+":blocks", r.bind),
 		db.Callback().Row().Before("gorm:row").Register(r.Name(), r.read),
+		db.Callback().Row().Before("gorm:row").Register(r.Name()+":preview", func(db *gorm.DB) {
+			if _, isPreview := db.Get(keptContent); isPreview {
+				_ = db.AddError(errNoPageType) // rows are read without bind
+			}
+		}),
 		db.Callback().Create().Before("*").Register(r.Name(), r.refuse),
 		db.Callback().Update().Before("*").Register(r.Name(), r.refuse),
 		db.Callback().Delete().Before("*").Register(r.Name(), r.refuse),
@@ -149,22 +154,36 @@ func (typeReader) read(db *gorm.DB) {
 	db.Config = &named
 }
 
-// bind gives the blocks on the pages that were read what the context of the query knows.
+// bind gives the blocks on the pages that were read what the context of the query knows, and
+// a preview its content.
 func (typeReader) bind(db *gorm.DB) {
 	stmt := db.Statement
 	if _, ok := pageTypeOf(stmt.Schema); !ok || db.Error != nil || db.RowsAffected == 0 {
 		return
 	}
 	ctx := context.WithoutCancel(stmt.Context)
+	var shown *preview
+	if kept, ok := db.Get(keptContent); ok {
+		shown, ctx = kept.(*preview), InPreview(ctx)
+	}
 	var paths []Path
 	for row := range rowsOf(stmt) {
 		if row.Kind() != reflect.Struct || !row.CanAddr() {
 			continue
 		}
-		if stmt.Context != context.Background() {
+		p, isPage := row.Addr().Interface().(PageInterface)
+		if shown != nil && isPage {
+			switch p.GetBasePage().ID {
+			case shown.PageID: // and not another page, which Preload reads along with it
+				_ = db.AddError(setContent(ctx, db.Session(&gorm.Session{NewDB: true}), p, shown.Data))
+			case 0: // Select has left it out
+				_ = db.AddError(errNoPageType)
+			}
+		}
+		if shown != nil || stmt.Context != context.Background() {
 			streamfield.Bind(ctx, row.Addr().Interface())
 		}
-		if p, ok := row.Addr().Interface().(PageInterface); ok && len(paths) < together.Most {
+		if isPage && len(paths) < together.Most {
 			paths = append(paths, p.GetBasePage().Path)
 		}
 	}
