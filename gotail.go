@@ -62,7 +62,7 @@ type Config struct {
 	// logo is a URL like "/static/logo.svg", seen on dark and on light backgrounds.
 	AdminName string
 	AdminLogo string
-	// SecretKey is required: a long random string, such as the one `gotail init` writes.
+	// SecretKey is required: a long random string, such as `gotail secret` prints.
 	// It ties each session to its account's password, so changing it ends every session.
 	SecretKey string
 	// MediaDir is where uploaded files go when Storage is unset; defaults to "media".
@@ -192,10 +192,11 @@ func (c Config) previewAt() (*url.URL, error) {
 // SecretKeyMinLength is the key length below which New logs a warning.
 const SecretKeyMinLength = 32
 
+const secretKeyHint = "do not invent one, `gotail secret` or `openssl rand -base64 48` prints it"
+
 func checkSecretKey(key string) error {
 	if strings.TrimSpace(key) == "" {
-		return errors.New("gotail: Config.SecretKey is required and is empty; " +
-			"generate one (openssl rand -base64 48) rather than inventing one")
+		return errors.New("gotail: Config.SecretKey is required and is empty; " + secretKeyHint)
 	}
 	return nil
 }
@@ -207,7 +208,7 @@ func (a *App) warnSecretKey(key string) {
 	}
 	a.logger.Warn("gotail: Config.SecretKey is shorter than it should be",
 		"length", len(key), "minimum", SecretKeyMinLength,
-		"hint", "openssl rand -base64 48")
+		"hint", secretKeyHint)
 }
 
 // New opens the database, migrates the core tables and builds the app. Register page

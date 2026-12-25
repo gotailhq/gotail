@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"go/parser"
 	"go/token"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"gotail.org"
 	"gotail.org/core/page"
 )
 
@@ -394,6 +396,27 @@ func TestTheWelcomePageAndTheAdminShareDayAndNight(t *testing.T) {
 	}
 	if !strings.Contains(string(admin), choice) || !strings.Contains(scaffoldFile(t, "templates/home_page.html"), choice) {
 		t.Errorf("they do not both use %s", choice)
+	}
+}
+
+func TestSecretPrintsAKeyThatGoTailIsHappyWith(t *testing.T) {
+	printed := map[string]bool{}
+	for range 3 {
+		var out bytes.Buffer
+		if err := runSecret(&out); err != nil {
+			t.Fatal(err)
+		}
+		key, ok := strings.CutSuffix(out.String(), "\n")
+		if !ok || !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(key) {
+			t.Fatalf("not one line that needs no quotes: %q", out.String())
+		}
+		if len(key) < gotail.SecretKeyMinLength {
+			t.Errorf("GoTail would warn about a key of %d characters", len(key))
+		}
+		printed[key] = true
+	}
+	if len(printed) != 3 {
+		t.Error("a key was printed twice")
 	}
 }
 

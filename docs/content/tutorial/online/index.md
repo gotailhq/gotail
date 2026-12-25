@@ -11,7 +11,7 @@ The Harbour Post is ready for readers. In this chapter it moves to a server: one
 
 ## Two values from outside
 
-The secret key signs the sessions of everybody who is signed in. It must not be in your code when other people can read that. In `main.go`, take it from the environment, together with the public address of the site:
+The secret key signs the sessions of everybody who is signed in, so nobody else may know it. `gotail init` has made a long random one for you, but it is in `main.go`, where everybody can read it who can read your code. Copy it, because you need it in a moment. Then take it from the environment, together with the public address of the site:
 
 ```go {file="main.go" at="in place of SecretKey:"}
 		SecretKey: os.Getenv("SECRET_KEY"),
@@ -25,14 +25,22 @@ The secret key signs the sessions of everybody who is signed in. It must not be 
 	"os"
 ```
 
-On your own computer you set the key in the terminal before you start the program. Any text of 32 characters or more will do there, and `BASE_URL` may stay empty. You have to sign in once more, because the key is new.
+On your own computer, put the key that you have copied into the terminal before you start the program. `BASE_URL` may stay empty:
 
 ```sh
-export SECRET_KEY="only for my own computer, please"
+export SECRET_KEY="the key that was in main.go"
 go run .
 ```
 
 In PowerShell the first line is `$env:SECRET_KEY = "..."`.
+
+**The server gets a key of its own.** Never invent one: what a person makes up, a program can guess. This prints a new one, as long and as random as the first:
+
+```sh
+gotail secret
+```
+
+Where there is no `gotail` command, `openssl rand -base64 48` does the same. If a key ever gets into the wrong hands, put a new one in its place. Everybody has to sign in again then, and nothing else is lost.
 
 ## Build the program
 

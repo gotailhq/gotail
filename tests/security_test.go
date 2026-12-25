@@ -24,6 +24,9 @@ func TestSecretKeyIsRequired(t *testing.T) {
 		if !strings.Contains(err.Error(), "SecretKey") {
 			t.Errorf("the error does not name the field: %v", err)
 		}
+		if !strings.Contains(err.Error(), "gotail secret") {
+			t.Errorf("the error does not say where a key comes from: %v", err)
+		}
 	}
 }
 
@@ -43,6 +46,9 @@ func TestSecretKeyShortIsWarnedNotRefused(t *testing.T) {
 	}
 	if !strings.Contains(logged.String(), "length=5") {
 		t.Errorf("the warning does not say how short: %q", logged.String())
+	}
+	if !strings.Contains(logged.String(), "gotail secret") {
+		t.Errorf("the warning does not say where a better one comes from: %q", logged.String())
 	}
 }
 

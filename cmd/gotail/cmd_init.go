@@ -2,9 +2,7 @@ package main
 
 import (
 	"bufio"
-	"crypto/rand"
 	"embed"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"io/fs"
@@ -220,18 +218,6 @@ func validModuleName(name string) bool {
 		}
 	}
 	return true
-}
-
-// secretKeyBytes is the number of random bytes in a scaffolded project's secret.
-const secretKeyBytes = 64
-
-// newSecretKey returns a random secret that needs no escaping in a Go string.
-func newSecretKey() (string, error) {
-	raw := make([]byte, secretKeyBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("generating a secret key: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 func fillPlaceholders(body string, values map[string]string) string {

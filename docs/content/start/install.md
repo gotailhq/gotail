@@ -50,7 +50,7 @@ import (
 
 func main() {
 	app, err := gotail.New(gotail.Config{
-		SecretKey: "change me to a long random text of your own",
+		SecretKey: "YOUR_SECRET_KEY",
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -59,5 +59,7 @@ func main() {
 	log.Fatal(app.Run("localhost:8080"))
 }
 ```
+
+The secret key has to be random, so do not invent one: `gotail secret` or `openssl rand -base64 48` makes it for you.
 
 That is the admin with a database in `gotail.db`. It has no pages yet, because you haven't said what a page is. Maybe you don't even need any: see [The admin without pages](../guides/without-pages/index.md).

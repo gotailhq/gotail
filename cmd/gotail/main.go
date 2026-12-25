@@ -1,4 +1,4 @@
-// Command gotail scaffolds new GoTail projects. Run it from the framework checkout with
+// Command gotail scaffolds new GoTail projects and makes secret keys. Run it from the framework checkout with
 // `go run ./cmd/gotail`.
 package main
 
@@ -16,6 +16,13 @@ func main() {
 	switch args[0] {
 	case "init":
 		if err := runInit(args[1:], nil); err != nil {
+			die(err)
+		}
+	case "secret":
+		if len(args) > 1 {
+			die(fmt.Errorf("gotail secret takes no arguments"))
+		}
+		if err := runSecret(os.Stdout); err != nil {
 			die(err)
 		}
 	case "runserver":
@@ -41,6 +48,10 @@ Usage:
 
 Commands:
   init <name> [--site-name <name>] [--template <where>]   Scaffold a new project
+  secret                                                  Print a new secret key
+
+Do not invent a secret key yourself. init writes a random one into the project,
+and secret prints another one, for example for your server.
 
 With no --site-name, init asks for it on the terminal. Run with a pipe or a
 redirect and it takes the project's name instead, so scripts stay scripts.

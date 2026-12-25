@@ -10,7 +10,7 @@ find:
   like: upload, logo, history
 # The switches: what stands in the code when one is on.
 config:
-  - { name: SecretKey, value: '"change-me"', on: true, required: true }
+  - { name: SecretKey, value: 'os.Getenv("SECRET_KEY")', on: true, required: true }
   - { name: DB, value: db, on: true }
   - { name: SiteName, value: '"The Harbour Post"', on: true }
   - { name: BaseURL, value: '"https://harbour.example"' }
@@ -49,7 +49,9 @@ Every setting of `gotail.Config`, and what it does.
 
 `string, required`
 
-Signs the sessions. Changing it signs everybody out.
+Signs the sessions, so it has to be a text that nobody knows and nobody can guess. Never invent one: `gotail secret` prints a long random one, and so does `openssl rand -base64 48`. Then keep it [out of your code](../tutorial/online/index.md#two-values-from-outside).
+
+A new key signs everybody out, and nothing else is lost.
 
 ### DB
 
