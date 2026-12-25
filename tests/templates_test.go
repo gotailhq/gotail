@@ -30,7 +30,6 @@ import (
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/internal/testutil"
-	"gotail.org/site"
 )
 
 // project is an app in a folder of its own, with templates.
@@ -650,7 +649,7 @@ func TestAPageAnswersItsForm(t *testing.T) {
 	project.publish(project.home, "contact", &contact{Thanks: "Thank you!"})
 	project.publish(project.home, "news", &section{})
 	project.Mux().HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
-		site.Render(w, r, "templates/search.html", 3)
+		gotail.Render(w, r, "templates/search.html", 3)
 	})
 	for _, tc := range []struct {
 		method, path, body, from string

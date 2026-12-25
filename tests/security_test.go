@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"gotail.org"
-	"gotail.org/admin"
 	"gotail.org/core/media"
+	"gotail.org/internal/admin"
 	"gotail.org/internal/testutil"
 )
 

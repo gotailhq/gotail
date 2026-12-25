@@ -19,7 +19,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"gotail.org/admin"
 	"gotail.org/core/audit"
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
@@ -32,6 +31,7 @@ import (
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/admin"
 	"gotail.org/internal/testutil"
 )
 

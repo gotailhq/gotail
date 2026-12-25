@@ -1,4 +1,4 @@
-// Types mirroring the Go JSON API (admin/api_*.go).
+// Types mirroring the Go JSON API (internal/admin/api_*.go).
 
 export type Option = { value: string; label: string; selected?: boolean };
 

@@ -74,7 +74,6 @@ import (
 	"net/http"
 
 	"gotail.org"
-	"gotail.org/admin"
 
 	"harbour/permissions"
 )
@@ -85,7 +84,7 @@ func registerNewsletter(app *gotail.App) {
 }
 
 func sendNewsletter(w http.ResponseWriter, r *http.Request) {
-	admin.Audit(r, "Sent the newsletter")
+	gotail.Audit(r, "Sent the newsletter")
 	w.WriteHeader(http.StatusNoContent)
 }
 ```
@@ -95,7 +94,7 @@ func sendNewsletter(w http.ResponseWriter, r *http.Request) {
 
 ```
 
-It answers at `/admin/api/ext/newsletter`, and without the permission with a 403. The `POST` matters: whatever changes or sends something must not answer a `GET`, or a link on somebody else's website could set it off. Everything but a `GET` is in the audit log, and `admin.Audit` gives the entry a text that people understand.
+It answers at `/admin/api/ext/newsletter`, and without the permission with a 403. The `POST` matters: whatever changes or sends something must not answer a `GET`, or a link on somebody else's website could set it off. Everything but a `GET` is in the audit log, and `gotail.Audit` gives the entry a text that people understand.
 
 ## Check it anywhere else
 

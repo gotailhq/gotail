@@ -16,8 +16,8 @@ import (
 
 	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/internal/site"
 	"gotail.org/internal/testutil"
-	"gotail.org/site"
 )
 
 // testTemplatePath is the template file that TestMain writes.

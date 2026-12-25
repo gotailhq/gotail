@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"gotail.org/admin"
 	"gotail.org/core/audit"
+	"gotail.org/internal/admin"
 )
 
 // retryAfterOf returns the wait that a throttled response names.

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"gotail.org/core/page"
-	"gotail.org/site"
+	"gotail.org/internal/site"
 )
 
 // previewAt reads PreviewURL: a whole address, or a path of the site. nil means none.

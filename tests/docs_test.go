@@ -47,6 +47,7 @@ var (
 	router = regexp.MustCompile(`[{ ]for="([^"]+)"`)
 	oneWay = regexp.MustCompile(`(?m)\{[^{}\n]*data-for="([^"]+)"\}$`)
 	weight = regexp.MustCompile(`(?m)^weight: (\d+)$`)
+	unused = regexp.MustCompile("In `([^`]+)`, the import of `([^`]+)` can go")
 )
 
 func (f fence) write(t *testing.T, dir string) {
@@ -120,6 +121,13 @@ func follow(t *testing.T, dir, with string, pages ...string) {
 					f.at = strings.ReplaceAll(at[1], `\"`, `"`)
 				}
 				f.write(t, dir)
+			}
+		}
+		for _, m := range unused.FindAllStringSubmatch(read(t, page), -1) {
+			path := filepath.Join(dir, filepath.FromSlash(m[1]))
+			with := read(t, path)
+			if err := os.WriteFile(path, []byte(strings.Replace(with, "\t\""+m[2]+"\"\n", "", 1)), 0o644); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}

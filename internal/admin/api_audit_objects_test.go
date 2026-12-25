@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"gotail.org/admin"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/admin"
 )
 
 func TestAuditEntriesNameTheirObject(t *testing.T) {

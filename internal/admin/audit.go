@@ -31,10 +31,7 @@ func auditStateOf(r *http.Request) *auditState {
 	return st
 }
 
-// Audit adds a summary, and optionally names and values, to the request's audit entry. The
-// action, the account and the outcome are recorded either way.
-//
-//	admin.Audit(r, "Sent the report", "to", "anna@example.com")
+// Audit is gotail.Audit.
 func Audit(r *http.Request, summary string, details ...any) {
 	if r == nil {
 		return

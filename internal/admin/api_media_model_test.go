@@ -8,13 +8,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gotail.org/admin"
 	"gotail.org/core/audit"
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/admin"
 	"gotail.org/internal/testutil"
 )
 

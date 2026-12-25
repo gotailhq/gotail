@@ -11,8 +11,8 @@ import (
 	"gotail.org/core/redirect"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/site"
 	"gotail.org/internal/together"
-	"gotail.org/site"
 )
 
 // mountPublicSite always mounts media and static files. It mounts pages, the sitemap and

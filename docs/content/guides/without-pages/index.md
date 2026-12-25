@@ -145,13 +145,11 @@ MakerID snippet.Ref[Maker] `json:"maker_id" label:"Maker"`
 func listProducts(w http.ResponseWriter, r *http.Request) {
 	var products []Product
 	gotail.GetApp().DB().Where("in_stock").Order("name").Find(&products)
-	site.Render(w, r, "templates/shop.html", products)
+	gotail.Render(w, r, "templates/shop.html", products)
 }
 ```
 
-```go {file="shop/main.go" at="in place of \"fmt\""}
-	"gotail.org/site"
-```
+In `shop/main.go`, the import of `fmt` can go.
 
 In the template, `{{.}}` is what you hand over, here the list of products:
 

@@ -13,7 +13,7 @@ import { ButtonLink, TextLink } from "../buttons";
 import { DeleteAction } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
 
-// One row of the list (Go: redirectRow in admin/api_redirects.go).
+// One row of the list (Go: redirectRow in internal/admin/api_redirects.go).
 export type RedirectRow = {
   id: number;
   old_path: string;

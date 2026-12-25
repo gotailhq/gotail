@@ -13,8 +13,8 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
+	"gotail.org/internal/site"
 	"gotail.org/internal/testutil"
-	"gotail.org/site"
 )
 
 // newServingEnv builds a site with one published page, at /hello.

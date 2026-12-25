@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"strings"
 
-	"gotail.org/admin"
 	"gotail.org/core/auth"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/admin"
 )
 
 // mountAdmin mounts the JSON API of the admin, and the React app that uses it.

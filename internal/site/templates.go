@@ -303,7 +303,7 @@ var defaultHandler atomic.Pointer[Handler]
 
 func UseDefault(h *Handler) { defaultHandler.Store(h) }
 
-// Render answers with a template, for a route of your own.
+// Render is gotail.Render.
 func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
 	h := defaultHandler.Load()
 	if h == nil {

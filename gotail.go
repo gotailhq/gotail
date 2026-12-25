@@ -16,7 +16,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"gotail.org/admin"
 	"gotail.org/core/auth"
 	"gotail.org/core/cache"
 	"gotail.org/core/media"
@@ -26,10 +25,11 @@ import (
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/admin"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/migrate"
+	"gotail.org/internal/site"
 	"gotail.org/internal/together"
-	"gotail.org/site"
 )
 
 // App is a running GoTail application.

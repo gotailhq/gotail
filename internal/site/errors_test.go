@@ -15,8 +15,8 @@ import (
 
 	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/internal/site"
 	"gotail.org/internal/testutil"
-	"gotail.org/site"
 )
 
 // errorEnv is a site handler with a published homepage on a named site.

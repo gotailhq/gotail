@@ -15,7 +15,8 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/streamfield"
-	"gotail.org/site"
+	"gotail.org/internal/admin"
+	"gotail.org/internal/site"
 )
 
 // Request is a visit, with all that the app has. The GetContext of a page type or a block gets
@@ -99,6 +100,18 @@ func (r *Request) Preview(into page.PageInterface) error {
 	reflect.ValueOf(into).Elem().Set(reflect.ValueOf(found).Elem())
 	return nil
 }
+
+// Render answers a route of your own with a template of the project, which has data as {{.}}.
+func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
+	site.Render(w, r, path, data)
+}
+
+// Audit is for the handler of an admin route. It gives the entry in the audit log a text that
+// people understand, and names and values if you like. Who did it and whether it worked is in
+// the entry anyway.
+//
+//	gotail.Audit(r, "Sent the report", "to", "anna@example.com")
+func Audit(r *http.Request, summary string, details ...any) { admin.Audit(r, summary, details...) }
 
 type withContext interface {
 	GetContext(request *Request) (any, error)
