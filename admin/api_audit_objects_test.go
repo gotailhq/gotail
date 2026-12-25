@@ -103,6 +103,36 @@ func TestAuditNamesTheExtension(t *testing.T) {
 	}
 }
 
+func TestAuditNamesAnExtensionWithARouterOfItsOwn(t *testing.T) {
+	env := newEnv(t)
+	router := http.NewServeMux()
+	ok := func(http.ResponseWriter, *http.Request) {}
+	router.HandleFunc("PUT /admin/api/ext/charts/{id}", ok)
+	router.HandleFunc("POST /admin/api/ext/{name}/sales", ok)
+	router.HandleFunc("POST /admin/{rest...}", ok)
+	env.server.HandleExtension("charts", rbac.PermPageView, router)
+	for _, tc := range []struct{ request, want string }{
+		{"PUT charts/7", "200 ext.charts.update charts #7"},
+		{"POST charts/sales", "200 ext.charts.create charts #<nil>"},
+		{"POST charts/a/b", "200 ext.charts.create charts #<nil>"},
+		{"PUT charts/a/b", "405 ext.charts.update charts #<nil>"},
+		{"DELETE charts", "405 ext.charts.delete charts #<nil>"},
+	} {
+		method, path, _ := strings.Cut(tc.request, " ")
+		doRaw(t, env, method, "/admin/api/ext/"+path, env.admin)
+		rows, _ := auditRows(t, env, env.admin, "per_page=1")
+		if got := fmt.Sprintf("%v %v %v #%v", rows[0]["status"], rows[0]["action"], rows[0]["object_type"], rows[0]["object_id"]); got != tc.want {
+			t.Errorf("%s is logged as %s, want %s", tc.request, got, tc.want)
+		}
+	}
+
+	env.server.HandleExtension("notes", rbac.PermPageView, http.NewServeMux())
+	doRaw(t, env, "POST", "/admin/api/ext/notes", env.admin)
+	if rows, total := auditRows(t, env, env.admin, "action=ext.notes.create"); total != 1 {
+		t.Errorf("a request that the router answers with 404 is not logged as one to the extension: %v", rows)
+	}
+}
+
 func TestAuditSearchIgnoresCase(t *testing.T) {
 	env := newEnv(t)
 	createPage(t, env, homePageID(t, env), "Q&A Über Uns", "qa")

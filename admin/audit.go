@@ -107,6 +107,7 @@ func (s *Server) audited(next http.Handler) http.Handler {
 		st := &auditState{}
 		r = r.WithContext(context.WithValue(r.Context(), auditStateKey, st))
 		wrapped := &httpstatus.Recorder{ResponseWriter: w}
+		action, objectType := actionOf(r) // now, because a router in an extension writes its own pattern into r
 
 		next.ServeHTTP(wrapped, r)
 
@@ -114,7 +115,6 @@ func (s *Server) audited(next http.Handler) http.Handler {
 			return
 		}
 		status := wrapped.Status()
-		action, objectType := actionOf(r)
 		if st.summary == "" && st.name != "" {
 			st.summary = auditSummary(action, st.kind, st.name, status >= 400)
 		}
