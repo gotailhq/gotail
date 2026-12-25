@@ -20,11 +20,15 @@ Every block that comes with GoTail, and what its template gets. A template is a 
 
 Text with headings, lists, links and pictures. `{{.}}` is its HTML. For fewer features: `blocks.RegisterRichTextBlock("rich_text.short", richtext.Only("bold", "link"))`.
 
+![A headline and a text, with the toolbar above them.](pictures/blocks/rich_text.webp)
+
 ### char
 
 `blocks.CharBlock{MaxLength: 80}`
 
 A line of text, by default of 200 characters at most. `{{.}}` is the text.
+
+![A box of one line.](pictures/blocks/char.webp)
 
 ### text
 
@@ -32,17 +36,23 @@ A line of text, by default of 200 characters at most. `{{.}}` is the text.
 
 A text of several lines, without any formatting. `{{.}}` is the text.
 
+![A box of several lines.](pictures/blocks/text.webp)
+
 ### block_quote
 
 `blocks.BlockQuoteBlock{}`
 
 A quote and who said it: `{{.Content}}` and `{{.Citation}}`.
 
+![A box for the quote, and a line for who said it.](pictures/blocks/block_quote.webp)
+
 ### raw_html
 
 `blocks.RawHTMLBlock{}`
 
 HTML that an editor writes. Only plain HTML is kept: texts, lists, tables, links, pictures, and boxes with a class. Scripts, frames, styles and forms are taken out before anybody sees them. For a video there is `embed`. `{{.}}` is what remains.
+
+![A small table, written in HTML.](pictures/blocks/raw_html.webp)
 
 ## Values
 
@@ -52,11 +62,15 @@ HTML that an editor writes. Only plain HTML is kept: texts, lists, tables, links
 
 A number. With limits: `blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})`. `decimal` keeps every digit as it was typed.
 
+![Three blocks for numbers: 14, 2.5 and 4.50.](pictures/blocks/numbers.webp)
+
 ### boolean
 
 `blocks.BooleanBlock{}`
 
 A switch: `{{if .}}`.
+
+![A switch that says yes.](pictures/blocks/boolean.webp)
 
 ### date, time, datetime
 
@@ -64,11 +78,15 @@ A switch: `{{if .}}`.
 
 A day, a time of day, or both. `{{.}}` is what the editor chose, such as `2026-10-30`, and `{{.Format "2 January 2006"}}` prints it your way. An empty one prints nothing and is false in an `{{if}}`. `{{.Time}}` is the `time.Time`.
 
+![Three blocks: for a day, for a time of day, and for both.](pictures/blocks/dates.webp)
+
 ### email, url
 
 `blocks.EmailBlock{}`
 
 An address that is checked. `{{.}}` is the text.
+
+![A block with an email address and one with a web address.](pictures/blocks/addresses.webp)
 
 ### regex
 
@@ -76,11 +94,15 @@ An address that is checked. `{{.}}` is the text.
 
 A text that has to match a pattern as a whole. The last argument tells the editor how.
 
+![A block for the number of a ship.](pictures/blocks/regex.webp)
+
 ### choices
 
 `blocks.RegisterChoiceBlock("align", blocks.ChoiceOption{Value: "left", Label: "On the left"}, ...)`
 
 One of several: `{{.Value}}` and `{{.Label}}`. Ask with `{{if .Value}}` whether anything was chosen. With `RegisterMultipleChoiceBlock` it may be more than one, and `{{range .}}` goes through them.
+
+![The open list with three choices.](pictures/blocks/choices.webp)
 
 ## Pictures and media
 
@@ -90,17 +112,23 @@ One of several: `{{.Value}}` and `{{.Label}}`. Ask with `{{if .Value}}` whether 
 
 A picture from the library. `{{.}}` is a `media.ImageRef`: `{{.HTML "width-1200"}}`, `{{.URL "width-600"}}`, `{{.Get.AltText}}`. Only some formats: `blocks.RegisterImageChooser("photo", "jpeg", "webp")`.
 
+![The chosen picture, small, with its name and a button to change it.](pictures/blocks/image_chooser.webp)
+
 ### document_chooser
 
 `blocks.DocumentChooserBlock{}`
 
 A document from the library: `{{.HTML}}` is a link to it, `{{.Get.Title}}` its title. Only some formats: `blocks.RegisterDocumentChooser("price_list", "pdf")`.
 
+![The chosen document with its size and a button to change it.](pictures/blocks/document_chooser.webp)
+
 ### embed
 
 `blocks.EmbedBlock{}`
 
 A video by its address. `{{.Player}}` is the address for a player, for YouTube and Vimeo, and `{{.URL}}` what the editor entered.
+
+![The address of a video.](pictures/blocks/embed.webp)
 
 ## References
 
@@ -110,11 +138,15 @@ A video by its address. `{{.Player}}` is the address for a player, for YouTube a
 
 A page of your site. `{{.}}` is that page: `{{.URL}}` and `{{.Title}}` are always there. When it is not online, nothing is shown. For a field that only some types have, such as `{{.Summary}}`, let the editor choose from those types: `blocks.RegisterPageChooser("related_story", &models.Story{})`.
 
+![The chosen page with its address and a button to change it.](pictures/blocks/page_chooser.webp)
+
 ### snippets
 
 `blocks.RegisterSnippetChooser("byline", &models.Author{})`
 
 One entry of a snippet type of yours. `{{.}}` is that entry: `{{.Name}}`. Inside a struct block, `{{if .byline.Name}}` asks whether one was chosen.
+
+![The chosen author and a button to change it.](pictures/blocks/snippets.webp)
 
 ## Blocks out of blocks
 
@@ -124,11 +156,15 @@ One entry of a snippet type of yours. `{{.}}` is that entry: `{{.Name}}`. Inside
 
 A small form of its own. The template gets every field by its name: `{{.title}}`. `Default` gives a field a value to start with.
 
+![A title, a text and a switch in one block.](pictures/blocks/struct.webp)
+
 ### stream
 
 `blocks.RegisterStreamBlock("column", blocks.RichTextBlock{}, blocks.ImageChooserBlock{})`
 
 A list of blocks inside a block. `{{.}}` is the HTML of all of them.
+
+![Two blocks inside a block, and a button to add another.](pictures/blocks/stream.webp)
 
 ## One of your own
 

@@ -19,6 +19,8 @@ Which Go type becomes which field in the admin, and the tags that change it. Thi
 
 A line of text. It has to be filled in.
 
+![A headline in a box of one line.](pictures/fields/string.webp)
+
 ### *string
 
 A line of text that may stay empty. A pointer makes any field optional, unless its `gorm` tag says `not null`.
@@ -27,19 +29,27 @@ A line of text that may stay empty. A pointer makes any field optional, unless i
 
 A text editor with headings, lists, links, pictures and tables. It has to be filled in; a `*richtext.RichText` may stay empty. In a template: `{{.Body.HTML}}`.
 
+![A text with the toolbar of the editor above it.](pictures/fields/richtext.webp)
+
 ## Numbers, switches, dates
 
 ### int, uint, float64
 
 A number, of any size that Go has. What does not fit the type is refused.
 
+![A number with a button for less and one for more.](pictures/fields/number.webp)
+
 ### bool
 
 A switch.
 
+![A switch that is on.](pictures/fields/bool.webp)
+
 ### time.Time
 
 A date and a time, in the time zone of the server. It has to be filled in, unless the column has a `default:`; a `*time.Time` may stay empty. What GORM sets by itself, with `autoCreateTime` or `autoUpdateTime`, is not in the form. With `gotail:"date"` it is only a day, with `gotail:"time"` only a time of day.
+
+![A date and a time, with the calendar open.](pictures/fields/time.webp)
 
 ## Pictures and other content
 
@@ -47,17 +57,25 @@ A date and a time, in the time zone of the server. It has to be filled in, unles
 
 A picture from the library, or none. In a template: `{{.Cover.HTML}}`, in another size `{{.Cover.HTML "fill-800x450"}}`, only the address `{{.Cover.URL "width-1200"}}`, and the record itself `{{.Cover.Get.AltText}}`.
 
+![The chosen picture, small, with its name and a button to change it.](pictures/fields/image.webp)
+
 ### media.DocumentRef
 
 A document from the library. `{{.Menu.HTML}}` is a link to it, and `{{.Menu.Get.URL}}` only the address.
+
+![The chosen document with its size and a button to change it.](pictures/fields/document.webp)
 
 ### snippet.Ref[Author]
 
 One entry of a snippet type of yours. `{{.Author.Get.Name}}` prints one of its fields.
 
+![The chosen author and a button to change it.](pictures/fields/snippet.webp)
+
 ### streamfield.Schema[StoryBody]
 
 A list of blocks that editors put together. In a template: `{{.Body.HTML}}`. Which blocks it offers is up to `StoryBody`; all of them are in [Blocks](blocks.md).
+
+![Three blocks, two of them folded, and a button to add another.](pictures/fields/streamfield.webp)
 
 ## Tags
 
@@ -75,6 +93,8 @@ Default: the Go name in words, so `PhoneNumber` is "Phone Number"
 
 A line of help below the field.
 
+![A phone number with a line of help below it.](pictures/fields/help.webp)
+
 ### json
 
 `json:"phone_number"`
@@ -86,6 +106,8 @@ The name of the field in the admin's API. It is also a name you can use in `Edit
 `gotail:"date"`
 
 For a `time.Time`: only a day, or with `gotail:"time"` only a time of day.
+
+![A field for a day, and one for a time of day.](pictures/fields/date-and-time.webp)
 
 ### min, max, step
 
@@ -99,6 +121,8 @@ The limits of a number. `step` is only for the arrows beside it.
 
 What the editor of a rich text offers: only these, or with `gotail:"without=table|image"` everything but these. The names are `h2`, `h3`, `h4`, `bold`, `italic`, `underline`, `strikethrough`, `code`, `superscript`, `subscript`, `link`, `ul`, `ol`, `blockquote`, `code-block`, `image`, `table`, `hr` and `html`, and the `key` of every button you [add yourself](admin-scripts.md).
 
+![A text editor with only two buttons, bold and link.](pictures/fields/features.webp)
+
 ## GORM's tags
 
 ### type:text
@@ -106,6 +130,8 @@ What the editor of a rich text offers: only these, or with `gotail:"without=tabl
 `gorm:"type:text"`
 
 A box with several lines in place of a single one.
+
+![A summary in a box of several lines.](pictures/fields/textarea.webp)
 
 ### size
 

@@ -34,6 +34,8 @@
 .setting dt a:focus-visible { border-radius: 5px; outline-offset: 0; box-shadow: none; }
 .setting dd { min-width: 0; padding-right: 70px; font-size: 18px; line-height: 1.5; }
 .setting dd p { margin: 0; }
+.setting .shot { margin: 16px -60px 6px 0; } /* a field in the admin; there are no switches beside it */
+.setting .shot img { max-width: 100%; margin: 0; border: 0; border-radius: 12px; box-shadow: 0 0 0 2px var(--navy); }
 .setting .default { margin-top: 4px; font-weight: 700; }
 .setting .default code, .layer dd code { padding: 0; background: none; }
 .layer .thing { position: absolute; right: var(--beside); top: 14px; width: min(22vw - 205px, 112px); }

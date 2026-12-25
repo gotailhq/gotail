@@ -1,6 +1,11 @@
-{{- /* A picture lies beside its page. If there is NAME-phone.webp as well, small screens get that one. */ -}}
-{{- $big := .PageInner.Resources.Get .Destination -}}
-{{- if not $big }}{{ errorf "%s: there is no picture %s" .Page.File.Path .Destination }}{{ else -}}
-{{- $small := .PageInner.Resources.Get (printf "%s-phone.webp" (strings.TrimSuffix ".webp" .Destination)) -}}
-<figure class="shot"><picture>{{ with $small }}<source media="(max-width: 620px)" srcset="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}">{{ end }}<img src="{{ $big.RelPermalink }}" alt="{{ .PlainText }}" width="{{ $big.Width }}" height="{{ $big.Height }}"{{ if gt .Ordinal 0 }} loading="lazy"{{ end }}></picture></figure>
+{{- /* A picture lies beside its page. If there is NAME-phone.webp as well, small screens get that one.
+       The reference has small ones, in the folder pictures. They are shown at half their pixels, and never larger. */ -}}
+{{- $small := eq .PageInner.Layout "reference" -}}
+{{- $big := (cond $small .PageInner.CurrentSection .PageInner).Resources.Get .Destination -}}
+{{- if not $big }}{{ errorf "%s: there is no picture %s" .Page.File.Path .Destination }}{{ else if $small -}}
+{{- $w := div $big.Width 2 -}}
+<figure class="shot"><img src="{{ $big.RelPermalink }}" alt="{{ .PlainText }}" width="{{ $w }}" height="{{ div $big.Height 2 }}" style="width:{{ $w }}px" loading="lazy"></figure>
+{{- else -}}
+{{- $phone := .PageInner.Resources.Get (printf "%s-phone.webp" (strings.TrimSuffix ".webp" .Destination)) -}}
+<figure class="shot"><picture>{{ with $phone }}<source media="(max-width: 620px)" srcset="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}">{{ end }}<img src="{{ $big.RelPermalink }}" alt="{{ .PlainText }}" width="{{ $big.Width }}" height="{{ $big.Height }}"{{ if gt .Ordinal 0 }} loading="lazy"{{ end }}></picture></figure>
 {{- end -}}
