@@ -115,11 +115,11 @@ func TestDamagedExifIsIgnored(t *testing.T) {
 func TestAnImageWithTooManyPixelsIsRefused(t *testing.T) {
 	store, _ := newURLStore(t)
 	data := bytes.Clone(rampPNG(t, 8, 8))
-	binary.BigEndian.PutUint32(data[16:], 40000)
-	binary.BigEndian.PutUint32(data[20:], 40000)
+	binary.BigEndian.PutUint32(data[16:], 12000)
+	binary.BigEndian.PutUint32(data[20:], 12000)
 	binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
 	_, err := store.UploadImage(context.Background(), media.Image{Title: "bomb"}, bytes.NewReader(data))
-	if err == nil || !strings.Contains(err.Error(), "40000x40000") {
+	if err == nil || !strings.Contains(err.Error(), "12000x12000") {
 		t.Errorf("error = %v, want one that names the size", err)
 	}
 }

@@ -124,7 +124,7 @@ func First(db *gorm.DB, dest any, id uint) error {
 		return err
 	}
 	key := stmt.Schema.PrioritizedPrimaryField
-	if key == nil || !key.FieldType.ConvertibleTo(reflect.TypeFor[uint]()) || id > math.MaxInt64 || !CanCopy(to.Type()) {
+	if key == nil || !key.FieldType.ConvertibleTo(reflect.TypeFor[uint]()) || uint64(id) > math.MaxInt64 || !CanCopy(to.Type()) {
 		return lookup.First(db, dest, id)
 	}
 	others := func() []uint { return Listed(db, stmt.Schema.Table, id) }

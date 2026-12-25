@@ -11,7 +11,7 @@ import (
 // First is GORM's First, except that a missing row is not logged as an error.
 func First(q *gorm.DB, dest any, conds ...any) error {
 	for _, cond := range conds {
-		if id, ok := cond.(uint); ok && id > math.MaxInt64 {
+		if id, ok := cond.(uint); ok && uint64(id) > math.MaxInt64 {
 			return gorm.ErrRecordNotFound // PostgreSQL has no such number
 		}
 	}

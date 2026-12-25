@@ -2,9 +2,29 @@ package admin_test
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 )
+
+func TestATooLargeIDIsNoOtherPage(t *testing.T) {
+	env := newEnv(t)
+	tooLarge := uint64(1<<32) + uint64(homePageID(t, env)) // the home page for a system of 32 bits that cuts it off
+	if w := doRaw(t, env, "GET", fmt.Sprint("/admin/api/pages/", tooLarge), env.admin); w.Code != 404 && w.Code != 400 {
+		t.Errorf("page %d is answered with %d %s", tooLarge, w.Code, w.Body)
+	}
+}
+
+func TestAPageFarBehindTheEndIsEmpty(t *testing.T) {
+	env := newEnv(t)
+	homePageID(t, env)
+	for _, paging := range []string{"page=65537&per_page=65536", "page=32769&per_page=65536", "page=2147483647&per_page=2147483647", fmt.Sprintf("page=%d&per_page=1", math.MaxInt)} {
+		w := doRaw(t, env, "GET", "/admin/api/pages?flat=true&"+paging, env.admin)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"rows":[]`) {
+			t.Errorf("%s: %d %s", paging, w.Code, w.Body)
+		}
+	}
+}
 
 func TestOddNumbersInRequests(t *testing.T) {
 	env := newEnv(t)

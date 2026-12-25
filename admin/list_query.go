@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -27,18 +28,21 @@ func parseListPaging(r *http.Request) listPaging {
 	p := listPaging{Query: strings.TrimSpace(q.Get("q")), Page: 1}
 	if v := q.Get("page"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			p.Page = min(n, 1<<31)
+			p.Page = n
 		}
 	}
 	if v := q.Get("per_page"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			p.PerPage = min(n, 1<<31)
+			p.PerPage = n
 		} else {
 			p.PerPage = defaultPerPage
 		}
 	}
 	if p.Page > 1 && p.PerPage == 0 {
 		p.PerPage = defaultPerPage
+	}
+	if p.PerPage > 0 {
+		p.Page = min(p.Page-1, math.MaxInt/p.PerPage) + 1 // so that the rows before it can be counted
 	}
 	p.ID = parseID(q.Get("id"))
 	for _, part := range strings.Split(q.Get("exclude"), ",") {

@@ -98,6 +98,19 @@ func TestReferencesBecomeAddresses(t *testing.T) {
 	}
 }
 
+func TestAnIDThatIsTooLargeIsNoOtherID(t *testing.T) {
+	// 7 and 5 for a system of 32 bits that cuts them off
+	const stored = `<a href="page:4294967303">x</a><img src="image:4294967301">`
+	if got, err := HTML(library(), stored); err != nil || got != "x" {
+		t.Errorf("%s\nis %s (%v)", stored, got, err)
+	}
+	References(stored, func(kind string, id uint) {
+		if id == 7 || id == 5 {
+			t.Errorf("%s has %s %d in it", stored, kind, id)
+		}
+	})
+}
+
 func TestWords(t *testing.T) {
 	for stored, want := range map[string]string{
 		`<p>One</p><p>b<b>ol</b>d&nbsp;&amp; <a href="page:7">here</a></p>`: "One bold & here",

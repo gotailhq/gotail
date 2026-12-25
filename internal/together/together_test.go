@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"reflect"
 	"slices"
@@ -318,11 +319,11 @@ func BenchmarkCopy(b *testing.B) {
 
 func TestOneBadIDSpoilsNoOther(t *testing.T) {
 	db, _ := library(t, 2)
-	together.Note(db, "writers", []uint{1, 1 << 63, 2, 77})
+	together.Note(db, "writers", []uint{1, math.MaxUint, 2, 77})
 	if got := name(t, db, 1) + name(t, db, 2); got != "Writer 1Writer 2" {
 		t.Errorf("got %q", got)
 	}
-	for _, id := range []uint{0, 77, 1 << 63} {
+	for _, id := range []uint{0, 77, math.MaxUint} {
 		w := writer{Name: "as it was"}
 		if err := together.First(db, &w, id); !errors.Is(err, gorm.ErrRecordNotFound) || w.Name != "as it was" {
 			t.Errorf("writer %d: %v, %+v", id, err, w)

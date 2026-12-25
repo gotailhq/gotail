@@ -12,6 +12,7 @@ import (
 	"golang.org/x/net/html"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/lookup"
 	"gotail.org/internal/together"
 )
 
@@ -49,7 +50,7 @@ func Reference(address string) (kind string, id uint, rest string, ok bool) {
 	if parts == nil {
 		return "", 0, "", false
 	}
-	n, _ := strconv.ParseUint(parts[2], 10, 64)
+	n, _ := strconv.ParseUint(parts[2], 10, lookup.IDBits) // too large is the largest id, which nothing has
 	return parts[1], uint(n), parts[3], true
 }
 
@@ -57,7 +58,7 @@ func References(text string, add func(kind string, id uint)) {
 	for _, kind := range []string{"page", "document", "image"} {
 		for _, rest := range strings.Split(text, `="`+kind+":")[1:] {
 			digits := rest[:len(rest)-len(strings.TrimLeft(rest, "0123456789"))]
-			if id, err := strconv.ParseUint(digits, 10, 63); err == nil {
+			if id, err := strconv.ParseUint(digits, 10, lookup.IDBits); err == nil {
 				add(kind, uint(id))
 			}
 		}

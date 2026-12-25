@@ -4,10 +4,14 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 
 	"gorm.io/gorm/schema"
 )
+
+// IDBits is how large an id can be: databases have 63 bits for it, and a uint has 32 on some systems.
+const IDBits = min(63, strconv.IntSize)
 
 // Key is where GORM finds the primary key of a model, which is a whole number.
 type Key []int

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gotail.org/core/media"
+	"gotail.org/internal/lookup"
 )
 
 // H is a JSON object, the shape the API answers with.
@@ -114,10 +115,10 @@ func pathID(r *http.Request, name string) (uint, bool) {
 	return id, id != 0
 }
 
-// parseID reads the id of a row, or returns 0. SQLite would store one of more than 63 bits
-// as a fraction, and then fail to read the whole table.
+// parseID reads the id of a row, or returns 0. SQLite would store one of 64 bits as a
+// fraction, and then fail to read the whole table.
 func parseID(text string) uint {
-	n, err := strconv.ParseUint(strings.TrimSpace(text), 10, 63)
+	n, err := strconv.ParseUint(strings.TrimSpace(text), 10, lookup.IDBits)
 	if err != nil {
 		return 0
 	}

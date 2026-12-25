@@ -5,6 +5,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -99,5 +101,17 @@ func TestScriptsGoBeforeTheBundleAndStylesAfterIt(t *testing.T) {
 			t.Errorf("%s is at %d, and what goes before it at %d:\n%s", tag, at, last, got)
 		}
 		last = at
+	}
+}
+
+// An older Raspberry Pi has 32 bits, and a number that is too large for them does not compile.
+func TestItCompilesFor32BitSystems(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the first time this compiles everything for another system")
+	}
+	build := exec.Command("go", "build", "./...")
+	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH=arm", "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

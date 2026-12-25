@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-const startLock = 0x676f7461696c // "gotail"
+const startLock int64 = 0x676f7461696c // "gotail"
 
 // OneAtATime runs fn alone on a PostgreSQL database. A pool of one connection has none to lock.
 func OneAtATime(db *gorm.DB, fn func() error) error {
