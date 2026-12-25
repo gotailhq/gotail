@@ -730,6 +730,18 @@ func (s *structInstance) Validate() error {
 	return nil
 }
 
+func (s *structInstance) KeepValid() {
+	for _, f := range s.fields {
+		if raw, sent := s.vals[f.Name]; sent {
+			if part, ok := streamfield.ValidPart(f.Block, raw); ok {
+				s.vals[f.Name] = part
+			} else {
+				delete(s.vals, f.Name)
+			}
+		}
+	}
+}
+
 // RenderPublic puts each field but yes and no into an element with its name as the class.
 func (s *structInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
 	var out strings.Builder
@@ -847,6 +859,8 @@ func (s *streamInstance) Meta() streamfield.BlockMeta {
 func (s *streamInstance) Validate() error {
 	return streamfield.ValidateItems(s.allowed, s.items)
 }
+
+func (s *streamInstance) KeepValid() { s.items = streamfield.ValidItems(s.allowed, s.items) }
 
 func (s *streamInstance) decode(item streamfield.TypedBlock) (streamfield.Block, error) {
 	return streamfield.DecodeItem(s.allowed, item)

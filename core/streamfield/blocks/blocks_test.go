@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"html/template"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -681,4 +682,59 @@ func TestWordsOfAStream(t *testing.T) {
 			t.Errorf("the words are %q, want %q", got, want)
 		}
 	}
+}
+
+// A stream that is still being written can be shown without what cannot be saved yet.
+func TestKeepValidLeavesOutUnfinishedBlocks(t *testing.T) {
+	setup(t)
+	keepSection = blocks.RegisterStreamBlock("keep.section", blocks.URLBlock{}, blocks.BlockQuoteBlock{})
+	keepCard = blocks.RegisterStructBlock("keep.card",
+		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "link", Block: blocks.URLBlock{}},
+		blocks.StructField{Name: "inner", Block: keepSection})
+	const (
+		bad   = `{"type":"url","value":"javascript:alert(1)"}`
+		good  = `{"type":"url","value":"/ok"}`
+		quote = `{"type":"block_quote","value":{"content":"Hi","citation":""}}`
+		empty = `{"type":"block_quote","value":{"content":"","citation":""}}`
+	)
+	section := func(items string) string { return `{"type":"keep.section","value":{"items":[` + items + `]}}` }
+	card := func(fields string) string { return `{"type":"keep.card","value":{` + fields + `}}` }
+	for _, tc := range []struct{ given, want string }{
+		{empty + "," + quote, quote},
+		{bad + "," + good, good},
+		{`{"type":"boolean","value":true},{"type":"nobody.knows","value":1}`, ""}, // not allowed here
+		{section(bad + "," + good + `,{"type":"block_quote"}`), section(good)},
+		{section(`{"type":"boolean","value":true}`), section("")},
+		{card(`"title":"One","link":"javascript:alert(1)","more":5`), card(`"title":"One","more":5`)},
+		{card(`"title":"One","inner":{"items":[` + bad + "," + quote + `]}`), card(`"title":"One","inner":{"items":[` + quote + `]}`)},
+		{`{"type":"keep.card","value":"a text"},{"type":"keep.section","value":7}`, ""},
+	} {
+		var stream streamfield.Schema[keepBlocks]
+		if err := json.Unmarshal([]byte(`{"items":[`+tc.given+`]}`), &stream); err != nil {
+			t.Fatalf("%s: %v", tc.given, err)
+		}
+		stream.KeepValid()
+		got, err := json.Marshal(stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var is, should any
+		_ = json.Unmarshal(got, &is)
+		_ = json.Unmarshal([]byte(`{"items":[`+tc.want+`]}`), &should)
+		if !reflect.DeepEqual(is, should) {
+			t.Errorf("%s\nleaves %s\nwant   %s", tc.given, got, tc.want)
+		}
+		if err := stream.Validate(); err != nil {
+			t.Errorf("%s leaves what cannot be saved: %v", tc.given, err)
+		}
+	}
+}
+
+type keepBlocks struct{}
+
+var keepSection, keepCard streamfield.Block
+
+func (keepBlocks) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.URLBlock{}, keepSection, keepCard}
 }

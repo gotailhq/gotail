@@ -34,6 +34,49 @@ func ValidateItems(allowed []Block, items []TypedBlock) error {
 	return nil
 }
 
+// KeepValid leaves out the blocks that Validate refuses, such as one that has only just been
+// added. It is for showing a stream that somebody is still writing.
+func (s *Schema[T]) KeepValid() { s.Items = ValidItems(s.allowedBlocks(), s.Items) }
+
+// Unfinished is a block with others inside that can go on without the ones that are not valid.
+type Unfinished interface {
+	KeepValid()
+}
+
+// ValidItems is KeepValid for the items of any block that holds others.
+func ValidItems(allowed []Block, items []TypedBlock) []TypedBlock {
+	valid := make([]TypedBlock, 0, len(items))
+	for _, item := range items {
+		if declared, ok := blockOf(allowed, item.Type); ok {
+			if payload, ok := ValidPart(declared, item.Value); ok {
+				valid = append(valid, TypedBlock{Type: item.Type, Value: payload})
+			}
+		}
+	}
+	return valid
+}
+
+// ValidPart returns what is valid of a payload. ok is false when nothing of it can be shown.
+func ValidPart(declared Block, payload json.RawMessage) (part json.RawMessage, ok bool) {
+	b, err := Decode(declared, payload)
+	if err != nil {
+		return nil, false
+	}
+	if b.Validate() == nil {
+		return payload, true
+	}
+	unfinished, ok := b.(Unfinished)
+	if !ok {
+		return nil, false
+	}
+	unfinished.KeepValid()
+	if b.Validate() != nil {
+		return nil, false
+	}
+	part, err = json.Marshal(b)
+	return part, err == nil
+}
+
 // ValidatePayload checks a stored payload against the block that is declared for it.
 func ValidatePayload(declared Block, payload json.RawMessage) error {
 	b, err := Decode(declared, payload)
