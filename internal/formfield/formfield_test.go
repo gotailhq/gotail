@@ -3,10 +3,46 @@ package formfield_test
 import (
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 
+	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
 )
+
+type anyBlock struct{}
+
+func (anyBlock) Blocks() []streamfield.Block { return nil }
+
+type ownList struct{ streamfield.Schema[anyBlock] }
+
+// walk says which blocks it allows, but it is no Schema and holds more than blocks.
+type walk struct {
+	Title string
+	Items []streamfield.TypedBlock
+}
+
+func (walk) AllowedBlocks() []streamfield.Block { return nil }
+
+func TestOfTakesOnlyListsOfBlocks(t *testing.T) {
+	var names []string
+	for _, f := range formfield.Of(reflect.TypeFor[struct {
+		Body  streamfield.Schema[anyBlock]
+		Aside *streamfield.Schema[anyBlock]
+		Own   ownList
+		Tour  struct {
+			Title string
+			Items []string
+		}
+		Walk  walk
+		Place struct{ Name string }
+	}]()) {
+		names = append(names, f.Name)
+	}
+	if want := []string{"Body", "Aside", "Own"}; !slices.Equal(names, want) {
+		t.Errorf("a form has %v, want %v", names, want)
+	}
+}
 
 type label string
 

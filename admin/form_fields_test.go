@@ -3,6 +3,7 @@ package admin_test
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func (hidingPage) EditFields() []page.FieldGroup {
 	return []page.FieldGroup{{Fields: []string{"title", "headline"}}}
 }
 
-// fieldSettings has a field of every shape that the forms support, and two that they do not.
+// fieldSettings has a field of every shape that the forms support, and three that they do not.
 type fieldSettings struct {
 	ID     uint `gorm:"primaryKey"`
 	Name   string
@@ -44,9 +45,20 @@ type fieldSettings struct {
 	Day    time.Time  `json:"day" gotail:"date"`
 	Ends   *time.Time `json:"ends"`
 	Labels []string   `json:"labels" gorm:"serializer:json"`
+	Tour   tour       `json:"tour" gorm:"serializer:json"`
 	SharedFields
 	Scratch string `json:"scratch" gorm:"-"`
 	Listed  bool   `json:"listed" gorm:"default:true"`
+}
+
+// tour has Items, as a list of blocks has, but it is none.
+type tour struct {
+	Title string `json:"title"`
+	Items []stop `json:"items"`
+}
+
+type stop struct {
+	Name string `json:"name"`
 }
 
 type SharedFields struct {
@@ -171,7 +183,7 @@ func TestFormOffersOnlyFieldsItCanEdit(t *testing.T) {
 	env := newEnv(t)
 	_, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
 	vals := formValues(out)
-	for _, name := range []string{"labels", "scratch", "tagged,omitempty"} {
+	for _, name := range []string{"labels", "tour", "scratch", "tagged,omitempty"} {
 		if v, offered := vals[name]; offered {
 			t.Errorf("the form offers %q with the value %q", name, v)
 		}
@@ -180,6 +192,19 @@ func TestFormOffersOnlyFieldsItCanEdit(t *testing.T) {
 	env.db.Create(&fieldSettings{Name: "x", Labels: []string{"a"}, Size: 1, Opens: now, Starts: now, Day: now})
 	if row := saveFields(t, env, nil); len(row.Labels) != 1 {
 		t.Errorf("labels = %v after a save, want them kept", row.Labels)
+	}
+}
+
+func TestAStructWithItemsIsNoListOfBlocks(t *testing.T) {
+	env := newEnv(t)
+	now, harbour := time.Now(), tour{Title: "Harbour", Items: []stop{{"Pier"}}}
+	env.db.Create(&fieldSettings{Name: "x", Tour: harbour, Size: 1, Opens: now, Starts: now, Day: now})
+	body := map[string]string{"Name": "y", "tour": `{"items":[{"name":"Pier"}]}`} // what is left of it as a list of blocks
+	if w, _ := doJSON(t, env, "PUT", fieldSettingsURL, env.admin, body); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	if row := storedFields(t, env); row.Name != "y" || !reflect.DeepEqual(row.Tour, harbour) {
+		t.Errorf("stored %+v, want the tour as it was", row)
 	}
 }
 

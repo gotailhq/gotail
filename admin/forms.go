@@ -106,10 +106,8 @@ func modelFields(model any) []modelField {
 			fv.SnippetTable = zero.(snippetRef).SnippetTable()
 		case kindStream:
 			fv.AllowedBlocks = []streamfield.BlockView{}
-			if s, ok := zero.(streamfield.DescribableSchema); ok {
-				for _, b := range s.AllowedBlocks() {
-					fv.AllowedBlocks = append(fv.AllowedBlocks, streamfield.DescribeBlock(b))
-				}
+			for _, b := range zero.(streamfield.DescribableSchema).AllowedBlocks() {
+				fv.AllowedBlocks = append(fv.AllowedBlocks, streamfield.DescribeBlock(b))
 			}
 		}
 		out = append(out, modelField{FieldView: fv, GoName: f.Name})

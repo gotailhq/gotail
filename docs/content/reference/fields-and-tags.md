@@ -80,6 +80,10 @@ A list of blocks that editors put together. In a template: `{{.Body.HTML}}`. Whi
 
 ![Three blocks, two of them folded, and a button to add another.](pictures/fields/streamfield.webp)
 
+### Any other type
+
+A list or a struct of your own is not in the form, and saving leaves it as it is. GORM stores it with `gorm:"serializer:json"`.
+
 ## Struct tags
 
 A struct tag is the text in backticks behind a field. Several of them stand side by side, with a space in between:

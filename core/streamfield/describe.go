@@ -90,9 +90,10 @@ func ViewOf(b Block, kind string) BlockView {
 	}
 }
 
-// DescribableSchema is implemented by schemas that expose their allowed blocks.
+// DescribableSchema is any Schema, and any type that embeds one.
 type DescribableSchema interface {
 	AllowedBlocks() []Block
+	isSchema() // the admin would lose what another struct holds besides blocks
 }
 
 // ValidatableSchema is implemented by schemas that can validate a whole stream.

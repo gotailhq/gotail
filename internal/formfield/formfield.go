@@ -112,16 +112,12 @@ func editable(t reflect.Type) bool {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	return t.Kind() == reflect.String || t.Kind() == reflect.Bool || isNumber(t.Kind()) || t == timeType || IsStream(t)
+	return t.Kind() == reflect.String || t.Kind() == reflect.Bool || isNumber(t.Kind()) || t == timeType || isStream(t)
 }
 
-// IsStream reports whether t is a streamfield.Schema: a struct with an Items slice.
-func IsStream(t reflect.Type) bool {
-	if t.Kind() != reflect.Struct {
-		return false
-	}
-	items, ok := t.FieldByName("Items")
-	return ok && items.Type.Kind() == reflect.Slice
+// isStream reports whether t is a list of blocks: a streamfield.Schema, or a type that embeds one.
+func isStream(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.Implements(reflect.TypeFor[streamfield.DescribableSchema]())
 }
 
 func isNumber(k reflect.Kind) bool {

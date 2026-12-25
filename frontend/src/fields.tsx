@@ -135,18 +135,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
         </div>
       );
     case "stream":
-      if (field.allowed_blocks?.length) {
-        return labelled(<StreamField allowed={field.allowed_blocks} value={value} onChange={set} excludePageId={form.excludePageId} />);
-      }
-      // No block descriptions (unknown/custom field): fall back to raw JSON.
-      return withHint(
-        <TextField className="w-full" name={field.name} value={value} onChange={set}>
-          <Label>{labelText}</Label>
-          <TextArea rows={8} className="font-mono text-xs" />
-          <Description>Raw JSON — this field type has no editor description.</Description>
-          {help}
-        </TextField>
-      );
+      return labelled(<StreamField allowed={field.allowed_blocks ?? []} value={value} onChange={set} excludePageId={form.excludePageId} />);
     case "rich_text":
       return labelled(<RichTextEditor html={value} onChange={set} label={field.label} name={field.name} features={field.features} />);
     case "page":

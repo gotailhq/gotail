@@ -86,6 +86,8 @@ func (Schema[T]) AllowedBlocks() []Block {
 	return list.Blocks()
 }
 
+func (Schema[T]) isSchema() {}
+
 // Rewrite puts what fn returns in place of the payload of every block.
 func (s *Schema[T]) Rewrite(fn CanonicaliseFunc) {
 	allowed := s.AllowedBlocks()
