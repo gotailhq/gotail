@@ -25,7 +25,7 @@ Before a page, a snippet, a setting, a picture, a document or an account is writ
 
 `hooks.AfterSave(fn, models...)`
 
-After it was written, new or changed. For a page that is online this is the draft: visitors don't see it yet.
+After it was written, new or changed. For a page that is online this is the draft: visitors don't see it yet. When somebody discards a draft, your code gets the page as visitors see it.
 
 ### AfterDelete
 

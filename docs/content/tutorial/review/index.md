@@ -48,7 +48,7 @@ Yann may go on writing while his story is waiting. Then you are told that it has
 
 ## Who did what
 
-The last 50 saves of a page are in its **History**. Compare two of them, or bring an old one back. Who has changed what in the whole admin during the last seven days is in **Settings**, under **Audit log**. Both can go back further: see [RevisionMaxPerObject](../../reference/configuration.md#revisionmaxperobject) and [AuditRetentionDays](../../reference/configuration.md#auditretentiondays).
+The last 50 saves of a page are in its **History**. Compare two of them, or bring an old one back, also a draft that somebody has discarded. Who has changed what in the whole admin during the last seven days is in **Settings**, under **Audit log**. Both can go back further: see [RevisionMaxPerObject](../../reference/configuration.md#revisionmaxperobject) and [AuditRetentionDays](../../reference/configuration.md#auditretentiondays).
 
 ## What you have now
 

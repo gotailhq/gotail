@@ -12,7 +12,7 @@ import { usePreview } from "../preview/keeper";
 import { NoteDialog, ReviewBanner } from "../review";
 import type { Crumb, FieldView, PageRow, Review } from "../types";
 import { ButtonLink, ExternalButton, ExternalLink, ToggleAction } from "../buttons";
-import { ConfirmAction, UnsavedChangesDialog } from "../confirm";
+import { ConfirmAction, ConfirmDialog, UnsavedChangesDialog } from "../confirm";
 import { FormActionBar, FormSection, FormSkeleton } from "../form-layout";
 import { LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon } from "../icons";
@@ -51,6 +51,7 @@ export function PageEditPage() {
   const readOnly = !can(PERM.pageEdit);
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [discarding, setDiscarding] = useState<string>(); // the version that the question is about
   const [asking, setAsking] = useState<"submit" | "send-back" | null>(null);
   const words = useRef({ submit: { current: "" }, sendBack: { current: "" } });
   const [openTab, setOpenTab] = useState("");
@@ -155,6 +156,25 @@ export function PageEditPage() {
   const approve = () => act("approve", "Approved and published").catch(refused("Failed to approve"));
   const withdraw = () => act("withdraw", "Review withdrawn", {}, false).catch(refused("Failed to withdraw"));
 
+  // Unsaved edits are edits of the draft, so they go with it. The question says so.
+  async function discard() {
+    setBusy(true);
+    failure.clear();
+    try {
+      // A newer one may have come in below the question. Nobody has said yes to that.
+      await send(() => api.post(`/pages/${id}/discard?version=${discarding}`));
+      form.discard();
+      setBlamedTab("");
+    } catch (err) {
+      if (err instanceof Asked) return;
+      throw err;
+    } finally {
+      await invalidateApi("/pages", "/reviews"); // the published version is in the form then
+      setBusy(false);
+    }
+    toast("ok", "Draft discarded");
+  }
+
   async function del() {
     if (!data) return;
     await api.del(`/pages/${id}`);
@@ -176,6 +196,7 @@ export function PageEditPage() {
 
   const { page, fields, review } = data;
   const offersUnpublish = page.live && can(PERM.pageUnpublish);
+  const offersDiscard = !readOnly && page.live && !!page.has_unpublished_changes;
   const upToDate = page.live && !page.has_unpublished_changes && !form.dirty;
   const publishLabel = page.live ? "Publish changes" : "Publish";
   const maySubmit = !readOnly && review?.status !== "waiting" && !upToDate;
@@ -336,7 +357,7 @@ export function PageEditPage() {
             <Button type="button" isPending={busy} onPress={save}>
               Save draft
             </Button>
-            {(can(PERM.pagePublish) || offersUnpublish) && (
+            {(can(PERM.pagePublish) || offersUnpublish || offersDiscard) && (
               <Dropdown>
                 <Button
                   type="button"
@@ -366,6 +387,12 @@ export function PageEditPage() {
                       <Dropdown.Item id="submit" textValue="Submit for review" onAction={() => setAsking("submit")} className="flex flex-col items-start gap-1">
                         <Label>Submit for review</Label>
                         <Description>Somebody else looks at it before it is published.</Description>
+                      </Dropdown.Item>
+                    ) : null}
+                    {offersDiscard ? (
+                      <Dropdown.Item id="discard" textValue="Discard draft" onAction={() => setDiscarding(data.version)} className="flex flex-col items-start gap-1">
+                        <Label>Discard draft</Label>
+                        <Description>Goes back to the version that visitors see.</Description>
                       </Dropdown.Item>
                     ) : null}
                     {offersUnpublish ? (
@@ -406,8 +433,34 @@ export function PageEditPage() {
           note={`This is what publishing would change on the site.${form.dirty ? " Your unsaved edits are not in it." : ""}`}
           same="The saved draft is the same as the published page."
           onClose={() => setComparing(false)}
+          extra={
+            offersDiscard && (
+              <Button
+                variant="danger-soft"
+                onPress={() => {
+                  setComparing(false);
+                  setDiscarding(data.version);
+                }}
+              >
+                Discard draft
+              </Button>
+            )
+          }
         />
       )}
+      <ConfirmDialog
+        title="Discard the draft?"
+        body={
+          <>
+            The page goes back to the version that visitors see. The draft stays in the history{form.dirty && ", but your unsaved edits do not"}.
+            {review?.status === "waiting" && " Nobody has to review it any more."}
+          </>
+        }
+        confirmLabel="Discard draft"
+        isOpen={discarding !== undefined}
+        onOpenChange={() => setDiscarding(undefined)}
+        action={discard}
+      />
       {asking === "submit" && (
         <NoteDialog
           title="Submit for review?"

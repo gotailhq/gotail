@@ -194,6 +194,8 @@ Call it after `app.Setup()`. A story that is here already stays as it is, so it 
 
 A new page comes last in its section. `app.Pages().ReorderPage(ctx, story.GetBasePage(), 0)` puts it first.
 
+Once a page is online, `SavePage` keeps what you change as its draft. `Publish` puts that on the site, and `DiscardDraft` goes back to what visitors see.
+
 Snippets and settings have no such rules, so there you use GORM for everything. Afterwards, `app.ReloadSite()` shows the change to visitors at once, otherwise it takes up to a minute. And `app.Search().IndexSnippet(ctx, "authors", author.ID)` lets the search find an author that is new.
 
 ## Notice a change

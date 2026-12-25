@@ -1,7 +1,7 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { openAdmin } from "../../test/admin";
-import { answer } from "../../test/server";
+import { answer, superuser } from "../../test/server";
 
 const news = (headline: string) => ({
   page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: false, numchild: 0 },
@@ -39,4 +39,60 @@ it("asks about an edit also when a link is pressed in the same moment", async ()
   fireEvent.click(screen.getByRole("link", { name: "All pages" }));
   expect(await screen.findByRole("alertdialog", { name: "Unsaved changes" })).toBeInTheDocument();
   expect(headline).toHaveValue("New");
+});
+
+// live answers for a page that is online with a draft beside it, until that is discarded.
+function live(more = {}) {
+  let isDraft = true;
+  answer("get", "/pages/5", () => {
+    const { page, ...rest } = news(isDraft ? "Draft" : "Online");
+    return { ...rest, version: isDraft ? "2" : "1", page: { ...page, live: true, has_unpublished_changes: isDraft }, ...(isDraft && more) };
+  });
+  return answer("post", "/pages/5/discard", () => {
+    isDraft = false;
+    return { message: "Draft discarded" };
+  });
+}
+
+it("discarding a draft asks first, and brings the published version back", async () => {
+  const sent = live();
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByLabelText("Headline"), "!");
+  await user.click(screen.getByRole("button", { name: "Publishing actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Discard draft/ }));
+  const question = within(await screen.findByRole("alertdialog", { name: "Discard the draft?" }));
+  expect(question.getByText(/^The page goes back to the version that visitors see\./)).toHaveTextContent("The draft stays in the history, but your unsaved edits do not.");
+  expect(sent).toHaveLength(0);
+  await user.click(question.getByRole("button", { name: "Discard draft" }));
+  expect(await screen.findByText("Draft discarded")).toBeInTheDocument();
+  expect(sent.map((r) => r.query)).toEqual(["?version=2"]);
+  expect(screen.getByLabelText("Headline")).toHaveValue("Online");
+  expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Publishing actions" }));
+  await screen.findByRole("menuitem", { name: /^Unpublish/ });
+  expect(screen.queryByRole("menuitem", { name: /^Discard draft/ })).not.toBeInTheDocument();
+});
+
+it("what publishing would change can be discarded where it is shown", async () => {
+  const sent = live({ review: { status: "waiting", submitted_by: "Ines", submitted_at: "2026-12-01T09:00:00Z", own: true } });
+  answer("get", "/pages/5/revisions/diff", { changes: [{ label: "Headline", status: "changed", old: "Online", new: "Draft" }] });
+  const editor = { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit"] };
+  const user = await openAdmin("/pages/5", editor);
+  await user.click(await screen.findByRole("button", { name: "Unpublished changes" }));
+  await user.click(within(await screen.findByRole("dialog", { name: "Not published yet" })).getByRole("button", { name: "Discard draft" }));
+  const question = within(await screen.findByRole("alertdialog", { name: "Discard the draft?" }));
+  expect(question.getByText(/^The page goes back/)).toHaveTextContent("The draft stays in the history. Nobody has to review it any more.");
+  await user.click(question.getByRole("button", { name: "Discard draft" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(await screen.findByDisplayValue("Online")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Publishing actions" })).not.toBeInTheDocument(); // an editor has no other
+});
+
+it("somebody who may only look cannot discard a draft", async () => {
+  live();
+  answer("get", "/pages/5/revisions/diff", { changes: [] });
+  const user = await openAdmin("/pages/5", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:publish"] });
+  await user.click(await screen.findByRole("button", { name: "Unpublished changes" }));
+  await screen.findByRole("dialog", { name: "Not published yet" });
+  expect(screen.queryByRole("button", { name: "Discard draft" })).not.toBeInTheDocument();
 });

@@ -59,7 +59,7 @@ export function ChangeList({ changes }: { changes: Change[] }) {
 }
 
 // ChangesDialog shows the server's comparison at path, which since gives the older values to.
-export function ChangesDialog({ path, version, since, title, note, same, onClose, actions }: {
+export function ChangesDialog({ path, version, since, title, note, same, onClose, extra, actions }: {
   path: string;
   version?: string;
   since?: Record<string, string>;
@@ -67,6 +67,7 @@ export function ChangesDialog({ path, version, since, title, note, same, onClose
   note?: ReactNode;
   same: string;
   onClose: () => void;
+  extra?: ReactNode; // a button beside Close
   actions?: (changes?: Change[]) => ReactNode;
 }) {
   const { data, error } = useQuery<{ changes: Change[] }>({ queryKey: [...apiKey(path), version, since], queryFn: () => (since ? api.post(path, since) : api.get(path)), staleTime: 0, gcTime: 0 });
@@ -88,6 +89,7 @@ export function ChangesDialog({ path, version, since, title, note, same, onClose
               {changes && changes.length > 0 && <ChangeList changes={changes} />}
             </Modal.Body>
             <Modal.Footer>
+              {extra}
               <Button variant={actions ? "ghost" : "primary"} className={actions && "max-sm:hidden"} onPress={onClose}>
                 {actions ? "Cancel" : "Close"}
               </Button>

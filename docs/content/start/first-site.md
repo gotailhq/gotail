@@ -38,7 +38,7 @@ Open it, fill in the form, and sign in. From now on the admin is at [localhost:8
 
 Your site already has a home page. Look at it at [localhost:8080](http://localhost:8080/), then change it: in the admin, open **Pages**, choose **Home** and give it another title. Then open the little menu beside **Save draft** and choose **Publish changes**. Reload the site, and there it is.
 
-**Save draft** keeps a change in the admin until you publish it. Until then, visitors see the page as it was.
+**Save draft** keeps a change in the admin until you publish it. Until then, visitors see the page as it was. And if you change your mind, **Discard draft** in the same menu takes the page back to that version.
 
 ## What is in the folder
 
