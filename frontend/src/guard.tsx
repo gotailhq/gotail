@@ -14,6 +14,7 @@ const reasons: Record<string, string> = {
   "page:view": "viewing the page tree",
   "snippet:view": "viewing snippets",
   "media:view": "browsing the image and document libraries",
+  "page:delete": "deleting pages, images, documents or snippets",
   "user:manage": "managing accounts",
   "settings:view": "opening settings",
   "audit:view": "reading the audit log",

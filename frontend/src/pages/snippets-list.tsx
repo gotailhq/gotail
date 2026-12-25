@@ -7,9 +7,9 @@ import { useDocumentTitle } from "../hooks";
 import { PlusIcon, SnippetIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
-import { toast } from "../toast";
 import { ButtonLink, TextLink } from "../buttons";
 import { DeleteAction } from "../confirm";
+import { toastDeleted, TrashLink, WhatHappens, type Trashed } from "../trash";
 import { EmptyState, FailureBanner, PageHeader } from "../ui";
 
 type Row = { id: number; cells: string[] };
@@ -26,8 +26,8 @@ export function SnippetsListPage() {
   useDocumentTitle(name);
 
   async function remove(row: Row) {
-    await api.del(`${path}/${row.id}`);
-    toast("ok", "Entry deleted");
+    const gone = await api.del<Trashed>(`${path}/${row.id}`);
+    toastDeleted("Entry deleted", [gone], "/snippets");
     await invalidateApi("/snippets");
   }
 
@@ -46,6 +46,7 @@ export function SnippetsListPage() {
         description={data?.description || (hasPages ? "Used on any number of pages. A change shows on all of them." : undefined)}
         crumbs={type && !type.direct ? [{ label: "Snippets", url: "/snippets" }, { label: name }] : undefined}
       >
+        <TrashLink kind={`snippet:${table}`} perm={PERM.snippetDelete} />
         {newEntry}
       </PageHeader>
       <FailureBanner failure={failure} retry={list.refetch} />
@@ -86,9 +87,7 @@ export function SnippetsListPage() {
                   <DeleteAction
                     title="Delete this entry?"
                     body={
-                      <>
-                        <strong>{nameOf(r)}</strong> will be removed. Pages that show it will lose it. This cannot be undone.
-                      </>
+                      <WhatHappens name={nameOf(r)}>{hasPages && "Pages that show it lose it."}</WhatHappens>
                     }
                     action={() => remove(r)}
                   />

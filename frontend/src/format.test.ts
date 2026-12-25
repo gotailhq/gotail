@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  daysLeft,
   fileSize,
   formatDateTime,
   humanizeContentType,
@@ -105,4 +106,17 @@ it.each([
   [5000 * 1024 ** 3, "5000 GB"],
 ])("%d bytes read as %s", (bytes, size) => {
   expect(fileSize(bytes)).toBe(size);
+});
+
+it.each([
+  [30 * 24 - 0.1, "30 days"], // deleted a moment ago
+  [30 * 24 - 2, "29 days"],
+  [46.9, "1 day"],
+  [24, "1 day"],
+  [23.5, "less than a day"],
+  [-5, "less than a day"], // the server cleans up once a day
+])("daysLeft of %d hours is %s", (hours, want) => {
+  vi.useFakeTimers({ now: new Date("2026-09-19T12:00:00Z") });
+  expect(daysLeft(new Date(Date.now() + hours * 3_600_000).toISOString())).toBe(want);
+  vi.useRealTimers();
 });

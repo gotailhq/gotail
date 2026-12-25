@@ -28,6 +28,7 @@ import { SitesListPage } from "./pages/sites-list";
 import { SnippetFormPage } from "./pages/snippet-form";
 import { SnippetsIndexPage } from "./pages/snippets-index";
 import { SnippetsListPage } from "./pages/snippets-list";
+import { TrashPage } from "./pages/trash";
 import { UserDetailPage } from "./pages/user-detail";
 import { UserFormPage } from "./pages/user-form";
 import { UsersListPage } from "./pages/users-list";
@@ -96,6 +97,7 @@ export const router = createBrowserRouter(
             { path: "settings/redirects/new", element: gate(PERM.settingsEdit, <RedirectFormPage />) },
             { path: "settings/redirects/:id", element: gate(PERM.settingsView, <RedirectFormPage />) },
             { path: "settings/:table", element: gate(PERM.settingsView, <SettingFormPage />) },
+            { path: "trash", element: <TrashPage /> }, // it checks the permissions of what is in it
             { path: "audit", element: gate(PERM.auditView, <AuditLogPage />) },
             { path: "*", element: <ExtensionRoute /> },
           ],

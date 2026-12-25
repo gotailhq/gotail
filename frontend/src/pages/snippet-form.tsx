@@ -1,14 +1,16 @@
 import { useParams } from "react-router-dom";
-import { PERM, useCan } from "../auth";
+import { PERM, useAuth, useCan } from "../auth";
 import { useSnippetTypes } from "../blocks/chooserdata";
 import { HistoryIcon, PlusIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { Crumb, FieldView } from "../types";
 import { ButtonLink } from "../buttons";
+import { WhatHappens } from "../trash";
 
 export function SnippetFormPage() {
   const { table = "", id } = useParams();
   const can = useCan();
+  const { hasPages } = useAuth();
   const list = `/snippets/${table}`;
   const type = useSnippetTypes().find((t) => t.table === table);
   const record = useRecordForm<{ title?: string; type_name: string; fields: FieldView[] }, { id: number }>({
@@ -48,9 +50,7 @@ export function SnippetFormPage() {
       }
       deletionWarning={
         can(PERM.snippetDelete) && (
-          <>
-            <strong>{title}</strong> will be removed. Pages that show it will lose it. This cannot be undone.
-          </>
+          <WhatHappens name={title}>{hasPages && "Pages that show it lose it."}</WhatHappens>
         )
       }
     />

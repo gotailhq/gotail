@@ -86,7 +86,8 @@ for (const width of [360, 768, 1024]) {
     await cms.page({ title: "The keeper of the north pier light has retired" });
     await cms.snippet("movies", { Name: "The Umbrellas of Cherbourg" });
     await cms.send("POST", "/users", { email: `somebody.with-a-long-name.${width}@example.com`, password: "secret123", role: "viewer", is_active: "1" });
-    for (const path of ["", "pages", "snippets", "snippets/movies", "users", "settings/groups", "settings/sites", "audit"]) {
+    await cms.send("DELETE", await cms.page({ title: "The keeper of the south pier light has retired, too" }));
+    for (const path of ["", "trash", "pages", "snippets", "snippets/movies", "users", "settings/groups", "settings/sites", "audit"]) {
       await page.goto(`./${path}`);
       await expect(page.locator("tbody tr").first(), path).toBeVisible();
       await expect(page.locator("table[aria-busy=true]"), path).toHaveCount(0);

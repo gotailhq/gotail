@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useSettingTypes } from "../blocks/chooserdata";
 import { CardGrid, LinkCard, typeIcon } from "../cards";
 import { useDocumentTitle, useFailure } from "../hooks";
-import { GlobeIcon, GroupsIcon, HistoryIcon, LinkIcon, SettingsIcon } from "../icons";
+import { GlobeIcon, GroupsIcon, HistoryIcon, LinkIcon, SettingsIcon, TrashIcon } from "../icons";
 import { useApiQuery } from "../query";
 import { FailureBanner, PageHeader } from "../ui";
 
@@ -10,6 +10,7 @@ const SECTIONS: [name: string, to: string, title: string, icon: ReactNode, text:
   ["sites", "/settings/sites", "Sites", <GlobeIcon className="size-4" />, "Which address shows which part of the page tree."],
   ["groups", "/settings/groups", "Groups", <GroupsIcon className="size-4" />, "What the accounts of the team may open and change."],
   ["redirects", "/settings/redirects", "Redirects", <LinkIcon className="size-4" />, "Old addresses, and where their visitors are sent now."],
+  ["trash", "/trash", "Trash bin", <TrashIcon className="size-4" />, "What was deleted, and can still be restored."],
   ["audit", "/audit", "Audit log", <HistoryIcon className="size-4" />, "Who changed what in the admin, and when."],
 ];
 

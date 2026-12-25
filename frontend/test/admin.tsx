@@ -5,9 +5,9 @@ import type { User } from "../src/auth";
 import { router } from "../src/router";
 import { signedIn } from "./server";
 
-// openAdmin shows the whole admin at a path, to user or to a superuser.
-export async function openAdmin(path: string, user?: User | null | "away") {
-  signedIn(user);
+// openAdmin shows the whole admin at a path, to user or to a superuser. more is what else /me answers.
+export async function openAdmin(path: string, user?: User | null | "away", more = {}) {
+  signedIn(user, more);
   await act(() => router.navigate(path));
   render(<App />);
   return userEvent.setup();

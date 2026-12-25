@@ -20,6 +20,7 @@ import { ButtonLink, ExternalLink, IconLink, TextLink } from "../buttons";
 import { ConfirmDialog } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus } from "../ui";
 import { Tick } from "../form-layout";
+import { toastDeleted, TrashLink, WhatHappens } from "../trash";
 import { openOrder, PagesOrder } from "./pages-order";
 
 type ListData = { rows: PageRow[]; total: number; takes_pages?: boolean; crumbs?: Crumb[] };
@@ -79,6 +80,7 @@ function PagesLevel({ section }: { section: string }) {
   return (
     <div>
       <PageHeader title={title} description={section ? undefined : "The pages of the site, as a tree."} crumbs={crumbs.length > 1 ? crumbs : undefined}>
+        <TrashLink kind="page" perm={PERM.pageDelete} />
         {section && (
           <ButtonLink to={`/pages/${section}`} variant="outline" icon={mayEdit ? <PencilIcon className="size-4" /> : <EyeIcon className="size-4" />}>
             {mayEdit ? "Edit this page" : "Open this page"}
@@ -119,7 +121,7 @@ function PagesLevel({ section }: { section: string }) {
   );
 }
 
-type BulkResult = { id: number; title: string; ok: boolean; error?: string };
+type BulkResult = { id: number; title: string; ok: boolean; error?: string; trashed?: number };
 
 const DONE: Record<string, string> = { publish: "published", unpublish: "unpublished", delete: "deleted", move: "moved" };
 
@@ -163,7 +165,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       const failed = report(results);
       const done = results.length - failed.length;
       await invalidateApi("/pages");
-      if (done > 0) toast("ok", `${count(done, "page")} ${DONE[action]}`);
+      if (done > 0) toastDeleted(`${count(done, "page")} ${DONE[action]}`, results, "/pages");
       if (failed.length > 0) toast("err", `${count(failed.length, "page")} could not be ${DONE[action]}`);
       return failed.length === 0;
     } catch (e) {
@@ -359,9 +361,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       <ConfirmDialog
         title={`Delete ${count(inDialog.length, "page")}?`}
         body={
-          <>
-            <strong>{andList(inDialog.map((p) => p.title || "(untitled)"), 5)}</strong> will be removed from the site, with everything below {inDialog.length === 1 ? "it" : "them"}. This cannot be undone.
-          </>
+          <WhatHappens name={andList(inDialog.map((p) => p.title || "(untitled)"), 5)} isMany={inDialog.length !== 1} withPages />
         }
         confirmLabel="Delete"
         isOpen={deleting}
@@ -401,13 +401,19 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
 }
 
 // MoveDialog asks where the pages go. It leaves out the pages and everything below them.
-function MoveDialog({
+export function MoveDialog({
   pages,
+  heading = `Move ${count(pages.length, "page")}`,
+  intro,
+  actionLabel = "Move here",
   busy,
   onClose,
   onMove,
 }: {
-  pages: PageRow[];
+  pages: Pick<PageRow, "id" | "type" | "type_label">[];
+  heading?: string;
+  intro?: string;
+  actionLabel?: string;
   busy: boolean;
   onClose: () => void;
   onMove: (parent: number) => Promise<boolean>;
@@ -420,8 +426,9 @@ function MoveDialog({
       open
       onOpenChange={onClose}
       noun="page"
-      heading={`Move ${count(pages.length, "page")}`}
-      actionLabel="Move here"
+      heading={heading}
+      toolbar={intro && <MutedText>{intro}</MutedText>}
+      actionLabel={actionLabel}
       actionPending={busy}
       list={{
         path: (q, page) => pagesPath(q, page, only),

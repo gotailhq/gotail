@@ -25,6 +25,7 @@ import { Slot } from "../extension-hosts";
 import type { FormScope } from "../actions";
 import { FormActions, ScopedForm } from "../action-buttons";
 import { SEE_ONLY } from "../record-form";
+import { toastDeleted, WhatHappens, type Trashed } from "../trash";
 
 type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null; preview: boolean; published: string | null };
 
@@ -177,8 +178,8 @@ export function PageEditPage() {
 
   async function del() {
     if (!data) return;
-    await api.del(`/pages/${id}`);
-    toast("ok", "Page deleted");
+    const gone = await api.del<Trashed>(`/pages/${id}`);
+    toastDeleted("Page deleted", [gone], "/pages");
     guard.allow();
     forgetApi(`/pages/${id}`);
     void invalidateApi("/pages");
@@ -328,11 +329,7 @@ export function PageEditPage() {
           can(PERM.pageDelete) && (
             <ConfirmAction
               title="Delete this page?"
-              body={
-                <>
-                  <strong>{title}</strong> {page.numchild > 0 && "and everything below it "}will be removed from the site. This cannot be undone.
-                </>
-              }
+              body={<WhatHappens name={title} withPages={page.numchild > 0} />}
               confirmLabel="Delete page"
               action={del}
             />

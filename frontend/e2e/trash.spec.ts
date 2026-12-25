@@ -1,0 +1,151 @@
+import { expect, test, type CMS } from "./site";
+
+const idOf = (path: string) => Number(path.split("/").at(-1));
+
+const trashed = async (cms: CMS) => (await cms.send("GET", "/trash")).rows.map((row: { title: string }) => row.title);
+
+test("a deleted page comes back with Undo, together with the pages below it", async ({ page, cms }) => {
+  const section = await cms.page({ title: "Harbour" }, "2");
+  const below = await cms.page({ title: "Lighthouse" }, String(idOf(section)));
+  await cms.send("POST", `${section}/publish`);
+  await page.goto(`.${section}`);
+  await page.getByRole("button", { name: "Delete" }).click();
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText("Harbour goes to the trash bin, with everything below it. It can be restored for 30 days.");
+  await question.getByRole("button", { name: "Delete page" }).click();
+  await expect(page).toHaveURL(/pages\?section=2$/);
+  await expect(page.getByText("0 pages")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Harbour" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("It is back")).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Harbour" })).toContainText("Published");
+  expect(await cms.field(below, "title")).toBe("Lighthouse");
+  expect(await trashed(cms)).toEqual([]);
+});
+
+test("an image in the trash cannot be seen any more, and is at its address again when it is restored", async ({ page, cms, request, site }) => {
+  const path = await cms.image("quay.png");
+  const file = site.url + (await cms.send("GET", path)).image.file_url;
+  await page.goto("./media");
+  const card = page.getByRole("list", { name: "Images" }).getByRole("listitem").filter({ hasText: "quay" });
+  await card.hover();
+  await card.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await expect(card).toHaveCount(0);
+  expect((await request.get(file)).status()).toBe(404);
+
+  await page.getByRole("button", { name: "Trash bin" }).click();
+  await expect(page).toHaveURL(/trash\?kind=image$/);
+  await expect(page.getByRole("row").filter({ hasText: "quay.png" })).toContainText("30 days");
+  await page.getByRole("button", { name: "Restore quay.png" }).click();
+  await expect(page.getByText("Image restored")).toBeVisible();
+  await expect(page.getByText("The trash bin is empty")).toBeVisible();
+  expect((await request.get(file)).status()).toBe(200);
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("quay.png");
+});
+
+test("of two people at the trash, the second hears that the first was faster", async ({ page, cms }) => {
+  for (const name of ["Alien", "Brazil"]) await cms.send("DELETE", await cms.snippet("movies", { Name: name }));
+  await page.goto("./trash");
+  await expect(page.getByText("2 things")).toBeVisible();
+  const [brazil] = (await cms.send("GET", "/trash")).rows;
+  await cms.send("POST", `/trash/${brazil.id}/restore`, {});
+  await cms.send("DELETE", await cms.snippet("movies", { Name: "Casablanca" }));
+
+  await page.getByRole("button", { name: "Restore Brazil" }).click();
+  await expect(page.getByText("This is not in the trash bin any more.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore Brazil" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Restore Casablanca" })).toBeVisible();
+
+  await cms.send("DELETE", await cms.snippet("movies", { Name: "Diva" }));
+  await page.getByRole("button", { name: "Empty trash bin" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Empty trash bin" }).click();
+  await expect(page.getByText("2 things deleted for good")).toBeVisible();
+  expect(await trashed(cms)).toEqual(["Diva"]);
+});
+
+test("a page whose parent is gone gets a new place", async ({ page, cms }) => {
+  const section = await cms.page({ title: "Old section" }, "2");
+  const child = await cms.page({ title: "Orphan" }, String(idOf(section)));
+  await cms.page({ title: "New section" }, "2");
+  await cms.send("DELETE", child);
+  await cms.send("DELETE", section);
+  await page.goto("./trash");
+  await page.getByRole("button", { name: "Restore Orphan" }).click();
+  const dialog = page.getByRole("dialog", { name: "Where should “Orphan” go?" });
+  await dialog.getByRole("button", { name: "Open Home" }).click();
+  await dialog.getByRole("button", { name: "New section", exact: true }).click();
+  await dialog.getByRole("button", { name: "Restore here" }).click();
+  await expect(page.getByText("Page restored")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  const { crumbs } = await cms.send("GET", child);
+  expect(crumbs.map((c: { label: string }) => c.label)).toEqual(["Pages", "Home", "New section", "Orphan"]);
+});
+
+test("Undo brings back what it can, and says what is not as before", async ({ page, cms }) => {
+  const paths: string[] = [];
+  for (const title of ["Harbour", "Pier", "Quay"]) paths.push(await cms.page({ title, slug: title.toLowerCase() }, "2"));
+  await page.goto("./pages?section=2");
+  for (const title of ["Harbour", "Pier", "Quay"]) await page.getByRole("checkbox", { name: `Select ${title}` }).check({ force: true });
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  const { rows } = await cms.send("GET", "/trash");
+  await cms.send("DELETE", `/trash/${rows.find((row: { title: string }) => row.title === "Quay").id}`);
+  await cms.page({ title: "Pier", slug: "pier" }, "2");
+  await undo.click();
+  await expect(page.getByText("2 of 3 came back. 1 address had to change, because another page has the old one by now: “pier-2”. “Quay”: This is not in the trash bin any more.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Harbour" })).toBeVisible();
+  expect(await trashed(cms)).toEqual([]);
+});
+
+test("the trash works with the keyboard alone", async ({ page, cms }) => {
+  await cms.send("DELETE", await cms.snippet("movies", { Name: "Alien" }));
+  await cms.send("DELETE", await cms.snippet("movies", { Name: "Brazil" }));
+  await page.goto("./trash");
+  await page.getByRole("button", { name: "Restore Brazil" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Entry restored")).toBeVisible();
+  await page.getByRole("button", { name: "Delete for good" }).focus();
+  await page.keyboard.press("Enter");
+  const question = page.getByRole("alertdialog", { name: "Delete it for good?" });
+  await expect(question).toContainText("Alien will be gone. This cannot be undone.");
+  await question.getByRole("button", { name: "Delete for good" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("The trash bin is empty")).toBeVisible();
+});
+
+test("an editor who may not open the settings gets to the trash from a list", async ({ browser, cms, site }) => {
+  await cms.send("POST", "/users", { email: "yann@example.com", password: "secret123", role: "editor", is_active: "1" });
+  const context = await browser.newContext({ baseURL: `${site.url}/admin/`, storageState: await site.signIn("yann@example.com") });
+  const page = await context.newPage();
+  await page.goto("./snippets/movies");
+  await page.getByRole("button", { name: "Trash bin" }).click();
+  await expect(page.getByText("The trash bin is empty")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await context.close();
+});
+
+test.describe("without a trash", () => {
+  test.use({ siteFlags: ["-no-trash"] });
+
+  test("things are deleted right away, and the question says so", async ({ page, cms }) => {
+    await cms.snippet("movies", { Name: "Alien" });
+    await page.goto("./snippets/movies");
+    await expect(page.getByRole("button", { name: "Trash bin" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Delete" }).click();
+    const question = page.getByRole("alertdialog");
+    await expect(question).toContainText("Alien will be deleted. Pages that show it lose it. This cannot be undone.");
+    await question.getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByText("Entry deleted")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    await page.goto("./settings");
+    await expect(page.getByRole("link", { name: /^Audit log/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Trash/ })).toHaveCount(0);
+    await page.goto("./trash");
+    await expect(page.getByText("We could not find this page")).toBeVisible();
+  });
+});

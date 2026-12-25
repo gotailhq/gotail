@@ -164,6 +164,7 @@ func front(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	noAudit := flag.Bool("no-audit", false, "turn the audit log off")
+	noTrash := flag.Bool("no-trash", false, "delete everything right away")
 	empty := flag.Bool("empty", false, "create no superuser")
 	branded := flag.Bool("brand", false, "give the admin a name and a logo of its own")
 	templates := flag.Bool("templates", false, "give the articles a template")
@@ -194,6 +195,7 @@ func main() {
 		SecretKey:    "a secret key that only the browser tests use",
 		MediaDir:     filepath.Join(dir, "media"),
 		DisableAudit: *noAudit,
+		DisableTrash: *noTrash,
 	})
 	check(err)
 	streamfield.RegisterBlock(anySnippet{})

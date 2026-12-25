@@ -8,6 +8,7 @@ import { ExternalLinkIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { MediaDetailData, MediaImage } from "../types";
 import { IconAction } from "../buttons";
+import { WhatHappens } from "../trash";
 import { MutedText, SectionTitle } from "../ui";
 
 // The editable fields include those that the project's Config.ImageModel adds.
@@ -37,10 +38,7 @@ export function MediaDetailPage() {
       aside={image && <Preview image={image} form={record.form} />}
       deletionWarning={
         can(PERM.mediaDelete) && (
-          <>
-            <strong>{title}</strong> will be removed from the library, along with its thumbnails. Pages and blocks that reference it will
-            lose the image.
-          </>
+          <WhatHappens name={title}>Pages that show it lose it.</WhatHappens>
         )
       }
     />

@@ -14,6 +14,7 @@ import { useSaveShortcut, useUnsavedChanges } from "./unsaved";
 import { Asked, OthersNotice, useShared } from "./parallel";
 import { forgetApi, invalidateApi } from "./query";
 import { toast } from "./toast";
+import { toastDeleted, type Trashed } from "./trash";
 import type { Crumb, FieldView } from "./types";
 import { ButtonLink } from "./buttons";
 import { ConfirmAction, UnsavedChangesDialog } from "./confirm";
@@ -112,8 +113,8 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   useSaveShortcut(save, busy, hasEdits);
 
   async function remove() {
-    await api.del(path);
-    toast("ok", `The ${noun} was deleted`);
+    const gone = await api.del<Trashed>(path);
+    toastDeleted(`The ${noun} was deleted`, [gone], ...invalidates);
     guard.allow();
     forgetApi(path);
     void invalidateApi(...invalidates);

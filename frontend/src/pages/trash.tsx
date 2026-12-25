@@ -1,0 +1,217 @@
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Button, Select } from "@heroui/react";
+import { ApiError, api } from "../api";
+import { PERM, useAuth, useCan } from "../auth";
+import { ConfirmDialog, DeleteAction } from "../confirm";
+import { SelectList } from "../form-layout";
+import { count, daysLeft, formatDateTime } from "../format";
+import { ForbiddenPage } from "../guard";
+import { reasonOf, useDocumentTitle } from "../hooks";
+import { TrashIcon } from "../icons";
+import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
+import { invalidateApi } from "../query";
+import { toast } from "../toast";
+import { restore, TRASH_PERMS, wordsFor } from "../trash";
+import { EmptyState, FailureBanner, MutedText, PageHeader, When } from "../ui";
+import { NotFoundPage } from "./not-found";
+import { MoveDialog } from "./pages-list";
+
+// One deleted thing (Go: trashRow in internal/admin/api_trash.go).
+type TrashRow = {
+  id: number;
+  kind: string; // "page", "image", "document" or "snippet:authors"
+  kind_label: string;
+  type?: string; // of a page
+  type_label?: string;
+  title: string;
+  below?: number; // how many pages went with a page
+  deleted_by?: string;
+  deleted_at: string;
+  until?: string;
+  may_delete: boolean; // for good
+};
+
+type TrashData = {
+  rows: TrashRow[];
+  total: number;
+  kinds: { value: string; label: string }[];
+  all: number; // whatever the search
+  may_delete: number; // how many of them one can delete for good, up to the newest
+  newest: number;
+};
+
+const EVERY = "every";
+
+export function TrashPage() {
+  const can = useCan();
+  const { trashDays } = useAuth();
+  if (trashDays === 0) return <NotFoundPage />; // it is switched off
+  if (!TRASH_PERMS.some((perm) => can(perm))) return <ForbiddenPage perm={PERM.pageDelete} />;
+  return <Trash trashDays={trashDays} />;
+}
+
+function Trash({ trashDays }: { trashDays: number }) {
+  useDocumentTitle("Trash bin");
+  const crumbs = useCan()(PERM.settingsView) ? [{ label: "Settings", url: "/settings" }, { label: "Trash bin" }] : undefined;
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const kind = params.get("kind") ?? EVERY;
+  const list = useSearchList<TrashData>("/trash", "the trash", { filters: kind === EVERY ? {} : { kind }, staleTime: 0 });
+  const { data, failure, q } = list;
+  const [busy, setBusy] = useState(0);
+  const [homeless, setHomeless] = useState<TrashRow | null>(null);
+  const [emptying, setEmptying] = useState(false);
+
+  const nameOf = (row: TrashRow) => row.title || "(untitled)";
+  const everyList = () => invalidateApi("/trash", "/pages", "/media", "/documents", "/snippets");
+
+  // bringBack answers whether it worked. A page without its place gets the dialog that asks for a new one.
+  async function bringBack(row: TrashRow, parent?: number): Promise<boolean> {
+    setBusy(row.id);
+    try {
+      const back = await restore(row.id, parent);
+      toast("ok", wordsFor(`${row.kind.startsWith("snippet:") ? "Entry" : row.kind_label} restored`, back), { action: { label: "Open", run: () => nav(back.url) } });
+      return true;
+    } catch (err) {
+      if (parent === undefined && err instanceof ApiError && err.fields.includes("parent")) setHomeless(row);
+      else toast("err", reasonOf(err, "It could not be restored"));
+      return false;
+    } finally {
+      await everyList();
+      setBusy(0);
+    }
+  }
+
+  async function deleteForGood(row: TrashRow) {
+    await api.del(`/trash/${row.id}`);
+    toast("ok", "Deleted for good");
+    await invalidateApi("/trash");
+  }
+
+  async function empty() {
+    const { deleted } = await api.post<{ deleted: number }>("/trash/empty", { newest: data?.newest });
+    toast("ok", `${count(deleted, "thing")} deleted for good`);
+    await invalidateApi("/trash");
+  }
+
+  function showKind(next: string) {
+    setParams(
+      (now) => {
+        now.delete("page");
+        if (next === EVERY) now.delete("kind");
+        else now.set("kind", next);
+        return now;
+      },
+      { replace: true }
+    );
+  }
+
+  const isNarrowed = !!q || kind !== EVERY;
+  const { all, may_delete: mine } = data ?? { all: 0, may_delete: 0 };
+  return (
+    <div>
+      <PageHeader
+        title="Trash bin"
+        description={`Deleted things stay here ${trashDays > 0 ? `for ${count(trashDays, "day")}. After that they are gone for good.` : "until somebody empties the trash bin."}`}
+        crumbs={crumbs}
+      >
+        {mine > 0 && (
+          <Button size="sm" variant="danger-soft" onPress={() => setEmptying(true)}>
+            <TrashIcon className="size-4" />
+            Empty trash bin
+          </Button>
+        )}
+      </PageHeader>
+      <FailureBanner failure={failure} retry={list.refetch} />
+      {data && all === 0 ? (
+        <EmptyState icon={<TrashIcon className="size-5" />} title="The trash bin is empty" description="What you delete goes here first, so that you can restore it." />
+      ) : (
+        <>
+          <ListSearch list={list} placeholder="Search by title" noun="thing">
+            <Select aria-label="Kind" className="w-52" value={kind} onChange={(v) => showKind(String(v ?? EVERY))}>
+              <SelectList options={[{ value: EVERY, label: "Every kind" }, ...(data?.kinds ?? [])]} />
+            </Select>
+          </ListSearch>
+          <ListTable
+            label="Trash bin"
+            rows={data?.rows}
+            error={list.error}
+            id={(row) => row.id}
+            nothing={q ? `Nothing in the trash bin matches “${q}”.` : isNarrowed ? "Nothing of this kind is in the trash bin." : undefined}
+            columns={[
+              {
+                title: "Title",
+                cell: (row) => (
+                  <>
+                    <span className="font-medium [overflow-wrap:anywhere]">{nameOf(row)}</span>
+                    {!!row.below && <MutedText className="block text-xs">with {count(row.below, "page")} below it</MutedText>}
+                  </>
+                ),
+              },
+              {
+                title: "Kind",
+                className: "text-muted",
+                cell: (row) => row.type_label ?? row.kind_label,
+              },
+              { title: "Deleted", className: "whitespace-nowrap text-muted", cell: (row) => <When at={row.deleted_at} /> },
+              { title: "By", className: "whitespace-nowrap text-muted", cell: (row) => row.deleted_by },
+              ...(trashDays > 0
+                ? [{ title: "Time\u00a0left", className: "whitespace-nowrap text-muted", cell: (row: TrashRow) => <span title={`Gone for good on ${formatDateTime(row.until ?? "")}`}>{daysLeft(row.until ?? "")}</span> }]
+                : []),
+            ]}
+            hasWideActions
+            actions={(row) => (
+              <>
+                <Button size="sm" variant="ghost" aria-label={`Restore ${nameOf(row)}`} isPending={busy === row.id} isDisabled={busy !== 0} onPress={() => void bringBack(row)}>
+                  Restore
+                </Button>
+                {row.may_delete ? (
+                  <DeleteAction
+                    label="Delete for good"
+                    title="Delete it for good?"
+                    body={
+                      <>
+                        <strong>{nameOf(row)}</strong> will be gone{row.kind === "page" ? ", with its history" : ""}
+                        {!!row.below && ` and the ${count(row.below, "page")} below it`}. This cannot be undone.
+                      </>
+                    }
+                    action={() => deleteForGood(row)}
+                  />
+                ) : (
+                  <span className="w-8" />
+                )}
+              </>
+            )}
+          />
+          <ListPager list={list} />
+        </>
+      )}
+
+      <ConfirmDialog
+        title="Empty the trash bin?"
+        body={
+          <>
+            {mine < all ? `${mine} of the ${all} things` : all === 1 ? "The one thing" : `All ${all} things`} in it will be gone{isNarrowed && ", and not only what you see here now"}.{" "}
+            {mine < all && "The others were published, and your group may not take pages offline. "}This cannot be undone.
+          </>
+        }
+        confirmLabel="Empty trash bin"
+        isOpen={emptying}
+        onOpenChange={setEmptying}
+        action={empty}
+      />
+      {homeless && (
+        <MoveDialog
+          pages={[{ id: 0, type: homeless.type ?? "", type_label: homeless.type_label ?? "" }]}
+          heading={`Where should “${nameOf(homeless)}” go?`}
+          intro="The page above it is not there any more."
+          actionLabel="Restore here"
+          busy={busy !== 0}
+          onClose={() => setHomeless(null)}
+          onMove={(parent) => bringBack(homeless, parent)}
+        />
+      )}
+    </div>
+  );
+}

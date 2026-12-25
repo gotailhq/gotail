@@ -13,6 +13,7 @@ import type { MediaImage } from "../types";
 import { DeleteAction } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, Thumbnail } from "../ui";
 import { IconAction, TextLink } from "../buttons";
+import { toastDeleted, TrashLink, WhatHappens, type Trashed } from "../trash";
 import { UploadPanel } from "../upload";
 
 const VIEW = "gotail.images";
@@ -42,8 +43,8 @@ export function MediaListPage() {
   }
 
   async function remove(image: MediaImage) {
-    await api.del(`/media/${image.id}`);
-    toast("ok", "Image deleted");
+    const gone = await api.del<Trashed>(`/media/${image.id}`);
+    toastDeleted("Image deleted", [gone], "/media");
     await invalidateApi("/media");
   }
 
@@ -56,9 +57,7 @@ export function MediaListPage() {
         <DeleteAction
           title="Delete this image?"
           body={
-            <>
-              <strong>{img.title}</strong> will be removed from the library. Pages that show it will lose it.
-            </>
+            <WhatHappens name={img.title}>Pages that show it lose it.</WhatHappens>
           }
           action={() => remove(img)}
         />
@@ -68,7 +67,9 @@ export function MediaListPage() {
 
   return (
     <div>
-      <PageHeader title="Images" description="Upload an image once, and use it wherever you need it." />
+      <PageHeader title="Images" description="Upload an image once, and use it wherever you need it.">
+        <TrashLink kind="image" perm={PERM.mediaDelete} />
+      </PageHeader>
       <FailureBanner failure={failure} retry={list.refetch} />
       <Allowed perm={PERM.mediaUpload}>
         <UploadPanel kind="image" />

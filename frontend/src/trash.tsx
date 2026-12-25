@@ -1,0 +1,94 @@
+// What a deletion says before and after it, and the way to the trash. The screen of the trash is pages/trash.tsx.
+
+import type { ReactNode } from "react";
+import { api } from "./api";
+import { PERM, useAuth, useCan } from "./auth";
+import { ButtonLink } from "./buttons";
+import { andList, count } from "./format";
+import { reasonOf } from "./hooks";
+import { TrashIcon } from "./icons";
+import { invalidateApi } from "./query";
+import { toast } from "./toast";
+
+// What the server answers to a deletion, unless the trash is switched off.
+export type Trashed = { trashed: number } | undefined;
+
+// WhatHappens says in the question before a deletion where a thing goes, and for how long. children is what else happens.
+export function WhatHappens({ name, isMany, withPages, children }: { name: string; isMany?: boolean; withPages?: boolean; children?: ReactNode }) {
+  const { trashDays } = useAuth();
+  const below = withPages && `, with everything below ${isMany ? "them" : "it"}`;
+  if (!trashDays) {
+    return (
+      <>
+        <strong>{name}</strong> will be deleted{below}. {children} This cannot be undone.
+      </>
+    );
+  }
+  return (
+    <>
+      <strong>{name}</strong> {isMany ? "go" : "goes"} to the trash bin{below}. {children} {isMany ? "They" : "It"} can be restored{" "}
+      {trashDays > 0 ? `for ${count(trashDays, "day")}` : "until somebody empties the trash bin"}.
+    </>
+  );
+}
+
+// toastDeleted offers to undo a deletion, if its things are in the trash. shows are the lists that they are in.
+export function toastDeleted(text: string, things: ({ trashed?: number; title?: string } | undefined)[], ...shows: string[]) {
+  const entries = things.flatMap((t) => (t?.trashed ? [{ id: t.trashed, title: t.title || "(untitled)" }] : []));
+  toast("ok", text, { action: entries.length > 0 ? { label: "Undo", run: () => void undo(entries, shows) } : undefined });
+}
+
+async function undo(entries: { id: number; title: string }[], shows: string[]) {
+  const back: Restored[] = [];
+  const missing: string[] = [];
+  let reason = "";
+  // The last one first: it may have been above the others.
+  for (const { id, title } of [...entries].reverse()) {
+    try {
+      back.push(await restore(id));
+    } catch (err) {
+      missing.push(`“${title}”`);
+      reason ||= reasonOf(err, "This could not be undone");
+    }
+  }
+  if (missing.length === 0) toast("ok", wordsFor(back.length === 1 ? "It is back" : "They are back", ...back));
+  else if (entries.length === 1) toast("err", reason);
+  else toast("err", `${wordsFor(`${back.length || "None"} of ${entries.length} came back.`, ...back)} ${andList(missing, 3)}: ${reason}`);
+  await invalidateApi("/trash", ...shows);
+}
+
+// What the server says about a thing that is back: where it is, and what is not as before.
+export type Restored = { url: string; slug?: string; is_draft?: boolean };
+
+export const restore = (entry: number, parent?: number) => api.post<Restored>(`/trash/${entry}/restore`, { parent });
+
+// wordsFor adds to text what is not as before. All of it are sentences then.
+export function wordsFor(text: string, ...back: Restored[]): string {
+  const slugs = back.flatMap((b) => (b.slug ? [`“${b.slug}”`] : []));
+  const drafts = back.filter((b) => b.is_draft).length;
+  const news: string[] = [];
+  if (back.length === 1) {
+    if (slugs.length > 0) news.push(`Another page has its address by now, so it ends in ${slugs[0]}.`);
+    if (drafts > 0) news.push("It is a draft, because your group may not publish pages.");
+  } else {
+    if (slugs.length > 0) news.push(`${count(slugs.length, "address", "addresses")} had to change, because ${slugs.length === 1 ? "another page has the old one" : "other pages have the old ones"} by now: ${andList(slugs, 3)}.`);
+    if (drafts > 0) news.push(`${count(drafts, "page")} ${drafts === 1 ? "is a draft" : "are drafts"}, because your group may not publish pages.`);
+  }
+  if (news.length === 0) return text;
+  return [text.replace(/\.?$/, "."), ...news].join(" ");
+}
+
+export function TrashLink({ kind, perm }: { kind: string; perm: string }) {
+  const isShown = useCan()(perm) && useAuth().trashDays !== 0;
+  if (!isShown) return null;
+  return (
+    // Also on a phone it has its name: a can alone would look like a button that deletes.
+    <span className="[&_.bar-label]:inline">
+      <ButtonLink to={`/trash?kind=${encodeURIComponent(kind)}`} variant="outline" icon={<TrashIcon />}>
+        Trash bin
+      </ButtonLink>
+    </span>
+  );
+}
+
+export const TRASH_PERMS = [PERM.pageDelete, PERM.mediaDelete, PERM.snippetDelete];

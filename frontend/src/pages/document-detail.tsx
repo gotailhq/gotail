@@ -5,6 +5,7 @@ import { ExternalLinkIcon, FileIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { DocumentDetailData } from "../types";
 import { IconAction } from "../buttons";
+import { WhatHappens } from "../trash";
 import { MutedText } from "../ui";
 
 // The editable fields include those that the project's Config.DocumentModel adds.
@@ -47,9 +48,7 @@ export function DocumentDetailPage() {
       }
       deletionWarning={
         can(PERM.mediaDelete) && (
-          <>
-            <strong>{title}</strong> will be removed from the library. Pages and blocks that reference it will lose the link.
-          </>
+          <WhatHappens name={title}>Links to it stop working.</WhatHappens>
         )
       }
     />

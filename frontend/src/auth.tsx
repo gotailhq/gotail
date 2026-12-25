@@ -19,7 +19,7 @@ export type User = {
   permissions?: string[];
 };
 
-type Me = { user: User; site_name: string; has_pages?: boolean; max_upload_size?: number };
+type Me = { user: User; site_name: string; has_pages?: boolean; max_upload_size?: number; trash_days?: number };
 
 // The server writes the site's name into index.html (Go: internal/spa), because the
 // sign-in screen needs it before /me can answer. Vite's dev server leaves it empty.
@@ -27,9 +27,10 @@ function shellSiteName(): string {
   return document.querySelector('meta[name="gotail-site"]')?.getAttribute("content")?.trim() ?? "";
 }
 
-type Auth = { user: User | null; siteName: string; hasPages: boolean; loading: boolean; failure: Error | null };
+// trashDays is how long deleted things can be restored: 0 without a trash, and -1 for no limit.
+type Auth = { user: User | null; siteName: string; hasPages: boolean; trashDays: number; loading: boolean; failure: Error | null };
 
-const AuthContext = createContext<Auth>({ user: null, siteName: "", hasPages: true, loading: true, failure: null });
+const AuthContext = createContext<Auth>({ user: null, siteName: "", hasPages: true, trashDays: 0, loading: true, failure: null });
 
 // askWhoIsIn asks /me again. Without it RequireAuth would send a user who has just signed in back to /login.
 export const askWhoIsIn = () => queryClient.invalidateQueries({ queryKey: apiKey("/me") });
@@ -97,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: me.data?.user ?? null,
       siteName: shellSiteName() || me.data?.site_name || "",
       hasPages: me.data?.has_pages ?? true,
+      trashDays: me.data?.trash_days ?? 0,
       loading: me.isPending,
       failure: me.error instanceof ApiError && me.error.status === 401 ? null : me.error,
     }),

@@ -106,14 +106,14 @@ export function ConfirmAction({ confirmLabel, ...deletion }: Deletion & { confir
 }
 
 // DeleteAction is the one in the row of a list.
-export function DeleteAction(deletion: Deletion) {
+export function DeleteAction({ label = "Delete", ...deletion }: Deletion & { label?: string }) {
   return (
     <ConfirmDialog
       {...deletion}
-      confirmLabel="Delete"
+      confirmLabel={label}
       trigger={(open) => (
-        <span className="inline-flex" title="Delete">
-          <Button size="sm" type="button" variant="ghost" className="size-8 min-w-8 rounded-full p-0 text-muted hover:bg-danger-soft hover:text-danger-soft-foreground" aria-label="Delete" onPress={open}>
+        <span className="inline-flex" title={label}>
+          <Button size="sm" type="button" variant="ghost" className="size-8 min-w-8 rounded-full p-0 text-muted hover:bg-danger-soft hover:text-danger-soft-foreground" aria-label={label} onPress={open}>
             <TrashIcon className="size-4" />
           </Button>
         </span>

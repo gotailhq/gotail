@@ -6,11 +6,11 @@ import { useDocumentTitle } from "../hooks";
 import { DownloadIcon, FileIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
-import { toast } from "../toast";
 import type { MediaDocument } from "../types";
 import { DeleteAction } from "../confirm";
 import { EmptyState, FailureBanner, PageHeader } from "../ui";
 import { IconAction, TextLink } from "../buttons";
+import { toastDeleted, TrashLink, WhatHappens, type Trashed } from "../trash";
 import { UploadPanel } from "../upload";
 
 export function DocumentsListPage() {
@@ -19,14 +19,16 @@ export function DocumentsListPage() {
   useDocumentTitle("Documents");
 
   async function remove(doc: MediaDocument) {
-    await api.del(`/documents/${doc.id}`);
-    toast("ok", "Document deleted");
+    const gone = await api.del<Trashed>(`/documents/${doc.id}`);
+    toastDeleted("Document deleted", [gone], "/documents");
     await invalidateApi("/documents");
   }
 
   return (
     <div>
-      <PageHeader title="Documents" description="Upload a file once, and link to it wherever you need it." />
+      <PageHeader title="Documents" description="Upload a file once, and link to it wherever you need it.">
+        <TrashLink kind="document" perm={PERM.mediaDelete} />
+      </PageHeader>
       <FailureBanner failure={failure} retry={list.refetch} />
       <Allowed perm={PERM.mediaUpload}>
         <UploadPanel kind="document" />
@@ -63,9 +65,7 @@ export function DocumentsListPage() {
                   <DeleteAction
                     title="Delete this document?"
                     body={
-                      <>
-                        <strong>{doc.title}</strong> will be removed from the library. Links to it on pages will stop working.
-                      </>
+                      <WhatHappens name={doc.title}>Links to it stop working.</WhatHappens>
                     }
                     action={() => remove(doc)}
                   />

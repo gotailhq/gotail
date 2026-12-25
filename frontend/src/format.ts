@@ -13,6 +13,13 @@ export function timeAgo(iso: string): string {
   return new Date(then).toLocaleDateString();
 }
 
+// daysLeft is how long something in the future is away. Only in its first hour it says the full
+// day, so that what was just deleted has the 30 days that the question promised.
+export function daysLeft(iso: string): string {
+  const days = (new Date(iso).getTime() - Date.now()) / 86_400_000;
+  return days < 1 ? "less than a day" : count(Math.floor(days + 1 / 24), "day");
+}
+
 // andList joins words: "a, b, and 3 more". max is how many are written out.
 export function andList(words: string[], max = words.length): string {
   const more = words.length - max;
