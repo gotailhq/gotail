@@ -37,6 +37,22 @@ jobs:
         env:
           GOTAIL_TEST_POSTGRES: postgres://postgres:gotail@127.0.0.1:5432/postgres?sslmode=disable
 
+  go-elsewhere:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, go: "1.26" } # the oldest that go.mod allows
+          - { os: windows-latest, go: stable }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go vet ./...
+      - run: go test ./...
+
   admin:
     runs-on: ubuntu-latest
     defaults:
