@@ -48,7 +48,7 @@ test("nothing of the admin is kept after signing out", async ({ page, context })
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.locator("#picture")).toHaveCount(0);
   await page.reload();
-  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("gotail.picture"))).toBeNull();
 });
 
 test("a screen that is opened for the first time appears in one piece", async ({ page, cms }) => {

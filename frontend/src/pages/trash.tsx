@@ -103,7 +103,7 @@ function Trash({ trashDays }: { trashDays: number }) {
         else now.set("kind", next);
         return now;
       },
-      { replace: true }
+      { replace: true, preventScrollReset: true }
     );
   }
 

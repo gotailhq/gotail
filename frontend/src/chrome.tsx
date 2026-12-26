@@ -1,7 +1,7 @@
 // The admin's frame: the sidebar, the content column and the slot for the action bar.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { ScrollRestoration, useLocation } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { useAuth } from "./auth";
 import { mark, name as brandName } from "./brand";
@@ -59,6 +59,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen bg-background">
       <SignInAgain />
+      <ScrollRestoration />
       <a
         href="#admin-main"
         className="sr-only rounded-md bg-surface px-3 py-2 text-sm shadow focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[60]"

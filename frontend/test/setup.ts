@@ -17,6 +17,7 @@ globalThis.ResizeObserver ??= class {
 window.matchMedia = (query) =>
   ({ matches: query.includes("reduced-motion"), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
 Element.prototype.scrollIntoView ??= () => {};
+window.scrollTo = () => {};
 Element.prototype.getAnimations ??= () => [];
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));

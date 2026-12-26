@@ -41,7 +41,7 @@ export function useListSearch() {
         if (page > 1) next.set("page", String(page));
         return next;
       },
-      { replace: true }
+      { replace: true, preventScrollReset: true }
     );
   useEffect(() => {
     if (!lastList || !isBelow(pathname, lastList)) lastList = pathname + search; // the history of a page is no list to go back to

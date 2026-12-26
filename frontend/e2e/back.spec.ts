@@ -66,3 +66,26 @@ test("the sidebar leads to the whole list, also from a search in it", async ({ p
   await expect(page.getByRole("searchbox")).toHaveValue("");
   await expect(page.getByText(/found$/)).toHaveCount(0);
 });
+
+test("a screen opens at its top, and going back leads to where one was in the list", async ({ page, cms }) => {
+  for (let i = 0; i < 40; i++) await cms.page({ body: "<p>Text</p>".repeat(40) });
+  await page.goto("./pages");
+  const height = () => page.evaluate(() => window.scrollY);
+  const pager = page.getByRole("button", { name: "2", exact: true });
+  await pager.scrollIntoViewIfNeeded();
+  const below = await height();
+  expect(below).toBeGreaterThan(100);
+
+  await page.locator("tbody").getByRole("link").last().click();
+  await expect(page.getByRole("textbox", { name: "Body" })).toBeVisible();
+  expect(await height()).toBe(0);
+
+  await page.reload(); // the list has to be asked for again
+  await expect(page.getByRole("textbox", { name: "Body" })).toBeVisible();
+  await page.goBack();
+  await expect(pager).toBeVisible();
+  await expect.poll(height).toBe(below);
+  await pager.click(); // the next rows do not move the pager away
+  await expect(page).toHaveURL(/page=2$/);
+  expect(await height()).toBeGreaterThan(0);
+});
