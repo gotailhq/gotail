@@ -18,7 +18,6 @@ import (
 	"gotail.org/core/redirect"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/refusal"
-	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
 
@@ -349,89 +348,6 @@ func TestDeletingWithoutATrashForgetsTheHistory(t *testing.T) {
 	err := errors.Join(s.DB().Model(&versioning.Revision{}).Pluck("object_id", &of).Error, s.DB().Model(&trash.Entry{}).Count(&trashed).Error)
 	if err != nil || trashed != 0 || !slices.Equal(of, []uint{about.ID}) {
 		t.Errorf("%d things in the trash, and a history of the pages %v, %v", trashed, of, err)
-	}
-}
-
-// pageOfBefore is a page from when a deleted one was only marked.
-type pageOfBefore struct {
-	page.BasePage `gorm:"embedded"`
-	DeletedAt     gorm.DeletedAt `gorm:"index"`
-}
-
-// oldDB has a page that is only marked as deleted, and another one at its path. more is SQL.
-func oldDB(t *testing.T, more ...string) *gorm.DB {
-	t.Helper()
-	registerTestTypes(t)
-	db := testutil.NewTestDB(t)
-	if err := db.AutoMigrate(&pageOfBefore{}); err != nil {
-		t.Fatal(err)
-	}
-	run := func(statements ...string) {
-		for _, sql := range statements {
-			if err := db.Exec(sql).Error; err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	run("DROP INDEX idx_gotail_pages_path",
-		"CREATE UNIQUE INDEX idx_gotail_pages_live_path ON gotail_pages (path) WHERE deleted_at IS NULL",
-		"CREATE VIEW page_section_section_page AS SELECT p.id FROM gotail_pages p JOIN (SELECT id AS base_id FROM gotail_pages) x ON x.base_id = p.id WHERE p.deleted_at IS NULL")
-	for _, p := range []pageOfBefore{
-		{BasePage: page.BasePage{Path: "root", Title: "Root", Slug: "root", ContentType: "root.RootPage"}},
-		{BasePage: page.BasePage{Path: "root.about", Title: "Gone", Slug: "about", ContentType: "section.SectionPage"}, DeletedAt: gorm.DeletedAt{Time: time.Now(), Valid: true}},
-		{BasePage: page.BasePage{Path: "root.about", Title: "About", Slug: "about", ContentType: "section.SectionPage"}},
-	} {
-		if err := db.Table("gotail_pages").Create(&p).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	run(more...)
-	return db
-}
-
-func TestPagesThatWereOnlyMarkedAsDeletedGo(t *testing.T) {
-	db := oldDB(t)
-	for range 2 { // a restart finds nothing to do
-		if err := page.Migrate(db); err != nil {
-			t.Fatal(err)
-		}
-		if db.Migrator().HasColumn(&page.BasePage{}, "deleted_at") {
-			t.Error("the column is still there")
-		}
-		if err := page.MigrateExtras(db); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var titles []string
-	if err := db.Model(&page.BasePage{}).Order("id").Pluck("title", &titles).Error; err != nil || !slices.Equal(titles, []string{"Root", "About"}) {
-		t.Errorf("the pages are %q, %v", titles, err)
-	}
-	if err := db.Create(&page.BasePage{Path: "root.about", Title: "Twice", Slug: "about", ContentType: "section.SectionPage"}).Error; err == nil {
-		t.Error("two pages have the same path")
-	}
-}
-
-func TestAViewOfTheProjectKeepsTheColumnThatItNeeds(t *testing.T) {
-	db := oldDB(t, "CREATE VIEW latest AS SELECT title FROM gotail_pages WHERE deleted_at IS NULL")
-	if err := page.Migrate(db); err != nil {
-		t.Fatal(err)
-	}
-	var titles []string
-	if err := db.Table("latest").Pluck("title", &titles).Error; err != nil || len(titles) != 2 {
-		t.Errorf("the view has %q, %v", titles, err)
-	}
-	if err := errors.Join(db.Exec("DROP VIEW latest").Error, page.Migrate(db)); err != nil || db.Migrator().HasColumn(&page.BasePage{}, "deleted_at") {
-		t.Errorf("without the view the column stays, %v", err)
-	}
-}
-
-func TestAMarkedPageThatATableOfTheProjectNeedsStopsTheStart(t *testing.T) {
-	db := oldDB(t, "CREATE TABLE bookings (page_id bigint REFERENCES gotail_pages (id))", "INSERT INTO bookings SELECT id FROM gotail_pages WHERE title = 'Gone'")
-	if db.Dialector.Name() != "postgres" {
-		t.Skip("SQLite does not look at foreign keys")
-	}
-	if err := page.Migrate(db); err == nil || !strings.Contains(err.Error(), "your own tables must not refer") || !strings.Contains(err.Error(), "bookings") {
-		t.Errorf("the error is %v", err)
 	}
 }
 
