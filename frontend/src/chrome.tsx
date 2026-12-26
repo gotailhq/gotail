@@ -1,18 +1,37 @@
 // The admin's frame: the sidebar, the content column and the slot for the action bar.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ScrollRestoration, useLocation } from "react-router-dom";
 import { Button } from "@heroui/react";
+import { useIsFetching } from "@tanstack/react-query";
 import { useAuth } from "./auth";
 import { mark, name as brandName } from "./brand";
 import { useScreenWatch } from "./extension-hosts";
 import { ActionBarSlotContext, SidePanelSlotContext } from "./form-layout";
+import { useLate } from "./hooks";
 import { MenuIcon } from "./icons";
 import { toTitle, useKeyboardPlace } from "./keyboard";
 import { useLastList } from "./list-address";
 import { Opening } from "./opening";
 import { Sidebar } from "./sidebar";
 import { SignInAgain } from "./sign-in-again";
+
+// Loading says what the grey bars show to others: that a screen takes long. Its title says that it is there.
+function Loading() {
+  const isLong = useLate(useIsFetching({ predicate: ({ state }) => state.status === "pending" }) > 0, 1000);
+  const wasLong = useRef(false);
+  const [said, say] = useState("");
+  useEffect(() => {
+    if (isLong) say("Loading…");
+    else if (wasLong.current) say(document.querySelector("#admin-main h1")?.textContent ?? "");
+    wasLong.current = isLong;
+  }, [isLong]);
+  return (
+    <p role="status" className="sr-only">
+      {said}
+    </p>
+  );
+}
 
 export function Shell({ children }: { children: ReactNode }) {
   const { siteName } = useAuth();
@@ -62,6 +81,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen bg-background">
       <SignInAgain />
       <ScrollRestoration />
+      <Loading />
       <a
         href="#admin-main"
         onClick={(e) => {

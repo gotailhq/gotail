@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { ApiError, NO_ANSWER } from "../api";
 import { IconAction } from "../buttons";
 import { SidePanelSlotContext } from "../form-layout";
-import { reasonOf } from "../hooks";
+import { reasonOf, useLate } from "../hooks";
 import { CloseIcon, DesktopIcon, ExternalLinkIcon, LinkIcon, PhoneIcon, TabletIcon } from "../icons";
 import { Frames, type FramesProps } from "./frames";
 import type { Preview } from "./keeper";
@@ -24,24 +24,13 @@ type Size = keyof typeof SIZES;
 
 const SIZE = "gotail.preview.size";
 
-// useLate is true once isOn has lasted for a while.
-function useLate(isOn: boolean) {
-  const [isLate, setLate] = useState(false);
-  useEffect(() => {
-    if (!isOn) return setLate(false);
-    const timer = setTimeout(() => setLate(true), LATE);
-    return () => clearTimeout(timer);
-  }, [isOn]);
-  return isLate;
-}
-
 export function PreviewPanel({ preview, title, readOnly }: { preview: Preview; title: string; readOnly: boolean }) {
   const { keeper, isBeside, slides, show } = preview;
   const slot = useContext(SidePanelSlotContext);
   const { kept, problem: refused, isWaiting } = useSyncExternalStore(keeper.watch, () => keeper.state);
   const [frames, setFrames] = useState({ isLoading: false, problem: "" });
   const problem = refused || frames.problem;
-  const isBehind = useLate(isWaiting || frames.isLoading) || !!problem;
+  const isBehind = useLate(isWaiting || frames.isLoading, LATE) || !!problem;
   const [size, setSize] = useState<Size>(() => {
     const last = localStorage.getItem(SIZE);
     return last && last in SIZES ? (last as Size) : "phone";

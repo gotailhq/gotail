@@ -21,6 +21,17 @@ export function useSettled<T>(value: T): T {
   return settled;
 }
 
+// useLate is true once isOn has lasted that long, in milliseconds.
+export function useLate(isOn: boolean, after: number) {
+  const [isLate, setLate] = useState(false);
+  useEffect(() => {
+    if (!isOn) return setLate(false);
+    const timer = setTimeout(() => setLate(true), after);
+    return () => clearTimeout(timer);
+  }, [isOn]);
+  return isLate;
+}
+
 // afterPaint runs next once the browser has drawn what is changing now.
 export function afterPaint(next: () => void) {
   let isDone = false;

@@ -33,7 +33,7 @@ function tree(count: number, refuse?: () => Response | undefined, listed?: (scre
 const shown = () => within(screen.getByRole("table")).getAllByRole("rowheader").map((c) => c.textContent);
 const handle = (n: number) => screen.findByRole("button", { name: `Move Page ${n}` });
 const changeOrder = () => screen.findByRole("button", { name: "Change order" });
-const says = (text: string) => waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(text));
+const says = (text: string) => waitFor(() => expect(within(screen.getByRole("main")).getByRole("status")).toHaveTextContent(text));
 
 it("the keyboard takes a page, moves it and puts it down, and hears where it is", async () => {
   const saved = tree(4);

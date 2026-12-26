@@ -1,6 +1,6 @@
 // What a screen reader says of a screen, for people who do not see it: names, descriptions, and what is told by itself.
 import type { Page } from "@playwright/test";
-import { editor, expect, parts, PNG, saveDraft, saveKey, test } from "./site";
+import { editor, expect, holdAnswers, parts, PNG, saveDraft, saveKey, test } from "./site";
 
 const headline = (page: Page) => page.getByRole("textbox", { name: "Headline" });
 
@@ -213,4 +213,14 @@ test("a block says its place, and one hears what has become of it", async ({ pag
   await page.getByRole("option", { name: "Any snippet" }).click();
   await page.getByRole("button", { name: "Add block" }).click();
   await expect(page.getByRole("group", { name: "Any snippet" }).getByRole("button", { name: "Choose snippet" })).toBeFocused();
+});
+
+test("a screen that takes long says so, and its title when it is there", async ({ page, cms }) => {
+  const path = await cms.page({ title: "Fog on the quay" }, "2");
+  await page.goto("./pages?section=2");
+  const go = await holdAnswers(page, `**/admin/api${path}`);
+  await page.getByRole("link", { name: "Fog on the quay", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Loading…" })).toBeAttached();
+  go();
+  await expect(page.getByRole("status").filter({ hasText: "Fog on the quay" })).toBeAttached();
 });
