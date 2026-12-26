@@ -509,20 +509,23 @@ func TestATextThatBecomesBlocksIsTheFirstOne(t *testing.T) {
 	if pool, err := db.DB(); err == nil && db.Dialector.Name() == "postgres" {
 		pool.SetMaxIdleConns(0) // a program that starts again has new connections
 	}
-	app = start(t, db, &blockStory{})
-	var live blockStory
-	if err := db.First(&live, old.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if got := live.Body.HTML() + "|" + live.Note.HTML(); got != "<p>One &amp; two</p>|a &#34;note&#34;" {
-		t.Errorf("online it reads %s", got)
-	}
-	draft, err := app.Pages().GetDraft(ctx, old.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := draft.(*blockStory).Body.HTML(); got != "<p>Three</p>" {
-		t.Errorf("the draft reads %s", got)
+	for _, way := range []string{"at first", "after an older version of the program was back"} {
+		app = start(t, db, &blockStory{})
+		var live blockStory
+		if err := db.First(&live, old.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got := live.Body.HTML() + "|" + live.Note.HTML(); got != "<p>One &amp; two</p>|a &#34;note&#34;" {
+			t.Errorf("%s it reads %s online", way, got)
+		}
+		draft, err := app.Pages().GetDraft(ctx, old.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := draft.(*blockStory).Body.HTML(); got != "<p>Three</p>" {
+			t.Errorf("%s the draft reads %s", way, got)
+		}
+		start(t, db, &textStory{})
 	}
 }
 

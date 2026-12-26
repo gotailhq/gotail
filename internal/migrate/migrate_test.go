@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/testutil"
 )
@@ -284,5 +287,94 @@ func TestAColumnWithARuleOfItsOwn(t *testing.T) {
 		if err := migrate.Tables(db, &shift{}); err != nil {
 			t.Errorf("the %s start: %v", start, err)
 		}
+	}
+}
+
+type notice struct {
+	ID   uint
+	Text string
+}
+
+type noticeOf[T streamfield.BlockList] struct {
+	ID   uint
+	Text streamfield.Schema[T]
+}
+
+type words struct{}
+
+type numbers struct{}
+
+func (notice) TableName() string          { return "notices" }
+func (noticeOf[T]) TableName() string     { return "notices" }
+func (words) Blocks() []streamfield.Block { return []streamfield.Block{blocks.TextBlock{}} }
+func (numbers) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.IntegerBlock{}}
+}
+
+func noticesOf(t *testing.T, texts ...string) *gorm.DB {
+	t.Helper()
+	db := testutil.NewTestDB(t)
+	if pool, err := db.DB(); err == nil && db.Dialector.Name() == "postgres" {
+		pool.SetMaxIdleConns(0) // a program that starts again has new connections
+	}
+	if err := migrate.Tables(db, &notice{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range texts {
+		if err := db.Create(&notice{Text: text}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db
+}
+
+func TestTextsBecomeBlocksAndGoBack(t *testing.T) {
+	texts := []string{"Open today", "2026", "007"}
+	db := noticesOf(t, texts...)
+	postgres := db.Dialector.Name() == "postgres"
+	if postgres {
+		texts = append(texts, `"To be or not to be"`)
+		db.Create(&notice{Text: texts[3]})
+	}
+	for _, round := range []string{"first", "second"} {
+		if err := migrate.Tables(db, &noticeOf[words]{}); err != nil {
+			t.Fatal(err)
+		}
+		var now []noticeOf[words]
+		if err := db.Order("id").Find(&now).Error; err != nil {
+			t.Fatal(err)
+		}
+		for i, n := range now {
+			if want, _ := json.Marshal(texts[i]); len(n.Text.Items) != 1 || string(n.Text.Items[0].Value) != string(want) {
+				t.Errorf("the %s time %s became %+v", round, want, n.Text.Items)
+			}
+		}
+		if err := migrate.Tables(db, &notice{}); err != nil {
+			t.Fatal(err)
+		}
+		var old []notice
+		if err := db.Order("id").Find(&old).Error; err != nil {
+			t.Fatal(err)
+		}
+		for i, n := range old {
+			if postgres && n.Text != texts[i] {
+				t.Errorf("the %s time %q came back as %q", round, texts[i], n.Text)
+			}
+		}
+	}
+}
+
+func TestATextThatNoBlockCanHold(t *testing.T) {
+	db := noticesOf(t, "", "Open today")
+	if err := migrate.Tables(db, &noticeOf[numbers]{}); err == nil || !strings.Contains(err.Error(), `"Open today" does not fit`) {
+		t.Errorf("words among numbers: %v", err)
+	}
+	var kept notice
+	if err := db.First(&kept, 2).Error; err != nil || kept.Text != "Open today" {
+		t.Errorf("the text is %q now (%v)", kept.Text, err)
+	}
+	db.Delete(&notice{}, 2)
+	if err := migrate.Tables(db, &noticeOf[numbers]{}); err != nil {
+		t.Errorf("an empty text: %v", err)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -101,23 +100,33 @@ func checkValues(db *gorm.DB, s *schema.Schema) error {
 		if strings.HasPrefix(strings.ToLower(kind), strings.ToLower(column.Type)) {
 			continue // GORM leaves it alone, too: what follows the type is a rule, such as a check
 		}
-		if err := checkColumn(db, s.Table, f, kind); err != nil {
+		if err := db.Transaction(func(tx *gorm.DB) error { return checkColumn(tx, s.Table, f, kind) }); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// checkColumn reads the values from a copy that has the new type, and never keeps the copy.
-func checkColumn(db *gorm.DB, table string, f *schema.Field, kind string) error {
-	tx := db.Begin()
-	defer tx.Rollback()
-	column := tx.Statement.Quote(f.DBName)
+// checkColumn reads the values from a copy that has the new type.
+func checkColumn(tx *gorm.DB, table string, f *schema.Field, kind string) error {
+	column, from := tx.Statement.Quote(f.DBName), tx.Statement.Quote(table)
+	if isJSON(f) { // which would make a number of the text 007
+		if err := tx.Exec("UPDATE " + from + " SET " + column + " = json_quote(" + column + ") WHERE typeof(" + column + ") = 'text' AND CAST(" + column + " AS NUMERIC) = " + column).Error; err != nil {
+			return err
+		}
+	}
+	defer tx.Exec("DROP TABLE IF EXISTS gotail_values")
 	if tx.Exec("CREATE TABLE gotail_values ("+column+" "+kind+")").Error != nil ||
-		tx.Exec("INSERT INTO gotail_values SELECT DISTINCT "+column+" FROM "+tx.Statement.Quote(table)).Error != nil {
+		tx.Exec("INSERT INTO gotail_values SELECT "+column+" FROM "+from).Error != nil {
 		return nil // a rule of the column is about more than its type, and GORM's own copy tells whether it holds
 	}
-	rows, err := tx.Raw("SELECT " + column + " FROM gotail_values WHERE " + column + " IS NOT NULL").Rows()
+	return checkReadable(tx, "gotail_values", table, f, kind)
+}
+
+// checkReadable reads the values of f in from as GORM does when it reads a row. table is where they belong.
+func checkReadable(db *gorm.DB, from, table string, f *schema.Field, kind string) error {
+	column := db.Statement.Quote(f.DBName)
+	rows, err := db.Raw("SELECT DISTINCT " + column + " FROM " + db.Statement.Quote(from) + " WHERE " + column + " IS NOT NULL").Rows()
 	if err != nil {
 		return err
 	}
@@ -126,6 +135,7 @@ func checkColumn(db *gorm.DB, table string, f *schema.Field, kind string) error 
 		if rows.Scan(reflect.New(f.IndirectFieldType).Interface()) != nil {
 			var value string
 			err := rows.Scan(&value)
+			value = strings.Trim(value, `"`) // of JSON
 			return errors.Join(err, fmt.Errorf("the column %q of %q is %s now, and %.60q does not fit: %s", f.DBName, table, kind, value, wayOut))
 		}
 	}
@@ -189,24 +199,52 @@ func keepLastIDs(db *gorm.DB, before map[string]int64) error {
 	return err
 }
 
-// textToJSON keeps what is in a text column that is JSON now. PostgreSQL would refuse it.
+// textToJSON keeps what is in a text column that is JSON now, which PostgreSQL would refuse, and makes a text
+// of it again for an older version of the program. A list of blocks stays JSON there, and is one when it comes back.
 func textToJSON(db *gorm.DB, s *schema.Schema) error {
-	if !slices.ContainsFunc(s.Fields, func(f *schema.Field) bool { return f.DataType == "jsonb" }) {
-		return nil
-	}
-	var texts []string
-	err := db.Raw("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() "+
-		"AND table_name = ? AND data_type IN ('text', 'character varying')", s.Table).Scan(&texts).Error
-	for _, f := range s.Fields {
+	var columns []struct{ Name, Type string }
+	err := db.Raw("SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema = current_schema() "+
+		"AND table_name = ? AND data_type IN ('text', 'character varying', 'jsonb')", s.Table).Scan(&columns).Error
+	for _, column := range columns {
 		if err != nil {
 			return err
 		}
-		if f.DataType == "jsonb" && !f.IgnoreMigration && slices.Contains(texts, f.DBName) {
-			column := db.Statement.Quote(f.DBName)
-			err = db.Exec("ALTER TABLE " + db.Statement.Quote(s.Table) + " ALTER COLUMN " + column + " TYPE jsonb USING to_jsonb(" + column + ")").Error
+		f, wasJSON := s.FieldsByDBName[column.Name], column.Type == "jsonb"
+		if f == nil || f.IgnoreMigration || wasJSON == isJSON(f) {
+			continue
 		}
+		change := strings.NewReplacer("$table", db.Statement.Quote(s.Table), "$column", db.Statement.Quote(f.DBName))
+		if wasJSON {
+			if f.IndirectFieldType.Kind() == reflect.String {
+				err = db.Exec(change.Replace("ALTER TABLE $table ALTER COLUMN $column TYPE text USING $column #>> '{}'")).Error
+			}
+			continue
+		}
+		err = db.Transaction(func(tx *gorm.DB) error {
+			err := tx.Exec(change.Replace(`DO $$
+				DECLARE old record;
+				BEGIN
+					ALTER TABLE $table ALTER COLUMN $column TYPE text;
+					FOR old IN SELECT ctid AS place, $column AS value FROM $table WHERE $column IS NOT NULL LOOP
+						BEGIN
+							CONTINUE WHEN jsonb_typeof(old.value::jsonb) <> 'string';
+						EXCEPTION WHEN data_exception THEN -- a plain text
+						END;
+						UPDATE $table SET $column = to_jsonb(old.value)::text WHERE ctid = old.place;
+					END LOOP;
+					ALTER TABLE $table ALTER COLUMN $column TYPE jsonb USING $column::jsonb;
+				END $$`)).Error
+			if err != nil || f.Serializer != nil {
+				return err
+			}
+			return checkReadable(tx, s.Table, s.Table, f, "jsonb")
+		})
 	}
 	return err
+}
+
+func isJSON(f *schema.Field) bool {
+	return strings.HasPrefix(strings.ToLower(string(f.DataType)), "json")
 }
 
 // raiseSequence is for rows that were copied with their ids, which PostgreSQL does not count.

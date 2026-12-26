@@ -50,7 +50,7 @@ func (s *Schema[T]) Scan(value any) error {
 	default:
 		return fmt.Errorf("streamfield: unsupported scan type %T", value)
 	}
-	if len(raw) == 0 || string(raw) == "null" {
+	if len(raw) == 0 || string(raw) == "null" || string(raw) == `""` { // an empty text from before
 		s.Items = nil
 		return nil
 	}
@@ -77,9 +77,6 @@ func (s *Schema[T]) fromText(raw []byte) ([]TypedBlock, bool) {
 		for _, b := range s.AllowedBlocks() {
 			if DescribeBlock(b).Kind != kind {
 				continue
-			}
-			if text == "" {
-				return nil, true
 			}
 			value, err := json.Marshal(text)
 			return []TypedBlock{{Type: b.Type(), Value: value}}, err == nil
