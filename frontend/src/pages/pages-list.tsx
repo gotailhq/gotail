@@ -248,7 +248,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
   return (
     <>
       {chosen.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-secondary px-3 py-2">
+        <div className="sticky top-16 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-secondary px-3 py-2 shadow-sm lg:top-2">
           <span className="text-sm font-medium">
             {chosen.length} selected
           </span>
