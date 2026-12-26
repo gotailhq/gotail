@@ -43,6 +43,13 @@ html {
   bottom: calc(var(--action-bar, 0px) + 1rem);
 }
 
+/* A phone has no room beside a menu or a question, so there a message is below them. */
+@media (width < 40rem) {
+  .toast-region {
+    z-index: calc(var(--z-index-overlay) - 1);
+  }
+}
+
 .toast__description {
   text-wrap: balance;
 }

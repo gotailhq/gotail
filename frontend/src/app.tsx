@@ -49,7 +49,8 @@ install((to) => router.navigate(to));
 export function App() {
   return (
     <ErrorBoundary>
-      <Toast.Provider placement="bottom" />
+      {/* All of them in full, or a new message would cover the button of the one before. */}
+      <Toast.Provider placement="bottom" isExpanded maxVisibleToasts={Infinity} />
       <QueryProvider>
         <Start>
           <AuthProvider>

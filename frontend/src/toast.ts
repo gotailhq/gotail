@@ -4,8 +4,11 @@ import { toast as hero } from "@heroui/react";
 
 type More = { description?: string; action?: { label: string; run: () => void } };
 
-// toast shows a message, with a second line and a button if there are any.
+// toast shows a message, with a second line and a button if there are any. The same words again take the place of those
+// before, or every Ctrl+S would add a message.
 export function toast(kind: "ok" | "err", text: string, { description, action }: More = {}) {
+  const before = hero.getQueue().visibleToasts.find(({ content }) => content.title === text && !content.description && !content.actionProps);
+  if (before) hero.close(before.key);
   const press = () => {
     hero.close(id);
     action?.run();

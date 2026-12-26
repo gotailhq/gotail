@@ -1,0 +1,48 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, saveDraft, saveKey, test } from "./site";
+
+const inMessage = (page: Page, name: string) => page.locator(".toast").getByText(name, { exact: true });
+
+// isInReach is false for a button below something else, such as another message.
+const isInReach = (button: Locator) =>
+  button.evaluate((b) => {
+    const { x, y, width, height } = b.getBoundingClientRect();
+    return b.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  });
+
+for (const width of [1360, 390]) {
+  test(`the button of a message stays in reach when others come after it, ${width} pixels wide`, async ({ page, cms }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const path = await cms.page();
+    await cms.send("POST", `${path}/schedule`, { at: "2095-01-03T08:00:00Z" });
+    await page.goto(`.${path}`);
+    await page.getByRole("textbox", { name: "Headline" }).fill("New");
+    await saveDraft(page);
+    for (let i = 0; i < 4; i++) await saveKey(page);
+    await expect(page.getByText("No changes to save")).toHaveCount(1);
+    await expect.poll(() => isInReach(inMessage(page, "Schedule again"))).toBe(true);
+    await page.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
+    await expect.poll(() => isInReach(inMessage(page, "Undo"))).toBe(true);
+    expect(await isInReach(inMessage(page, "Schedule again"))).toBe(true);
+    await inMessage(page, "Undo").click();
+    await expect(page.getByText("It is back")).toBeVisible();
+  });
+}
+
+test("on a phone messages do not cover a menu or a question", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const path = await cms.page();
+  await cms.send("POST", `${path}/schedule`, { at: "2095-01-03T08:00:00Z" });
+  await page.goto(`.${path}`);
+  await page.getByRole("textbox", { name: "Headline" }).fill("New");
+  await saveDraft(page);
+  await saveKey(page);
+  await expect.poll(() => isInReach(inMessage(page, "Schedule again"))).toBe(true);
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await expect.poll(() => isInReach(page.getByRole("menuitem", { name: /^Submit for review/ }))).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect.poll(() => isInReach(page.getByRole("heading", { name: "Delete this page?" }))).toBe(true);
+  await expect(inMessage(page, "Schedule again")).toBeVisible();
+});

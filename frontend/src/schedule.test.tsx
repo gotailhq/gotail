@@ -224,6 +224,17 @@ describe("the message after an edit", () => {
     expect(await screen.findByText(says)).toBeInTheDocument();
   });
 
+  it("stays in reach when others come after it, and the same words come only once", async () => {
+    const at = soon();
+    serve(at);
+    const user = await openAdmin("/pages/5");
+    await edit(user);
+    await screen.findByText(text(at));
+    for (let i = 0; i < 4; i++) await user.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findAllByText("No changes to save")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Schedule again" }).closest("[data-slot=toast]")).toHaveAttribute("data-expanded", "true");
+  });
+
   it.each([
     ["a time that is over", over, superuser],
     ["anything to somebody who may not publish", soon(), editor],
