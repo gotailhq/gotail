@@ -51,6 +51,7 @@ const IconAndName = ({ icon, children }: { icon: ReactNode; children: string }) 
 // the wrapping span.
 export function IconAction({
   label,
+  of,
   hint,
   icon,
   variant = "ghost",
@@ -60,6 +61,7 @@ export function IconAction({
   onMouseDown,
 }: {
   label: string;
+  of?: string; // what it acts on, for a screen reader
   // Added to the tooltip after the label: what the action does, or why it cannot.
   hint?: string;
   icon: ReactNode;
@@ -76,7 +78,7 @@ export function IconAction({
         size="sm"
         variant={active ? "secondary" : variant}
         className={`${ROUND} ${active ? "bg-accent-soft" : ""}`}
-        aria-label={label}
+        aria-label={of ? `${label}: ${of}` : label}
         aria-pressed={active}
         isDisabled={isDisabled}
         onMouseDown={onMouseDown}

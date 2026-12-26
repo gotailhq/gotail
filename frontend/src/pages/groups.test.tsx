@@ -61,7 +61,7 @@ describe("the groups list", () => {
       const row = within(screen.getByText(label).closest("tr")!);
       for (const text of texts) expect(row.getByText(text)).toBeInTheDocument();
       expect(row.getByRole("link", { name: `Edit ${label}` })).toBeEnabled();
-      expect(row.getByRole("button", { name: "Delete" })).toBeEnabled();
+      expect(row.getByRole("button", { name: `Delete: ${label}` })).toBeEnabled();
     }
     expect(screen.getByRole("link", { name: "New group" })).toBeEnabled();
   });
@@ -76,7 +76,7 @@ describe("the groups list", () => {
     });
     const user = await openAdmin("/settings/groups");
     const remove = async (label: string) => {
-      await user.click(within((await screen.findByText(label)).closest("tr")!).getByRole("button", { name: "Delete" }));
+      await user.click(within((await screen.findByText(label)).closest("tr")!).getByRole("button", { name: `Delete: ${label}` }));
       const dialog = await screen.findByRole("alertdialog", { name: `Delete ${label}?` });
       await user.click(within(dialog).getByRole("button", { name: "Delete" }));
       return dialog;

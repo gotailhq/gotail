@@ -1,6 +1,6 @@
 // The list of blocks of a stream field: adding, moving, dragging and removing them.
 
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Button, Header, ListBox, Select } from "@heroui/react";
 import { BlockEditor } from "./block-editor";
 import { initialBlockValue, type StreamItem, textOf } from "./streamfield";
@@ -16,12 +16,14 @@ import type { BlockView } from "../types";
 const EXIT_MS = 160;
 
 export function StreamEditor({
+  label,
   allowed,
   items,
   onChange,
   nested = false,
   excludePageId = 0,
 }: {
+  label: string;
   allowed: BlockView[];
   items: StreamItem[];
   onChange: (items: StreamItem[]) => void;
@@ -66,6 +68,8 @@ export function StreamEditor({
     },
   });
   const { lifted } = sorting;
+  const [said, say] = useState(""); // the new place of a block, for a screen reader
+  const labelOf = (item: StreamItem) => allowed.find((b) => b.type === item.type)?.label ?? item.type;
 
   const toggleCollapsed = (uid: number) =>
     setCollapsed((prev) => {
@@ -102,7 +106,7 @@ export function StreamEditor({
       const card = sorting.items.get(uid);
       const field = card?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select");
       if (field) field.focus();
-      else if (card?.querySelector(".animate-pulse") && document.activeElement === before) requestAnimationFrame(focus); // its editor is loading
+      else if ((!card || card.querySelector(".animate-pulse")) && document.activeElement === before) requestAnimationFrame(focus); // it is still being drawn
     };
     requestAnimationFrame(focus);
   };
@@ -132,6 +136,7 @@ export function StreamEditor({
     const to = from + by;
     if (from === -1 || to < 0 || to >= uids.length) return;
     sorting.remember();
+    say(`${labelOf(known.items[from])}, ${to + 1} of ${uids.length}`);
     send(moved(known.items, from, to), moved(uids, from, to));
   };
 
@@ -147,7 +152,7 @@ export function StreamEditor({
           No blocks yet — pick a block type below to add one.
         </div>
       )}
-      <ol ref={sorting.listRef} className="space-y-3">
+      <ol ref={sorting.listRef} aria-label={label} className="space-y-3">
         {known.items.map((item, i) => {
           const uid = uids[i];
           const view = allowed.find((b) => b.type === item.type);
@@ -179,7 +184,7 @@ export function StreamEditor({
                 <CardHeader
                   uid={uid}
                   type={item.type}
-                  label={view?.label ?? item.type}
+                  label={labelOf(item)}
                   isFirst={i === 0}
                   isLast={i === items.length - 1}
                   isCollapsed={isCollapsed}
@@ -205,6 +210,9 @@ export function StreamEditor({
         })}
       </ol>
       <AddBlock allowed={allowed} isNested={nested} act={act} />
+      <p role="status" className="sr-only">
+        {said}
+      </p>
     </div>
   );
 }
@@ -263,9 +271,9 @@ const CardHeader = memo(function CardHeader({ uid, type, label, isFirst, isLast,
       </span>
       <span className="flex shrink-0 items-center gap-1">
         <BlockActions read={() => ({ id: uid, label, type, value: act.current.itemOf(uid) })} />
-        <IconAction label="Move up" icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
-        <IconAction label="Move down" icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />
-        <IconAction label="Remove block" icon={<CloseIcon className="size-4" />} onPress={() => act.current.remove(uid)} />
+        <IconAction label="Move up" of={label} icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
+        <IconAction label="Move down" of={label} icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />
+        <IconAction label="Remove block" of={label} icon={<CloseIcon className="size-4" />} onPress={() => act.current.remove(uid)} />
       </span>
     </div>
   );
@@ -279,6 +287,7 @@ const CardBody = memo(function CardBody({ uid, item, view, excludePageId, act }:
 const AddBlock = memo(function AddBlock({ allowed, isNested, act }: { allowed: BlockView[]; isNested: boolean; act: Card["act"] }) {
   const [type, setType] = useState(allowed[0]?.type ?? "");
   const picked = allowed.find((b) => b.type === type);
+  const hint = useId();
   const byCategory = useMemo(() => {
     const m = new Map<string, BlockView[]>();
     for (const b of allowed) {
@@ -313,11 +322,13 @@ const AddBlock = memo(function AddBlock({ allowed, isNested, act }: { allowed: B
           </ListBox>
         </Select.Popover>
       </Select>
-      <Button type="button" size="sm" variant="secondary" onPress={() => act.current.add(type)}>
+      <Button type="button" size="sm" variant="secondary" aria-describedby={hint} onPress={() => act.current.add(type)}>
         <PlusIcon className="size-4" />
         Add block
       </Button>
-      {picked?.description && <span className="text-xs text-muted">{picked.description}</span>}
+      <span id={hint} className="text-xs text-muted">
+        {picked?.description}
+      </span>
     </div>
   );
 });

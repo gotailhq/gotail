@@ -168,6 +168,7 @@ function Trash({ trashDays }: { trashDays: number }) {
                 </Button>
                 {row.may_delete ? (
                   <DeleteAction
+                    of={nameOf(row)}
                     label="Delete for good"
                     title="Delete it for good?"
                     body={

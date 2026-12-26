@@ -54,7 +54,7 @@ export function MediaListPage() {
       <EditLink to={`/media/${img.id}`} name={img.title} perm={PERM.mediaEdit} />
       <ExternalIcon label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
       <Allowed perm={PERM.mediaDelete}>
-        <DeleteAction title="Delete this image?" body={deletionOf("image", img.title, `/media/${img.id}`)} action={() => remove(img)} />
+        <DeleteAction of={img.title} title="Delete this image?" body={deletionOf("image", img.title, `/media/${img.id}`)} action={() => remove(img)} />
       </Allowed>
     </>
   );

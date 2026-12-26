@@ -91,8 +91,8 @@ describe("the trash", () => {
     answer("get", "/trash", { ...trash({ ...ferry, may_delete: false }, quay), may_delete: 1 });
     const user = await openAdmin("/trash", superuser, withTrash);
     const row = await screen.findByRole("row", { name: /The ferry/ });
-    expect(within(row).queryByRole("button", { name: "Delete for good" })).not.toBeInTheDocument();
-    expect(within(screen.getByRole("row", { name: /Quay/ })).getByRole("button", { name: "Delete for good" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /^Delete for good/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /Quay/ })).getByRole("button", { name: /^Delete for good: / })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Empty trash bin" }));
     expect(await screen.findByText("1 of the 2 things in it will be gone. The others were published, and your group may not take pages offline. This cannot be undone.")).toBeInTheDocument();
   });
@@ -120,7 +120,7 @@ describe("a deletion", () => {
   const ask = async (more: object) => {
     answer("get", "/documents", documents);
     const user = await openAdmin("/documents", superuser, more);
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: /^Delete/ }));
     return { user, question: await screen.findByRole("alertdialog") };
   };
 
@@ -178,7 +178,7 @@ describe("a deletion", () => {
       for (const id of [21, 22, 23]) answer("post", `/trash/${id}/restore`, () => (order.push(id), restored[id] ?? { url: "/pages/1" }));
       const user = await openAdmin("/pages", superuser, withTrash);
       await user.click(await screen.findByRole("checkbox", { name: "Select all pages of this list" }));
-      await user.click(screen.getByRole("button", { name: "Delete" }));
+      await user.click(screen.getByRole("button", { name: /^Delete/ }));
       const question = await screen.findByRole("alertdialog", { name: "Delete 3 pages?" });
       expect(question).toHaveTextContent("Below, Above, and Beside go to the trash bin, with everything below them. They can be restored for 30 days.");
       await user.click(within(question).getByRole("button", { name: "Delete" }));

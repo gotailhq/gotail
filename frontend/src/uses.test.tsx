@@ -100,7 +100,7 @@ describe("the question before a deletion", () => {
     answer("get", "/media", { images: [image], total: 1 });
     const asked = answer("get", "/media/5/uses", found);
     const user = await openAdmin("/media", superuser, withTrash);
-    const button = await screen.findByRole("button", { name: "Delete" });
+    const button = await screen.findByRole("button", { name: /^Delete/ });
     expect(asked).toHaveLength(0);
     await user.click(button);
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(`Crane${goes} ${text} ${back}`);
@@ -110,7 +110,7 @@ describe("the question before a deletion", () => {
     answer("get", "/documents/7", { document: { id: 7, title: "Menu", size: 5, mime: "text/plain", file_url: "/media/menu.txt" }, fields: [] });
     answer("get", "/documents/7/uses", uses([story(1), story(2)]));
     const user = await openAdmin("/documents/7", superuser, withTrash);
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: /^Delete/ }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(`Menu${goes} Links to it in “Story 1” and “Story 2” stop working. ${back}`);
   });
 
@@ -120,12 +120,12 @@ describe("the question before a deletion", () => {
     const asked = answer("get", "/pages/uses", ({ query }) => (query.includes(",") ? uses([story(1)]) : uses()));
     const user = await openAdmin("/pages", superuser, withTrash);
     await user.click(await screen.findByRole("checkbox", { name: "Select Boats" }));
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: /^Delete/ }));
     const question = await screen.findByRole("alertdialog");
     expect(question).toHaveTextContent(`Boats${goes.slice(0, -1)}, with everything below it. ${back}`);
     await user.click(within(question).getByRole("button", { name: "Cancel" }));
     await user.click(screen.getByRole("checkbox", { name: "Select Quay" }));
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: /^Delete/ }));
     expect(await screen.findByRole("alertdialog", { name: "Delete 2 pages?" })).toHaveTextContent("Boats and Quay go to the trash bin, with everything below them. Links to them in “Story 1” stop working. They can be restored for 30 days.");
     expect(asked.map((r) => r.query)).toEqual(["?ids=5", "?ids=5,6"]);
   });
@@ -145,7 +145,7 @@ describe("an entry", () => {
     answer("get", "/snippets/authors/4", { title: "Ada", type_name: "Authors", fields: [] });
     answer("get", "/snippets/authors/4/uses", found);
     const user = await openAdmin("/snippets/authors/4", superuser, withTrash);
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: /^Delete/ }));
     return screen.findByRole("alertdialog");
   };
 

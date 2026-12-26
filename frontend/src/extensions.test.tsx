@@ -23,7 +23,9 @@ const register = (name: string, ...args: unknown[]) => act(() => void gotail[nam
 const action = (screenName: string, spec: Partial<ActionSpec>) =>
   register(`register${screenName}Action`, { key: spec.label, run() {}, ...spec });
 
-const button = (name: string) => screen.getByRole("button", { name });
+// The button of a row or a block also says what it acts on: "Share: About".
+const named = (label: string) => ({ name: new RegExp(`^${label}(: .+)?$`) });
+const button = (label: string) => screen.getByRole("button", named(label));
 const says = async (text: string) => expect(await screen.findByText(text)).toBeInTheDocument();
 
 const viewer: User = { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view"] };
@@ -174,7 +176,7 @@ describe("an action for pages", () => {
     action("Page", { label: "Peek", place: "row", types: ["fx.Perm"], perm: "page:view" });
     await openPages([{ type: "fx.Perm" }], viewer);
     expect(button("Peek")).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Boost" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", named("Boost"))).not.toBeInTheDocument();
   });
 
   it("saves the draft with what was typed last", async () => {
@@ -228,10 +230,10 @@ it("more than three actions of a row share a menu that says what each one does",
 
   expect(await screen.findByTitle("Check image — Look for a missing alt text.")).toBeInTheDocument();
   expect(button("Show metadata")).toBeEnabled();
-  expect(screen.queryByRole("button", { name: "Never offered" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", named("Never offered"))).not.toBeInTheDocument();
 
   action("Media", { label: "Rename", place: "row" });
-  expect(screen.queryByRole("button", { name: "Check image" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", named("Check image"))).not.toBeInTheDocument();
   await user.click(button("More actions"));
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
     "Check imageLook for a missing alt text.",
@@ -249,7 +251,7 @@ it("a document's row offers its actions too", async () => {
   answer("get", "/documents", { documents: [{ id: 4, title: "Report", mime: "application/pdf", file_url: "/m/4", size: 1024 }], total: 1 });
   action("Document", { label: "Word count", place: "row", run: ({ documents, toast }) => toast("ok", `Counted ${documents![0].label}`) });
   const user = await openAdmin("/documents");
-  await user.click(await screen.findByRole("button", { name: "Word count" }));
+  await user.click(await screen.findByRole("button", { name: "Word count: Report" }));
   await says("Counted Report");
 });
 

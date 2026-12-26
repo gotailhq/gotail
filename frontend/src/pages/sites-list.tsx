@@ -67,6 +67,7 @@ export function SitesListPage() {
                 {!s.is_default_site && (
                   <Allowed perm={PERM.settingsEdit}>
                     <DeleteAction
+                      of={s.hostname}
                       title="Delete this site?"
                       body={
                         <>

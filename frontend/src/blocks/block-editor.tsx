@@ -29,15 +29,17 @@ export function BlockEditor({ isField = false, ...props }: Props & { isField?: b
   if (!custom && VALUE_KINDS.includes(view.kind)) {
     return <ValueControl kind={view.kind} value={value} onChange={onChange} limits={view} {...(isField ? { label: view.label } : { title: view.label })} />;
   }
-  const editor = custom ? <ExtensionEditor spec={custom} value={value} onChange={onChange} /> : <KindEditor {...props} />;
-  if (!isField) return editor;
+  // Without it a screen reader would say "Choose image", and not for what.
+  const group = custom || !NAMED.includes(view.kind) ? { role: "group", "aria-label": view.label } : {};
   return (
-    <div>
-      <Label className="block text-sm font-medium">{view.label}</Label>
-      {editor}
+    <div {...group}>
+      {isField && <Label className="block text-sm font-medium">{view.label}</Label>}
+      {custom ? <ExtensionEditor spec={custom} value={value} onChange={onChange} /> : <KindEditor {...props} />}
     </div>
   );
 }
+
+const NAMED = ["rich_text", "raw_html", "embed", "choice"]; // their control has the name itself
 
 const NONE = "__none__"; // an empty key is not possible
 
@@ -142,6 +144,7 @@ function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
     case "stream":
       return (
         <StreamEditor
+          label={view.label}
           allowed={view.allowed ?? []}
           items={Array.isArray(v.items) ? v.items : []}
           onChange={(items) => setPart({ items })}

@@ -84,6 +84,7 @@ export function GroupsListPage() {
               <EditLink to={`/settings/groups/${r.name}`} name={r.label} perm={PERM.settingsEdit} />
               <Allowed perm={PERM.settingsEdit}>
                 <DeleteAction
+                  of={r.label}
                   title={`Delete ${r.label}?`}
                   body={
                     r.user_count > 0 ? (

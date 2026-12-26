@@ -1,6 +1,6 @@
 // The control for one FieldView, the API's description of a form field.
 
-import { memo, useMemo, useRef, type ReactNode } from "react";
+import { memo, useId, useMemo, useRef, type ReactNode } from "react";
 import { Description, Label, Select } from "@heroui/react";
 import { useFieldValue, type FormState } from "./formstate";
 import type { BlockView, FieldView } from "./types";
@@ -46,7 +46,7 @@ export const Field = memo(function Field(props: FieldProps) {
 });
 
 // StreamField does not parse again what its own editor has sent.
-function StreamField({ value, onChange, ...props }: { allowed: BlockView[]; value: string; onChange: (value: string) => void; excludePageId?: number }) {
+function StreamField({ value, onChange, ...props }: { label: string; allowed: BlockView[]; value: string; onChange: (value: string) => void; excludePageId?: number }) {
   const sent = useRef({ value: "", items: [] as StreamItem[] });
   const items = useMemo(() => (sent.current.value === value ? sent.current.items : parseStreamValue(value)), [value]);
   const send = (items: StreamItem[]) => {
@@ -87,28 +87,22 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
   // The hint goes outside the control: a react-aria Text without a slot throws inside a
   // TextField or a Select.
   const withHint = (control: ReactNode) => (hint ? <div>{control}{hint}</div> : control);
-  // For a control that has no label of its own.
+  // For a control that has no label of its own. A screen reader would say "Choose image", and not for what.
+  const id = useId();
   const labelled = (control: ReactNode) => (
-    <div>
-      <Label className="block text-sm font-medium">{labelText}</Label>
+    <div role="group" aria-labelledby={`${id}-name`} aria-describedby={help ? `${id}-help` : undefined}>
+      <Label id={`${id}-name`} elementType="span" className="block text-sm font-medium">
+        {labelText}
+      </Label>
       {control}
-      {help}
+      {help && <div id={`${id}-help`}>{help}</div>}
       {hint}
     </div>
   );
 
   // An editor that a script registered for this kind.
   const custom = useFieldEditor(field.kind);
-  if (custom) {
-    return (
-      <div role="group" aria-label={field.label}>
-        <Label className="block text-sm font-medium">{labelText}</Label>
-        <ExtensionEditor spec={custom} view={field} value={value} onChange={set} />
-        {help}
-        {hint}
-      </div>
-    );
-  }
+  if (custom) return labelled(<ExtensionEditor spec={custom} view={field} value={value} onChange={set} />);
 
   switch (field.kind) {
     case "select":
@@ -122,7 +116,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
     case "checkbox":
       return withHint(<ValueControl kind="checkbox" value={value === "1"} onChange={(isOn) => set(isOn ? "1" : "")} label={field.label} help={help} />);
     case "stream":
-      return labelled(<StreamField allowed={field.allowed_blocks ?? []} value={value} onChange={set} excludePageId={form.excludePageId} />);
+      return labelled(<StreamField label={field.label} allowed={field.allowed_blocks ?? []} value={value} onChange={set} excludePageId={form.excludePageId} />);
     case "rich_text":
       return labelled(<RichTextEditor html={value} onChange={set} label={field.label} name={field.name} features={field.features} />);
     case "page":
@@ -146,6 +140,7 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
       return labelled(
         <input
           type="file"
+          aria-label={field.label}
           className="mt-1 block w-full cursor-pointer text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-accent-soft-foreground hover:file:bg-accent-soft-hover"
           onChange={(e) => set(e.target.files?.[0]?.name ?? "")}
         />

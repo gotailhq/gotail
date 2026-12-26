@@ -1,7 +1,7 @@
 // The control for one value: a text, a number, a date, or yes and no. Fields of a form and fields
 // inside a block are both made of it, so that they look and work the same.
 
-import { type ComponentProps, type SyntheticEvent, type ReactNode, useRef } from "react";
+import { type ComponentProps, type SyntheticEvent, type ReactNode, useId, useRef } from "react";
 import { Input, Label, Switch, TextArea, TextField } from "@heroui/react";
 import { LengthHint } from "./form-layout";
 import { DateControl, NumberControl } from "./lazy-controls";
@@ -23,11 +23,12 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
   const above = label && <Label>{label}</Label>;
   const isDecimal = kind === "decimal"; // as text, because a number loses the zeros at its end
   const text = typeof value === "string" ? value : isDecimal ? String(value ?? "") : "";
+  const id = useId();
   switch (kind) {
     case "checkbox":
       return (
         <div>
-          <Switch aria-label={title} isSelected={!!value} onChange={onChange}>
+          <Switch aria-label={title} aria-describedby={help ? id : undefined} isSelected={!!value} onChange={onChange}>
             <Switch.Content>
               <Switch.Control>
                 <Switch.Thumb />
@@ -35,7 +36,7 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
               {label ?? (value ? "Yes" : "No")}
             </Switch.Content>
           </Switch>
-          {help}
+          {help && <div id={id}>{help}</div>}
         </div>
       );
     case "number":

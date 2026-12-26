@@ -28,6 +28,7 @@ type Press = { question: string; run: () => void };
 
 export function ActionControls({
   actions,
+  of,
   layout,
   variant = "tertiary",
   limit = 3,
@@ -36,6 +37,7 @@ export function ActionControls({
   groupDisabled = false,
 }: {
   actions: ActionItem[];
+  of?: string; // what they act on, for a screen reader
   layout: "row" | "buttons";
   variant?: "tertiary" | "secondary";
   limit?: number;
@@ -60,7 +62,7 @@ export function ActionControls({
     if (pressed.question) setAsking({ item, ...pressed });
     else pressed.run();
   };
-  const shared = { layout, variant, groupDisabled, keepFocus, press };
+  const shared = { of, layout, variant, groupDisabled, keepFocus, press };
   return (
     <span className={`inline-flex items-center gap-1 ${leading ? "order-first" : ""}`}>
       {actions.length > limit ? (
@@ -86,6 +88,7 @@ export function ActionControls({
 }
 
 type Shared = {
+  of?: string;
   layout: "row" | "buttons";
   variant: "tertiary" | "secondary";
   groupDisabled: boolean;
@@ -93,7 +96,7 @@ type Shared = {
   press: (item: ActionItem) => void;
 };
 
-function ActionButton({ item, layout, variant, groupDisabled, keepFocus, press }: Shared & { item: ActionItem }) {
+function ActionButton({ item, of, layout, variant, groupDisabled, keepFocus, press }: Shared & { item: ActionItem }) {
   const { label, description, tone } = item.spec;
   const blocked = groupDisabled || item.disabled || item.running;
   const hint = item.reason || description;
@@ -101,6 +104,7 @@ function ActionButton({ item, layout, variant, groupDisabled, keepFocus, press }
     return (
       <IconAction
         label={label}
+        of={of}
         hint={hint}
         icon={<ExtensionIcon className="size-3.5 sm:size-4" />}
         variant={tone === "danger" ? "danger-soft" : "ghost"}
@@ -130,7 +134,7 @@ function ActionButton({ item, layout, variant, groupDisabled, keepFocus, press }
 
 // ActionMenu puts a row's actions in a menu. In a bar the first one stays a button.
 function ActionMenu({ actions, press, ...shared }: Shared & { actions: ActionItem[] }) {
-  const { layout, variant, groupDisabled, keepFocus } = shared;
+  const { of, layout, variant, groupDisabled, keepFocus } = shared;
   const busy = groupDisabled || actions.some((item) => item.running);
   const first = layout === "buttons" ? actions[0] : undefined;
   const inMenu = first ? actions.slice(1) : actions;
@@ -169,7 +173,7 @@ function ActionMenu({ actions, press, ...shared }: Shared & { actions: ActionIte
             type="button"
             variant="ghost"
             className="gotail-menu-trigger size-8 min-w-8 rounded-full p-0"
-            aria-label="More actions"
+            aria-label={of ? `More actions: ${of}` : "More actions"}
             isDisabled={busy}
           >
             <EllipsisIcon className="size-3.5 sm:size-4" />
@@ -245,7 +249,7 @@ export function RowActions({
   const refresh = () => void invalidateApi(resourcePath(resource));
   const query: ActionQuery = { resource, place: "row", targets: [target], refresh };
   const items = useActionItems(useActions(query), () => actionContext(query), reports);
-  return <ActionControls layout="row" leading groupDisabled={isDisabled} actions={items} />;
+  return <ActionControls layout="row" of={target.label} leading groupDisabled={isDisabled} actions={items} />;
 }
 
 export function FormActions(scope: FormScope) {
@@ -273,7 +277,7 @@ export function ScopedForm({ id, scope, locked, children }: { id: string; scope:
 export function BlockActions({ read }: { read: () => ActionTarget }) {
   const scope = useContext(FormScopeContext);
   const items = useActionItems(useBlockActions(read()), () => scopeContext(scope, { blocks: [read()] }));
-  return <ActionControls layout="row" actions={items} />;
+  return <ActionControls layout="row" of={read().label} actions={items} />;
 }
 
 // The editor hears of a new selection as well, and has to know it first.

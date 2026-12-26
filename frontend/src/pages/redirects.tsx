@@ -123,6 +123,7 @@ export function RedirectsPage() {
                 <EditLink to={`/settings/redirects/${r.id}`} name={r.old_path} perm={PERM.settingsEdit} />
                 <Allowed perm={PERM.settingsEdit}>
                   <DeleteAction
+                    of={r.old_path}
                     title="Delete this redirect?"
                     body={
                       <>

@@ -86,7 +86,7 @@ export function SnippetsListPage() {
                 <RowActions resource="snippets" target={{ id: r.id, label: nameOf(r), type: table }} />
                 <EditLink to={`${path}/${r.id}`} name={nameOf(r)} perm={PERM.snippetEdit} />
                 <Allowed perm={PERM.snippetDelete}>
-                  <DeleteAction title="Delete this entry?" body={deletionOf(kindOfEntry(type), nameOf(r), `${path}/${r.id}`)} action={() => remove(r)} />
+                  <DeleteAction of={nameOf(r)} title="Delete this entry?" body={deletionOf(kindOfEntry(type), nameOf(r), `${path}/${r.id}`)} action={() => remove(r)} />
                 </Allowed>
               </>
             )}
