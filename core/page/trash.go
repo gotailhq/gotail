@@ -72,6 +72,8 @@ type Restored struct {
 	Page *BasePage
 	// IsRenamed is set when its slug is another one, because the old address is taken.
 	IsRenamed bool
+	// DraftSlug is set when its draft was going to give it a slug that is taken by now, and has this one instead.
+	DraftSlug string
 	// Drafts are the pages that were online and are not any more.
 	Drafts []uint
 	// Missed are the schedules whose time came in the trash bin. They are gone.
@@ -131,7 +133,7 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 				return err
 			}
 		}
-		if err := freeDraftSlug(tx, e.ObjectID, above.Path, Path(was).Slug(), path.Slug()); err != nil {
+		if back.DraftSlug, err = freeDraftSlug(tx, e.ObjectID, above.Path, Path(was).Slug(), path.Slug()); err != nil {
 			return err
 		}
 		restored := func() *gorm.DB { return subtreeWhere(tx.Model(&BasePage{}), path, true) }
@@ -242,30 +244,28 @@ func writeSection(tx *gorm.DB, e *trash.Entry) error {
 }
 
 // freeDraftSlug lets the draft of a restored page follow it from one slug to another. A draft
-// with a slug of its own gets the next free one if somebody has taken that.
-func freeDraftSlug(tx *gorm.DB, id uint, parent Path, from, to string) error {
+// with a slug of its own gets the next free one if another page has that by now, and only this
+// one is returned.
+func freeDraftSlug(tx *gorm.DB, id uint, parent Path, from, to string) (freed string, err error) {
 	var draft pageDraft
-	if err := tx.Where("page_id = ?", id).Limit(1).Find(&draft).Error; err != nil || draft.PageID == 0 {
-		return err
+	if err := tx.Where("page_id = ?", id).Limit(1).Find(&draft).Error; err != nil || draft.PageID == 0 || draft.Slug == to {
+		return "", err
 	}
 	if draft.Slug != from {
 		path, err := freePath(tx, parent, draft.Slug, id)
-		if err != nil {
-			return err
+		if err != nil || path.Slug() == draft.Slug {
+			return "", err
 		}
-		to = path.Slug()
-	}
-	if draft.Slug == to {
-		return nil
+		to, freed = path.Slug(), path.Slug()
 	}
 	var c pageContent
 	if err := json.Unmarshal([]byte(draft.Data), &c); err != nil {
-		return err
+		return "", err
 	}
 	c.Slug = to
 	data, err := json.Marshal(c)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return tx.Model(&draft).UpdateColumns(map[string]any{"slug": to, "data": string(data)}).Error
+	return freed, tx.Model(&draft).UpdateColumns(map[string]any{"slug": to, "data": string(data)}).Error
 }

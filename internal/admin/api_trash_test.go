@@ -216,6 +216,22 @@ func TestARestoredPageCanGetANewPlaceAndANewAddress(t *testing.T) {
 	}
 }
 
+func TestARestoredPageTellsWhichAddressItsDraftGets(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	path := fmt.Sprintf("pages/%d", createPage(t, env, home, "News", "news"))
+	doJSON(t, env, "POST", "/admin/api/"+path+"/publish", env.admin, nil)
+	ask(t, env, "PUT", "/admin/api/"+path, map[string]string{"title": "News", "slug": "election"})
+	if out := restore(t, env, env.admin, throwAway(t, env, env.admin, path), nil); out["draft_slug"] != nil {
+		t.Errorf("nobody has its address, and the answer is %v", out)
+	}
+	entry := throwAway(t, env, env.admin, path)
+	createPage(t, env, home, "Election", "election")
+	if out := restore(t, env, env.admin, entry, nil); out["slug"] != nil || out["draft_slug"] != "election-2" {
+		t.Errorf("the answer is %v", out)
+	}
+}
+
 func TestRestoringIsNoWayToMoveAPage(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)

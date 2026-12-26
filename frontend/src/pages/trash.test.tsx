@@ -45,7 +45,8 @@ describe("the trash", () => {
     [{ unscheduled: "2026-01-01T08:00:00Z" }, `Page restored. It no longer goes live on ${formatDateTime("2026-01-01T08:00:00Z")}, because that time is over.`],
     [{ missed_below: 1 }, "Page restored. 1 page below it no longer goes live, because its time is over."],
     [{ missed_below: 2 }, "Page restored. 2 pages below it no longer go live, because their time is over."],
-  ])("says when a page has missed its time: %#", async (more, text) => {
+    [{ draft_slug: "election-2" }, "Page restored. Another page has the address of its draft by now, so that one ends in “election-2”."],
+  ])("says what else is not as before: %#", async (more, text) => {
     answer("get", "/trash", trash(ferry));
     answer("post", "/trash/11/restore", { url: "/pages/5", missed_below: 0, ...more });
     const user = await openAdmin("/trash", superuser, withTrash);
@@ -189,7 +190,7 @@ describe("a deletion", () => {
         "They are back. 3 pages no longer go live, because their time is over.",
       ],
       [
-        { 21: { url: "/pages/5", slug: "below-2" }, 22: { url: "/pages/6", slug: "above-2" }, 23: gone("Gone.") },
+        { 21: { url: "/pages/5", slug: "below-2" }, 22: { url: "/pages/6", draft_slug: "above-2" }, 23: gone("Gone.") },
         "2 of 3 came back. 2 addresses had to change, because other pages have the old ones by now: “above-2” and “below-2”. “Beside”: Gone.",
       ],
     ])("says what is not as before: %#", async (restored, text) => {

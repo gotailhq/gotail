@@ -167,7 +167,7 @@ func TestTheDraftOfARestoredPageCanBePublished(t *testing.T) {
 	if err := s.SavePage(ctx, news); err != nil {
 		t.Fatal(err)
 	}
-	restore := func(want string) page.PageInterface {
+	restore := func(slug, want, told string) page.PageInterface {
 		t.Helper()
 		back, err := s.RestorePage(ctx, onlyTrashed(t, s.DB()).ID, nil, true)
 		if err != nil {
@@ -177,8 +177,8 @@ func TestTheDraftOfARestoredPageCanBePublished(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := draft.GetBasePage().Slug; back.IsRenamed || back.Page.Slug != "news" || got != want {
-			t.Errorf("it is at %s, and its draft at %q, want %q", back.Page.Path, got, want)
+		if got := draft.GetBasePage().Slug; back.Page.Slug != slug || got != want || back.DraftSlug != told {
+			t.Errorf("it is at %s, and its draft at %q (told: %q), want %q and %q (told: %q)", back.Page.Path, got, back.DraftSlug, slug, want, told)
 		}
 		if err := s.CreatePage(ctx, root, newSection(want)); !errors.Is(err, page.ErrSlugTaken) {
 			t.Errorf("another page got the slug of the draft: %v", err)
@@ -186,10 +186,17 @@ func TestTheDraftOfARestoredPageCanBePublished(t *testing.T) {
 		return draft
 	}
 	deletePage(t, s, news)
-	restore("journal")
+	restore("news", "journal", "")
 	deletePage(t, s, news)
 	mustCreate(t, s, root, "journal") // nobody waits for it now
-	if err := s.Publish(ctx, restore("journal-2")); err != nil {
+	draft := restore("news", "journal-2", "journal-2")
+	draft.GetBasePage().Slug = "news-2"
+	if err := s.SavePage(ctx, draft); err != nil {
+		t.Fatal(err)
+	}
+	deletePage(t, s, news)
+	mustCreate(t, s, root, "news")
+	if err := s.Publish(ctx, restore("news-2", "news-2", "")); err != nil {
 		t.Errorf("the draft cannot be published: %v", err)
 	}
 }

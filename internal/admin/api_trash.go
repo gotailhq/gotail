@@ -293,6 +293,9 @@ func (s *Server) restoreTrashedPage(r *http.Request, e *trash.Entry, parent *uin
 	if back.IsRenamed {
 		out["slug"] = back.Page.Slug
 	}
+	if back.DraftSlug != "" {
+		out["draft_slug"] = back.DraftSlug
+	}
 	below := 0
 	for _, missed := range back.Missed {
 		if missed.PageID == e.ObjectID {
