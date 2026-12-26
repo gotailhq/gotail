@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -106,11 +107,10 @@ func (b *SimpleBackend) Clear(ctx context.Context) error {
 // Search matches any term in the title or body, ignoring case; title hits score higher.
 // Fuzzy mode only matches the start of a word.
 func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
+	queryTerms := lookup.Words(query)
+	if len(queryTerms) == 0 {
 		return nil, nil
 	}
-	queryTerms := lookup.Words(query)
 
 	q := b.conn(ctx).Model(&ContentIndex{})
 	if len(opts.ContentTypes) > 0 {
@@ -166,25 +166,27 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	return out, nil
 }
 
-// matchText reports whether text contains term; in fuzzy mode, at the start of a word.
+// matchText reports whether text contains term; in fuzzy mode, at the start of a word, also of one in quotes or
+// behind a hyphen.
 func matchText(textL, term string, fuzzy bool) bool {
-	if !fuzzy {
-		return strings.Contains(textL, term)
-	}
-	for _, w := range strings.Fields(textL) {
-		w = strings.Trim(w, ".,;:!?()[]{}\"'")
-		if strings.HasPrefix(w, term) {
+	for at := 0; ; at++ {
+		next := strings.Index(textL[at:], term)
+		if next < 0 {
+			return false
+		}
+		at += next
+		before, _ := utf8.DecodeLastRuneInString(textL[:at])
+		if !fuzzy || !unicode.IsLetter(before) && !unicode.IsNumber(before) {
 			return true
 		}
 	}
-	return false
 }
 
 // excerpt returns about size letters, not bytes, of body around the first match of query.
 func excerpt(body, query string, size int) string {
 	lower := strings.ToLower(body)
 	at := 0
-	for _, t := range append([]string{strings.ToLower(query)}, lookup.Words(query)...) {
+	for _, t := range append([]string{strings.ToLower(strings.TrimSpace(query))}, lookup.Words(query)...) {
 		if i := strings.Index(lower, t); i >= 0 {
 			at = utf8.RuneCountInString(lower[:i])
 			break

@@ -136,6 +136,46 @@ func TestSimpleSearchWildcardsAndLetters(t *testing.T) {
 	}
 }
 
+func TestQuotesAndCommasAroundAWord(t *testing.T) {
+	b := setup(t)
+	ctx := context.Background()
+	for i, title := range []string{`The “Regatta” of 1926`, "«Регата» (1926)", "Fish, chips and C++"} {
+		if err := b.Index(ctx, search.Entry{Type: "blog.BlogPage", ID: uint(i + 1), Title: title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string]uint{
+		"regatta": 1, `"the regatta"`: 1, "“Regatta”": 1, "регата": 2, "(регата)": 2, "fish,": 3, "chips?": 3, "c++": 3, "+": 3,
+	} {
+		for _, fuzzy := range []bool{false, true} {
+			if query == "+" && fuzzy { // no word starts with it
+				continue
+			}
+			res, err := b.Search(ctx, query, search.SearchOptions{Fuzzy: fuzzy})
+			if err != nil || len(res) != 1 || res[0].ID != want {
+				t.Errorf("%s, fuzzy %v: %+v, %v; want %d", query, fuzzy, res, err, want)
+			}
+		}
+	}
+}
+
+func TestWordsInQuotesAndBehindHyphensAreFound(t *testing.T) {
+	b := setup(t)
+	ctx := context.Background()
+	if err := b.Index(ctx, search.Entry{Type: "blog.BlogPage", ID: 1, Title: "The “Marie-Louise” sails", Body: "Skipper/owner: Yann."}); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{
+		"marie": 1, "lou": 1, "owner": 1, `"marie-louise"`: 1, "„marie-louise“, sails": 1, "yann.": 1,
+		"ouise": 0, "ann": 0, `"`: 0, "": 0,
+	} {
+		res, err := b.Search(ctx, query, search.SearchOptions{Fuzzy: true})
+		if err != nil || len(res) != want {
+			t.Errorf("%q finds %d, %v, want %d", query, len(res), err, want)
+		}
+	}
+}
+
 func TestSearchReadsOnlyTheRowsThatMatch(t *testing.T) {
 	db := testutil.NewTestDB(t, &search.ContentIndex{})
 	b := search.NewSimpleBackend(db)

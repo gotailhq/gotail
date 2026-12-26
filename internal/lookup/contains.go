@@ -1,6 +1,7 @@
 package lookup
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -10,10 +11,12 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Words returns the first 20 different words of a search, in lower case. Each costs a query.
+// Words returns the first 20 different words of a search, in lower case and without the quotes and
+// commas around them. Each costs a query.
 func Words(text string) []string {
 	var words []string
 	for word := range strings.FieldsSeq(strings.ToLower(text)) {
+		word = cmp.Or(strings.Trim(word, `.,;:!?()[]{}"'“”„‚‘’«»‹›`), word)
 		if len(words) < 20 && !slices.Contains(words, word) {
 			words = append(words, word)
 		}
