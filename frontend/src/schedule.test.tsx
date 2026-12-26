@@ -212,16 +212,16 @@ describe("the message after an edit", () => {
   });
 
   it.each([
-    [412, "This has changed since you opened it. Please look at it again.", "This has changed since you opened it. Please look at it again."],
-    [404, "page not found", "This page has been deleted."],
-  ])("says why it could not be scheduled again: %d", async (status, error, says) => {
+    [412, "This has changed since you opened it. Please look at it again."],
+    [404, "This page no longer exists."],
+  ])("says why it could not be scheduled again: %d", async (status, error) => {
     const at = soon();
     serve(at);
     answer("post", "/pages/5/schedule", { error }, status);
     const user = await openAdmin("/pages/5");
     await edit(user);
     await user.click(await screen.findByRole("button", { name: "Schedule again" }));
-    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(await screen.findByText(error)).toBeInTheDocument();
   });
 
   it("stays in reach when others come after it, and the same words come only once", async () => {

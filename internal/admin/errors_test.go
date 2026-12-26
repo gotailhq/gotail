@@ -28,6 +28,7 @@ func TestRefusalsAreWrittenForEditors(t *testing.T) {
 		{"redirects", redirectTo("/a", "junk", ""), 400, "“junk” is not a URL such as https://example.com/news or a path such as /news."},
 		{"redirects", redirectTo("/taken", "/y", ""), 409, "This path already has a redirect."},
 		{"redirects", redirectTo("/a", "", "999"), 404, "This no longer exists: it may have been deleted in the meantime."},
+		{"pages/999/publish", nil, 404, "This page no longer exists."},
 		{"sites", map[string]string{"hostname": "example.com", "root_page": home}, 409, "Another site already uses the hostname example.com."},
 		{"pages", map[string]string{"parent": home, "content_type": "no.Such", "title": "A", "slug": "a"}, 400, "Unknown page type."},
 		{"pages", map[string]string{"parent": home, "content_type": testPageType, "title": "A", "slug": "A b"}, 400, "A slug may have only lowercase letters, digits, hyphens and underscores."},

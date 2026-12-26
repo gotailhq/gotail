@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button, Description, Label } from "@heroui/react";
-import { api, ApiError } from "./api";
+import { api } from "./api";
 import { PERM, useCan } from "./auth";
 import { ExternalButton } from "./buttons";
 import { addDays, dayOf } from "./dayrange";
@@ -132,8 +132,7 @@ export function sayDone(done: string, unscheduled?: string, again?: Again, news 
       await api.post(`${path}/schedule?version=${await version()}`, { at: unscheduled });
       toast("ok", "Page scheduled");
     } catch (err) {
-      const isGone = err instanceof ApiError && err.status === 404;
-      toast("err", isGone ? "This page has been deleted." : reasonOf(err, "Failed to schedule"));
+      toast("err", reasonOf(err, "Failed to schedule"));
     }
     await invalidateApi("/pages");
   }

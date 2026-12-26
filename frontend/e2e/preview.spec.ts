@@ -222,7 +222,7 @@ test.describe("with a template", () => {
     await expect(stranger.getByRole("heading", { level: 2 })).toHaveText("Fog");
     await cms.send("DELETE", path);
     await page.getByRole("button", { name: "Copy link" }).click();
-    await expect(page.getByText("There is no link: page not found")).toBeVisible();
+    await expect(page.getByText("There is no link: This page no longer exists.")).toBeVisible();
   });
 
   test("a link that cannot be had says why", async ({ page, cms }) => {
@@ -233,7 +233,7 @@ test.describe("with a template", () => {
     await cms.send("DELETE", path);
     for (const [i, name] of ["Copy link", "Open in a new tab"].entries()) {
       await page.getByRole("button", { name }).click();
-      await expect(page.getByText("There is no link: page not found")).toHaveCount(i + 1);
+      await expect(page.getByText("There is no link: This page no longer exists.")).toHaveCount(i + 1);
     }
   });
 

@@ -45,7 +45,7 @@ func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
 
 func (s *Server) loadError(w http.ResponseWriter, r *http.Request, err error, what string) {
 	if notFound(err) {
-		apiError(w, http.StatusNotFound, what+" not found")
+		apiError(w, http.StatusNotFound, "This "+what+" no longer exists.")
 		return
 	}
 	s.fail(w, r, "loading "+what, err)

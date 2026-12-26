@@ -35,10 +35,10 @@ function serve() {
     by = { by: "Ines Crane", own };
     version++;
   };
-  const opened = answer("get", "/pages/5", () => (isGone ? refusal(404, "page not found") : record()));
+  const opened = answer("get", "/pages/5", () => (isGone ? refusal(404, "This page no longer exists.") : record()));
   let duringSave = () => {};
   const saves = answer("put", "/pages/5", ({ body, query }) => {
-    if (isGone) return refusal(404, "page not found");
+    if (isGone) return refusal(404, "This page no longer exists.");
     if (query !== `?version=v${version}`) return outdated();
     change({ ...body, title: body.title.trim() }, true);
     by.by = "Ada Admin";
@@ -164,7 +164,7 @@ it("says so when a page is gone that somebody saves, until it is back", async ()
   site.remove(false);
   await passes(20_000);
   await waitFor(() => expect(screen.queryByText(/has been deleted/)).not.toBeInTheDocument());
-  expect(screen.queryByText("page not found")).not.toBeInTheDocument();
+  expect(screen.queryByText("This page no longer exists.")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(site.stored.headline).toBe("Older"));
 });
