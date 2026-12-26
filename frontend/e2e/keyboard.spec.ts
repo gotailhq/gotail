@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { expect, parts, PNG, test } from "./site";
+import { expect, holdAnswers, parts, PNG, test } from "./site";
 
 const focused = "document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent";
 
@@ -169,4 +169,45 @@ test("on a tablet the open navigation has the keyboard, and gives it back", asyn
   await page.setViewportSize({ width: 1280, height: 800 }); // it was turned
   await page.getByRole("link", { name: "Trash bin" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Trash bin", level: 1 })).toBeFocused();
+});
+
+test("Ctrl+Z takes back what was removed, and the keyboard is on it again", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "rich_text", value: "<p>Two</p>" }) })}`);
+  const list = page.getByRole("list", { name: "Parts" });
+  await page.getByRole("button", { name: "Remove block: Char" }).press("Enter");
+  await expect(list.getByRole("button", { name: "Rich Text", exact: true })).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expect(list.getByRole("button", { name: "Char", exact: true })).toBeFocused();
+  await expect(page.getByText("Block removed")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Remove block: Char" }).press("Enter");
+  await expect(page.getByText("Block removed")).toBeVisible();
+  const title = page.getByRole("textbox", { name: /^Title/ });
+  await title.focus();
+  await page.keyboard.type("x");
+  await page.keyboard.press("Control+z"); // is for the text
+  await expect(list.getByRole("button", { name: "Char", exact: true })).toHaveCount(0);
+});
+
+test("the keyboard comes back from a message, and to a button that has worked", async ({ page, cms }) => {
+  for (const Name of ["Alien", "Brazil"]) await cms.snippet("movies", { Name });
+  await page.goto("./snippets/movies");
+  await page.getByRole("button", { name: "Delete: Brazil" }).press("Enter");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).press("Enter");
+  await expect(page.getByRole("link", { name: "Alien", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Undo" }).press("Enter");
+  await expect(page.getByRole("link", { name: "Brazil", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Alien", exact: true })).toBeFocused();
+
+  const path = await cms.page({}, "2");
+  await page.goto(`.${path}`);
+  const actions = page.getByRole("button", { name: "Publishing actions" });
+  const release = await holdAnswers(page, `**${path}/publish*`);
+  await actions.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(actions).toBeDisabled();
+  await expect(async () => expect(await page.evaluate(() => document.activeElement!.tagName)).toBe("BODY")).toPass();
+  release();
+  await expect(page.getByText("Page published")).toBeVisible();
+  await expect(actions).toBeFocused();
 });

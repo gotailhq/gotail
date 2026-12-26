@@ -43,10 +43,15 @@ function watch(main: HTMLElement) {
   let last: { el: HTMLElement; row: Element | null; list: Element | null; at: number; nth: number } | undefined;
   let [here, shown] = ["", ""];
   let opened: { link?: string } | undefined; // a screen on which the keyboard has no place yet
+  let isWaiting = false; // for a button that is off while it works
+  let outside: Element | undefined; // where the keyboard is while it is not in main: a message, the preview, a dialog
   const links = new Map<string, string>(); // by a key of the history, the link that led away from there
 
   const remember = ({ target }: FocusEvent) => {
     const el = target as HTMLElement;
+    isWaiting = false;
+    outside = main.contains(el) ? undefined : el;
+    if (outside) return;
     const row = el.closest("li, tr");
     const list = row?.parentElement ?? null;
     last = { el, row, list, at: row ? [...list!.children].indexOf(row) : 0, nth: row ? [...row.querySelectorAll(STOPS)].indexOf(el) : 0 };
@@ -73,13 +78,17 @@ function watch(main: HTMLElement) {
       if (main.contains(at)) return; // in a field that wants to be the first
       if (link) link.focus({ preventScroll: true });
       else toTitle();
-    } else if (at === document.body && last && (!last.el.isConnected || last.el.matches(":disabled, [inert] *"))) goOn(last);
+    } else if (at === document.body && last) {
+      if (last.el.isConnected && !last.el.matches(":disabled, [inert] *")) {
+        if (isWaiting || outside?.isConnected === false) last.el.focus({ preventScroll: true });
+      } else if (last.el.isConnected && !last.row) isWaiting = true;
+      else goOn(last);
+    }
   };
 
-  main.addEventListener("focusin", remember);
+  document.addEventListener("focusin", remember);
   const watch = new MutationObserver(() => (opened || document.activeElement === document.body) && afterPaint(look)); // whoever has an idea of its own comes first
-  watch.observe(main, { childList: true, subtree: true, attributeFilter: ["disabled", "inert"] });
-  watch.observe(document.body, { childList: true }); // dialogs
+  watch.observe(document.body, { childList: true, subtree: true, attributeFilter: ["disabled", "inert"] });
   return {
     arrive(key: string, path: string, isBack: boolean) {
       if (last?.el.matches("a[href]")) links.set(here, last.el.getAttribute("href")!);
@@ -90,7 +99,7 @@ function watch(main: HTMLElement) {
       afterPaint(look);
     },
     stop() {
-      main.removeEventListener("focusin", remember);
+      document.removeEventListener("focusin", remember);
       watch.disconnect();
     },
   };

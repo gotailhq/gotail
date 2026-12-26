@@ -20,3 +20,14 @@ export function toast(kind: "ok" | "err", text: string, { description, action }:
   });
   return () => hero.close(id);
 }
+
+const TYPING = "input:not([type=checkbox], [type=radio], [type=file]), textarea, [contenteditable=true]";
+
+// Ctrl+Z presses the newest Undo, or one would have to be at the message before it is gone. In a text it is for the text.
+window.addEventListener("keydown", (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || document.activeElement?.matches(TYPING)) return;
+  const { content } = hero.getQueue().visibleToasts.find(({ content }) => content.actionProps?.children === "Undo") ?? {};
+  if (!content) return;
+  e.preventDefault();
+  (content.actionProps!.onPress as () => void)();
+});

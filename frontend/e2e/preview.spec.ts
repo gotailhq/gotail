@@ -62,6 +62,16 @@ test.describe("with a template", () => {
     await expect(panel(page)).toHaveCount(0);
   });
 
+  test("the keyboard is in the form again when the preview is closed", async ({ page, cms }) => {
+    await page.goto(`.${await cms.page()}`);
+    await button(page).click();
+    await expect(second(page)).toHaveText("Old");
+    await title(page).focus();
+    await panel(page).getByRole("button", { name: "Close the preview" }).press("Enter");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(title(page)).toBeFocused();
+  });
+
   test("a number is in the preview while it is typed", async ({ page, cms }) => {
     await page.goto(`.${await cms.page({ price: "10" })}`);
     await button(page).click();

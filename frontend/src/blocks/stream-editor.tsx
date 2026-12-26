@@ -137,6 +137,7 @@ export function StreamEditor({
       sorting.remember();
       send(putInto(itemsRef.current, item), putInto(uidsRef.current, uid));
       say(`${labelOf(item)} is back, ${at + 1} of ${uidsRef.current.length}`);
+      requestAnimationFrame(() => sorting.items.get(uid)?.querySelector<HTMLElement>("[data-block-header] button")?.focus());
     };
     offer.current?.();
     offer.current = toast("ok", "Block removed", { action: { label: "Undo", run: undo } });
