@@ -101,7 +101,7 @@ func (s *Store) Restore(ctx context.Context, trashed uint) error {
 			return fmt.Errorf("media: restoring %s %d: %w", e.Kind, e.ObjectID, err)
 		}
 		dir = path.Dir(file)
-		to, release, err := s.saveNew(ctx, dir, path.Base(file), data)
+		to, release, err := s.saveNew(ctx, dir, path.Base(file), data, trashed)
 		if err != nil {
 			return err
 		}

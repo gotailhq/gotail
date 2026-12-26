@@ -98,9 +98,9 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	for spec, want := range map[string]string{
-		"width-400":                           "images/renditions/team-photo-final.width-400.jpg",
-		"fill-300x150|format-jpeg|quality-60": "images/renditions/team-photo-final.fill-300x150.format-jpeg.quality-60.jpg",
-		"max-400x400|format-webp":             "images/renditions/team-photo-final.max-400x400.format-webp.webp",
+		"width-400":                           "images/renditions/photo.width-400.jpg",
+		"fill-300x150|format-jpeg|quality-60": "images/renditions/photo.fill-300x150.format-jpeg.quality-60.jpg",
+		"max-400x400|format-webp":             "images/renditions/photo.max-400x400.format-webp.webp",
 	} {
 		rd, err := store.MakeRendition(ctx, img.ID, spec)
 		if err != nil {
@@ -124,11 +124,11 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	}
 
 	// Two images with the same filename but different bytes get a rendition file each.
-	first, err := store.UploadImage(ctx, media.Image{Title: "a", OriginalFilename: "Roman_Popov.jpg"}, bytes.NewReader(makeJPEG(t, 400, 400)))
+	first, err := store.UploadImage(ctx, media.Image{OriginalFilename: "Roman_Popov.jpg"}, bytes.NewReader(makeJPEG(t, 400, 400)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.UploadImage(ctx, media.Image{Title: "b", OriginalFilename: "Roman_Popov.jpg"}, bytes.NewReader(differentJPEG(t, 400, 400)))
+	second, err := store.UploadImage(ctx, media.Image{OriginalFilename: "Roman_Popov.jpg"}, bytes.NewReader(differentJPEG(t, 400, 400)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 	if ra.File != "images/renditions/roman-popov.width-100.jpg" {
 		t.Errorf("first stored at %q", ra.File)
 	}
-	if !hasPrefix(rb.File, "images/renditions/roman-popov.width-100_") {
+	if !hasPrefix(rb.File, "images/renditions/roman-popov-") {
 		t.Errorf("second stored at %q, want the name suffixed", rb.File)
 	}
 	if !strings.HasSuffix(rb.File, ".jpg") {

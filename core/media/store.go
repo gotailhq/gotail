@@ -127,8 +127,9 @@ func storable(s string) string {
 const maxStoredName = 255
 
 // saveNew stores data as dir/name, or under a random suffix when that name is taken. The
-// name stays taken until release, which the caller calls once a row names the file.
-func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (path string, release func(), err error) {
+// name stays taken until release, which the caller calls once a row names the file. trashed is
+// the entry of the trash bin that the file comes from, or 0.
+func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte, trashed uint) (path string, release func(), err error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	for candidate := name; ; candidate = stem + "_" + strings.ToLower(rand.Text()[:7]) + ext {
@@ -141,6 +142,9 @@ func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (pat
 			continue
 		}
 		taken, err := s.isNamed(ctx, dir, path)
+		if err == nil && !taken {
+			taken, err = s.isNamedInTrash(ctx, path, trashed)
+		}
 		if err == nil && !taken {
 			taken, err = s.storage.Exists(ctx, path)
 		}
@@ -172,6 +176,19 @@ func (s *Store) isNamed(ctx context.Context, dir, path string) (bool, error) {
 	}
 	var n int64
 	err := s.db.WithContext(ctx).Table(table).Where("file = ?", path).Count(&n).Error
+	return n > 0, err
+}
+
+// isNamedInTrash reports whether the file at path is in the trash bin, in another entry than except.
+// It keeps its name there: browsers would show it at the address of a new one for a while.
+func (s *Store) isNamedInTrash(ctx context.Context, path string, except uint) (bool, error) {
+	if !s.hasTrash {
+		return false, nil
+	}
+	var n int64
+	err := s.db.WithContext(ctx).Model(&trash.Entry{}).
+		Where("kind IN ? AND id <> ? AND data LIKE ?", []string{trash.Image, trash.Document}, except, `%"`+path+`"%`).
+		Count(&n).Error
 	return n > 0, err
 }
 

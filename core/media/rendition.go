@@ -1,6 +1,7 @@
 package media
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -139,7 +140,7 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 	}
 
 	b, kept := out.Bounds(), img.copyFor(spec)
-	path, releasePath, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, format), encoded)
+	path, releasePath, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, format), encoded, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -221,10 +222,10 @@ func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Stor
 	return s.storedRenditions(ctx, imageIDs, thumbSpec)
 }
 
-// renditionFilename joins the image's filename, what the copy is kept under and the extension:
+// renditionFilename joins the name of the stored file, what the copy is kept under and the extension:
 // "roman-popov.fill-300x150.format-jpeg.quality-60.at-820-410.jpg".
 func renditionFilename(img *Image, kept, format string) string {
-	stem := firstSlug(withoutExt(img.OriginalFilename), withoutExt(baseName(img.File)))
+	stem := cmp.Or(slug(withoutExt(baseName(img.File))), "file")
 	end := "." + strings.NewReplacer("|", ".", "@", ".at-", ",", "-").Replace(kept) + formatExts[format]
 	stem = stem[:max(1, min(len(stem), maxStoredName-len(end)))]
 	return strings.Trim(stem, "-") + end

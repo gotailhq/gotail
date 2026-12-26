@@ -73,7 +73,7 @@ func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) 
 	if !known {
 		mime = "application/octet-stream"
 	}
-	path, release, err := s.saveNew(ctx, documentsDir, firstSlug(withoutExt(filename), title)+ext, data)
+	path, release, err := s.saveNew(ctx, documentsDir, firstSlug(withoutExt(filename), title)+ext, data, 0)
 	if err != nil {
 		return nil, err
 	}

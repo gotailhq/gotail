@@ -143,7 +143,7 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(contentType, "image/") {
 		w.Header().Set("Content-Disposition", attachment(h.Media.DownloadNameForFile(ctx, path), filepath.Ext(path)))
 	}
-	// Not for long: once a file is deleted, another upload can take its name.
+	// Not for long: once a file is gone for good, another upload can take its name.
 	w.Header().Set("Cache-Control", "public, max-age=300")
 	file, ok := rc.(io.ReadSeeker)
 	if !ok {

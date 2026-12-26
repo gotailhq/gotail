@@ -42,15 +42,14 @@ func slug(name string) string {
 			b.WriteByte('-')
 		}
 	}
-	out := b.String()
-	return strings.Trim(out[:min(len(out), 60)], "-")
+	return strings.TrimRight(b.String(), "-")
 }
 
-// firstSlug is the slug of the first name that has one, or "file".
+// firstSlug is the slug of the first name that has one, at most 60 characters long, or "file".
 func firstSlug(names ...string) string {
 	for _, name := range names {
 		if s := slug(name); s != "" {
-			return s
+			return strings.TrimRight(s[:min(len(s), 60)], "-")
 		}
 	}
 	return "file"

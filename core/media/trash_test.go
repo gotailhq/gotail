@@ -113,35 +113,62 @@ func TestAnImageGoesToTheTrashAndComesBack(t *testing.T) {
 	}
 }
 
-func TestARestoredFileLeavesTheOneWithItsNameAlone(t *testing.T) {
+// A browser keeps a file for a while, and would show the old picture at the address of the new one.
+func TestANewFileNeverHasTheAddressOfOneInTheTrash(t *testing.T) {
 	store, db, _ := newTrashStore(t, nil)
 	ctx := context.Background()
-	upload := func(text string) *media.Document {
+	upload := func(title string, picture []byte) (id uint, files []string) {
 		t.Helper()
-		doc, err := store.UploadDocument(ctx, media.Document{Title: text, DownloadFilename: "report.txt"}, strings.NewReader(text))
+		img, err := store.UploadImage(ctx, media.Image{Title: title, OriginalFilename: "poster.jpg"}, bytes.NewReader(picture))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return doc
+		thumb, err := store.Thumbnail(ctx, img.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img.ID, []string{img.File, thumb.File}
 	}
-	old := upload("old")
-	if err := store.DeleteDocument(ctx, old.ID); err != nil {
+	for _, title := range []string{"poster", strings.Repeat("a long title ", 20)} {
+		old, before := upload(title, makeJPEG(t, 80, 40))
+		if err := store.Delete(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		if _, now := upload(title, differentJPEG(t, 80, 40)); now[0] == before[0] || now[1] == before[1] {
+			t.Errorf("the new image is at %q, the old one was at %q", now, before)
+		}
+		if err := store.Restore(ctx, lastTrashed(t, db).ID); err != nil {
+			t.Fatal(err)
+		}
+		if img, err := store.GetImage(ctx, old); err != nil || img.File != before[0] {
+			t.Errorf("the restored image is %+v, %v, want it at %s", img, err, before[0])
+		}
+	}
+}
+
+func TestARestoredFileLeavesTheOneWithItsNameAlone(t *testing.T) {
+	store, db, _ := newTrashStore(t, nil)
+	ctx := context.Background()
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "old", DownloadFilename: "report.txt"}, strings.NewReader("old"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	newer := upload("new")
-	if newer.File != old.File {
-		t.Fatalf("the name is not free again: %s, %s", old.File, newer.File)
+	if err := store.DeleteDocument(ctx, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Storage().Save(ctx, doc.File, strings.NewReader("new")); err != nil { // by code of the project
+		t.Fatal(err)
 	}
 	if err := store.Restore(ctx, lastTrashed(t, db).ID); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[uint]string{old.ID: "old", newer.ID: "new"} {
-		doc, err := store.GetDocument(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := readStored(t, store.Storage(), doc.File); got != want {
-			t.Errorf("%s holds %q, want %q", doc.File, got, want)
+	restored, err := store.GetDocument(ctx, doc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{restored.File: "old", doc.File: "new"} {
+		if got := readStored(t, store.Storage(), file); got != want {
+			t.Errorf("%s holds %q, want %q", file, got, want)
 		}
 	}
 }
