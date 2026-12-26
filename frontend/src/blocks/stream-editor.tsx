@@ -19,7 +19,7 @@ const EXIT_MS = 160;
 export function StreamEditor({
   label,
   allowed,
-  items,
+  items: given,
   onChange,
   nested = false,
   excludePageId = 0,
@@ -31,6 +31,9 @@ export function StreamEditor({
   nested?: boolean;
   excludePageId?: number;
 }) {
+  // A block of a type that is not offered here, such as one from a script, is not shown. The server refuses it.
+  const isAllowed = (item: StreamItem) => allowed.some((b) => b.type === item.type);
+  const items = given.every(isAllowed) ? given : given.filter(isAllowed);
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
 
   const shown = useRef<Set<number>>(null);
@@ -70,7 +73,7 @@ export function StreamEditor({
   });
   const { lifted } = sorting;
   const [said, say] = useState(""); // what has become of a block, for a screen reader
-  const labelOf = (item: StreamItem) => allowed.find((b) => b.type === item.type)?.label ?? item.type;
+  const labelOf = (item: StreamItem) => allowed.find((b) => b.type === item.type)!.label;
 
   const toggleCollapsed = (uid: number) =>
     setCollapsed((prev) => {
@@ -168,7 +171,7 @@ export function StreamEditor({
       <ol ref={sorting.listRef} aria-label={label} className="space-y-3">
         {known.items.map((item, i) => {
           const uid = uids[i];
-          const view = allowed.find((b) => b.type === item.type);
+          const view = allowed.find((b) => b.type === item.type)!;
           const isDragging = lifted?.id === uid;
           const isCollapsed = collapsed.has(uid);
           return (
@@ -296,8 +299,7 @@ const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, 
   );
 });
 
-const CardBody = memo(function CardBody({ uid, item, view, excludePageId, act }: Card & { view?: BlockView; excludePageId: number }) {
-  if (!view) return <p className="mt-2 text-xs text-danger-soft-foreground">Unknown block type “{item.type}”</p>;
+const CardBody = memo(function CardBody({ uid, item, view, excludePageId, act }: Card & { view: BlockView; excludePageId: number }) {
   return <BlockEditor view={view} value={item.value ?? initialBlockValue(view)} excludePageId={excludePageId} onChange={(value) => act.current.change(uid, value)} />;
 });
 

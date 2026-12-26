@@ -59,7 +59,7 @@ app.DB().Table("models_story").
 
 The struct and its package may get any name. Only [ContentType](../reference/page-types.md#contenttype) has to stay the same. What the admin shows comes from [DisplayName](../reference/fields-and-tags.md#displayname).
 
-A block has a name of its own, and there is [a way to change it](blocks.md#change-a-block-that-is-in-use).
+What becomes of old blocks is in [Rename or remove a block](blocks.md#rename-or-remove-a-block).
 
 ## Turn stories into events
 

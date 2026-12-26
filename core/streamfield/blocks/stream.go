@@ -70,6 +70,8 @@ func (s *streamInstance) Validate() error {
 
 func (s *streamInstance) KeepValid() { s.items = streamfield.ValidItems(s.allowed, s.items) }
 
+func (s *streamInstance) KeepKnown() { s.items = streamfield.KnownItems(s.allowed, s.items) }
+
 func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
 	return streamfield.RenderItems(ctx, s.allowed, s.items)
 }

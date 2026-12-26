@@ -5,7 +5,7 @@ meta:
   title: Write your own StreamField block in Go
   description: Write a block for the page editor as a Go type, when a few fields are not enough. This guide builds a countdown and a list of the newest stories.
 weight: 2
-also: rename migrate migration change type old content
+also: rename remove delete change type old content
 thing: block
 things: [braces, clipboard, block, paint, magnifier, label]
 ---
@@ -168,43 +168,8 @@ func init() { streamfield.RegisterBlock(NewestStories{}) }
 > [!NOTE]
 > GoTail keeps a finished page for up to a minute before it renders it again. For a countdown in days that is fine. A block that counts seconds needs a script.
 
-## Change a block that is in use
+## Rename or remove a block
 
-The name of a block is stored with every page that has one. Under another name, your site leaves the old ones out, and the log says on which page. The admin shows them as unknown and refuses to save the page. Nothing is lost: with the old name back, they are there again.
+Every page stores the names of its blocks. When you rename a block, or delete it from your code, the old blocks are no longer shown, neither on your site nor in the admin. The data is still there until somebody saves the page. The log tells you which pages these are.
 
-To rename a block for good, give the field a type of its own, which reads the old name as the new one:
-
-```go {file="models/renamed.go"}
-package models
-
-import "gotail.org/core/streamfield"
-
-// RenamedBody is the body of a story whose fact_box was called facts before.
-type RenamedBody struct {
-	streamfield.Schema[StoryBody]
-}
-
-func (b *RenamedBody) Scan(stored any) error {
-	err := b.Schema.Scan(stored)
-	b.rename()
-	return err
-}
-
-func (b *RenamedBody) UnmarshalJSON(data []byte) error {
-	err := b.Schema.UnmarshalJSON(data)
-	b.rename()
-	return err
-}
-
-func (b *RenamedBody) rename() {
-	for i, block := range b.Items {
-		if block.Type == "facts" {
-			b.Items[i].Type = "fact_box"
-		}
-	}
-}
-```
-
-In `Story`, the line is now ``Body RenamedBody `json:"body"` ``, and everything else stays as it is. Drafts, old versions, pages that go online later and those in the trash bin are read in the same way. What somebody saves is stored under the new name.
-
-`block.Value` is the JSON of the block, so this is also the place for a block that has other fields now, or that becomes two. It runs whenever a page is read, also for blocks that are new already, so leave those alone. Blocks inside of others are in the value of the outer one.
+A field of a struct block that gets another name begins empty.

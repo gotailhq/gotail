@@ -36,6 +36,9 @@ function load(s: State, fields: FieldView[], joins = false): State {
   for (const f of fields) {
     if (f.kind === "select" && !f.options?.some((o) => o.value === values[f.name])) values[f.name] = saved[f.name];
     if (f.kind === "stream" && joins) values[f.name] = mergeBlocks(s.saved[f.name], s.values[f.name], saved[f.name]).value;
+    // So is a block of a type that the program does not have any more.
+    if (f.kind === "stream" && values[f.name] !== saved[f.name])
+      values[f.name] = serializeStreamItems(parseStreamValue(values[f.name]).filter(({ type }) => f.allowed_blocks?.some((b) => b.type === type)));
     // The server cuts a space at the end, but somebody is about to type the next word behind it.
     const typed = s.values[f.name];
     if (isTypedIn(f.name) && values[f.name] !== typed && values[f.name] === typed.trim()) values[f.name] = saved[f.name] = typed;

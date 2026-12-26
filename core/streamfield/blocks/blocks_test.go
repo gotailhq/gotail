@@ -900,6 +900,36 @@ func TestKeepValidLeavesOutUnfinishedBlocks(t *testing.T) {
 	}
 }
 
+func TestKeepKnownLeavesOutBlocksThatAreGone(t *testing.T) {
+	setup(t)
+	keepSection = blocks.RegisterStreamBlock("keep.section", blocks.URLBlock{})
+	keepCard = blocks.RegisterStructBlock("keep.card", blocks.StructField{Name: "title", Block: blocks.CharBlock{}}, blocks.StructField{Name: "inner", Block: keepSection})
+	const (
+		gone = `{"type":"nobody.knows","value":{"a":1}}`
+		bad  = `{"type":"url","value":"javascript:alert(1)"}` // whoever saves it learns what is wrong
+	)
+	section := func(items string) string { return `{"type":"keep.section","value":{"items":[` + items + `]}}` }
+	card := func(items string) string {
+		return `{"type":"keep.card","value":{"inner":{"items":[` + items + `]},"more":5,"title":"One"}}`
+	}
+	for _, tc := range []struct{ given, want string }{
+		{gone + "," + bad, bad},
+		{gone, ""},
+		{section(bad + "," + gone), section(bad)},
+		{card(gone + "," + bad), card(bad)},
+		{`{"type":"keep.section","value":7}`, `{"type":"keep.section","value":7}`},
+	} {
+		var stream streamfield.Schema[keepBlocks]
+		if err := json.Unmarshal([]byte(`{"items":[`+tc.given+`]}`), &stream); err != nil {
+			t.Fatalf("%s: %v", tc.given, err)
+		}
+		stream.KeepKnown()
+		if got, err := json.Marshal(stream); err != nil || string(got) != `{"items":[`+tc.want+`]}` {
+			t.Errorf("%s\nleaves %s, %v\nwant   %s", tc.given, got, err, tc.want)
+		}
+	}
+}
+
 type keepBlocks struct{}
 
 var keepSection, keepCard streamfield.Block

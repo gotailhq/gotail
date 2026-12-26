@@ -185,14 +185,21 @@ func (h history) contentOf(rev *versioning.Revision) (map[string]any, error) {
 	return content, err
 }
 
-// dropUnfit takes out what does not fit because its field has another type or limit now. A restore leaves
-// such a field alone.
+// dropUnfit takes out what does not fit because its field has another type or limit now, and blocks of a type that is
+// gone. A restore leaves such a field alone.
 func (h history) dropUnfit(content map[string]any) {
 	texts := snapshotStrings(content)
 	for _, f := range formfield.Of(reflect.TypeOf(h.model).Elem()) {
 		name, kind := formfield.Name(f), controlOf(f)
 		text, has := texts[name]
-		if !has || kind == kindStream {
+		if !has {
+			continue
+		}
+		if kind == kindStream {
+			stream, known := reflect.New(baseType(f.Type)), map[string]any{}
+			if json.Unmarshal([]byte(text), stream.Interface()) == nil && samejson.Decode(knownBlocks(stream), &known) == nil {
+				content[name] = known
+			}
 			continue
 		}
 		fits := setValue(f, reflect.New(f.Type).Elem(), text, false) == nil

@@ -153,6 +153,18 @@ describe("a new answer of the server", () => {
     expect(f.form()).toMatchObject({ values: { slug: "new-slug" }, dirty: false });
   });
 
+  it("takes away the blocks whose type the program does not have any more, and keeps what was edited in the others", () => {
+    const block = (type: string, value: string) => ({ type, value });
+    const body = (types: string[], ...items: { type: string; value: string }[]): FieldView => ({
+      name: "body", label: "Body", kind: "stream", value: serializeStreamItems(items),
+      allowed_blocks: types.map((type) => ({ type, kind: "text", label: type })),
+    });
+    const f = openForm(body(["char", "facts"], block("char", "One"), block("facts", "Two")));
+    f.edit("body", serializeStreamItems([block("char", "One, and more"), block("facts", "Two")]));
+    f.answer(body(["char"], block("char", "One")));
+    expect(f.form().values.body).toBe(serializeStreamItems([block("char", "One, and more")]));
+  });
+
   it("replaces the untouched fields and keeps the edited ones", () => {
     const f = openForm(text("title", "Old"), text("notes", "Note"), box("live", false), box("hidden", false));
     f.edit("title", "Mine");

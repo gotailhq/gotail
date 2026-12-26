@@ -199,10 +199,21 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 	case v.CanFloat():
 		return strconv.FormatFloat(v.Float(), 'f', -1, v.Type().Bits())
 	case v.Kind() == reflect.Struct:
-		b, _ := json.Marshal(v.Interface())
-		return string(b)
+		stream := reflect.New(v.Type())
+		stream.Elem().Set(v)
+		return string(knownBlocks(stream))
 	}
 	return fmt.Sprint(v.Interface())
+}
+
+// knownBlocks is the JSON of a stored StreamField without the blocks that the program does not know any more. Editors do not
+// see them, and the next save removes them.
+func knownBlocks(stream reflect.Value) []byte {
+	if s, ok := stream.Interface().(interface{ KeepKnown() }); ok {
+		s.KeepKnown()
+	}
+	b, _ := json.Marshal(stream.Interface())
+	return b
 }
 
 // modelExtraFields returns the fields a project's own model adds to a form of the

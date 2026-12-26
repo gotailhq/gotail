@@ -409,12 +409,13 @@ test("an old block shows what is stored, not today's default", async ({ page, cm
   await expect(card.getByRole("textbox", { name: "Tone" })).toHaveValue("");
 });
 
-test("a block whose type is gone can be removed", async ({ page, cms }) => {
+test("a block whose type is gone is hidden, and the next save removes it", async ({ page, cms }) => {
   const { rows } = await cms.send("GET", "/pages?flat=true&q=Old%20blocks");
   const path = `/pages/${rows[0].id}`;
   await page.goto(`.${path}`);
-  await page.getByRole("listitem").filter({ hasText: "Unknown block type “gone”" }).getByRole("button", { name: "Remove block" }).click();
-  await expect(unsaved(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove block" })).toHaveCount(1);
+  await expect(unsaved(page)).toBeHidden();
+  await title(page).fill("Old blocks, and a new title");
   await saveDraft(page);
   expect(await blocks(cms, path)).toEqual([{ type: "char", value: "Stays" }]);
 });

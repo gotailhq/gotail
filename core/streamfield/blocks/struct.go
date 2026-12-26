@@ -189,6 +189,14 @@ func (s *structInstance) KeepValid() {
 	}
 }
 
+func (s *structInstance) KeepKnown() {
+	for _, f := range s.fields {
+		if raw, sent := s.vals[f.Name]; sent {
+			s.vals[f.Name] = streamfield.KnownPart(f.Block, raw)
+		}
+	}
+}
+
 // RenderPublic puts each field but yes and no into an element with its name as the class.
 func (s *structInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
 	var out strings.Builder

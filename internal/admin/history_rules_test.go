@@ -2,14 +2,18 @@ package admin_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gotail.org/core/media"
+	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 	"gotail.org/core/streamfield"
+	"gotail.org/core/versioning"
 )
 
 func newPoster(t *testing.T, env *testEnv, slug string) string {
@@ -69,6 +73,58 @@ func TestBlocksWithoutWordsAreChanges(t *testing.T) {
 	if got := changesOf(t, env, path, "current", rows[1]["id"]); got != "Body › Rich Text removed:  > " {
 		t.Errorf("taking it away again is %q", got)
 	}
+}
+
+// The program does not have a type of block any more, but the page and its old versions still have such a block.
+func TestABlockWhoseTypeIsGone(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	id, err := strconv.ParseUint(strings.TrimPrefix(path, "/admin/api/pages/"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, pages := t.Context(), page.NewStore(env.db)
+	draft := func() *posterPage {
+		t.Helper()
+		p, err := pages.GetDraft(ctx, uint(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.(*posterPage)
+	}
+	put := func() {
+		t.Helper()
+		p := draft()
+		p.Body.Items = []streamfield.TypedBlock{{Type: "facts", Value: json.RawMessage(`{"a":1}`)}, {Type: "rich_text", Value: json.RawMessage(`"<p>One</p>"`)}}
+		if err := pages.SavePage(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string) {
+		t.Helper()
+		if items := draft().Body.Items; len(items) != 1 || items[0].Type != "rich_text" {
+			t.Errorf("%s the page has %+v", when, items)
+		}
+	}
+
+	put()
+	shown := ask(t, env, "GET", path, nil)
+	if body := fmt.Sprint(shown["fields"]); strings.Contains(body, "facts") || !strings.Contains(body, "One") {
+		t.Errorf("the form has %s", body)
+	}
+	ask(t, env, "POST", path+"/publish", nil) // nobody could correct what nobody sees
+
+	put()
+	ask(t, env, "PUT", path, formValues(shown))
+	check("after a save")
+
+	old := map[string]any{"title": "Poster", "body": map[string]any{"items": []any{map[string]any{"type": "facts", "value": 1}, map[string]any{"type": "rich_text", "value": "<p>Two</p>"}}}}
+	version, err := versioning.NewStore(env.db).CreateRevision(ctx, "test.PosterPage", uint(id), old, 1, "", "draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%d/restore", path, version.ID), nil)
+	check("after a restore")
 }
 
 func TestRestoringSaysOnlyWhatItDoes(t *testing.T) {
@@ -136,16 +192,20 @@ func TestAVersionFromBeforeABlockWasRenamed(t *testing.T) {
 	}
 }
 
+// Nobody loses its text, but a restore does not bring it back.
 func TestABlockThatIsGoneIsReadableInTheHistory(t *testing.T) {
 	env := newEnv(t)
 	path := newPoster(t, env, "poster")
-	savePoster(t, env, path, map[string]string{"cover": "1"})
-	older := revisionsOf(t, env, path)[1]["id"]
-	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Poster", "slug": "poster", "body": {"items": [{"type": "facts", "value": {"text": "<p>Salt & rope</p>"}}]}}`, older).Error; err != nil {
+	savePoster(t, env, path, map[string]string{})
+	rows := revisionsOf(t, env, path)
+	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Poster", "slug": "poster", "body": {"items": [{"type": "facts", "value": {"text": "<p>Salt & rope</p>"}}]}}`, rows[1]["id"]).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got, want := changesOf(t, env, path, "current", older), `Body › facts added:  > {"text":"<p>Salt & rope</p>"}`; got != want {
-		t.Errorf("restoring would change\n%s, want\n%s", got, want)
+	if got, want := changesOf(t, env, path, "previous", rows[0]["id"]), `Body › facts removed: {"text":"<p>Salt & rope</p>"} > `; !strings.Contains(got, want) {
+		t.Errorf("the save has changed\n%s, and not\n%s", got, want)
+	}
+	if got := changesOf(t, env, path, "current", rows[1]["id"]); got != "" {
+		t.Errorf("restoring would change\n%s", got)
 	}
 }
 

@@ -50,15 +50,46 @@ type Unfinished interface {
 
 // ValidItems is KeepValid for the items of any block that holds others.
 func ValidItems(allowed []Block, items []TypedBlock) []TypedBlock {
-	valid := make([]TypedBlock, 0, len(items))
+	return keep(allowed, items, ValidPart)
+}
+
+// keep leaves out the blocks that are not allowed, and takes of each other one what part returns.
+func keep(allowed []Block, items []TypedBlock, part func(Block, json.RawMessage) (json.RawMessage, bool)) []TypedBlock {
+	kept := make([]TypedBlock, 0, len(items))
 	for _, item := range items {
 		if declared, ok := blockOf(allowed, item.Type); ok {
-			if payload, ok := ValidPart(declared, item.Value); ok {
-				valid = append(valid, TypedBlock{Type: item.Type, Value: payload})
+			if payload, ok := part(declared, item.Value); ok {
+				kept = append(kept, TypedBlock{Type: item.Type, Value: payload})
 			}
 		}
 	}
-	return valid
+	return kept
+}
+
+// KeepKnown leaves out the blocks that are not allowed any more, such as those of a type that is gone from the program.
+func (s *Schema[T]) KeepKnown() { s.Items = KnownItems(s.AllowedBlocks(), s.Items) }
+
+// KnownItems is KeepKnown for the items of any block that holds others.
+func KnownItems(allowed []Block, items []TypedBlock) []TypedBlock {
+	return keep(allowed, items, func(b Block, payload json.RawMessage) (json.RawMessage, bool) { return KnownPart(b, payload), true })
+}
+
+// KnownPart returns a payload without the blocks inside of it that are not allowed there any more. A block with others
+// inside has a method KeepKnown for that.
+func KnownPart(declared Block, payload json.RawMessage) json.RawMessage {
+	b := cloneBlock(declared)
+	holder, ok := b.(interface{ KeepKnown() })
+	if !ok {
+		return payload
+	}
+	if _, err := decodeBlock(b, payload); err != nil {
+		return payload
+	}
+	holder.KeepKnown()
+	if known, err := json.Marshal(b); err == nil {
+		return known
+	}
+	return payload
 }
 
 // ValidPart returns what is valid of a payload. ok is false when nothing of it can be shown.
