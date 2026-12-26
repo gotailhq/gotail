@@ -115,7 +115,7 @@ func (a ArchivePage) GetContext(request *gotail.Request) (any, error) {
 	number = max(number, 1)
 
 	context := archiveContext{ArchivePage: a}
-	stories := request.DB().Where("live").Order("date DESC")
+	stories := request.DB().Where("live").Order("date DESC, id DESC")
 	err := stories.Offset((number - 1) * 10).Limit(11).Find(&context.Stories).Error
 	if len(context.Stories) > 10 {
 		context.Stories, context.Older = context.Stories[:10], number+1
@@ -143,7 +143,7 @@ func (a ArchivePage) GetContext(request *gotail.Request) (any, error) {
 	app.RegisterPageType(&models.ArchivePage{})
 ```
 
-It asks for eleven stories and shows ten. The eleventh only says that there are older ones.
+It asks for eleven stories and shows ten. The eleventh only says that there are older ones. The `id` puts stories of the same day in an order as well. Without it, one of them could be on two pages and another one on none.
 
 ## Something of your own
 
