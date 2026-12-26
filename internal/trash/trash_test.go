@@ -265,6 +265,25 @@ func TestAColumnThatIsGoneIsLeftOut(t *testing.T) {
 	}
 }
 
+func TestATextComesBackToAColumnThatHasBlocksNow(t *testing.T) {
+	db, ctx := newDB(t), context.Background()
+	if err := db.Create(&parcel{Name: "a <b>", Price: "1", Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4d"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	e := throwAway(t, ctx, db)
+	if db.Name() == "postgres" {
+		if err := db.Exec(`ALTER TABLE parcels ALTER COLUMN name TYPE jsonb USING to_jsonb(name)`).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.Data[0].Write(db, nil, "parcel"); err != nil {
+		t.Fatal(err)
+	}
+	if rows := dump(t, db); len(rows) != 1 || !strings.Contains(fmt.Sprint(rows[0]["name"]), "a <b>") {
+		t.Errorf("the rows are %v", rows)
+	}
+}
+
 func TestAValueThatIsTakenHasItsName(t *testing.T) {
 	db, ctx := newDB(t), context.Background()
 	p := parcel{Name: "a", Price: "1", Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4d"}

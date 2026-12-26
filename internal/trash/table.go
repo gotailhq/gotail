@@ -1,6 +1,7 @@
 package trash
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -83,6 +84,16 @@ func columnsOf(db *gorm.DB, table string) (names []string, err error) {
 	return names, nil
 }
 
+// jsonColumns returns those where PostgreSQL takes nothing but JSON.
+func jsonColumns(db *gorm.DB, table string) (names []string, err error) {
+	if !isPostgres(db) {
+		return nil, nil
+	}
+	db = db.Session(&gorm.Session{NewDB: true})
+	query := "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(?) AND atttypid = 'jsonb'::regtype"
+	return names, db.Raw(query, db.Statement.Quote(table)).Scan(&names).Error
+}
+
 // Write puts the rows back, without the columns that are gone by now. If a value is taken, the
 // error names it by the fields of model, which may be nil. A row is called what, such as "page".
 func (t Table) Write(tx *gorm.DB, model any, what string) error {
@@ -117,13 +128,22 @@ func (t Table) insert(tx *gorm.DB, end string) error {
 	if len(kept) == 0 {
 		return refusal.New("The table %s is not there any more, so this cannot be restored.", t.Name)
 	}
+	onlyJSON, err := jsonColumns(tx, t.Name)
+	if err != nil {
+		return err
+	}
 	into := "INSERT INTO " + tx.Statement.Quote(t.Name) + " (" + strings.Join(names, ", ") + ") VALUES "
 	row := "( ?" + strings.Repeat(", ?", len(kept)-1) + ")"           // without the space, GORM writes NULL for an empty []byte
 	for rows := range slices.Chunk(t.Rows, max(1, 1_000/len(kept))) { // SQLite is slow with more
 		var values []any
 		for _, r := range rows {
 			for _, i := range kept {
-				values = append(values, r[i].Any())
+				value := r[i].Any()
+				if text, ok := value.(string); ok && slices.Contains(onlyJSON, t.Columns[i]) && !json.Valid([]byte(text)) {
+					written, _ := json.Marshal(text) // it was a text before its field got blocks
+					value = string(written)
+				}
+				values = append(values, value)
 			}
 		}
 		if err := tx.Exec(into+row+strings.Repeat(", "+row, len(rows)-1)+end, values...).Error; err != nil {
