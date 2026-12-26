@@ -93,19 +93,23 @@ func (s *streamInstance) Describe() streamfield.BlockView {
 
 func (s *streamInstance) References(add adder) { streamfield.ItemReferences(s.allowed, s.items, add) }
 
-// itemsFromWire parses {"items":[...]} or a bare array.
+// itemsFromWire parses {"items":[...]} or a bare array. Another object was stored by a block that has
+// become a list since then. That is an error, or nobody would hear that its content is not shown.
 func itemsFromWire(data []byte) ([]streamfield.TypedBlock, error) {
 	var wire struct {
 		Items []streamfield.TypedBlock `json:"items"`
 	}
-	if err := json.Unmarshal(data, &wire); err != nil {
-		var items []streamfield.TypedBlock
-		if aerr := json.Unmarshal(data, &items); aerr != nil {
-			return nil, err
-		}
-		wire.Items = items
+	if json.Unmarshal(data, &wire) == nil && (wire.Items != nil || isEmptyList(data)) {
+		return wire.Items, nil
 	}
-	return wire.Items, nil
+	err := json.Unmarshal(data, &wire.Items)
+	return wire.Items, err
+}
+
+func isEmptyList(object []byte) bool {
+	var fields map[string]json.RawMessage
+	err := json.Unmarshal(object, &fields)
+	return err == nil && (len(fields) == 0 || fields["items"] != nil)
 }
 
 // canonicalItems canonicalises every nested payload and reports whether any changed.

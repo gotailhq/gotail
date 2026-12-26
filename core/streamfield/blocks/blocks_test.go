@@ -776,6 +776,7 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 		{"struct.event", `{"starts_on":"soon"}`, "block 2 (Event): Starts on: “soon” is not a date such as 2026-01-31"},
 		{"stream.links", `{"items":[{"type":"url","value":"news"}]}`, "block 2 (Links): block 1 (URL): “news” is not a URL such as https://example.com or a path such as /news"},
 		{"stream.links", `{"items":[{"type":"char","value":"a"}]}`, "block 2 (Links): block 1: the type “char” cannot be used here"},
+		{"stream.links", `{"first":"/news","second":"/shop"}`, "block 2 (Links): the value is of the wrong kind"}, // it was a struct once
 	} {
 		items := []streamfield.TypedBlock{
 			{Type: "char", Value: json.RawMessage(`"abc"`)},
@@ -783,6 +784,11 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 		}
 		if err := streamfield.ValidateItems(allowed, items); err == nil || err.Error() != tc.want {
 			t.Errorf("%s %s: %v, want %s", tc.blockType, tc.value, err, tc.want)
+		}
+	}
+	for _, empty := range []string{`{}`, `{"items":null}`, `{"items":[]}`, `[]`, `null`} {
+		if err := streamfield.ValidatePayload(allowed[len(allowed)-1], json.RawMessage(empty)); err != nil {
+			t.Errorf("a list with nothing in it, %s: %v", empty, err)
 		}
 	}
 }
