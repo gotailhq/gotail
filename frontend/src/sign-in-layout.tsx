@@ -7,7 +7,7 @@ import { EyeIcon, EyeSlashIcon } from "./icons";
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background-secondary px-4 py-10">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background-secondary px-4 py-10">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-64 left-1/2 size-[46rem] -translate-x-1/2 rounded-full bg-accent/10 blur-3xl"
@@ -19,12 +19,14 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
             <img src={mark} alt="" width={72} height={72} className="mx-auto mb-1 size-18 object-contain" />
             {brandName}
           </span>
-          <Card.Title className="mt-3">{title}</Card.Title>
+          <Card.Title className="mt-3" render={(props) => <h1 {...props} />}>
+            {title}
+          </Card.Title>
           {subtitle && <Card.Description>{subtitle}</Card.Description>}
         </Card.Header>
         <Card.Content>{children}</Card.Content>
       </Card>
-    </div>
+    </main>
   );
 }
 

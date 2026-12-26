@@ -29,6 +29,7 @@ function PermissionSection({
     <Card>
       <Card.Header>
         <SectionTitle
+          level={3}
           action={
             <Checkbox
               isSelected={all}
@@ -127,7 +128,7 @@ export function GroupFormPage() {
       onValueChange={onValueChange}
     >
       <div className="mt-6">
-        <h3 className="mb-1 text-base font-semibold">Permissions</h3>
+        <h2 className="mb-1 text-base font-semibold">Permissions</h2>
         <Description className="mb-4 block">
           {shown.filter((p) => selected.includes(p.key)).length} of {shown.length} permissions selected.
         </Description>

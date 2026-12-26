@@ -1,12 +1,13 @@
 // What a form is made of around its fields: sections, the bar at the bottom, and small parts of controls.
 
 import { createContext, type ReactNode, useContext, useId, useRef, useState } from "react";
-import { Card, Checkbox, Heading, ListBox, Select } from "@heroui/react";
+import { Card, Checkbox, ListBox, Select } from "@heroui/react";
 import { createPortal } from "react-dom";
 import { IconAction } from "./buttons";
 import { count } from "./format";
 import type { Failure } from "./hooks";
 import { ChevronRightIcon, CloseIcon, WarningIcon } from "./icons";
+import { Title } from "./ui";
 
 // FormSection is one collapsible panel of a form. Collapsed fields stay mounted, hidden by
 // CSS, because unmounting would lose the state of the rich text and StreamField editors.
@@ -29,7 +30,7 @@ export function FormSection({ title, children }: { title: string; children: Reac
   }
   return (
     <section ref={section} className="form-section mb-4 last:mb-0" data-collapsed={!open}>
-      <Heading level={4}>
+      <Title level={2}>
         <button
           type="button"
           aria-expanded={open}
@@ -42,7 +43,7 @@ export function FormSection({ title, children }: { title: string; children: Reac
           />
           {title}
         </button>
-      </Heading>
+      </Title>
       <div id={bodyId} ref={body} className="form-section__body">
         <div className="space-y-5">{children}</div>
       </div>

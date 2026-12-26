@@ -1,7 +1,7 @@
 // The small pieces of every screen: its header, what it says instead of content, and marks in a text.
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, Button, Chip, Heading, TypographyRoot } from "@heroui/react";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Alert, Button, Chip, TypographyRoot } from "@heroui/react";
 import { Link } from "react-router-dom";
 import { ApiError } from "./api";
 import { ButtonLink } from "./buttons";
@@ -9,6 +9,13 @@ import { formatDateTime, relativeTime } from "./format";
 import { useClock, type Failure } from "./hooks";
 import { ChevronRightIcon, CloseIcon, WarningIcon } from "./icons";
 import type { Crumb, MediaImage, Schedule } from "./types";
+
+// Title is a heading of a screen: 1 is its name, 2 a section, 3 a part of one. A screen reader jumps from one to the next.
+// HeroUI's Heading would tie the size to the level.
+export function Title({ level, className = "", ...rest }: { level: 1 | 2 | 3 } & ComponentProps<"h1">) {
+  const Tag = `h${level}` as const;
+  return <Tag className={`typography typography--${level === 1 ? "h2" : "h4"} ${className}`} {...rest} />;
+}
 
 export function PageHeader({
   title,
@@ -28,9 +35,9 @@ export function PageHeader({
       {crumbs && crumbs.length > 0 && <Crumbs crumbs={crumbs} />}
       <div className={`relative flex flex-wrap items-start justify-between gap-3 ${unsaved === undefined ? "mb-5" : "mb-10 sm:mb-5"}`}>
         <div className="min-w-0 grow basis-64">
-          <Heading level={2} tabIndex={-1} className="[overflow-wrap:anywhere] outline-none">
+          <Title level={1} tabIndex={-1} className="[overflow-wrap:anywhere] outline-none">
             {title}
-          </Heading>
+          </Title>
           {description && (
             <TypographyRoot color="muted" type="body-sm" className="mt-1 block">
               {description}
@@ -78,10 +85,10 @@ function CrumbItem({ crumb, isLast }: { crumb: Crumb; isLast: boolean }) {
   );
 }
 
-export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function SectionTitle({ children, action, level = 2 }: { children: ReactNode; action?: ReactNode; level?: 2 | 3 }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
-      <Heading level={4}>{children}</Heading>
+      <Title level={level}>{children}</Title>
       {action}
     </div>
   );
@@ -234,7 +241,7 @@ export function Gliding({ children }: { children: ReactNode }) {
     const arrive = () => setThere(isOpen);
     if (isOpen === isThere) return;
     // The keyboard goes on from the title, or it would have to begin at the top of the admin again.
-    if (place.current?.contains(document.activeElement)) document.querySelector<HTMLElement>("#admin-main h2")?.focus({ preventScroll: true });
+    if (place.current?.contains(document.activeElement)) document.querySelector<HTMLElement>("#admin-main h1")?.focus({ preventScroll: true });
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return arrive();
     const shut = { height: 0, opacity: 0 };
     const open = { height: `${place.current!.offsetHeight}px`, opacity: 1 };

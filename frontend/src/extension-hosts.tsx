@@ -54,7 +54,7 @@ function ExtensionCard({ card }: { card: CardSpec }) {
   return (
     <Card>
       <Card.Header>
-        <Card.Title>{card.title}</Card.Title>
+        <Card.Title render={(props) => <h2 {...props} />}>{card.title}</Card.Title>
       </Card.Header>
       <Card.Content>
         <div ref={host} />
