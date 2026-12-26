@@ -6,8 +6,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-
-	xdraw "golang.org/x/image/draw"
 )
 
 // Filter is one step of a rendition filter chain.
@@ -142,9 +140,10 @@ func (fr frame) position() string {
 	return fmt.Sprintf("%v%% %v%%", percent(fr.focusX, fr.w), percent(fr.focusY, fr.h))
 }
 
-// applyFilters runs the steps that change the size. The focal point is in pixels of src.
-func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image.Image, error) {
-	img, fr := src, frameOf(src.Bounds().Dx(), src.Bounds().Dy(), focalX, focalY)
+// applyFilters runs the steps that change the size, and returns an upright picture. The focal point is in pixels
+// of the original.
+func applyFilters(o *original, filters []Filter, focalX, focalY *int) (image.Image, error) {
+	img, orientation, fr := o.picture, o.orientation, frameOf(o.w, o.h, focalX, focalY)
 	for _, f := range filters {
 		to, kept, err := fr.through(f)
 		if err != nil {
@@ -156,10 +155,13 @@ func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image
 		if to.w*to.h > MaxImagePixels {
 			return nil, fmt.Errorf("media: a copy of %.0fx%.0f would have more than %d million pixels", to.w, to.h, MaxImagePixels/1_000_000)
 		}
-		dst := image.NewRGBA(image.Rect(0, 0, int(to.w), int(to.h)))
-		from := image.Rect(int(kept.x), int(kept.y), int(kept.x+kept.w), int(kept.y+kept.h)).Add(img.Bounds().Min)
-		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, from, xdraw.Src, nil)
-		img, fr = dst, to
+		w, h := int(to.w), int(to.h)
+		if onItsSide(orientation) {
+			w, h = h, w
+		}
+		// A small picture is turned faster than a large one.
+		img = turn(scale(img, kept.beforeTurn(orientation, fr.w, fr.h), w, h), orientation)
+		fr, orientation = to, 1
 	}
-	return img, nil
+	return turn(img, orientation), nil
 }

@@ -27,7 +27,7 @@ func TestWebPKeepsTheColourOfTransparentParts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		img, err := applyFilters(src, filters, nil, nil)
+		img, err := applyFilters(&original{picture: src, orientation: 1, w: 32, h: 32}, filters, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

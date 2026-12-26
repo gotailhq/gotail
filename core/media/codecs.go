@@ -31,25 +31,38 @@ func imageHeader(data []byte) (format string, w, h int, err error) {
 	return format, cfg.Width, cfg.Height, nil
 }
 
-// decodeImage decodes an image and turns it the way its EXIF data says it is seen.
-func decodeImage(data []byte) (img image.Image, format string, err error) {
+// original is an image that copies are made of.
+type original struct {
+	data        []byte
+	format      string
+	picture     image.Image // as the file has it, which may be on its side
+	orientation int         // see turn
+	w, h        int         // of the upright picture
+}
+
+func decodeImage(data []byte) (*original, error) {
 	format, w, h, err := imageHeader(data)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if int64(w)*int64(h) > MaxImagePixels {
-		return nil, "", refusal.New("The image is %dx%d, and the limit is %d million pixels.",
+		return nil, refusal.New("The image is %dx%d, and the limit is %d million pixels.",
 			w, h, MaxImagePixels/1_000_000)
 	}
-	if img, _, err = image.Decode(bytes.NewReader(data)); err != nil {
-		return nil, "", fmt.Errorf("%w (%s: %w)", refusal.New("The image is damaged and cannot be read."), format, err)
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%w (%s: %w)", refusal.New("The image is damaged and cannot be read."), format, err)
 	}
 	if canvas := image.Rect(0, 0, w, h); img.Bounds() != canvas { // the first frame of a GIF may be smaller
 		whole := image.NewRGBA(canvas)
 		draw.Draw(whole, img.Bounds(), img, img.Bounds().Min, draw.Src)
 		img = whole
 	}
-	return turn(img, orientationOf(data, format)), format, nil
+	orientation := orientationOf(data, format)
+	if onItsSide(orientation) {
+		w, h = h, w
+	}
+	return &original{data, format, img, orientation, w, h}, nil
 }
 
 // encodeImage takes the ICC profile of the original, or nil.

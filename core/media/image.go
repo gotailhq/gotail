@@ -46,7 +46,7 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	if err != nil {
 		return nil, err
 	}
-	decoded, format, err := decodeImage(data)
+	photo, err := decodeImage(data)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	if imageExts[strings.ToLower(filepath.Ext(name))] {
 		name = withoutExt(name)
 	}
-	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[format], data, 0)
+	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[photo.format], data, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -67,10 +67,10 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	img.Title = info.Title
 	img.AltText = info.AltText
 	img.File = path
-	img.Width = decoded.Bounds().Dx()
-	img.Height = decoded.Bounds().Dy()
+	img.Width = photo.w
+	img.Height = photo.h
 	img.FileSize = int64(len(data))
-	img.MimeType = "image/" + format
+	img.MimeType = "image/" + photo.format
 	img.UploadedBy = info.UploadedBy
 	img.OriginalFilename = filename
 	if err := s.SaveImage(ctx, record); err != nil {

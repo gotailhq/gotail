@@ -67,7 +67,7 @@ func TestACopyHasTheColoursOfItsOriginal(t *testing.T) {
 				if got := colorProfile(stored, to); !bytes.Equal(got, want) {
 					t.Errorf("the %s of a %s from %s has a profile of %d bytes, want %d", to, from, description, len(got), len(want))
 				}
-				if _, _, err := decodeImage(stored); err != nil {
+				if _, err := decodeImage(stored); err != nil {
 					t.Errorf("the %s of a %s from %s: %v", to, from, description, err)
 				}
 			}
@@ -85,7 +85,11 @@ func TestAPNGThatIsTurnedStandsUpright(t *testing.T) {
 	exif := "eXIf" + "MM\x00\x2a\x00\x00\x00\x08" + "\x00\x01" + "\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00" + "\x00\x00\x00\x00"
 	chunk := append(binary.BigEndian.AppendUint32(nil, uint32(len(exif)-4)), exif...)
 	chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE([]byte(exif)))
-	upright, _, err := decodeImage(slices.Insert(data, 33, chunk...))
+	photo, err := decodeImage(slices.Insert(data, 33, chunk...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	upright, err := applyFilters(photo, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

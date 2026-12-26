@@ -146,39 +146,51 @@ func tiffOrientation(tiff []byte) int {
 	return 1
 }
 
+// onItsSide reports whether an EXIF orientation swaps width and height.
+func onItsSide(orientation int) bool { return orientation >= 5 }
+
+// beforeTurn returns where the part p of an upright picture of w x h is in the file, which has it in this
+// EXIF orientation.
+func (p part) beforeTurn(orientation int, w, h float64) part {
+	switch orientation {
+	case 2, 3, 6, 7:
+		p.x = w - p.x - p.w
+	}
+	switch orientation {
+	case 3, 4, 7, 8:
+		p.y = h - p.y - p.h
+	}
+	if onItsSide(orientation) {
+		return part{p.y, p.x, p.h, p.w}
+	}
+	return p
+}
+
 // turn applies an EXIF orientation, so that the result is upright.
 func turn(img image.Image, orientation int) image.Image {
 	if orientation == 1 {
 		return img
 	}
 	b := img.Bounds()
-	w, h := b.Dx(), b.Dy()
-	src := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(src, src.Bounds(), img, b.Min, draw.Src)
-	dst := image.NewRGBA(src.Bounds())
-	if orientation >= 5 {
-		dst = image.NewRGBA(image.Rect(0, 0, h, w))
+	src, ok := img.(*image.RGBA)
+	if !ok {
+		src = image.NewRGBA(b)
+		draw.Draw(src, b, img, b.Min, draw.Src)
 	}
+	w, h := b.Dx(), b.Dy()
+	if onItsSide(orientation) {
+		w, h = h, w
+	}
+	offset := func(x, y float64) int {
+		at := part{x, y, 1, 1}.beforeTurn(orientation, float64(w), float64(h))
+		return src.PixOffset(int(at.x), int(at.y))
+	}
+	start := offset(0, 0)
+	right, down := offset(1, 0)-start, offset(0, 1)-start
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
 		for x := range w {
-			dx, dy := x, y
-			switch orientation {
-			case 2:
-				dx = w - 1 - x
-			case 3:
-				dx, dy = w-1-x, h-1-y
-			case 4:
-				dy = h - 1 - y
-			case 5:
-				dx, dy = y, x
-			case 6:
-				dx, dy = h-1-y, x
-			case 7:
-				dx, dy = h-1-y, w-1-x
-			case 8:
-				dx, dy = y, w-1-x
-			}
-			copy(dst.Pix[dst.PixOffset(dx, dy):][:4], src.Pix[src.PixOffset(x, y):][:4])
+			copy(dst.Pix[(y*w+x)*4:][:4], src.Pix[start+x*right+y*down:][:4])
 		}
 	}
 	return dst

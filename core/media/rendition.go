@@ -119,11 +119,11 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 		return nil, err
 	}
 
-	parsed, from, err := decodeImage(data)
+	photo, err := decodeImage(data)
 	if err != nil {
 		return nil, err
 	}
-	out, err := applyFilters(parsed, filters, img.FocalPointX, img.FocalPointY)
+	out, err := applyFilters(photo, filters, img.FocalPointX, img.FocalPointY)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 	if format == "" {
 		format = renditionFormat(img.MimeType)
 	}
-	encoded, err := encodeImage(out, format, quality, colorProfile(data, from))
+	encoded, err := encodeImage(out, format, quality, colorProfile(data, photo.format))
 	if err != nil {
 		return nil, err
 	}
