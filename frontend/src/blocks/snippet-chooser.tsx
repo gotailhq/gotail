@@ -47,7 +47,7 @@ export function SnippetChooser({
       <ChooserCard
         noun="snippet"
         icon={<SnippetIcon className="size-5" />}
-        title={sel?.label ?? (value.id ? `Snippet #${value.id}` : "No snippet chosen")}
+        title={sel?.title ?? (value.id ? `Snippet #${value.id}` : "No snippet chosen")}
         isChosen={!!value.type && !!value.id}
         isGone={isGone}
         subtitle={typeName}

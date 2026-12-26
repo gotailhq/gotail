@@ -7,7 +7,6 @@ import { useApiQuery } from "../query";
 import type { Thumb } from "../ui";
 
 export type PageChoice = { id: number; title: string; url?: string; live: boolean };
-export type SnippetRow = { id: number; label: string };
 
 export type Paged<T> = { items: T[]; total: number };
 
@@ -148,15 +147,17 @@ function typesLabel(types: string[]): string {
   return names.join(" or ") + " pages";
 }
 
-export function snippetChoices(d: { rows: { id: number; cells: string[] }[]; total: number }): Paged<ChooserItem> {
-  return { items: d.rows.map(snippetLabel), total: d.total };
+type SnippetRow = { id: number; cells: string[] };
+
+export function snippetChoices(d: { rows: SnippetRow[]; total: number }): Paged<ChooserItem> {
+  return { items: d.rows.map(snippetItem), total: d.total };
 }
 
-export function snippetChoice(d: { rows: { id: number; cells: string[] }[] }): SnippetRow | null {
+export function snippetChoice(d: { rows: SnippetRow[] }): ChooserItem | null {
   const row = d.rows[0];
-  return row ? snippetLabel(row) : null;
+  return row ? snippetItem(row) : null;
 }
 
-function snippetLabel(row: { id: number; cells: string[] }): SnippetRow & ChooserItem {
-  return { id: row.id, label: row.cells.join(" ") || `#${row.id}`, title: row.cells.join(" ") || `#${row.id}` };
+function snippetItem({ id, cells: [title, ...others] }: SnippetRow): ChooserItem {
+  return { id, title: title || `#${id}`, subtitle: others.filter(Boolean).join(" · ") };
 }

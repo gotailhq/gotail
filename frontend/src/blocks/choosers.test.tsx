@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { openAdmin } from "../../test/admin";
@@ -59,6 +59,18 @@ it("the search for a page says where each of them is", async () => {
   await waitFor(() => expect(screen.getAllByRole("button", { name: "About" })).toHaveLength(2));
   expect(screen.getByText("Home › Harbour")).toBeInTheDocument();
   expect(screen.getByText("Home › Museum")).toBeInTheDocument();
+});
+
+it("an entry is called by its first column, and the others stand below it in the list", async () => {
+  answer("get", "/media", { images: [], total: 0 });
+  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/pages", { rows: [], total: 0 });
+  answer("get", "/snippets/authors", { rows: [{ id: 7, cells: ["Ada", "", "Harbour desk", "Yes"] }], total: 1 });
+  await openPage();
+  expect(await screen.findByText("Ada")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Change snippet" }));
+  expect(within(await screen.findByRole("dialog")).getByText("Ada")).toBeInTheDocument();
+  expect(screen.getByText("Harbour desk · Yes")).toBeInTheDocument();
 });
 
 it("a search that finds nothing does not say that there is nothing at all", async () => {
