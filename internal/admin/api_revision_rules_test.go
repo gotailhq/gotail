@@ -114,3 +114,20 @@ func TestPublishingWhatCodeHasChanged(t *testing.T) {
 		t.Errorf("the newest version differs from the live page:\n%s", got)
 	}
 }
+
+func TestAnOldVersionWhoseSlugIsTakenComesBackWithoutIt(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	path := fmt.Sprintf("/admin/api/pages/%d", createPage(t, env, home, "First", "news"))
+	ask(t, env, "PUT", path, map[string]string{"title": "Second", "slug": "journal"})
+	createPage(t, env, home, "Other", "news")
+	rows := revisionsOf(t, env, path)
+	out := ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, rows[1]["id"]), nil)
+	got := ask(t, env, "GET", path, nil)
+	if title, slug := fieldByName(t, got, "title")["value"], fieldByName(t, got, "slug")["value"]; out["kept_slug"] != "journal" || title != "First" || slug != "journal" {
+		t.Errorf("the answer is %v, and the page is %q with the slug %q", out, title, slug)
+	}
+	if out := ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, rows[0]["id"]), nil); out["kept_slug"] != nil {
+		t.Errorf("the slug of the other version is free, and the answer is %v", out)
+	}
+}

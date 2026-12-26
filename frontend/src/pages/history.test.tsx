@@ -87,6 +87,17 @@ it("shows what a restore changes before it does it, and opens the page after it"
   expect(screen.getByText("Version restored as the draft")).toBeInTheDocument();
 });
 
+it("says that the page keeps its slug when another page has the old one", async () => {
+  serve();
+  answer("post", "/pages/5/revisions/13/restore", { kept_slug: "news-2" });
+  answer("get", "/pages/5", { page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: true, numchild: 0 }, crumbs, fields: [] });
+  const user = await openAdmin("/pages/5/revisions");
+  await screen.findByText("Current");
+  await user.click(rowOf(13).getByRole("button", { name: "Restore" }));
+  await user.click(await screen.findByRole("button", { name: "Restore this version" }));
+  expect(await screen.findByText("Version restored as the draft. The page keeps the slug “news-2”, because another page has the old one by now.")).toBeInTheDocument();
+});
+
 it("cuts a long unchanged text between two words", async () => {
   serve();
   const long = "Zwölf Boxkämpfer 👨‍👩‍👧 jagen Viktor ".repeat(40);

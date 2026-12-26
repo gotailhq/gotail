@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -127,7 +128,8 @@ func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageI
 	_ = s.revisions.MarkPublished(ctx, latest.ID)
 }
 
-func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any) error {
+// restorePage returns the slug that the page keeps when another page has the one of that revision.
+func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any) (keptSlug string, err error) {
 	b := obj.GetBasePage()
 	slug := b.Slug
 	vals := snapshotStrings(data)
@@ -143,12 +145,17 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 	applyBaseFields(b, vals)
 
 	if err := setFields(obj, vals, nil); err != nil {
-		return err
+		return "", err
 	}
 	if err := s.mayRename(r, b, slug); err != nil {
-		return err
+		return "", err
 	}
-	return s.savePage(r.Context(), obj)
+	err = s.savePage(r.Context(), obj)
+	if errors.Is(err, page.ErrSlugTaken) && b.Slug != slug {
+		b.Slug = slug
+		return slug, s.savePage(r.Context(), obj)
+	}
+	return "", err
 }
 
 func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst any, data map[string]any) error {
