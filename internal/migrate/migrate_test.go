@@ -280,6 +280,33 @@ type shift struct {
 	Hours int `gorm:"type:integer check (hours > 0)"`
 }
 
+type oneAuthor struct {
+	ID     uint
+	Author uint
+}
+
+func (oneAuthor) TableName() string { return "stories" }
+
+type manyAuthors struct {
+	ID     uint
+	Author json.RawMessage `gorm:"type:jsonb"`
+}
+
+func (manyAuthors) TableName() string { return "stories" }
+
+func TestATypeThatNeverFitsSaysWhatToDo(t *testing.T) {
+	db := testutil.NewMemoryDB(t)
+	if db.Dialector.Name() != "postgres" {
+		t.Skip("SQLite takes any value in any column")
+	}
+	if err := migrate.Tables(db, &oneAuthor{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Tables(db, &manyAuthors{}); err == nil || !strings.Contains(err.Error(), `"stories" has another type now, and nothing in it can fit: give the field a new column`) {
+		t.Errorf("a number that becomes a list gives %v", err)
+	}
+}
+
 // What stands behind a type is no new type, or each start would read the column.
 func TestAColumnWithARuleOfItsOwn(t *testing.T) {
 	db := testutil.NewTestDB(t)

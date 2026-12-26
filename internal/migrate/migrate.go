@@ -64,11 +64,7 @@ func Tables(db *gorm.DB, models ...any) error {
 		return err
 	}
 	if err := db.AutoMigrate(models...); err != nil {
-		var state interface{ SQLState() string }
-		if errors.As(err, &state) && strings.HasPrefix(state.SQLState(), "22") {
-			err = fmt.Errorf("%w: a column of %q has another type now, and this value does not fit: %s", err, schemas[0].Table, wayOut)
-		}
-		return err
+		return whatToDo(err, schemas[0].Table)
 	}
 	if err := errors.Join(bringBack(db, before), keepLastIDs(db, ids)); err != nil || !postgres || db.Statement.Table != "" {
 		return err
@@ -81,8 +77,26 @@ func Tables(db *gorm.DB, models ...any) error {
 	return nil
 }
 
-// wayOut is what helps when a field got another type and its column has values that do not fit.
-const wayOut = `give the field a new column with gorm:"column:...", or change the old values with SQL first`
+// What helps when a field got another type and its column has values that do not fit.
+const (
+	newColumn = `give the field a new column with gorm:"column:..."`
+	wayOut    = newColumn + ", or change the old values with SQL first"
+)
+
+// whatToDo adds a way out to PostgreSQL's refusal to give a column of the table another type.
+func whatToDo(err error, table string) error {
+	var refused interface{ SQLState() string }
+	if !errors.As(err, &refused) {
+		return err
+	}
+	switch code := refused.SQLState(); {
+	case strings.HasPrefix(code, "22"):
+		return fmt.Errorf("%w: a column of %q has another type now, and this value does not fit: %s", err, table, wayOut)
+	case code == "42846", code == "42804": // such as a number that becomes a list
+		return fmt.Errorf("%w: a column of %q has another type now, and nothing in it can fit: %s", err, table, newColumn)
+	}
+	return err
+}
 
 // checkValues refuses a new type for a column of an SQLite database when a value in it does not
 // fit. SQLite would keep the value, and nothing could read its row any more.
