@@ -395,12 +395,12 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
         <Modal isOpen onOpenChange={() => setFailures([])}>
           <Modal.Backdrop>
             <Modal.Container placement="center" size="md">
-              <Modal.Dialog>
+              <Modal.Dialog aria-describedby="left-alone">
                 <Modal.Header>
                   <Modal.Heading>Some pages were left alone</Modal.Heading>
                   <Modal.CloseTrigger aria-label="Close" />
                 </Modal.Header>
-                <Modal.Body className="space-y-2 p-4">
+                <Modal.Body id="left-alone" className="space-y-2 p-4">
                   {failures.map((f) => (
                     <div key={f.id} className="rounded-lg border border-border px-3 py-2 text-sm">
                       <span className="block font-medium">{f.title}</span>

@@ -1,6 +1,6 @@
 // What two versions of a page or an entry have different.
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Button, Chip, Modal } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
@@ -72,17 +72,22 @@ export function ChangesDialog({ path, version, since, title, note, same, onClose
 }) {
   const { data, error } = useQuery<{ changes: Change[] }>({ queryKey: [...apiKey(path), version, since], queryFn: () => (since ? api.post(path, since) : api.get(path)), staleTime: 0, gcTime: 0 });
   const changes = data?.changes;
+  const told = useId();
   return (
     <Modal isOpen onOpenChange={onClose}>
       <Modal.Backdrop>
         <Modal.Container placement="center" size="lg">
-          <Modal.Dialog className="sm:max-w-2xl">
+          <Modal.Dialog aria-describedby={note ? told : undefined} className="sm:max-w-2xl">
             <Modal.Header>
               <Modal.Heading>{title}</Modal.Heading>
               <Modal.CloseTrigger aria-label="Close" />
             </Modal.Header>
             <Modal.Body className="max-h-[60vh] space-y-4 overflow-y-auto">
-              {note && <MutedText className="block">{note}</MutedText>}
+              {note && (
+                <div id={told}>
+                  <MutedText className="block">{note}</MutedText>
+                </div>
+              )}
               {error && <ErrorBanner>{error.message}</ErrorBanner>}
               {!changes && !error && <div aria-hidden="true" className="late h-24 animate-pulse rounded-lg bg-surface-secondary" />}
               {changes?.length === 0 && <MutedText className="block">{same}</MutedText>}

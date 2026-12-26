@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button, Modal } from "@heroui/react";
 import { api, ApiError, onSignedOut, SIGNED_IN } from "./api";
 import { useAuth } from "./auth";
@@ -17,6 +17,7 @@ export function SignInAgain() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const wasClosed = useRef(false);
+  const told = useId();
 
   useEffect(() => {
     onSignedOut((isWrite) => {
@@ -55,14 +56,16 @@ export function SignInAgain() {
     <Modal isOpen={isOpen} onOpenChange={close}>
       <Modal.Backdrop isDismissable={false}>
         <Modal.Container placement="center">
-          <Modal.Dialog className="sm:max-w-md">
+          <Modal.Dialog aria-describedby={told} className="sm:max-w-md">
             <Modal.Header>
               <Modal.Heading>You have been signed out</Modal.Heading>
               <Modal.CloseTrigger aria-label="Close" />
             </Modal.Header>
             <form onSubmit={(e) => void submit(e)}>
               <Modal.Body className="space-y-4">
-                <p className="text-sm text-muted">What you have typed is still here. Sign in as {user?.email} to go on.</p>
+                <p id={told} className="text-sm text-muted">
+                  What you have typed is still here. Sign in as {user?.email} to go on.
+                </p>
                 <PasswordField name="password-again" label="Password" value={password} onChange={setPassword} autoFocus />
                 {error && (
                   <p role="alert" className="text-sm text-danger-soft-foreground">

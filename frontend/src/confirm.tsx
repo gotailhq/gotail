@@ -1,6 +1,6 @@
 // The dialogs that ask before something is done, and the buttons that delete.
 
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { AlertDialog, Button } from "@heroui/react";
 import { BarButton } from "./buttons";
 import { TrashIcon } from "./icons";
@@ -34,6 +34,7 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isShown = isOpen ?? open;
+  const told = useId(); // a screen reader says it along with the title, and not only when somebody looks for it
   const [answer, setAnswer] = useState<ReactNode>(null);
   const [asking, setAsking] = useState(false);
   const text = typeof body === "function" ? answer : body;
@@ -71,13 +72,15 @@ export function ConfirmDialog({
       {trigger?.({ isPending: asking, onPress: () => void ask() })}
       <AlertDialog.Backdrop isOpen={isShown} onOpenChange={setShown} isKeyboardDismissDisabled={false}>
         <AlertDialog.Container>
-          <AlertDialog.Dialog className="sm:max-w-[440px]">
+          <AlertDialog.Dialog aria-describedby={told} className="sm:max-w-[440px]">
             <AlertDialog.Header>
               <AlertDialog.Icon status={danger ? "danger" : "warning"} />
               <AlertDialog.Heading>{title}</AlertDialog.Heading>
             </AlertDialog.Header>
             <AlertDialog.Body>
-              <div className="text-sm">{question.current}</div>
+              <div id={told} className="text-sm">
+                {question.current}
+              </div>
               {error && (
                 <p className="mt-3 text-xs text-danger-soft-foreground" role="alert">
                   {error}
@@ -140,17 +143,18 @@ export function DeleteAction({ label = "Delete", of, ...deletion }: Deletion & {
 
 // Asks before a blocked navigation throws edits away (see useUnsavedChanges).
 export function UnsavedChangesDialog({ guard }: { guard: { blocked: boolean; proceed: () => void; reset: () => void } }) {
+  const told = useId();
   if (!guard.blocked) return null;
   return (
     <AlertDialog.Backdrop isOpen onOpenChange={() => guard.reset()} isKeyboardDismissDisabled={false}>
       <AlertDialog.Container>
-        <AlertDialog.Dialog className="sm:max-w-[440px]">
+        <AlertDialog.Dialog aria-describedby={told} className="sm:max-w-[440px]">
           <AlertDialog.Header>
             <AlertDialog.Icon status="warning" />
             <AlertDialog.Heading>Unsaved changes</AlertDialog.Heading>
           </AlertDialog.Header>
           <AlertDialog.Body>
-            <p className="text-sm">This page has edits that have not been saved. Leaving now discards them.</p>
+            <p id={told} className="text-sm">This page has edits that have not been saved. Leaving now discards them.</p>
           </AlertDialog.Body>
           <AlertDialog.Footer>
             <Button type="button" variant="primary" onPress={guard.reset}>
