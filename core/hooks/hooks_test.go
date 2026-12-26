@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"gotail.org/core/hooks"
@@ -91,6 +92,27 @@ func TestSavingRefusesAndPublishingReports(t *testing.T) {
 	})
 	if err := hooks.Fire(ctx, hooks.HookAfterPublish, p); err != nil {
 		t.Errorf("an error from AfterPublish must not fail the publish: %v", err)
+	}
+}
+
+func TestAHandlerThatPanicsStopsNoOther(t *testing.T) {
+	defer hooks.Reset()
+	ctx := context.Background()
+	heard := 0
+	hooks.AfterPublish(func(ctx context.Context, p *articlePage) error {
+		var author *authorSnippet
+		return errors.New(author.Name)
+	})
+	hooks.AfterPublish(func(ctx context.Context, p *articlePage) error { heard++; return nil })
+	if err := hooks.Fire(ctx, hooks.HookAfterPublish, &articlePage{}); err != nil || heard != 1 {
+		t.Errorf("the next handler was called %d times, and the publish got %v", heard, err)
+	}
+
+	hooks.BeforeSave(func(ctx context.Context, p *articlePage) error { panic("no summary") })
+	err := hooks.Fire(ctx, hooks.HookBeforeSave, &articlePage{})
+	var refusal *hooks.Refusal
+	if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "hooks_test.go") {
+		t.Errorf("a broken BeforeSave gives %v, want an error for the log that says where it is", err)
 	}
 }
 

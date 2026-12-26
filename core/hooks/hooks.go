@@ -20,6 +20,8 @@ package hooks
 
 import (
 	"context"
+	"fmt"
+	"runtime/debug"
 	"slices"
 	"sync"
 
@@ -63,15 +65,30 @@ func Fire(ctx context.Context, hookType HookType, model any, more ...any) error 
 	handlers := slices.Clone(registry[hookType])
 	mu.RUnlock()
 	for _, handle := range handlers {
-		err := handle(ctx, model, more)
+		err := handle.run(ctx, hookType, model, more)
 		if err != nil && hookType == HookBeforeSave {
-			return &Refusal{Err: err}
+			return err
 		}
 		if err != nil {
-			logs.Default().Error("gotail hooks: a handler failed", "hook", hookType, "error", err)
+			logs.Default().Error(fmt.Sprintf("gotail hooks: a handler of %s failed: %v", hookType, err))
 		}
 	}
 	return nil
+}
+
+// run makes an error of a panic: the write has happened, and the other handlers and the history
+// of the page have to hear of it. A broken BeforeSave refuses the save, but has no text for the editor.
+func (handle handler) run(ctx context.Context, hookType HookType, model any, more []any) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+		}
+	}()
+	err = handle(ctx, model, more)
+	if err != nil && hookType == HookBeforeSave {
+		err = &Refusal{Err: err}
+	}
+	return err
 }
 
 // Reset removes every registered handler. For tests.

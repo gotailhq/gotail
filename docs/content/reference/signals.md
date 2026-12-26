@@ -140,4 +140,4 @@ func announce(ctx context.Context, s *models.Story) error {
 
 ```
 
-Signals run one after the other, in the order you registered them. An error from any but `BeforeSave` is only written to the log, because the thing has already happened.
+Signals run one after the other, in the order you registered them. An error or a panic of any but `BeforeSave` is only written to the log, because the thing has already happened.
