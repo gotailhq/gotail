@@ -16,6 +16,7 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/page"
 	"gotail.org/core/search"
+	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 )
@@ -267,6 +268,42 @@ func TestTheBlocksOfAnEmbeddedStructGetTheRequest(t *testing.T) {
 	for path, want := range map[string]string{"/attic": "/attic /attic", "/cellar": "/cellar"} {
 		if code, body := project.visit(path); code != 200 || body != want {
 			t.Errorf("%s gives %d %q, want %q", path, code, body, want)
+		}
+	}
+}
+
+type teaser struct {
+	ID   uint                             `gorm:"primarykey"`
+	Body streamfield.Schema[longreadBody] `json:"body"`
+}
+
+func (teaser) TableName() string   { return "teasers" }
+func (teaser) DisplayName() string { return "Teasers" }
+
+// A block shows an entry as the template of the entry has it, or as the template of the block does.
+func TestTheBlocksOfASnippetGetTheRequest(t *testing.T) {
+	for file, text := range map[string]string{"snippets/teasers.html": `{{.Body.HTML}}`, "blocks/teaser.html": `{{.Body.HTML}}`} {
+		snippet.ResetSnippets()
+		defer snippet.ResetSnippets()
+		snippet.RegisterSnippet(&teaser{})
+		streamfield.ResetBlocks()
+		defer streamfield.ResetBlocks()
+		streamfield.RegisterBlock(path{})
+		longreadBlocks = []streamfield.Block{path{}, blocks.RegisterSnippetChooser("teaser", &teaser{})}
+		project := newProject(t, gotail.Config{}, map[string]string{"longread.html": `{{.Body.HTML}}`, "blocks/path.html": `{{.}}`, file: text}, &longread{})
+		shown, attic := &teaser{}, &longread{}
+		if err := json.Unmarshal([]byte(`{"items":[{"type":"path","value":{}}]}`), &shown.Body); err != nil {
+			t.Fatal(err)
+		}
+		if err := project.DB().Create(shown).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"teaser","value":{"snippet_type":"teasers","snippet_id":%d}}]}`, shown.ID), &attic.Body); err != nil {
+			t.Fatal(err)
+		}
+		project.publish(project.home, "attic", attic)
+		if code, body := project.visit("/attic"); code != 200 || body != "/attic" {
+			t.Errorf("with %s a visitor gets %d %q", file, code, body)
 		}
 	}
 }

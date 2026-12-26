@@ -36,15 +36,19 @@ func (r Ref[T]) Get() (T, error) {
 	return out, err
 }
 
-// Find loads one snippet of a registered type, as a pointer to it.
-func Find(table string, id uint) (any, error) {
+// Find loads one snippet of a registered type, as a pointer to it. Its blocks get ctx.
+func Find(ctx context.Context, table string, id uint) (any, error) {
 	reg, ok := LookupSnippet(table)
 	db := defaultDB.Load()
 	if !ok || db == nil {
 		return nil, fmt.Errorf("snippet: no registered type has the table %q", table)
 	}
 	row := reg.New()
-	return row, together.First(*db, row, id)
+	if err := together.First(*db, row, id); err != nil {
+		return row, err
+	}
+	streamfield.Bind(ctx, row)
+	return row, nil
 }
 
 func Empty(table string) any {

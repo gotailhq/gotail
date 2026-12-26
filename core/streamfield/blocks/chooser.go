@@ -408,12 +408,9 @@ func (c *snippetRefInstance) TemplateData(ctx context.Context) (any, error) {
 	if c.SnippetID == 0 {
 		return nil, nil
 	}
-	row, err := snippet.Find(c.Table, c.SnippetID)
+	row, err := snippet.Find(ctx, c.Table, c.SnippetID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
-	}
-	if err == nil {
-		streamfield.Bind(ctx, row)
 	}
 	return row, err
 }

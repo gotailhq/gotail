@@ -80,8 +80,8 @@ func (h *Handler) imageType(ctx context.Context, id uint) (ext string, err error
 }
 
 // snippet is an entry as its own template has it, or else as its type says.
-func (h *Handler) snippet(_ context.Context, table string, id uint) (template.HTML, error) {
-	row, err := snippet.Find(table, id)
+func (h *Handler) snippet(ctx context.Context, table string, id uint) (template.HTML, error) {
+	row, err := snippet.Find(ctx, table, id)
 	if err != nil {
 		return "", err
 	}
