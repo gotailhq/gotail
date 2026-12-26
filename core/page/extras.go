@@ -262,6 +262,14 @@ func MigrateExtras(db *gorm.DB) error {
 		if err := migrate.Tables(db, &pageDraft{}, &preview{}, &Review{}, &Schedule{}); err != nil {
 			return fmt.Errorf("page: migrating drafts, previews, reviews and schedules: %w", err)
 		}
+		slug := "data ->> 'Slug'"
+		if db.Dialector.Name() == "postgres" {
+			slug = "data::json ->> 'Slug'"
+		}
+		// Once the slug of a draft was only in its data, where checkPathFree does not look.
+		if err := db.Model(&pageDraft{}).Where("slug IS NULL").UpdateColumn("slug", gorm.Expr(slug)).Error; err != nil {
+			return fmt.Errorf("page: reading the slugs of the drafts: %w", err)
+		}
 		for ct, model := range AllExtrasModels() {
 			if err := migrate.Tables(db.Table(ExtrasTableName(ct)), model); err != nil {
 				return fmt.Errorf("page: migrating extras for %s: %w", ct, err)

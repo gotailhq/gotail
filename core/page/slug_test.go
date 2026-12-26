@@ -150,6 +150,27 @@ func TestADraftThatIsGoneLeavesItsSlug(t *testing.T) {
 	}
 }
 
+// At first the table of the drafts had no slug.
+func TestTheSlugOfADraftFromBeforeIsTaken(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx, db := context.Background(), s.DB()
+	news := mustCreate(t, s, root, "news")
+	if err := s.Publish(ctx, news); err != nil {
+		t.Fatal(err)
+	}
+	news.Slug = "journal"
+	if err := s.SavePage(ctx, news); err != nil {
+		t.Fatal(err)
+	}
+	drafts := db.Table("gotail_page_drafts").Migrator()
+	if err := errors.Join(drafts.DropIndex("gotail_page_drafts", "idx_gotail_page_drafts_slug"), db.Exec("ALTER TABLE gotail_page_drafts DROP COLUMN slug").Error, page.MigrateExtras(db)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreatePage(ctx, root, newSection("journal")); !errors.Is(err, page.ErrSlugTaken) {
+		t.Errorf("another page got the slug of the draft: %v", err)
+	}
+}
+
 func TestMoveToTheSameParentKeepsThePage(t *testing.T) {
 	s, root := newTestStore(t)
 	first := mustCreate(t, s, root, "first")
