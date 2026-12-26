@@ -450,7 +450,7 @@ test("signing in again keeps what is typed in a dialog, and the kind of session"
   expect(await lasts()).toBe(-1); // until the browser is closed
   await page.getByRole("button", { name: "Publishing actions" }).click();
   await page.getByRole("menuitem", { name: "Submit for review" }).click();
-  const note = page.getByRole("textbox", { name: /^Note/ });
+  const note = page.getByRole("textbox", { name: /^Note\b/ });
   await note.fill("Please check the times");
   await context.clearCookies();
   await page.getByRole("button", { name: "Submit" }).click();
@@ -481,6 +481,7 @@ test("the browser asks about a number that is still being typed", async ({ page,
   await page.keyboard.type("1");
   await page.close({ runBeforeUnload: true });
   await expect.poll(() => asked).toBe(1);
+  await expect.poll(() => page.isClosed()).toBe(true);
 });
 
 test("a save between two words keeps the space", async ({ page, cms }) => {

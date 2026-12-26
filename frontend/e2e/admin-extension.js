@@ -7,6 +7,7 @@ gotailAdmin.ready(function (extras) {
     render: function (el, ctx) {
       var area = document.createElement("textarea");
       area.className = "plain-editor";
+      area.setAttribute("aria-label", ctx.view.label);
       area.value = ctx.value;
       area.oninput = function () { ctx.onChange(area.value); };
       el.appendChild(area);

@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { resolve } from "node:path";
 import { test as base, expect, request, type APIRequestContext, type BrowserContextOptions, type Page } from "@playwright/test";
+import axe from "axe-core";
 
 export { expect };
 
@@ -15,7 +16,7 @@ type Site = { url: string; signIn: (email: string, password?: string) => Promise
 
 export const SIGNED_OUT = { cookies: [], origins: [] };
 
-type Fixtures = SiteOptions & { site: Site; admin: Session; cms: CMS; pageErrors: string[] };
+type Fixtures = SiteOptions & { site: Site; admin: Session; cms: CMS; pageErrors: string[]; endsOpenToAll: void };
 
 export const test = base.extend<Fixtures>({
   siteFlags: [[], { option: true }],
@@ -54,8 +55,46 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
 
+  // What a test leaves on the screen has to be open to all. Colours and distances are for accessibility.spec.ts, because
+  // here something may still be moving, or lie half behind the bar.
+  endsOpenToAll: [
+    async ({ page }, use, info) => {
+      await use();
+      if (info.status !== info.expectedStatus || page.isClosed() || !new URL(page.url()).pathname.startsWith("/admin")) return;
+      if (await page.locator("#picture").count()) return; // it has held back the answers for good
+      await page.evaluate(() => performance.now() || Reflect.deleteProperty(performance, "now")); // see waitForScreens
+      expect(await barriers(page, "color-contrast", "target-size")).toEqual([]);
+    },
+    { auto: true },
+  ],
+
   cms: async ({ request }, use) => use(new CMS(request)),
 });
+
+// What axe takes for a barrier, and is none. H2 on a button is the picture of a heading, as B is that of bold. The arrow
+// keys scroll a list of suggestions while the keyboard stays in the box above it.
+const NONE = /aria-label="Heading |^Scrollable region.*role="listbox"/;
+
+// barriers is what axe finds wrong with the screen for people who do not see it, or who use no mouse. It leaves out the
+// texts of an editor, the page in a preview, what React Aria has just said, and a message on its way out.
+export async function barriers(page: Page, ...without: string[]) {
+  await page.locator("main").waitFor(); // a test may end while the admin is loading
+  await page.evaluate(axe.source);
+  const found = await page.evaluate(async (without) => {
+    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(
+      { exclude: [".ProseMirror > *", "iframe", "[data-live-announcer]", "[data-exiting]"] },
+      {
+        iframes: false,
+        preload: false,
+        runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"],
+        rules: Object.fromEntries(without.map((rule) => [rule, { enabled: false }])),
+        resultTypes: ["violations"],
+      }
+    );
+    return violations.flatMap(({ help, nodes }) => nodes.map(({ html, any, all, none }) => `${help}: ${html} ${[...any, ...all, ...none].map((c) => c.message).join(" ")}`));
+  }, without);
+  return found.filter((text) => !NONE.test(text));
+}
 
 type Values = Record<string, unknown>;
 let made = 0;

@@ -102,6 +102,7 @@ test.describe("with a template", () => {
     await page.clock.runFor(1000);
     await expect(second(page)).toHaveText("Fog 日本");
     await expect(headline(page)).toHaveValue("Fog 日本");
+    await page.clock.resume();
   });
 
   test("the panel and its size stay from one page to the next", async ({ page, cms }) => {
@@ -585,6 +586,7 @@ test.describe("with a page that does a lot by itself", () => {
     await shown(page).getByRole("button", { name: "Yes" }).click(); // it can be used all the same
     await page.clock.runFor(100);
     expect(await focused(page)).toBe("IFRAME");
+    await page.clock.resume();
   });
 
   test("a timer in it opens no tabs while somebody types", async ({ page, context, cms }) => {
