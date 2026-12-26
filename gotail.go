@@ -76,6 +76,9 @@ func New(cfg Config) (*App, error) {
 	if err := checkSecretKey(cfg.SecretKey); err != nil {
 		return nil, err
 	}
+	if err := cfg.checkBaseURL(); err != nil {
+		return nil, err
+	}
 	previewAt, err := cfg.previewAt()
 	if err != nil {
 		return nil, err

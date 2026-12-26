@@ -127,14 +127,24 @@ func (c Config) database() (*gorm.DB, error) {
 	})
 }
 
+func (c Config) checkBaseURL() error {
+	if c.BaseURL != "" && !isWhole(url.Parse(c.BaseURL)) {
+		return fmt.Errorf("gotail: Config.BaseURL is %q; it has to be an address such as https://example.com", c.BaseURL)
+	}
+	return nil
+}
+
+func isWhole(address *url.URL, err error) bool {
+	return err == nil && address.Host != "" && (address.Scheme == "http" || address.Scheme == "https")
+}
+
 // previewAt reads PreviewURL: a whole address, or a path of the site. nil means none.
 func (c Config) previewAt() (*url.URL, error) {
 	if c.PreviewURL == "" {
 		return nil, nil
 	}
 	at, err := url.Parse(c.PreviewURL)
-	whole := err == nil && at.Host != "" && (at.Scheme == "http" || at.Scheme == "https")
-	if !whole && (err != nil || at.Scheme != "" || at.Host != "" || !strings.HasPrefix(at.Path, "/")) {
+	if !isWhole(at, err) && (err != nil || at.Scheme != "" || at.Host != "" || !strings.HasPrefix(at.Path, "/")) {
 		return nil, fmt.Errorf("gotail: Config.PreviewURL is %q; it has to be an address such as "+
 			"https://example.com/preview, or a path such as /preview", c.PreviewURL)
 	}

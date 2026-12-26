@@ -392,6 +392,18 @@ func TestPreviewOnARouteOfTheProject(t *testing.T) {
 	}
 }
 
+func TestBaseURLHasToBeAnAddress(t *testing.T) {
+	for _, wrong := range []string{"example.com", "localhost:8080", "127.0.0.1:8080", "/", "//example.com", "https://"} {
+		app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, BaseURL: wrong})
+		if err == nil {
+			app.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "BaseURL") {
+			t.Errorf("%q gives %v", wrong, err)
+		}
+	}
+}
+
 func TestPreviewURLHasToBeAnAddress(t *testing.T) {
 	for _, wrong := range []string{"localhost:3000/preview", "preview", "//front.test/preview", "ftp://front.test", "http://", "javascript:alert(1)", "http://[::1"} {
 		app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, PreviewURL: wrong})
