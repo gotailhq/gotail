@@ -43,32 +43,43 @@ if (asks.matches) {
 }
 
 /* And how fast is this computer? If its pictures come too late, what costs the most is left out: first the wind, the clouds that stay behind and the
-   father who falls past us (1), then the glide itself, and a veil falls between two rooms (2). This holds until the window is closed. */
-let slow = 0, late = 0;
+   father who falls past us (1), then the glide itself, and a veil falls between two rooms (2). After ten minutes it glides again, if it can. */
+const AGAIN = 600_000;
+let slow = 0, late = 0, veiled = 0;
+let beat = 34;                    // ms from one picture to the next while the page rests, at most that of a browser that saves power
 function slower(to) {
   slow = clamp(to, 0, 2);
   root.classList.toggle("is-light", slow > 0);
-  try { sessionStorage.slow = slow; } catch {}
 }
-try { slower(+(sessionStorage.slow ?? 0)); } catch {}
+try { veiled = +(sessionStorage.veiled ?? 0); } catch {}
+if (Date.now() - veiled < AGAIN) slower(2);
 
-// At rest: forty pictures in a row. A screen shows sixty in a second, so there is one every 17 ms.
-function weigh() {
+// Forty pictures in a row while the page rests. A screen shows sixty in a second, so there is one every 17 ms. A browser that saves power shows only
+// thirty, however fast the computer is: then nothing is gained by leaving something out, and it stays.
+function weigh(before = 0) {
   const gaps = [];
   let last = 0;
   requestAnimationFrame(function look(time) {
-    if (slow || document.hidden || flight || ground.moves) return;
+    if (slow > 1) return;
+    if (document.hidden || flight || ground.moves) return void setTimeout(weigh, 1000, before);
     if (last) gaps.push(time - last);
     last = time;
-    if (gaps.length < 40) requestAnimationFrame(look);
-    else if (gaps.sort((a, b) => a - b)[20] > 25) slower(1);
+    if (gaps.length < 40) return void requestAnimationFrame(look);
+    const each = gaps.sort((a, b) => a - b)[20];
+    if (each > 25 && !before) { slower(1); return weigh(each); }
+    if (each > before * .8 && each < 37) slower(0);
+    beat = clamp(each, 17, 34);
   });
 }
 
 // After a glide, with the ms from one picture to the next. Everybody stumbles once.
 function weighGlide(each) {
-  late = Math.max(0, late + (each > 45 ? 2 : each > 30 ? 1 : -1));
-  if (late > 1) { late = 0; slower(slow + 1); }
+  late = Math.max(0, late + (each > beat + 28 ? 2 : each > beat + 13 ? 1 : -1));
+  if (late < 2) return;
+  late = 0;
+  slower(slow + 1);
+  if (slow > 1) veiled = Date.now();
+  try { sessionStorage.veiled = veiled; } catch {}
 }
 
 
@@ -150,6 +161,7 @@ function halt() {
 
 // Quick to start, soft to end; the way through several rooms is more even. It goes on with the speed the page has (speed, px per ms).
 function glide(room, { from = 1, speed = 0 } = {}) {
+  if (slow > 1 && Date.now() - veiled > AGAIN) slower(1);
   const start = scrollY, to = stops[room][from > 0 ? 0 : 1], far = Math.abs(to - start), many = Math.max(1, Math.abs(room - place.room));
   const ms = slow > 1 ? VEIL : many > 1 ? Math.min(2500, GLIDE + 250 * (many - 1)) : GLIDE * clamp(Math.sqrt(far / (innerHeight * .8)), .45, 1);
   soft = null;
