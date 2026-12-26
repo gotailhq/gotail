@@ -185,6 +185,8 @@ log.Fatal(app.RunWith("localhost:8080", mux))
 
 How Gin, chi and Echo do that is in [An API of your own](../../guides/api.md#leave-your-router-in-front).
 
+Once a page type has a template, `/` belongs to your pages. Your router has to stay in front then, and pass on everything that it does not know.
+
 `/admin/` and `/media/` have to be free. If your program has a `/static/` of its own, name that folder in [StaticDir](../../reference/configuration.md#staticdir), and GoTail serves it, `/favicon.ico` included.
 
 ## Use the database that you have
