@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 
@@ -16,6 +17,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/admin"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/site"
 )
 
@@ -128,8 +130,14 @@ func (to Redirect) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, string(to), http.StatusSeeOther)
 }
 
-func contextOf(method func(*Request) (any, error), r *Request) (any, error) {
-	out, err := method(r)
+func contextOf(method func(*Request) (any, error), r *Request) (out any, err error) {
+	defer func() {
+		if v := recover(); v != nil { // the visitor gets the page for errors, as after any other error
+			logs.Default().Error(fmt.Sprintf("gotail: a method of the project panicked: %v\n%s", v, debug.Stack()))
+			out, err = nil, fmt.Errorf("panic: %v", v)
+		}
+	}()
+	out, err = method(r)
 	if v := reflect.ValueOf(out); err == nil && v.Kind() == reflect.Struct {
 		at := reflect.New(v.Type())
 		at.Elem().Set(v)

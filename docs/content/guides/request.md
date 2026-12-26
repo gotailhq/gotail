@@ -45,7 +45,7 @@ What the method returns is `{{.}}` in the template. The struct has the story in 
 
 Each of them can also show its picture with `{{.Cover.HTML "fill-400x250"}}`, its author with `{{.Author.Get.Name}}` and the page above it with `{{.Parent.Title}}`. Do not worry about the database when a list gets longer: GoTail reads the pictures, the authors and the parents of the whole list at once, as soon as the template asks for the first one.
 
-When the method returns an error, the visitor gets the [page for errors](../reference/page-types.md#404html-500html) and the reason is in the log. `page.ErrNotFound` makes it a 404.
+When the method returns an error or panics, the visitor gets the [page for errors](../reference/page-types.md#404html-500html) and the reason is in the log. `page.ErrNotFound` makes it a 404.
 
 ## What the request knows
 

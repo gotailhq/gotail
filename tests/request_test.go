@@ -47,6 +47,9 @@ func (f front) GetContext(request *gotail.Request) (any, error) {
 		return nil, page.ErrNotFound
 	case "broken":
 		return nil, errors.New("no ink")
+	case "careless":
+		var author *section
+		return author.Intro, nil
 	case "plain":
 		return nil, nil
 	}
@@ -69,7 +72,7 @@ func TestGetContext(t *testing.T) {
 	for _, slug := range []string{"one", "two", "three"} {
 		project.publish(project.home, slug, &section{Intro: "no " + slug})
 	}
-	for _, slug := range []string{"news", "gone", "broken"} {
+	for _, slug := range []string{"news", "gone", "broken", "careless"} {
 		project.publish(project.home, slug, &front{})
 	}
 	var log bytes.Buffer
@@ -82,13 +85,15 @@ func TestGetContext(t *testing.T) {
 	if asked != 1 {
 		t.Errorf("the context of a page that is the same for all was made %d times", asked)
 	}
-	for path, want := range map[string]int{"/gone": 404, "/broken": 500} {
+	for path, want := range map[string]int{"/gone": 404, "/broken": 500, "/careless": 500} {
 		if code, _ := project.visit(path); code != want {
 			t.Errorf("%s gives %d, want %d", path, code, want)
 		}
 	}
-	if !strings.Contains(log.String(), "no ink") {
-		t.Errorf("the log does not say why a page failed: %s", &log)
+	for _, why := range []string{"no ink", "nil pointer", "request_test.go"} {
+		if !strings.Contains(log.String(), why) {
+			t.Errorf("the log does not say why a page failed, %q is not in it: %s", why, &log)
+		}
 	}
 	if key := gotail.GetApp().Config().SecretKey; key != "" {
 		t.Errorf("a method gets the SecretKey %q", key)
