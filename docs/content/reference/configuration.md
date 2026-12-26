@@ -287,7 +287,7 @@ There is no trash bin: what somebody deletes is gone right away. What is in it a
 
 `bool`
 
-Serves no redirects and hides their screen.
+Serves no redirects and hides their screen. GoTail makes none by itself: [Keep old addresses](../guides/changes.md#keep-old-addresses).
 
 ## Example
 

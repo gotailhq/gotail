@@ -22,7 +22,7 @@ A page type is a struct that embeds `page.BasePage`. Four methods say what it is
 
 `ContentType() string`
 
-The name that is stored with every page, such as `"models.Story"`. Once there are pages, it has to stay the same.
+The name that is stored with every page, such as `"models.Story"`. Once there are pages, it has to stay the same, even if the [struct gets another name](../guides/changes.md#rename-a-type).
 
 ### TemplatePath
 

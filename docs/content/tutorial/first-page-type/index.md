@@ -93,7 +93,7 @@ Fill it in, and press **Preview** to see the page beside it while you write. The
 ![The finished story on the site of The Harbour Post.](site-story.webp)
 
 > [!TIP]
-> **Changed the struct? Just start again.** GoTail adds the new column to the table by itself.
+> **Changed the struct? Just start again.** GoTail adds the new column to the table by itself. Once there is content, see [Change things later](../../guides/changes.md).
 
 ## What you have now
 

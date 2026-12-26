@@ -51,7 +51,7 @@ After a page was taken offline.
 
 `hooks.AfterMove(fn, models...)`
 
-After the address of a page has changed. It is not called for the pages below.
+After the address of a page has changed. It is not called for the pages below. It can make [old addresses](../guides/changes.md#keep-old-addresses) lead to the new ones.
 
 ## When somebody asks for a review
 
