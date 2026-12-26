@@ -16,7 +16,7 @@ import (
 // Resolvers find what rich text and blocks refer to, in the database of this site.
 func (h *Handler) Resolvers() streamfield.Resolvers {
 	return streamfield.Resolvers{
-		Media:        h.Media.Rendition,
+		Media:        h.picture,
 		Document:     h.document,
 		Snippet:      h.snippet,
 		Page:         h.livePage,
@@ -27,6 +27,21 @@ func (h *Handler) Resolvers() streamfield.Resolvers {
 		Announce:     h.readTogether,
 	}
 }
+
+// picture is an image as a text or a block shows it. Without a filter, as in a text, nobody has asked for a size, and the
+// photo of a phone would be several megabytes. A GIF may move, which its copy does not.
+func (h *Handler) picture(ctx context.Context, id uint, filter string) (streamfield.Rendition, error) {
+	p, err := h.Media.Rendition(ctx, id, filter)
+	if err != nil || filter != "" || max(p.Width, p.Height) <= largest {
+		return p, err
+	}
+	if ext, err := h.imageType(ctx, id); err != nil || ext == ".gif" {
+		return p, err
+	}
+	return h.Media.Rendition(ctx, id, fmt.Sprintf("max-%[1]dx%[1]d|format-webp", largest))
+}
+
+const largest = 1600 // in pixels, twice as wide as most texts are
 
 func (h *Handler) livePage(ctx context.Context, id uint) (url, title string, err error) {
 	var base page.BasePage

@@ -3,6 +3,10 @@ package site_test
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"image"
+	"image/color"
+	"image/gif"
 	"io"
 	"mime"
 	"net/http"
@@ -15,6 +19,9 @@ import (
 
 	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/core/richtext"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 	"gotail.org/internal/site"
 	"gotail.org/internal/testutil"
 )
@@ -71,6 +78,38 @@ func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
 	}
 	if w := get(img.File, "If-None-Match", etag); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), other) {
 		t.Errorf("the new file answers %d with %d bytes, want 200 with %d", w.Code, w.Body.Len(), len(other))
+	}
+}
+
+func TestALargePictureInATextIsSmaller(t *testing.T) {
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	store := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
+	handler := site.New(site.Options{DB: db, Pages: page.NewStore(db), Media: store, StaticDir: t.TempDir()})
+	ctx := streamfield.WithResolvers(context.Background(), handler.Resolvers())
+	var moves bytes.Buffer
+	if err := gif.Encode(&moves, image.NewPaletted(image.Rect(0, 0, 1800, 2), color.Palette{color.Black}), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		title string
+		data  []byte
+		want  string
+	}{
+		{"photo", makeJPEG(t, 2000, 1000), `<img src="/media/images/renditions/photo.max-1600x1600.format-webp.webp" alt="" width="1600" height="800">`},
+		{"small", makeJPEG(t, 1600, 20), `<img src="/media/images/original/small.jpg" alt="" width="1600" height="20">`},
+		{"moves", moves.Bytes(), `<img src="/media/images/original/moves.gif" alt="" width="1800" height="2">`},
+	} {
+		img, err := store.UploadImage(ctx, media.Image{Title: c.title}, bytes.NewReader(c.data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := richtext.HTML(ctx, fmt.Sprintf(`<img src="image:%d">`, img.ID)); err != nil || string(got) != c.want {
+			t.Errorf("%s: %v\n%s\nwant\n%s", c.title, err, got, c.want)
+		}
+		block, err := blocks.ImageChooserBlock{ImageID: img.ID}.RenderPublic(ctx)
+		if src := c.want[:strings.Index(c.want, " alt")]; err != nil || !strings.Contains(string(block), src[5:]) {
+			t.Errorf("the block of %s: %v\n%s", c.title, err, block)
+		}
 	}
 }
 
