@@ -10,9 +10,13 @@ import (
 	"image/png"
 	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -453,6 +457,47 @@ func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
 	if ok, _ := storage.Exists(ctx, files[0]); !ok {
 		t.Errorf("the rendition's file %q is not stored", files[0])
 	}
+}
+
+// waitingStorage lets nobody read before open is closed.
+type waitingStorage struct {
+	media.StorageBackend
+	readers atomic.Int32
+	open    chan struct{}
+}
+
+func (s *waitingStorage) Get(ctx context.Context, path string) (io.ReadCloser, error) {
+	s.readers.Add(1)
+	<-s.open
+	return s.StorageBackend.Get(ctx, path)
+}
+
+// Otherwise the first visitors after a new design take all the memory of a small server.
+func TestNoMoreCopiesAreMadeAtOnceThanThereAreProcessors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+		storage := &waitingStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), open: make(chan struct{})}
+		store := media.NewStore(db, storage)
+		img := &media.Image{Title: "one", File: "images/original/one.jpg", Width: 60, Height: 60, MimeType: "image/jpeg"}
+		if err := errors.Join(storage.Save(t.Context(), img.File, bytes.NewReader(makeJPEG(t, 60, 60))), store.SaveImage(t.Context(), img)); err != nil {
+			t.Fatal(err)
+		}
+		most := runtime.GOMAXPROCS(0)
+		var wg sync.WaitGroup
+		for i := range most + 3 {
+			wg.Go(func() {
+				if _, err := store.MakeRendition(t.Context(), img.ID, fmt.Sprint("width-", 10+i)); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		time.Sleep(time.Minute) // SQLite waits for its lock
+		if n := int(storage.readers.Load()); n != most {
+			t.Errorf("%d copies are made at once, want %d", n, most)
+		}
+		close(storage.open)
+		wg.Wait()
+	})
 }
 
 func TestImagesDeletedAtTheSameMoment(t *testing.T) {

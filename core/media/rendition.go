@@ -102,6 +102,13 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 	if rd, err := s.storedRendition(ctx, imageID, spec); rd != nil || err != nil {
 		return rd, err
 	}
+	// The photo of a phone takes a hundred megabytes here, so no more are at work than there are processors.
+	select {
+	case s.making <- struct{}{}:
+		defer func() { <-s.making }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 
 	img, err := s.GetImage(ctx, imageID)
 	if err != nil {

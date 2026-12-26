@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"gorm.io/gorm"
@@ -54,11 +55,12 @@ type Store struct {
 	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
 	busy          claims
+	making        chan struct{} // holds an entry for each copy of an image that is being made
 	hasTrash      bool
 }
 
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
-	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hasTrash: trash.On()}
+	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, making: make(chan struct{}, runtime.GOMAXPROCS(0)), hasTrash: trash.On()}
 }
 
 func (s *Store) logf(format string, args ...any) {
