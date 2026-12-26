@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -205,6 +206,32 @@ func TestDeletingWhatIsStillInUse(t *testing.T) {
 		w, out := doJSON(t, env, "DELETE", "/admin/api/"+path, env.admin, nil)
 		if w.Code != http.StatusConflict || !strings.Contains(fmt.Sprint(out["error"]), "still uses this") {
 			t.Errorf("DELETE %s: %d %v", path, w.Code, out["error"])
+		}
+	}
+}
+
+// The admin moves the keyboard to the field, and a screen reader hears the reason there.
+func TestARefusalNamesItsField(t *testing.T) {
+	env := newEnv(t)
+	path := fmt.Sprintf("/admin/api/pages/%d", homePageID(t, env))
+	for _, c := range []struct {
+		method, path string
+		body         map[string]string
+		says         string
+		fields       []any
+	}{
+		{"PUT", path, map[string]string{"title": " ", "slug": "home"}, "Title is required.", []any{"title"}},
+		{"PUT", path, map[string]string{"title": "Home", "slug": ""}, "Slug is required.", []any{"slug"}},
+		{"PUT", path, map[string]string{"title": "", "slug": ""}, "Title and slug are required.", []any{"title", "slug"}},
+		{"POST", "/admin/api/users", map[string]string{"email": "nobody", "password": "long-enough"}, "Enter an email address such as ada@example.com.", []any{"email"}},
+		{"POST", "/admin/api/users", map[string]string{"email": "new@example.com", "password": "short"}, "The password must have at least 8 characters.", []any{"password"}},
+		{"POST", "/admin/api/sites", map[string]string{"hostname": "https://example.com"}, "Hostname must be a name such as example.com, without https:// or a path.", []any{"hostname"}},
+		{"POST", "/admin/api/sites", map[string]string{"hostname": "example.com"}, "Root page is required.", []any{"root_page"}},
+		{"POST", "/admin/api/redirects", map[string]string{"site": "1", "old_path": "/", "url": "/new"}, "The old path has to be below the front page, such as /about-us.", []any{"old_path"}},
+		{"POST", "/admin/api/redirects", map[string]string{"site": "1", "old_path": "/old"}, "Choose the page or enter the URL to send visitors to.", []any{"page"}},
+	} {
+		if _, out := doJSON(t, env, c.method, c.path, env.admin, c.body); out["error"] != c.says || !reflect.DeepEqual(out["fields"], c.fields) {
+			t.Errorf("%s %v: %v %v, want %s %v", c.path, c.body, out["error"], out["fields"], c.says, c.fields)
 		}
 	}
 }

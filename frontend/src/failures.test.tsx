@@ -108,7 +108,24 @@ it("the reason of a refusal stands above the buttons, and the refused field gets
   const reason = await screen.findByRole("alert");
   expect(reason).toHaveTextContent("Summary is required.");
   expect(reason.closest(".action-bar")).not.toBeNull();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Summary" })).toHaveFocus());
+  const summary = screen.getByRole("textbox", { name: "Summary" });
+  await waitFor(() => expect(summary).toHaveFocus());
+  expect(summary).toHaveAccessibleDescription("Summary is required.");
+  expect(screen.getByRole("tab", { name: "Promote, needs attention" })).toBeInTheDocument();
   await user.click(within(reason).getByRole("button", { name: "Dismiss" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(summary).not.toHaveAccessibleDescription();
 });
+
+for (const [kind, role, name] of [["number", "textbox", "Rating"], ["datetime", "spinbutton", /^month/], ["image", "button", "Choose image"]] as const) {
+  it(`a refused ${kind} gets the focus, and says why before its help`, async () => {
+    answer("get", "/pages/5", article([{ name: "title", label: "Title", kind: "text", value: "News" }, { name: "it", label: "Rating", kind, value: "", help_text: "Where it counts." }]));
+    answer("put", "/pages/5", { error: "Rating is required.", fields: ["it"] }, 400);
+    const user = await openAdmin("/pages/5");
+    await user.type(await screen.findByRole("textbox", { name: "Title" }), "s");
+    await user.keyboard("{Control>}s{/Control}");
+    const control = await screen.findByRole(role, { name });
+    await waitFor(() => expect(control).toHaveFocus());
+    expect(control.closest("[aria-describedby]")).toHaveAccessibleDescription(/Rating is required\. ?Where it counts\./);
+  });
+}

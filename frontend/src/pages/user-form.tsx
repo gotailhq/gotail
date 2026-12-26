@@ -7,7 +7,7 @@ export function UserFormPage() {
     base: "/users",
     noun: "user",
     perm: PERM.userManage,
-    whyNotReady: (typed) => (typed["email"]?.trim() && typed["password"] ? "" : "Email and password are required."),
+    needs: ["email", "password"],
     saved: (_, typed) => (typed["is_active"] === "" ? `${typed["email"]} was created, and cannot sign in yet` : `${typed["email"]} can now sign in`),
     invalidates: ["/users", "/roles"],
     next: ({ id }) => `/users/${id}`,

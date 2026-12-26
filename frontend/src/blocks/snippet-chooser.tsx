@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ScrollShadow, Select } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
@@ -11,6 +11,7 @@ import { type FormScope, FormScopeContext } from "../actions";
 import { Field } from "../fields";
 import { SelectList } from "../form-layout";
 import { useFormState } from "../formstate";
+import { useFailure } from "../hooks";
 import { SnippetIcon } from "../icons";
 import { useApiQuery } from "../query";
 import type { FieldView } from "../types";
@@ -86,24 +87,23 @@ export function SnippetChooser({
 }
 
 function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; table: string; onCreated: (id: number) => void }) {
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const { data, error: loadError } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
+  const { data, error } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
     `/snippets/${table}/new`,
     { staleTime: 5 * 60_000 }
   );
   const form = useFormState(data?.fields ?? []);
-  const failed = loadError ? (loadError instanceof ApiError ? loadError.message : "Failed to load the form") : error;
+  const failure = useFailure(error, "Failed to load the form");
 
   async function save() {
     if (!data || busy) return;
     setBusy(true);
-    setError("");
+    failure.clear();
     try {
       const res = await form.submit((body) => api.post<{ id: number }>(`/snippets/${table}`, body));
       onCreated(res.id);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save");
+      failure.show(err, "Failed to save");
       setBusy(false);
     }
   }
@@ -121,12 +121,16 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
       }}
       className="space-y-3"
     >
-      {failed && <p className="text-xs text-danger-soft-foreground">{failed}</p>}
+      {failure.message && (
+        <p role="alert" className="text-xs text-danger-soft-foreground">
+          {failure.message}
+        </p>
+      )}
       <ScrollShadow.Root className="max-h-90 space-y-3 pr-1">
         {data ? (
           <FormScopeContext.Provider value={scope}>
             {data.fields.map((f) => (
-              <Field key={f.name} field={f} form={form} />
+              <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
             ))}
           </FormScopeContext.Provider>
         ) : (

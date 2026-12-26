@@ -310,8 +310,8 @@ export function PageEditPage() {
                 {tab.name}
                 {blamedTab === tab.name && (
                   <span className="text-danger-soft-foreground" title="Needs attention">
-                    {" "}
-                    ●
+                    <span aria-hidden="true"> ●</span>
+                    <span className="sr-only">, needs attention</span>
                   </span>
                 )}
                 <Tabs.Indicator />
@@ -329,7 +329,7 @@ export function PageEditPage() {
                   {fieldSections(tab.fields).map((section, i) => (
                     <FormSection key={i} title={section.title}>
                       {section.fields.map((f) => (
-                        <Field key={f.name} field={f} form={form} />
+                        <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
                       ))}
                     </FormSection>
                   ))}

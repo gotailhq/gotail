@@ -2,6 +2,8 @@
 
 import { memo, useId, useMemo, useRef, type ReactNode } from "react";
 import { Description, Label, Select } from "@heroui/react";
+import { ApiError } from "./api";
+import { andList } from "./format";
 import { useFieldValue, type FormState } from "./formstate";
 import type { BlockView, FieldView } from "./types";
 import { MediaChooser } from "./blocks/media-chooser";
@@ -31,11 +33,26 @@ export function fieldSections(fields: FieldView[]): FieldSection[] {
   return out;
 }
 
+// refuseEmpty throws, as the server does, when one of these fields is empty.
+export function refuseEmpty(fields: FieldView[], values: Record<string, string>, names: string[]) {
+  const empty = fields.filter((f) => names.includes(f.name) && !values[f.name]?.trim());
+  if (empty.length === 0) return;
+  const [first, ...more] = empty.map((f) => f.label);
+  const labels = andList([first, ...more.map((label) => label.toLowerCase())]);
+  throw new ApiError(400, `${labels} ${more.length > 0 ? "are" : "is"} required.`, empty.map((f) => f.name));
+}
+
 // Field is drawn again for its own value only, and not for every key in another field.
 export const Field = memo(function Field(props: FieldProps) {
   const { field, form } = props;
   useFieldValue(form, field.name);
-  if (!form.readOnly) return <FieldControl {...props} />;
+  if (!form.readOnly)
+    return (
+      // The first control of a list of blocks may be in another block than the one that was refused.
+      <div data-field={field.kind === "stream" ? undefined : field.name}>
+        <FieldControl {...props} />
+      </div>
+    );
   return (
     <ReadOnly.Provider value={true}>
       <fieldset disabled className="min-w-0">
@@ -62,9 +79,10 @@ type FieldProps = {
   // Called after an edit.
   onValueChange?: (name: string, value: string) => void;
   hint?: ReactNode;
+  refusal?: string; // why the server has refused it
 };
 
-function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
+function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps) {
   const value = form.values[field.name] ?? "";
   const set = (value: string) => {
     form.setValue(field.name, value);
@@ -83,19 +101,26 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
       )}
     </>
   );
-  const help = field.help_text ? <Description>{field.help_text}</Description> : null;
+  // The reason of a refusal stands above the buttons, for all to see. A screen reader finds it at the field, too. A control
+  // looks for its description only once, so it is there in any case.
+  const help = (
+    <Description className={field.help_text ? "" : "sr-only"}>
+      {refusal && <span className="sr-only">{refusal} </span>}
+      {field.help_text}
+    </Description>
+  );
   // The hint goes outside the control: a react-aria Text without a slot throws inside a
   // TextField or a Select.
   const withHint = (control: ReactNode) => (hint ? <div>{control}{hint}</div> : control);
   // For a control that has no label of its own. A screen reader would say "Choose image", and not for what.
   const id = useId();
   const labelled = (control: ReactNode) => (
-    <div role="group" aria-labelledby={`${id}-name`} aria-describedby={help ? `${id}-help` : undefined}>
+    <div role="group" aria-labelledby={`${id}-name`} aria-describedby={`${id}-help`}>
       <Label id={`${id}-name`} elementType="span" className="block text-sm font-medium">
         {labelText}
       </Label>
       {control}
-      {help && <div id={`${id}-help`}>{help}</div>}
+      <div id={`${id}-help`}>{help}</div>
       {hint}
     </div>
   );

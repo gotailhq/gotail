@@ -6,7 +6,7 @@ import { api } from "./api";
 import { useCan } from "./auth";
 import { FormActions, ScopedForm } from "./action-buttons";
 import type { ActionResource, FormScope } from "./actions";
-import { Field, fieldSections } from "./fields";
+import { Field, fieldSections, refuseEmpty } from "./fields";
 import { FOCAL_POINT } from "./focal-point";
 import { backTo } from "./list-address";
 import { useDocumentTitle, useFailure, useIsOpen } from "./hooks";
@@ -33,7 +33,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   perm,
   whyReadOnly,
   isEdited,
-  whyNotReady,
+  needs = [],
   editsOnly,
   body = (typed) => typed,
   saved,
@@ -48,7 +48,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   perm?: string;
   whyReadOnly?: (data: D) => string;
   isEdited?: (data: D) => boolean;
-  whyNotReady?: (typed: Body) => string;
+  needs?: string[]; // fields that must not be empty
   // The server keeps what it is not sent. So nobody undoes what somebody else has saved meanwhile.
   editsOnly?: boolean;
   body?: (typed: Body, data: D) => unknown;
@@ -81,17 +81,13 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
       return;
     }
     const typed = form.values;
-    const missing = whyNotReady?.(typed);
-    if (missing) {
-      failure.show(missing);
-      return;
-    }
     // The server still has to refuse a required field that is empty.
     const isSent = ([name, value]: [string, string]) => value !== form.saved[name] || (!value && data.fields.some((f) => f.name === name && f.required));
     setBusy(true);
     setLocked(moves(typed));
     failure.clear();
     try {
+      refuseEmpty(data.fields, typed, needs);
       const answer = await submit((all, version) => {
         const sent = body(editsOnly ? Object.fromEntries(Object.entries(all).filter(isSent)) : all, data);
         return id ? api.put<A>(path + version, sent) : api.post<A>(base, sent);
@@ -171,7 +167,7 @@ export function RecordScreen({
           {sections.map((s, i) => (
             <FormSection key={i} title={s.title}>
               {s.fields.map((f) => (
-                <Field key={f.name} field={f} form={form} onValueChange={onValueChange} />
+                <Field key={f.name} field={f} form={form} onValueChange={onValueChange} refusal={failure.of(f.name)} />
               ))}
             </FormSection>
           ))}

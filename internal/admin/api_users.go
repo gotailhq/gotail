@@ -247,8 +247,8 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 // saveAccount puts the submitted form into u and stores it, or answers with the reason why
 // not. A value that was not sent stays as it is, and so does a blank password.
 func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.UserModel) bool {
-	refuse := func(status int, reason string) bool {
-		apiError(w, status, reason)
+	refuse := func(status int, field, reason string) bool {
+		apiFieldError(w, status, reason, field)
 		return false
 	}
 	var in map[string]string
@@ -283,25 +283,25 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	}
 	switch {
 	case !auth.ValidEmail(email):
-		return refuse(http.StatusBadRequest, noEmail)
+		return refuse(http.StatusBadRequest, "email", noEmail)
 	case creating && password == "":
-		return refuse(http.StatusBadRequest, "Password is required.")
+		return refuse(http.StatusBadRequest, "password", "Password is required.")
 	case password != "" && passwordProblem(password) != "":
-		return refuse(http.StatusBadRequest, passwordProblem(password))
+		return refuse(http.StatusBadRequest, "password", passwordProblem(password))
 	case !zoneName.MatchString(zone):
-		return refuse(http.StatusBadRequest, "There is no such time zone.")
+		return refuse(http.StatusBadRequest, "time_zone", "There is no such time zone.")
 	case superuser != b.IsSuperuser && !s.isSuperuserCaller(r):
-		return refuse(http.StatusForbidden, "Only a superuser can change superuser access.")
+		return refuse(http.StatusForbidden, "is_superuser", "Only a superuser can change superuser access.")
 	case password != "" && !creating && !self && !s.isSuperuserCaller(r):
-		return refuse(http.StatusForbidden, "Only a superuser can set another account's password.")
+		return refuse(http.StatusForbidden, "password", "Only a superuser can set another account's password.")
 	case self && superuser != b.IsSuperuser:
-		return refuse(http.StatusBadRequest, "You cannot change your own superuser access.")
+		return refuse(http.StatusBadRequest, "is_superuser", "You cannot change your own superuser access.")
 	case self && !active:
-		return refuse(http.StatusBadRequest, "You cannot deactivate your own account.")
+		return refuse(http.StatusBadRequest, "is_active", "You cannot deactivate your own account.")
 	case self && role != b.Role:
-		return refuse(http.StatusBadRequest, "You cannot change your own group — ask another account manager to do it.")
+		return refuse(http.StatusBadRequest, "role", "You cannot change your own group — ask another account manager to do it.")
 	case !(superuser && active) && s.isLastActiveSuperuser(ctx, u):
-		return refuse(http.StatusBadRequest, "At least one active superuser must remain.")
+		return refuse(http.StatusBadRequest, "is_superuser", "At least one active superuser must remain.")
 	}
 	if role != b.Role && !s.mayAssign(w, r, role) {
 		return false

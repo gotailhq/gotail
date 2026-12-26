@@ -83,7 +83,7 @@ export function GroupFormPage() {
     noun: "group",
     perm: PERM.settingsEdit,
     isEdited: (group) => ticked !== null && !samePermissions(ticked, group.permissions.selected),
-    whyNotReady: (typed) => (typed["display_name"]?.trim() && typed["name"]?.trim() ? "" : "Name and identifier are required."),
+    needs: ["display_name", "name"],
     body: (typed, group) => ({ ...typed, name: typed["name"].trim(), permissions: ticked ?? group.permissions.selected }),
     saved: (group) => (name ? "Group saved" : `Group “${group.label || group.name}” created`),
     invalidates: ["/roles", "/users"],

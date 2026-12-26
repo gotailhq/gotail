@@ -42,8 +42,8 @@ func (Redirect) TableName() string { return "gotail_redirects" }
 // ErrInvalid is returned for a redirect that must not be stored.
 var ErrInvalid = errors.New("redirect: invalid")
 
-func invalid(format string, args ...any) error {
-	return fmt.Errorf("%w: %w", ErrInvalid, refusal.New(format, args...))
+func invalid(field, format string, args ...any) error {
+	return fmt.Errorf("%w: %w", ErrInvalid, refusal.On(field, format, args...))
 }
 
 // ErrExists is returned when the path already has a redirect on this site.
@@ -209,21 +209,21 @@ func (s *Store) rootPath(ctx context.Context, siteID uint) (page.Path, error) {
 // validate checks that a redirect has a usable path and exactly one destination.
 func validate(r *Redirect) error {
 	if r.SiteID == 0 {
-		return invalid("A site is required.")
+		return invalid("site", "A site is required.")
 	}
 	if r.OldPath == "" || r.OldPath == "/" {
-		return invalid("The old path has to be below the front page, such as /about-us.")
+		return invalid("old_path", "The old path has to be below the front page, such as /about-us.")
 	}
 	if len(r.OldPath) > 2000 { // PostgreSQL cannot index much more
-		return invalid("The old path is too long.")
+		return invalid("old_path", "The old path is too long.")
 	}
 	hasPage := r.PageID != nil && *r.PageID != 0
 	hasURL := strings.TrimSpace(r.URL) != ""
 	switch {
 	case hasPage && hasURL:
-		return invalid("Choose a page or enter a URL, not both.")
+		return invalid("url", "Choose a page or enter a URL, not both.")
 	case !hasPage && !hasURL:
-		return invalid("Choose the page or enter the URL to send visitors to.")
+		return invalid("page", "Choose the page or enter the URL to send visitors to.")
 	}
 	if hasURL {
 		r.URL = strings.TrimSpace(r.URL)
@@ -239,20 +239,20 @@ func validate(r *Redirect) error {
 func ValidateURL(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return invalid("A URL is required.")
+		return invalid("url", "A URL is required.")
 	}
 	if raw == "#" || strings.HasPrefix(raw, "/") {
 		return nil
 	}
 	u, err := url.Parse(raw)
 	if err != nil || !u.IsAbs() || u.Host == "" {
-		return invalid("“%s” is not a URL such as https://example.com/news or a path such as /news.", raw)
+		return invalid("url", "“%s” is not a URL such as https://example.com/news or a path such as /news.", raw)
 	}
 	switch u.Scheme {
 	case "http", "https":
 		return nil
 	default:
-		return invalid("“%s” does not start with http:// or https://.", raw)
+		return invalid("url", "“%s” does not start with http:// or https://.", raw)
 	}
 }
 

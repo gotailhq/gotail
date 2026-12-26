@@ -6,7 +6,7 @@ import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { ScopedForm } from "../action-buttons";
 import type { FormScope } from "../actions";
-import { Field } from "../fields";
+import { Field, refuseEmpty } from "../fields";
 import { joinPath, slugify } from "../format";
 import { useFieldValue, useFormState } from "../formstate";
 import { backTo } from "../list-address";
@@ -57,13 +57,10 @@ export function PageNewPage() {
 
   async function save() {
     if (!ready || busy) return;
-    if (!(form.values["title"] ?? "").trim() || !slug.trim()) {
-      failure.show("Title and slug are required.");
-      return;
-    }
     setBusy(true);
     failure.clear();
     try {
+      refuseEmpty(data.fields, form.values, ["title", "slug"]);
       const created = await form.submit((body) => api.post<{ id: number }>("/pages", body));
       toast("ok", "Page created");
       await invalidateApi("/pages");
@@ -100,6 +97,7 @@ export function PageNewPage() {
                       field={f}
                       form={form}
                       onValueChange={onValueChange}
+                      refusal={failure.of(f.name)}
                       hint={
                         f.name === "slug" && data.parent_url && slug ? (
                           <MutedText className="mt-1.5 block">

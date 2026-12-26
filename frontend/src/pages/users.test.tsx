@@ -69,7 +69,8 @@ it("a new account needs an email and a password, and opens once it is made", asy
   const user = await openAdmin("/users/new");
   await user.type(await screen.findByLabelText(/^Email/), "new@example.com");
   await user.click(screen.getByRole("button", { name: "Create user" }));
-  expect(await screen.findByText("Email and password are required.")).toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Password is required.");
+  expect(screen.getByLabelText("Password")).toHaveFocus();
 
   await user.type(screen.getByLabelText("Password"), "long-enough");
   await user.click(screen.getByRole("button", { name: "Create user" }));

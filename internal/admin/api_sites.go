@@ -167,8 +167,8 @@ var hostname = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9_.-]{0,251}[a-z0-9])?$`)
 
 // siteFromBody reads a site. One that is not sent as the default or not stays as it is.
 func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request, stored page.Site) (page.Site, bool) {
-	refuse := func(reason string) (page.Site, bool) {
-		apiError(w, http.StatusBadRequest, reason)
+	refuse := func(field, reason string) (page.Site, bool) {
+		apiFieldError(w, http.StatusBadRequest, reason, field)
 		return page.Site{}, false
 	}
 	var in struct {
@@ -182,18 +182,18 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request, stored pag
 	}
 	host := strings.TrimSpace(in.Hostname)
 	if !hostname.MatchString(host) && net.ParseIP(host) == nil {
-		return refuse("Hostname must be a name such as example.com, without https:// or a path.")
+		return refuse("hostname", "Hostname must be a name such as example.com, without https:// or a path.")
 	}
 	rootID := parseID(in.RootPage)
 	if rootID == 0 {
-		return refuse("Root page is required.")
+		return refuse("root_page", "Root page is required.")
 	}
 	var root page.BasePage
 	if err := lookup.First(s.DB.WithContext(r.Context()), &root, rootID); err != nil {
-		return refuse("Unknown root page.")
+		return refuse("root_page", "Unknown root page.")
 	}
 	if page.IsRoot(&root) {
-		return refuse("The root page cannot be a site root.")
+		return refuse("root_page", "The root page cannot be a site root.")
 	}
 	stored.Hostname, stored.SiteName, stored.RootPageID = host, strings.TrimSpace(in.SiteName), rootID
 	if in.IsDefaultSite != nil {

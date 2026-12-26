@@ -38,26 +38,36 @@ export type Failure = {
   isLoad: boolean; // loading failed, and not an action
   // Shows why an action failed, what the API said or else the fallback, and focuses the refused field.
   show: (err: unknown, fallback?: string) => void;
+  of: (field: string) => string; // why this one was refused, if it was
   clear: () => void;
   dismiss: () => void;
 };
 
 export const reasonOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
+// toField moves the keyboard to what one types or chooses in a field of a form. The buttons of a text editor come before its text,
+// and a dialog with a form of its own after the others.
+function toField(name: string) {
+  const field = [...document.querySelectorAll(`[data-field="${CSS.escape(name)}"]`)].at(-1);
+  const control = field?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [contenteditable=true], [role=spinbutton]") ?? field?.querySelector("button");
+  control?.focus();
+}
+
 export function useFailure(loadError: Error | null, fallback: string): Failure {
-  const [action, setAction] = useState({ text: "", field: "" });
+  const [action, setAction] = useState({ text: "", fields: [] as string[] });
   const [dismissed, setDismissed] = useState<Error | null>(null);
   useEffect(() => {
-    if (action.field) document.getElementsByName(action.field)[0]?.focus();
+    if (action.fields.length > 0) toField(action.fields[0]);
   }, [action]);
-  const clear = () => setAction({ text: "", field: "" });
+  const clear = () => setAction({ text: "", fields: [] });
   return {
     message: action.text || (loadError && loadError !== dismissed ? reasonOf(loadError, fallback) : ""),
     isLoad: !action.text,
     show: (err, text = "") => {
       if (err instanceof ApiError && err.status === 401) return; // SignInAgain asks
-      setAction({ text: typeof err === "string" ? err : reasonOf(err, text), field: err instanceof ApiError ? (err.fields[0] ?? "") : "" });
+      setAction({ text: reasonOf(err, text), fields: err instanceof ApiError ? err.fields : [] });
     },
+    of: (field) => (action.fields.includes(field) ? action.text : ""),
     clear,
     dismiss: () => {
       clear();

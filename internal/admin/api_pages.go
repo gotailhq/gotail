@@ -155,16 +155,15 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	b := obj.GetBasePage()
 	slug := b.Slug
 	applyBaseFields(b, vals)
-	// Only the missing ones are named, because the editor opens the tab of the first.
-	var missing []string
-	if b.Title == "" {
-		missing = append(missing, "title")
-	}
-	if b.Slug == "" {
-		missing = append(missing, "slug")
-	}
-	if len(missing) > 0 {
-		apiFieldError(w, http.StatusBadRequest, "Title and slug are required.", missing...)
+	switch {
+	case b.Title == "" && b.Slug == "":
+		apiFieldError(w, http.StatusBadRequest, "Title and slug are required.", "title", "slug")
+		return
+	case b.Title == "":
+		apiFieldError(w, http.StatusBadRequest, "Title is required.", "title")
+		return
+	case b.Slug == "":
+		apiFieldError(w, http.StatusBadRequest, "Slug is required.", "slug")
 		return
 	}
 

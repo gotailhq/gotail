@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, holdAnswers, holdSaves, parts, PNG, saveDraft, saveKey, stored, test, waitForScreens, type CMS } from "./site";
+import { editor, expect, holdAnswers, holdSaves, parts, PNG, saveDraft, saveKey, stored, test, waitForScreens, type CMS } from "./site";
 
 const title = (page: Page) => page.getByRole("textbox", { name: /^Title/ });
 const number = (page: Page, name: string) => page.getByRole("textbox", { name });
@@ -245,7 +245,7 @@ test("a record that did not arrive can be asked for again", async ({ page, cms }
 
 test("an error goes away once a save works", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
-  const error = page.getByText("Title and slug are required.");
+  const error = page.getByRole("alert").filter({ hasText: "Title is required." });
   await title(page).fill(" ");
   await saveKey(page);
   await expect(error).toBeVisible();
@@ -257,7 +257,7 @@ test("an error goes away once a save works", async ({ page, cms }) => {
 
 test("a dismissed error comes back when it happens again", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
-  const error = page.getByText("Title and slug are required.");
+  const error = page.getByRole("alert").filter({ hasText: "Title is required." });
   for (const text of [" ", "  "]) {
     await title(page).fill(text);
     await saveKey(page);
@@ -265,6 +265,19 @@ test("a dismissed error comes back when it happens again", async ({ page, cms })
     await page.getByRole("button", { name: "Dismiss" }).click();
     await expect(error).toBeHidden();
   }
+});
+
+test("a refused text has the keyboard, and says at the field what is wrong with it", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ body: "" })}`);
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await page.getByRole("menuitem", { name: /^Publish(?! later)/ }).click();
+  await expect(page.getByRole("alert")).toContainText("Body is required.");
+  await expect(editor(page)).toBeFocused();
+  const field = page.getByRole("group", { name: "Body (required)" });
+  await expect(field).toHaveAccessibleDescription("Body is required.");
+  await editor(page).fill("Here it is");
+  await saveDraft(page);
+  await expect(field).toHaveAccessibleDescription("");
 });
 
 test("at the end of a long form the reason of a refusal is in view, and messages do not cover the buttons", async ({ page, cms }) => {
@@ -348,7 +361,7 @@ test("a number out of range is explained", async ({ page, cms }) => {
   await page.goto(`.${await cms.snippet("movies", { Name: "Stalker" })}`);
   await number(page, "Stars").fill("7");
   await save(page).click();
-  await expect(page.getByText("must be at most 5")).toBeVisible();
+  await expect(page.getByRole("alert").getByText("must be at most 5")).toBeVisible();
 });
 
 test("a decimal does not block the save button", async ({ page, cms }) => {
@@ -376,7 +389,7 @@ test("half a date is not lost without a word", async ({ page, cms }) => {
   await year.click();
   for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
   await saveKey(page);
-  await expect(page.getByText("Starts must be a date.")).toBeVisible();
+  await expect(page.getByRole("alert").getByText("Starts must be a date.")).toBeVisible();
   expect(await cms.field(path, "starts")).toBe("2024-03-14");
   await year.pressSequentially("2025");
   await saveDraft(page);
