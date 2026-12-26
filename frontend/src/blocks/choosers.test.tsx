@@ -78,7 +78,7 @@ it("the same file can be chosen again after an upload, and after a refusal", asy
   const real = window.fetch;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (!(init?.body instanceof FormData)) return real(url, init);
-    return refused ? Response.json({ error: "Not an image." }, { status: 400 }) : Response.json({ image: { id: 3 } });
+    return refused ? Response.json({ error: "Not an image." }, { status: 400 }) : Response.json({ image: { id: 3, file_url: "/media/images/original/quay.png" } });
   });
   answer("get", "/media", { images: [], total: 0 });
   answer("get", "/documents", { documents: [], total: 0 });
@@ -97,4 +97,26 @@ it("the same file can be chosen again after an upload, and after a refusal", asy
   expect(await screen.findByText("Not an image.")).toBeInTheDocument();
   await user.upload(input, quay);
   expect(screen.queryByText("Not an image.")).not.toBeInTheDocument();
+});
+
+it("a file that is something else than its name says is not chosen for a field that takes only some formats", async () => {
+  const real = window.fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+    init?.body instanceof FormData ? Response.json({ image: { id: 3, title: "quay", file_url: "/media/images/original/quay.png" } }) : real(url, init),
+  );
+  answer("get", "/media", { images: [], total: 0 });
+  answer("get", "/pages/5", {
+    page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: false, numchild: 0 },
+    crumbs: [],
+    review: null,
+    version: "v1",
+    fields: [{ name: "body", label: "Body", kind: "stream", value: '{"items":[{"type":"photo","value":0}]}', allowed_blocks: [{ type: "photo", label: "Photo", kind: "image_chooser", image_types: ["jpeg", "webp"] }] }],
+  });
+  await openAdmin("/pages/5", superuser);
+  const user = userEvent.setup({ applyAccept: false });
+  await user.click(await screen.findByRole("button", { name: "Choose image" }));
+  await user.upload((await screen.findByText("choose a file")).querySelector("input")!, new File(["a"], "quay.jpg"));
+  await user.click(await screen.findByRole("button", { name: "Upload" }));
+  expect(await screen.findByText("quay.jpg is really a PNG. It is in the library now, but this field accepts only jpeg, webp.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Select image" })).toBeDisabled();
 });

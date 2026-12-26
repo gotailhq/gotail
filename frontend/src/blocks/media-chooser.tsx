@@ -10,6 +10,7 @@ import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, documentsPath, mediaItemPath, mediaPath } from "./chooserdata";
 import { extOf, fileSize, titleFromFile } from "../format";
 import { FileIcon, ImageIcon } from "../icons";
+import { invalidateApi } from "../query";
 import type { MediaDocument, MediaImage } from "../types";
 import { MutedText } from "../ui";
 import { DropZone } from "../upload";
@@ -118,12 +119,12 @@ function MediaUploadPanel({
     setBusy(true);
     setError("");
     try {
-      if (isDoc) {
-        const res = await uploadDocument(file, title);
-        onCreated(res.document.id);
-      } else {
-        const res = await uploadMedia(file, title, altText);
-        onCreated(res.image.id);
+      const { id, file_url } = isDoc ? (await uploadDocument(file, title)).document : (await uploadMedia(file, title, altText)).image;
+      const type = extOf(file_url); // the server looks into an image, whatever its name says
+      if (acceptsFile(type, formats)) onCreated(id);
+      else {
+        setError(`${file.name} is really a ${type}. It is in the library now, but this field accepts only ${formats.join(", ")}.`);
+        await invalidateApi(isDoc ? "/documents" : "/media");
       }
       setFile(null);
       setTitle("");
