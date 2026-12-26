@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -141,6 +142,37 @@ func TestTheFirstPageIsOfATypeThatFitsThere(t *testing.T) {
 		}
 	}()
 	start(t, testutil.NewTestDB(t), &usedCar{})
+}
+
+type garage struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (garage) ContentType() string { return "cars.Garage" }
+
+func (garage) AllowedParentTypes() []string { return []string{"cars.Garage"} }
+
+func (garage) AllowedChildTypes() []string { return []string{"cars.CarPgae"} }
+
+func (garage) TemplatePath() string { return "" }
+
+func TestTheLogNamesPageTypesThatAreNotRegistered(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	if start(t, db, &oldCar{}); log.Len() > 0 {
+		t.Errorf("the first start logs\n%s", &log)
+	}
+	start(t, db, &garage{})
+	got := log.String()
+	for _, want := range []string{"type=cars.CarPage pages=1", "type=cars.Garage names=cars.CarPgae"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the log says nothing about %s:\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "\n"); n != 2 {
+		t.Errorf("the second start logs %d lines:\n%s", n, got)
+	}
 }
 
 func TestPagesTableChangesBetweenStarts(t *testing.T) {

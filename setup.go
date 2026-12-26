@@ -110,6 +110,10 @@ func (a *App) setup() error {
 		return err
 	}
 
+	if err := a.warnUnregistered(); err != nil {
+		return err
+	}
+
 	a.search.Watch(a.open)
 	a.fillSearch()
 
@@ -162,6 +166,33 @@ func (a *App) ensureRootAndSite() error {
 		return err
 	}
 	return a.pages.EnsureDefaultSite(ctx, hostFromBaseURL(a.cfg.BaseURL), home.ID)
+}
+
+// warnUnregistered says which page types are not registered although there are pages of them, which
+// the site then answers with a 404, or although another type names them.
+func (a *App) warnUnregistered() error {
+	types := page.AllPageTypes()
+	var missing []struct {
+		ContentType string
+		Pages       int
+	}
+	err := a.db.Model(&page.BasePage{}).Select("content_type, COUNT(*) AS pages").
+		Where("content_type NOT IN ?", types).Group("content_type").Order("content_type").Find(&missing).Error
+	if err != nil {
+		return err
+	}
+	for _, m := range missing {
+		a.logger.Warn("gotail: pages are not on the site, because their type is not registered", "type", m.ContentType, "pages", m.Pages)
+	}
+	for _, contentType := range types {
+		p, _ := page.LookupPageType(contentType)
+		for _, name := range slices.Concat(p.AllowedParentTypes(), p.AllowedChildTypes()) {
+			if name != "" && !slices.Contains(types, name) {
+				a.logger.Warn("gotail: a page type allows one that is not registered", "type", contentType, "names", name)
+			}
+		}
+	}
+	return nil
 }
 
 // registerRootPageType registers the abstract root once per process: a process may build
