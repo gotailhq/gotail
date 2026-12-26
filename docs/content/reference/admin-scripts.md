@@ -28,13 +28,13 @@ A button for pages: above the selected rows of the list, in a row, or in the for
 
 `gotailAdmin.registerBlockAction(action)`
 
-A button on every block of a StreamField. The block is in `blocks[0]`.
+A button on every block of a StreamField. `blocks[0].value` is the block as it is stored, with its `type` and its `value`.
 
 ### registerRichTextAction
 
 `gotailAdmin.registerRichTextAction(action)`
 
-A button in the toolbar of the text editor. `richText` has the selected text, and `insert(html)` puts something in its place.
+A button in the toolbar of the text editor. `richText.selection` is the selected text, and `richText.insert(html)` puts something in its place.
 
 ## What a button is
 
@@ -48,7 +48,7 @@ A name for the code, a text for people, and where the button is: `row` is in eve
 
 `run: async ({ pages, api, toast, refresh, data, save }) => { … }`
 
-What it does. The rows are under the name of their screen: `pages`, `media`, `documents`, `snippets` and so on. In a form, `data` holds what is typed so far, and `save()` saves it.
+What it does. The rows are under the name of their screen: `pages`, `media`, `documents`, `snippets` and so on. Each has an `id` and a `label`, and a page also its `type` and whether it is `live`. In a form, `data` holds what is typed so far, and `save()` saves it.
 
 ### perm, types
 
@@ -100,7 +100,7 @@ Your own editor for one type of block.
 
 `gotailAdmin.registerFieldEditor("number", { render: (el, { value, onChange, view }) => { … } })`
 
-Your own editor for one kind of field, in every form: `text`, `textarea`, `number`, `checkbox`, `datetime`, `rich_text`, `image`, `document`, `snippet` or `stream`.
+Your own editor for one kind of field, in every form: `text`, `textarea`, `number`, `checkbox`, `datetime`, `rich_text`, `image`, `document`, `snippet` or `stream`. `view.name` and `view.label` say which field it is.
 
 ### registerRichTextEditor
 
