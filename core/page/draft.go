@@ -189,6 +189,9 @@ func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInter
 		if err := checkUnique(ctx, tx, p); err != nil {
 			return err
 		}
+		if err := edited.keepOthers(tx, base.ID); err != nil {
+			return err
+		}
 		data, err := json.Marshal(edited)
 		if err != nil {
 			return fmt.Errorf("page: storing the draft of page %d: %w", base.ID, err)
@@ -202,6 +205,23 @@ func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInter
 	// UpdateColumn, because a draft does not change when the live page was last updated.
 	return tx.Model(&BasePage{}).Where("id = ?", base.ID).
 		UpdateColumn("has_unpublished_changes", base.HasUnpublishedChanges).Error
+}
+
+// keepOthers takes over from the stored draft what only another version of the type has.
+func (c *pageContent) keepOthers(tx *gorm.DB, id uint) error {
+	var before []pageDraft
+	if err := tx.Where("page_id = ?", id).Limit(1).Find(&before).Error; err != nil || len(before) == 0 {
+		return err
+	}
+	var stored pageContent
+	if err := json.Unmarshal([]byte(before[0].Data), &stored); err != nil {
+		return fmt.Errorf("page: reading the draft of page %d: %w", id, err)
+	}
+	if stored.Fields != nil {
+		maps.Copy(stored.Fields, c.Fields)
+		c.Fields = stored.Fields
+	}
+	return nil
 }
 
 func deleteDrafts(tx *gorm.DB, ids any) error {

@@ -3,6 +3,7 @@ package page_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -271,6 +272,42 @@ func TestTwoVersionsReadTheirFieldsAtTheSameTime(t *testing.T) {
 		if err := s.DB().Table(view).First(&after).Error; err != nil {
 			t.Errorf("after the start of %T the other version cannot read: %v", next, err)
 		}
+	}
+}
+
+func TestADraftKeepsTheFieldsOfAnotherVersion(t *testing.T) {
+	s, root, start := newVersions(t)
+	ctx := context.Background()
+	start(&shapeAfter{})
+	p := &shapeAfter{Intro: "online"}
+	p.Title, p.Slug = "Old", "old"
+	if err := errors.Join(s.CreatePage(ctx, root, p), s.Publish(ctx, p)); err != nil {
+		t.Fatal(err)
+	}
+	p.Intro = "draft"
+	if err := s.SavePage(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	start(&shapeOther{})
+	other, err := s.GetDraft(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.(*shapeOther).Place = "the dock"
+	if err := s.SavePage(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	start(&shapeBefore{}) // without a field of its own
+	if other, err = s.GetDraft(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	other.GetBasePage().Title = "New"
+	if err := s.SavePage(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	start(&shapeAfter{})
+	if draft, err := s.GetDraft(ctx, p.ID); err != nil || draft.(*shapeAfter).Intro != "draft" {
+		t.Errorf("the draft has %+v, %v", draft, err)
 	}
 }
 
