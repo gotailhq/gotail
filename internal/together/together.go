@@ -153,7 +153,8 @@ func First(db *gorm.DB, dest any, id uint) error {
 	return nil
 }
 
-// Listed returns the other records that a query has brought together with this one.
+// Listed returns the other records that a query has brought together with this one, beginning with
+// those that come after it.
 func Listed[ID comparable](db *gorm.DB, table string, id ID) (others []ID) {
 	l, _ := db.Plugins[pluginName].(*Lists)
 	if l == nil {
@@ -162,7 +163,9 @@ func Listed[ID comparable](db *gorm.DB, table string, id ID) (others []ID) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if all := l.newest[record{table, id}]; all != nil && time.Now().Before(all.until) {
-		others = slices.DeleteFunc(slices.Clone(all.ids.([]ID)), func(other ID) bool { return other == id })
+		ids := all.ids.([]ID)
+		at := slices.Index(ids, id)
+		others = slices.Concat(ids[at+1:], ids[:at])
 	}
 	return others
 }

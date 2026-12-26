@@ -188,6 +188,7 @@ func New(cfg Config) (*App, error) {
 // Close stops background jobs and closes the database, unless the project passed it in.
 func (a *App) Close() error {
 	a.stopJobs()
+	a.mediaStore.Wait()
 	a.close()
 	if !a.ownsDB {
 		return nil

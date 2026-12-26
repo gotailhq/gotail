@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/together"
@@ -237,6 +239,7 @@ func (s *Store) Rendition(ctx context.Context, id uint, filter string) (Renditio
 		return s.storedRenditions(ctx, ids, filter)
 	})
 	if !ok || err != nil || rd.FilterSpec != img.copyFor(filter) { // the point has just been moved
+		s.makeNext(ctx, others(), filter)
 		rd, err = s.MakeRendition(ctx, id, filter)
 	}
 	if err != nil {
@@ -245,6 +248,42 @@ func (s *Store) Rendition(ctx context.Context, id uint, filter string) (Renditio
 	}
 	return s.rendition(img, filter, rd), nil
 }
+
+// makeNext begins with the copies that a template asks for next, so that a page with many new pictures does not wait
+// for one after the other. It begins with three at most, and with fewer on a small server: a list may be longer than what
+// the template shows of it, and visitors who wait for another picture come after these. The first picture often has a size
+// of its own, so the one before has to have this size.
+func (s *Store) makeNext(ctx context.Context, others []uint, spec string) {
+	n := min(len(others), runtime.GOMAXPROCS(0), 4) - 1
+	if n < 1 {
+		return
+	}
+	next, before := others[:n], others[len(others)-1]
+	stored, err := s.storedRenditions(ctx, append(slices.Clone(next), before), spec)
+	if err != nil || stored[before] == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx) // the next visitor wants them as well
+	for _, id := range next {
+		if stored[id] != nil {
+			continue
+		}
+		release, _ := s.begun.take(fmt.Sprintf("%d|%s", id, spec))
+		if release == nil {
+			continue
+		}
+		s.ahead.Go(func() {
+			// A picture that cannot be read is not tried again for each one before it in the list.
+			defer time.AfterFunc(10*time.Second, release)
+			// The template asks for this copy itself and learns what is wrong with it. In here a panic would end the program.
+			defer func() { _ = recover() }()
+			_, _ = s.MakeRendition(ctx, id, spec)
+		})
+	}
+}
+
+// Wait returns when no copies are being made any more that nobody has asked for yet. App.Close calls it.
+func (s *Store) Wait() { s.ahead.Wait() }
 
 // storedRendition returns nil when the rendition has not been made yet.
 func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) (*StoredRendition, error) {

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -57,6 +58,8 @@ type Store struct {
 	busy          claims
 	atWork        chan struct{} // an entry for each million pixels, see room
 	entering      chan struct{}
+	ahead         sync.WaitGroup // of makeNext
+	begun         claims         // by makeNext, not long ago
 	hasTrash      bool
 }
 
