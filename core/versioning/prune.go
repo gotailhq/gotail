@@ -11,7 +11,9 @@ import (
 // PruneToMaxPerObject deletes all but the newest max revisions of each object, and the one
 // that was published last. A max of zero or less deletes nothing.
 func (s *Store) PruneToMaxPerObject(ctx context.Context, max int) (int64, error) {
-	return s.prune(ctx, s.db.Model(&Revision{}), max)
+	// Most have no more than max, and an index knows that. Reading every revision takes seconds on a large site.
+	crowded := s.db.Model(&Revision{}).Select("content_type", "object_id").Group("content_type, object_id").Having("count(*) > ?", max)
+	return s.prune(ctx, s.db.Model(&Revision{}).Where("(content_type, object_id) IN (?)", crowded), max)
 }
 
 // PruneObject is PruneToMaxPerObject for a single object.
