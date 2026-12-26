@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -265,11 +267,17 @@ func TestRowsThatGoWithAThingComeBackWithIt(t *testing.T) {
 	if err := db.Delete(&award{}, ada.Awards[0].ID).Error; err != nil { // so its row has nothing to refer to
 		t.Fatal(err)
 	}
+	var log strings.Builder
+	logs.UseDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer logs.UseDefault(nil)
 	for _, e := range entries {
 		env.must(t, "POST", fmt.Sprintf("trash/%v/restore", e), "{}")
 	}
 	if got := counted(); got != "2 books, 1 reviews, 1 awards, 1 comments" {
 		t.Errorf("back are %s", got)
+	}
+	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "of=Ada table=writer_awards rows=1 error=") {
+		t.Errorf("the log says\n%s\nwant which rows did not come back", got)
 	}
 }
 

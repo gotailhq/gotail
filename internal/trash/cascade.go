@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"gotail.org/internal/logs"
 	"gotail.org/internal/stored"
 )
 
@@ -74,7 +75,7 @@ func identity(table string, row []stored.Value) string {
 }
 
 // WriteBelongings puts back the rows that the database had deleted along with e. One stays away
-// when its place is taken, or when something else that it refers to is gone.
+// when its place is taken, or when something else that it refers to is gone. The log says so.
 func (e *Entry) WriteBelongings(tx *gorm.DB) {
 	left, before := e.Belongings, 0
 	for count(left) != before { // the first of them may refer to a later one
@@ -84,6 +85,16 @@ func (e *Entry) WriteBelongings(tx *gorm.DB) {
 			refused = append(refused, t.writeSome(tx)...)
 		}
 		left = refused
+	}
+	lost := map[string]int{}
+	for _, t := range left {
+		lost[t.Name] += len(t.Rows)
+	}
+	for _, t := range left {
+		if n, isNew := lost[t.Name]; isNew {
+			logs.Default().Warn("gotail trash: rows of the project could not come back", "of", e.Title, "table", t.Name, "rows", n, "error", t.Write(tx, nil, ""))
+			delete(lost, t.Name)
+		}
 	}
 }
 
