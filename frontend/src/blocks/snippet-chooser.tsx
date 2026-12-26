@@ -126,7 +126,7 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
           {failure.message}
         </p>
       )}
-      <ScrollShadow.Root className="max-h-90 space-y-3 pr-1">
+      <ScrollShadow.Root className="max-h-90 low:max-h-none space-y-3 pr-1">
         {data ? (
           <FormScopeContext.Provider value={scope}>
             {data.fields.map((f) => (

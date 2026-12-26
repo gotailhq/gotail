@@ -100,7 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Sidebar isOpen={navOpen} onClose={() => setNavOpen(false)} />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-separator bg-surface px-4 lg:hidden">
+        <header className="sticky top-0 z-30 low:static flex h-14 items-center gap-3 border-b border-separator bg-surface px-4 lg:hidden">
           <Button
             size="sm"
             variant="ghost"

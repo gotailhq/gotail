@@ -44,6 +44,40 @@ test("with a large zoom nothing lies beside the screen", async ({ page, cms }) =
   expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false); // its buttons go below it
 });
 
+// 1280 x 1024 at 400 %. A browser on a small notebook leaves even less.
+test.describe("in a low window", () => {
+  test.use({ viewport: { width: 320, height: 256 } });
+
+  test("there is room for the work between what stays in place", async ({ page, cms }) => {
+    await cms.image();
+    const story = await cms.page({}, "2");
+    await page.goto(".");
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await expect(page.getByRole("link", { name: "Images" })).toBeInViewport({ ratio: 1 });
+
+    await page.goto(`.${story}`);
+    await page.getByRole("textbox", { name: /^Notes/ }).click();
+    await expect(page.getByRole("banner")).not.toBeInViewport();
+    expect(await page.locator(".action-bar").evaluate((e) => e.clientHeight)).toBeLessThan(60);
+
+    await page.getByRole("button", { name: /^Choose image/ }).click();
+    await page.getByRole("option", { name: "quay.png" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Select image" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Publishing actions" }).click();
+    const items = page.getByRole("menuitem");
+    await expect(items.first()).toBeVisible();
+    expect(await items.evaluateAll((all) => all.filter((e) => e.scrollHeight > e.clientHeight).length)).toBe(0); // no text lies on the next one
+
+    await page.goto("./audit");
+    await page.getByRole("button", { name: "Any dates" }).click();
+    await page.getByRole("button", { name: "Today", exact: true }).hover();
+    await page.mouse.wheel(0, 1000);
+    await expect(page.getByRole("gridcell").last()).toBeInViewport();
+  });
+});
+
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
   await cms.image();
   await page.emulateMedia({ forcedColors: "active" });

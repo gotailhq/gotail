@@ -40,7 +40,7 @@ function ChooserRows({ noun, items, selected, onSelect }: { noun: string; items:
       disallowEmptySelection
       selectedKeys={selected === null ? [] : [selected]}
       onSelectionChange={(keys) => onSelect(Number([...keys][0]))}
-      className="max-h-[420px] space-y-1.5 overflow-y-auto p-0 pr-1"
+      className="max-h-[420px] low:max-h-none space-y-1.5 overflow-y-auto p-0 pr-1"
     >
       {(item) => (
         <ListBox.Item
@@ -380,7 +380,7 @@ export function ChooseModal<T>({
                 {loading || isEmpty ? null : failure.message ? (
                   <FailureBanner failure={failure} retry={browsing ? loadLevel : loadList} />
                 ) : browse ? (
-                  <div className="max-h-[420px] overflow-y-auto pr-1">
+                  <div className="max-h-[420px] low:max-h-none overflow-y-auto pr-1">
                     <ChooserTable
                       noun={noun}
                       items={items}

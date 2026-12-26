@@ -202,7 +202,7 @@ function Toolbar({ text, isDisabled }: { text: Text; isDisabled: boolean }) {
   return (
     <ToolbarRoot
       aria-label={`Formatting of ${ctx.label}`}
-      className="rich-text-toolbar sticky top-14 z-10 flex w-full items-center gap-0.5 rounded-2xl bg-field p-2 max-sm:overflow-x-auto lg:top-0"
+      className="rich-text-toolbar sticky top-14 z-10 low:static flex w-full items-center gap-0.5 rounded-2xl bg-field p-2 max-sm:overflow-x-auto lg:top-0"
     >
       <div ref={line} className="relative flex gap-0.5 sm:-my-1 sm:min-w-0 sm:flex-1 sm:overflow-hidden sm:py-1">
         <Tools text={text} groups={groups} fitting={fitting} isDisabled={isDisabled} />

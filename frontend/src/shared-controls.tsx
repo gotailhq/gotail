@@ -258,7 +258,7 @@ export function DateRangeControl({
         <CalendarIcon className="size-4" />
         {dayRangeLabel(value)}
       </Button>
-      <Popover.Content aria-label="Dates" className="p-4">
+      <Popover.Content aria-label="Dates" className="overflow-y-auto p-4">
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
           {DAY_RANGE_DAYS.map((days) => (
             <Button

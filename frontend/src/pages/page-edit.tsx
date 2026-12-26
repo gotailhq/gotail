@@ -473,9 +473,12 @@ export function PageEditPage() {
             Submit for review
           </Button>
         )}
-        <ButtonLink to={list} variant="outline">
-          Back
-        </ButtonLink>
+        {/* Where one line has to do, the way back is above the title. */}
+        <span className="contents max-sm:low:hidden">
+          <ButtonLink to={list} variant="outline">
+            Back
+          </ButtonLink>
+        </span>
       </FormActionBar>
 
       {preview.isOpen && (

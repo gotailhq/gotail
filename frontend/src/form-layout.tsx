@@ -105,7 +105,7 @@ export function FormActionBar({
         )}
         {/* It is there from the beginning, or a screen reader would not say what comes into it. */}
         <div role="status">{notice}</div>
-        <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-2 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-2 px-4 py-3 sm:px-6 low:gap-x-0 low:py-1.5 max-sm:low:px-2 lg:px-8">
           <span className="flex flex-wrap items-center gap-2">{children}</span>
           <span className={hint ? "hidden min-w-0 flex-1 truncate text-xs text-muted xl:block" : "flex-1"} title={hint}>
             {hint}

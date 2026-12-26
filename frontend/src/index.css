@@ -3,6 +3,9 @@
 /* Must come after tailwindcss. */
 @import "@heroui/styles";
 
+/* A window without height: 400 % of zoom leaves 256 pixels of 1024. What stays in place elsewhere scrolls along there. */
+@custom-variant low (@media (height < 30rem));
+
 /* HeroUI's fields have no border by default, so they would not show on a white card. Its
    blue, red and grey are darker here, for a contrast of 4.5 with the text on or below them. */
 :root {
@@ -69,6 +72,41 @@ html:has(#admin-main) {
 
 html {
   scroll-padding-block: 4.5rem calc(var(--action-bar, 0px) + 1rem);
+}
+
+@variant low {
+  html {
+    scroll-padding-top: 1rem;
+  }
+
+  /* One thing scrolls, and that is the whole dialog. Its buttons stay in view. */
+  .modal__dialog,
+  .alert-dialog__dialog {
+    padding: 1rem 1rem 0;
+    overflow-y: auto;
+    scroll-padding-bottom: 4rem;
+  }
+  .modal__body,
+  .alert-dialog__body {
+    flex: none;
+    max-height: none;
+    padding-inline: 3px;
+    overflow: visible;
+  }
+  .modal__footer,
+  .alert-dialog__footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    margin: 0.5rem -1rem 0;
+    padding: 0.5rem 1rem;
+    background: var(--overlay);
+  }
+}
+
+/* A long title goes around the × in the corner. */
+.modal__header {
+  padding-inline-end: 1.5rem;
 }
 
 .toast-region--bottom {
@@ -234,6 +272,12 @@ body {
     transition: none;
   }
 }
+
+/* In a low window the list scrolls. Without this its items would become lower than their text. */
+[data-slot="menu-item"] {
+  flex-shrink: 0;
+}
+
 /* A focused item of an action menu gets a background instead of a ring. */
 [data-slot="menu-item"][data-focus-visible="true"],
 [data-slot="menu-item"]:focus-visible {

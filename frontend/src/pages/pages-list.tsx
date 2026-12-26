@@ -251,7 +251,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
         {chosen.length > 0 && `${chosen.length} selected. What to do with them comes before the list.`}
       </p>
       {chosen.length > 0 && (
-        <div className="sticky top-16 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-secondary px-3 py-2 shadow-sm lg:top-2">
+        <div className="sticky top-16 z-10 low:top-2 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-secondary px-3 py-2 shadow-sm lg:top-2">
           <span className="text-sm font-medium">
             {chosen.length} selected
           </span>

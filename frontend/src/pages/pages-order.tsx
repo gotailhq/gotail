@@ -194,7 +194,7 @@ export function PagesOrder({ section, screen: first, onDone }: { section: string
 
   return (
     <div data-own-keyboard>
-      <div className="order-hint sticky top-2 z-10 mb-3 flex items-center gap-4 rounded-xl py-2 pr-2 pl-4 text-sm max-lg:top-16">
+      <div className="order-hint sticky top-2 z-10 mb-3 flex items-center gap-4 rounded-xl py-2 pr-2 pl-4 text-sm max-lg:not-low:top-16">
         <p id="order-hint" className="grow">
           Drag the pages<span className="max-sm:hidden">, or take one with <strong className="font-semibold">Space</strong> and move it with the arrow keys</span>.
           {total > PER_SCREEN && <span className="max-sm:hidden"> Home and End lead to the very top and bottom.</span>} Menus and lists on your site follow this order.

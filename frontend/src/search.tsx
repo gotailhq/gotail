@@ -139,7 +139,7 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
                   {said}
                 </div>
                 {results.length > 0 && (
-                <div id={listId} className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1" role="listbox" aria-label="Search results">
+                <div id={listId} className="max-h-[420px] low:max-h-none space-y-1.5 overflow-y-auto pr-1" role="listbox" aria-label="Search results">
                   {results.map((r, i) => (
                     <div
                       key={`${r.type}:${r.id}`}
