@@ -338,3 +338,57 @@ body {
     display: none;
   }
 }
+
+/* Windows' high contrast mode takes all colours and shadows away, and with them what is ticked, chosen or pressed, where
+   the keyboard is, and where a dialog begins. */
+@media (forced-colors: active) {
+  :focus-visible,
+  [data-focus-visible="true"],
+  .list-box-item[data-focused="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* The frame around it shows it already. */
+  [data-focus-visible="true"] :focus-visible {
+    outline: none;
+  }
+
+  .button:not(.button--ghost),
+  .toggle-button,
+  .switch__control,
+  .modal__dialog,
+  .alert-dialog__dialog,
+  .popover,
+  .select__popover,
+  .autocomplete__popover,
+  .date-picker__popover,
+  .dropdown__popover,
+  .tooltip,
+  .toast {
+    border: 1px solid;
+  }
+
+  :is(a, button)[aria-current="page"],
+  button[aria-pressed="true"],
+  :is([role="option"], [role="tab"])[aria-selected="true"],
+  .toggle-button[data-selected="true"],
+  :is(.calendar__cell, .range-calendar__cell)[data-selected="true"],
+  :is(.checkbox, .checkbox__content)[data-selected="true"] .checkbox__control,
+  :is(.checkbox, .checkbox__content)[data-indeterminate="true"] .checkbox__control,
+  :is(.switch, .switch__content)[data-selected="true"] .switch__control {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .checkbox__control svg,
+  [role="option"][aria-selected="true"] * {
+    color: inherit;
+  }
+
+  .switch__thumb {
+    forced-color-adjust: none;
+    background: currentColor;
+  }
+}

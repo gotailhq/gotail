@@ -1,4 +1,5 @@
 // Every screen for people who see little or nothing, as far as a program can tell: names, headings, colours, sizes.
+import type { Locator } from "@playwright/test";
 import { barriers, expect, parts, test } from "./site";
 
 for (const [device, width, theme] of [["a computer", 1280, "light"], ["a phone", 390, "dark"]] as const) {
@@ -42,3 +43,20 @@ test("with a large zoom nothing lies beside the screen", async ({ page, cms }) =
   const name = page.getByRole("button", { name: "Char", exact: true });
   expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false); // its buttons go below it
 });
+
+test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
+  await cms.image();
+  await page.emulateMedia({ forcedColors: "active" });
+  const colour = (of: Locator) => of.evaluate((e) => getComputedStyle(e).backgroundColor);
+  await page.goto("./settings/groups/editor");
+  const box = (name: string) => page.locator(".checkbox").filter({ hasText: name }).locator(".checkbox__control");
+  expect(await colour(box("Create pages"))).not.toBe(await colour(box("Read the audit log")));
+  const section = (name: string) => page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name });
+  expect(await colour(section("Settings"))).not.toBe(await colour(section("Pages")));
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(":focus")).toHaveCSS("outline-style", "solid");
+  await page.goto("./media");
+  expect(await colour(page.getByRole("button", { name: "Grid" }))).not.toBe(await colour(page.getByRole("button", { name: "List" })));
+});
+
