@@ -12,9 +12,10 @@ type BarButtonProps = { icon?: ReactNode; children: string; variant?: ButtonProp
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
 const ROUND = "size-8 min-w-8 rounded-full p-0";
 
+// The tooltip is the name of a link that has only an icon. With an aria-label as well a screen reader says it twice.
 function likeButton({ icon, children, variant }: BarButtonProps) {
   const name = icon ? children : undefined;
-  return { className: buttonVariants({ size: "sm", variant }), title: name, "aria-label": name, children: icon ? <IconAndName icon={icon}>{children}</IconAndName> : children };
+  return { className: buttonVariants({ size: "sm", variant }), title: name, children: icon ? <IconAndName icon={icon}>{children}</IconAndName> : children };
 }
 
 // ButtonLink leads to another screen. Use "outline" for secondary ones and "ghost" for quiet ones.
@@ -90,7 +91,7 @@ export function IconAction({
   );
 }
 
-const likeIcon = ({ label, icon }: { label: string; icon: ReactNode }) => ({ className: `${buttonVariants({ size: "sm", variant: "ghost" })} ${ROUND}`, title: label, "aria-label": label, children: icon });
+const likeIcon = ({ label, icon }: { label: string; icon: ReactNode }) => ({ className: `${buttonVariants({ size: "sm", variant: "ghost" })} ${ROUND}`, title: label, children: icon });
 
 export const IconLink = ({ to, ...look }: { to: string; label: string; icon: ReactNode }) => <Link to={to} {...likeIcon(look)} />;
 

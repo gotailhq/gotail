@@ -224,3 +224,15 @@ test("a screen that takes long says so, and its title when it is there", async (
   go();
   await expect(page.getByRole("status").filter({ hasText: "Fog on the quay" })).toBeAttached();
 });
+
+test("a link that is only an icon says its name once", async ({ page, cms }) => {
+  await cms.page({ title: "Fog" }, "2");
+  const chrome = await page.context().newCDPSession(page); // Playwright takes every tooltip for a description
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("./pages?section=2");
+    await expect(page.getByRole("link", { name: "Edit Fog" })).toBeVisible();
+    const { nodes } = await chrome.send("Accessibility.getFullAXTree");
+    expect(nodes.filter(({ name, description }) => description?.value && description.value === name?.value).map(({ name }) => name!.value)).toEqual([]);
+  }
+});

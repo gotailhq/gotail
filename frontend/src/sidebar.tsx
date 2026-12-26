@@ -135,7 +135,6 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
     >
       <button
         type="button"
-        aria-label={narrow ? "Expand the sidebar" : "Collapse the sidebar"}
         aria-expanded={!narrow}
         title={narrow ? "Expand the sidebar" : "Collapse the sidebar"}
         onClick={() => {
