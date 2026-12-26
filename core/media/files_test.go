@@ -101,6 +101,7 @@ func TestRenditionNameCarriesTheSpec(t *testing.T) {
 		"width-400":                           "images/renditions/photo.width-400.jpg",
 		"fill-300x150|format-jpeg|quality-60": "images/renditions/photo.fill-300x150.format-jpeg.quality-60.jpg",
 		"max-400x400|format-webp":             "images/renditions/photo.max-400x400.format-webp.webp",
+		" width-300 | format-webp":            "images/renditions/photo.width-300.format-webp.webp",
 	} {
 		rd, err := store.MakeRendition(ctx, img.ID, spec)
 		if err != nil {

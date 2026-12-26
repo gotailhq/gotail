@@ -226,7 +226,7 @@ func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Stor
 // "roman-popov.fill-300x150.format-jpeg.quality-60.at-820-410.jpg".
 func renditionFilename(img *Image, kept, format string) string {
 	stem := cmp.Or(slug(withoutExt(baseName(img.File))), "file")
-	end := "." + strings.NewReplacer("|", ".", "@", ".at-", ",", "-").Replace(kept) + formatExts[format]
+	end := "." + strings.NewReplacer(" ", "", "|", ".", "@", ".at-", ",", "-").Replace(kept) + formatExts[format]
 	stem = stem[:max(1, min(len(stem), maxStoredName-len(end)))]
 	return strings.Trim(stem, "-") + end
 }
