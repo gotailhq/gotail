@@ -416,7 +416,7 @@ describe("a sidebar entry", () => {
     });
     const { user } = await openPages();
     await user.click(screen.getByRole("link", { name: "Reports" }));
-    expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Reports", level: 1 })).toBeInTheDocument(); // as on every screen
     await says("Nothing to report");
     expect(currentPath()).toBe("/reports");
     expect(screen.getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");

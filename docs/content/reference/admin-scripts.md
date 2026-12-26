@@ -74,7 +74,7 @@ A question before it runs. `tone: "danger"` makes the button red.
 
 `gotailAdmin.registerNavItem({ label, to, perm, group, render })`
 
-An entry in the sidebar, with a screen of its own that `render(el, extras)` fills. Without `render` it leads to a screen that exists. `group` is `"content"` or `"site"`.
+An entry in the sidebar, with a screen of its own. The label is its title, and `render(el, extras)` fills what is below. Without `render` it leads to a screen that exists. `group` is `"content"` or `"site"`.
 
 ### registerDashboardCard
 

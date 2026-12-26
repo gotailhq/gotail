@@ -8,6 +8,7 @@ import { type BlockEditorSpec, type CardSpec, type Cleanup, extras, type FieldEd
 import { useLatest, useOutside } from "./hooks";
 import { NotFoundPage } from "./pages/not-found";
 import type { FieldView } from "./types";
+import { PageHeader } from "./ui";
 
 // useHost gives a script an element to draw in, once per spec and turn: a re-render keeps what is typed there.
 function useHost(what: string, spec: unknown, draw: (el: HTMLElement) => Cleanup, turn = 0) {
@@ -76,10 +77,10 @@ export function ExtensionRoute() {
 function ExtensionPage({ item }: { item: NavSpec }) {
   const host = useHost(`page "${item.label}"`, item, (el) => item.render?.(el, extras));
   return (
-    <div>
-      <h1 className="mb-4 text-xl font-semibold">{item.label}</h1>
+    <>
+      <PageHeader title={item.label} />
       <div ref={host} />
-    </div>
+    </>
   );
 }
 
