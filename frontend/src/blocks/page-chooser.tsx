@@ -40,6 +40,7 @@ export function PageChooser({
         title={atTopLevel ? topLevel.label : sel ? sel.title : value ? `Page #${value}` : "No page chosen"}
         isChosen={atTopLevel || !!value}
         isGone={isGone}
+        view={sel ? `/pages/${value}` : ""}
         subtitle={atTopLevel ? topLevel.hint : sel?.url}
         onOpen={() => setOpen(true)}
         onClear={value && !asParent ? () => onChange(0) : undefined}

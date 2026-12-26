@@ -27,6 +27,21 @@ it("a field says that what it refers to was deleted", async () => {
   for (const what of ["image", "document", "page", "snippet"]) expect(await screen.findByText(`This ${what} was deleted`)).toBeInTheDocument();
 });
 
+it("what a field refers to opens in a new tab, if it is still there", async () => {
+  answer("get", "/media", { images: [{ id: 7, title: "Quay", file_url: "/media/images/original/quay.jpg", width: 4, height: 3 }], total: 1 });
+  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/pages", { rows: [{ id: 7, title: "Imprint", type: "models.Page", type_label: "Page", live: true, numchild: 0 }], total: 1 });
+  answer("get", "/snippets/authors", { rows: [{ id: 7, cells: ["Ada"] }], total: 1 });
+  await openPage();
+  for (const [what, where] of [["image", "/media/7"], ["page", "/pages/7"], ["snippet", "/snippets/authors/7"]]) {
+    const link = await screen.findByRole("link", { name: `View ${what} in a new tab` });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("href")).toMatch(new RegExp(`${where}$`));
+  }
+  expect(await screen.findByText("This document was deleted")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /^View document/ })).not.toBeInTheDocument();
+});
+
 it("a field does not ask for what the account may not see", async () => {
   const asked = [answer("get", "/media", {}, 403), answer("get", "/documents", {}, 403), answer("get", "/snippets/authors", {}, 403), answer("get", "/snippet-types", {}, 403)];
   answer("get", "/pages", { rows: [{ id: 7, title: "Imprint", type: "models.Page", type_label: "Page", live: true, numchild: 0 }], total: 1 });
@@ -35,6 +50,7 @@ it("a field does not ask for what the account may not see", async () => {
   expect(screen.getByText("Image #7")).toBeInTheDocument();
   expect(screen.getByText("Snippet #7")).toBeInTheDocument();
   expect(asked.flat()).toEqual([]);
+  expect(screen.getAllByRole("link", { name: /in a new tab$/ })).toHaveLength(1);
 });
 
 it("the place to drop a file is in proper English", async () => {

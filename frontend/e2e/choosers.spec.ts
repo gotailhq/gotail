@@ -48,12 +48,14 @@ test("cancelling a chooser keeps the choice", async ({ page, cms }) => {
   await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
 });
 
-test("on a phone one can read what is chosen", async ({ page, cms }) => {
+test("on a phone a long name stays on one line, and what is chosen can be opened", async ({ page, cms }) => {
   const id = Number((await cms.snippet("authors", { Name: "Wilhelmina Vandenberg" })).split("/").pop());
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: id } }) })}`);
   const name = page.getByText("Wilhelmina Vandenberg", { exact: true });
   await expect(name).toBeVisible();
-  expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight)).toBe(false); // cut off
+  expect(await name.evaluate((e) => e.clientHeight / parseFloat(getComputedStyle(e).lineHeight))).toBe(1);
   await expect(page.getByRole("button", { name: "Change snippet" })).toBeVisible();
+  const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByRole("link", { name: "View snippet in a new tab" }).click()]);
+  await expect(tab.getByLabel("Name")).toHaveValue("Wilhelmina Vandenberg");
 });

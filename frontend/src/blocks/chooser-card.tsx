@@ -1,11 +1,12 @@
 // The card that shows what a field refers to, and opens the chooser.
 
-import { type ComponentProps, useId } from "react";
-import { Button } from "@heroui/react";
+import { type ComponentProps, type ReactNode, useId } from "react";
+import { Button, buttonVariants } from "@heroui/react";
+import { Link } from "react-router-dom";
 import { useCan } from "../auth";
 import { ChooseModal } from "./chooser-modal";
-import { IconAction } from "../buttons";
-import { CloseIcon, WarningIcon } from "../icons";
+import { IconAction, NEW_TAB } from "../buttons";
+import { CloseIcon, ExternalLinkIcon, SwapIcon, WarningIcon } from "../icons";
 import { useApiQuery } from "../query";
 import { type Thumb, Thumbnail } from "../ui";
 
@@ -17,6 +18,7 @@ export function ChooserCard({
   subtitle,
   isChosen,
   isGone,
+  view,
   onOpen,
   onClear,
 }: {
@@ -27,33 +29,58 @@ export function ChooserCard({
   subtitle?: string;
   isChosen: boolean;
   isGone: boolean; // what was chosen is deleted
+  view: string; // where the admin shows what is chosen, or "" if it is gone or this account may not see it
   onOpen: () => void;
   onClear?: () => void;
 }) {
   const chosen = useId(); // or a screen reader says "Change image", and not which one there is
   return (
     <div className="@container mt-1 rounded-lg border border-border bg-surface-secondary p-2.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex items-center gap-3 @max-[400px]:gap-2">
         {thumbnail ? (
           <Thumbnail of={thumbnail} className="size-10 shrink-0 rounded-md" />
         ) : (
           <span className={`grid size-10 shrink-0 place-items-center rounded-md bg-surface ${isGone ? "text-danger-soft-foreground" : "text-muted"}`}>{isGone ? <WarningIcon className="size-5" /> : icon}</span>
         )}
         <div className="min-w-0 flex-1">
-          <p id={chosen} className="line-clamp-2 text-sm font-medium wrap-anywhere">{isGone ? `This ${noun} was deleted` : title}</p>
+          <p id={chosen} className="truncate text-sm font-medium" title={isGone ? undefined : title}>
+            {isGone ? `This ${noun} was deleted` : title}
+          </p>
           {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
         </div>
-        {/* On a narrow card a row of their own, below the title, or there is no room left for it. */}
-        <div className="flex items-center gap-3 @max-[400px]:w-full @max-[400px]:ps-13">
-          <Button size="sm" variant="secondary" aria-describedby={chosen} onPress={onOpen}>
-            {isChosen ? "Change" : "Choose"} {noun}
-          </Button>
+        <div className="flex shrink-0 items-center gap-2 @max-[400px]:gap-0.5">
+          {view && (
+            <Link to={view} {...NEW_TAB} title="View" aria-label={`View ${noun} in a new tab`} aria-describedby={chosen} className={`${buttonVariants({ size: "sm", variant: "secondary" })} ${ONLY_ICON}`}>
+              <Part icon={<ExternalLinkIcon className="size-4" />}>View</Part>
+            </Link>
+          )}
+          {isChosen ? (
+            <span className="inline-flex" title="Change">
+              <Button size="sm" variant="secondary" className={ONLY_ICON} aria-label={`Change ${noun}`} aria-describedby={chosen} onPress={onOpen}>
+                <Part icon={<SwapIcon className="size-4" />}>Change</Part>
+              </Button>
+            </span>
+          ) : (
+            <Button size="sm" variant="secondary" aria-describedby={chosen} onPress={onOpen}>
+              Choose {noun}
+            </Button>
+          )}
           {onClear && <IconAction label="Clear selection" icon={<CloseIcon className="size-4" />} onPress={onClear} />}
         </div>
       </div>
     </div>
   );
 }
+
+// On a narrow card there is only room for the icons.
+const ONLY_ICON = "@max-[400px]:size-8 @max-[400px]:min-w-8 @max-[400px]:p-0";
+
+const Part = ({ icon, children }: { icon: ReactNode; children: string }) => (
+  <>
+    {icon}
+    <span className="@max-[400px]:hidden">{children}</span>
+  </>
+);
 
 export function useSelected<T, R>(path: string, perm: string, pick: (data: T) => R | null): { sel: R | null; isGone: boolean } {
   const enabled = useCan()(perm) && path !== "";

@@ -45,6 +45,7 @@ export function MediaChooser({
         title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()}${noun.slice(1)} #${value}` : `No ${noun} chosen`}
         isChosen={!!value}
         isGone={isGone}
+        view={sel ? `/${isDoc ? "documents" : "media"}/${value}` : ""}
         subtitle={image ? `${image.width}×${image.height}` : sel ? `${extOf(sel.file_url)} · ${fileSize(sel.size)}` : undefined}
         onOpen={() => setOpen(true)}
         onClear={value ? () => onChange(0) : undefined}

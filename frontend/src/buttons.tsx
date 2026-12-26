@@ -9,7 +9,7 @@ type ButtonProps = Omit<ComponentProps<typeof Button>, "children" | "size">;
 
 type BarButtonProps = { icon?: ReactNode; children: string; variant?: ButtonProps["variant"] };
 
-const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
+export const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
 const ROUND = "size-8 min-w-8 rounded-full p-0";
 
 // The tooltip is the name of a link that has only an icon. With an aria-label as well a screen reader says it twice.

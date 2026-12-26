@@ -51,6 +51,7 @@ export function SnippetChooser({
         title={sel?.title ?? (value.id ? `Snippet #${value.id}` : "No snippet chosen")}
         isChosen={!!value.type && !!value.id}
         isGone={isGone}
+        view={sel ? `/snippets/${value.type}/${value.id}` : ""}
         subtitle={typeName}
         onOpen={() => setOpen(true)}
         onClear={wanted && value.id ? () => onChange(wanted, 0) : undefined}
