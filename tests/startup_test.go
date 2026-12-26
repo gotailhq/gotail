@@ -112,6 +112,37 @@ func TestPageTypeChangesBetweenStarts(t *testing.T) {
 	}
 }
 
+type carDealer struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (carDealer) ContentType() string          { return "cars.Dealer" }
+func (carDealer) TemplatePath() string         { return "" }
+func (carDealer) AllowedParentTypes() []string { return nil }
+func (carDealer) AllowedChildTypes() []string  { return nil }
+
+type usedCar struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (usedCar) ContentType() string          { return "cars.UsedCar" }
+func (usedCar) TemplatePath() string         { return "templates/car.html" }
+func (usedCar) AllowedParentTypes() []string { return []string{"cars.Dealer"} }
+func (usedCar) AllowedChildTypes() []string  { return nil }
+
+func TestTheFirstPageIsOfATypeThatFitsThere(t *testing.T) {
+	app := start(t, testutil.NewTestDB(t), &usedCar{}, &carDealer{})
+	if _, home, err := app.SiteRoot(context.Background()); err != nil || home.ContentType != "cars.Dealer" {
+		t.Errorf("the site starts at %+v, %v", home, err)
+	}
+	defer func() {
+		if got := fmt.Sprint(recover()); !strings.Contains(got, "cannot be at the top level") {
+			t.Errorf("without any such type the start gives %q", got)
+		}
+	}()
+	start(t, testutil.NewTestDB(t), &usedCar{})
+}
+
 func TestPagesTableChangesBetweenStarts(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	start(t, db, &oldCar{})

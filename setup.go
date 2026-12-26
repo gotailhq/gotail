@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -172,22 +173,21 @@ func registerRootPageType() {
 	page.RegisterPageType(&page.RootPage{})
 }
 
-// bootstrapPageType picks the type of the first homepage: the first registered type with
-// a template, or else the first registered type.
+// bootstrapPageType picks the type of the first homepage: the first registered type that may be
+// at the top level and has a template, or else the first that may be there. When there is none,
+// it is any type, and the start ends with the reason.
 func bootstrapPageType() string {
-	first := ""
-	for _, t := range page.PageTypesInRegistrationOrder() {
-		if t == page.RootPageContentType {
-			continue
-		}
-		if first == "" {
-			first = t
-		}
-		if page.HasTemplate(t) {
-			return t
-		}
+	types := page.ChildTypes(page.RootPageContentType)
+	if len(types) == 0 {
+		types = slices.DeleteFunc(page.PageTypesInRegistrationOrder(), func(t string) bool { return t == page.RootPageContentType })
 	}
-	return first
+	if i := slices.IndexFunc(types, page.HasTemplate); i >= 0 {
+		return types[i]
+	}
+	if len(types) > 0 {
+		return types[0]
+	}
+	return ""
 }
 
 // hostFromBaseURL returns the hostname of a base URL, or "localhost" without one.
