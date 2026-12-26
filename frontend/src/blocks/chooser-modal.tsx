@@ -5,11 +5,10 @@ import { Button, ListBox, Modal, Spinner } from "@heroui/react";
 import { count } from "../format";
 import { useFailure } from "../hooks";
 import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
-import { ListTable } from "../list";
+import { ListTable, Pager, SearchInput } from "../list";
 import { CHOOSER_PER_PAGE, type ChooserItem } from "./chooserdata";
 import { invalidateApi, useApiQuery } from "../query";
 import { FailureBanner, MutedText, PageStatus, Thumbnail } from "../ui";
-import { Pager, SearchInput } from "../list";
 
 type FetchResult = { items: ChooserItem[]; total: number };
 

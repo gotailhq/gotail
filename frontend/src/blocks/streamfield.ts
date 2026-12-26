@@ -34,11 +34,9 @@ export function defaultBlockValue(kind: string): any {
       return 0;
     case "snippet_chooser":
       return { snippet_type: "", snippet_id: 0 };
-    case "struct":
-      return {};
     case "stream":
       return { items: [] };
-    default:
+    default: // also a struct
       return {};
   }
 }
