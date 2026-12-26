@@ -34,3 +34,12 @@ it("a decimal keeps every digit, and takes the comma of the reader's language", 
   expect(onChange).toHaveBeenLastCalledWith("2.50");
   vi.restoreAllMocks();
 });
+
+it("a choice that is not offered any more can still be unticked", async () => {
+  const onChange = vi.fn();
+  const view = { type: "days", label: "Days", kind: "multi_choice", options: [{ value: "mon", label: "Monday" }, { value: "tue", label: "Tuesday" }] };
+  render(<BlockEditor view={view} value={["mon", "sunday"]} onChange={onChange} />);
+  expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+  await userEvent.click(screen.getByRole("checkbox", { name: "sunday" }));
+  expect(onChange).toHaveBeenLastCalledWith(["mon"]);
+});

@@ -76,9 +76,12 @@ function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
       );
     case "multi_choice": {
       const values: string[] = Array.isArray(v) ? v : [];
+      const offered = view.options ?? [];
+      // The server refuses what is not offered any more, so one has to see it to untick it.
+      const gone = values.filter((value) => !offered.some((o) => o.value === value)).map((value) => ({ value, label: value }));
       return (
         <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2">
-          {(view.options ?? []).map((o) => (
+          {[...offered, ...gone].map((o) => (
             <Checkbox key={o.value} isSelected={values.includes(o.value)} onChange={(b) => {
               const next = b ? [...values, o.value] : values.filter((x) => x !== o.value);
               onChange(next);
