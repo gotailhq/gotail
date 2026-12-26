@@ -1,6 +1,6 @@
 // What the list screens share.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type AriaAttributes, type ReactNode, type Ref } from "react";
 import { Pagination, SearchField } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useCan } from "./auth";
@@ -210,12 +210,13 @@ function pagerWindow(page: number, total: number, around: number): (number | nul
   return shown.flatMap((p, i) => (i > 0 && p > shown[i - 1] + 1 ? [null, p] : [p]));
 }
 
-export function SearchInput({ value, onChange, placeholder = "Search" }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+// SearchInput is a search box. The rest are ARIA attributes of its input.
+export function SearchInput({ value, onChange, placeholder = "Search", ...aria }: { value: string; onChange: (v: string) => void; placeholder?: string } & AriaAttributes) {
   return (
     <SearchField.Root aria-label={placeholder} value={value} onChange={onChange} fullWidth>
       <SearchField.Group>
         <SearchField.SearchIcon />
-        <SearchField.Input placeholder={placeholder} />
+        <SearchField.Input placeholder={placeholder} {...aria} />
         {value && <SearchField.ClearButton onPress={() => onChange("")} />}
       </SearchField.Group>
     </SearchField.Root>

@@ -26,9 +26,14 @@ test("Ctrl+K opens the search from inside a list, and the arrows keep the chosen
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", { name: "Search" });
   await dialog.getByRole("searchbox").fill("Page");
-  await expect(dialog.getByRole("listbox").getByRole("button").nth(9)).toBeVisible();
+  await expect(dialog.getByRole("option").nth(9)).toBeVisible();
   for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowDown");
-  await expect(dialog.locator("[aria-selected=true]")).toBeInViewport({ ratio: 1 });
+  const chosen = dialog.getByRole("option", { selected: true });
+  await expect(chosen).toBeInViewport({ ratio: 1 });
+  // A screen reader hears of it, although the keyboard stays in the search box.
+  await expect(dialog.getByRole("searchbox")).toBeFocused();
+  await expect(dialog.getByRole("searchbox")).toHaveAttribute("aria-activedescendant", (await chosen.getAttribute("id"))!);
+  await expect(dialog.getByRole("status")).toHaveText("12 results");
 });
 
 test("Ctrl+S saves the alt text that is being typed in the list of images", async ({ page, cms }) => {

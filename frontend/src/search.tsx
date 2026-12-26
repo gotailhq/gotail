@@ -1,10 +1,11 @@
 // Global search: a modal over /search, opened from the sidebar or with Ctrl/Cmd+K.
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Chip, Modal, Select, Spinner } from "@heroui/react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "./api";
 import { useAuth } from "./auth";
+import { count } from "./format";
 import { SelectList } from "./form-layout";
 import { useLatest } from "./hooks";
 import { useApiQuery } from "./query";
@@ -39,6 +40,7 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [active, setActive] = useState(-1);
+  const listId = useId();
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -81,7 +83,7 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
     onOpenChange(false);
   };
 
-  // On the wrapper, so that the arrows also work while a row has focus.
+  // The keyboard stays in the search box. On the wrapper, because a browser also lets Tab into a list that scrolls.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (results.length === 0) return;
@@ -95,6 +97,14 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
       openResult(results[active]);
     }
   };
+
+  const said = loading
+    ? "Searching…"
+    : error
+      ? error instanceof ApiError ? error.message : "Search failed"
+      : !q
+        ? "Type to search your content, images and documents."
+        : results.length > 0 ? count(results.length, "result") : `No matches for “${q}”.`;
 
   return (
     <Modal isOpen={open} onOpenChange={onOpenChange}>
@@ -113,34 +123,33 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
 
             <Modal.Body className="flex flex-col gap-3 p-4">
               <div ref={bodyRef} className="flex flex-col gap-3" onKeyDown={onKeyDown}>
-                <SearchInput value={query} onChange={setQuery} placeholder="Search all content" />
-
-                <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1" role="listbox" aria-label="Search results">
-                {loading ? (
-                  <div className="flex items-center justify-center gap-2 py-8 text-muted">
-                    <Spinner size="sm" />
-                    <span className="text-sm">Searching…</span>
-                  </div>
-                ) : error ? (
-                  <div className="py-8 text-center text-sm text-danger-soft-foreground">
-                    {error instanceof ApiError ? error.message : "Search failed"}
-                  </div>
-                ) : results.length === 0 ? (
-                  <div className="py-8 text-center text-sm text-muted">
-                    {q ? `No matches for “${q}”.` : "Type to search your content, images and documents."}
-                  </div>
-                ) : (
-                  results.map((r, i) => (
-                    <button
+                <SearchInput
+                  value={query}
+                  onChange={setQuery}
+                  placeholder="Search all content"
+                  aria-autocomplete="list"
+                  aria-controls={listId}
+                  aria-activedescendant={active < 0 ? undefined : `${listId}-${active}`}
+                />
+                <div
+                  role="status"
+                  className={results.length > 0 ? "sr-only" : `flex items-center justify-center gap-2 py-8 text-center text-sm ${error ? "text-danger-soft-foreground" : "text-muted"}`}
+                >
+                  {loading && <Spinner size="sm" />}
+                  {said}
+                </div>
+                {results.length > 0 && (
+                <div id={listId} className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1" role="listbox" aria-label="Search results">
+                  {results.map((r, i) => (
+                    <div
                       key={`${r.type}:${r.id}`}
-                      type="button"
-                      onClick={() => openResult(r)}
-                      // The pointer, the focus and the arrows move the same highlight.
-                      onMouseEnter={() => setActive(i)}
-                      onFocus={() => setActive(i)}
+                      id={`${listId}-${i}`}
+                      role="option"
                       aria-selected={i === active}
-                      className={`flex w-full flex-col gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors ${
-                        i === active ? "border-focus bg-accent-soft" : "border-border bg-surface hover:bg-surface-hover"
+                      onClick={() => openResult(r)}
+                      onMouseEnter={() => setActive(i)} // the pointer and the arrows move the same highlight
+                      className={`flex cursor-pointer flex-col gap-0.5 rounded-lg border px-3 py-2 transition-colors ${
+                        i === active ? "border-focus bg-accent-soft" : "border-border bg-surface"
                       }`}
                     >
                       <span className="flex w-full items-center gap-2">
@@ -156,10 +165,10 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
                         {r.site && ` · ${r.site}`}
                       </span>
                       {r.snippet && <span className="block text-xs text-muted line-clamp-2">{r.snippet}</span>}
-                    </button>
-                  ))
-                )}
+                    </div>
+                  ))}
                 </div>
+                )}
               </div>
             </Modal.Body>
           </Modal.Dialog>
@@ -195,7 +204,7 @@ export function SearchButton({ narrow, onOpen }: { narrow: boolean; onOpen: () =
       <Named name="Search" narrow={narrow}>
         <button
           type="button"
-          aria-label="Search all content"
+          aria-label={narrow ? "Search" : undefined}
           onClick={show}
           className={`mt-3 mb-1 flex h-9 w-full shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-white/15 text-sm text-zinc-300 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${narrow ? "justify-center" : "px-3"}`}
         >

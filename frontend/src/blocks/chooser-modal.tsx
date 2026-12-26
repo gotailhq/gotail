@@ -1,7 +1,7 @@
 // The dialog of every chooser: a search box, a paged list and a Select button.
 
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
-import { Button, Modal, Spinner } from "@heroui/react";
+import { Button, ListBox, Modal, Spinner } from "@heroui/react";
 import { count } from "../format";
 import { useFailure } from "../hooks";
 import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
@@ -28,21 +28,38 @@ function resourcePath(path: string): string {
   return path.split("?")[0];
 }
 
-function ChooserRow({ noun, item, selected, onSelect }: { noun: string; item: ChooserItem; selected: boolean; onSelect: () => void }) {
+const nameOf = (item: ChooserItem, noun: string) => item.title || `${noun} #${item.id}`;
+
+// ChooserRows is one stop for the Tab key. The arrow keys go from row to row.
+function ChooserRows({ noun, items, selected, onSelect }: { noun: string; items: ChooserItem[]; selected: number | null; onSelect: (id: number) => void }) {
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-selected={selected}
-      className={`flex w-full min-w-0 items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${selected ? "border-focus bg-accent-soft" : "border-border bg-surface hover:bg-surface-hover"}`}
+    <ListBox
+      aria-label={`${noun} choices`}
+      items={items}
+      selectionMode="single"
+      disallowEmptySelection
+      selectedKeys={selected === null ? [] : [selected]}
+      onSelectionChange={(keys) => onSelect(Number([...keys][0]))}
+      className="max-h-[420px] space-y-1.5 overflow-y-auto p-0 pr-1"
     >
-      {item.thumbnail && <Thumbnail of={item.thumbnail} className="size-10 shrink-0 rounded-md" />}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{item.title || `${noun} #${item.id}`}</span>
-        {item.subtitle && <span className="block truncate text-xs text-muted">{item.subtitle}</span>}
-      </span>
-      {selected && <CheckIcon className="size-4 shrink-0 text-accent-soft-foreground" />}
-    </button>
+      {(item) => (
+        <ListBox.Item
+          textValue={nameOf(item, noun)}
+          className="rounded-lg border border-border bg-surface px-3 py-2 hover:bg-surface-hover aria-selected:border-focus aria-selected:bg-accent-soft"
+        >
+          {({ isSelected }) => (
+            <>
+              {item.thumbnail && <Thumbnail of={item.thumbnail} className="size-10 shrink-0 rounded-md" />}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{nameOf(item, noun)}</span>
+                {item.subtitle && <span className="block truncate text-xs text-muted">{item.subtitle}</span>}
+              </span>
+              {isSelected && <CheckIcon className="size-4 shrink-0 text-accent-soft-foreground" />}
+            </>
+          )}
+        </ListBox.Item>
+      )}
+    </ListBox>
   );
 }
 
@@ -75,7 +92,7 @@ function ChooserTable({
           cell: (item) => {
             const unchoosable = item.selectable === false;
             const isSelected = selected === item.id;
-            const name = item.title || `${noun} #${item.id}`;
+            const name = nameOf(item, noun);
             return (
               <>
                 <span className="flex flex-wrap items-baseline gap-x-3">
@@ -83,7 +100,7 @@ function ChooserTable({
                   <button
                     type="button"
                     onClick={unchoosable ? undefined : () => onSelect(item.id)}
-                    aria-selected={isSelected}
+                    aria-pressed={isSelected}
                     aria-disabled={unchoosable || undefined}
                     title={item.why || undefined}
                     className={`text-left font-medium after:absolute after:inset-0 after:content-[''] ${
@@ -355,17 +372,7 @@ export function ChooseModal<T>({
                     />
                   </div>
                 ) : (
-                  <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1" role="listbox" aria-label={`${noun} choices`}>
-                    {items.map((item) => (
-                      <ChooserRow
-                        key={item.id}
-                        noun={noun}
-                        item={item}
-                        selected={selected === item.id}
-                        onSelect={() => setSelected(item.id)}
-                      />
-                    ))}
-                  </div>
+                  <ChooserRows noun={noun} items={items} selected={selected} onSelect={setSelected} />
                 )}
 
                 {greyed.length > 0 && (

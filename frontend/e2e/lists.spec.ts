@@ -148,9 +148,9 @@ test.describe("several sites", () => {
     await page.goto("./settings/sites/new");
     const box = page.getByRole("dialog", { name: "Search" });
     const search = async () => {
-      await page.getByRole("button", { name: "Search all content" }).click();
+      await page.getByRole("button", { name: /^Search/ }).click();
       await box.getByRole("searchbox").fill("tickets");
-      await expect(box.getByRole("listbox").getByRole("button")).toHaveCount(2);
+      await expect(box.getByRole("option")).toHaveCount(2);
     };
     const noChoice = async () => {
       await search();
@@ -177,8 +177,8 @@ test.describe("several sites", () => {
     await expect(page.getByText("Site saved")).toBeVisible();
     await search();
     await box.getByRole("button", { name: /Site/ }).click();
-    await page.getByRole("option", { name: "Festival" }).click();
-    await expect(box.getByRole("listbox").getByRole("button")).toHaveText([/Tickets for the festival.*Festival/]);
+    await page.getByRole("option", { name: "Festival", exact: true }).click();
+    await expect(box.getByRole("option")).toHaveText([/Tickets for the festival.*Festival/]);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Tickets for the festival");
   });

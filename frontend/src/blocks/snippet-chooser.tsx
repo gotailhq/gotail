@@ -65,7 +65,7 @@ export function SnippetChooser({
         initialId={type === value.type ? value.id : 0}
         toolbar={
           only ? undefined : (
-            <Select className="w-full" name="snippet-type" value={type || "__none__"} placeholder="— Choose snippet type —" onChange={(v) => setType(v === "__none__" ? "" : String(v ?? ""))}>
+            <Select aria-label="Snippet type" className="w-full" name="snippet-type" value={type || "__none__"} placeholder="— Choose snippet type —" onChange={(v) => setType(v === "__none__" ? "" : String(v ?? ""))}>
               <SelectList options={[{ value: "__none__", label: "— Choose snippet type —" }, ...offered.map((t) => ({ value: t.table, label: t.display_name }))]} />
             </Select>
           )

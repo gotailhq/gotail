@@ -10,7 +10,7 @@ async function search(me: object, results: object[]) {
   answer("get", "/dashboard", {});
   const asked = answer("get", "/search", { q: "tickets", count: results.length, results });
   const user = await openAdmin("/", superuser, me);
-  await user.click(await screen.findByRole("button", { name: "Search all content" }));
+  await user.click(await screen.findByRole("button", { name: /^Search/ }));
   const dialog = within(await screen.findByRole("dialog", { name: "Search" }));
   await user.type(dialog.getByRole("searchbox"), "tickets");
   await dialog.findByRole("listbox", { name: "Search results" });

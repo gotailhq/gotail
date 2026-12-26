@@ -15,16 +15,16 @@ test("the global search opens what is shown", async ({ page, cms }) => {
   await cms.snippet("movies", { Name: "Alphaville" });
   const beta = await cms.snippet("movies", { Name: "Betamax" });
   await page.goto("./");
-  await page.getByRole("button", { name: "Search all content" }).click();
+  await page.getByRole("button", { name: /^Search/ }).click();
   const dialog = page.getByRole("dialog", { name: "Search" });
   const box = dialog.getByRole("searchbox");
   await box.fill("alphaville");
-  await expect(dialog.getByRole("button", { name: "Alphaville" })).toBeVisible();
+  await expect(dialog.getByRole("option", { name: "Alphaville" })).toBeVisible();
   const go = await holdAnswers(page);
   await box.fill("betamax");
   await page.keyboard.press("Enter"); // there is no result yet
   go();
-  await expect(dialog.getByRole("button", { name: "Betamax" })).toBeVisible();
+  await expect(dialog.getByRole("option", { name: "Betamax" })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/?$/);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`${beta}$`));
