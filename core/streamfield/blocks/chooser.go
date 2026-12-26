@@ -195,8 +195,8 @@ func (p *pageChooserInstance) accepts(ctx context.Context) (bool, error) {
 	switch {
 	case err != nil:
 		return false, err
-	case !live:
-		return refuse(ctx, p.typeID, "page #%d, which is not published", p.PageID)
+	case !live: // nobody's mistake
+		return false, nil
 	case !slices.Contains(p.types, contentType):
 		return refuse(ctx, p.typeID, "page #%d of type %q, which it does not allow (%s)", p.PageID, contentType, strings.Join(p.types, ", "))
 	}

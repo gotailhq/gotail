@@ -667,7 +667,9 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 		"longread.html":         `{{.Body.HTML}}`,
 		"blocks/facts.html":     `{{.text}}`,
 		"snippets/teasers.html": `{{.Body.HTML}}`,
-	}, &longread{})
+		"section.html":          `{{.Title}}`,
+	}, &longread{}, &section{})
+	other := project.publish(project.home, "other", &section{})
 	draft, broken := &longread{BasePage: page.BasePage{Title: "Draft", Slug: "draft"}}, &longread{}
 	if err := project.Pages().CreatePage(context.Background(), project.home, draft); err != nil {
 		t.Fatal(err)
@@ -676,7 +678,9 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 	if err := project.DB().Create(teased).Error; err != nil {
 		t.Fatal(err)
 	}
-	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"page_chooser.show","value":%d},{"type":"teaser","value":{"snippet_type":"teasers","snippet_id":%d}}]}`, draft.ID, teased.ID)
+	// The other page has a type that is not allowed. The draft is nobody's mistake, so the log does not have it.
+	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"page_chooser.show","value":%d},{"type":"page_chooser.show","value":%d},{"type":"teaser","value":{"snippet_type":"teasers","snippet_id":%d}}]}`,
+		other.GetBasePage().ID, draft.ID, teased.ID)
 	if err := json.Unmarshal([]byte(items), &broken.Body); err != nil {
 		t.Fatal(err)
 	}
