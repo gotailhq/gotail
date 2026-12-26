@@ -13,7 +13,7 @@ addresses, because it asks for each package. It reads the head like XML, so this
 <link rel="icon" href="{{ "favicon.ico" | relURL }}" sizes="16x16 32x32 48x48">
 <link rel="icon" href="{{ "gotail-icon.png" | relURL }}" type="image/png" sizes="512x512">
 <link rel="apple-touch-icon" href="{{ "apple-touch-icon.png" | relURL }}">
-{{ range slice "fredoka" "figtree" }}<link rel="preload" href="{{ printf "fonts/%s.woff2" . | relURL }}" as="font" type="font/woff2" crossorigin>
+{{ range slice "fredoka" "figtree" "jetbrains-mono" }}<link rel="preload" href="{{ printf "fonts/%s.woff2" . | relURL }}" as="font" type="font/woff2" crossorigin>
 {{ end }}
 {{- with .Params.choices }}{{ $all := partialCached "choices.html" $ -}}
 {{- /* Before anything is painted: what the address says (?router=chi), or what somebody took last time, or the first one. */ -}}

@@ -1,8 +1,12 @@
 /* GoTail website: what every page shares. Fonts, colours and the bar at the top. */
 
-@font-face { font-family: Fredoka; src: url(../fonts/fredoka.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
-@font-face { font-family: Figtree; src: url(../fonts/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url(../fonts/jetbrains-mono.woff2) format("woff2"); font-weight: 100 800; font-display: swap; }
+/* Every page loads three small files with the letters of English, in the weights that are used here. Those with "more" have the
+   accented letters: a browser only fetches them for a page that has some. */
+@font-face { font-family: Fredoka; src: url(../fonts/fredoka-more.woff2) format("woff2"); font-weight: 500 600; font-display: swap; unicode-range: U+A1-2215; }
+@font-face { font-family: Fredoka; src: url(../fonts/fredoka.woff2) format("woff2"); font-weight: 500 600; font-display: swap; unicode-range: U+20-7E, U+A0, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026; }
+@font-face { font-family: Figtree; src: url(../fonts/figtree-more.woff2) format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+A1-2215; }
+@font-face { font-family: Figtree; src: url(../fonts/figtree.woff2) format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+20-7E, U+A0, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026; }
+@font-face { font-family: "JetBrains Mono"; src: url(../fonts/jetbrains-mono.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
 
 :root {
   --navy: #001f52;
