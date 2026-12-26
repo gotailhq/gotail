@@ -93,7 +93,7 @@ export function UsedOn({ kind, uses: { data, error, refetch, page, setPage } }: 
               <li key={use.url}>
                 <Link to={use.url} className="group flex items-center gap-3 rounded-lg py-2.5 focus-visible:outline-2 focus-visible:outline-focus">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium group-hover:underline">{titleOf(use)}</span>
+                    <span className="line-clamp-2 text-sm font-medium wrap-anywhere group-hover:underline">{titleOf(use)}</span>
                     <span className="block text-xs text-muted">{use.type}</span>
                   </span>
                   {use.is_draft ? <Chip color="warning" variant="soft">Only in the draft</Chip> : use.is_page && <PageStatus live={!!use.live} />}

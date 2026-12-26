@@ -153,14 +153,14 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
                       }`}
                     >
                       <span className="flex w-full items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{r.title || "Untitled"}</span>
+                        <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground">{r.title || "Untitled"}</span>
                         {r.live === false && (
                           <Chip color="warning" variant="soft" size="sm">
                             Draft
                           </Chip>
                         )}
                       </span>
-                      <span className="block truncate text-xs text-muted">
+                      <span className="block text-xs text-muted wrap-anywhere">
                         {r.type_label}
                         {r.site && ` · ${r.site}`}
                       </span>

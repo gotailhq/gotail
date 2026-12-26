@@ -218,7 +218,7 @@ export function SearchInput({ value, onChange, placeholder = "Search", ...aria }
     <SearchField.Root aria-label={placeholder} value={value} onChange={onChange} fullWidth>
       <SearchField.Group>
         <SearchField.SearchIcon />
-        <SearchField.Input placeholder={placeholder} {...aria} />
+        <SearchField.Input className="min-w-0" placeholder={placeholder} {...aria} />
         {value && <SearchField.ClearButton onPress={() => onChange("")} />}
       </SearchField.Group>
     </SearchField.Root>

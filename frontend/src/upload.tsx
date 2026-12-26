@@ -111,7 +111,7 @@ export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
             <li key={i} className="flex items-center gap-3 px-4 py-2">
               {u.refused ? <WarningIcon className="size-4 shrink-0 text-danger-soft-foreground" /> : u === sending ? <Spinner size="sm" /> : <span className="size-4" />}
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{u.file.name}</span>
+                <span className="line-clamp-2 font-medium wrap-anywhere">{u.file.name}</span>
                 {u.refused && <span className="block text-xs text-danger-soft-foreground">{u.refused}</span>}
               </span>
               <span className="shrink-0 text-xs text-muted">{fileSize(u.file.size)}</span>

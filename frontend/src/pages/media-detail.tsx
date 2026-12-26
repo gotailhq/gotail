@@ -56,7 +56,7 @@ function Preview({ image, form }: { image: MediaImage; form: FormState }) {
         <div className="flex items-center justify-between gap-2" title={image.file_url}>
           <div className="min-w-0">
             <p className="text-sm font-medium">Stored file</p>
-            <MutedText className="truncate">{image.file_url}</MutedText>
+            <MutedText className="wrap-anywhere">{image.file_url}</MutedText>
           </div>
           <ExternalIcon label="Open the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={image.file_url} />
         </div>

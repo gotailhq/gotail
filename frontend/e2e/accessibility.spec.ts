@@ -26,3 +26,19 @@ for (const [device, width, theme] of [["a computer", 1280, "light"], ["a phone",
     }
   });
 }
+
+// 320 pixels are what is left of a usual window at a zoom of 400 %.
+test("with a large zoom nothing lies beside the screen", async ({ page, cms }) => {
+  const long = "A title that somebody has written without a thought for small screens";
+  const story = await cms.page({ title: long, parts: parts({ type: "char", value: "Quay" }) }, "2");
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const path of ["", "/pages?section=2", story, `${story}/revisions`, "/media", "/users/1", "/settings/groups/editor", "/settings/redirects/new", "/trash", "/audit"]) {
+    await page.goto(`.${path}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator(".animate-pulse")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(320);
+  }
+  await page.goto(`.${story}`);
+  const name = page.getByRole("button", { name: "Char", exact: true });
+  expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false); // its buttons go below it
+});

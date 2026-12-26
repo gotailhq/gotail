@@ -51,8 +51,8 @@ function ChooserRows({ noun, items, selected, onSelect }: { noun: string; items:
             <>
               {item.thumbnail && <Thumbnail of={item.thumbnail} className="size-10 shrink-0 rounded-md" />}
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{nameOf(item, noun)}</span>
-                {item.subtitle && <span className="block truncate text-xs text-muted">{item.subtitle}</span>}
+                <span className="line-clamp-2 text-sm font-medium wrap-anywhere text-foreground">{nameOf(item, noun)}</span>
+                {item.subtitle && <span className="line-clamp-2 text-xs text-muted wrap-anywhere">{item.subtitle}</span>}
               </span>
               {isSelected && <CheckIcon className="size-4 shrink-0 text-accent-soft-foreground" />}
             </>

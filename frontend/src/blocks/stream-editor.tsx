@@ -245,11 +245,12 @@ const CardHeader = memo(function CardHeader({ uid, type, label, isFirst, isLast,
   return (
     <div
       data-block-header
-      className={`flex items-center justify-between gap-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
+      className={`flex flex-wrap items-center justify-between gap-x-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
         isCollapsed ? "" : "mb-2"
       }`}
     >
-      <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+      {/* Without room for its name the buttons go below it. */}
+      <span className="flex min-w-28 flex-1 items-center gap-2 text-sm font-semibold">
         <span
           onPointerDown={(e) => act.current.grab(uid, e)}
           // Dragging must not select text.
@@ -269,7 +270,7 @@ const CardHeader = memo(function CardHeader({ uid, type, label, isFirst, isLast,
           {label}
         </button>
       </span>
-      <span className="flex shrink-0 items-center gap-1">
+      <span className="ml-auto flex shrink-0 items-center gap-1">
         <BlockActions read={() => ({ id: uid, label, type, value: act.current.itemOf(uid) })} />
         <IconAction label="Move up" of={label} icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
         <IconAction label="Move down" of={label} icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />

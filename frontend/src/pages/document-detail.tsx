@@ -42,7 +42,7 @@ export function DocumentDetailPage() {
             </span>
             <div className="min-w-0 flex-1" title={doc.file_url}>
               <p className="text-sm font-medium">Stored file</p>
-              <MutedText className="truncate">{doc.file_url}</MutedText>
+              <MutedText className="wrap-anywhere">{doc.file_url}</MutedText>
             </div>
             <ExternalIcon label="Download the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
           </div>
