@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, Checkbox, Modal } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -116,7 +116,7 @@ function PagesLevel({ section }: { section: string }) {
               )
             }
           />
-          <PagesTable rows={data?.rows} error={error} nothing={q ? `No page matches “${q}”.` : undefined} />
+          <PagesTable rows={data?.rows} error={error} nothing={q && data?.rows.length === 0 ? `No page matches “${q}”.` : undefined} />
           <ListPager list={list} />
         </>
       )}
@@ -149,7 +149,8 @@ function sayAllDone(text: string, done: number, results: BulkResult[]) {
   toast("ok", text, { description: off.length > 0 ? words : undefined });
 }
 
-function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error: Error | null; nothing?: string }) {
+// Memoized: a letter in the search above it changes no row yet.
+const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error: Error | null; nothing?: string }) {
   const rows = loaded ?? [];
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState("");
@@ -423,7 +424,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       )}
     </>
   );
-}
+});
 
 // MoveDialog asks where the pages go. It leaves out the pages and everything below them.
 export function MoveDialog({
