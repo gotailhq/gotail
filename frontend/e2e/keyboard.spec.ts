@@ -171,6 +171,21 @@ test("on a tablet the open navigation has the keyboard, and gives it back", asyn
   await expect(page.getByRole("heading", { name: "Trash bin", level: 1 })).toBeFocused();
 });
 
+test("a long comparison can be scrolled with the keys", async ({ page, cms }) => {
+  const path = await cms.page({}, "2");
+  await cms.send("POST", `${path}/publish`, {});
+  const { fields } = await cms.send("GET", path);
+  const values = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));
+  await cms.send("PUT", path, { ...values, body: Array.from({ length: 60 }, (_, i) => `<p>Line ${i}</p>`).join("") });
+  await page.goto(`.${path}`);
+  await page.getByRole("button", { name: "Unpublished changes" }).press("Enter");
+  const last = page.getByRole("dialog").getByText("Line 59");
+  await expect(last).toBeAttached();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Tab");
+  await page.keyboard.press("End");
+  await expect(last).toBeInViewport();
+});
+
 test("Ctrl+Z takes back what was removed, and the keyboard is on it again", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "rich_text", value: "<p>Two</p>" }) })}`);
   const list = page.getByRole("list", { name: "Parts" });

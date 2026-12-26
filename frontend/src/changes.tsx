@@ -93,7 +93,8 @@ export function ChangesDialog({ path, version, since, title, note, same, onClose
               <Modal.Heading>{title}</Modal.Heading>
               <Modal.CloseTrigger aria-label="Close" />
             </Modal.Header>
-            <Modal.Body className="max-h-[60vh] space-y-4 overflow-y-auto">
+            {/* A long one is a stop for the Tab key, so that the arrow keys scroll it. */}
+            <Modal.Body ref={(body) => void (body && (body.tabIndex = body.scrollHeight > body.clientHeight ? 0 : -1))} className="max-h-[60vh] space-y-4 overflow-y-auto">
               {note && (
                 <div id={told}>
                   <MutedText className="block">{note}</MutedText>
