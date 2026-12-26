@@ -1,0 +1,81 @@
+// Where the keyboard goes when the thing that it was on goes away: a screen that was left, a row that was deleted, a
+// button that can do no more. By itself it would begin at the top of the admin again, and a screen reader would say
+// nothing.
+
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
+import { afterPaint } from "./hooks";
+
+const STOPS = ":is(a[href], button, input, select, textarea, [tabindex='0'], [contenteditable=true]):not(:disabled, [inert] *)";
+
+// toTitle moves the keyboard to the title of the screen, which a screen reader then says.
+export const toTitle = () => document.querySelector<HTMLElement>("#admin-main h1")?.focus({ preventScroll: true });
+
+// useKeyboardPlace looks after the keyboard in all screens.
+export function useKeyboardPlace() {
+  const { key, pathname } = useLocation();
+  const isBack = useNavigationType() === "POP"; // also on the first screen
+  const place = useRef<ReturnType<typeof watch>>(null);
+  useEffect(() => {
+    place.current = watch(document.getElementById("admin-main")!);
+    return () => place.current!.stop();
+  }, []);
+  useEffect(() => place.current!.arrive(key, pathname, isBack), [key]);
+}
+
+function watch(main: HTMLElement) {
+  let last: { el: HTMLElement; row: Element | null; list: Element | null; at: number; nth: number } | undefined;
+  let [here, shown] = ["", ""];
+  let opened: { link?: string } | undefined; // a screen on which the keyboard has no place yet
+  const links = new Map<string, string>(); // by a key of the history, the link that led away from there
+
+  const remember = ({ target }: FocusEvent) => {
+    const el = target as HTMLElement;
+    const row = el.closest("li, tr");
+    const list = row?.parentElement ?? null;
+    last = { el, row, list, at: row ? [...list!.children].indexOf(row) : 0, nth: row ? [...row.querySelectorAll(STOPS)].indexOf(el) : 0 };
+  };
+
+  // goOn finds what is nearest: in the same row, in the one that has taken its place, or in those around it.
+  const goOn = ({ el, row, list, at, nth }: NonNullable<typeof last>) => {
+    if (list?.closest("[data-own-keyboard]")) return; // it does so itself
+    const rows = list?.isConnected && !el.matches("a[href]") ? [...list.children] : []; // a link leads to something new
+    const i = row?.isConnected ? rows.indexOf(row) : Math.min(at, rows.length - 1);
+    for (const near of rows.length > 0 ? [rows[i], ...rows.slice(0, i).reverse(), ...rows.slice(i + 1)] : []) {
+      const stops = near.querySelectorAll<HTMLElement>(STOPS);
+      if (stops.length > 0) return stops[near === row ? Math.min(nth, stops.length - 1) : 0].focus();
+    }
+    toTitle();
+  };
+
+  const look = () => {
+    if (main.closest("[inert], [aria-hidden=true]")) return; // a dialog is open
+    const at = document.activeElement;
+    if (opened && main.querySelector("h1")) {
+      const link = opened.link && main.querySelector<HTMLElement>(`a[href="${CSS.escape(opened.link)}"]`);
+      opened = undefined;
+      if (main.contains(at)) return; // in a field that wants to be the first
+      if (link) link.focus({ preventScroll: true });
+      else toTitle();
+    } else if (at === document.body && last && (!last.el.isConnected || last.el.matches(":disabled, [inert] *"))) goOn(last);
+  };
+
+  main.addEventListener("focusin", remember);
+  const watch = new MutationObserver(() => (opened || document.activeElement === document.body) && afterPaint(look)); // whoever has an idea of its own comes first
+  watch.observe(main, { childList: true, subtree: true, attributeFilter: ["disabled", "inert"] });
+  watch.observe(document.body, { childList: true }); // dialogs
+  return {
+    arrive(key: string, path: string, isBack: boolean) {
+      if (last?.el.matches("a[href]")) links.set(here, last.el.getAttribute("href")!);
+      const isNew = path !== shown && (shown !== "" || !isBack);
+      [here, shown] = [key, path];
+      if (!isNew) return;
+      opened = { link: isBack ? links.get(key) : undefined };
+      afterPaint(look);
+    },
+    stop() {
+      main.removeEventListener("focusin", remember);
+      watch.disconnect();
+    },
+  };
+}

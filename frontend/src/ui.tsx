@@ -240,8 +240,6 @@ export function Gliding({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const arrive = () => setThere(isOpen);
     if (isOpen === isThere) return;
-    // The keyboard goes on from the title, or it would have to begin at the top of the admin again.
-    if (place.current?.contains(document.activeElement)) document.querySelector<HTMLElement>("#admin-main h1")?.focus({ preventScroll: true });
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return arrive();
     const shut = { height: 0, opacity: 0 };
     const open = { height: `${place.current!.offsetHeight}px`, opacity: 1 };

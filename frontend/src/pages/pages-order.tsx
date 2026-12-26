@@ -193,7 +193,7 @@ export function PagesOrder({ section, screen: first, onDone }: { section: string
   });
 
   return (
-    <>
+    <div data-own-keyboard>
       <div className="order-hint sticky top-2 z-10 mb-3 flex items-center gap-4 rounded-xl py-2 pr-2 pl-4 text-sm max-lg:top-16">
         <p id="order-hint" className="grow">
           Drag the pages<span className="max-sm:hidden">, or take one with <strong className="font-semibold">Space</strong> and move it with the arrow keys</span>.
@@ -256,6 +256,6 @@ export function PagesOrder({ section, screen: first, onDone }: { section: string
       <p role="status" className="sr-only">
         {said}
       </p>
-    </>
+    </div>
   );
 }

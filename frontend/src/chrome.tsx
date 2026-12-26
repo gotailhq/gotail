@@ -8,6 +8,7 @@ import { mark, name as brandName } from "./brand";
 import { useScreenWatch } from "./extension-hosts";
 import { ActionBarSlotContext, SidePanelSlotContext } from "./form-layout";
 import { MenuIcon } from "./icons";
+import { toTitle, useKeyboardPlace } from "./keyboard";
 import { useLastList } from "./list-address";
 import { Opening } from "./opening";
 import { Sidebar } from "./sidebar";
@@ -17,6 +18,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { siteName } = useAuth();
   useScreenWatch();
   useLastList();
+  useKeyboardPlace();
   const loc = useLocation();
   const [navOpen, setNavOpen] = useState(false);
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
@@ -62,6 +64,10 @@ export function Shell({ children }: { children: ReactNode }) {
       <ScrollRestoration />
       <a
         href="#admin-main"
+        onClick={(e) => {
+          e.preventDefault(); // it is no address of the admin
+          toTitle();
+        }}
         className="sr-only rounded-md bg-surface px-3 py-2 text-sm shadow focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[60]"
       >
         Skip to content

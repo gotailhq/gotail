@@ -87,7 +87,7 @@ describe("the place of a banner", () => {
     (await screen.findByRole("button", { name: "Cancel schedule" })).focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(banner()).not.toBeInTheDocument());
-    expect(screen.getByRole("heading", { name: "News" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "News" })).toHaveFocus());
   });
 });
 

@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { expect, PNG, test } from "./site";
+import { expect, parts, PNG, test } from "./site";
 
 const focused = "document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent";
 
@@ -80,4 +80,50 @@ test("the keyboard focus on the button for a file in a chooser can be seen", asy
   for (let i = 0; i < 5 && !(await input.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
   await expect(input).toBeFocused();
   await expect(input.locator("xpath=ancestor::*[contains(@class,'border-dashed')]")).toHaveCSS("outline-style", "solid");
+});
+
+test("a new screen begins at its title, and the way back leads to where one was", async ({ page, cms }) => {
+  const [first, second] = [await cms.page({ title: "Quay" }, "2"), await cms.page({ title: "Tide" }, "2")];
+  await page.goto("./pages?section=2");
+  await page.evaluate(() => Object.assign(window, { isSame: true }));
+  const link = page.getByRole("link", { name: "Tide", exact: true });
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Tide", level: 1 })).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(`${second}$`));
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await page.getByRole("link", { name: "Users" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Users", level: 1 })).toBeFocused();
+  expect(await page.evaluate(() => "isSame" in window)).toBe(true); // nothing has loaded the admin again
+
+  await page.goto(`.${first}`);
+  const title = page.getByRole("heading", { name: "Quay", level: 1 });
+  await expect(title).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter"); // Skip to content
+  await expect(title).toBeFocused();
+});
+
+test("the keyboard goes on beside what it has moved or taken away", async ({ page, cms }) => {
+  for (const Name of ["Alien", "Brazil", "Casablanca"]) await cms.snippet("movies", { Name });
+  await page.goto("./snippets/movies");
+  const remove = async (name: string) => {
+    await page.getByRole("button", { name: `Delete: ${name}` }).press("Enter");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).press("Enter");
+    await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+  };
+  await remove("Brazil");
+  await expect(page.getByRole("link", { name: "Casablanca", exact: true })).toBeFocused();
+  await remove("Casablanca");
+  await expect(page.getByRole("link", { name: "Alien", exact: true })).toBeFocused();
+  await remove("Alien");
+  await expect(page.getByRole("heading", { name: "Movies", level: 1 })).toBeFocused();
+
+  await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "rich_text", value: "<p>Two</p>" }) })}`);
+  await page.getByRole("button", { name: "Move down: Char" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Move up: Char" })).toBeFocused(); // it is the last one now
+  await expect(page.getByRole("status").filter({ hasText: "Char, 2 of 2" })).toBeAttached();
+  await page.getByRole("button", { name: "Remove block: Char" }).press("Enter");
+  await expect(page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Rich Text", exact: true })).toBeFocused();
 });
