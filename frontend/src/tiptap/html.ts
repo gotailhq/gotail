@@ -71,9 +71,11 @@ const headingOf = (levels: (2 | 3 | 4)[], nearest: (level: number) => number) =>
 
 const imageOf = (lookUp: RichTextContext["lookUp"]) =>
   Image.extend({
+    parseHTML: () => [{ tag: "img[src]:not([src^='data:'], [src^='file:'])" }], // the site shows neither
     addAttributes: () => ({ src: { default: null }, alt: { default: null }, width: { default: null }, height: { default: null } }),
     addNodeView: () => ({ node }) => {
       const dom = document.createElement("img");
+      dom.onerror = () => dom.removeAttribute("src"); // or one of another website cannot be seen here at all
       let shown = "";
       const show = ({ src, alt }: Doc["attrs"]) => {
         dom.alt = alt ?? "";

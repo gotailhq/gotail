@@ -26,7 +26,10 @@ export class Text {
       editable: !ctx.readOnly,
       editorProps: {
         attributes: { class: "rich-text", role: "textbox", "aria-multiline": "true", "aria-label": ctx.label, "aria-readonly": String(ctx.readOnly) },
-        transformPastedHTML: (html) => clean(html, ctx.allows),
+        transformPastedHTML: (html) => {
+          if (/<img\b[^>]*\bsrc=["']?(file:|data:image\/(png|jpe?g))/i.test(html)) ctx.extras.toast("err", "Images cannot be pasted from another program. Use the image button.");
+          return clean(html, ctx.allows);
+        },
         handleDrop: (_, event) => this.refuseFiles(event.dataTransfer),
         handlePaste: (_, event) => !event.clipboardData?.getData("text/html") && this.refuseFiles(event.clipboardData),
       },

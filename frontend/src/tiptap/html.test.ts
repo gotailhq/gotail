@@ -41,6 +41,7 @@ it.each([
   [`<p style="color:red" class="x">a <span style="font-size:90px">b</span></p>`, `<p>a b</p>`],
   [`<p>a<script>alert(1)</script><a href="javascript:alert(1)">b</a></p>`, `<p>ab</p>`],
   [`<p>a<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">b</p>`, `<p>ab</p>`],
+  [`<p>a<img src="file:///C:/Temp/image001.png">b</p>`, `<p>ab</p>`],
   [`<p><a href="/x" target="_blank" rel="noopener" class="button">x</a></p>`, `<p><a href="/x">x</a></p>`],
   [`<ul><li><p>One</p></li></ul><p></p><p></p>`, `<ul><li>One</li></ul>`],
   [`<table><tr><td><p>a</p></td><td></td></tr></table>`, `<table><tbody><tr><td>a</td><td></td></tr></tbody></table>`],

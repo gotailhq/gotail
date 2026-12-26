@@ -251,6 +251,18 @@ for (const [from, html, want] of [
   });
 }
 
+test("an image of another program is left out, which a message says, and one of another website has its place", async ({ page, cms }) => {
+  const path = await cms.page({ body: "<br>" });
+  await page.goto(`.${path}`);
+  await editor(page).click();
+  await paste(page, `<p>One<img src="file:///C:/Temp/image001.png"></p>`);
+  await expect(page.getByText("Images cannot be pasted from another program. Use the image button.")).toBeVisible();
+  await paste(page, `<p>, two<img src="https://example.com/crane.jpg"></p>`);
+  await expect.poll(async () => (await editor(page).locator("img[title]").boundingBox())?.width).toBeGreaterThan(50);
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe(`<p>One, two<img src="https://example.com/crane.jpg"></p>`);
+});
+
 test("the HTML can be edited, and is stored the way it is shown afterwards", async ({ page, cms }) => {
   const path = await cms.page();
   await page.goto(`.${path}`);
