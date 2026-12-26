@@ -78,8 +78,12 @@ func TestStoredNames(t *testing.T) {
 		{"Dr. Smith portrait", "IMG_1.jpg", "dr-smith-portrait.jpg"},
 		{"Before/After", "IMG_2.jpg", "before-after.jpg"},
 		{"holiday.JPG", "holiday.JPG", "holiday.jpg"},
-		{"Київ", "kyiv-at-night.jpg", "kyiv-at-night.jpg"},
-		{"Київ", "Київ.jpg", "file.jpg"},
+		{"東京", "tokyo-at-night.jpg", "tokyo-at-night.jpg"},
+		{"東京", "東京.jpg", "file.jpg"},
+		{"Гавань у Києві", "IMG_3.jpg", "havan-u-kyyevi.jpg"},
+		{"Гавань и маяк", "IMG_4.jpg", "gavan-i-mayak.jpg"},
+		{"Crème brûlée", "IMG_5.jpg", "creme-brulee.jpg"},
+		{"Cre\u0301me", "IMG_6.jpg", "creme.jpg"},
 	} {
 		img, err := store.UploadImage(ctx, media.Image{Title: tc.title, OriginalFilename: tc.filename}, bytes.NewReader(makeJPEG(t, 8, 8)))
 		if err != nil {

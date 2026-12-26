@@ -4,6 +4,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // URL is the public URL of an image, or an empty string when it has no file.
@@ -34,16 +37,51 @@ var defaultStore atomic.Pointer[Store]
 
 // slug reduces a name to lower-case ASCII letters and digits, with dashes between them.
 func slug(name string) string {
+	name = norm.NFC.String(strings.ToLower(name))
+	isUkrainian := strings.ContainsAny(name, "іїєґ")
 	var b strings.Builder
-	for _, r := range strings.ToLower(name) {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		} else if s := b.String(); s != "" && !strings.HasSuffix(s, "-") {
-			b.WriteByte('-')
+	for _, letter := range name {
+		for _, r := range latin(letter, isUkrainian) {
+			if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+				b.WriteRune(r)
+			} else if s := b.String(); s != "" && !strings.HasSuffix(s, "-") {
+				b.WriteByte('-')
+			}
 		}
 	}
 	return strings.TrimRight(b.String(), "-")
 }
+
+// latin writes a letter as the address of a page has it, see slugify in frontend/src/format.ts.
+func latin(letter rune, isUkrainian bool) string {
+	if written, ok := ukrainian[letter]; ok && isUkrainian {
+		return written
+	}
+	plain := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.M, r) { // an accent
+			return -1
+		}
+		return r
+	}, norm.NFKD.String(string(letter)))
+	for _, known := range []string{string(letter), plain} {
+		if written, ok := letters[known]; ok {
+			return written
+		}
+	}
+	return plain
+}
+
+var letters = map[string]string{
+	"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i",
+	"а": "a", "б": "b", "в": "v", "г": "g", "ґ": "g", "д": "d", "ђ": "dj", "е": "e", "ё": "yo", "є": "ye", "ж": "zh", "з": "z",
+	"и": "i", "і": "i", "ї": "yi", "й": "y", "ј": "j", "к": "k", "л": "l", "љ": "lj", "м": "m", "н": "n", "њ": "nj", "о": "o",
+	"п": "p", "р": "r", "с": "s", "т": "t", "ћ": "c", "у": "u", "ў": "u", "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "џ": "dz",
+	"ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+	"α": "a", "β": "v", "γ": "g", "δ": "d", "ε": "e", "ζ": "z", "η": "i", "θ": "th", "ι": "i", "κ": "k", "λ": "l", "μ": "m",
+	"ν": "n", "ξ": "x", "ο": "o", "π": "p", "ρ": "r", "σ": "s", "ς": "s", "τ": "t", "υ": "y", "φ": "f", "χ": "ch", "ψ": "ps", "ω": "o",
+}
+
+var ukrainian = map[rune]string{'г': "h", 'и': "y"}
 
 // firstSlug is the slug of the first name that has one, at most 60 characters long, or "file".
 func firstSlug(names ...string) string {
