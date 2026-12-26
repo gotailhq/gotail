@@ -14,7 +14,6 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
-	"gotail.org/internal/rowlock"
 	"gotail.org/internal/trash"
 )
 
@@ -38,27 +37,7 @@ func (s *Store) discard(ctx context.Context, model any, dir string, e trash.Entr
 			return cmp.Or(lookup.First(s.db.WithContext(ctx), model, e.ObjectID), err) // somebody else may have been faster
 		}
 	}
-	err := rowlock.ByID(s.db.WithContext(ctx), model, e.ObjectID, func(tx *gorm.DB) error {
-		kept, err := trash.Read(tx.Model(model).Where("id = ?", e.ObjectID))
-		if err != nil {
-			return err
-		}
-		if len(kept.Rows) == 0 {
-			return gorm.ErrRecordNotFound // somebody else was faster
-		}
-		e.Data = []trash.Table{kept}
-		if err := trash.Put(ctx, tx, &e, s.hasTrash); err != nil {
-			return err
-		}
-		row := tx.Where("id = ?", e.ObjectID)
-		if s.hasTrash {
-			row = row.Unscoped() // a model may have a DeletedAt of its own
-		}
-		if err := row.Delete(model).Error; err != nil {
-			return err
-		}
-		return also(tx)
-	})
+	err := trash.Discard(ctx, s.db, model, &e, s.hasTrash, also)
 	if err != nil {
 		s.deleteTrashed(ctx, e.File)
 		return fmt.Errorf("media: deleting %s %d: %w", e.Kind, e.ObjectID, err)

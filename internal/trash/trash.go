@@ -13,6 +13,7 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/rowlock"
 )
 
 // The kinds of things. A snippet has the kind that its history has, such as "snippet:authors".
@@ -69,6 +70,33 @@ func Put(ctx context.Context, tx *gorm.DB, e *Entry, hasTrash bool) error {
 	}
 	e.DeletedAt = time.Now().UTC()
 	return tx.Create(e).Error
+}
+
+// Discard deletes the row of model with the ID of e, which the trash keeps if there is one. also
+// deletes what belongs to it. Of two deletions at once the second finds nothing.
+func Discard(ctx context.Context, db *gorm.DB, model any, e *Entry, hasTrash bool, also func(tx *gorm.DB) error) error {
+	return rowlock.ByID(db.WithContext(ctx), model, e.ObjectID, func(tx *gorm.DB) error {
+		own := clause.Eq{Column: clause.PrimaryColumn, Value: e.ObjectID}
+		row, err := Read(tx.Model(model).Where(own))
+		if err != nil {
+			return err
+		}
+		if len(row.Rows) == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		e.Data = []Table{row}
+		if err := Put(ctx, tx, e, hasTrash); err != nil {
+			return err
+		}
+		gone := tx.Where(own)
+		if hasTrash {
+			gone = gone.Unscoped() // a model may have a DeletedAt of its own
+		}
+		if err := gone.Delete(model).Error; err != nil {
+			return err
+		}
+		return also(tx)
+	})
 }
 
 // Take gives e to one caller only, who has to put its rows back in the same transaction.

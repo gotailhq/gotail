@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
@@ -17,7 +16,6 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
-	"gotail.org/internal/rowlock"
 	"gotail.org/internal/trash"
 )
 
@@ -324,24 +322,8 @@ func (s *Server) restoreTrashedSnippet(ctx context.Context, reg *snippet.Registr
 
 // deleteSnippet puts the snippet into the trash. Of two deletions at once the second finds nothing.
 func (s *Server) deleteSnippet(ctx context.Context, reg *snippet.Registration, inst any) error {
-	table, id := reg.Proto.TableName(), reg.ID(inst)
-	return rowlock.ByID(s.DB.WithContext(ctx), reg.New(), id, func(tx *gorm.DB) error {
-		row, err := trash.Read(tx.Model(reg.New()).Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}))
-		if err != nil {
-			return err
-		}
-		if len(row.Rows) == 0 {
-			return gorm.ErrRecordNotFound
-		}
-		e := trash.Entry{Kind: snippetContentType(table), ObjectID: id, Title: snippetTitle(reg, inst), Data: []trash.Table{row}}
-		if err := trash.Put(ctx, tx, &e, s.hasTrash); err != nil {
-			return err
-		}
-		if s.hasTrash {
-			tx = tx.Unscoped() // a model may have a DeletedAt of its own
-		}
-		return tx.Delete(inst).Error
-	})
+	e := trash.Entry{Kind: snippetContentType(reg.Proto.TableName()), ObjectID: reg.ID(inst), Title: snippetTitle(reg, inst)}
+	return trash.Discard(ctx, s.DB, inst, &e, s.hasTrash, func(*gorm.DB) error { return nil })
 }
 
 func (s *Server) apiTrashDelete(w http.ResponseWriter, r *http.Request) {
