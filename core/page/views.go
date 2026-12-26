@@ -54,7 +54,7 @@ func CreateViews(db *gorm.DB) error {
 	}
 	wanted := map[string]string{}
 	for contentType, view := range AllViewNames() {
-		if wanted[view], err = viewQuery(db, contentType); err != nil {
+		if wanted[view], err = viewQuery(db, contentType, giveRows(db, contentType) == nil); err != nil {
 			return err
 		}
 	}
@@ -303,7 +303,18 @@ func migrateUnderViews(db *gorm.DB, migrate func(db *gorm.DB) error) error {
 	return migrate(db)
 }
 
-func viewQuery(db *gorm.DB, contentType string) (string, error) {
+// giveRows completes the table of a type: pages that are older than its first field have no row there.
+func giveRows(db *gorm.DB, contentType string) error {
+	table := db.Statement.Quote(ExtrasTableName(contentType))
+	return db.Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
+		return tx.Exec("INSERT INTO "+table+" (base_id) SELECT p.id FROM gotail_pages p "+
+			"WHERE p.content_type = ? AND NOT EXISTS (SELECT 1 FROM "+table+" x WHERE x.base_id = p.id)", contentType).Error
+	})
+}
+
+// viewQuery only needs a LEFT JOIN when pages without a row of their own are left. With it the database cannot use an
+// index on a field of the type, and reads every page for the ten newest.
+func viewQuery(db *gorm.DB, contentType string, isComplete bool) (string, error) {
 	own, ok := lookupExtras(contentType)
 	if !ok {
 		return "", fmt.Errorf("page: %s has no extras table", contentType)
@@ -316,9 +327,15 @@ func viewQuery(db *gorm.DB, contentType string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var columns []string
+	join, id := "LEFT JOIN", "p.id"
+	if isComplete {
+		join, id = "JOIN", "x.base_id AS id" // so that ORDER BY date, id can follow the index, too
+	}
+	columns := []string{id}
 	for _, c := range shared {
-		columns = append(columns, "p."+db.Statement.Quote(c))
+		if c != "id" {
+			columns = append(columns, "p."+db.Statement.Quote(c))
+		}
 	}
 	for _, c := range stored {
 		isC := func(other string) bool { return strings.EqualFold(c, other) }
@@ -326,7 +343,7 @@ func viewQuery(db *gorm.DB, contentType string) (string, error) {
 			columns = append(columns, "x."+db.Statement.Quote(c))
 		}
 	}
-	return "SELECT " + strings.Join(columns, ", ") + " FROM " + (BasePage{}).TableName() + " p LEFT JOIN " + db.Statement.Quote(own.table) + " x ON " + viewJoin +
+	return "SELECT " + strings.Join(columns, ", ") + " FROM " + (BasePage{}).TableName() + " p " + join + " " + db.Statement.Quote(own.table) + " x ON " + viewJoin +
 		" WHERE p.content_type = " + literal(contentType), nil
 }
 

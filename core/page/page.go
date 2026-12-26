@@ -40,11 +40,11 @@ type BasePage struct {
 	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
 	Title       string `gorm:"not null" json:"title"`
 	Slug        string `gorm:"not null" json:"slug"`
-	ContentType string `gorm:"not null;index" json:"content_type"`
+	ContentType string `gorm:"not null;index:idx_gotail_pages_newest" json:"content_type"`
 
-	Live                  bool       `gorm:"not null;default:false;index" json:"live"`
+	Live                  bool       `gorm:"not null;default:false" json:"live"`
 	HasUnpublishedChanges bool       `gorm:"not null;default:false" json:"has_unpublished_changes"`
-	FirstPublishedAt      *time.Time `json:"first_published_at"`
+	FirstPublishedAt      *time.Time `gorm:"index:idx_gotail_pages_newest" json:"first_published_at"`
 	LastPublishedAt       *time.Time `json:"last_published_at"`
 	LatestRevisionID      *uint      `json:"latest_revision_id"`
 

@@ -23,6 +23,8 @@ err := app.DB().Where("live").Order("date DESC").Limit(20).Find(&stories).Error
 
 Each story has all of its fields, its address in `story.URL()`, and the pictures and blocks that a template would have.
 
+A site with many thousands of stories finds the newest ones faster when the field that you sort by has an index: `gorm:"index"`.
+
 A route of your own has no page, but it can have a [request](request.md#what-the-request-knows) as well: `gotail.RequestOf(r)` says who is signed in, and on which site. JSON for an app or a front end has a guide of its own: [An API of your own](api.md).
 
 A table that has nothing to do with the admin, such as a list of visits, needs no registration. It is a plain GORM model, and `db.AutoMigrate(&models.Visit{})` in `main.go` makes its table.

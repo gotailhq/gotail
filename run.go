@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -140,6 +141,20 @@ func (a *App) StartJobs() {
 	})
 }
 
+// countRows lets SQLite know which index is worth it. PostgreSQL does that by itself.
+func (a *App) countRows(ctx context.Context) {
+	if a.db.Dialector.Name() != "sqlite" {
+		return
+	}
+	err := a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// All connections look at the numbers again when their table is a new one.
+		return errors.Join(tx.Exec("DROP TABLE IF EXISTS sqlite_stat1").Error, tx.Exec("ANALYZE").Error)
+	})
+	if err != nil {
+		a.logger.Warn("gotail: counting the rows for SQLite", "error", err)
+	}
+}
+
 func repeat(ctx context.Context, every time.Duration, job func(context.Context)) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
@@ -154,6 +169,7 @@ func repeat(ctx context.Context, every time.Duration, job func(context.Context))
 }
 
 func (a *App) cleanUp(ctx context.Context) {
+	defer a.countRows(ctx)
 	remove := func(what string, old func(context.Context) (int64, error)) {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
