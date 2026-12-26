@@ -40,7 +40,7 @@ export function useKeyboardPlace() {
 }
 
 function watch(main: HTMLElement) {
-  let last: { el: HTMLElement; row: Element | null; list: Element | null; at: number; nth: number } | undefined;
+  let last: { el: HTMLElement; row: Element | null; list: Element | null; at: number; nth: number; groups: Element[] } | undefined;
   let [here, shown] = ["", ""];
   let opened: { link?: string } | undefined; // a screen on which the keyboard has no place yet
   let isWaiting = false; // for a button that is off while it works
@@ -54,11 +54,13 @@ function watch(main: HTMLElement) {
     if (outside) return;
     const row = el.closest("li, tr");
     const list = row?.parentElement ?? null;
-    last = { el, row, list, at: row ? [...list!.children].indexOf(row) : 0, nth: row ? [...row.querySelectorAll(STOPS)].indexOf(el) : 0 };
+    const groups: Element[] = [];
+    for (let group = el.closest("[role=group]"); group; group = group.parentElement!.closest("[role=group]")) groups.push(group);
+    last = { el, row, list, at: row ? [...list!.children].indexOf(row) : 0, nth: row ? [...row.querySelectorAll(STOPS)].indexOf(el) : 0, groups };
   };
 
-  // goOn finds what is nearest: in the same row, in the one that has taken its place, or in those around it.
-  const goOn = ({ el, row, list, at, nth }: NonNullable<typeof last>) => {
+  // goOn finds what is nearest: in the same row, in the one that has taken its place, in those around it, or in the same field.
+  const goOn = ({ el, row, list, at, nth, groups }: NonNullable<typeof last>) => {
     if (list?.closest("[data-own-keyboard]")) return; // it does so itself
     const rows = list?.isConnected && !el.matches("a[href]") ? [...list.children] : []; // a link leads to something new
     const i = row?.isConnected ? rows.indexOf(row) : Math.min(at, rows.length - 1);
@@ -66,7 +68,9 @@ function watch(main: HTMLElement) {
       const stops = near.querySelectorAll<HTMLElement>(STOPS);
       if (stops.length > 0) return stops[near === row ? Math.min(nth, stops.length - 1) : 0].focus();
     }
-    toTitle();
+    const stop = groups.find((group) => group.isConnected)?.querySelector<HTMLElement>(STOPS);
+    if (stop) stop.focus();
+    else toTitle();
   };
 
   const look = () => {

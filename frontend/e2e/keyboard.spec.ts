@@ -347,3 +347,20 @@ test("an icon shows its name to the keyboard as well", async ({ page, cms }) => 
   await page.getByRole("button", { name: "Save draft" }).press("Tab");
   await expect(name).toHaveCount(0); // it has its words on it
 });
+
+test("a choice that is cleared and a block that is removed leave the keyboard in their field", async ({ page, cms }) => {
+  await cms.image();
+  await page.goto(`.${await cms.page()}`);
+  const cover = page.getByRole("group", { name: /^Cover/ });
+  const choose = cover.getByRole("button", { name: "Choose image" });
+  await choose.press("Enter");
+  await page.getByRole("option").first().press("Enter");
+  await page.getByRole("button", { name: "Select image" }).press("Enter");
+  await cover.getByRole("button", { name: "Clear selection" }).press("Enter");
+  await expect(choose).toBeFocused();
+
+  const parts = page.getByRole("group", { name: /^Parts/ });
+  await parts.getByRole("button", { name: "Add block" }).press("Enter");
+  await parts.getByRole("button", { name: /^Remove block/ }).press("Enter");
+  await expect(parts.getByRole("button", { name: /Block type/ })).toBeFocused();
+});
