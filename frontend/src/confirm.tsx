@@ -1,6 +1,6 @@
 // The dialogs that ask before something is done, and the buttons that delete.
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { AlertDialog, Button } from "@heroui/react";
 import { BarButton } from "./buttons";
 import { TrashIcon } from "./icons";
@@ -31,6 +31,8 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isShown = isOpen ?? open;
+  const question = useRef(body); // as it was asked, whatever the action has changed below it by now
+  if (isShown && !busy) question.current = body;
   // Every close goes through here, so a controlled dialog tells its owner as well.
   const setShown = (next: boolean) => {
     if (next) setError(null);
@@ -61,7 +63,7 @@ export function ConfirmDialog({
               <AlertDialog.Heading>{title}</AlertDialog.Heading>
             </AlertDialog.Header>
             <AlertDialog.Body>
-              <div className="text-sm">{body}</div>
+              <div className="text-sm">{question.current}</div>
               {error && (
                 <p className="mt-3 text-xs text-danger-soft-foreground" role="alert">
                   {error}

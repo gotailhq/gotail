@@ -93,6 +93,19 @@ it("what publishing would change can be discarded where it is shown", async () =
   expect(screen.queryByRole("button", { name: "Publishing actions" })).not.toBeInTheDocument(); // an editor has no other
 });
 
+it("the question about a draft keeps its words until it is gone", async () => {
+  live({ review: { status: "waiting", submitted_by: "Ines", submitted_at: "2026-12-01T09:00:00Z", own: true } });
+  const user = await openAdmin("/pages/5");
+  await user.click(await screen.findByRole("button", { name: "Publishing actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Discard draft/ }));
+  const question = await screen.findByRole("alertdialog", { name: "Discard the draft?" });
+  const words: (string | null)[] = [];
+  new MutationObserver(() => words.push(question.textContent)).observe(question, { subtree: true, childList: true, characterData: true });
+  await user.click(within(question).getByRole("button", { name: "Discard draft" }));
+  await waitFor(() => expect(question).not.toBeInTheDocument());
+  expect(words.filter((text) => !text?.includes("Nobody has to review it any more."))).toEqual([]);
+});
+
 it("somebody who may only look cannot discard a draft", async () => {
   live();
   answer("get", "/pages/5/revisions/diff", { changes: [] });
