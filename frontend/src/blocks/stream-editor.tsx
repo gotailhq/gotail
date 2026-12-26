@@ -251,12 +251,8 @@ type Card = {
 };
 
 // Memoized, as is CardBody: a key in one block must not draw all the others again.
-const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, isLast, isCollapsed, isDragging, act }: Omit<Card, "item"> & {
-  type: string;
-  label: string;
+const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, isLast, isCollapsed, isDragging, act }: Head & {
   place: string; // the reason of a refusal says it, such as "block 2 (Char)"
-  isFirst: boolean;
-  isLast: boolean;
   isCollapsed: boolean;
   isDragging: boolean;
 }) {
@@ -289,13 +285,22 @@ const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, 
           {label}
         </button>
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1">
-        <BlockActions read={() => ({ id: uid, label, type, value: act.current.itemOf(uid) })} />
-        <IconAction label="Move up" of={label} icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
-        <IconAction label="Move down" of={label} icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />
-        <IconAction label="Remove block" of={label} icon={<CloseIcon className="size-4" />} onPress={() => act.current.remove(uid)} />
-      </span>
+      <CardButtons uid={uid} type={type} label={label} isFirst={isFirst} isLast={isLast} act={act} />
     </div>
+  );
+});
+
+type Head = Omit<Card, "item"> & { type: string; label: string; isFirst: boolean; isLast: boolean };
+
+// Apart from the header, which is drawn again for all blocks when one of them comes or goes.
+const CardButtons = memo(function CardButtons({ uid, type, label, isFirst, isLast, act }: Head) {
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1">
+      <BlockActions read={() => ({ id: uid, label, type, value: act.current.itemOf(uid) })} />
+      <IconAction label="Move up" of={label} icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
+      <IconAction label="Move down" of={label} icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />
+      <IconAction label="Remove block" of={label} icon={<CloseIcon className="size-4" />} onPress={() => act.current.remove(uid)} />
+    </span>
   );
 });
 
