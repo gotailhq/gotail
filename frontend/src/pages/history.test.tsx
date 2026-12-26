@@ -35,7 +35,7 @@ it("says which version is current and which one is on the site, and what a save 
   await user.click(rowOf(14).getByRole("button", { name: "Changes" }));
   const list = within(await screen.findByRole("list", { name: "Changes" }));
   expect(list.getAllByRole("listitem").map((c) => c.textContent)).toEqual([
-    "TitleThe firstlast ferry",
+    "TitleThe  removed: first added: last unchanged:  ferry",
     "Body › QuoteRemovedNobody waits",
     "Body › TextThe text is the same. Its formatting or an option has changed.",
     "Body › LineAddedIt has no text.",
@@ -105,7 +105,9 @@ it("cuts a long unchanged text between two words", async () => {
   const user = await openAdmin("/pages/5/revisions");
   await screen.findByText("Current");
   await user.click(rowOf(14).getByRole("button", { name: "Changes" }));
-  const text = (await screen.findByRole("list", { name: "Changes" })).textContent!;
+  const list = await screen.findByRole("list", { name: "Changes" });
+  expect(list).toHaveTextContent("removed: old added: new"); // for people who do not see the colours
+  const text = [...list.querySelectorAll("p > :not(.sr-only)")].map((part) => part.textContent).join("");
   expect(text.length).toBeLessThan(300);
   for (const word of text.replace(/^Body/, "").trim().split(/\s+/)) expect(["…", "Zwölf", "Boxkämpfer", "👨‍👩‍👧", "jagen", "Viktor", "oldnew"]).toContain(word);
 });

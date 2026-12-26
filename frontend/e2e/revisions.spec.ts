@@ -26,7 +26,7 @@ test("an older version can be compared and brought back", async ({ page, cms }) 
   await expect(versions.nth(2)).toContainText("Published");
 
   await versions.first().getByRole("button", { name: "Changes" }).click();
-  await expect(change).toHaveText("HeadlineThe firstlast ferry");
+  await expect(change).toHaveText("HeadlineThe removed: first added: last unchanged: ferry");
   await dialog.getByRole("button", { name: "Close" }).last().click();
   for (const i of [2, 0]) await versions.nth(i).getByRole("checkbox").check({ force: true });
   await page.getByRole("button", { name: "Compare", exact: true }).click();
@@ -34,7 +34,7 @@ test("an older version can be compared and brought back", async ({ page, cms }) 
   await dialog.getByRole("button", { name: "Close" }).last().click();
 
   await versions.nth(1).getByRole("button", { name: "Restore" }).click();
-  await expect(change).toHaveText("HeadlineThe lastfirst ferry");
+  await expect(change).toHaveText("HeadlineThe removed: last added: first unchanged: ferry");
   await dialog.getByRole("button", { name: "Restore this version" }).click();
   await expect(page).toHaveURL(new RegExp(`${path}$`));
   await expect(headline).toHaveValue("The first ferry");

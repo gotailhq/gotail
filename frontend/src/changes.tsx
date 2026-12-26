@@ -1,6 +1,6 @@
 // What two versions of a page or an entry have different.
 
-import { useId, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { Button, Chip, Modal } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
@@ -22,14 +22,25 @@ function short(text: string, isFirst: boolean, isLast: boolean): string {
   return `${isFirst ? "" : upTo(words).join("").trimEnd()} … ${isLast ? "" : upTo(words.reverse()).reverse().join("").trimStart()}`;
 }
 
-function DiffText({ parts }: { parts: Part[] }) {
+const SPOKEN = { old: " removed: ", new: " added: ", same: " unchanged: " };
+
+// Some screen readers pass over del and ins, and none says where the text goes on. So the words do it, for all of them.
+// isWhole is for a text that is new or gone, which its label has said.
+function DiffText({ parts, isWhole }: { parts: Part[]; isWhole: boolean }) {
   return (
     <p className="text-sm break-words whitespace-pre-wrap text-foreground">
-      {parts.map(({ kind, text }, i) => {
-        if (kind === "old") return <del key={i} className="rounded-sm bg-danger-soft px-0.5 text-danger-soft-foreground">{text}</del>;
-        if (kind === "new") return <ins key={i} className="rounded-sm bg-success-soft px-0.5 text-success-soft-foreground no-underline">{text}</ins>;
-        return <span key={i}>{short(text, i === 0, i === parts.length - 1)}</span>;
-      })}
+      {parts.map(({ kind, text }, i) => (
+        <Fragment key={i}>
+          {!isWhole && (kind !== "same" || (i > 0 && text.trim())) && <span className="sr-only">{SPOKEN[kind]}</span>}
+          {kind === "old" ? (
+            <del role="presentation" className="rounded-sm bg-danger-soft px-0.5 text-danger-soft-foreground">{text}</del>
+          ) : kind === "new" ? (
+            <ins role="presentation" className="rounded-sm bg-success-soft px-0.5 text-success-soft-foreground no-underline">{text}</ins>
+          ) : (
+            <span>{short(text, i === 0, i === parts.length - 1)}</span>
+          )}
+        </Fragment>
+      ))}
     </p>
   );
 }
@@ -38,7 +49,7 @@ function ChangeText({ change }: { change: Change }) {
   const { status, old = "", new: now = "" } = change;
   if (status === "reordered") return <MutedText>The blocks are in another order.</MutedText>;
   if (old === now) return <MutedText>{status === "changed" ? "The text is the same. Its formatting or an option has changed." : "It has no text."}</MutedText>;
-  return <DiffText parts={wordDiff(old, now)} />;
+  return <DiffText parts={wordDiff(old, now)} isWhole={status !== "changed"} />;
 }
 
 export function ChangeList({ changes }: { changes: Change[] }) {
