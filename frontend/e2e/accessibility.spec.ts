@@ -180,7 +180,7 @@ test("a dialog that a finger has opened gives the keyboard back, also where noth
   const more = page.getByRole("button", { name: "Publishing actions" });
   await more.tap();
   await page.getByRole("menuitem", { name: "Publish later" }).tap();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Publish later" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
   await context.close();
