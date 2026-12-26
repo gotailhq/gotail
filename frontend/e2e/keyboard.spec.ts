@@ -248,3 +248,20 @@ test("F6 leads from the text to the buttons and back, and from a list to what ca
   await page.keyboard.press("Shift+F6");
   await expect(box).toBeFocused();
 });
+
+test("after a refusal the keyboard is in the field that is wrong, whatever its kind", async ({ page, cms }) => {
+  const path = await cms.page({}, "2");
+  await page.goto(`.${path}`);
+  const rating = page.getByRole("textbox", { name: "Rating" });
+  await rating.fill("");
+  await page.getByRole("button", { name: "Publishing actions" }).press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("Rating is required");
+  await expect(rating).toBeFocused();
+
+  await page.goto("./users/new");
+  await page.getByRole("textbox", { name: "Email" }).fill("eve@example.com");
+  await page.keyboard.press("Control+s");
+  await expect(page.getByRole("alert")).toContainText("Password is required");
+  await expect(page.getByLabel(/^Password/)).toBeFocused();
+});
