@@ -5,9 +5,9 @@ meta:
   title: Query and import content with Go and GORM
   description: Pages, snippets and settings are GORM models. Query them in your own code, give visitors a search page, and import old stories as new pages.
 weight: 5
-also: import migration script job cron settings setting opening hours search page full text find query gorm models
+also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models
 thing: braces
-things: [book, switch, magnifier, paper, bell]
+things: [book, switch, magnifier, paper, bell, clipboard]
 ---
 
 Your page types, snippets and settings are GORM models. Whatever you know about GORM works with them, in your own routes, jobs and services.
@@ -218,3 +218,70 @@ Snippets and settings have no such rules, so there you use GORM for everything. 
 ## Notice a change
 
 A [signal](../reference/signals.md) runs a function of yours when a page goes online or somebody saves an author. Pages from your own code count as well. Only snippets and settings that you save with GORM don't: call your function yourself there.
+
+## Test it
+
+In a test your app starts as it does in `main.go`. That is quick, so every test can have an app of its own, with an empty database in memory:
+
+```go {file="import_test.go"}
+package main
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+
+	"gotail.org"
+	"gotail.org/core/page"
+	"gotail.org/core/snippet"
+
+	"harbour/models"
+)
+
+func newApp(t *testing.T) *gotail.App {
+	page.ResetPageTypes()
+	snippet.ResetSnippets()
+	memory := sqlite.Open("file:" + t.Name() + "?mode=memory&cache=shared")
+	db, err := gorm.Open(memory, &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := gotail.New(gotail.Config{
+		DB:        db,
+		SecretKey: strings.Repeat("test", 10),
+		MediaDir:  t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		app.Close()
+		pool, _ := db.DB()
+		pool.Close()
+	})
+	app.RegisterPageType(&models.HomePage{})
+	app.RegisterPageType(&models.Story{})
+	app.RegisterSnippet(&models.Author{})
+	app.Setup()
+	return app
+}
+
+func TestAnOldStoryIsOnline(t *testing.T) {
+	app := newApp(t)
+	old := oldStory{Title: "The first ferry", Slug: "the-first-ferry"}
+	if err := importStory(app, old); err != nil {
+		t.Fatal(err)
+	}
+	answer := httptest.NewRecorder()
+	visit := httptest.NewRequest("GET", "/the-first-ferry", nil)
+	app.Handler().ServeHTTP(answer, visit)
+	if !strings.Contains(answer.Body.String(), old.Title) {
+		t.Errorf("%d: %s", answer.Code, answer.Body)
+	}
+}
+```
+
+A program can have only one app at a time, so leave out `t.Parallel()`. The first two lines of `newApp` forget the types of the test before. `setting.ResetSettings()` and `hooks.Reset()` do the same for settings and signals.
