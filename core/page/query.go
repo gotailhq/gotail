@@ -98,17 +98,6 @@ func (s *Store) GetPages(ctx context.Context, ids []uint) (map[uint]BasePage, er
 	return out, nil
 }
 
-// AllLivePages returns every live page ordered by path.
-func (s *Store) AllLivePages(ctx context.Context) ([]BasePage, error) {
-	var out []BasePage
-	err := s.db.WithContext(ctx).
-		Model(&BasePage{}).
-		Where("live = ?", true).
-		Order("path ASC").
-		Find(&out).Error
-	return out, err
-}
-
 func (s *Store) GetPage(ctx context.Context, id uint) (*BasePage, error) {
 	p, err := readPage(s.db.WithContext(ctx), id)
 	if err != nil {

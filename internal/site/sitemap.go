@@ -17,15 +17,16 @@ func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 		h.failed(w, r, err)
 		return
 	}
-	pages, err := h.Pages.AllLivePages(r.Context())
-	if err != nil {
+	var pages []page.BasePage
+	some := h.DB.WithContext(r.Context()).Scopes(site.Pages).Select("path", "content_type", "updated_at") // there may be thousands
+	if err := some.Order("path").Find(&pages, "live AND NOT no_index").Error; err != nil {
 		h.serverError(w, r, err)
 		return
 	}
 	urls := make([]seo.SitemapURL, 0, len(pages))
 	for _, p := range pages {
 		url := page.RelativeURL(site.RootPath, p.Path)
-		if url == "" || p.NoIndex || !page.HasTemplate(p.ContentType) {
+		if url == "" || !page.HasTemplate(p.ContentType) {
 			continue
 		}
 		entry := seo.SitemapURL{Loc: strings.TrimRight(origin(r, site), "/") + url}
