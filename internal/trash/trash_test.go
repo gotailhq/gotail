@@ -283,6 +283,9 @@ func TestAColumnWithAnotherTypeByNow(t *testing.T) {
 		{"blocks become a text again", stream{}, "text", `"Fog"`, "Fog"},
 		{"a text becomes a number", "text", 0, "8", "8"},
 		{"a text that is no number", "text", 0, "Saturday", ""},
+		{"a price becomes a whole number", price{}, 0, "3", "3"},
+		{"cents get lost", price{}, 0, "3.75", ""},
+		{"a price becomes a text", price{}, "text", "3.75", "3.75"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, ctx := newDB(t), context.Background()
@@ -326,6 +329,10 @@ func TestAColumnWithAnotherTypeByNow(t *testing.T) {
 		})
 	}
 }
+
+type price struct{ float64 }
+
+func (price) GormDataType() string { return "decimal(10,2)" }
 
 type oneBlock struct{}
 

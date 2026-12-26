@@ -33,12 +33,12 @@ func Read(q *gorm.DB) (t Table, err error) {
 		}
 	}
 	t.Name = q.Statement.Table
-	if t.Columns, err = columnsOf(q, t.Name); err != nil || len(t.Columns) == 0 {
+	kinds, err := columnsOf(q, t.Name)
+	if err != nil || len(kinds) == 0 {
 		return t, err
 	}
-	withJSON, err := jsonColumns(q, t.Name)
-	if err != nil {
-		return t, err
+	for _, c := range kinds {
+		t.Columns = append(t.Columns, c.Name)
 	}
 	exact := "+%s" // or the driver of SQLite makes a time of what is a text
 	if isPostgres(q) {
@@ -67,7 +67,7 @@ func Read(q *gorm.DB) (t Table, err error) {
 				v = []byte{} // how SQLite reads an empty one: NULL is just nil
 			}
 			of := stored.Of
-			if slices.Contains(withJSON, t.Columns[i]) {
+			if strings.HasPrefix(kinds[i].Type, "json") {
 				of = stored.OfJSON
 			}
 			if row[i], err = of(v); err != nil {
@@ -81,28 +81,21 @@ func Read(q *gorm.DB) (t Table, err error) {
 
 func isPostgres(db *gorm.DB) bool { return db.Dialector.Name() == "postgres" }
 
+type column struct{ Name, Type string }
+
 // columnsOf returns the columns that one can write to, and none for a table that is not there.
-func columnsOf(db *gorm.DB, table string) (names []string, err error) {
+func columnsOf(db *gorm.DB, table string) (columns []column, err error) {
 	db = db.Session(&gorm.Session{NewDB: true})
-	query := "SELECT name FROM pragma_table_xinfo(?) WHERE hidden = 0"
+	query := "SELECT name, lower(type) AS type FROM pragma_table_xinfo(?) WHERE hidden = 0"
 	if isPostgres(db) {
-		query = "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(?) AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum"
+		query = "SELECT attname AS name, format_type(atttypid, NULL) AS type FROM pg_attribute " +
+			"WHERE attrelid = to_regclass(?) AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum"
 		table = db.Statement.Quote(table)
 	}
-	if err := db.Raw(query, table).Scan(&names).Error; err != nil {
+	if err := db.Raw(query, table).Scan(&columns).Error; err != nil {
 		return nil, fmt.Errorf("trash: listing the columns of %s: %w", table, err)
 	}
-	return names, nil
-}
-
-func jsonColumns(db *gorm.DB, table string) (names []string, err error) {
-	db = db.Session(&gorm.Session{NewDB: true})
-	query := "SELECT name FROM pragma_table_xinfo(?) WHERE type LIKE 'json%'"
-	if isPostgres(db) {
-		query = "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(?) AND atttypid IN ('jsonb'::regtype, 'json'::regtype)"
-		table = db.Statement.Quote(table)
-	}
-	return names, db.Raw(query, table).Scan(&names).Error
+	return columns, nil
 }
 
 // Write puts the rows back, without the columns that are gone by now. A row is called what, such as "page", and model is the
@@ -166,26 +159,22 @@ func (t Table) insert(tx *gorm.DB, end string) error {
 		return err
 	}
 	var kept []int
-	var names []string
+	var names, kinds []string
 	for i, name := range t.Columns {
-		if slices.Contains(now, name) {
-			kept, names = append(kept, i), append(names, tx.Statement.Quote(name))
+		if at := slices.IndexFunc(now, func(c column) bool { return c.Name == name }); at >= 0 {
+			kept, names, kinds = append(kept, i), append(names, tx.Statement.Quote(name)), append(kinds, now[at].Type)
 		}
 	}
 	if len(kept) == 0 {
 		return refusal.New("The table %s is not there any more, so this cannot be restored.", t.Name)
-	}
-	withJSON, err := jsonColumns(tx, t.Name)
-	if err != nil {
-		return err
 	}
 	into := "INSERT INTO " + tx.Statement.Quote(t.Name) + " (" + strings.Join(names, ", ") + ") VALUES "
 	row := "( ?" + strings.Repeat(", ?", len(kept)-1) + ")"           // without the space, GORM writes NULL for an empty []byte
 	for rows := range slices.Chunk(t.Rows, max(1, 1_000/len(kept))) { // SQLite is slow with more
 		var values []any
 		for _, r := range rows {
-			for _, i := range kept {
-				values = append(values, r[i].For(slices.Contains(withJSON, t.Columns[i])))
+			for at, i := range kept {
+				values = append(values, r[i].For(kinds[at]))
 			}
 		}
 		if err := tx.Exec(into+row+strings.Repeat(", "+row, len(rows)-1)+end, values...).Error; err != nil {

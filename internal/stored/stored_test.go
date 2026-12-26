@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"gorm.io/gorm/schema"
 
@@ -31,6 +32,9 @@ func TestAValueFitsItsField(t *testing.T) {
 	}{
 		{65, false, "Text", "65"}, {"65", false, "Number", 65}, {"65.5", false, "Price", 65.5}, {true, false, "Number", 1}, {"true", false, "Sold", true},
 		{"Saturday", false, "Number", nil},
+		{19.75, false, "Text", "19.75"}, {1e6, false, "Text", "1000000"}, {true, false, "Text", "true"},
+		{time.Date(2026, 3, 14, 0, 0, 0, 0, time.UTC), false, "Text", "2026-03-14"}, {time.Date(2026, 3, 14, 19, 30, 0, 0, time.UTC), false, "Text", "2026-03-14 19:30:00+00:00"},
+		{19.75, false, "Number", nil}, {"19.75", false, "Number", nil}, {3.0, false, "Number", 3}, {"3.00", false, "Number", 3}, {"0.00", false, "Number", 0}, {"3", false, "Price", 3.0},
 		{`"To be"`, false, "Body", `"\"To be\""`}, {"2026", false, "Body", `"2026"`}, {`{"items":[]}`, false, "Body", `{"items":[]}`},
 		{`"Fog"`, true, "Body", `"Fog"`}, {`"Fog"`, true, "Text", "Fog"}, {`{"items":[]}`, true, "Text", `{"items":[]}`},
 	} {

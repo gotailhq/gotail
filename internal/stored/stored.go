@@ -117,9 +117,17 @@ func OfJSON(v any) (Value, error) {
 	return value, err
 }
 
-// For returns the value for a column that has JSON, or for one that has not. A text that becomes JSON is one in quotes there,
-// even if it looks like a number, but blocks stay blocks.
-func (v Value) For(isJSON bool) any {
+// For returns the value for a column of that type. A text that becomes JSON is one in quotes there, even if it looks like a
+// number, but blocks stay blocks.
+func (v Value) For(kind string) any {
+	kind = strings.ToLower(kind)
+	if strings.Contains(kind, "int") {
+		return converted(v.forJSON(false), reflect.Int64)
+	}
+	return v.forJSON(strings.Contains(kind, "json"))
+}
+
+func (v Value) forJSON(isJSON bool) any {
 	switch {
 	case isJSON && v.Text != nil:
 		if first := strings.TrimLeft(*v.Text, " \t\r\n"); (strings.HasPrefix(first, "{") || strings.HasPrefix(first, "[")) && json.Valid([]byte(first)) {
@@ -149,38 +157,61 @@ func (v Value) SetOn(ctx context.Context, f *schema.Field, row reflect.Value) er
 	if f.Serializer != nil {
 		return f.Serializer.Scan(ctx, f, row, v.Any())
 	}
-	return f.Set(ctx, row, converted(v.For(IsJSON(f)), f.IndirectFieldType.Kind()))
+	value := converted(v.forJSON(IsJSON(f)), f.IndirectFieldType.Kind())
+	if n, isFloat := value.(float64); isFloat && isWhole(f.IndirectFieldType.Kind()) {
+		return fmt.Errorf("%v is no whole number", n) // GORM would cut it
+	}
+	return f.Set(ctx, row, value)
 }
 
-// converted makes of value what a database does when its column gets another type. GORM would take 65 for an A.
+func isWhole(kind reflect.Kind) bool { return kind >= reflect.Int && kind <= reflect.Uintptr }
+
+// converted makes of value what a database does when its column gets another type. GORM would take 65 for an A, and 19.75 for 20.
 func converted(value any, kind reflect.Kind) any {
-	isWhole := kind >= reflect.Int && kind <= reflect.Uintptr
 	switch x := value.(type) {
 	case int64:
 		if kind == reflect.String {
 			return strconv.FormatInt(x, 10)
 		}
+	case float64:
+		switch {
+		case kind == reflect.String:
+			return strconv.FormatFloat(x, 'f', -1, 64)
+		case isWhole(kind) && x == math.Trunc(x) && math.Abs(x) < 1<<53:
+			return int64(x)
+		}
 	case bool:
-		if isWhole && x {
+		switch {
+		case kind == reflect.String:
+			return strconv.FormatBool(x)
+		case isWhole(kind) && x:
 			return int64(1)
-		} else if isWhole {
+		case isWhole(kind):
 			return int64(0)
 		}
-	case string:
-		var n any
-		var err error
-		switch {
-		case isWhole:
-			n, err = strconv.ParseInt(x, 10, 64)
-		case kind == reflect.Float32, kind == reflect.Float64:
-			n, err = strconv.ParseFloat(x, 64)
-		case kind == reflect.Bool:
-			n, err = strconv.ParseBool(x)
-		default:
-			return x
+	case time.Time:
+		if kind == reflect.String && x.Equal(x.Truncate(24*time.Hour)) {
+			return x.Format(time.DateOnly)
+		} else if kind == reflect.String {
+			return x.Format("2006-01-02 15:04:05.999999-07:00")
 		}
-		if err == nil {
-			return n
+	case string:
+		switch {
+		case isWhole(kind):
+			if n, err := strconv.ParseInt(x, 10, 64); err == nil {
+				return n
+			}
+			if n, err := strconv.ParseFloat(x, 64); err == nil && n == math.Trunc(n) { // PostgreSQL has numbers like 3.00
+				return converted(n, kind)
+			}
+		case kind == reflect.Float32, kind == reflect.Float64:
+			if n, err := strconv.ParseFloat(x, 64); err == nil {
+				return n
+			}
+		case kind == reflect.Bool:
+			if b, err := strconv.ParseBool(x); err == nil {
+				return b
+			}
 		}
 	}
 	return value
