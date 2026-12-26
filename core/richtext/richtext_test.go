@@ -71,7 +71,7 @@ func library() context.Context {
 			if id != 5 {
 				return streamfield.Rendition{}, gone
 			}
-			return streamfield.Rendition{URL: "https://cdn.example/crane.jpg", Alt: `A "red" crane`}, nil
+			return streamfield.Rendition{URL: "https://cdn.example/crane.jpg", Alt: `A "red" crane`, Width: 80, Height: 60}, nil
 		},
 	})
 }
@@ -81,9 +81,10 @@ func TestReferencesBecomeAddresses(t *testing.T) {
 		`<p>See <a href="page:7">us</a>.</p>`:                      `<p>See <a href="/about &amp; co">us</a>.</p>`,
 		`<a href="page:7#team" title="Who">us</a>`:                 `<a href="/about &amp; co#team" title="Who">us</a>`,
 		`<a href="document:3">Times</a>`:                           `<a href="/media/times.pdf">Times</a>`,
-		`<img src="image:5">`:                                      `<img src="https://cdn.example/crane.jpg" alt="A &#34;red&#34; crane">`,
-		`<img src="image:5" alt="">`:                               `<img src="https://cdn.example/crane.jpg" alt="">`,
-		`<a href="image:5"><img src="image:5" alt="x"></a>`:        `<a href="https://cdn.example/crane.jpg"><img src="https://cdn.example/crane.jpg" alt="x"></a>`,
+		`<img src="image:5">`:                                      `<img src="https://cdn.example/crane.jpg" alt="A &#34;red&#34; crane" width="80" height="60">`,
+		`<img src="image:5" alt="">`:                               `<img src="https://cdn.example/crane.jpg" alt="" width="80" height="60">`,
+		`<img src="image:5" alt="" width="40">`:                    `<img src="https://cdn.example/crane.jpg" alt="" width="40">`,
+		`<a href="image:5"><img src="image:5" alt="x"></a>`:        `<a href="https://cdn.example/crane.jpg"><img src="https://cdn.example/crane.jpg" alt="x" width="80" height="60"></a>`,
 		`<p>a <a href="page:8">b <em>c</em></a> d</p>`:             `<p>a b <em>c</em> d</p>`,
 		`a<img src="image:9">b`:                                    `ab`,
 		`<a href="page:8">x</a><a href="/y">y</a>`:                 `x<a href="/y">y</a>`,

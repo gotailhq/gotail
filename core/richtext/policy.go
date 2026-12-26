@@ -104,19 +104,28 @@ func resolve(ctx context.Context, tok html.Token, raw string) (string, bool) {
 	if !ok {
 		return raw, true
 	}
-	url, alt := address(ctx, kind, id)
+	url, picture := address(ctx, kind, id)
 	if url == "" {
 		return "", false
 	}
 	tok.Attr[at].Val = url + rest
-	if tok.Data == "img" && !slices.ContainsFunc(tok.Attr, func(a html.Attribute) bool { return a.Key == "alt" }) {
-		tok.Attr = append(tok.Attr, html.Attribute{Key: "alt", Val: alt})
+	if tok.Data != "img" {
+		return tok.String(), true
+	}
+	has := func(key string) bool {
+		return slices.ContainsFunc(tok.Attr, func(a html.Attribute) bool { return a.Key == key })
+	}
+	if !has("alt") {
+		tok.Attr = append(tok.Attr, html.Attribute{Key: "alt", Val: picture.Alt})
+	}
+	if picture.Width > 0 && picture.Height > 0 && !has("width") && !has("height") { // or the text jumps when it is there
+		tok.Attr = append(tok.Attr, html.Attribute{Key: "width", Val: strconv.Itoa(picture.Width)}, html.Attribute{Key: "height", Val: strconv.Itoa(picture.Height)})
 	}
 	return tok.String(), true
 }
 
-// address returns nothing for what does not exist or is not online. alt is that of an image.
-func address(ctx context.Context, kind string, id uint) (url, alt string) {
+// address returns nothing for what does not exist or is not online. picture is that of an image.
+func address(ctx context.Context, kind string, id uint) (url string, picture streamfield.Rendition) {
 	r, err := streamfield.ResolversFrom(ctx), error(nil)
 	switch {
 	case kind == "page" && r.Page != nil:
@@ -124,12 +133,11 @@ func address(ctx context.Context, kind string, id uint) (url, alt string) {
 	case kind == "document" && r.Document != nil:
 		url, _, err = r.Document(ctx, id)
 	case kind == "image" && r.Media != nil:
-		var p streamfield.Rendition
-		p, err = r.Media(ctx, id, "")
-		url, alt = p.URL, p.Alt
+		picture, err = r.Media(ctx, id, "")
+		url = picture.URL
 	}
 	if err != nil {
-		return "", ""
+		return "", picture
 	}
-	return url, alt
+	return url, picture
 }
