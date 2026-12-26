@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"gotail.org/core/auth"
@@ -239,5 +241,73 @@ func TestSearchFindsWhatTheAccountMaySee(t *testing.T) {
 	_, out := doJSON(t, env, "GET", "/admin/api/search?q=harvest", env.editor, nil)
 	if rows := searchRows(t, out); len(rows) != 1 || !hasTitle(rows, "Harvest photo") {
 		t.Errorf("somebody who may only see images finds %v", rows)
+	}
+}
+
+func TestTheSearchOfOneSite(t *testing.T) {
+	env := newEnv(t)
+	ctx := context.Background()
+	store := page.NewStore(env.db)
+	root, err := store.EnsureAbstractRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	festival := &testPage{BasePage: page.BasePage{Title: "Festival tickets", Slug: "festival"}}
+	if err := store.CreatePage(ctx, root, festival); err != nil {
+		t.Fatal(err)
+	}
+	home := homePageID(t, env)
+	index := search.NewIndexer(store, search.NewSimpleBackend(env.db))
+	if err := index.Index(ctx,
+		search.Entry{Type: "test.TestPage", ID: home, Title: "Tickets", Page: true},
+		search.Entry{Type: "test.TestPage", ID: festival.ID, Title: "Festival tickets", Page: true},
+		search.Entry{Type: search.SnippetKey("test_authors"), ID: 3, Title: "Tickets by Ada"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	found := func(query string) string {
+		_, out := doJSON(t, env, "GET", "/admin/api/search?q=tickets"+query, env.admin, nil)
+		var rows []string
+		for _, row := range searchRows(t, out) {
+			rows = append(rows, fmt.Sprintf("%v@%v", row["title"], row["site"]))
+		}
+		slices.Sort(rows)
+		return strings.Join(rows, ", ")
+	}
+	sites := func(session string) any {
+		_, out := doJSON(t, env, "GET", "/admin/api/me", session, nil)
+		return out["sites"]
+	}
+	const all = "Festival tickets@<nil>, Tickets by Ada@<nil>, Tickets@<nil>"
+	first := ask(t, env, "POST", "/admin/api/sites", map[string]string{"hostname": "harbour.example", "root_page": fmt.Sprint(home)})["id"]
+	if got := found(""); got != all || len(sites(env.admin).([]any)) != 0 {
+		t.Errorf("with one site the search finds %s, and there is a choice of %v", got, sites(env.admin))
+	}
+	ask(t, env, "POST", "/admin/api/sites", map[string]string{"hostname": "www.harbour.example", "root_page": fmt.Sprint(home)})
+	if got := found(""); got != all || len(sites(env.admin).([]any)) != 0 {
+		t.Errorf("with two names for one site the search finds %s, and there is a choice of %v", got, sites(env.admin))
+	}
+
+	second := ask(t, env, "POST", "/admin/api/sites", map[string]string{"hostname": "festival.example", "site_name": "Festival", "root_page": fmt.Sprint(festival.ID)})["id"]
+	for query, want := range map[string]string{
+		"":                           "Festival tickets@Festival, Tickets by Ada@<nil>, Tickets@harbour.example",
+		"&site=99":                   "Festival tickets@Festival, Tickets by Ada@<nil>, Tickets@harbour.example",
+		fmt.Sprint("&site=", first):  "Tickets by Ada@<nil>, Tickets@harbour.example",
+		fmt.Sprint("&site=", second): "Festival tickets@Festival, Tickets by Ada@<nil>",
+	} {
+		if got := found(query); got != want {
+			t.Errorf("%q finds %s, want %s", query, got, want)
+		}
+	}
+	if got, want := fmt.Sprint(sites(env.admin)), fmt.Sprintf("[map[id:%v name:harbour.example] map[id:%v name:Festival]]", first, second); got != want {
+		t.Errorf("the choice is %s, want %s", got, want)
+	}
+	ask(t, env, "PUT", fmt.Sprint("/admin/api/sites/", first), map[string]string{"hostname": "harbour.example", "site_name": "Festival", "root_page": fmt.Sprint(home)})
+	if got, want := fmt.Sprint(sites(env.admin)), fmt.Sprintf("[map[id:%v name:harbour.example] map[id:%v name:festival.example]]", first, second); got != want {
+		t.Errorf("with one name for two sites the choice is %s, want %s", got, want)
+	}
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermSnippetView)
+	if got := sites(env.editor).([]any); len(got) != 0 {
+		t.Errorf("somebody who may not see pages can choose from %v", got)
 	}
 }

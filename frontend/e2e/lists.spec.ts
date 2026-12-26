@@ -137,3 +137,49 @@ test("on a phone every value of a list has its label", async ({ page, cms }) => 
   const labels = await values.evaluateAll((all) => all.map((td) => `${getComputedStyle(td, "::before").content} ${td.textContent}`));
   expect(labels).toEqual(['"Type" Article', '"Address" ', '"Status" Draft'].map((label, i) => (i === 1 ? expect.stringContaining(label) : label)));
 });
+
+test.describe("several sites", () => {
+  test.use({ siteFlags: ["-base-url", "http://localhost"] });
+
+  test("the search has a choice of the site as soon as there are two of them", async ({ page, cms }) => {
+    await cms.page({ title: "Tickets for the ferry" }, "2");
+    const other = await cms.page({ title: "Festival" }, "1");
+    await cms.page({ title: "Tickets for the festival" }, other.split("/").at(-1));
+    await page.goto("./settings/sites/new");
+    const box = page.getByRole("dialog", { name: "Search" });
+    const search = async () => {
+      await page.getByRole("button", { name: "Search all content" }).click();
+      await box.getByRole("searchbox").fill("tickets");
+      await expect(box.getByRole("listbox").getByRole("button")).toHaveCount(2);
+    };
+    const noChoice = async () => {
+      await search();
+      await expect(box.getByRole("button", { name: /Site/ })).toHaveCount(0);
+      await box.getByRole("button", { name: "Close search" }).click();
+      await expect(box).toHaveCount(0);
+    };
+    await noChoice();
+
+    // Another name for the same pages is no other site.
+    await page.getByRole("textbox", { name: "Hostname" }).fill("www.localhost");
+    await page.getByRole("button", { name: "Create site" }).click();
+    await expect(page.getByText("Site saved")).toBeVisible();
+    await noChoice();
+
+    await page.goto("./settings/sites/new");
+    await page.getByRole("textbox", { name: "Hostname" }).fill("festival.localhost");
+    await page.getByRole("textbox", { name: "Site name" }).fill("Festival");
+    await page.getByRole("button", { name: /Change page|Choose page/ }).click();
+    const chooser = page.getByRole("dialog", { name: /page/i });
+    await chooser.getByText("Festival", { exact: true }).click();
+    await chooser.getByRole("button", { name: /Select page|Change page/ }).click();
+    await page.getByRole("button", { name: "Create site" }).click();
+    await expect(page.getByText("Site saved")).toBeVisible();
+    await search();
+    await box.getByRole("button", { name: /Site/ }).click();
+    await page.getByRole("option", { name: "Festival" }).click();
+    await expect(box.getByRole("listbox").getByRole("button")).toHaveText([/Tickets for the festival.*Festival/]);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Tickets for the festival");
+  });
+});

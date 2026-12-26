@@ -11,7 +11,7 @@ export function SiteFormPage() {
     noun: "site",
     perm: PERM.settingsEdit,
     saved: () => "Site saved",
-    invalidates: ["/sites", "/pages"],
+    invalidates: ["/sites", "/pages", "/me"],
     next: id ? undefined : (made) => `/settings/sites/${made.id}`,
   });
   const title = id ? record.data?.fields.find((f) => f.name === "hostname")?.value || "Site" : "New site";

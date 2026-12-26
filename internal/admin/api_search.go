@@ -3,6 +3,7 @@ package admin
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,9 +32,12 @@ type searchResult struct {
 	// Live is a page's publish state, and always true for other types.
 	Live    bool   `json:"live"`
 	Snippet string `json:"snippet,omitempty"`
+	// Site is the name of a page's site, if there are several.
+	Site string `json:"site,omitempty"`
 }
 
-// apiSearch answers the search box. Every account may search, but only what it may see.
+// apiSearch answers the search box. Every account may search, but only what it may see. ?site=
+// leaves out the pages of other sites.
 func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	q, types := strings.TrimSpace(r.URL.Query().Get("q")), s.searchableTypes(r)
 	if q == "" || len(types) == 0 {
@@ -46,14 +50,23 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 			limit = min(n, searchMaxLimit)
 		}
 	}
-	hits, err := s.Search.Search(r.Context(), q, search.SearchOptions{ContentTypes: types, Limit: limit, Fuzzy: true})
+	sites, err := s.Pages.SiteTrees(r.Context())
+	if err != nil {
+		s.fail(w, r, "reading the sites", err)
+		return
+	}
+	opts := search.SearchOptions{ContentTypes: types, Limit: limit, Fuzzy: true}
+	if i := slices.IndexFunc(sites, func(site page.SiteTree) bool { return site.ID == parseID(r.URL.Query().Get("site")) }); i >= 0 {
+		opts.Site = sites[i]
+	}
+	hits, err := s.Search.Search(r.Context(), q, opts)
 	if err != nil {
 		s.fail(w, r, "search failed", err)
 		return
 	}
-	out := make([]searchResult, 0, len(hits))
+	names, out := siteNames(sites), make([]searchResult, 0, len(hits))
 	for _, hit := range hits {
-		out = append(out, searchResult{
+		row := searchResult{
 			Type:      hit.ContentType,
 			TypeLabel: hit.TypeLabel,
 			ID:        hit.ID,
@@ -61,9 +74,28 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 			URL:       resultRoute(hit),
 			Live:      hit.Live || !hit.Page,
 			Snippet:   hit.Snippet,
-		})
+		}
+		if len(sites) > 1 {
+			row.Site = names[hit.Site.ID]
+		}
+		out = append(out, row)
 	}
 	writeJSON(w, http.StatusOK, H{"q": q, "count": len(out), "results": out})
+}
+
+// siteNames says what the sites are called, by ID. Sites that share a name go by their address.
+func siteNames(sites []page.SiteTree) map[uint]string {
+	used, names := map[string]int{}, make(map[uint]string, len(sites))
+	for _, site := range sites {
+		used[site.SiteName]++
+	}
+	for _, site := range sites {
+		names[site.ID] = site.SiteName
+		if site.SiteName == "" || used[site.SiteName] > 1 {
+			names[site.ID] = site.Hostname
+		}
+	}
+	return names
 }
 
 // searchableTypes lists the kinds of content that the account may see and that have a screen.

@@ -150,9 +150,28 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 		},
 		"site_name":       s.SiteName,
 		"has_pages":       page.AnyPageType(),
+		"sites":           s.sitesToChoose(r),
 		"trash_days":      s.trashDays(),
 		"max_upload_size": max(s.Media.MaxUploadSize(), 0), // 0 means no limit
 	})
+}
+
+type siteChoice struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
+// sitesToChoose is empty for a single site, so that nothing in the admin asks for it.
+func (s *Server) sitesToChoose(r *http.Request) []siteChoice {
+	sites, err := s.Pages.SiteTrees(r.Context())
+	if err != nil || len(sites) < 2 || !s.can(r, rbac.PermPageView) {
+		return []siteChoice{}
+	}
+	choices, names := make([]siteChoice, len(sites)), siteNames(sites)
+	for i, site := range sites {
+		choices[i] = siteChoice{ID: site.ID, Name: names[site.ID]}
+	}
+	return choices
 }
 
 // accountOf returns the parts of the account that the session does not carry.

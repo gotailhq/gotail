@@ -1,9 +1,11 @@
 // Global search: a modal over /search, opened from the sidebar or with Ctrl/Cmd+K.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Chip, Modal, Spinner } from "@heroui/react";
+import { Chip, Modal, Select, Spinner } from "@heroui/react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "./api";
+import { useAuth } from "./auth";
+import { SelectList } from "./form-layout";
 import { useLatest } from "./hooks";
 import { useApiQuery } from "./query";
 import { SearchIcon } from "./icons";
@@ -20,15 +22,20 @@ type SearchResult = {
   // false marks a draft page; other types are always true.
   live?: boolean;
   snippet: string;
+  site?: string; // of a page, if there are several
 };
 
 type SearchResponse = { q: string; count: number; results: SearchResult[] };
 
 const SEARCH_DEBOUNCE_MS = 250;
 const RESULT_LIMIT = 20;
+const ALL = "all";
 
 function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const nav = useNavigate();
+  const { sites } = useAuth();
+  const [chosen, setChosen] = useState(ALL); // it stays when the box is opened again
+  const site = sites.some(({ id }) => String(id) === chosen) ? chosen : ALL;
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [active, setActive] = useState(-1);
@@ -41,10 +48,11 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
     setActive(-1);
   }, [open]);
 
-  // A frame later, because the modal focuses its close button first.
+  // A frame later, because the modal focuses its close button first, and the list of sites its own.
+  const focus = () => requestAnimationFrame(() => bodyRef.current?.querySelector("input")?.focus());
   useEffect(() => {
     if (!open) return;
-    const raf = requestAnimationFrame(() => bodyRef.current?.querySelector("input")?.focus());
+    const raf = focus();
     return () => cancelAnimationFrame(raf);
   }, [open]);
 
@@ -54,7 +62,7 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
     return () => clearTimeout(t);
   }, [wanted]);
 
-  const path = `/search?q=${encodeURIComponent(q)}&limit=${RESULT_LIMIT}`;
+  const path = `/search?q=${encodeURIComponent(q)}&limit=${RESULT_LIMIT}${site === ALL ? "" : `&site=${site}`}`;
   const { data, error, isPending } = useApiQuery<SearchResponse>(path, {
     enabled: !!q,
   });
@@ -93,8 +101,13 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
       <Modal.Backdrop>
         <Modal.Container placement="center" size="lg">
           <Modal.Dialog>
-            <Modal.Header>
+            <Modal.Header className="flex-row items-center gap-3">
               <Modal.Heading>Search</Modal.Heading>
+              {sites.length > 0 && (
+                <Select aria-label="Site" className="w-56 min-w-0" value={site} onChange={(next) => setChosen(String(next))} onOpenChange={(isOpen) => !isOpen && focus()}>
+                  <SelectList options={[{ value: ALL, label: "All sites" }, ...sites.map(({ id, name }) => ({ value: String(id), label: name }))]} />
+                </Select>
+              )}
               <Modal.CloseTrigger aria-label="Close search" />
             </Modal.Header>
 
@@ -138,7 +151,10 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
                           </Chip>
                         )}
                       </span>
-                      <span className="block truncate text-xs text-muted">{r.type_label}</span>
+                      <span className="block truncate text-xs text-muted">
+                        {r.type_label}
+                        {r.site && ` · ${r.site}`}
+                      </span>
                       {r.snippet && <span className="block text-xs text-muted line-clamp-2">{r.snippet}</span>}
                     </button>
                   ))

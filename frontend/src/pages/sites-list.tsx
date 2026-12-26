@@ -20,7 +20,7 @@ export function SitesListPage() {
   async function remove(site: SiteRow) {
     await api.del(`/sites/${site.id}`);
     toast("ok", "Site deleted");
-    await invalidateApi("/sites", "/pages", "/redirects"); // their addresses change
+    await invalidateApi("/sites", "/pages", "/redirects", "/me"); // their addresses change
   }
 
   const newSite = (

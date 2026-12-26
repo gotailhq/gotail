@@ -170,6 +170,7 @@ func main() {
 	templates := flag.Bool("templates", false, "give the articles a template")
 	restless := flag.Bool("restless", false, "and one that does a lot by itself")
 	previewURL := flag.String("preview-url", "", "let a front end at this address show them")
+	baseURL := flag.String("base-url", "", "the address of the first site, which others need")
 	flag.Parse()
 	dir, err := os.MkdirTemp("", "gotail-uitest-")
 	check(err)
@@ -187,6 +188,7 @@ func main() {
 	}
 	app, err := gotail.New(gotail.Config{
 		Embed:        fstest.MapFS{"templates/article.html": {Data: []byte(articleHTML)}, "templates/restless.html": {Data: []byte(restlessHTML)}},
+		BaseURL:      *baseURL,
 		PreviewURL:   *previewURL,
 		AdminName:    name,
 		AdminLogo:    logo,
