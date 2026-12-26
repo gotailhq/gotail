@@ -265,10 +265,10 @@ func (n *numberInstance) Validate() error {
 		return fmt.Errorf("%v is not a number", n.Value)
 	}
 	if n.Params.Min != nil && f < *n.Params.Min {
-		return fmt.Errorf("the minimum is %g", *n.Params.Min)
+		return fmt.Errorf("the minimum is %s", strconv.FormatFloat(*n.Params.Min, 'f', -1, 64))
 	}
 	if n.Params.Max != nil && f > *n.Params.Max {
-		return fmt.Errorf("the maximum is %g", *n.Params.Max)
+		return fmt.Errorf("the maximum is %s", strconv.FormatFloat(*n.Params.Max, 'f', -1, 64))
 	}
 	return nil
 }

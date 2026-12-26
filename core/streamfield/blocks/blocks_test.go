@@ -731,6 +731,7 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 	allowed := []streamfield.Block{
 		blocks.CharBlock{MaxLength: 3}, blocks.EmailBlock{}, blocks.IntegerBlock{}, blocks.BooleanBlock{}, blocks.EmbedBlock{},
 		blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Max: blocks.F64(5)}),
+		blocks.RegisterNumberBlock("number.budget", blocks.NumberFloat, blocks.NumberParams{Min: blocks.F64(0.00001), Max: blocks.F64(2500000)}),
 		blocks.RegisterStructBlock("struct.event", blocks.StructField{Name: "starts_on", Block: blocks.DateBlock{}}),
 		blocks.RegisterStreamBlock("stream.links", blocks.URLBlock{}),
 	}
@@ -741,6 +742,8 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 		{"boolean", `"maybe"`, "block 2 (Boolean): the value is of the wrong kind"},
 		{"embed", `""`, "block 2 (Embed): the URL is empty"},
 		{"number.rating", `6`, "block 2 (Rating): the maximum is 5"},
+		{"number.budget", `3000000`, "block 2 (Budget): the maximum is 2500000"},
+		{"number.budget", `0`, "block 2 (Budget): the minimum is 0.00001"},
 		{"number.rating", `2.5`, "block 2 (Rating): 2.5 is not a whole number"},
 		{"struct.event", `{"starts_on":"soon"}`, "block 2 (Event): Starts on: “soon” is not a date such as 2026-01-31"},
 		{"stream.links", `{"items":[{"type":"url","value":"news"}]}`, "block 2 (Links): block 1 (URL): “news” is not a URL such as https://example.com or a path such as /news"},
