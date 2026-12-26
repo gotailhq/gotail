@@ -113,7 +113,7 @@ export function MediaListPage() {
                       aria-label={`Alt text for ${img.title}`}
                       onBlur={(e) => void saveAlt(img, e.target.value)}
                       placeholder="Describe the image"
-                      className={`w-full min-w-40 @max-[640px]:min-w-0 rounded-md border bg-field px-2 py-1 text-sm text-foreground outline-none placeholder:text-field-placeholder focus:ring-2 focus:ring-focus ${
+                      className={`w-full min-w-40 @max-[40rem]:min-w-0 rounded-md border bg-field px-2 py-1 text-sm text-foreground outline-none placeholder:text-field-placeholder focus:ring-2 focus:ring-focus ${
                         img.alt_text ? "border-border" : "border-warning"
                       }`}
                     />
@@ -148,7 +148,7 @@ function ImageGrid({ images, error, nothing, actions }: { images?: MediaImage[];
             <span className="block truncate px-3 pt-2.5 text-sm font-medium">{img.title}</span>
           </Link>
           <div className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
-            <span className="min-w-0 truncate text-xs text-muted">{img.alt_text ? `${img.width}×${img.height}` : <span className="text-warning-soft-foreground">No alt text</span>}</span>
+            <span className="min-w-0 text-xs text-muted">{img.alt_text ? `${img.width}×${img.height}` : <span className="text-warning-soft-foreground">No alt text</span>}</span>
             <span className="flex shrink-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0">{actions(img)}</span>
           </div>
         </li>

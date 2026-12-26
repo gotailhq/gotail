@@ -298,7 +298,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
                 onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
               >
                 <Tick>
-                  <span className="hidden text-xs font-medium text-muted @max-[640px]:inline">Select all</span>
+                  <span className="hidden text-xs font-medium text-muted @max-[40rem]:inline">Select all</span>
                 </Tick>
               </Checkbox>
             ),

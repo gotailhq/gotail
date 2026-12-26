@@ -124,6 +124,11 @@ html {
   text-wrap: balance;
 }
 
+/* HeroUI says 40px here, and cuts the + off when the browser has larger letters. */
+.number-field__group:has([slot="decrement"]):has([slot="increment"]) {
+  grid-template-columns: 2.5rem 1fr 2.5rem;
+}
+
 /* 24 pixels at least, for an unsteady hand and a big finger. */
 .toast__close-button,
 .search-field__clear-button {
@@ -337,7 +342,7 @@ body {
 .item-list {
   container-type: inline-size;
 }
-@container (width < 640px) {
+@container (width < 40rem) {
   .item-list :is(table, thead, thead tr, thead th) {
     display: block;
   }

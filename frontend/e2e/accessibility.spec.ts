@@ -111,6 +111,20 @@ test("a message does not lie on a question that has no room beside it", async ({
   expect(levels[0]).toBeLessThan(levels[1]);
 });
 
+test("with larger letters a number keeps both of its buttons, and a list has room for its words", async ({ page, cms }) => {
+  const story = await cms.page({ title: "Fog" }, "2");
+  const larger = () => page.addStyleTag({ content: "html { font-size: 200% }" }); // as the setting of a browser does
+  await page.goto(`.${story}`);
+  await larger();
+  const group = page.locator(".number-field__group").first();
+  const edges = await group.evaluate((e) => [e, e.querySelector("[slot=increment]")!].map((x) => x.getBoundingClientRect().right));
+  expect(edges[1]).toBeLessThanOrEqual(edges[0]);
+  await page.goto("./pages?section=2");
+  await expect(page.getByRole("link", { name: "Fog", exact: true })).toBeVisible();
+  await larger();
+  await expect(page.getByRole("columnheader", { name: "Address" })).toBeHidden(); // each row is an item, with the label beside the value
+});
+
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
   await cms.image();
   await page.emulateMedia({ forcedColors: "active" });
