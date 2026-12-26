@@ -133,6 +133,16 @@ docker compose exec -T postgres pg_dump -U gotail > new.sql && mv new.sql backup
 
 When it fails, the file from last night is still there. Save the folder `media` as well. But a copy of the folder `postgres` is no backup, because the database writes into it all the time.
 
+To bring it back, the database has to be empty first. Stop your program, make a new database in place of the old one, and put your pictures back into `data/media` before you start it again:
+
+```sh
+docker compose stop app
+docker compose exec -T postgres dropdb -U gotail gotail
+docker compose exec -T postgres createdb -U gotail gotail
+docker compose exec -T postgres psql -U gotail -q < backup.sql
+docker compose start app
+```
+
 ## Save it every night {data-for="ancestors"}
 
 ```sh
@@ -140,3 +150,13 @@ sudo -u postgres pg_dump gotail > new.sql && mv new.sql backup.sql
 ```
 
 When it fails, the file from last night is still there. Save the folder `media` as well, or wherever your pictures are.
+
+To bring it back, the database has to be empty first. Stop your program, make a new database in place of the old one, and put your pictures back before you start it again:
+
+```sh
+sudo systemctl stop YOUR_PROJECT
+sudo -u postgres dropdb gotail
+sudo -u postgres createdb -O gotail gotail
+sudo -u postgres psql -q gotail < backup.sql
+sudo systemctl start YOUR_PROJECT
+```
