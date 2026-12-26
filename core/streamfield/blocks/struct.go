@@ -151,11 +151,26 @@ func (s *structInstance) Validate() error {
 		if !ok || len(raw) == 0 || string(raw) == "null" {
 			continue
 		}
-		if err := streamfield.ValidatePayload(f.Block, raw); err != nil {
+		if err := streamfield.ValidatePayload(f.Block, raw); err != nil && !isBlank(f.Block, raw) {
 			return fmt.Errorf("%s: %w", humanize(f.Name), err)
 		}
 	}
 	return nil
+}
+
+// isBlank reports whether nobody has filled in a block that is pointless without a content. As a
+// field it may stay empty like all the others.
+func isBlank(declared streamfield.Block, raw json.RawMessage) bool {
+	b, _ := streamfield.Decode(declared, raw)
+	switch b := b.(type) {
+	case *EmbedBlock:
+		return b.URL == ""
+	case *RegexBlock:
+		return b.Value == ""
+	case *BlockQuoteBlock:
+		return *b == BlockQuoteBlock{}
+	}
+	return false
 }
 
 func (s *structInstance) KeepValid() {
@@ -176,7 +191,7 @@ func (s *structInstance) RenderPublic(ctx context.Context) (template.HTML, error
 	var failed []error
 	for _, f := range s.fields {
 		b, err := streamfield.Decode(f.Block, s.vals[f.Name])
-		if _, flag := b.(*BooleanBlock); err == nil && !flag {
+		if _, flag := b.(*BooleanBlock); err == nil && !flag && !isBlank(f.Block, s.vals[f.Name]) {
 			var shown template.HTML
 			if shown, err = streamfield.Render(ctx, b); shown != "" {
 				fmt.Fprintf(&out, `<div class="%s">%s</div>`, html.EscapeString(f.Name), shown)

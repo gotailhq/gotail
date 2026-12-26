@@ -157,7 +157,7 @@ One entry of a snippet type of yours. `{{.}}` is that entry: `{{.Name}}`. Inside
 
 `blocks.RegisterStructBlock("fact_box", blocks.StructField{Name: "title", Block: blocks.CharBlock{}}, ...)`
 
-A small form of its own. The template gets every field by its name: `{{.title}}`. `Default` gives a field a value to start with.
+A small form of its own. The template gets every field by its name: `{{.title}}`. Each of them may stay empty. `Default` gives a field a value to start with.
 
 ![A title, a text and a switch in one block.](pictures/blocks/struct.webp)
 

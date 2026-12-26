@@ -208,6 +208,9 @@ func (b URLBlock) Validate() error {
 }
 
 func (b URLBlock) RenderPublic(_ context.Context) (template.HTML, error) {
+	if b.Value == "" {
+		return "", nil
+	}
 	return template.HTML(fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(b.Value), html.EscapeString(b.Value))), nil
 }
 

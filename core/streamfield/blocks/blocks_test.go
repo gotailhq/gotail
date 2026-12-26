@@ -726,6 +726,34 @@ func TestRegexBlocks(t *testing.T) {
 	}
 }
 
+func TestTheFieldsOfAStructMayStayEmpty(t *testing.T) {
+	setup(t)
+	chapter := blocks.RegisterStructBlock("chapter",
+		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
+		blocks.StructField{Name: "film", Block: blocks.EmbedBlock{}},
+		blocks.StructField{Name: "ship", Block: blocks.RegisterRegexBlock("ship", "[A-Z]{2}-[0-9]{4}", "")},
+		blocks.StructField{Name: "quote", Block: blocks.BlockQuoteBlock{}},
+		blocks.StructField{Name: "more", Block: blocks.URLBlock{}},
+	)
+	// As the form of a new block has them.
+	untouched := json.RawMessage(`{"title":"One","film":"","ship":"","quote":{"content":"","citation":""},"more":""}`)
+	b, err := streamfield.Decode(chapter, untouched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Validate(); err != nil {
+		t.Errorf("only a title: %v", err)
+	}
+	if out, err := b.RenderPublic(context.Background()); err != nil || out != `<div class="chapter"><div class="title">One</div></div>` {
+		t.Errorf("only a title is %s, %v", out, err)
+	}
+	for _, wrong := range []string{`{"film":"soon"}`, `{"ship":"HP"}`, `{"quote":{"content":"","citation":"Ada"}}`} {
+		if err := streamfield.ValidatePayload(chapter, json.RawMessage(wrong)); err == nil {
+			t.Errorf("%s is accepted", wrong)
+		}
+	}
+}
+
 func TestErrorsAreWrittenForEditors(t *testing.T) {
 	setup(t)
 	allowed := []streamfield.Block{
