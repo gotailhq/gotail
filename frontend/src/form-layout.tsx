@@ -5,7 +5,7 @@ import { Card, Checkbox, ListBox, Select } from "@heroui/react";
 import { createPortal } from "react-dom";
 import { IconAction } from "./buttons";
 import { count } from "./format";
-import type { Failure } from "./hooks";
+import { useSettled, type Failure } from "./hooks";
 import { ChevronRightIcon, CloseIcon, WarningIcon } from "./icons";
 import { Title } from "./ui";
 
@@ -136,13 +136,22 @@ export function BarNotice({ isError = false, children, action }: { isError?: boo
   );
 }
 
-export function LengthHint({ text, max = 0 }: { text: string; max?: number }) {
+// LengthHint describes the control of a text. It is said again when somebody pauses, and not after every letter.
+export function LengthHint({ id, text, max }: { id: string; text: string; max: number }) {
   const left = max - [...text].length;
-  if (!max || left > max / 5) return null;
+  const words = left > max / 5 ? "" : left < 0 ? `${count(-left, "character")} too many` : `${count(left, "character")} left`;
+  const said = useSettled(words);
   return (
-    <span className={`mt-1 block text-xs ${left < 0 ? "text-danger-soft-foreground" : "text-muted"}`}>
-      {left < 0 ? `${count(-left, "character")} too many` : `${count(left, "character")} left`}
-    </span>
+    <>
+      {words && (
+        <span id={id} aria-hidden="true" className={`mt-1 block text-xs ${left < 0 ? "text-danger-soft-foreground" : "text-muted"}`}>
+          {words}
+        </span>
+      )}
+      <span role="status" className="sr-only">
+        {said}
+      </span>
+    </>
   );
 }
 

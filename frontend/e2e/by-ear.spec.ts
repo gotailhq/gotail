@@ -1,6 +1,6 @@
 // What a screen reader says of a screen, for people who do not see it: names, descriptions, and what is told by itself.
 import type { Page } from "@playwright/test";
-import { expect, saveDraft, saveKey, test } from "./site";
+import { expect, parts, saveDraft, saveKey, test } from "./site";
 
 const headline = (page: Page) => page.getByRole("textbox", { name: "Headline" });
 
@@ -36,4 +36,20 @@ test("a dialog says more than its title when it opens", async ({ page, context, 
   await headline(page).focus();
   await saveKey(page);
   await expect(page.getByRole("dialog", { name: "You have been signed out" })).toHaveAccessibleDescription(/What you have typed is still here/);
+});
+
+test("a field says how much room is left in it", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "a".repeat(190) }) })}`);
+  const text = page.getByRole("textbox", { name: "Char" });
+  const said = page.getByRole("listitem").filter({ has: text }).getByRole("status");
+  await expect(text).toHaveAccessibleDescription("10 characters left");
+  await text.press("End");
+  await text.pressSequentially("bcd");
+  await expect(text).toHaveAccessibleDescription("7 characters left");
+  await expect(said).toHaveText("7 characters left");
+  await text.fill("a".repeat(202));
+  await expect(said).toHaveText("2 characters too many");
+  await text.fill("Short");
+  await expect(said).toHaveText("");
+  await expect(text).toHaveAccessibleDescription("");
 });

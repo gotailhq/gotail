@@ -11,6 +11,16 @@ export function useLatest<T>(value: T) {
   return ref;
 }
 
+// useSettled follows a value once it has stayed the same for a second.
+export function useSettled<T>(value: T): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), 1000);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
 // afterPaint runs next once the browser has drawn what is changing now.
 export function afterPaint(next: () => void) {
   let isDone = false;

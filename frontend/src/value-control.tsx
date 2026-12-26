@@ -52,6 +52,7 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
       className="w-full"
       name={name}
       aria-label={title}
+      aria-describedby={limits.max_length ? id : undefined}
       type={kind === "email" || kind === "url" || kind === "password" ? kind : "text"}
       value={text}
       onChange={(typed) => onChange(isDecimal && usesComma() ? typed.replace(",", ".") : typed)}
@@ -65,7 +66,7 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
         <Input inputMode={isDecimal ? "decimal" : undefined} autoComplete={kind === "password" ? "new-password" : "off"} />
       )}
       {help}
-      <LengthHint text={text} max={limits.max_length} />
+      {!!limits.max_length && <LengthHint id={id} text={text} max={limits.max_length} />}
     </TextField>
   );
 }

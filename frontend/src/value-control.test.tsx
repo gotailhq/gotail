@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { BlockEditor } from "./blocks/block-editor";
@@ -51,4 +51,21 @@ it("a choice can be taken back", async () => {
   await userEvent.click(screen.getByRole("button", { name: /Day/ }));
   await userEvent.click(screen.getByRole("option", { name: "— Choose —" }));
   expect(onChange).toHaveBeenLastCalledWith("");
+});
+
+it("the room that is left is said when somebody pauses, and not after every letter", () => {
+  vi.useFakeTimers();
+  const view = { type: "char", label: "Name", kind: "text", max_length: 10 };
+  const { rerender } = render(<BlockEditor view={view} value="harbour" onChange={() => {}} />);
+  const type = (value: string, pause: number) => {
+    rerender(<BlockEditor view={view} value={value} onChange={() => {}} />);
+    act(() => void vi.advanceTimersByTime(pause));
+  };
+  type("harbours", 200);
+  type("harbours,", 200);
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveAccessibleDescription("1 character left");
+  type("harbours,", 1000);
+  expect(screen.getByRole("status")).toHaveTextContent("1 character left");
+  vi.useRealTimers();
 });
