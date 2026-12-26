@@ -654,6 +654,39 @@ func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 	}
 }
 
+func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	facts := blocks.RegisterStructBlock("facts", blocks.StructField{Name: "text", Block: blocks.CharBlock{}})
+	longreadBlocks = []streamfield.Block{facts, blocks.RegisterPageChooser("page_chooser.show", &longread{})}
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"longread.html":     `{{.Body.HTML}}`,
+		"blocks/facts.html": `{{.text}}`,
+	}, &longread{})
+	draft, broken := &longread{BasePage: page.BasePage{Title: "Draft", Slug: "draft"}}, &longread{}
+	if err := project.Pages().CreatePage(context.Background(), project.home, draft); err != nil {
+		t.Fatal(err)
+	}
+	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"page_chooser.show","value":%d}]}`, draft.ID)
+	if err := json.Unmarshal([]byte(items), &broken.Body); err != nil {
+		t.Fatal(err)
+	}
+	project.publish(project.home, "broken", broken)
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	project.visit("/broken")
+	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
+	if len(lines) != 3 {
+		t.Errorf("the log has %d lines, want one for each block", len(lines))
+	}
+	for _, line := range lines {
+		if !strings.Contains(line, fmt.Sprintf("page=%d", broken.ID)) {
+			t.Errorf("the log does not say on which page: %s", line)
+		}
+	}
+}
+
 type contact struct {
 	page.BasePage `gorm:"embedded"`
 	Thanks        string `json:"thanks"`

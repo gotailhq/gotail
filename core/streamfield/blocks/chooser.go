@@ -196,9 +196,9 @@ func (p *pageChooserInstance) accepts(ctx context.Context) (bool, error) {
 	case err != nil:
 		return false, err
 	case !live:
-		return refuse(p.typeID, "page #%d, which is not published", p.PageID)
+		return refuse(ctx, p.typeID, "page #%d, which is not published", p.PageID)
 	case !slices.Contains(p.types, contentType):
-		return refuse(p.typeID, "page #%d of type %q, which it does not allow (%s)", p.PageID, contentType, strings.Join(p.types, ", "))
+		return refuse(ctx, p.typeID, "page #%d of type %q, which it does not allow (%s)", p.PageID, contentType, strings.Join(p.types, ", "))
 	}
 	return true, nil
 }
@@ -312,14 +312,14 @@ func acceptsFile(ctx context.Context, typeID, what string, id uint, allowed []st
 		return false, err
 	}
 	if !slices.Contains(allowed, streamfield.CanonicalExt(ext)) {
-		return refuse(typeID, "%s #%d (%s), which it does not allow (%s)", what, id, ext, strings.Join(allowed, ", "))
+		return refuse(ctx, typeID, "%s #%d (%s), which it does not allow (%s)", what, id, ext, strings.Join(allowed, ", "))
 	}
 	return true, nil
 }
 
 // refuse logs why nothing is shown. It is no error: one stale reference does not fail the page.
-func refuse(typeID, reason string, args ...any) (bool, error) {
-	logs.Default().Error("gotail: streamfield: nothing rendered", "block", typeID, "reason", fmt.Sprintf(reason, args...))
+func refuse(ctx context.Context, typeID, reason string, args ...any) (bool, error) {
+	logs.For(ctx).Error("gotail: streamfield: nothing rendered", "block", typeID, "reason", fmt.Sprintf(reason, args...))
 	return false, nil
 }
 

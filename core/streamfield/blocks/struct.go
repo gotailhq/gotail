@@ -222,7 +222,7 @@ func (s *structInstance) TemplateData(ctx context.Context) (any, error) {
 		}
 		value, failed := streamfield.Data(ctx, b)
 		if err = errors.Join(err, failed); err != nil {
-			logs.Default().Error("gotail: streamfield: a field left out", "in", s.typeID, "field", f.Name, "error", err)
+			logs.For(ctx).Error("gotail: streamfield: a field left out", "in", s.typeID, "field", f.Name, "error", err)
 		}
 		if ref, ok := b.(*snippetRefInstance); ok && value == nil {
 			value = snippet.Empty(ref.Table) // so that {{.author.Name}} prints nothing

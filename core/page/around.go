@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/together"
 )
 
@@ -139,7 +140,7 @@ func Showing(ctx context.Context, id uint) context.Context {
 		stop(fmt.Errorf("page %d would be shown inside itself", id))
 		return ctx
 	}
-	return context.WithValue(ctx, showing{}, append(slices.Clone(outer), id))
+	return context.WithValue(logs.About(ctx, "page", id), showing{}, append(slices.Clone(outer), id))
 }
 
 func showOn(ctx context.Context, pages []PageInterface) {

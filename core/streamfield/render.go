@@ -131,7 +131,7 @@ func (s Schema[T]) HTML() (out template.HTML) {
 		out, err = s.RenderPublic(ctx)
 	}
 	if err != nil {
-		logs.Default().Error("gotail: streamfield: blocks left out", "error", err)
+		logs.For(ctx).Error("gotail: streamfield: blocks left out", "error", err)
 	}
 	return out
 }

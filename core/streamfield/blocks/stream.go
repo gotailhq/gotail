@@ -77,7 +77,7 @@ func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error
 func (s *streamInstance) TemplateData(ctx context.Context) (any, error) {
 	out, err := s.RenderPublic(ctx)
 	if err != nil {
-		logs.Default().Error("gotail: streamfield: blocks left out", "in", s.typeID, "error", err)
+		logs.For(ctx).Error("gotail: streamfield: blocks left out", "in", s.typeID, "error", err)
 	}
 	return out, nil
 }
