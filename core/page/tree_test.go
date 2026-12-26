@@ -99,6 +99,24 @@ func TestCreatePageEnforcesTreeConstraints(t *testing.T) {
 	}
 }
 
+func TestACopyOfAPageIsADraftOfItsOwn(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	news := mustCreate(t, s, root, "news")
+	mustCreate(t, s, news.GetBasePage(), "below")
+	if err := s.Publish(ctx, news); err != nil {
+		t.Fatal(err)
+	}
+	again := section(t, s.GetMaterialized, news.ID)
+	again.ID, again.Slug = 0, "again"
+	if err := s.CreatePage(ctx, root, again); err != nil {
+		t.Fatal(err)
+	}
+	if got := section(t, s.GetMaterialized, again.ID); got.Live || got.NumChild != 0 || got.FirstPublishedAt != nil || got.LastPublishedAt != nil {
+		t.Errorf("the copy is online: %v since %v, with %d pages below it", got.Live, got.FirstPublishedAt, got.NumChild)
+	}
+}
+
 func TestMovePageRewritesSubtree(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()

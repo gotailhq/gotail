@@ -39,7 +39,7 @@ func (s *Store) EnsureAbstractRoot(ctx context.Context) (*BasePage, error) {
 	return &p, nil
 }
 
-// CreatePage inserts p under parent, as its last child.
+// CreatePage inserts p under parent, as its last child and as a draft.
 func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterface) error {
 	if !fits(p, parent.ContentType) {
 		return refusePlace(p.ContentType(), parent)
@@ -49,6 +49,10 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	base.Path = parent.Path.ChildPath(base.Slug)
 	base.Depth = parent.Depth + 1
 	base.ContentType = p.ContentType()
+	base.NumChild, base.LatestRevisionID, base.HasUnpublishedChanges = 0, nil, false
+	if base.Live { // p is a copy of a page that is online
+		base.Live, base.FirstPublishedAt, base.LastPublishedAt = false, nil, nil
+	}
 
 	// The hook may fill in the title or the slug, so both are checked after it.
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
