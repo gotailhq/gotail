@@ -390,6 +390,9 @@ func TestAPointerMakesAFieldOptional(t *testing.T) {
 			}
 		}
 	}
+	if _, out := doJSON(t, env, "POST", url, env.admin, map[string]string{"copies": "0", "picture": "1"}); out["error"] != "Text, File and By are required." || fmt.Sprint(out["fields"]) != "[text file by]" {
+		t.Errorf("with three fields empty: %v", out)
+	}
 	if w, _ := doJSON(t, env, "POST", url, env.admin, values); w.Code != http.StatusCreated {
 		t.Fatalf("a poster with all that has to be there: %d %s", w.Code, w.Body)
 	}

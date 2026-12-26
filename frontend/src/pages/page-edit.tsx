@@ -62,7 +62,6 @@ export function PageEditPage() {
   // The tab strip, and the scroll position before a tab switch.
   const strip = useRef<HTMLDivElement>(null);
   const wasAt = useRef<number | null>(null);
-  const [blamedTab, setBlamedTab] = useState("");
 
   // A shorter tab can clamp the scroll position and leave the tab strip above the screen.
   // Scroll back to it only then: an unchanged position means no clamp.
@@ -142,7 +141,6 @@ export function PageEditPage() {
     failure.clear();
     try {
       say("Draft saved", await saveDraft());
-      setBlamedTab("");
       await invalidateApi("/pages");
     } catch (err) {
       refused("Failed to save the draft")(err);
@@ -163,7 +161,6 @@ export function PageEditPage() {
       const answer = await send(run, isAboutContent);
       const goesLive = ["publish", "approve", "schedule"].includes(path);
       say(done, goesLive ? undefined : unscheduled ?? answer.unscheduled, path !== "send-back");
-      setBlamedTab("");
     } catch (err) {
       if (unscheduled) say("Draft saved", unscheduled);
       throw err;
@@ -199,7 +196,6 @@ export function PageEditPage() {
       ({ unscheduled } = await send(() => api.post<{ unscheduled?: string }>(`/pages/${id}/discard?version=${discarding}`)));
       form.discard();
       setCompared(undefined);
-      setBlamedTab("");
     } catch (err) {
       if (err instanceof Asked) return;
       throw err;
@@ -252,7 +248,6 @@ export function PageEditPage() {
 
   function openBlamedTab(names: string[]) {
     const tab = tabs.find((t) => t.fields.some((f) => names.includes(f.name)));
-    setBlamedTab(tab?.name ?? "");
     if (tab) showTab(tab.name);
   }
 
@@ -312,7 +307,7 @@ export function PageEditPage() {
             {tabs.map((tab) => (
               <Tabs.Tab key={tab.name} id={tab.name}>
                 {tab.name}
-                {blamedTab === tab.name && (
+                {tab.fields.some((f) => failure.of(f.name)) && (
                   <span className="text-danger-soft-foreground" title="Needs attention">
                     <span aria-hidden="true"> ●</span>
                     <span className="sr-only">, needs attention</span>

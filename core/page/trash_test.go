@@ -257,7 +257,7 @@ func TestAPageWithoutItsParentNeedsANewPlace(t *testing.T) {
 
 	_, err := s.RestorePage(ctx, e.ID, nil, true)
 	var refused *refusal.Error
-	if !errors.As(err, &refused) || refused.Field != "parent" {
+	if !errors.As(err, &refused) || !slices.Equal(refused.Fields, []string{"parent"}) {
 		t.Errorf("without its parent: %v", err)
 	}
 	if _, err := s.RestorePage(ctx, e.ID, root, true); err == nil || !strings.Contains(err.Error(), "cannot be at the top level") {

@@ -34,11 +34,15 @@ func bindForm(model any, vals map[string]string, reserved map[string]bool, parti
 	if err := setFields(model, vals, reserved); err != nil {
 		return err
 	}
+	var names, labels []string
 	for _, f := range required {
 		name := formfield.Name(f)
 		if _, sent := vals[name]; (sent || !partial) && formfield.Missing(f, v.FieldByIndex(f.Index)) {
-			return refusal.On(name, "%s is required.", formfield.Label(f))
+			names, labels = append(names, name), append(labels, formfield.Label(f))
 		}
+	}
+	if len(names) > 0 {
+		return refusal.Missing(names, labels)
 	}
 	return nil
 }

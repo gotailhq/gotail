@@ -115,6 +115,7 @@ it("the reason of a refusal stands above the buttons, and the refused field gets
   await user.click(within(reason).getByRole("button", { name: "Dismiss" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(summary).not.toHaveAccessibleDescription();
+  expect(screen.getByRole("tab", { name: "Promote" })).toBeInTheDocument();
 });
 
 for (const [kind, role, name] of [["number", "textbox", "Rating"], ["datetime", "spinbutton", /^month/], ["image", "button", "Choose image"]] as const) {

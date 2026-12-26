@@ -1,23 +1,36 @@
 // Package refusal marks errors that are written for the people who use the admin.
 package refusal
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Error says in whole sentences why something was refused.
 type Error struct {
-	Field string // the form field to blame, if any
-	Taken bool   // something else has the value already
-	text  string
+	Fields []string // the form fields to blame, if any
+	Taken  bool     // something else has the value already
+	text   string
 }
 
 func (e *Error) Error() string { return e.text }
 
-func New(format string, args ...any) error { return On("", format, args...) }
+func New(format string, args ...any) error { return &Error{text: fmt.Sprintf(format, args...)} }
 
 func On(field, format string, args ...any) error {
-	return &Error{Field: field, text: fmt.Sprintf(format, args...)}
+	return &Error{Fields: []string{field}, text: fmt.Sprintf(format, args...)}
 }
 
 func Taken(field, format string, args ...any) error {
-	return &Error{Field: field, Taken: true, text: fmt.Sprintf(format, args...)}
+	return &Error{Fields: []string{field}, Taken: true, text: fmt.Sprintf(format, args...)}
+}
+
+// Missing is for required fields that are empty, with the names and the labels of all of them.
+func Missing(fields, labels []string) error {
+	last, are := len(labels)-1, " is"
+	text := labels[last]
+	if last > 0 {
+		text, are = strings.Join(labels[:last], ", ")+" and "+text, " are"
+	}
+	return &Error{Fields: fields, text: text + are + " required."}
 }

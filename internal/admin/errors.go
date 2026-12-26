@@ -35,9 +35,9 @@ func (s *Server) unavailable(w http.ResponseWriter, r *http.Request, err error) 
 }
 
 func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
-	status, text, field := s.explain(r, "saving", err)
-	if field != "" {
-		apiFieldError(w, status, text, field)
+	status, text, fields := s.explain(r, "saving", err)
+	if len(fields) > 0 {
+		apiFieldError(w, status, text, fields...)
 		return
 	}
 	apiError(w, status, text)
@@ -51,38 +51,38 @@ func (s *Server) loadError(w http.ResponseWriter, r *http.Request, err error, wh
 	s.fail(w, r, "loading "+what, err)
 }
 
-// explain returns what to tell an editor about err, and the form field to blame, if any. An
+// explain returns what to tell an editor about err, and the form fields to blame, if any. An
 // error that was not written for editors is logged.
-func (s *Server) explain(r *http.Request, doing string, err error) (status int, text, field string) {
-	if status, text, field = reasonOf(err); status > 0 {
-		return status, text, field
+func (s *Server) explain(r *http.Request, doing string, err error) (status int, text string, fields []string) {
+	if status, text, fields = reasonOf(err); status > 0 {
+		return status, text, fields
 	}
 	s.logFailure(r, doing, err)
 	if status, text = s.refusedByDatabase(r.Method, err); status > 0 {
-		return status, text, ""
+		return status, text, nil
 	}
-	return http.StatusInternalServerError, serverFailure, ""
+	return http.StatusInternalServerError, serverFailure, nil
 }
 
 // reasonOf is what an error says to editors, or 0 when it was not written for them.
-func reasonOf(err error) (status int, text, field string) {
+func reasonOf(err error) (status int, text string, fields []string) {
 	var ofHook *hooks.Refusal
 	var refused *refusal.Error
 	switch {
 	case errors.As(err, &ofHook):
-		return http.StatusUnprocessableEntity, ofHook.Error(), ""
+		return http.StatusUnprocessableEntity, ofHook.Error(), nil
 	case errors.As(err, &refused) && refused.Taken:
-		return http.StatusConflict, refused.Error(), refused.Field
+		return http.StatusConflict, refused.Error(), refused.Fields
 	case errors.As(err, &refused):
-		return http.StatusBadRequest, refused.Error(), refused.Field
+		return http.StatusBadRequest, refused.Error(), refused.Fields
 	case errors.Is(err, errOutdated):
-		return http.StatusPreconditionFailed, "This has changed since you opened it. Please look at it again.", ""
+		return http.StatusPreconditionFailed, "This has changed since you opened it. Please look at it again.", nil
 	case errors.Is(err, page.ErrUnknownType):
-		return http.StatusBadRequest, "The project no longer has the type of this page. It can only be moved or deleted.", ""
+		return http.StatusBadRequest, "The project no longer has the type of this page. It can only be moved or deleted.", nil
 	case notFound(err):
-		return http.StatusNotFound, "This no longer exists: it may have been deleted in the meantime.", ""
+		return http.StatusNotFound, "This no longer exists: it may have been deleted in the meantime.", nil
 	}
-	return 0, "", ""
+	return 0, "", nil
 }
 
 func (s *Server) refusedByDatabase(method string, err error) (status int, text string) {
