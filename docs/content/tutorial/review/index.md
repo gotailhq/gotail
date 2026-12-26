@@ -52,9 +52,9 @@ The last 50 saves of a page are in its **History**. Compare two of them, or brin
 
 ## Get something back
 
-Whatever somebody deletes goes to the trash bin first: a page with everything below it, a snippet, a picture, a document. **Undo** in the message brings it back at once. Later you find it in **Settings**, under **Trash bin**. **Restore** puts it back where it was, and a story that was online is online again.
+Pages, snippets, pictures and documents go to the trash bin when somebody deletes them, a page with everything below it. **Undo** in the message brings them back at once. Later, press **Trash bin** above the list, and then **Restore**. Everything goes back to where it was, and a story that was online is online again.
 
-After 30 days it is gone for good. You can [change that](../../reference/configuration.md#trashretentiondays), or [do without a trash bin](../../reference/configuration.md#disabletrash).
+After 30 days they are gone for good. You can [change that](../../reference/configuration.md#trashretentiondays), or [do without a trash bin](../../reference/configuration.md#disabletrash).
 
 ## What you have now
 

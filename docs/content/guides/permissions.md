@@ -45,6 +45,8 @@ A **superuser** is outside of all this and may do everything. Your first account
 | `settings:view`, `settings:edit` | Open the settings, or change them |
 | `audit:view` | Read the audit log |
 
+Whoever may delete something also sees it in the trash bin, and may restore it. A page goes online again only if they may publish.
+
 Whoever may approve pages may not approve their own. And nobody can give away a permission they don't have.
 
 ## Add one of your own

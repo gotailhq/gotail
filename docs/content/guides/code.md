@@ -204,8 +204,6 @@ err := app.Pages().DeletePage(ctx, story.GetBasePage(), true)
 
 `app.Media().Delete` and `app.Media().DeleteDocument` do the same for a picture and a document. What you delete with GORM is gone at once.
 
-If rows in a table of yours hang on a page with `ON DELETE CASCADE`, they go to the trash bin and come back together with it. With `ON DELETE SET NULL` they stay, and lose the page for good.
-
 Snippets and settings have no such rules, so there you use GORM for everything. Afterwards, `app.ReloadSite()` shows the change to visitors at once, otherwise it takes up to a minute. And `app.Search().IndexSnippet(ctx, "authors", author.ID)` lets the search find an author that is new.
 
 ## Notice a change

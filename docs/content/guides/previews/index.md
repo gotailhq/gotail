@@ -29,7 +29,7 @@ You have nothing to do for it: every page type with a template has the button. H
 
 A link ends
 
-- **when the page is published.** Nobody can find out with an old link what comes next.
+- **when the page is published, or its draft discarded.** Nobody can find out with an old link what comes next.
 - **a day after your last edit**, or after you have copied it.
 
 Then **Copy link** gives you a new one. Search engines are asked to leave these addresses alone, and no cache keeps the page.
