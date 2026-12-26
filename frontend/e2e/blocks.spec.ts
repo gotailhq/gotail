@@ -141,6 +141,30 @@ test("a block is out of the form the moment it is removed", async ({ page, cms }
   expect(await values(cms, path)).toEqual(["two"]);
 });
 
+test("a removed block comes back to its place, unless nobody has written in it", async ({ page, cms }) => {
+  const path = await cms.page({ parts: parts(char("one"), char("two"), char("three")) });
+  await page.goto(`.${path}`);
+  await cards(page).nth(1).getByRole("button", { name: "Remove block" }).click();
+  await expect(cards(page)).toHaveCount(2);
+  await cards(page).first().getByRole("textbox").fill("first");
+  await page.getByText("Undo", { exact: true }).click();
+  await expect(cards(page)).toHaveCount(3);
+  await saveDraft(page);
+  expect(await values(cms, path)).toEqual(["first", "two", "three"]);
+
+  await page.getByRole("button", { name: "Add block" }).click();
+  await cards(page).last().getByRole("button", { name: "Remove block" }).click();
+  await expect(cards(page)).toHaveCount(3);
+  await expect(page.getByText("Block removed")).toHaveCount(0);
+
+  // The offer goes with the page.
+  await cards(page).last().getByRole("button", { name: "Remove block" }).click();
+  await expect(page.getByText("Block removed")).toBeVisible();
+  await saveDraft(page);
+  await page.getByRole("link", { name: "Images" }).click();
+  await expect(page.getByText("Block removed")).toHaveCount(0);
+});
+
 test("a new text can be written in at once, also when its editor is still loading", async ({ page, cms }) => {
   const path = await cms.page();
   const go = await holdAnswers(page, "**/editor.js");

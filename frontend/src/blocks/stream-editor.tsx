@@ -1,6 +1,6 @@
 // The list of blocks of a stream field: adding, moving, dragging and removing them.
 
-import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Button, Header, ListBox, Select } from "@heroui/react";
 import { BlockEditor } from "./block-editor";
 import { initialBlockValue, type StreamItem, textOf } from "./streamfield";
@@ -10,6 +10,7 @@ import { useLatest } from "../hooks";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { originsOf } from "../mergeblocks";
 import { EASE, moved, reduceMotion, useSorting } from "../sorting";
+import { toast } from "../toast";
 import type { BlockView } from "../types";
 
 const EXIT_MS = 160;
@@ -106,10 +107,24 @@ export function StreamEditor({
     requestAnimationFrame(focus);
   };
 
+  const offer = useRef<() => void>(undefined); // takes away the last message with an Undo
+  useEffect(() => () => offer.current?.(), []);
+
   const removeAt = (uid: number) => {
     if (!reduceMotion) fadeOutCopyOf(sorting.items.get(uid)!);
+    const at = uidsRef.current.indexOf(uid);
+    const item = itemsRef.current[at];
     sorting.remember();
-    send(itemsRef.current.filter((_, i) => uidsRef.current[i] !== uid), uidsRef.current.filter((x) => x !== uid));
+    send(itemsRef.current.filter((_, i) => i !== at), uidsRef.current.filter((x) => x !== uid));
+    const view = allowed.find((b) => b.type === item.type);
+    if (view && textOf(item.value) === textOf(initialBlockValue(view))) return;
+    const putInto = <T,>(list: T[], one: T) => [...list.slice(0, at), one, ...list.slice(at)];
+    const undo = () => {
+      sorting.remember();
+      send(putInto(itemsRef.current, item), putInto(uidsRef.current, uid));
+    };
+    offer.current?.();
+    offer.current = toast("ok", "Block removed", { action: { label: "Undo", run: undo } });
   };
 
   const move = (uid: number, by: number) => {
