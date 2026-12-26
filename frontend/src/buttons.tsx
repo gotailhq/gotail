@@ -1,7 +1,7 @@
 // Buttons and links: to another screen, to the site, and round ones with only an icon. What leads somewhere is a link,
 // also when it looks like a button: it can be opened in a new tab, and a screen reader says that it leads away.
 
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { Button, buttonVariants, Focusable, Tooltip } from "@heroui/react";
 import { Link } from "react-router-dom";
 
@@ -119,6 +119,39 @@ export function ExternalLink({
     <a href={href} {...NEW_TAB} className={className} title={title}>
       {children}
     </a>
+  );
+}
+
+const hideFromScreenReader = (name: HTMLElement | null) => name?.setAttribute("aria-hidden", "true"); // it has said it with the button
+
+// NameAtKeyboard shows the title of the button or link that the keyboard is on. The browser shows it to a mouse only, and
+// many buttons are nothing but an icon.
+export function NameAtKeyboard() {
+  const [at, setAt] = useState<HTMLElement>();
+  useEffect(() => {
+    const look = ({ target }: FocusEvent) => {
+      const el = target as HTMLElement;
+      setAt(el.matches("button:focus-visible, a:focus-visible") ? el : undefined);
+    };
+    const hide = () => setAt(undefined);
+    const press = (e: KeyboardEvent) => e.key === "Escape" && hide();
+    document.addEventListener("focusin", look);
+    document.addEventListener("focusout", hide);
+    document.addEventListener("keydown", press, true);
+    return () => {
+      document.removeEventListener("focusin", look);
+      document.removeEventListener("focusout", hide);
+      document.removeEventListener("keydown", press, true);
+    };
+  }, []);
+  const title = at && (at.title || at.parentElement!.title);
+  if (!title || at.innerText?.trim() === title || at.closest("[data-own-keyboard]")) return null; // one can read it already
+  return (
+    <Tooltip isOpen>
+      <Tooltip.Content ref={hideFromScreenReader} triggerRef={{ current: at }}>
+        {title}
+      </Tooltip.Content>
+    </Tooltip>
   );
 }
 

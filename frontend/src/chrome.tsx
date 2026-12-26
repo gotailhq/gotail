@@ -7,6 +7,7 @@ import { Button } from "@heroui/react";
 import { useIsFetching } from "@tanstack/react-query";
 import { useAuth } from "./auth";
 import { mark, name as brandName } from "./brand";
+import { NameAtKeyboard } from "./buttons";
 import { useScreenWatch } from "./extension-hosts";
 import { ActionBarSlotContext, SidePanelSlotContext } from "./form-layout";
 import { useLate } from "./hooks";
@@ -94,6 +95,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen bg-background">
       <SignInAgain />
+      <NameAtKeyboard />
       <ScrollRestoration getKey={scrollKey} />
       <Loading />
       <div className="sr-only rounded-md bg-surface text-sm shadow focus-within:not-sr-only focus-within:absolute focus-within:top-3 focus-within:left-3 focus-within:z-[60]">

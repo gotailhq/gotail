@@ -332,3 +332,18 @@ test("the focal point says which keys move it to whoever has reached it with the
   await expect(page.getByRole("slider", { name: "Focal point" })).toBeFocused();
   await expect(hint).toHaveCSS("position", "static");
 });
+
+test("an icon shows its name to the keyboard as well", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  await page.getByRole("textbox", { name: "Body" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Home");
+  const name = page.locator(".tooltip");
+  await expect(name).toHaveText("Heading 2");
+  await page.keyboard.press("ArrowRight");
+  await expect(name).toHaveText("Heading 3");
+  await page.keyboard.press("Escape");
+  await expect(name).toHaveCount(0);
+  await page.getByRole("button", { name: "Save draft" }).press("Tab");
+  await expect(name).toHaveCount(0); // it has its words on it
+});
