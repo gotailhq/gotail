@@ -106,14 +106,26 @@ export function NumberControl({
   );
 }
 
+// Where a comma is before the decimals, the field ignores a point, and 1.5 would become 15. In German
+// and others it stands between the thousands, so there it stays.
+function commaForPoint(e: InputEvent) {
+  const example = (12345.6).toLocaleString();
+  if (!e.data?.includes(".") || example.includes(".") || !example.includes(",")) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  document.execCommand("insertText", false, e.data.replaceAll(".", ","));
+}
+
 // TypedNumber tells about every key. The field itself passes on a number when it loses the focus.
 function TypedNumber({ text, number, onType }: { text: string; number: number; onType: (text: string, number: number) => void }) {
   const isTyping = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current!.addEventListener("beforeinput", commaForPoint, true), []);
   useEffect(() => {
     if (isTyping.current) onType(text, number);
     isTyping.current = false;
   }, [text]);
-  return <NumberField.Input onInput={() => (isTyping.current = true)} />;
+  return <NumberField.Input ref={input} onInput={() => (isTyping.current = true)} />;
 }
 
 export function DateControl({

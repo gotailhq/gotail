@@ -276,6 +276,21 @@ for (const [name, label, typed] of [
   });
 }
 
+for (const locale of ["uk-UA", "fr-FR"]) {
+  test.describe(locale, () => {
+    test.use({ locale });
+    test("a point is as good as a comma where it means nothing else", async ({ page, cms }) => {
+      const path = await cms.page();
+      await page.goto(`.${path}`);
+      await number(page, "Price").clear();
+      await number(page, "Price").pressSequentially("-12.5");
+      await expect(number(page, "Price")).toHaveValue("-12,5");
+      await saveDraft(page);
+      expect(await cms.field(path, "price")).toBe("-12.5");
+    });
+  });
+}
+
 test("a whole number takes no decimals", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
   const rating = number(page, "Rating");
