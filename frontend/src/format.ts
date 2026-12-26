@@ -127,10 +127,8 @@ export function titleFromFile(title: string, file: File | null, before: File | n
   return title.trim() && title !== nameOf(before) ? title : nameOf(file);
 }
 
-export function extOf(url: string): string {
-  const i = url.lastIndexOf(".");
-  return i > 0 ? url.slice(i + 1).toUpperCase() : "";
-}
+// extOf is the type of a stored file, from its address.
+export const extOf = (url: string): string => /\.([^./]+)$/.exec(url.split("?")[0])?.[1].toUpperCase() ?? "File";
 
 export function fileSize(bytes: number): string {
   if (!bytes) return "—";

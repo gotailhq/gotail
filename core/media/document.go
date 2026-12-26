@@ -66,7 +66,7 @@ func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) 
 	}
 	title, filename := storable(info.Title), baseName(strings.TrimSpace(storable(info.DownloadFilename)))
 	ext := strings.ToLower(filepath.Ext(filename))
-	if !safeExt(ext) {
+	if ext != "" && !safeExt(ext) {
 		ext = ".bin"
 	}
 	mime, known := documentMimes[ext]

@@ -102,7 +102,8 @@ func TestDownloadNames(t *testing.T) {
 		{"Report", "Annual Report.pdf", "Annual Report.pdf"},
 		{"Report", "Annual Report.PDF", "Annual Report.PDF"},
 		{"Звіт", "Звіт 2025.pdf", "Звіт 2025.pdf"},
-		{"Say \"hi\"", "", "Say \"hi\".bin"},
+		{"Read me", "README", "README"},
+		{"Say \"hi\"", "", "Say \"hi\""},
 	} {
 		doc, err := store.UploadDocument(ctx, media.Document{Title: tc.title, DownloadFilename: tc.filename}, strings.NewReader("x"))
 		if err != nil {

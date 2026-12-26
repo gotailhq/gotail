@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   daysLeft,
+  extOf,
   fileSize,
   formatDateTime,
   formatMoment,
@@ -159,6 +160,16 @@ describe("the title of an upload", () => {
   ])("%s", (_, title, now, before, want) => {
     expect(titleFromFile(title, now, before)).toBe(want);
   });
+});
+
+it.each([
+  ["/media/documents/menu.pdf", "PDF"],
+  ["/media/documents/readme", "File"],
+  ["https://files.example/documents/readme", "File"],
+  ["https://files.example/documents/readme?key=a.b", "File"],
+  ["https://files.example/documents/menu.pdf?until=12.30&key=a/b.c", "PDF"],
+])("the type of %s is %s", (address, type) => {
+  expect(extOf(address)).toBe(type);
 });
 
 it.each([
