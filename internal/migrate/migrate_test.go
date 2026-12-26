@@ -16,6 +16,25 @@ import (
 	"gotail.org/internal/testutil"
 )
 
+// The lock is a transaction that waits, and a server may end one that waits for long.
+func TestALongStartKeepsItsLock(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if db.Dialector.Name() != "postgres" {
+		t.Skip("SQLite has no such limit")
+	}
+	if err := db.Exec("DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET idle_in_transaction_session_timeout = 100', current_database()); END $$").Error; err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxIdleConns(0) // a new connection has the limit
+	if err := migrate.OneAtATime(db, func() error { time.Sleep(300 * time.Millisecond); return nil }); err != nil {
+		t.Error(err)
+	}
+}
+
 type event struct {
 	ID    uint
 	Day   time.Time  `gotail:"date"`

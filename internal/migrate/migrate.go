@@ -22,6 +22,9 @@ func OneAtATime(db *gorm.DB, fn func() error) error {
 		return fn()
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SET LOCAL idle_in_transaction_session_timeout = 0").Error; err != nil { // the work is done beside it
+			return err
+		}
 		quiet := tx.Session(&gorm.Session{Logger: logger.Discard}) // waiting is no slow query
 		if err := quiet.Exec("SELECT pg_advisory_xact_lock(?)", startLock).Error; err != nil {
 			return err
