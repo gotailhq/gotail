@@ -63,16 +63,16 @@ export function NumberControl({
   const num = value == null || value === "" ? NaN : Number(value);
   // While somebody types, the input goes on with the number from before: with a new one it would
   // tidy up what is not finished, and "12." would lose its point.
-  const [typed, setTyped] = useState<{ number: number; before: number }>();
+  const [typed, setTyped] = useState<{ number: number; read: number; before: number }>();
   const before = typed && Object.is(typed.number, num) ? typed.before : num;
   const whole = Number.isInteger(step) && (Number.isNaN(before) || Number.isInteger(before));
   const pass = (n: number) => onChange(Number.isFinite(n) ? n : null);
-  const type = (text: string, number: number) => {
+  const type = (text: string, read: number) => {
+    const number = (!whole && withDecimals(text)) || read;
     // "-" is none yet, and "-0" is a plain 0: a form that has it as a text knows no other.
     const next = text === "" || !Number.isNaN(number) ? number + 0 : before;
-    if (Object.is(next, num)) return;
-    setTyped({ number: next, before });
-    pass(next);
+    setTyped({ number: next, read, before });
+    if (!Object.is(next, num)) pass(next);
   };
   return (
     <NumberField.Root
@@ -88,13 +88,13 @@ export function NumberControl({
       value={before}
       onChange={(n) => {
         setTyped(undefined);
-        pass(n);
+        pass(typed && Object.is(n, typed.read) ? typed.number : n);
       }}
     >
       {({ state }) => (
         <>
           {label}
-          <NumberField.Group>
+          <NumberField.Group onBlur={() => setTyped(undefined)}>
             <NumberField.DecrementButton />
             <TypedNumber text={state.inputValue} number={state.numberValue} onType={type} />
             <NumberField.IncrementButton />
@@ -106,11 +106,22 @@ export function NumberControl({
   );
 }
 
-// Where a comma is before the decimals, the field ignores a point, and 1.5 would become 15. In German
-// and others it stands between the thousands, so there it stays.
+const signs = () => Object.fromEntries(new Intl.NumberFormat().formatToParts(12345.6).map(({ type, value }) => [type, value]));
+
+// withDecimals reads "1,5" in an English browser and "1.5" in a German one, where the field sees 15: that sign stands
+// between the thousands there. It is what somebody means who is used to the other one. "1,500" stays as it is.
+function withDecimals(text: string): number | undefined {
+  const { group = "", decimal } = signs();
+  const [, sign, before, decimals] = /^(-?)(\d+)[.,](\d\d?|\d{4,})$/.exec(text) ?? [];
+  if (!before || text.includes(decimal) || !text.includes(group)) return undefined;
+  return Number(`${sign}${before}.${decimals}`);
+}
+
+// Where a comma is before the decimals and no point between the thousands, the field ignores a point, and 1.5 would
+// become 15.
 function commaForPoint(e: InputEvent) {
-  const example = (12345.6).toLocaleString();
-  if (!e.data?.includes(".") || example.includes(".") || !example.includes(",")) return;
+  const { group, decimal } = signs();
+  if (!e.data?.includes(".") || group === "." || decimal !== ",") return;
   e.preventDefault();
   e.stopImmediatePropagation();
   document.execCommand("insertText", false, e.data.replaceAll(".", ","));

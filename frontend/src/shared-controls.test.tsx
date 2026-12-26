@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Label } from "@heroui/react";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { DateControl, DateRangeControl, NumberControl, ZoneControl } from "./shared-controls";
@@ -41,6 +41,26 @@ test("what is not a number yet leaves the one from before", async () => {
   await user.tab();
   expect(input.value).toBe("10");
   expect(passed.at(-1)).toBe(10);
+});
+
+test.each([
+  ["1,5", 1.5, "1.5"],
+  ["12,50", 12.5, "12.5"],
+  ["-0,25", -0.25, "-0.25"],
+  ["1,500", 1500, "1,500"],
+  ["1,500.5", 1500.5, "1,500.5"],
+])("%s is %d in an English browser", async (text, number, shown) => {
+  for (const start of [10, 15]) {
+    const { input, passed } = open(start);
+    const user = userEvent.setup();
+    await user.clear(input);
+    await user.type(input, text);
+    expect(passed.at(-1)).toBe(number);
+    await user.tab();
+    expect(passed.at(-1)).toBe(number);
+    expect(input.value).toBe(shown);
+    cleanup();
+  }
 });
 
 test("a number just below zero keeps its sign", async () => {
