@@ -16,7 +16,7 @@ import (
 	"gotail.org/internal/refusal"
 )
 
-// MaxImagePixels is the largest image accepted, width times height. A small file can
+// MaxImagePixels is the largest image accepted or made, width times height. A small file can
 // describe a huge picture, and decoding it takes up to 4 bytes of memory a pixel.
 const MaxImagePixels = 128_000_000
 

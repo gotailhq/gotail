@@ -153,6 +153,9 @@ func applyFilters(src image.Image, filters []Filter, focalX, focalY *int) (image
 		if to == fr {
 			continue
 		}
+		if to.w*to.h > MaxImagePixels {
+			return nil, fmt.Errorf("media: a copy of %.0fx%.0f would have more than %d million pixels", to.w, to.h, MaxImagePixels/1_000_000)
+		}
 		dst := image.NewRGBA(image.Rect(0, 0, int(to.w), int(to.h)))
 		from := image.Rect(int(kept.x), int(kept.y), int(kept.x+kept.w), int(kept.y+kept.h)).Add(img.Bounds().Min)
 		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, from, xdraw.Src, nil)

@@ -157,6 +157,17 @@ func TestAnImageWithTooManyPixelsIsRefused(t *testing.T) {
 	}
 }
 
+func TestACopyWithTooManyPixelsIsNotMade(t *testing.T) {
+	store, _ := newURLStore(t)
+	line, err := store.UploadImage(t.Context(), media.Image{Title: "line"}, bytes.NewReader(rampPNG(t, 1, 4000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.MakeRendition(t.Context(), line.ID, "width-800"); err == nil || !strings.Contains(err.Error(), "800x3200000") {
+		t.Errorf("error = %v, want one that names the size", err)
+	}
+}
+
 func TestALowerUploadLimitDoesNotTouchStoredImages(t *testing.T) {
 	store, _ := newURLStore(t)
 	ctx := context.Background()
