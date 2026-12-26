@@ -101,6 +101,15 @@ func TestARestoredSectionIsWhatItWas(t *testing.T) {
 	if back.Page.ID != news.ID || !back.Page.Live || back.IsRenamed || back.Drafts != nil {
 		t.Errorf("what came back is %+v", back)
 	}
+	for _, p := range []*page.BasePage{news.GetBasePage(), post.GetBasePage()} {
+		now, err := s.GetPage(ctx, p.ID)
+		if err != nil || now.LastPublishedAt.Equal(*now.FirstPublishedAt) {
+			t.Errorf("%s looks as if it went online for the first time (%v)", p.Title, err)
+		}
+		if err := db.Model(now).UpdateColumn("last_published_at", p.LastPublishedAt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	if after := everything(t, db); after != before {
 		t.Errorf("the tables were\n%s\nand are\n%s", before, after)
 	}

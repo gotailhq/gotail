@@ -134,8 +134,13 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 		if err := freeDraftSlug(tx, e.ObjectID, above.Path, Path(was).Slug(), path.Slug()); err != nil {
 			return err
 		}
-		if !goesLive {
-			restored := func() *gorm.DB { return subtreeWhere(tx.Model(&BasePage{}), path, true) }
+		restored := func() *gorm.DB { return subtreeWhere(tx.Model(&BasePage{}), path, true) }
+		if goesLive {
+			// Or a page that was published once would look as if it went online for the first time.
+			if err := restored().Where("live = ?", true).UpdateColumn("last_published_at", time.Now()).Error; err != nil {
+				return err
+			}
+		} else {
 			if err := restored().Where("live = ?", true).Pluck("id", &back.Drafts).Error; err != nil {
 				return err
 			}
