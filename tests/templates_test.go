@@ -369,6 +369,52 @@ func TestTemplateListsOtherPages(t *testing.T) {
 	}
 }
 
+func TestAPageThatIsNotOnlinePrintsNothing(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	longreadBlocks = []streamfield.Block{blocks.RegisterPageChooser("page_chooser.card", &section{})}
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"longread.html":                 `{{.Body.HTML}}`,
+		"blocks/page_chooser.card.html": `{{.Title}} in {{.Parent.Title}}{{with .Parent.URL}} at {{.}}{{end}}`,
+		"section.html": `{{.Title}} in {{.Parent.Title}} {{.Parent.URL}}{{range .Parent.Children}}, {{.Title}}{{end}}` +
+			`; {{$p := .}}{{$p.Parent.Parent.Title}}; {{if eq .Parent.Title "PORT"}}ships{{end}}; {{.Home.Title}}:{{range .Home.Children}} {{.Title}}{{end}}` +
+			`{{range .Children}}|{{.Title}} in {{.Parent.Title}}{{end}}`,
+	}, &section{}, &longread{})
+	port := project.publish(project.home, "port", &section{})
+	deep := project.publish(port, "deep", &section{})
+	list := &longread{}
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"page_chooser.card","value":%d}]}`, deep.ID), &list.Body); err != nil {
+		t.Fatal(err)
+	}
+	project.publish(port, "list", list)
+	check := func(want string) {
+		t.Helper()
+		if code, body := project.visit("/port/deep"); code != 200 || body != want {
+			t.Errorf("a visitor gets %d %q, want %q", code, body, want)
+		}
+	}
+	check("DEEP in PORT /port, DEEP, LIST; Home; ships; Home: PORT")
+	if _, body := project.visit("/port/list"); body != "DEEP in PORT at /port" {
+		t.Errorf("in a block a visitor gets %q", body)
+	}
+	for _, step := range []struct {
+		offline *page.BasePage
+		want    string
+	}{
+		{port, "DEEP in  ; ; ; Home:"},
+		{project.home, "DEEP in  ; ; ; :"},
+	} {
+		if err := project.Pages().Unpublish(context.Background(), &section{BasePage: *step.offline}); err != nil {
+			t.Fatal(err)
+		}
+		check(step.want)
+	}
+	if _, body := project.visit("/port/list"); body != "DEEP in " {
+		t.Errorf("in a block a visitor gets %q when the page above is not online", body)
+	}
+}
+
 func TestTemplateFuncs(t *testing.T) {
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"section.html": `{{template "base.html" .}}{{define "main"}}{{shout .Intro}}{{end}}`,

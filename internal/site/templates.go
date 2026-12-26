@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"text/template/parse"
 	"time"
+
+	"gotail.org/core/page"
 )
 
 // pageSet is a page's template, parsed together with every file it uses.
@@ -50,9 +52,11 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	if set, ok := h.templates.Load(path); ok && h.isCurrent(set.(*pageSet)) {
 		return set.(*pageSet), nil
 	}
-	set := template.New("").Funcs(h.Funcs).Funcs(template.FuncMap{shown: orNothing, chosen: orNone})
+	set := template.New("").Funcs(h.Funcs).Funcs(template.FuncMap{shown: orNothing, chosen: orNone(reflect.Value{})})
 	if strings.HasPrefix(path, blockTemplates) {
-		set.Option("missingkey=error") // {{.}} is a map there, which does not mind a wrong name
+		set.Option("missingkey=error")            // {{.}} is a map there, which does not mind a wrong name
+		nowhere := page.BasePage{Path: "nowhere"} // so it has no address and no pages below it
+		set.Funcs(template.FuncMap{chosen: orNone(reflect.ValueOf(&page.OrphanPage{BasePage: nowhere}))})
 	}
 	l := loader{h: h, set: set, paths: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
 	name := filepath.Base(path)
@@ -117,8 +121,12 @@ const chosen = "_gotail_chosen"
 // ofReferences are the methods of media.ImageRef, media.DocumentRef and snippet.Ref.
 var ofReferences = []string{"FocalPoint", "Get", "HTML", "ID", "URL"}
 
+// ofPages are the methods of a page that give another one, or nil when that is not online.
+var ofPages = []string{"Home", "Parent"}
+
 // askNone lets {{.Cover.HTML}} print nothing for an optional reference that is empty, as it does
-// for one that is no pointer: it becomes {{(_gotail_chosen .Cover).HTML}}.
+// for one that is no pointer: it becomes {{(_gotail_chosen .Cover).HTML}}. The same goes for
+// {{.Parent.Title}} when the page above is not online.
 func askNone(node parse.Node) {
 	branch := func(b *parse.BranchNode) { askNone(b.Pipe); askNone(b.List); askNone(b.ElseList) }
 	switch n := node.(type) {
@@ -151,23 +159,24 @@ func askNone(node parse.Node) {
 
 func askedOfNone(arg parse.Node) parse.Node {
 	var on parse.Node // what names[0] is asked of
+	var last string   // the name at the end of on
 	var names []string
 	switch n := arg.(type) {
 	case *parse.PipeNode:
 		askNone(n)
 	case *parse.FieldNode:
 		on, names = &parse.FieldNode{NodeType: n.NodeType, Pos: n.Pos, Ident: n.Ident[:1]}, n.Ident[1:]
+		last = n.Ident[0]
 	case *parse.VariableNode:
 		on, names = &parse.VariableNode{NodeType: n.NodeType, Pos: n.Pos, Ident: n.Ident[:1]}, n.Ident[1:]
 	case *parse.ChainNode:
 		on, names = askedOfNone(n.Node), n.Field
 	}
-	if !slices.ContainsFunc(names, func(name string) bool { return slices.Contains(ofReferences, name) }) {
-		return arg
-	}
+	asked := false
 	for _, name := range names {
 		pos := on.Position()
-		if slices.Contains(ofReferences, name) {
+		if slices.Contains(ofReferences, name) || slices.Contains(ofPages, last) {
+			asked = true
 			call := &parse.CommandNode{NodeType: parse.NodeCommand, Pos: pos, Args: []parse.Node{parse.NewIdentifier(chosen).SetPos(pos), on}}
 			on = &parse.PipeNode{NodeType: parse.NodePipe, Pos: pos, Cmds: []*parse.CommandNode{call}}
 		}
@@ -176,19 +185,30 @@ func askedOfNone(arg parse.Node) parse.Node {
 		} else {
 			on = &parse.ChainNode{NodeType: parse.NodeChain, Pos: pos, Node: on, Field: []string{name}}
 		}
+		last = name
+	}
+	if !asked {
+		return arg
 	}
 	return on
 }
 
-func orNone(v reflect.Value) reflect.Value {
-	ref := v
-	if ref.Kind() == reflect.Interface {
-		ref = ref.Elem()
+// orNone takes noPage for a page that is not online. Whatever is asked of an invalid value is
+// nothing, but with missingkey=error it has to be an empty page.
+func orNone(noPage reflect.Value) func(v reflect.Value) reflect.Value {
+	return func(v reflect.Value) reflect.Value {
+		ref := v
+		if ref.Kind() == reflect.Interface {
+			if ref.IsNil() && ref.Type() == reflect.TypeFor[page.PageInterface]() {
+				return noPage
+			}
+			ref = ref.Elem()
+		}
+		if ref.Kind() == reflect.Pointer && ref.IsNil() && ref.Type().Elem().Kind() == reflect.Uint {
+			return reflect.Zero(ref.Type().Elem())
+		}
+		return v
 	}
-	if ref.Kind() == reflect.Pointer && ref.IsNil() && ref.Type().Elem().Kind() == reflect.Uint {
-		return reflect.Zero(ref.Type().Elem())
-	}
-	return v
 }
 
 // loader collects the files of one pageSet.
