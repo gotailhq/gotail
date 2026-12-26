@@ -2,6 +2,8 @@ package streamfield
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -67,11 +69,10 @@ func writeValueText(b *strings.Builder, view BlockView, v any) {
 				return
 			}
 		}
-		for key, inner := range val {
-			if skipKey(key) {
-				continue
+		for _, key := range slices.Sorted(maps.Keys(val)) { // or the words would have another order each time
+			if !skipKey(key) {
+				writeValueText(b, view, val[key])
 			}
-			writeValueText(b, view, inner)
 		}
 	}
 }
