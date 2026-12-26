@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -39,39 +40,61 @@ var globText = strings.NewReplacer("*", "[*]", "?", "[?]", "[", "[[]")
 // Build does not use LIKE. Its capitals are those of A to Z only, on SQLite and, when the
 // database has the C locale, on PostgreSQL.
 func (c contains) Build(b clause.Builder) {
-	operator, pattern := " GLOB ", "*"+anyCase(c.text, globText.Replace)+"*"
+	operator, patterns := " GLOB ", globs(c.text)
 	if b.(*gorm.Statement).Dialector.Name() == "postgres" {
-		operator, pattern = " ~ ", anyCase(c.text, regexp.QuoteMeta)
+		operator, patterns = " ~ ", []string{anyCase(c.text, regexp.QuoteMeta)}
 	}
 	b.WriteByte('(')
 	for i, column := range c.columns {
-		if i > 0 {
-			b.WriteString(" OR ")
+		for j, pattern := range patterns {
+			if i+j > 0 {
+				b.WriteString(" OR ")
+			}
+			b.WriteString("CAST(")
+			b.WriteQuoted(column)
+			b.WriteString(" AS TEXT)" + operator)
+			b.AddVar(b, pattern)
 		}
-		b.WriteString("CAST(")
-		b.WriteQuoted(column)
-		b.WriteString(" AS TEXT)" + operator)
-		b.AddVar(b, pattern)
 	}
 	b.WriteByte(')')
+}
+
+// globs has a pattern for each form of the first letter. SQLite is much slower with one that begins with a choice.
+func globs(text string) []string {
+	if text == "" {
+		return []string{"*"}
+	}
+	first, size := utf8.DecodeRuneInString(text)
+	var patterns []string
+	for _, form := range forms(first) {
+		patterns = append(patterns, "*"+globText.Replace(string(form))+anyCase(text[size:], globText.Replace)+"*")
+	}
+	return patterns
 }
 
 // anyCase turns "no" into "[nN][oO]", and quotes what is not a letter.
 func anyCase(text string, quote func(string) string) string {
 	var b strings.Builder
 	for _, r := range text {
-		forms := string(r)
-		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-			forms += string(f)
-		}
-		if unicode.ToLower(r) == 'i' {
-			forms += "iIİ"
-		}
-		if len(forms) > len(string(r)) {
-			b.WriteString("[" + forms + "]")
+		if all := forms(r); len(all) > 1 {
+			b.WriteString("[" + string(all) + "]")
 		} else {
-			b.WriteString(quote(forms))
+			b.WriteString(quote(string(r)))
 		}
 	}
 	return b.String()
+}
+
+// forms returns r and its other case, but not the letters that only look like one, such as the sign for Kelvin.
+func forms(r rune) []rune {
+	if unicode.ToLower(r) == 'i' {
+		return []rune("iIİ")
+	}
+	all := []rune{r}
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		if f != 'ſ' && f != '\u212a' {
+			all = append(all, f)
+		}
+	}
+	return all
 }
