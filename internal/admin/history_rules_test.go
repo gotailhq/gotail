@@ -149,6 +149,54 @@ func TestABlockThatIsGoneIsReadableInTheHistory(t *testing.T) {
 	}
 }
 
+// The field of a version may have another type now. A restore leaves it alone, and brings back the others.
+func TestAVersionFromBeforeATextWasATime(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	savePoster(t, env, path, map[string]string{"begins": "2026-03-14T19:30"})
+	savePoster(t, env, path, map[string]string{"begins": "2026-03-14T20:30"})
+	rows := revisionsOf(t, env, path)
+	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Older", "slug": "poster", "begins": "Next Tuesday"}`, rows[1]["id"]).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := changesOf(t, env, path, "previous", rows[0]["id"]); !strings.Contains(got, "Begins changed: Next Tuesday > 2026-03-14 20:30:00") {
+		t.Errorf("between the versions changed\n%s", got)
+	}
+	if got := changesOf(t, env, path, "current", rows[1]["id"]); got != "Title changed: Poster > Older" {
+		t.Errorf("restoring would change\n%s", got)
+	}
+	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, rows[1]["id"]), nil)
+	form := ask(t, env, "GET", path, nil)
+	if title, begins := fieldByName(t, form, "title")["value"], fieldByName(t, form, "begins")["value"]; title != "Older" || begins != "2026-03-14T20:30:00" {
+		t.Errorf("the restored page is %v and begins %v", title, begins)
+	}
+}
+
+func TestAVersionFromBeforeItsFieldsHadOtherTypes(t *testing.T) {
+	env := newEnv(t)
+	path := fmt.Sprintf("/admin/api/pages/%v", ask(t, env, "POST", "/admin/api/pages",
+		map[string]string{"parent": fmt.Sprint(homePageID(t, env)), "content_type": "test.RecipePage", "title": "Soup", "slug": "soup"})["id"])
+	ask(t, env, "PUT", path, map[string]string{"title": "Soup", "slug": "soup", "servings": "4", "is_vegan": "true", "hint": "Serve it hot"})
+	created := revisionsOf(t, env, path)[1]["id"]
+	for _, hint := range []string{`{"items": [{"type": "rich_text", "value": "Blocks"}]}`, `"A text that is longer than it may be now"`} {
+		stored := `{"title": "Older", "slug": "soup", "servings": "a few", "is_vegan": "mostly", "hint": ` + hint + `}`
+		if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", stored, created).Error; err != nil {
+			t.Fatal(err)
+		}
+		ask(t, env, "PUT", path, map[string]string{"title": "Soup", "slug": "soup"})
+		if got := changesOf(t, env, path, "current", created); got != "Title changed: Soup > Older" {
+			t.Errorf("restoring would change\n%s", got)
+		}
+		ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, created), nil)
+		form := ask(t, env, "GET", path, nil)
+		for name, want := range map[string]string{"title": "Older", "servings": "4", "is_vegan": "true", "hint": "Serve it hot"} {
+			if got := fieldByName(t, form, name)["value"]; got != want {
+				t.Errorf("the restored %s is %v, want %s", name, got, want)
+			}
+		}
+	}
+}
+
 func TestTheHistorySaysHowMuchItKeeps(t *testing.T) {
 	env := newEnv(t)
 	path := newPoster(t, env, "poster")

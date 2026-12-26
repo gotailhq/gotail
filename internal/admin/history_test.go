@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"gotail.org/core/media"
 	"gotail.org/core/page"
@@ -25,6 +26,8 @@ type posterPage struct {
 	Cover *media.ImageRef      `json:"cover"`
 	Maker *snippet.Ref[author] `json:"maker" label:"Made by"`
 	Body  posterBody           `json:"body"`
+
+	Begins *time.Time `json:"begins"`
 }
 
 func (posterPage) ContentType() string          { return "test.PosterPage" }

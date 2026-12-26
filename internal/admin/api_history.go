@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"strconv"
 
 	"gorm.io/gorm"
 
@@ -184,6 +185,29 @@ func (h history) contentOf(rev *versioning.Revision) (map[string]any, error) {
 	return content, err
 }
 
+// dropUnfit takes out what does not fit because its field has another type or limit now. A restore leaves
+// such a field alone.
+func (h history) dropUnfit(content map[string]any) {
+	texts := snapshotStrings(content)
+	for _, f := range formfield.Of(reflect.TypeOf(h.model).Elem()) {
+		name, kind := formfield.Name(f), controlOf(f)
+		text, has := texts[name]
+		if !has || kind == kindStream {
+			continue
+		}
+		fits := setValue(f, reflect.New(f.Type).Elem(), text, false) == nil
+		if _, wasBlocks := content[name].(map[string]any); wasBlocks {
+			fits = false
+		} else if kind == kindCheckbox && text != "" { // any other text would switch it off
+			_, err := strconv.ParseBool(text)
+			fits = err == nil
+		}
+		if !fits {
+			delete(content, name)
+		}
+	}
+}
+
 // apiRevisionDiff compares ?from= with ?to=. Each is a revision, "current" for the content
 // of the edit form, or "published". from may also be "previous": the revision before to.
 func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
@@ -192,6 +216,8 @@ func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
+		restores := from == "current" || to == "current"
 		var rev *versioning.Revision
 		side := func(name string) (content map[string]any, err error) {
 			switch {
@@ -207,9 +233,11 @@ func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
 			if err != nil {
 				return nil, err
 			}
-			return h.contentOf(rev)
+			if content, err = h.contentOf(rev); restores {
+				h.dropUnfit(content)
+			}
+			return content, err
 		}
-		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
 		new, err := side(to)
 		if err != nil {
 			s.loadError(w, r, err, "version")
@@ -220,7 +248,7 @@ func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
 			s.loadError(w, r, err, "version")
 			return
 		}
-		if rev != nil && (from == "current" || to == "current") {
+		if rev != nil && restores {
 			// A restore leaves alone what only one of them has.
 			maps.DeleteFunc(old, func(name string, _ any) bool { _, both := new[name]; return !both })
 			maps.DeleteFunc(new, func(name string, _ any) bool { _, both := old[name]; return !both })
@@ -247,6 +275,7 @@ func (s *Server) apiRevisionRestore(of historyOf) http.HandlerFunc {
 			s.fail(w, r, "reading a version", err)
 			return
 		}
+		h.dropUnfit(content)
 		answer, err := h.restore(content)
 		if err != nil {
 			s.saveError(w, r, err)

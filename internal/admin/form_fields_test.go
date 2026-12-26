@@ -34,7 +34,9 @@ func (hidingPage) EditFields() []page.FieldGroup {
 // recipePage is for one person at least, so 0 stands for a number that nobody has typed yet.
 type recipePage struct {
 	page.BasePage `gorm:"embedded"`
-	Servings      int `json:"servings" gotail:"min=1"`
+	Servings      int     `json:"servings" gotail:"min=1"`
+	IsVegan       bool    `json:"is_vegan"`
+	Hint          *string `json:"hint" gorm:"size:20"`
 }
 
 func (recipePage) ContentType() string          { return "test.RecipePage" }

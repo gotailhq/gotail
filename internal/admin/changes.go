@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/net/html"
 
@@ -125,8 +126,8 @@ func (w wording) of(view streamfield.BlockView, v any) string {
 			return w.richText(text)
 		}
 	case "datetime":
-		if isText {
-			return strings.Replace(text, "T", " ", 1)
+		if day, clock, isTime := strings.Cut(text, "T"); isTime && len(day) == len(time.DateOnly) {
+			return day + " " + clock
 		}
 	case "page_chooser", "image_chooser", "document_chooser":
 		if title, isID := w.title(view.Kind, v); isID {
