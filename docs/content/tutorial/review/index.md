@@ -62,7 +62,7 @@ The last 50 saves of a page are in its **History**. Compare two of them, or brin
 
 ## Get something back
 
-Pages, snippets, pictures and documents go to the trash bin when somebody deletes them, a page with everything below it. **Undo** in the message brings them back at once. Later, press **Trash bin** above the list, and then **Restore**. Everything goes back to where it was, and a story that was online is online again.
+Before you delete a picture or an author, the admin names the stories that show it. Pages, snippets, pictures and documents go to the trash bin when somebody deletes them, a page with everything below it. **Undo** in the message brings them back at once. Later, press **Trash bin** above the list, and then **Restore**. Everything goes back to where it was, and a story that was online is online again.
 
 After 30 days they are gone for good. You can [change that](../../reference/configuration.md#trashretentiondays), or [do without a trash bin](../../reference/configuration.md#disabletrash).
 

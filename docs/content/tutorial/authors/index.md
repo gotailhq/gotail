@@ -87,7 +87,7 @@ Start the program again. In the admin there is a new entry in **Snippets**: Auth
 
 ![The form for an author: a name, a line about her, and a portrait.](author.webp)
 
-When Ada gets a new portrait, you change it in one place, and all her stories have it.
+When Ada gets a new portrait, you change it in one place, and all her stories have it. Below the form, **Used on** lists them.
 
 ![The author with her portrait below the title of the story.](site-author.webp)
 
