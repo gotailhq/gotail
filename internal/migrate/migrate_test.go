@@ -294,6 +294,69 @@ func TestAColumnWhoseOldValuesDoNotFit(t *testing.T) {
 	}
 }
 
+type (
+	offer struct {
+		ID     uint
+		Text   string  `gorm:"size:200"`
+		Price  float64 `gorm:"type:decimal(10,2)"`
+		Weight float64
+		Stars  int
+	}
+	offerWithAShortText struct {
+		Text string `gorm:"size:20"`
+	}
+	offerWithFewDecimals struct {
+		Price float64 `gorm:"type:decimal(10,1)"`
+	}
+	offerWithSmallPrices struct {
+		Price float64 `gorm:"type:decimal(4,2)"`
+	}
+	offerInWholeNumbers struct{ Price int }
+	offerInWholeKilos   struct{ Weight *int }
+	offerWithASwitch    struct{ Stars bool }
+	offerWithMoreRoom   struct {
+		Text   string  `gorm:"size:300"`
+		Price  float64 `gorm:"type:decimal(12,4)"`
+		Weight float64 `gorm:"type:decimal(12,4)"`
+		Stars  float64
+	}
+)
+
+// PostgreSQL would cut the text and round the numbers without a word.
+func TestATypeWithLessRoom(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start := func(model any) error { return migrate.Tables(db.Table("offers"), model) }
+	if err := start(&offer{}); err != nil {
+		t.Fatal(err)
+	}
+	was := offer{Text: "Fish and chips on the quay", Price: 9500.99, Weight: 0.125, Stars: 5}
+	if err := db.Create(&was).Error; err != nil {
+		t.Fatal(err)
+	}
+	isPostgres := db.Dialector.Name() == "postgres"
+	for _, tc := range []struct {
+		model      any
+		value      string
+		alsoSQLite bool // which has no sizes
+	}{
+		{&offerWithAShortText{}, "Fish and chips on the quay", false}, {&offerWithFewDecimals{}, "9500.99", false}, {&offerWithSmallPrices{}, "", false},
+		{&offerInWholeNumbers{}, "9500.99", true}, {&offerInWholeKilos{}, "0.125", true}, {&offerWithASwitch{}, "5", true},
+	} {
+		if err := start(tc.model); (isPostgres || tc.alsoSQLite) && (err == nil || !strings.Contains(err.Error(), tc.value) || !strings.Contains(err.Error(), "does not fit")) {
+			t.Errorf("%T: %v", tc.model, err)
+		}
+	}
+	for _, model := range []any{&offerWithMoreRoom{}, &offer{}} { // and back
+		if err := start(model); err != nil {
+			t.Errorf("%T: %v", model, err)
+		}
+	}
+	var now offer
+	if err := db.First(&now).Error; err != nil || now != was {
+		t.Errorf("the row is %+v now, %v", now, err)
+	}
+}
+
 type shift struct {
 	ID    uint
 	Hours int `gorm:"type:integer check (hours > 0)"`

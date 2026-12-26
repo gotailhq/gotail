@@ -101,7 +101,7 @@ func tables(db *gorm.DB, models []any) error {
 			f.DataType = columnType(f, postgres)
 		}
 		if postgres {
-			if err := textToJSON(db, stmt.Schema); err != nil {
+			if err := errors.Join(checkCasts(db, stmt.Schema), textToJSON(db, stmt.Schema)); err != nil {
 				return err
 			}
 		} else if texts, err := checkValues(db, stmt.Schema); err != nil {
@@ -226,10 +226,53 @@ func checkReadable(db *gorm.DB, from, table string, f *schema.Field, kind string
 			var value string
 			err := rows.Scan(&value)
 			value = strings.Trim(value, `"`) // of JSON
-			return errors.Join(err, fmt.Errorf("the column %q of %q is %s now, and %.60q does not fit: %s", f.DBName, table, kind, value, wayOut))
+			return errors.Join(err, doesNotFit(table, f, kind, value))
 		}
 	}
 	return rows.Err()
+}
+
+func doesNotFit(table string, f *schema.Field, kind, value string) error {
+	return fmt.Errorf("the column %q of %q is %s now, and %.60q does not fit: %s", f.DBName, table, kind, value, wayOut)
+}
+
+var (
+	aText   = regexp.MustCompile(`^(text|varchar|bpchar)`)
+	aNumber = regexp.MustCompile(`^(smallint|integer|bigint|numeric|real|double precision)`)
+	narrow  = regexp.MustCompile(`^((varchar|bpchar|numeric)\(.+\)|smallint|integer|bigint|boolean)$`)
+)
+
+// checkCasts refuses a type that would cut a text or round a number. PostgreSQL does so without a word in the cast with which
+// GORM changes a column.
+func checkCasts(db *gorm.DB, s *schema.Schema) error {
+	var columns []struct{ Name, Type string }
+	if err := db.Raw("SELECT attname AS name, replace(replace(format_type(atttypid, atttypmod), 'character varying', 'varchar'), 'character(', 'bpchar(') AS type "+
+		"FROM pg_attribute WHERE attrelid = to_regclass(?) AND attnum > 0 AND NOT attisdropped", db.Statement.Quote(s.Table)).Scan(&columns).Error; err != nil {
+		return err
+	}
+	for _, c := range columns {
+		f := s.FieldsByDBName[c.Name]
+		if f == nil || f.PrimaryKey || f.IgnoreMigration {
+			continue
+		}
+		kind, column := strings.ToLower(db.Dialector.DataTypeOf(f)), db.Statement.Quote(c.Name)
+		isSame := aText.MatchString(c.Type) && aText.MatchString(kind) || aNumber.MatchString(c.Type) && !aText.MatchString(kind)
+		if kind == c.Type || !isSame || !narrow.MatchString(kind) {
+			continue
+		}
+		cast := "::" + kind
+		if kind == "boolean" {
+			cast = "::int::boolean::int"
+		}
+		var lost []string
+		if err := db.Raw("SELECT " + column + "::text FROM " + db.Statement.Quote(s.Table) + " WHERE " + column + cast + "::" + c.Type + " <> " + column + " LIMIT 1").Scan(&lost).Error; err != nil {
+			return whatToDo(err, s.Table)
+		}
+		if len(lost) > 0 {
+			return doesNotFit(s.Table, f, kind, lost[0])
+		}
+	}
+	return nil
 }
 
 // indexesAndTriggers returns the SQL behind those of an SQLite database, by their names.
