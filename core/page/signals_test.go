@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
@@ -70,6 +71,8 @@ func TestAfterPublishKnowsWhetherThePageIsNew(t *testing.T) {
 	}
 	if err := s.Publish(ctx, p); err != nil {
 		t.Fatal(err)
+	}
+	for first := time.Now().UnixMicro(); time.Now().UnixMicro() == first; { // the clock of Windows takes larger steps
 	}
 	if err := s.Publish(ctx, p); err != nil {
 		t.Fatal(err)
