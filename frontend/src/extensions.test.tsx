@@ -293,6 +293,15 @@ describe("an action in a form", () => {
     await user.click(button("Ping host"));
     await says("Pinged example.com");
   });
+
+  it("may give another reason whenever it is asked", async () => {
+    let asked = 0;
+    action("Page", { label: "Wait", place: "form", types: ["fx.Waiting"], why: () => `Asked ${++asked} times.` });
+    const { user } = await openPage("fx.Waiting");
+    const before = asked;
+    await user.type(screen.getByLabelText("Title"), "!");
+    await waitFor(() => expect(Number(/\d+/.exec(screen.getByTitle(/^Asked/).title))).toBeGreaterThan(before));
+  });
 });
 
 describe("a script's own editor", () => {

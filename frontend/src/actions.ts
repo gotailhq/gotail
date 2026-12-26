@@ -1,9 +1,10 @@
 // The actions of scripts: what one is, where and when it is offered, and what it is given.
 
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useReducer } from "react";
 import { useCan } from "./auth";
 import { extras, type Extras, guard, useRegistry } from "./extensions";
 import type { FormState } from "./formstate";
+import { useLatest } from "./hooks";
 
 // ActionTarget is one row, or the object a form is editing, as an action sees it.
 export type ActionTarget = {
@@ -105,7 +106,7 @@ export const actionContext = ({ targets, refresh = () => {}, ...query }: ActionQ
 export type FormScope = {
   resource: ActionResource;
   read: () => { targets: ActionTarget[]; data?: Record<string, unknown> };
-  form?: Pick<FormState, "observe" | "values">;
+  form?: Pick<FormState, "observe">;
   save?: () => Promise<void>;
 };
 
@@ -128,28 +129,58 @@ export function useActions(query: ActionQuery): ActionView[] {
     .flatMap((spec) => viewOf(spec, ctx, held, targets, place === "toolbar"));
 }
 
-const still = () => () => {};
+type Watch = (listener: () => void) => () => void;
 
-// useScopedActions asks the actions again whenever the form changes. Without any it does nothing.
-function useScopedActions(scope: FormScope, specs: ActionSpecBase[], extra: Partial<ActionContext>, targetsOf: (ctx: ActionContext) => ActionTarget[] | undefined): ActionView[] {
+const answersOf = (views: ActionView[]) => JSON.stringify(views.map(({ spec, why }) => [spec.key, why]));
+
+// useScopedActions asks the actions again whenever the form changes, or what else is watched. It draws its component again
+// only when one of them answers something else: there may be a hundred blocks with buttons.
+function useScopedActions(scope: FormScope, specs: ActionSpecBase[], extra: () => Partial<ActionContext>, targetsOf: (ctx: ActionContext) => ActionTarget[] | undefined, other?: Watch): ActionView[] {
   const held = useCan();
   const isUsed = specs.length > 0;
-  useSyncExternalStore((isUsed && scope.form?.observe) || still, () => isUsed && scope.form?.values);
-  if (!isUsed) return [];
-  const ctx = scopeContext(scope, extra);
-  return specs.flatMap((spec) => viewOf(spec, ctx, held, targetsOf(ctx)));
+  const observe = scope.form?.observe;
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  const ask = () => {
+    if (!isUsed) return [];
+    const ctx = scopeContext(scope, extra());
+    return specs.flatMap((spec) => viewOf(spec, ctx, held, targetsOf(ctx)));
+  };
+  const views = ask();
+  // Not useSyncExternalStore: a why that says the time answers something else whenever it is asked, and React gives up.
+  const look = useLatest(() => answersOf(ask()) !== answersOf(views) && draw());
+  useEffect(() => {
+    if (!isUsed) return;
+    const stops = [observe, other].map((watch) => watch?.(() => look.current()));
+    return () => stops.forEach((stop) => stop?.());
+  }, [isUsed, observe, other]);
+  return views;
 }
 
 export function useFormActions(scope: FormScope): ActionView[] {
   const specs = useRegistry().actions.filter((spec) => spec.resource === scope.resource && placesOf(spec).includes("form"));
-  return useScopedActions(scope, specs, {}, (ctx) => ctx[scope.resource]);
+  return useScopedActions(scope, specs, () => ({}), (ctx) => ctx[scope.resource]);
 }
 
-export const useBlockActions = (block: ActionTarget) =>
-  useScopedActions(useContext(FormScopeContext), useRegistry().blockActions, { blocks: [block] }, () => [block]);
+export const useBlockActions = (read: () => ActionTarget) =>
+  useScopedActions(useContext(FormScopeContext), useRegistry().blockActions, () => ({ blocks: [read()] }), (ctx) => ctx.blocks);
 
-export const useRichTextActions = (richText: RichText) =>
-  useScopedActions(useContext(FormScopeContext), useRegistry().richTextActions, { richText }, () => undefined);
+// A when or why may depend on the selected text, or on where the caret is.
+export const useRichTextActions = (build: () => RichText) =>
+  useScopedActions(useContext(FormScopeContext), useRegistry().richTextActions, () => ({ richText: build() }), () => undefined, onSelection);
+
+// The editor hears of a new selection as well, and has to know it first.
+function onSelection(listener: () => void) {
+  let frame = 0;
+  const later = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(listener);
+  };
+  document.addEventListener("selectionchange", later);
+  return () => {
+    cancelAnimationFrame(frame);
+    document.removeEventListener("selectionchange", later);
+  };
+}
 
 // viewOf says how an action is offered. One that does not fit the targets is left out, or
 // disabled with the reason when unfit is set.
