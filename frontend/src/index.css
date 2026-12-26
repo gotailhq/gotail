@@ -13,6 +13,9 @@
   --muted: oklch(51.5% 0.0138 285.94);
   --success: oklch(72% 0.1935 150.81);
   --admin-content-width: 72rem;
+  /* HeroUI makes a hovered button lighter, and its white letters would be hard to read. */
+  --accent-hover: color-mix(in oklab, var(--accent) 90%, black);
+  --danger-hover: color-mix(in oklab, var(--danger) 90%, black);
 }
 
 /* On a dark card the usual border is too faint for an empty box. */
@@ -23,6 +26,11 @@
 
 ::placeholder {
   color: var(--field-placeholder);
+}
+
+/* The tint of a label is translucent. On a row with a colour of its own it would swallow the letters. */
+.chip--soft {
+  background: linear-gradient(var(--chip-bg), var(--chip-bg)) var(--surface);
 }
 
 .label::after,
