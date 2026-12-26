@@ -18,8 +18,13 @@ for (const width of [1360, 390]) {
     await page.goto(`.${path}`);
     await page.getByRole("textbox", { name: "Headline" }).fill("New");
     await saveDraft(page);
-    for (let i = 0; i < 4; i++) await saveKey(page);
-    await expect(page.getByText("No changes to save")).toHaveCount(1);
+    const nothingToSave = page.getByText("No changes to save");
+    await expect(async () => {
+      await saveKey(page); // too early while the first is still being saved
+      await expect(nothingToSave).toBeVisible({ timeout: 500 });
+    }).toPass();
+    for (let i = 0; i < 3; i++) await saveKey(page);
+    await expect(nothingToSave).toHaveCount(1);
     await expect.poll(() => isInReach(inMessage(page, "Schedule again"))).toBe(true);
     await page.getByRole("button", { name: "Delete" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
