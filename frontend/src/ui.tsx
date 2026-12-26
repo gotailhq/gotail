@@ -179,7 +179,7 @@ export function MutedText({ children, className = "" }: { children: ReactNode; c
 // time has decided, so nobody has to review the page, and a review is about changes anyway.
 export function PageStatus({ live, changed, review, schedule }: { live: boolean; changed?: boolean; review?: string; schedule?: Schedule }) {
   return (
-    <span className="inline-flex flex-wrap gap-1.5">
+    <span className="inline-flex flex-wrap gap-1.5 whitespace-nowrap">
       {live ? <Chip color="success" variant="soft">Published</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
       {schedule ? (
         <ScheduleChip isLive={live} {...schedule} />

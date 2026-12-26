@@ -97,6 +97,21 @@ for (const width of [360, 768, 1024]) {
   });
 }
 
+test("a label of a page does not break into two lines", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  const title = "The keeper of the north pier light has retired after forty-one years, and nobody knows yet who will follow him or when that will be";
+  await cms.page({ title: "Short" }, "2");
+  const path = await cms.page({ title, slug: "the-keeper-of-the-north-pier-light-has-retired-after-forty-one-years" }, "2");
+  await cms.send("POST", `${path}/publish`);
+  await cms.send("PUT", path, { title, slug: "keeper", headline: "New", body: "<p>Text</p>", rating: "3", price: "1" });
+  await cms.send("POST", `${path}/schedule`, { at: "2095-01-03T08:00:00Z" });
+  await page.goto("./pages?section=2");
+  await expect(page.locator(".chip")).toHaveCount(3);
+  const heights = await page.locator(".chip").evaluateAll((all) => all.map((chip) => (chip as HTMLElement).offsetHeight));
+  expect(new Set(heights).size).toBe(1);
+  expect(await page.locator(".table__scroll-container").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
 test("on a phone every value of a list has its label", async ({ page, cms }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await cms.page({ title: "Labelled" });
