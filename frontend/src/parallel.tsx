@@ -143,7 +143,8 @@ export function OthersNotice({ others }: { others: Others }) {
         {newer ? (
           <>
             {news(newer, noun)}
-            {newer.changed && ` ${relativeTime(newer.changed.at)}`}. {also}
+            {/* Or all of it is said again after every minute. */}
+            <span aria-live="off">{newer.changed && ` ${relativeTime(newer.changed.at)}`}</span>. {also}
           </>
         ) : (
           `This ${noun} has been deleted, so your edits cannot be saved.`

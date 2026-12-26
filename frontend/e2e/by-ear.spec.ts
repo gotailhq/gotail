@@ -54,6 +54,47 @@ test("a field says how much room is left in it", async ({ page, cms }) => {
   await expect(text).toHaveAccessibleDescription("");
 });
 
+test("what somebody else does to a page that is open is said, and what one does oneself is not said twice", async ({ page, browser, site, cms, baseURL }) => {
+  const path = await cms.page();
+  await cms.send("POST", "/users", { email: "ines@ear.example", password: "secret123", first_name: "Ines", role: "moderator", is_active: "1" });
+  const ines = (await browser.newContext({ storageState: await site.signIn("ines@ear.example"), baseURL })).request;
+  const does = async (what: string, data = {}) => {
+    const { version } = await cms.send("GET", path);
+    await expect(await ines.post(`api${path}/${what}?version=${version}`, { data })).toBeOK();
+    await page.mouse.move(200 + Math.random() * 50, 200);
+    await page.clock.fastForward(21_000);
+  };
+  const said = (text: string) => page.getByRole("status").filter({ hasText: text });
+
+  await page.clock.install();
+  await page.goto(`.${path}`);
+  await expect(headline(page)).toBeVisible();
+  await does("schedule", { at: "2095-01-03T08:00:00Z" });
+  await expect(said("The page goes live on Jan 3, 2095")).toBeAttached();
+  await does("unschedule");
+  await expect(said("It no longer goes live on Jan 3, 2095")).toBeAttached();
+
+  await publishing(page, /^Submit for review/);
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Review" })).toContainText("You asked for a review");
+  await expect(page.getByText("Submitted for review")).toBeVisible();
+  await expect(said("You asked for a review")).toHaveCount(0);
+  await does("send-back", { comment: "Say when it was" });
+  await expect(said("Ines sent it back: Say when it was")).toBeAttached();
+
+  await publishing(page, /^Publish(?! later)/);
+  await expect(page.getByText("Page published")).toBeVisible();
+  await expect(said("The page is live now.")).toHaveCount(0);
+  await does("unpublish");
+  await expect(said("The page is offline now.")).toBeAttached();
+
+  await headline(page).fill("Mine");
+  await cms.send("PUT", path, { ...Object.fromEntries((await cms.send("GET", path)).fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""])), headline: "Theirs" });
+  await page.mouse.move(300, 300);
+  await page.clock.fastForward(21_000);
+  await expect(said("You changed this page in another window")).toBeVisible();
+});
+
 test("a chooser says what it has found, which file it was given, and what is chosen now", async ({ page, cms }) => {
   for (const name of ["quay.png", "ferry.png"]) await cms.image(name);
   await page.goto(`.${await cms.page()}`);

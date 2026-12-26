@@ -26,18 +26,21 @@ export type ReviewActions = {
   sendBack: () => void;
 };
 
+// reviewTitle is what a banner begins with.
+export function reviewTitle({ status, own, submitted_by, decided_by }: Review) {
+  if (status !== "waiting") return `${decided_by || "Somebody"} sent it back`;
+  return own ? "You asked for a review" : `${submitted_by || "Somebody"} asks for a review`;
+}
+
 export function ReviewBanner({ review, busy, on }: { review: Review; busy: boolean; on: ReviewActions }) {
   const can = useCan();
   const waiting = review.status === "waiting";
   const decides = waiting && !review.own;
-  const [icon, text] = waiting
-    ? [<HistoryIcon className="size-5" />, review.own ? "You asked for a review" : `${review.submitted_by || "Somebody"} asks for a review`]
-    : [<ReturnIcon className="size-5" />, `${review.decided_by || "Somebody"} sent it back`];
   const words = waiting ? review.note : review.comment;
   return (
     <StateBanner
       label="Review"
-      icon={icon}
+      icon={waiting ? <HistoryIcon className="size-5" /> : <ReturnIcon className="size-5" />}
       isBad={!waiting}
       actions={
         <>
@@ -69,7 +72,7 @@ export function ReviewBanner({ review, busy, on }: { review: Review; busy: boole
       }
     >
       <p>
-        <span className="font-semibold">{text}</span> · <span className="text-muted"><When at={waiting ? review.submitted_at : review.decided_at} /></span>
+        <span className="font-semibold">{reviewTitle(review)}</span> · <span className="text-muted"><When at={waiting ? review.submitted_at : review.decided_at} /></span>
       </p>
       {words && <p className="mt-1 break-words whitespace-pre-wrap text-muted">“{words}”</p>}
     </StateBanner>

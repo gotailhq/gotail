@@ -11,7 +11,7 @@ import { PreviewPanel } from "../preview/panel";
 import { usePreview } from "../preview/keeper";
 import { load as loadControls } from "../lazy-controls";
 import { NoteDialog, ReviewBanner } from "../review";
-import { calledOff, hasFailed, noLonger, openReview, plannedAt, sayDone, ScheduleBanner, ScheduleDialog, useDue, useShownSchedule } from "../schedule";
+import { calledOff, hasFailed, noLonger, openReview, plannedAt, sayDone, ScheduleBanner, ScheduleDialog, useDue, useNews, useShownSchedule } from "../schedule";
 import type { Crumb, FieldView, PageRow, Review } from "../types";
 import { ButtonLink, ExternalButton, ExternalLink, ToggleAction } from "../buttons";
 import { ConfirmAction, ConfirmDialog, UnsavedChangesDialog } from "../confirm";
@@ -104,6 +104,7 @@ export function PageEditPage() {
   const schedule = useShownSchedule(data?.page, data?.published);
   const mine = useRef<string>(undefined); // the version that this account has saved, whatever somebody else has saved since
   useDue(data && [data.page], look);
+  const news = useNews(data && { ...data, version: others.newer?.version ?? data.version }, busy);
 
   useSaveShortcut(save, busy, () => form.dirty);
 
@@ -287,6 +288,9 @@ export function PageEditPage() {
         <Slot name="page.header" ctx={headerCtx} />
       </PageHeader>
 
+      <p role="status" className="sr-only">
+        {news}
+      </p>
       <Gliding>
         {review && (
           <ReviewBanner

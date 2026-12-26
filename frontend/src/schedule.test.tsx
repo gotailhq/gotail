@@ -349,7 +349,7 @@ describe("a planned page", () => {
     await user.type(await screen.findByLabelText("Headline"), "er");
     page = { ...news({ version: "2" }), changed: { by: "Yann", at: new Date().toISOString(), own: false } };
     await act(() => invalidateApi("/pages/5"));
-    expect(await screen.findByText(/^Yann changed this page just now/)).toHaveTextContent(`Yann changed this page just now. It no longer goes live on ${formatDateTime(at)}.`);
+    expect((await screen.findByText(/^Yann changed this page/)).closest("[role=status]")).toHaveTextContent(`Yann changed this page just now. It no longer goes live on ${formatDateTime(at)}.`);
   });
 });
 
@@ -387,7 +387,7 @@ it("stays above the form at its time, and says when the page has gone live", asy
   await act(() => invalidateApi("/pages/5"));
   await waitFor(() => expect(banner()).toHaveTextContent("Went live just now"));
   expect(banner()).toHaveTextContent(`${formatMoment(at)}. Yann set this just now. Visitors see it now.`);
-  expect(within(banner()!).getByRole("status")).toHaveTextContent("The page is live now.");
+  expect(screen.getByText("The page is live now.")).toHaveRole("status");
   expect(within(banner()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["View page"]);
 
   page = news({ live: true, has_unpublished_changes: true, version: "2", published: page.published });

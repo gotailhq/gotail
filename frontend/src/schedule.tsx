@@ -12,6 +12,7 @@ import { reasonOf, somebodyIsHere, useClock, usePoll } from "./hooks";
 import { CalendarIcon, CheckIcon, WarningIcon } from "./icons";
 import { DateControl } from "./lazy-controls";
 import { invalidateApi } from "./query";
+import { reviewTitle } from "./review";
 import { toast } from "./toast";
 import type { PageRow, Review, Schedule } from "./types";
 import { notLive, StateBanner, When } from "./ui";
@@ -35,6 +36,32 @@ export const noLonger = (at: string) => `It no longer goes live on ${formatDateT
 export function calledOff(was: Planned, is: Planned): string | undefined {
   const at = plannedAt(was.page);
   return at && !is.page.schedule && is.published === was.published ? noLonger(at) : undefined;
+}
+
+function newsOf(was: Planned, is: Planned): string | undefined {
+  const [review, before, at] = [openReview(is), openReview(was), plannedAt(is.page)];
+  if (was.page.live && !is.page.live) return "The page is offline now.";
+  if (is.published !== was.published) return "The page is live now.";
+  if (is.page.schedule?.failure && !was.page.schedule?.failure) return `${notLive(is.page.schedule.at)}: ${is.page.schedule.failure}`;
+  if (at && at !== plannedAt(was.page)) return `The page goes live on ${formatDateTime(at)}.`;
+  if (review && review.status !== before?.status) return [reviewTitle(review), review.status === "waiting" ? review.note : review.comment].filter(Boolean).join(": ");
+  if (!review && before?.status === "waiting") return "Nobody has to review it any more.";
+  return calledOff(was, is);
+}
+
+// useNews words what has happened to an open page, for a screen reader: its banner and its labels change in silence. For
+// what is done here there is a message, and one for a new version of somebody else.
+export function useNews(is: (Planned & { version: string }) | undefined, isOwn: boolean): string {
+  const [news, setNews] = useState("");
+  const latest = useRef(is);
+  const ownUntil = useRef(0);
+  useEffect(() => {
+    const was = latest.current;
+    latest.current = is;
+    if (isOwn) ownUntil.current = Date.now() + 1000; // its answer may be drawn a moment after it
+    if (was && is && was.version === is.version && Date.now() > ownUntil.current) setNews((before) => newsOf(was, is) ?? before);
+  });
+  return news;
 }
 
 // useDue asks the server again when the time of a page on the screen has come, until the page is live.
@@ -115,9 +142,6 @@ export function ScheduleBanner({ schedule, page, busy, on }: { schedule: Shown; 
           </>
         )}
       </p>
-      <span role="status" className="sr-only">
-        {wentLive && "The page is live now."}
-      </span>
     </StateBanner>
   );
 }

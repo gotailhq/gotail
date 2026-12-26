@@ -103,7 +103,8 @@ export function FormActionBar({
             {failure.message}
           </BarNotice>
         )}
-        {notice}
+        {/* It is there from the beginning, or a screen reader would not say what comes into it. */}
+        <div role="status">{notice}</div>
         <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-2 px-4 py-3 sm:px-6 lg:px-8">
           <span className="flex flex-wrap items-center gap-2">{children}</span>
           <span className={hint ? "hidden min-w-0 flex-1 truncate text-xs text-muted xl:block" : "flex-1"} title={hint}>
@@ -126,7 +127,7 @@ export function FormActionBar({
 // BarNotice is a line above the buttons of a form, in view wherever the form is scrolled to.
 export function BarNotice({ isError = false, children, action }: { isError?: boolean; children: ReactNode; action?: ReactNode }) {
   return (
-    <div role={isError ? "alert" : "status"} className={`border-b border-border ${isError ? "bg-danger-soft text-danger-soft-foreground" : "bg-warning-soft text-warning-soft-foreground"}`}>
+    <div role={isError ? "alert" : undefined} className={`border-b border-border ${isError ? "bg-danger-soft text-danger-soft-foreground" : "bg-warning-soft text-warning-soft-foreground"}`}>
       <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] items-center gap-3 px-4 py-2 text-sm sm:px-6 lg:px-8">
         <WarningIcon className="size-4 shrink-0" />
         <span className="min-w-0 flex-1">{children}</span>

@@ -73,6 +73,9 @@ const words = () => screen.getAllByRole("textbox", { name: "Text" }).map((b) => 
 beforeEach(() => void vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] }));
 afterEach(() => void vi.useRealTimers());
 
+// notice waits for a sentence above the buttons, which a screen reader says as well.
+const notice = (text: string) => waitFor(() => expect(screen.getAllByRole("status").map((one) => one.textContent).join("\n")).toContain(text));
+
 it("shows what somebody else has saved, as long as there are no unsaved edits", async () => {
   const site = serve();
   await openAdmin("/pages/5");
@@ -91,7 +94,7 @@ it("tells of a change while there are unsaved edits, and joins the two", async (
   await user.type(screen.getAllByRole("textbox", { name: "Text" })[1], "!");
   site.change({ title: "Big news", body: parts("ONE", "two", "three") });
   await passes(20_000);
-  expect(await screen.findByText("Ines Crane changed this page just now.")).toBeInTheDocument();
+  await notice("Ines Crane changed this page just now.");
   expect(box("Title")).toHaveValue("News");
 
   await user.click(screen.getByRole("button", { name: "Save draft" }));
@@ -104,7 +107,7 @@ it("tells of a change while there are unsaved edits, and joins the two", async (
   expect(box("Title")).toHaveValue("Big news");
   expect(box("Headline")).toHaveValue("Older");
   expect(words()).toEqual(["ONE", "two!", "three"]);
-  expect(screen.queryByText("Ines Crane changed this page just now.")).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Ines Crane changed this page/)).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   expect(await screen.findByText("Draft saved")).toBeInTheDocument();
@@ -135,7 +138,7 @@ it("knows a change from another window of the same account", async () => {
   await user.type(await screen.findByRole("textbox", { name: "Headline" }), "er");
   site.change({ title: "Big news" }, true);
   await passes(20_000);
-  expect(await screen.findByText("You changed this page in another window just now.")).toBeInTheDocument();
+  await notice("You changed this page in another window just now.");
 });
 
 it("says that the page is gone, and keeps the unsaved edits on the screen", async () => {
@@ -215,7 +218,7 @@ it("keeps a reviewer from approving what they have not seen", async () => {
   await screen.findByRole("button", { name: "Approve and publish" });
   site.change({ title: "Big news" });
   await passes(20_000);
-  expect(await screen.findByText("Ines Crane changed this page just now.")).toBeInTheDocument();
+  await notice("Ines Crane changed this page just now.");
   expect(box("Title")).toHaveValue("News");
   await user.click(screen.getByRole("button", { name: "Approve and publish" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Ines Crane changed this page" }));
