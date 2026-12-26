@@ -177,8 +177,11 @@ func raw(v any) string {
 	if text, isText := v.(string); isText {
 		return text
 	}
-	b, _ := json.Marshal(v)
-	return string(b)
+	var out strings.Builder
+	plain := json.NewEncoder(&out)
+	plain.SetEscapeHTML(false) // people read it
+	_ = plain.Encode(v)
+	return strings.TrimSpace(out.String())
 }
 
 func choiceLabel(options []streamfield.BlockOption, v any) string {

@@ -136,6 +136,19 @@ func TestAVersionFromBeforeABlockWasRenamed(t *testing.T) {
 	}
 }
 
+func TestABlockThatIsGoneIsReadableInTheHistory(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	savePoster(t, env, path, map[string]string{"cover": "1"})
+	older := revisionsOf(t, env, path)[1]["id"]
+	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Poster", "slug": "poster", "body": {"items": [{"type": "facts", "value": {"text": "<p>Salt & rope</p>"}}]}}`, older).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got, want := changesOf(t, env, path, "current", older), `Body › facts added:  > {"text":"<p>Salt & rope</p>"}`; got != want {
+		t.Errorf("restoring would change\n%s, want\n%s", got, want)
+	}
+}
+
 func TestTheHistorySaysHowMuchItKeeps(t *testing.T) {
 	env := newEnv(t)
 	path := newPoster(t, env, "poster")
