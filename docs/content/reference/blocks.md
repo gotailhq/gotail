@@ -63,7 +63,7 @@ HTML that an editor writes. Only plain HTML is kept: texts, lists, tables, links
 
 `blocks.IntegerBlock{}`
 
-A number. With limits: `blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})`. `decimal` keeps every digit as it was typed. `{{.}}` is the number. An empty one shows nothing, and in a template of yours it is 0, or an empty text for `decimal`.
+A number. With limits: `blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})`. `decimal` keeps every digit as it was typed. `{{.}}` is the number. A `float` from a million on is `1.5e+06` there, and `{{printf "%.2f" .}}` writes it out. An empty one shows nothing, and in a template of yours it is 0, or an empty text for `decimal`.
 
 ![Three blocks for numbers: 14, 2.5 and 4.50.](pictures/blocks/numbers.webp)
 

@@ -42,7 +42,7 @@ A text editor with headings, lists, links, pictures and tables. In a template: `
 
 ### int, uint, float64
 
-A number, of any size that Go has. What does not fit the type is refused.
+A number, of any size that Go has. What does not fit the type is refused. In a template, Go writes a `float64` from a million on as `1.5e+06`, so say how you want it: `{{printf "%.2f" .Price}}`.
 
 ![A number with a button for less and one for more.](pictures/fields/number.webp)
 
