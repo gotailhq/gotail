@@ -205,6 +205,39 @@ A new page comes last in its section. `app.Pages().ReorderPage(ctx, story.GetBas
 
 Once a page is online, `SavePage` keeps what you change as its draft. `Publish` puts that on the site, and `DiscardDraft` goes back to what visitors see.
 
+What GORM reads is the page as visitors see it. If somebody is writing a new version of it, `Publish` replaces that draft with your copy. So a job that corrects pages reads the draft first, and saves it again with the same correction:
+
+```go {file="correct.go"}
+package main
+
+import (
+	"context"
+	"time"
+
+	"gotail.org"
+
+	"harbour/models"
+)
+
+func correctDate(app *gotail.App, story *models.Story, to time.Time) error {
+	ctx := context.Background()
+	draft, err := app.Pages().GetDraft(ctx, story.ID)
+	if err != nil {
+		return err
+	}
+	if story.Live {
+		hasDraft := story.HasUnpublishedChanges
+		story.Date = to
+		if err := app.Pages().Publish(ctx, story); err != nil || !hasDraft {
+			return err
+		}
+	}
+	theirs := draft.(*models.Story)
+	theirs.Date = to
+	return app.Pages().SavePage(ctx, theirs)
+}
+```
+
 `DeletePage` puts a page into the trash bin, as the admin does, and with `true` everything below it as well:
 
 ```go
