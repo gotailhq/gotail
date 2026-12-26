@@ -524,7 +524,8 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
 
 {
   const surface = $("#surface"), hero = $(".hero", surface), sky = $(".sky", surface), faller = $(".faller");
-  const DUCK = 710, AHEAD = 200;      // ms he gets ready before he leaps, and ms he is ahead of the page
+  const DUCK = 710, SOON = 260;       // ms he gets ready before he leaps, and how many it takes at least
+  const LEAP = 430, AHEAD = 200;      // ms of the leap, and how many of them he is ahead of the page
   let next = 0, ducked = 0;
 
   // He lives while he sits, until the page falls asleep.
@@ -556,13 +557,14 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
   };
   // On every way up he runs ahead of us, jumps out of the hole nose first, turns round in the air, and sits before the page stands still.
   function act([ms, name], ...more) {
-    next = setTimeout(() => { pose(name); if (more.length) act(...more); }, ms);
+    next = setTimeout(() => { pose(name); if (more.length) act(...more); else follows(); }, ms);
   }
+  const leap = () => { pose("leaps"); act([LEAP, "away"]); };
   on("leave", (from, to) => {
     clearTimeout(next);
     if (calm.matches || slow > 1) return;
     if (from === 0 && to > 0 && scrollY < innerHeight * .3) {
-      pose("leaps"); flight.began += AHEAD;
+      leap(); flight.began += AHEAD;
       if (to === 1) falls(FALL);
     } else if (to === 0 && (scrollY > innerHeight * .8 || /leaps|away/.test(hero.dataset.pose))) {
       const later = flight.ms - GLIDE, quick = clamp(1 + later / 400, .3);
@@ -571,8 +573,28 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
       pose("away"); act([Math.max(from && 245, flight.ms - 420), "returns"], [240, "turns"], [130, "sits"]);
     }
   });
-  on("arrive", (room) => { clearTimeout(next); if (room === 0) pose("sits"); else if (hero.dataset.pose === "leaps") pose("away"); });
-  on("here", (room) => { if (room === 0 && !flight) { clearTimeout(next); pose("sits"); } });
+  on("arrive", (room) => { if (room) return; clearTimeout(next); pose("sits"); });
+
+  // On a phone the finger moves the page, and it does not wait for him. So he ducks as soon as one goes on from the end of the first screen, leaps
+  // while one can still see it, and comes out again on the way back.
+  let height = 0, up = false;
+  function follows() {
+    const y = (scrollY - stops[0][1]) / innerHeight, does = hero.dataset.pose ?? "sits";
+    if (calm.matches || slow > 1 || flight || soft !== null || ground.moves || /leaps|returns|turns/.test(does)) return;
+    clearTimeout(next);
+    if (y > .9) pose("away");
+    else if (does === "away") {
+      if (up && y < .5) { pose("returns"); act([240, "turns"], [130, "sits"]); }
+    } else if (up || y < .01) pose("sits");
+    else {
+      pose("crouches");
+      const wait = ducked + SOON - now();
+      if (y < .12) next = setTimeout(() => ground.moves || pose("sits"), HOLD);
+      else if (wait > 0) next = setTimeout(follows, wait);
+      else leap();
+    }
+  }
+  addEventListener("scroll", () => { up = scrollY < height; height = scrollY; follows(); }, { passive: true });
 
   // On the way down the sky stays behind, the far clouds most of all.
   let last = -1;
