@@ -66,8 +66,15 @@ func (BasePage) TableName() string { return "gotail_pages" }
 // GetBasePage returns the embedded BasePage itself, not a copy.
 func (b *BasePage) GetBasePage() *BasePage { return b }
 
-// In sets the context that blocks get, on p and on the pages that p leads to.
-func (p *BasePage) In(ctx context.Context) { p.ctx = ctx }
+// In sets the context that blocks get, on p and on the pages that p leads to. These may be p
+// again: the front page also shows {{.Home.Footer.HTML}}.
+func (p *BasePage) In(ctx context.Context) {
+	outer, _ := ctx.Value(showing{}).([]uint)
+	if last := len(outer) - 1; last >= 0 && outer[last] == p.ID {
+		ctx = context.WithValue(ctx, showing{}, outer[:last])
+	}
+	p.ctx = ctx
+}
 
 // URL returns the page's public URL: its path on the site ("/" for the root page), or
 // the whole address in a project with several sites. A page outside every site has none.

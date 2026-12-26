@@ -208,6 +208,54 @@ func TestABlockOnTwoSites(t *testing.T) {
 	}
 }
 
+// What only one site has is a field of its front page, and every page shows it, also this one.
+func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	streamfield.RegisterBlock(newest{})
+	longreadBlocks = []streamfield.Block{newest{}, blocks.RegisterPageChooser("page_chooser.self", &longread{})}
+	const footer = `{{.Title}} |{{.Home.Body.HTML}}`
+	project := newProject(t, gotail.Config{BaseURL: "https://land.example"}, map[string]string{
+		"longread.html":                 footer,
+		"section.html":                  footer,
+		"blocks/newest.html":            `{{range .}} {{.Title}}{{end}}`,
+		"blocks/page_chooser.self.html": `[{{.Title}}{{.Home.Body.HTML}}{{.Body.HTML}}]`,
+	}, &longread{}, &section{})
+	ctx := context.Background()
+	root, err := project.Pages().GetPageByPath(ctx, page.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sea := project.publish(root, "sea", &longread{})
+	if err := project.Pages().CreateSite(ctx, &page.Site{Hostname: "sea.example", RootPageID: sea.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for front, below := range map[*page.BasePage]string{project.home: "wood", sea: "tide"} {
+		project.publish(front, below, &section{})
+		p := &longread{BasePage: *front}
+		items := fmt.Sprintf(`{"items":[{"type":"newest","value":{"count":2}},{"type":"page_chooser.self","value":%d}]}`, front.ID)
+		if err := json.Unmarshal([]byte(items), &p.Body); err != nil {
+			t.Fatal(err)
+		}
+		if err := project.Pages().Publish(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for url, want := range map[string]string{
+		"land.example/":     "Home | WOOD[Home]",
+		"land.example/wood": "WOOD | WOOD[Home]",
+		"sea.example/":      "SEA | TIDE[SEA]",
+		"sea.example/tide":  "TIDE | TIDE[SEA]",
+	} {
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "https://"+url, nil))
+		if w.Body.String() != want {
+			t.Errorf("%s gives %d %q, want %q", url, w.Code, w.Body, want)
+		}
+	}
+}
+
 func TestARouteHasTheRequest(t *testing.T) {
 	project := newProject(t, gotail.Config{SiteName: "The Harbour Post"}, map[string]string{"section.html": `{{.Title}}`}, &section{})
 	if _, err := project.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
