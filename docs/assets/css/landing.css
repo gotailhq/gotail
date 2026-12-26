@@ -277,8 +277,13 @@ button.line, label.line { cursor: pointer; }
   .passage--m, .map--m { display: none; }
 
   .surface { min-height: 100svh; padding-bottom: calc(630 * var(--u)); }
-  .stage, .sky { bottom: 0; left: calc(var(--from) / var(--across) * -100%); width: calc(1440 / var(--across) * 100%); aspect-ratio: 1440 / 900; }
-  .sun { left: calc(722 * var(--u)); top: calc(152 * var(--u)); width: calc(636 * var(--u)); height: calc(636 * var(--u)); }
+  .stage, .sky { bottom: 0; left: calc(var(--from) / var(--across) * -100%); width: calc(1440 / var(--across) * 100%); }
+  .stage { aspect-ratio: 1440 / 900; }
+  .sky { top: 0; }                            /* it goes on above the drawing, up to the bar */
+  .sky > * { --u: calc(100cqw / 1440); }      /* in here, 100cqw is the whole drawing */
+  .sun { left: calc(722 * var(--u)); bottom: calc(112 * var(--u)); width: calc(636 * var(--u)); height: calc(636 * var(--u)); }
+  .clouds { position: absolute; inset: 0; }
+  .cloud { top: calc(var(--y) / 12 * 1%); }   /* behind the headline, not behind the small text */
   .surface .bar { position: relative; z-index: 1; padding: 20px 1.5rem 0; }
   .surface__words { padding: 0 1.5rem; }
   .surface h1 { margin-top: 1.2rem; font-size: min(17.5cqw, 8rem); }
