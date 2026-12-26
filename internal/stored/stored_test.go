@@ -10,19 +10,49 @@ import (
 	"gotail.org/internal/stored"
 )
 
-func TestANumberBecomesAText(t *testing.T) {
-	var row struct {
-		Size *string
+// A draft has kept a value, and its field has another type now.
+func TestAValueFitsItsField(t *testing.T) {
+	type fields struct {
+		Text   *string
+		Number *int
+		Price  float64
+		Sold   *bool
+		Body   *string `gorm:"type:jsonb"`
 	}
-	model, err := schema.Parse(&row, &sync.Map{}, schema.NamingStrategy{})
+	model, err := schema.Parse(&fields{}, &sync.Map{}, schema.NamingStrategy{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, err := stored.Of(65)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := value.SetOn(t.Context(), model.LookUpField("Size"), reflect.ValueOf(&row).Elem()); err != nil || *row.Size != "65" {
-		t.Errorf("65 became %q, %v", *row.Size, err)
+	for _, tc := range []struct {
+		value  any
+		isJSON bool
+		field  string
+		want   any // or nil if it does not fit
+	}{
+		{65, false, "Text", "65"}, {"65", false, "Number", 65}, {"65.5", false, "Price", 65.5}, {true, false, "Number", 1}, {"true", false, "Sold", true},
+		{"Saturday", false, "Number", nil},
+		{`"To be"`, false, "Body", `"\"To be\""`}, {"2026", false, "Body", `"2026"`}, {`{"items":[]}`, false, "Body", `{"items":[]}`},
+		{`"Fog"`, true, "Body", `"Fog"`}, {`"Fog"`, true, "Text", "Fog"}, {`{"items":[]}`, true, "Text", `{"items":[]}`},
+	} {
+		of := stored.Of
+		if tc.isJSON {
+			of = stored.OfJSON
+		}
+		value, err := of(tc.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var row fields
+		err = value.SetOn(t.Context(), model.LookUpField(tc.field), reflect.ValueOf(&row).Elem())
+		if tc.want == nil {
+			if err == nil {
+				t.Errorf("%v fits %s", tc.value, tc.field)
+			}
+			continue
+		}
+		got := reflect.Indirect(reflect.ValueOf(row).FieldByName(tc.field))
+		if err != nil || !got.IsValid() || got.Interface() != tc.want {
+			t.Errorf("%v became %v in %s, %v, want %v", tc.value, got, tc.field, err, tc.want)
+		}
 	}
 }

@@ -1,14 +1,17 @@
 package trash
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
+	"gotail.org/internal/logs"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/stored"
 	"gotail.org/internal/unique"
@@ -31,6 +34,10 @@ func Read(q *gorm.DB) (t Table, err error) {
 	}
 	t.Name = q.Statement.Table
 	if t.Columns, err = columnsOf(q, t.Name); err != nil || len(t.Columns) == 0 {
+		return t, err
+	}
+	withJSON, err := jsonColumns(q, t.Name)
+	if err != nil {
 		return t, err
 	}
 	exact := "+%s" // or the driver of SQLite makes a time of what is a text
@@ -59,7 +66,11 @@ func Read(q *gorm.DB) (t Table, err error) {
 			if b, ok := v.([]byte); ok && b == nil {
 				v = []byte{} // how SQLite reads an empty one: NULL is just nil
 			}
-			if row[i], err = stored.Of(v); err != nil {
+			of := stored.Of
+			if slices.Contains(withJSON, t.Columns[i]) {
+				of = stored.OfJSON
+			}
+			if row[i], err = of(v); err != nil {
 				return t, fmt.Errorf("trash: reading %s.%s: %w", t.Name, t.Columns[i], err)
 			}
 		}
@@ -84,20 +95,25 @@ func columnsOf(db *gorm.DB, table string) (names []string, err error) {
 	return names, nil
 }
 
-// jsonColumns returns those where PostgreSQL takes nothing but JSON.
 func jsonColumns(db *gorm.DB, table string) (names []string, err error) {
-	if !isPostgres(db) {
-		return nil, nil
-	}
 	db = db.Session(&gorm.Session{NewDB: true})
-	query := "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(?) AND atttypid = 'jsonb'::regtype"
-	return names, db.Raw(query, db.Statement.Quote(table)).Scan(&names).Error
+	query := "SELECT name FROM pragma_table_xinfo(?) WHERE type LIKE 'json%'"
+	if isPostgres(db) {
+		query = "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(?) AND atttypid IN ('jsonb'::regtype, 'json'::regtype)"
+		table = db.Statement.Quote(table)
+	}
+	return names, db.Raw(query, table).Scan(&names).Error
 }
 
-// Write puts the rows back, without the columns that are gone by now. If a value is taken, the
-// error names it by the fields of model, which may be nil. A row is called what, such as "page".
+// Write puts the rows back, without the columns that are gone by now. A row is called what, such as "page", and model is the
+// struct that reads one. It may be nil. With it an error says whether a value is taken, or no longer fits its field.
 func (t Table) Write(tx *gorm.DB, model any, what string) error {
-	err := tx.Transaction(func(tx *gorm.DB) error { return t.insert(tx, "") }) // PostgreSQL goes on only after a savepoint
+	err := tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
+		if err := t.insert(tx, ""); err != nil || model == nil {
+			return err
+		}
+		return t.readBack(tx, model)
+	})
 	if err == nil || model == nil {
 		return err
 	}
@@ -107,7 +123,38 @@ func (t Table) Write(tx *gorm.DB, model any, what string) error {
 			return taken
 		}
 	}
+	var refused interface{ SQLState() string }
+	if errors.Is(err, errUnreadable) || errors.As(err, &refused) && strings.HasPrefix(refused.SQLState(), "22") {
+		logs.Default().Warn("gotail trash: a value no longer fits its field", "table", t.Name, "error", err)
+		return refusal.New("This cannot be restored: one of its fields has another type now, and the old value does not fit.")
+	}
 	return err
+}
+
+var errUnreadable = errors.New("trash: nothing can read this row any more")
+
+// readBack is for SQLite, which takes a text into a column for numbers.
+func (t Table) readBack(tx *gorm.DB, model any) error {
+	stmt := &gorm.Statement{DB: tx}
+	if err := stmt.Parse(model); err != nil {
+		return err
+	}
+	id := stmt.Schema.PrioritizedPrimaryField
+	if id == nil {
+		return nil
+	}
+	ids := make([]any, len(t.Rows))
+	for i := range ids {
+		ids[i] = t.get(i, id.DBName).Any()
+	}
+	tx = tx.Session(&gorm.Session{SkipHooks: true, Logger: logger.Discard}).Unscoped()
+	for some := range slices.Chunk(ids, 1_000) {
+		rows := reflect.New(reflect.SliceOf(stmt.Schema.ModelType)).Interface()
+		if err := tx.Table(t.Name).Where(tx.Statement.Quote(id.DBName)+" IN ?", some).Find(rows).Error; err != nil {
+			return fmt.Errorf("%w: %w", errUnreadable, err)
+		}
+	}
+	return nil
 }
 
 // WriteFree puts back only the rows whose places are still free.
@@ -128,7 +175,7 @@ func (t Table) insert(tx *gorm.DB, end string) error {
 	if len(kept) == 0 {
 		return refusal.New("The table %s is not there any more, so this cannot be restored.", t.Name)
 	}
-	onlyJSON, err := jsonColumns(tx, t.Name)
+	withJSON, err := jsonColumns(tx, t.Name)
 	if err != nil {
 		return err
 	}
@@ -138,12 +185,7 @@ func (t Table) insert(tx *gorm.DB, end string) error {
 		var values []any
 		for _, r := range rows {
 			for _, i := range kept {
-				value := r[i].Any()
-				if text, ok := value.(string); ok && slices.Contains(onlyJSON, t.Columns[i]) && !json.Valid([]byte(text)) {
-					written, _ := json.Marshal(text) // it was a text before its field got blocks
-					value = string(written)
-				}
-				values = append(values, value)
+				values = append(values, r[i].For(slices.Contains(withJSON, t.Columns[i])))
 			}
 		}
 		if err := tx.Exec(into+row+strings.Repeat(", "+row, len(rows)-1)+end, values...).Error; err != nil {

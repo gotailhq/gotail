@@ -4,6 +4,7 @@ package stored
 import (
 	"context"
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
@@ -21,6 +22,7 @@ type Value struct {
 	Float *float     `json:",omitempty"`
 	Bool  *bool      `json:",omitempty"`
 	Text  *string    `json:",omitempty"`
+	JSON  *string    `json:",omitempty"` // a text from a column with JSON
 	Raw   *[]byte    `json:",omitempty"` // a text that is not valid UTF-8, which JSON would change
 	Bytes *[]byte    `json:",omitempty"`
 	Time  *time.Time `json:",omitempty"`
@@ -86,6 +88,8 @@ func (v Value) Any() any {
 		return *v.Bool
 	case v.Text != nil:
 		return *v.Text
+	case v.JSON != nil:
+		return *v.JSON
 	case v.Raw != nil:
 		return string(*v.Raw)
 	case v.Bytes != nil:
@@ -104,13 +108,80 @@ func (v Value) Equal(o Value) bool {
 	return reflect.DeepEqual(v, o)
 }
 
-// SetOn sets the field f of row, a struct.
+// OfJSON is Of for a column with JSON.
+func OfJSON(v any) (Value, error) {
+	value, err := Of(v)
+	if value.Text != nil {
+		value = Value{JSON: value.Text}
+	}
+	return value, err
+}
+
+// For returns the value for a column that has JSON, or for one that has not. A text that becomes JSON is one in quotes there,
+// even if it looks like a number, but blocks stay blocks.
+func (v Value) For(isJSON bool) any {
+	switch {
+	case isJSON && v.Text != nil:
+		if first := strings.TrimLeft(*v.Text, " \t\r\n"); (strings.HasPrefix(first, "{") || strings.HasPrefix(first, "[")) && json.Valid([]byte(first)) {
+			return *v.Text
+		}
+		quoted, _ := json.Marshal(*v.Text)
+		return string(quoted)
+	case !isJSON && v.JSON != nil:
+		var text *string
+		switch err := json.Unmarshal([]byte(*v.JSON), &text); {
+		case err == nil && text == nil: // null
+			return nil
+		case err == nil:
+			return *text
+		}
+	}
+	return v.Any()
+}
+
+// IsJSON reports whether the column of f has JSON.
+func IsJSON(f *schema.Field) bool {
+	return strings.Contains(strings.ToLower(string(f.DataType)), "json")
+}
+
+// SetOn sets the field f of row, a struct. The field may have got another type since.
 func (v Value) SetOn(ctx context.Context, f *schema.Field, row reflect.Value) error {
 	if f.Serializer != nil {
 		return f.Serializer.Scan(ctx, f, row, v.Any())
 	}
-	if v.Int != nil && f.IndirectFieldType.Kind() == reflect.String { // it is a number no more, and GORM would take 65 for an A
-		return f.Set(ctx, row, strconv.FormatInt(*v.Int, 10))
+	return f.Set(ctx, row, converted(v.For(IsJSON(f)), f.IndirectFieldType.Kind()))
+}
+
+// converted makes of value what a database does when its column gets another type. GORM would take 65 for an A.
+func converted(value any, kind reflect.Kind) any {
+	isWhole := kind >= reflect.Int && kind <= reflect.Uintptr
+	switch x := value.(type) {
+	case int64:
+		if kind == reflect.String {
+			return strconv.FormatInt(x, 10)
+		}
+	case bool:
+		if isWhole && x {
+			return int64(1)
+		} else if isWhole {
+			return int64(0)
+		}
+	case string:
+		var n any
+		var err error
+		switch {
+		case isWhole:
+			n, err = strconv.ParseInt(x, 10, 64)
+		case kind == reflect.Float32, kind == reflect.Float64:
+			n, err = strconv.ParseFloat(x, 64)
+		case kind == reflect.Bool:
+			n, err = strconv.ParseBool(x)
+		default:
+			return x
+		}
+		if err == nil {
+			return n
+		}
 	}
-	return f.Set(ctx, row, v.Any())
+	return value
 }

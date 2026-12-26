@@ -163,7 +163,7 @@ func dateMode(f reflect.StructField) string {
 var timeLayouts = map[string][]string{
 	"date":     {"2006-01-02"},
 	"time":     {"15:04", "15:04:05"},
-	"datetime": {"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"},
+	"datetime": {"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02", time.RFC3339},
 }
 
 // valueText is a field's value the way its control sends it back.

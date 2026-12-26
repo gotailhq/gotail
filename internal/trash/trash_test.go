@@ -13,7 +13,10 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/auth"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/samejson"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -265,23 +268,73 @@ func TestAColumnThatIsGoneIsLeftOut(t *testing.T) {
 	}
 }
 
-func TestATextComesBackToAColumnThatHasBlocksNow(t *testing.T) {
-	db, ctx := newDB(t), context.Background()
-	if err := db.Create(&parcel{Name: "a <b>", Price: "1", Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4d"}).Error; err != nil {
-		t.Fatal(err)
+// The rows of a type whose field got another type while they were in the trash.
+func TestAColumnWithAnotherTypeByNow(t *testing.T) {
+	type stream = streamfield.Schema[oneBlock]
+	for _, tc := range []struct {
+		name          string
+		before, after any
+		value, want   string // in the column, and "" if it does not fit
+	}{
+		{"a text becomes blocks", "text", stream{}, `A <b> & "c"`, `"A \u003cb\u003e \u0026 \"c\""`},
+		{"a number in a text becomes blocks", "text", stream{}, "2026", `"2026"`},
+		{"blocks in a text become blocks", "text", stream{}, `{"items": []}`, `{"items": []}`},
+		{"a text in quotes from blocks stays one", stream{}, stream{}, `"Fog"`, `"Fog"`},
+		{"blocks become a text again", stream{}, "text", `"Fog"`, "Fog"},
+		{"a text becomes a number", "text", 0, "8", "8"},
+		{"a text that is no number", "text", 0, "Saturday", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, ctx := newDB(t), context.Background()
+			things := "typed_" + strings.ReplaceAll(tc.name, " ", "_") // PostgreSQL remembers the types of a table
+			modelOf := func(value any) any {
+				return reflect.New(reflect.StructOf([]reflect.StructField{
+					{Name: "ID", Type: reflect.TypeFor[uint]()}, {Name: "Value", Type: reflect.TypeOf(value)},
+				})).Interface()
+			}
+			if err := db.Table(things).AutoMigrate(modelOf(tc.before)); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("INSERT INTO "+things+" (id, value) VALUES (1, ?)", tc.value).Error; err != nil {
+				t.Fatal(err)
+			}
+			rows, err := trash.Read(db.Table(things))
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := &trash.Entry{Kind: "snippet:things", ObjectID: 1, Title: "x", Data: []trash.Table{rows}}
+			if err := errors.Join(trash.Put(ctx, db, e, true), db.Migrator().DropTable(things), db.Table(things).AutoMigrate(modelOf(tc.after))); err != nil {
+				t.Fatal(err)
+			}
+			if e, err = trash.Find(db, e.ID); err != nil {
+				t.Fatal(err)
+			}
+			err = e.Data[0].Write(db, modelOf(tc.after), "thing")
+			var got []string
+			if err := db.Raw("SELECT CAST(value AS text) FROM " + things).Scan(&got).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if err == nil || !strings.HasPrefix(err.Error(), "This cannot be restored: one of its fields has another type now") || len(got) != 0 {
+					t.Errorf("the answer is %v, and the table has %q", err, got)
+				}
+				return
+			}
+			if err != nil || len(got) != 1 || !sameJSON(got[0], tc.want) {
+				t.Errorf("%q came back as %q, %v, want %q", tc.value, got, err, tc.want)
+			}
+		})
 	}
-	e := throwAway(t, ctx, db)
-	if db.Name() == "postgres" {
-		if err := db.Exec(`ALTER TABLE parcels ALTER COLUMN name TYPE jsonb USING to_jsonb(name)`).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := e.Data[0].Write(db, nil, "parcel"); err != nil {
-		t.Fatal(err)
-	}
-	if rows := dump(t, db); len(rows) != 1 || !strings.Contains(fmt.Sprint(rows[0]["name"]), "a <b>") {
-		t.Errorf("the rows are %v", rows)
-	}
+}
+
+type oneBlock struct{}
+
+func (oneBlock) Blocks() []streamfield.Block { return []streamfield.Block{blocks.TextBlock{}} }
+
+func sameJSON(a, b string) bool {
+	one, errOne := samejson.Canonical([]byte(a))
+	other, errOther := samejson.Canonical([]byte(b))
+	return a == b || errors.Join(errOne, errOther) == nil && string(one) == string(other)
 }
 
 func TestAValueThatIsTakenHasItsName(t *testing.T) {

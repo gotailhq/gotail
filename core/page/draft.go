@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -45,7 +44,7 @@ func storedValue(ctx context.Context, f *schema.Field, row any) (stored.Value, e
 	if err != nil {
 		return stored.Value{}, err
 	}
-	if strings.Contains(strings.ToLower(string(f.DataType)), "json") {
+	if stored.IsJSON(f) {
 		raw, _ := v.([]byte)
 		if text, ok := v.(string); ok {
 			raw = []byte(text)
@@ -53,6 +52,7 @@ func storedValue(ctx context.Context, f *schema.Field, row any) (stored.Value, e
 		if same, err := samejson.Canonical(raw); err == nil {
 			v = string(same)
 		}
+		return stored.OfJSON(v)
 	}
 	if t, ok := v.(time.Time); ok {
 		v = t.Truncate(time.Microsecond) // PostgreSQL keeps no more
