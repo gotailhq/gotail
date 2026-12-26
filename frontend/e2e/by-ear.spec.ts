@@ -225,6 +225,15 @@ test("a screen that takes long says so, and its title when it is there", async (
   await expect(page.getByRole("status").filter({ hasText: "Fog on the quay" })).toBeAttached();
 });
 
+test("the next page of a list is said", async ({ page, cms }) => {
+  for (let i = 0; i < 21; i++) await cms.snippet("authors", { Name: `Author ${i}` });
+  await page.goto("./snippets/authors");
+  const said = page.getByRole("status").filter({ hasText: "21 entries" });
+  await expect(said).toHaveText("21 entries, page 1 of 2");
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(said).toHaveText("21 entries, page 2 of 2");
+});
+
 test("a link that is only an icon says its name once", async ({ page, cms }) => {
   await cms.page({ title: "Fog" }, "2");
   const chrome = await page.context().newCDPSession(page); // Playwright takes every tooltip for a description

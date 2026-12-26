@@ -123,6 +123,8 @@ export function useSearchList<D extends { total: number }>(path: string, what: s
 
 type SearchList = ReturnType<typeof useListSearch> & { total?: number; isFromBefore?: boolean };
 
+const pagesOf = ({ total = 0 }: SearchList) => Math.ceil(total / CHOOSER_PER_PAGE);
+
 // children are filters, and action is a button behind the number of rows.
 export function ListSearch({ list, placeholder, noun, nouns, children, action }: { list: SearchList; placeholder: string; noun: string; nouns?: string; children?: ReactNode; action?: ReactNode }) {
   return (
@@ -136,6 +138,7 @@ export function ListSearch({ list, placeholder, noun, nouns, children, action }:
           <MutedText>
             {count(list.total, noun, nouns)}
             {list.q && !list.isFromBefore && " found"}
+            {pagesOf(list) > 1 && !list.isFromBefore && <span className="sr-only">, page {list.page} of {pagesOf(list)}</span>}
           </MutedText>
         </div>
       )}
@@ -146,7 +149,7 @@ export function ListSearch({ list, placeholder, noun, nouns, children, action }:
 
 export function ListPager({ list }: { list: SearchList }) {
   if (list.total === undefined) return null; // the pager would go back to the first page
-  return <Pager page={list.page} totalPages={Math.ceil(list.total / CHOOSER_PER_PAGE)} onPage={list.setPage} />;
+  return <Pager page={list.page} totalPages={pagesOf(list)} onPage={list.setPage} />;
 }
 
 const BUTTON = 40; // of the pager on a phone, with the gap beside it
