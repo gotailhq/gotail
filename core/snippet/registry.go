@@ -149,6 +149,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 		t = t.Elem()
 	}
 	formfield.CheckEmbedded(t)
+	formfield.CheckFields(t)
 	formfield.CheckMethods(model, reflect.TypeFor[Optional]())
 	key, err := lookup.KeyOf(model)
 	if err != nil {

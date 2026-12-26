@@ -118,7 +118,7 @@ A line of help below the field.
 
 `json:"phone_number"`
 
-The name of the field in the admin's API. It is also a name you can use in `EditFields` and `Defaults`.
+The name of the field in the admin's API. It is also a name you can use in `EditFields` and `Defaults`. No two fields may have the same.
 
 ### date, time
 

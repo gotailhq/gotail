@@ -90,6 +90,22 @@ func CheckEmbedded(t reflect.Type) {
 	}
 }
 
+// CheckFields panics when a form could not tell two fields of struct type t apart.
+// taken are the names of the fields that the form has anyway.
+func CheckFields(t reflect.Type, taken ...string) {
+	called := map[string]string{}
+	for _, f := range Of(t) {
+		name := Name(f)
+		if slices.Contains(taken, name) {
+			panic(fmt.Sprintf("gotail: %s: there is a field %[3]q already: give %[2]s another json tag", t, f.Name, name))
+		}
+		if other, twice := called[name]; twice {
+			panic(fmt.Sprintf("gotail: %s: the fields %s and %s are both called %q: give one of them another json tag", t, other, f.Name, name))
+		}
+		called[name] = f.Name
+	}
+}
+
 // CheckMethods panics when a method that a model may have is one that would be ignored.
 func CheckMethods(model any, optional reflect.Type) {
 	v := reflect.ValueOf(model)

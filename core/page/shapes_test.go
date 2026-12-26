@@ -156,14 +156,28 @@ func (shapeShadow) AllowedParentTypes() []string { return nil }
 func (shapeShadow) AllowedChildTypes() []string  { return nil }
 func (shapeShadow) TemplatePath() string         { return "" }
 
+type shapeTitled struct {
+	page.BasePage
+	Teaser string `json:"title"`
+}
+
+func (shapeTitled) ContentType() string          { return "shape.Titled" }
+func (shapeTitled) AllowedParentTypes() []string { return nil }
+func (shapeTitled) AllowedChildTypes() []string  { return nil }
+func (shapeTitled) TemplatePath() string         { return "" }
+
 func TestAFieldNamedLikeOneOfEveryPage(t *testing.T) {
-	page.ResetPageTypes()
-	defer func() {
-		if said := fmt.Sprint(recover()); !strings.Contains(said, "SortOrder") {
-			t.Errorf("registering it says %q", said)
-		}
-	}()
-	page.RegisterPageType(&shapeShadow{})
+	for field, proto := range map[string]page.PageInterface{"SortOrder": &shapeShadow{}, "Teaser": &shapeTitled{}} {
+		func() {
+			page.ResetPageTypes()
+			defer func() {
+				if said := fmt.Sprint(recover()); !strings.Contains(said, field) {
+					t.Errorf("registering %T says %q", proto, said)
+				}
+			}()
+			page.RegisterPageType(proto)
+		}()
+	}
 }
 
 type shapeBefore struct{ page.BasePage }

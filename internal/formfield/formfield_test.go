@@ -1,10 +1,13 @@
 package formfield_test
 
 import (
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
@@ -73,6 +76,49 @@ func TestConvert(t *testing.T) {
 			t.Errorf("Convert(%T, %v) ok = %v", c.target, c.val, ok)
 		} else if ok && got.Interface() != c.want {
 			t.Errorf("Convert(%T, %v) = %v, want %v", c.target, c.val, got, c.want)
+		}
+	}
+}
+
+func TestCheckFields(t *testing.T) {
+	refusal := func(model any) (said string) {
+		defer func() {
+			if r := recover(); r != nil {
+				said = fmt.Sprint(r)
+			}
+		}()
+		formfield.CheckFields(reflect.TypeOf(model), "title")
+		return ""
+	}
+	type inner struct {
+		Summary string `json:"summary"`
+	}
+	type Inner inner
+	for _, c := range []struct {
+		model any
+		want  string // "" is accepted
+	}{
+		{struct {
+			Day   time.Time `gotail:"date"`
+			Stars *int      `gotail:"min=-1, max=5,step=0.5"`
+			Text  string    `gotail:"features=bold|link"`
+			Note  string    `json:"-"`
+			Aside string    `json:"-"`
+		}{}, ""},
+		{struct {
+			Summary string `json:"Teaser,omitempty"`
+			Teaser  string
+		}{}, `the fields Summary and Teaser are both called "Teaser"`},
+		{struct {
+			Inner
+			Teaser string `json:"summary"`
+		}{}, `the fields Summary and Teaser are both called "summary"`},
+		{struct {
+			Teaser string `json:"title"`
+		}{}, `there is a field "title" already: give Teaser another json tag`},
+	} {
+		if got := refusal(c.model); !strings.Contains(got, c.want) || c.want == "" && got != "" {
+			t.Errorf("%T: %q, want %q", c.model, got, c.want)
 		}
 	}
 }

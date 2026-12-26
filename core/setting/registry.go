@@ -79,6 +79,7 @@ func RegisterSetting(model SettingInterface) *Registration {
 		t = t.Elem()
 	}
 	formfield.CheckEmbedded(t)
+	formfield.CheckFields(t)
 	formfield.CheckMethods(model, reflect.TypeFor[Optional]())
 	reg := &Registration{
 		Proto: model,

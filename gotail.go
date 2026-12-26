@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"sync/atomic"
 
 	"gorm.io/gorm"
@@ -27,6 +28,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/internal/admin"
+	"gotail.org/internal/formfield"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/spa"
@@ -98,6 +100,9 @@ func New(cfg Config) (*App, error) {
 	auth.RegisterUserModel(cfg.AuthUserModel)
 	media.RegisterImageModel(cfg.ImageModel)
 	media.RegisterDocumentModel(cfg.DocumentModel)
+	for _, own := range []any{auth.UserPrototype(), media.ImagePrototype(), media.DocumentPrototype()} {
+		formfield.CheckFields(reflect.Indirect(reflect.ValueOf(own)).Type())
+	}
 
 	ownsDB := cfg.DB == nil
 	if cfg.DB, err = cfg.database(); err != nil {

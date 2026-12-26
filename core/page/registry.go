@@ -44,12 +44,17 @@ func RegisterPageType(proto PageInterface) {
 	if _, exists := pageTypes[ct]; exists {
 		panic(fmt.Sprintf("page: content type %q already registered", ct))
 	}
-	formfield.CheckEmbedded(reflect.TypeOf(proto).Elem())
+	formfield.CheckEmbedded(protoType(proto))
 	checkPanels(proto)
 	extras := deriveExtras(proto)
 	if extras != nil && extras.sharedColumn() != "" {
 		panic(fmt.Sprintf("page: %s: every page has a column like that of the field %s, so it needs another name", ct, extras.sharedColumn()))
 	}
+	var taken []string
+	for _, pair := range frameworkFormFields {
+		taken = append(taken, pair[0])
+	}
+	formfield.CheckFields(protoType(proto), taken...)
 	if extras != nil && len(viewPrefix+extras.table) > 63 {
 		panic(fmt.Sprintf("page: the content type %q is too long: PostgreSQL keeps 63 bytes of the name %s", ct, viewPrefix+extras.table))
 	}
