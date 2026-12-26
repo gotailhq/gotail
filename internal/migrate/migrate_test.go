@@ -226,3 +226,63 @@ func TestAChangedTableNeverGivesAnIDAway(t *testing.T) {
 		}
 	}
 }
+
+type meeting struct {
+	ID     uint
+	Begins *string `gorm:"column:when"`
+}
+
+type meetingNow struct {
+	ID     uint
+	Begins *time.Time `gorm:"column:when"`
+}
+
+func (meeting) TableName() string    { return "meetings" }
+func (meetingNow) TableName() string { return "meetings" }
+
+// SQLite would keep such a text in the column, and then no page of the type could be read.
+func TestAColumnWhoseOldValuesDoNotFit(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if err := migrate.Tables(db, &meeting{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, begins := range []string{"2026-03-14T19:30:00Z", "Saturday at eight"} {
+		if err := db.Create(&meeting{Begins: &begins}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		err := migrate.Tables(db, &meetingNow{})
+		if err == nil {
+			t.Fatal("the text became a time")
+		}
+		for _, want := range []string{`"meetings"`, `"Saturday at eight"`, `gorm:"column:`} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%v\ndoes not name %s", err, want)
+			}
+		}
+	}
+	db.Exec(`UPDATE meetings SET "when" = NULL WHERE id = 2`)
+	if err := migrate.Tables(db, &meetingNow{}); err != nil {
+		t.Fatal(err)
+	}
+	var kept meetingNow
+	if err := db.First(&kept, 1).Error; err != nil || kept.Begins == nil || !kept.Begins.Equal(time.Date(2026, 3, 14, 19, 30, 0, 0, time.UTC)) {
+		t.Errorf("the other one is %+v (%v)", kept, err)
+	}
+}
+
+type shift struct {
+	ID    uint
+	Hours int `gorm:"type:integer check (hours > 0)"`
+}
+
+// What stands behind a type is no new type, or each start would read the column.
+func TestAColumnWithARuleOfItsOwn(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	for _, start := range []string{"first", "second"} {
+		if err := migrate.Tables(db, &shift{}); err != nil {
+			t.Errorf("the %s start: %v", start, err)
+		}
+	}
+}

@@ -4,6 +4,7 @@ package migrate
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -50,6 +51,8 @@ func Tables(db *gorm.DB, models ...any) error {
 			if err := textToJSON(db, stmt.Schema); err != nil {
 				return err
 			}
+		} else if err := checkValues(db, stmt.Schema); err != nil {
+			return err
 		}
 		schemas = append(schemas, stmt.Schema)
 	}
@@ -62,6 +65,10 @@ func Tables(db *gorm.DB, models ...any) error {
 		return err
 	}
 	if err := db.AutoMigrate(models...); err != nil {
+		var state interface{ SQLState() string }
+		if errors.As(err, &state) && strings.HasPrefix(state.SQLState(), "22") {
+			err = fmt.Errorf("%w: a column of %q has another type now, and this value does not fit: %s", err, schemas[0].Table, wayOut)
+		}
 		return err
 	}
 	if err := errors.Join(bringBack(db, before), keepLastIDs(db, ids)); err != nil || !postgres || db.Statement.Table != "" {
@@ -73,6 +80,56 @@ func Tables(db *gorm.DB, models ...any) error {
 		}
 	}
 	return nil
+}
+
+// wayOut is what helps when a field got another type and its column has values that do not fit.
+const wayOut = `give the field a new column with gorm:"column:...", or change the old values with SQL first`
+
+// checkValues refuses a new type for a column of an SQLite database when a value in it does not
+// fit. SQLite would keep the value, and nothing could read its row any more.
+func checkValues(db *gorm.DB, s *schema.Schema) error {
+	var columns []struct{ Name, Type string }
+	if err := db.Raw("SELECT name, type FROM pragma_table_info(?)", s.Table).Scan(&columns).Error; err != nil {
+		return err
+	}
+	for _, column := range columns {
+		f := s.FieldsByDBName[column.Name]
+		if f == nil || f.PrimaryKey || f.IgnoreMigration || f.Serializer != nil || f.IndirectFieldType.Kind() == reflect.String {
+			continue // a text can hold anything
+		}
+		kind := db.Dialector.DataTypeOf(f)
+		if strings.HasPrefix(strings.ToLower(kind), strings.ToLower(column.Type)) {
+			continue // GORM leaves it alone, too: what follows the type is a rule, such as a check
+		}
+		if err := checkColumn(db, s.Table, f, kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkColumn reads the values from a copy that has the new type, and never keeps the copy.
+func checkColumn(db *gorm.DB, table string, f *schema.Field, kind string) error {
+	tx := db.Begin()
+	defer tx.Rollback()
+	column := tx.Statement.Quote(f.DBName)
+	if tx.Exec("CREATE TABLE gotail_values ("+column+" "+kind+")").Error != nil ||
+		tx.Exec("INSERT INTO gotail_values SELECT DISTINCT "+column+" FROM "+tx.Statement.Quote(table)).Error != nil {
+		return nil // a rule of the column is about more than its type, and GORM's own copy tells whether it holds
+	}
+	rows, err := tx.Raw("SELECT " + column + " FROM gotail_values WHERE " + column + " IS NOT NULL").Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if rows.Scan(reflect.New(f.IndirectFieldType).Interface()) != nil {
+			var value string
+			err := rows.Scan(&value)
+			return errors.Join(err, fmt.Errorf("the column %q of %q is %s now, and %.60q does not fit: %s", f.DBName, table, kind, value, wayOut))
+		}
+	}
+	return rows.Err()
 }
 
 // indexesAndTriggers returns the SQL behind those of an SQLite database, by their names.
