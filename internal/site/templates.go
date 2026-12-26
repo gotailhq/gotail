@@ -340,5 +340,5 @@ func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
 		h.serverError(w, r, err)
 		return
 	}
-	writePage(w, body, Everybody)
+	writePage(w, http.StatusOK, body, Everybody)
 }

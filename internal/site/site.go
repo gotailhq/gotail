@@ -153,7 +153,7 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, site page.
 		}
 	}
 	if body, who, ok := h.cachedPage(r, key); ok {
-		writePage(w, body, who)
+		writePage(w, http.StatusOK, body, who)
 		return
 	}
 	data, err := answer()
@@ -179,7 +179,7 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, site page.
 		who = OneVisitor
 	}
 	h.storePage(ctx, key, body, who)
-	writePage(w, body, who)
+	writePage(w, http.StatusOK, body, who)
 }
 
 // pageCacheTTL is for what code changes in the database, which the key does not see.
@@ -218,15 +218,14 @@ func (h *Handler) storePage(ctx context.Context, key string, body []byte, who Au
 	_ = h.Cache.Set(ctx, who.key(key), body, pageCacheTTL)
 }
 
-func writePage(w http.ResponseWriter, body []byte, who Audience) {
+func writePage(w http.ResponseWriter, status int, body []byte, who Audience) {
 	if who > SignedOut {
 		w.Header().Set("Cache-Control", "private, no-cache")
 	}
 	if who != Everybody {
 		w.Header().Add("Vary", "Cookie")
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(body)
+	writeBody(w, status, "text/html; charset=utf-8", body)
 }
 
 var sameOrigin http.CrossOriginProtection

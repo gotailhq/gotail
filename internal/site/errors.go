@@ -3,6 +3,7 @@ package site
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"embed"
 	"fmt"
 	"html/template"
@@ -45,7 +46,7 @@ func (h *Handler) serverError(w http.ResponseWriter, r *http.Request, cause erro
 // renderError writes the project's error page for status, or the shipped one if that fails. It
 // is rendered in full first, so a broken template cannot leave half a page.
 func (h *Handler) renderError(w http.ResponseWriter, r *http.Request, status int) {
-	data := h.errorData(r, status)
+	data, visit := h.errorData(r, status)
 	name := strconv.Itoa(status) + ".html"
 	if path := "templates/" + name; !h.modTime(path).IsZero() {
 		tmpl, err := h.pageTemplate(path)
@@ -54,7 +55,7 @@ func (h *Handler) renderError(w http.ResponseWriter, r *http.Request, status int
 			body, err = tmpl.render(data)
 		}
 		if err == nil {
-			writeBody(w, status, "text/html; charset=utf-8", body)
+			writePage(w, status, body, visit.Audience())
 			return
 		}
 		h.Logger.Error("gotail: site: falling back to the built-in error page", "status", status, "error", fmt.Errorf("%s: %w", path, err))
@@ -72,12 +73,15 @@ func (h *Handler) writeShipped(w http.ResponseWriter, status int, name string, d
 	writeBody(w, status, "text/html; charset=utf-8", body.Bytes())
 }
 
-func (h *Handler) errorData(r *http.Request, status int) ErrorData {
+func (h *Handler) errorData(r *http.Request, status int) (ErrorData, Visit) {
 	data := ErrorData{Status: status, StatusText: http.StatusText(status), Path: r.URL.Path}
 	data.Title, data.NoIndex = strconv.Itoa(status)+" "+data.StatusText, true
-	if site, err := h.Pages.SiteForHost(r.Context(), r.Host); err == nil {
+	site, err := h.Pages.SiteForHost(r.Context(), r.Host)
+	if err == nil {
 		data.SiteName = site.SiteName
 		data.BasePage.Path = cmp.Or(site.RootPath.PathForURL(r.URL.Path), site.RootPath.ChildPath(strconv.Itoa(status)))
 	}
-	return data
+	visit := h.visit(r, site)
+	data.In(visit.In(context.Background()))
+	return data, visit
 }

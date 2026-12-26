@@ -219,6 +219,7 @@ func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 	project := newProject(t, gotail.Config{BaseURL: "https://land.example"}, map[string]string{
 		"longread.html":                 footer,
 		"section.html":                  footer,
+		"404.html":                      footer,
 		"blocks/newest.html":            `{{range .}} {{.Title}}{{end}}`,
 		"blocks/page_chooser.self.html": `[{{.Title}}{{.Home.Body.HTML}}{{.Body.HTML}}]`,
 	}, &longread{}, &section{})
@@ -245,8 +246,10 @@ func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 	for url, want := range map[string]string{
 		"land.example/":     "Home | WOOD[Home]",
 		"land.example/wood": "WOOD | WOOD[Home]",
+		"land.example/gone": "404 Not Found | WOOD[Home]",
 		"sea.example/":      "SEA | TIDE[SEA]",
 		"sea.example/tide":  "TIDE | TIDE[SEA]",
+		"sea.example/gone":  "404 Not Found | TIDE[SEA]",
 	} {
 		w := httptest.NewRecorder()
 		project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "https://"+url, nil))
