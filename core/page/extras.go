@@ -215,7 +215,7 @@ func Migrate(db *gorm.DB) error {
 }
 
 // MigrateExtras migrates the tables of the registered page types, drafts, previews, reviews
-// and schedules, and their views. On PostgreSQL that is one step for the servers that are running already.
+// and schedules, and their views, in one step for the servers that are running already.
 func MigrateExtras(db *gorm.DB) error {
 	tables := func(db *gorm.DB) error {
 		if err := migrate.Tables(db, &pageDraft{}, &preview{}, &Review{}, &Schedule{}); err != nil {
@@ -228,14 +228,10 @@ func MigrateExtras(db *gorm.DB) error {
 		}
 		return nil
 	}
-	all := func(db *gorm.DB) error {
+	return migrate.AllOrNothing(db, func(db *gorm.DB) error {
 		if err := migrateUnderViews(db, tables); err != nil {
 			return err
 		}
 		return CreateViews(db)
-	}
-	if db.Dialector.Name() == "postgres" {
-		return db.Transaction(all)
-	}
-	return all(db)
+	})
 }

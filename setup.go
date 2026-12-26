@@ -91,19 +91,7 @@ func (a *App) setup() error {
 	if err := tables.Check(); err != nil {
 		return err
 	}
-	var models []any
-	for _, reg := range snippet.AllSnippets() {
-		models = append(models, reg.Proto)
-	}
-	for _, reg := range setting.AllSettings() {
-		models = append(models, reg.Proto)
-	}
-	for _, m := range models {
-		if err := migrate.Tables(a.db, m); err != nil {
-			return fmt.Errorf("migrating %T: %w", m, err)
-		}
-	}
-	if err := page.MigrateExtras(a.db); err != nil {
+	if err := migrate.AllOrNothing(a.db, migrateRegistered); err != nil {
 		return err
 	}
 	if err := a.ensureRootAndSite(); err != nil {
@@ -120,6 +108,23 @@ func (a *App) setup() error {
 	a.mountAdmin()
 	a.mountPublicSite()
 	return nil
+}
+
+// migrateRegistered brings the tables of the project's types up to date.
+func migrateRegistered(db *gorm.DB) error {
+	var models []any
+	for _, reg := range snippet.AllSnippets() {
+		models = append(models, reg.Proto)
+	}
+	for _, reg := range setting.AllSettings() {
+		models = append(models, reg.Proto)
+	}
+	for _, m := range models {
+		if err := migrate.Tables(db, m); err != nil {
+			return fmt.Errorf("migrating %T: %w", m, err)
+		}
+	}
+	return page.MigrateExtras(db)
 }
 
 func (a *App) fillSearch() {

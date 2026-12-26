@@ -113,8 +113,9 @@ func New(cfg Config) (*App, error) {
 	}
 	// PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
 	db := cfg.DB.Session(&gorm.Session{QueryFields: true})
+	db.DisableNestedTransaction = false // what fails in the middle of something has to leave no traces
 
-	if err := migrate.OneAtATime(db, func() error { return tables.Migrate(db) }); err != nil {
+	if err := migrate.OneAtATime(db, func() error { return migrate.AllOrNothing(db, tables.Migrate) }); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 

@@ -30,8 +30,58 @@ func OneAtATime(db *gorm.DB, fn func() error) error {
 	})
 }
 
+// AllOrNothing runs fn in a transaction, so that a program that refuses to start leaves the tables as they were.
+func AllOrNothing(db *gorm.DB, fn func(tx *gorm.DB) error) error {
+	if _, isRunning := db.Statement.ConnPool.(gorm.TxCommitter); isRunning || db.Dialector.Name() != "sqlite" {
+		return db.Transaction(fn)
+	}
+	return onSQLite(db, fn)
+}
+
+func onSQLite(db *gorm.DB, fn func(tx *gorm.DB) error) error {
+	return db.Connection(func(conn *gorm.DB) error {
+		run := func(sql string) error { return conn.Session(&gorm.Session{NewDB: true}).Exec(sql).Error }
+		var hasKeys bool
+		if err := conn.Session(&gorm.Session{NewDB: true}).Raw("PRAGMA foreign_keys").Scan(&hasKeys).Error; err != nil {
+			return err
+		}
+		if hasKeys { // a changed table is replaced by a copy, and would take along what refers to it
+			_ = run("PRAGMA foreign_keys = OFF") // which does nothing in a transaction
+			defer func() { _ = run("PRAGMA foreign_keys = ON") }()
+		}
+		// One that began with reading would be refused when somebody else has written since. This one waits for its turn.
+		if err := run("BEGIN IMMEDIATE"); err != nil {
+			return err
+		}
+		isOver := false
+		defer func() {
+			if !isOver {
+				_ = run("ROLLBACK")
+			}
+		}()
+		tx := conn.Session(&gorm.Session{Context: conn.Statement.Context})
+		tx.Statement.ConnPool = begun{conn.Statement.ConnPool}
+		if err := fn(tx); err != nil {
+			return err
+		}
+		err := run("COMMIT")
+		isOver = err == nil
+		return err
+	})
+}
+
+// begun is a transaction of SQLite that is running already. GORM makes savepoints in it.
+type begun struct{ gorm.ConnPool }
+
+func (begun) Commit() error   { return nil }
+func (begun) Rollback() error { return nil }
+
 // Tables is GORM's AutoMigrate, but with the types of columnType, and new rows get new ids.
 func Tables(db *gorm.DB, models ...any) error {
+	return AllOrNothing(db, func(tx *gorm.DB) error { return tables(tx, models) })
+}
+
+func tables(db *gorm.DB, models []any) error {
 	postgres := db.Dialector.Name() == "postgres"
 	var schemas []*schema.Schema
 	var wereJSON []func() error   // for columns of SQLite
@@ -129,7 +179,7 @@ func checkValues(db *gorm.DB, s *schema.Schema) (after []func() error, err error
 		if strings.HasPrefix(strings.ToLower(kind), strings.ToLower(column.Type)) {
 			continue // GORM leaves it alone, too: what follows the type is a rule, such as a check
 		}
-		if err := db.Transaction(func(tx *gorm.DB) error { return checkColumn(tx, s.Table, f, kind) }); err != nil {
+		if err := checkColumn(db, s.Table, f, kind); err != nil {
 			return nil, err
 		}
 	}
@@ -144,20 +194,20 @@ func fromJSON(db *gorm.DB, table string, f *schema.Field) error {
 }
 
 // checkColumn reads the values from a copy that has the new type.
-func checkColumn(tx *gorm.DB, table string, f *schema.Field, kind string) error {
-	column, from := tx.Statement.Quote(f.DBName), tx.Statement.Quote(table)
+func checkColumn(db *gorm.DB, table string, f *schema.Field, kind string) error {
+	column, from := db.Statement.Quote(f.DBName), db.Statement.Quote(table)
 	if isJSON(f) { // which would make a number of the text 007, and take a text in quotes for one without
-		if err := tx.Exec("UPDATE " + from + " SET " + column + " = json_quote(" + column + ") WHERE typeof(" + column + ") = 'text' AND " + column + " <> '' " +
+		if err := db.Exec("UPDATE " + from + " SET " + column + " = json_quote(" + column + ") WHERE typeof(" + column + ") = 'text' AND " + column + " <> '' " +
 			"AND CASE WHEN json_valid(" + column + ") THEN json_type(" + column + ") NOT IN ('object', 'array') ELSE 1 END").Error; err != nil {
 			return err
 		}
 	}
-	defer tx.Exec("DROP TABLE IF EXISTS gotail_values")
-	if tx.Exec("CREATE TABLE gotail_values ("+column+" "+kind+")").Error != nil ||
-		tx.Exec("INSERT INTO gotail_values SELECT "+column+" FROM "+from).Error != nil {
+	defer db.Exec("DROP TABLE IF EXISTS gotail_values")
+	if db.Exec("CREATE TABLE gotail_values ("+column+" "+kind+")").Error != nil ||
+		db.Exec("INSERT INTO gotail_values SELECT "+column+" FROM "+from).Error != nil {
 		return nil // a rule of the column is about more than its type, and GORM's own copy tells whether it holds
 	}
-	return checkReadable(tx, "gotail_values", table, f, kind)
+	return checkReadable(db, "gotail_values", table, f, kind)
 }
 
 // checkReadable reads the values of f in from as GORM does when it reads a row. table is where they belong.
@@ -257,25 +307,22 @@ func textToJSON(db *gorm.DB, s *schema.Schema) error {
 			}
 			continue
 		}
-		err = db.Transaction(func(tx *gorm.DB) error {
-			err := tx.Exec(change.Replace(`DO $$
-				DECLARE old record;
-				BEGIN
-					ALTER TABLE $table ALTER COLUMN $column TYPE text;
-					FOR old IN SELECT ctid AS place, $column AS value FROM $table WHERE $column IS NOT NULL LOOP
-						BEGIN
-							CONTINUE WHEN jsonb_typeof(old.value::jsonb) IN ('object', 'array');
-						EXCEPTION WHEN data_exception THEN -- a plain text
-						END;
-						UPDATE $table SET $column = to_jsonb(old.value)::text WHERE ctid = old.place;
-					END LOOP;
-					ALTER TABLE $table ALTER COLUMN $column TYPE jsonb USING $column::jsonb;
-				END $$`)).Error
-			if err != nil || f.Serializer != nil {
-				return err
-			}
-			return checkReadable(tx, s.Table, s.Table, f, "jsonb")
-		})
+		err = db.Exec(change.Replace(`DO $$
+			DECLARE old record;
+			BEGIN
+				ALTER TABLE $table ALTER COLUMN $column TYPE text;
+				FOR old IN SELECT ctid AS place, $column AS value FROM $table WHERE $column IS NOT NULL LOOP
+					BEGIN
+						CONTINUE WHEN jsonb_typeof(old.value::jsonb) IN ('object', 'array');
+					EXCEPTION WHEN data_exception THEN -- a plain text
+					END;
+					UPDATE $table SET $column = to_jsonb(old.value)::text WHERE ctid = old.place;
+				END LOOP;
+				ALTER TABLE $table ALTER COLUMN $column TYPE jsonb USING $column::jsonb;
+			END $$`)).Error
+		if err == nil && f.Serializer == nil {
+			err = checkReadable(db, s.Table, s.Table, f, "jsonb")
+		}
 	}
 	return err
 }

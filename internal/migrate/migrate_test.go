@@ -400,3 +400,39 @@ func TestATextThatNoBlockCanHold(t *testing.T) {
 		t.Errorf("an empty text: %v", err)
 	}
 }
+
+type bulletin struct {
+	ID          uint
+	Text, Until string
+}
+
+type bulletinNow struct {
+	ID    uint
+	Text  streamfield.Schema[words]
+	Until int
+	Shelf string `gorm:"not null"`
+}
+
+func (bulletin) TableName() string    { return "bulletins" }
+func (bulletinNow) TableName() string { return "bulletins" }
+
+// A change is refused after another field has got its new type.
+func TestARefusedChangeLeavesTheOtherFieldsAlone(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if err := migrate.Tables(db, &bulletin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&bulletin{Text: "Open today", Until: "Sunday"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, why := range []string{"a word is no number", "the new field has to have a value"} {
+		if err := migrate.Tables(db, &bulletinNow{}); err == nil {
+			t.Errorf("%s, and it started", why)
+		}
+		var kept bulletin
+		if err := db.First(&kept).Error; err != nil || kept.Text != "Open today" {
+			t.Errorf("%s: the text is %q now (%v)", why, kept.Text, err)
+		}
+		db.Exec("UPDATE bulletins SET until = '7'")
+	}
+}
