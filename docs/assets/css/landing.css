@@ -283,7 +283,7 @@ button.line, label.line { cursor: pointer; }
   .sky > * { --u: calc(100cqw / 1440); }      /* in here, 100cqw is the whole drawing */
   .sun { left: calc(722 * var(--u)); bottom: calc(112 * var(--u)); width: calc(636 * var(--u)); height: calc(636 * var(--u)); }
   .clouds { position: absolute; inset: 0; }
-  .cloud { top: calc(var(--y) / 12 * 1%); }   /* behind the headline, not behind the small text */
+  .cloud { top: calc(100% - (900 - var(--low)) * var(--u)); }      /* beside the button and the rabbit, and only small ones behind the headline */
   .surface .bar { position: relative; z-index: 1; padding: 20px 1.5rem 0; }
   .surface__words { padding: 0 1.5rem; }
   .surface h1 { margin-top: 1.2rem; font-size: min(17.5cqw, 8rem); }
@@ -477,6 +477,7 @@ button.line, label.line { cursor: pointer; }
 /* On wide tablets the text stands beside the rabbit, and the form beside the struct. */
 @media (min-width: 60rem) and (max-width: 77.49rem) {
   .surface { padding-bottom: calc(190 * var(--u)); }
+  .cloud { top: calc(100% - (900 - var(--y)) * var(--u)); }
   .surface h1 { font-size: 6rem; }
   .surface :is(p, .command) { max-width: 26rem; }
   .command code { white-space: normal; }
