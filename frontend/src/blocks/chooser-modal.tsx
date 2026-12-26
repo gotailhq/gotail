@@ -147,7 +147,7 @@ function Trail({
         type="button"
         onClick={() => onUp(0)}
         aria-current={trail.length === 0 || undefined}
-        className={`rounded px-1.5 py-0.5 transition-colors ${
+        className={`-my-0.5 rounded px-1.5 py-1 transition-colors ${
           trail.length === 0 ? "font-medium" : "text-accent-soft-foreground hover:bg-surface-hover"
         }`}
       >
@@ -162,7 +162,7 @@ function Trail({
             type="button"
             onClick={() => onUp(i + 1)}
             aria-current={i === trail.length - 1 || undefined}
-            className={`rounded px-1.5 py-0.5 transition-colors ${
+            className={`-my-0.5 rounded px-1.5 py-1 transition-colors ${
               i === trail.length - 1 ? "font-medium" : "text-accent-soft-foreground hover:bg-surface-hover"
             }`}
           >

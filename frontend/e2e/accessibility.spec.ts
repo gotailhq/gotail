@@ -146,6 +146,25 @@ test("what is new in a comparison, and what is wrong with a field, shows without
   await outside.context().close();
 });
 
+test("a hand that is not steady ticks a row beside its box, and reaches the name of an icon", async ({ page, cms }) => {
+  await cms.page({}, "2");
+  await page.goto("./pages?section=2");
+  const box = page.getByRole("checkbox", { name: /^Select Page/ });
+  const { x, y } = (await page.locator("tbody .checkbox__control").boundingBox())!;
+  await page.mouse.click(x - 8, y - 8);
+  await expect(box).toBeChecked();
+
+  await page.getByRole("button", { name: "Collapse the sidebar" }).click();
+  await page.getByRole("link", { name: "Images" }).hover();
+  const name = page.getByRole("tooltip");
+  await expect(name).toBeVisible();
+  await name.hover();
+  await page.waitForTimeout(400); // longer than it stays by itself
+  await expect(name).toBeVisible();
+  await page.mouse.move(700, 700);
+  await expect(name).toBeHidden();
+});
+
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
   await cms.image();
   await page.emulateMedia({ forcedColors: "active" });

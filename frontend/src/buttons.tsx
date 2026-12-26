@@ -122,10 +122,11 @@ export function ExternalLink({
   );
 }
 
-// Named shows what a strip of icons leaves out.
+// Named shows what a strip of icons leaves out. It stays for a moment, so that the pointer can go to it: under a
+// magnifier it may be beside the screen.
 export function Named({ name, narrow, children }: { name: string; narrow: boolean; children: ComponentProps<typeof Focusable>["children"] }) {
   return (
-    <Tooltip delay={0} closeDelay={0} isDisabled={!narrow}>
+    <Tooltip delay={0} closeDelay={200} isDisabled={!narrow}>
       <Focusable>{children}</Focusable>
       <Tooltip.Content placement="right">{name}</Tooltip.Content>
     </Tooltip>

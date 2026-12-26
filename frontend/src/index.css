@@ -143,6 +143,16 @@ html {
   height: 1.5rem;
 }
 
+/* Around the box of a row there is nothing else to press. */
+.table-card .checkbox__content {
+  position: relative;
+}
+.table-card .checkbox__content::before {
+  position: absolute;
+  inset: -0.75rem;
+  content: "";
+}
+
 .date-input-group__segment:not([data-type="literal"]) {
   min-width: 1.5rem;
   padding-inline: 0.3rem;

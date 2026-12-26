@@ -272,7 +272,7 @@ const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, 
           aria-expanded={!isCollapsed}
           aria-description={place}
           title={isCollapsed ? "Expand block" : "Collapse block"}
-          className="min-w-0 cursor-pointer truncate text-left hover:text-accent-soft-foreground"
+          className="-my-1.5 min-w-0 cursor-pointer truncate py-1.5 text-left hover:text-accent-soft-foreground"
         >
           {label}
         </button>
