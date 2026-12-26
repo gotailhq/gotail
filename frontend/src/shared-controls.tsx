@@ -1,7 +1,7 @@
 // The controls for numbers, dates and time zones. DateControl's values have no zone:
 // "YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD" or "HH:mm".
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Autocomplete, Button, Calendar, DateField, DatePicker, Description, Label, ListBox, ListLayout, NumberField, Popover, RangeCalendar, SearchField, TimeField, Virtualizer } from "@heroui/react";
 import { CalendarDate, CalendarDateTime, Time } from "@internationalized/date";
 import { boundsOf, DAY_RANGE_DAYS, dayRange, dayRangeLabel, endDay, matchesPreset, presetLabel, startDay, type DayRange } from "./dayrange";
@@ -143,9 +143,12 @@ export function DateControl({
   name?: string;
   help?: ReactNode;
 }) {
+  // The same object for the same text, or a part that was just deleted would come back.
+  const time = useMemo(() => parseLocalTime(value), [value]);
+  const date = useMemo(() => (mode === "date" ? parseLocalDate(value) : parseLocalDateTime(value)), [mode, value]);
   if (mode === "time") {
     return (
-      <TimeField.Root className="w-full" aria-label={name} value={parseLocalTime(value)} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
+      <TimeField.Root className="w-full" aria-label={name} value={time} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
         {label}
         <TimeField.Group>
           <TimeField.Input>
@@ -164,7 +167,7 @@ export function DateControl({
       className="w-full"
       aria-label={name}
       granularity={hasTime ? "minute" : "day"}
-      value={hasTime ? parseLocalDateTime(value) : parseLocalDate(value)}
+      value={date}
       onChange={(d) => onChange(d ? textOf(d) : "")}
     >
       {({ state }) => (

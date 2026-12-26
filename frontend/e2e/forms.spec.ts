@@ -330,6 +330,26 @@ test("the year of a date can be typed again", async ({ page, cms }) => {
   expect(await cms.field(path, "starts")).toMatch(/^2025-03-14/);
 });
 
+test("half a date is not lost without a word", async ({ page, cms }) => {
+  const path = await cms.page({ starts: "2024-03-14" });
+  await page.goto(`.${path}`);
+  const year = page.getByRole("spinbutton", { name: /^year/ });
+  await year.click();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
+  await saveKey(page);
+  await expect(page.getByText("Starts must be a date.")).toBeVisible();
+  expect(await cms.field(path, "starts")).toBe("2024-03-14");
+  await year.pressSequentially("2025");
+  await saveDraft(page);
+  expect(await cms.field(path, "starts")).toBe("2025-03-14");
+  for (const part of ["month", "day", "year"]) {
+    await page.getByRole("spinbutton", { name: new RegExp(`^${part}`) }).click();
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
+  }
+  await saveDraft(page);
+  expect(await cms.field(path, "starts")).toBe("");
+});
+
 test("an old block shows what is stored, not today's default", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "struct.card", value: { title: "Old" } }) })}`);
   const card = page.getByRole("listitem").filter({ hasText: "Tone" });

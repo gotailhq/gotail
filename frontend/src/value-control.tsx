@@ -1,7 +1,7 @@
 // The control for one value: a text, a number, a date, or yes and no. Fields of a form and fields
 // inside a block are both made of it, so that they look and work the same.
 
-import type { ReactNode } from "react";
+import { type ComponentProps, type SyntheticEvent, type ReactNode, useRef } from "react";
 import { Input, Label, Switch, TextArea, TextField } from "@heroui/react";
 import { LengthHint } from "./form-layout";
 import { DateControl, NumberControl } from "./lazy-controls";
@@ -43,7 +43,7 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
     case "date":
     case "time":
     case "datetime":
-      return <DateControl mode={kind} value={text} onChange={onChange} label={above} name={title} help={help} />;
+      return <WholeDate mode={kind} value={text} onChange={onChange} label={above} name={title} help={help} />;
   }
   const usesComma = () => (1.5).toLocaleString().includes(",");
   return (
@@ -66,5 +66,26 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
       {help}
       <LengthHint text={text} max={limits.max_length} />
     </TextField>
+  );
+}
+
+const UNFINISHED = "unfinished";
+
+// WholeDate has UNFINISHED for a date without a year or a time without minutes, which the server refuses in words. The
+// picker by itself says nothing about it, and goes on with the date from before.
+function WholeDate({ value, onChange, ...props }: ComponentProps<typeof DateControl>) {
+  const whole = useRef(value);
+  if (value !== UNFINISHED) whole.current = value;
+  const look = (e: SyntheticEvent<HTMLElement>) => {
+    const parts = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=spinbutton]")];
+    const isOpen = (part: HTMLElement) => part.hasAttribute("data-placeholder");
+    const isTyped = parts.some((part) => !isOpen(part) && part.dataset.type !== "dayPeriod"); // AM may stay by itself
+    const next = !isTyped ? "" : parts.some(isOpen) ? UNFINISHED : whole.current;
+    if (next !== value) onChange(next);
+  };
+  return (
+    <div onKeyUp={look} onBlur={look}>
+      <DateControl {...props} value={whole.current} onChange={onChange} />
+    </div>
   );
 }
