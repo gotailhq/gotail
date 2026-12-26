@@ -44,10 +44,7 @@ func decodeImage(data []byte) (img image.Image, format string, err error) {
 	if img, _, err = image.Decode(bytes.NewReader(data)); err != nil {
 		return nil, "", fmt.Errorf("%w (%s: %w)", refusal.New("The image is damaged and cannot be read."), format, err)
 	}
-	if format == "jpeg" {
-		img = turn(img, jpegOrientation(data))
-	}
-	return img, format, nil
+	return turn(img, orientationOf(data, format)), format, nil
 }
 
 func encodeImage(img image.Image, format string, quality int) ([]byte, error) {

@@ -5,21 +5,51 @@ import (
 	"encoding/binary"
 	"image"
 	"image/draw"
+	"iter"
 )
 
-// jpegOrientation returns the EXIF orientation of a JPEG, 1 to 8. Without one it is 1,
-// which means upright.
-func jpegOrientation(data []byte) int {
-	for i := 2; i+4 <= len(data) && data[i] == 0xFF; {
-		marker, size := data[i+1], int(binary.BigEndian.Uint16(data[i+2:]))
-		const startOfScan, app1 = 0xDA, 0xE1
-		if marker == startOfScan || size < 2 || i+2+size > len(data) {
-			break
+// metadata goes through what a file says about its picture, by name: "Exif" in a JPEG, "eXIf"
+// in a PNG.
+func metadata(data []byte, format string) iter.Seq2[string, []byte] {
+	return func(yield func(string, []byte) bool) {
+		switch format {
+		case "jpeg":
+			for i := 2; i+4 <= len(data) && data[i] == 0xFF; {
+				marker, size := data[i+1], int(binary.BigEndian.Uint16(data[i+2:]))
+				const startOfScan, app1 = 0xDA, 0xE1
+				if marker == startOfScan || size < 2 || i+2+size > len(data) {
+					return
+				}
+				if marker == app1 {
+					name, body, _ := bytes.Cut(data[i+4:i+2+size], []byte{0})
+					if !yield(string(name), body) {
+						return
+					}
+				}
+				i += 2 + size
+			}
+		case "png":
+			for rest := data[8:]; len(rest) >= 12; {
+				size := int64(binary.BigEndian.Uint32(rest))
+				if size > int64(len(rest)-12) || !yield(string(rest[4:8]), rest[8:8+size]) {
+					return
+				}
+				rest = rest[12+size:]
+			}
 		}
-		if tiff, ok := bytes.CutPrefix(data[i+4:i+2+size], []byte("Exif\x00\x00")); ok && marker == app1 {
-			return tiffOrientation(tiff)
+	}
+}
+
+// orientationOf returns the EXIF orientation of an image, 1 to 8. Without one it is 1, which means
+// upright. That of a WebP does not count, because browsers do not look at it either.
+func orientationOf(data []byte, format string) int {
+	for name, body := range metadata(data, format) {
+		switch name {
+		case "Exif":
+			return tiffOrientation(bytes.TrimPrefix(body, []byte{0}))
+		case "eXIf":
+			return tiffOrientation(body)
 		}
-		i += 2 + size
 	}
 	return 1
 }
