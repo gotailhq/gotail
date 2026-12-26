@@ -6,6 +6,7 @@ import { BlockEditor } from "./block-editor";
 import { initialBlockValue, type StreamItem, textOf } from "./streamfield";
 import { IconAction } from "../buttons";
 import { BlockActions } from "../action-buttons";
+import { count } from "../format";
 import { useLatest } from "../hooks";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
 import { originsOf } from "../mergeblocks";
@@ -68,7 +69,7 @@ export function StreamEditor({
     },
   });
   const { lifted } = sorting;
-  const [said, say] = useState(""); // the new place of a block, for a screen reader
+  const [said, say] = useState(""); // what has become of a block, for a screen reader
   const labelOf = (item: StreamItem) => allowed.find((b) => b.type === item.type)?.label ?? item.type;
 
   const toggleCollapsed = (uid: number) =>
@@ -106,7 +107,9 @@ export function StreamEditor({
       const card = sorting.items.get(uid);
       const field = card?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select");
       if (field) field.focus();
-      else if ((!card || card.querySelector(".animate-pulse")) && document.activeElement === before) requestAnimationFrame(focus); // it is still being drawn
+      else if (!card || card.querySelector(".animate-pulse")) {
+        if (document.activeElement === before) requestAnimationFrame(focus); // it is still being drawn
+      } else card.querySelector<HTMLElement>(":scope > :last-child button")?.focus(); // it has only something to choose
     };
     requestAnimationFrame(focus);
   };
@@ -121,11 +124,12 @@ export function StreamEditor({
     sorting.remember();
     send(itemsRef.current.filter((_, i) => i !== at), uidsRef.current.filter((x) => x !== uid));
     const view = allowed.find((b) => b.type === item.type);
-    if (view && textOf(item.value) === textOf(initialBlockValue(view))) return;
+    if (view && textOf(item.value) === textOf(initialBlockValue(view))) return say(`${labelOf(item)} removed, ${count(uidsRef.current.length, "block")} left`);
     const putInto = <T,>(list: T[], one: T) => [...list.slice(0, at), one, ...list.slice(at)];
     const undo = () => {
       sorting.remember();
       send(putInto(itemsRef.current, item), putInto(uidsRef.current, uid));
+      say(`${labelOf(item)} is back, ${at + 1} of ${uidsRef.current.length}`);
     };
     offer.current?.();
     offer.current = toast("ok", "Block removed", { action: { label: "Undo", run: undo } });
@@ -185,6 +189,7 @@ export function StreamEditor({
                   uid={uid}
                   type={item.type}
                   label={labelOf(item)}
+                  place={`Block ${i + 1} of ${items.length}`}
                   isFirst={i === 0}
                   isLast={i === items.length - 1}
                   isCollapsed={isCollapsed}
@@ -234,9 +239,10 @@ type Card = {
 };
 
 // Memoized, as is CardBody: a key in one block must not draw all the others again.
-const CardHeader = memo(function CardHeader({ uid, type, label, isFirst, isLast, isCollapsed, isDragging, act }: Omit<Card, "item"> & {
+const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, isLast, isCollapsed, isDragging, act }: Omit<Card, "item"> & {
   type: string;
   label: string;
+  place: string; // the reason of a refusal says it, such as "block 2 (Char)"
   isFirst: boolean;
   isLast: boolean;
   isCollapsed: boolean;
@@ -264,6 +270,7 @@ const CardHeader = memo(function CardHeader({ uid, type, label, isFirst, isLast,
           type="button"
           onClick={() => act.current.toggle(uid)}
           aria-expanded={!isCollapsed}
+          aria-description={place}
           title={isCollapsed ? "Expand block" : "Collapse block"}
           className="min-w-0 cursor-pointer truncate text-left hover:text-accent-soft-foreground"
         >
