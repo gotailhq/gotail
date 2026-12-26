@@ -116,6 +116,15 @@ func TestCheckFields(t *testing.T) {
 		{struct {
 			Teaser string `json:"title"`
 		}{}, `there is a field "title" already: give Teaser another json tag`},
+		{struct {
+			Stars int `gotail:"min=0 max=5"`
+		}{}, `Stars has the tag gotail:"min=0 max=5", and GoTail does not know "min=0 max=5"`},
+		{struct {
+			Until time.Time `gotail:"dat"`
+		}{}, `does not know "dat"`},
+		{struct {
+			Text string `gotail:"features=bold,link"`
+		}{}, `does not know "link"`},
 	} {
 		if got := refusal(c.model); !strings.Contains(got, c.want) || c.want == "" && got != "" {
 			t.Errorf("%T: %q, want %q", c.model, got, c.want)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -90,8 +91,8 @@ func CheckEmbedded(t reflect.Type) {
 	}
 }
 
-// CheckFields panics when a form could not tell two fields of struct type t apart.
-// taken are the names of the fields that the form has anyway.
+// CheckFields panics when a form could not tell two fields of struct type t apart, or when a gotail
+// tag would be ignored. taken are the names of the fields that the form has anyway.
 func CheckFields(t reflect.Type, taken ...string) {
 	called := map[string]string{}
 	for _, f := range Of(t) {
@@ -103,7 +104,30 @@ func CheckFields(t reflect.Type, taken ...string) {
 			panic(fmt.Sprintf("gotail: %s: the fields %s and %s are both called %q: give one of them another json tag", t, other, f.Name, name))
 		}
 		called[name] = f.Name
+		if option, wrong := ignored(f.Tag.Get("gotail")); wrong {
+			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
+				"a tag is date or time, or has min=, max=, step=, features= or without=, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
+		}
 	}
+}
+
+func ignored(tag string) (option string, wrong bool) {
+	if tag == "" || tag == "date" || tag == "time" {
+		return "", false
+	}
+	for option := range strings.SplitSeq(tag, ",") {
+		name, value, _ := strings.Cut(option, "=")
+		switch strings.TrimSpace(name) {
+		case "min", "max", "step":
+			if _, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err != nil {
+				return option, true
+			}
+		case "features", "without":
+		default:
+			return option, true
+		}
+	}
+	return "", false
 }
 
 // CheckMethods panics when a method that a model may have is one that would be ignored.

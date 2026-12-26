@@ -167,7 +167,7 @@ var timeLayouts = map[string][]string{
 }
 
 // numberParams reads a gotail tag like "min=0,max=5,step=0.01". min and max are enforced
-// on save; step only steers the control. Malformed pairs are ignored.
+// on save; step only steers the control.
 func numberParams(f reflect.StructField) (min, max, step *float64) {
 	for _, part := range strings.Split(f.Tag.Get("gotail"), ",") {
 		name, text, _ := strings.Cut(part, "=")

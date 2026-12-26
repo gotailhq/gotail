@@ -35,7 +35,7 @@ type controlsFixture struct {
 	Attachment *media.DocumentRef           `json:"attachment"`
 	AuthorCard snippet.Ref[testRef]         `json:"author_card"`
 	Body       streamfield.Schema[anyBlock] `json:"body"`
-	Price      float64                      `json:"price" gotail:"min=0, max=10,step=0.01,odd"`
+	Price      float64                      `json:"price" gotail:"min=0, max=10,step=0.01"`
 }
 
 func TestModelFieldsPicksTheControl(t *testing.T) {
