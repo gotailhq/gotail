@@ -165,6 +165,27 @@ test("a hand that is not steady ticks a row beside its box, and reaches the name
   await expect(name).toBeHidden();
 });
 
+test("nothing moves for whoever asks the system for less motion", async ({ page, cms }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`.${await cms.page()}`);
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await expect(page.locator(".dropdown__popover")).toHaveCSS("animation-duration", "0.001s");
+  await expect(page.locator(".gotail-menu-chevron").first()).toHaveCSS("transition-property", "none");
+});
+
+test("a dialog that a finger has opened gives the keyboard back, also where nothing moves", async ({ browser, cms, storageState, baseURL }) => {
+  const context = await browser.newContext({ storageState, baseURL, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  await page.goto(`.${await cms.page()}`);
+  const more = page.getByRole("button", { name: "Publishing actions" });
+  await more.tap();
+  await page.getByRole("menuitem", { name: "Publish later" }).tap();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await context.close();
+});
+
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
   await cms.image();
   await page.emulateMedia({ forcedColors: "active" });

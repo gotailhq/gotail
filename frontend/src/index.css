@@ -293,6 +293,18 @@ body {
   .form-section[data-collapsed="true"] .form-section__body {
     transition: none;
   }
+  /* Not none: a dialog that a menu opens could not give the keyboard back, if the menu were gone at once. */
+  .popover,
+  .tooltip,
+  .select__popover,
+  .autocomplete__popover,
+  .date-picker__popover,
+  .dropdown__popover {
+    animation-duration: 1ms;
+  }
+  .animate-pulse {
+    animation: none;
+  }
 }
 
 /* In a low window the list scrolls. Without this its items would become lower than their text. */
@@ -314,7 +326,7 @@ body {
 /* Points up while the menu is shut: from the action bar it opens upwards. */
 .gotail-menu-chevron {
   transform: rotate(180deg);
-  transition: transform 150ms var(--ease-out-quad);
+  @apply transition-transform duration-150 ease-[var(--ease-out-quad)] motion-reduce:transition-none;
 }
 
 .gotail-menu-trigger[aria-expanded="true"] .gotail-menu-chevron {
