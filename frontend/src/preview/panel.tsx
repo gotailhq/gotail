@@ -7,6 +7,7 @@ import { ApiError, NO_ANSWER } from "../api";
 import { IconAction } from "../buttons";
 import { SidePanelSlotContext } from "../form-layout";
 import { reasonOf, useLate } from "../hooks";
+import { useScreenForItself } from "../keyboard";
 import { CloseIcon, DesktopIcon, ExternalLinkIcon, LinkIcon, PhoneIcon, TabletIcon } from "../icons";
 import { Frames, type FramesProps } from "./frames";
 import type { Preview } from "./keeper";
@@ -38,18 +39,7 @@ export function PreviewPanel({ preview, title, readOnly }: { preview: Preview; t
   const panel = useRef<HTMLElement>(null);
   const close = () => show(false);
 
-  // Over the form it has the screen for itself.
-  useEffect(() => {
-    if (isBeside || !slot) return;
-    const others = [...slot.parentElement!.children].filter((part) => part !== slot) as HTMLElement[];
-    const before = document.activeElement as HTMLElement | null;
-    for (const part of others) part.inert = true;
-    panel.current?.focus();
-    return () => {
-      for (const part of others) part.inert = false;
-      before?.focus({ preventScroll: true });
-    };
-  }, [isBeside, slot]);
+  useScreenForItself(!isBeside && !!slot, () => slot!, () => panel.current);
 
   // The link may have ended meanwhile, after a day or because somebody has published the page. So
   // both of these ask for it.

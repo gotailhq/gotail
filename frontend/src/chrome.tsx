@@ -62,8 +62,14 @@ export function Shell({ children }: { children: ReactNode }) {
       e.preventDefault(); // the screen below does nothing then, and hears it after this
       setNavOpen(false);
     };
+    const wide = matchMedia("(min-width: 64rem)"); // there it lies beside the others
+    const close = () => setNavOpen(false);
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    wide.addEventListener("change", close);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      wide.removeEventListener("change", close);
+    };
   }, [navOpen]);
 
   // Ctrl/Cmd+S must not open the browser's save dialog. A form screen saves with its own

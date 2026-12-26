@@ -148,3 +148,25 @@ test("a new block has the keyboard, also when there is something to choose in it
   await add("Char");
   await expect(page.getByRole("textbox", { name: "Char" })).toBeFocused();
 });
+
+test("on a tablet the open navigation has the keyboard, and gives it back", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await page.goto(`.${await cms.page()}`);
+  const open = page.getByRole("button", { name: "Open navigation" });
+  await open.press("Enter");
+  await expect(page.getByRole("button", { name: "Close navigation" })).toBeFocused();
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.querySelector("main")!.contains(document.activeElement))).toBe(false);
+  }
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await open.press("Enter");
+  await page.getByRole("link", { name: "Images", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Images", level: 1 })).toBeFocused();
+
+  await open.press("Enter");
+  await page.setViewportSize({ width: 1280, height: 800 }); // it was turned
+  await page.getByRole("link", { name: "Trash bin" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Trash bin", level: 1 })).toBeFocused();
+});

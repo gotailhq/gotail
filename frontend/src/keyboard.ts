@@ -11,6 +11,22 @@ const STOPS = ":is(a[href], button, input, select, textarea, [tabindex='0'], [co
 // toTitle moves the keyboard to the title of the screen, which a screen reader then says.
 export const toTitle = () => document.querySelector<HTMLElement>("#admin-main h1")?.focus({ preventScroll: true });
 
+// useScreenForItself gives the keyboard to a part of the admin that lies over all the others, and back when it is gone. Part
+// is one of those that Shell puts side by side.
+export function useScreenForItself(isOver: boolean, part: () => HTMLElement, first: () => HTMLElement | null | undefined) {
+  useEffect(() => {
+    if (!isOver) return;
+    const others = [...part().parentElement!.children].filter((other) => other !== part() && other.ariaHidden !== "true") as HTMLElement[]; // not the shade
+    const before = document.activeElement as HTMLElement | null;
+    for (const other of others) other.inert = true;
+    first()?.focus();
+    return () => {
+      for (const other of others) other.inert = false;
+      before?.focus({ preventScroll: true });
+    };
+  }, [isOver]);
+}
+
 // useKeyboardPlace looks after the keyboard in all screens.
 export function useKeyboardPlace() {
   const { key, pathname } = useLocation();

@@ -1,6 +1,6 @@
 // The sidebar: where to go in the admin, the search, and the account.
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { PERM, useAuth, useCan, type User } from "./auth";
@@ -11,6 +11,7 @@ import { typeIcon } from "./cards";
 import { useRegistry } from "./extensions";
 import { initials } from "./format";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, ExtensionIcon, FileIcon, ImageIcon, PagesIcon, SettingsIcon, SnippetIcon, UsersIcon } from "./icons";
+import { useScreenForItself } from "./keyboard";
 import { useReviews } from "./review";
 import { SearchButton } from "./search";
 
@@ -94,6 +95,9 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(NARROW) === "narrow");
   const narrow = collapsed && !isOpen; // on a phone it opens over the page, in full
   const can = useCan();
+  const part = useRef<HTMLElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  useScreenForItself(isOpen, () => part.current!, () => close.current);
   // When a request fails, its entries are just left out.
   const snippetTypes = useSnippetTypes();
   const settingTypes = useSettingTypes();
@@ -127,6 +131,7 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
 
   return (
     <aside
+      ref={part}
       id="admin-sidebar"
       className={`flex shrink-0 flex-col bg-zinc-900 transition-[width] duration-200 motion-reduce:transition-none ${narrow ? "w-64 p-4 lg:w-16 lg:px-3" : "w-64 p-4"} max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:overflow-y-auto max-lg:shadow-2xl lg:sticky lg:top-0 lg:z-10 lg:h-screen ${
         // invisible also takes the closed sidebar out of the tab order.
@@ -163,6 +168,7 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
           </span>
         </Link>
         <Button
+          ref={close}
           size="sm"
           variant="ghost"
           aria-label="Close navigation"
