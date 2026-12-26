@@ -25,3 +25,10 @@ it("offers a new entry only to those who may create one", async () => {
   expect(await screen.findByRole("link", { name: "Films" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^New entry/ })).not.toBeInTheDocument();
 });
+
+it("a list of entries without a text still leads to them", async () => {
+  answer("get", "/snippet-types", { types: [{ table: "tides", display_name: "Tides", icon: null, direct: true, count: 1 }] });
+  answer("get", "/snippets/tides", { type_name: "Tides", headers: [], rows: [{ id: 4, cells: [] }], total: 1 });
+  await openAdmin("/snippets/tides");
+  expect(await screen.findByRole("link", { name: "(untitled)" })).toHaveAttribute("href", "/admin/snippets/tides/4");
+});

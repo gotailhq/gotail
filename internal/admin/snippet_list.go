@@ -72,7 +72,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	rows := make([]row, 0, slice.Len())
 	for i := 0; i < slice.Len(); i++ {
 		e := slice.Index(i)
-		r := row{ID: reg.ID(e.Interface())}
+		r := row{ID: reg.ID(e.Interface()), Cells: []string{}}
 		for i, f := range listFields {
 			text := cellText(f, e.FieldByIndex(f.Index))
 			if name, found := names[i][parseID(text)]; found {

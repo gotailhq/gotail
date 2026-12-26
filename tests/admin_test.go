@@ -656,8 +656,18 @@ type rope struct {
 func (rope) TableName() string   { return "ropes" }
 func (rope) DisplayName() string { return "Ropes" }
 
+// tide has no text, so its list has no column.
+type tide struct {
+	ID     uint
+	Metres float64 `json:"metres"`
+}
+
+func (tide) TableName() string   { return "tides" }
+func (tide) DisplayName() string { return "Tides" }
+
 func TestAProjectWithoutPages(t *testing.T) {
 	snippet.RegisterSnippet(&rope{})
+	snippet.RegisterSnippet(&tide{})
 	defer snippet.ResetSnippets()
 	page.ResetPageTypes()
 	app := adminApp(t, gotail.Config{})
@@ -680,6 +690,11 @@ func TestAProjectWithoutPages(t *testing.T) {
 	for _, name := range []string{"Hemp", "Sisal", "Steel"} {
 		ask("POST", "/snippets/ropes", `{"name":"`+name+`"}`)
 	}
+	ask("POST", "/snippets/tides", `{"metres":"4.5"}`)
+	if rows := fmt.Sprint(ask("GET", "/snippets/tides", "")["rows"]); rows != "[map[cells:[] id:1]]" {
+		t.Errorf("the entries without a text are %s", rows)
+	}
+	ask("DELETE", "/snippets/tides/1", "")
 	ask("PUT", "/snippets/ropes/1", `{"name":"Hemp, tarred"}`)
 	ask("DELETE", "/snippets/ropes/2", "")
 
