@@ -39,6 +39,8 @@ export function BlockEditor({ isField = false, ...props }: Props & { isField?: b
   );
 }
 
+const NONE = "__none__"; // an empty key is not possible
+
 function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
   const v = value ?? {};
   const newest = useLatest(v);
@@ -70,8 +72,8 @@ function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
       );
     case "choice":
       return (
-        <Select aria-label={view.label} className="mt-1 w-full" name={`choice-${view.type}`} value={typeof v === "string" ? v : ""} placeholder="— Choose —" onChange={(nv) => onChange(String(nv ?? ""))}>
-          <SelectList options={view.options ?? []} />
+        <Select aria-label={view.label} className="mt-1 w-full" name={`choice-${view.type}`} value={(typeof v === "string" && v) || NONE} onChange={(chosen) => onChange(chosen === NONE ? "" : String(chosen))}>
+          <SelectList options={[{ value: NONE, label: "— Choose —" }, ...(view.options ?? [])]} />
         </Select>
       );
     case "multi_choice": {

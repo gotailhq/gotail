@@ -43,3 +43,12 @@ it("a choice that is not offered any more can still be unticked", async () => {
   await userEvent.click(screen.getByRole("checkbox", { name: "sunday" }));
   expect(onChange).toHaveBeenLastCalledWith(["mon"]);
 });
+
+it("a choice can be taken back", async () => {
+  const onChange = vi.fn();
+  const view = { type: "day", label: "Day", kind: "choice", options: [{ value: "mon", label: "Monday" }, { value: "tue", label: "Tuesday" }] };
+  render(<BlockEditor view={view} value="mon" onChange={onChange} />);
+  await userEvent.click(screen.getByRole("button", { name: /Day/ }));
+  await userEvent.click(screen.getByRole("option", { name: "— Choose —" }));
+  expect(onChange).toHaveBeenLastCalledWith("");
+});
