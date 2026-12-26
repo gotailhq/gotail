@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gotail.org/core/streamfield"
@@ -62,17 +63,25 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]Rendition, e
 		stored[rows[n].FilterSpec] = &rows[n]
 	}
 
+	var missing []string
+	for n, spec := range specs {
+		if stored[wanted[n]] == nil && !slices.Contains(missing, spec) {
+			missing = append(missing, spec)
+		}
+	}
+	if len(missing) > 0 {
+		made, err := s.makeRenditions(ctx, i.ID, missing)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", strings.Join(missing, ", "), err)
+		}
+		for n, spec := range missing {
+			stored[i.copyFor(spec)] = made[n]
+		}
+	}
+
 	out := make([]Rendition, 0, len(specs))
 	for n, spec := range specs {
-		rd := stored[wanted[n]]
-		if rd == nil {
-			var err error
-			if rd, err = s.MakeRendition(ctx, i.ID, spec); err != nil {
-				return nil, fmt.Errorf("%s: %w", spec, err)
-			}
-			stored[wanted[n]] = rd
-		}
-		out = append(out, s.rendition(i, spec, rd))
+		out = append(out, s.rendition(i, spec, stored[wanted[n]]))
 	}
 	return out, nil
 }
@@ -85,23 +94,37 @@ func (s *Store) rendition(img *Image, spec string, rd *StoredRendition) Renditio
 // MakeRendition returns the stored copy for spec, making it on first use. Its File is a
 // storage path; FileURL turns it into a URL.
 func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*StoredRendition, error) {
-	filters, err := ParseFilter(spec)
-	if err != nil {
+	if _, err := ParseFilter(spec); err != nil {
 		return nil, err
 	}
-
 	if rd, err := s.storedRendition(ctx, imageID, spec); rd != nil || err != nil {
 		return rd, err
 	}
+	made, err := s.makeRenditions(ctx, imageID, []string{spec})
+	if err != nil {
+		return nil, err
+	}
+	return made[0], nil
+}
+
+// makeRenditions makes several copies of one image, which is read only once for them.
+func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string) ([]*StoredRendition, error) {
 	// Making one is slow, so requests that arrive meanwhile wait for the first.
-	release, err := s.busy.wait(ctx, fmt.Sprintf("%d|%s", imageID, spec))
+	release, err := s.busy.wait(ctx, fmt.Sprintf("image %d", imageID))
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	if rd, err := s.storedRendition(ctx, imageID, spec); rd != nil || err != nil {
-		return rd, err
+	made := make([]*StoredRendition, len(specs))
+	for i, spec := range specs {
+		if made[i], err = s.storedRendition(ctx, imageID, spec); err != nil {
+			return nil, err
+		}
 	}
+	if !slices.Contains(made, nil) {
+		return made, nil
+	}
+
 	// The photo of a phone takes a hundred megabytes here, so no more are at work than there are processors.
 	select {
 	case s.making <- struct{}{}:
@@ -109,7 +132,6 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-
 	img, err := s.GetImage(ctx, imageID)
 	if err != nil {
 		return nil, err
@@ -118,16 +140,42 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 	if err != nil {
 		return nil, err
 	}
-
 	photo, err := decodeImage(data)
 	if err != nil {
 		return nil, err
 	}
-	out, err := applyFilters(photo, filters, img.FocalPointX, img.FocalPointY)
+	for i, spec := range specs {
+		if made[i] != nil {
+			continue
+		}
+		c, err := photo.copy(img, spec)
+		if err != nil {
+			return nil, err
+		}
+		if made[i], err = s.keepCopy(ctx, img, spec, c); err != nil {
+			return nil, err
+		}
+	}
+	return made, nil
+}
+
+// newCopy is a copy that is not stored yet.
+type newCopy struct {
+	data   []byte
+	format string
+	w, h   int
+}
+
+// copy makes the copy of img, whose original o is, that spec describes.
+func (o *original) copy(img *Image, spec string) (*newCopy, error) {
+	filters, err := ParseFilter(spec)
 	if err != nil {
 		return nil, err
 	}
-
+	out, err := applyFilters(o, filters, img.FocalPointX, img.FocalPointY)
+	if err != nil {
+		return nil, err
+	}
 	var format string
 	var quality int
 	for _, f := range filters {
@@ -141,30 +189,33 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 	if format == "" {
 		format = renditionFormat(img.MimeType)
 	}
-	encoded, err := encodeImage(out, format, quality, colorProfile(data, photo.format))
+	data, err := encodeImage(out, format, quality, colorProfile(o.data, o.format))
 	if err != nil {
 		return nil, err
 	}
+	return &newCopy{data, format, out.Bounds().Dx(), out.Bounds().Dy()}, nil
+}
 
-	b, kept := out.Bounds(), img.copyFor(spec)
-	path, releasePath, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, format), encoded, 0)
+func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCopy) (*StoredRendition, error) {
+	kept := img.copyFor(spec)
+	path, release, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, c.format), c.data, 0)
 	if err != nil {
 		return nil, err
 	}
-	defer releasePath()
+	defer release()
 
 	rd := StoredRendition{
-		ImageID:    imageID,
+		ImageID:    img.ID,
 		FilterSpec: kept,
 		File:       path,
-		Width:      b.Dx(),
-		Height:     b.Dy(),
+		Width:      c.w,
+		Height:     c.h,
 	}
 	if err := s.db.WithContext(ctx).Create(&rd).Error; err != nil {
 		s.deleteFile(ctx, renditionsDir, path)
 		// Another process may have stored the same rendition first.
 		var theirs []StoredRendition
-		if s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", imageID, kept).Find(&theirs); len(theirs) > 0 {
+		if s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", img.ID, kept).Find(&theirs); len(theirs) > 0 {
 			return &theirs[0], nil
 		}
 		return nil, fmt.Errorf("media: recording rendition: %w", err)

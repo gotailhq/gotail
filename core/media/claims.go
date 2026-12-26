@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-// claims is the set of file names and renditions held by calls in progress.
+// claims is the set of file names and images held by calls in progress.
 type claims struct {
 	mu   sync.Mutex
 	held map[string]chan struct{}

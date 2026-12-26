@@ -478,15 +478,18 @@ func TestNoMoreCopiesAreMadeAtOnceThanThereAreProcessors(t *testing.T) {
 		db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
 		storage := &waitingStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), open: make(chan struct{})}
 		store := media.NewStore(db, storage)
-		img := &media.Image{Title: "one", File: "images/original/one.jpg", Width: 60, Height: 60, MimeType: "image/jpeg"}
-		if err := errors.Join(storage.Save(t.Context(), img.File, bytes.NewReader(makeJPEG(t, 60, 60))), store.SaveImage(t.Context(), img)); err != nil {
+		if err := storage.Save(t.Context(), "images/original/one.jpg", bytes.NewReader(makeJPEG(t, 60, 60))); err != nil {
 			t.Fatal(err)
 		}
 		most := runtime.GOMAXPROCS(0)
 		var wg sync.WaitGroup
-		for i := range most + 3 {
+		for range most + 3 {
+			img := &media.Image{Title: "one", File: "images/original/one.jpg", Width: 60, Height: 60, MimeType: "image/jpeg"}
+			if err := store.SaveImage(t.Context(), img); err != nil {
+				t.Fatal(err)
+			}
 			wg.Go(func() {
-				if _, err := store.MakeRendition(t.Context(), img.ID, fmt.Sprint("width-", 10+i)); err != nil {
+				if _, err := store.MakeRendition(t.Context(), img.ID, "width-20"); err != nil {
 					t.Error(err)
 				}
 			})
@@ -498,6 +501,41 @@ func TestNoMoreCopiesAreMadeAtOnceThanThereAreProcessors(t *testing.T) {
 		close(storage.open)
 		wg.Wait()
 	})
+}
+
+func TestAPhotoIsReadOnceForSeveralSizes(t *testing.T) {
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	storage := &waitingStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), open: make(chan struct{})}
+	close(storage.open)
+	store := media.NewStore(db, storage)
+	media.UseDefaultStore(store)
+	defer media.UseDefaultStore(nil)
+
+	img, err := store.UploadImage(t.Context(), media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 60, 40)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Thumbnail(t.Context(), img.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := storage.readers.Swap(0); n != 0 {
+		t.Errorf("the file of a new image is read %d times, although it has just been in memory", n)
+	}
+	sizes, err := img.Renditions(t.Context(), "width-10", "width-20", "fill-30x30", "width-20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := storage.readers.Swap(0); n != 1 {
+		t.Errorf("the file is read %d times for three sizes, want once", n)
+	}
+	for i, width := range []int{10, 20, 30, 20} {
+		if sizes[i].Width != width {
+			t.Errorf("size %d is %d wide, want %d", i, sizes[i].Width, width)
+		}
+	}
+	if _, err := img.Renditions(t.Context(), "width-20", "width-11", "width-oops"); err == nil || !strings.HasPrefix(err.Error(), "width-11, width-oops: ") {
+		t.Errorf("error = %v, want one that names the sizes", err)
+	}
 }
 
 func TestImagesDeletedAtTheSameMoment(t *testing.T) {

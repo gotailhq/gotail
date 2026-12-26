@@ -46,7 +46,7 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	if err != nil {
 		return nil, err
 	}
-	photo, err := decodeImage(data)
+	photo, thumb, err := s.openUpload(&info, data)
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +77,27 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 		s.deleteFile(ctx, originalDir, path)
 		return nil, err
 	}
-	// The image is usable without a thumbnail, so a failure is only logged.
-	if _, err := s.Thumbnail(ctx, img.ID); err != nil {
-		s.logf("thumbnail for image %d: %v", img.ID, err)
+	if thumb != nil {
+		if _, err := s.keepCopy(ctx, img, thumbSpec, thumb); err != nil {
+			s.logf("thumbnail for image %d: %v", img.ID, err)
+		}
 	}
 	return img, nil
+}
+
+// openUpload reads a new image, and makes its thumbnail while the picture is in memory. The image is
+// usable without a thumbnail, so a failure is only logged.
+func (s *Store) openUpload(img *Image, data []byte) (*original, *newCopy, error) {
+	photo, err := decodeImage(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	thumb, err := photo.copy(img, thumbSpec)
+	if err != nil {
+		s.logf("thumbnail for %q: %v", img.OriginalFilename, err)
+	}
+	photo.picture = nil // hooks and storage may take long, and it is large
+	return photo, thumb, nil
 }
 
 var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}
