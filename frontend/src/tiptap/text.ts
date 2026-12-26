@@ -13,6 +13,7 @@ export class Text {
   // The text of the source view, or null while it is closed.
   source: string | null = null;
   area: HTMLTextAreaElement | null = null;
+  said = ""; // for a screen reader, about what it does not find in the text itself
   // The images on their way to the server, by the address that they have in the text until then.
   readonly arriving = new Map<string, { title: string; url: string }>();
   private queue = Promise.resolve();
@@ -62,6 +63,11 @@ export class Text {
   private send(value: string) {
     this.value = value;
     this.ctx.onChange(value);
+  }
+
+  say(words: string) {
+    this.said = words;
+    this.tell();
   }
 
   private tell() {

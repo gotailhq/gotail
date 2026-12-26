@@ -253,6 +253,33 @@ function Frame({ text }: { text: Text }) {
   );
 }
 
+// tableAt words the table that the caret is in.
+function tableAt({ state: { selection: { $from } } }: Editor): string {
+  const table = Array.from({ length: $from.depth }, (_, i) => $from.node(i + 1)).find((node) => node.type.name === "table");
+  if (!table) return "";
+  const columns = table.child(0).children.reduce((sum, cell) => sum + cell.attrs.colspan, 0);
+  return `Table with ${count(table.childCount, "row")} and ${count(columns, "column")}`;
+}
+
+// useSteps says what a key or a button has switched on or off, and what has become of a table. It is quiet while the caret
+// moves: then a screen reader reads the text, with its headings and links.
+function useSteps(text: Text) {
+  useEffect(() => {
+    const { editor } = text;
+    const tools = offered(text, TOOLS).flat().filter((t) => t.isOn);
+    const look = () => ({ doc: editor.state.doc, marks: editor.state.storedMarks, on: tools.map((t) => t.isOn!(editor)), table: tableAt(editor) });
+    let was = look();
+    return text.subscribe(() => {
+      const before = was;
+      was = look();
+      if (was.doc === before.doc && (was.marks === before.marks || !was.marks)) return; // to move forgets the marks
+      const steps = tools.filter((_, i) => was.on[i] !== before.on[i]).map((t) => `${t.label} ${t.isOn!(editor) ? "on" : "off"}`);
+      if (was.table !== before.table) steps.push(was.table || "Table deleted");
+      if (steps.length > 0) text.say(steps.join(", "));
+    });
+  }, []);
+}
+
 const segments = new Intl.Segmenter(undefined, { granularity: "word" });
 const counted = new WeakMap<Doc, number>(); // an unchanged block stays the same object
 
@@ -267,6 +294,8 @@ function Footer({ text }: { text: Text }) {
   const isSource = useText(text, () => text.source !== null);
   const inTable = useText(text, () => editor.isActive("table")) && !isSource;
   const uploading = useText(text, () => (text.arriving.size > 0 ? `Uploading ${count(text.arriving.size, "image")}…` : ""));
+  const said = useText(text, () => text.said);
+  useSteps(text);
   const [words, setWords] = useState(0);
   useEffect(() => {
     let timer = setTimeout(() => setWords(wordsIn(editor.state.doc)));
@@ -284,6 +313,9 @@ function Footer({ text }: { text: Text }) {
       {inTable && TABLE_TOOLS.map(([label, title, step]) => <SmallButton key={label} label={label} title={title} onClick={() => step(editor.chain().focus()).run()} />)}
       <span role="status" className="ml-auto">
         {uploading}
+      </span>
+      <span role="status" className="sr-only">
+        {said}
       </span>
       {!uploading && <span>{count(words, "word")}</span>}
       {text.ctx.allows("html") && <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} isDisabled={uploading !== ""} onClick={() => text.toggleSource()} />}
@@ -414,6 +446,12 @@ function ImageInfo({ text }: { text: Text }) {
   const alt = useText(text, () => String(editor.getAttributes("image").alt ?? ""));
   const [typed, setTyped] = useState<string | null>(null); // alt comes after the paint, too late for the caret
   const found = useFound(text, src);
+  useEffect(() => {
+    if (found === undefined) return; // it is still being looked up
+    const shown = alt || found?.alt;
+    text.say(`${shown ? `Image: ${shown}` : "Image without an alt text"}. The box for its alt text comes after the text.`);
+    return () => text.say("");
+  }, [found]);
   const change = (next: string) => {
     setTyped(next);
     const { from } = editor.state.selection;

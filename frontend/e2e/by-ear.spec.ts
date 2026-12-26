@@ -1,6 +1,6 @@
 // What a screen reader says of a screen, for people who do not see it: names, descriptions, and what is told by itself.
 import type { Page } from "@playwright/test";
-import { expect, parts, PNG, saveDraft, saveKey, test } from "./site";
+import { editor, expect, parts, PNG, saveDraft, saveKey, test } from "./site";
 
 const headline = (page: Page) => page.getByRole("textbox", { name: "Headline" });
 
@@ -126,4 +126,45 @@ test("in the tree of a chooser one hears which level is open", async ({ page, cm
   await dialog.getByRole("button", { name: "Open Home: 1 page" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Home: 1 page");
   await expect(dialog.getByRole("navigation", { name: "Page location" }).locator("[aria-current]")).toHaveText("Home");
+});
+
+test("a text says what a key has switched on, how large a table is, and that an image is selected", async ({ page, cms }) => {
+  const image = await cms.image("quay.png");
+  await cms.send("PUT", image, { alt_text: "The quay at dawn" });
+  await page.goto(`.${await cms.page({ body: `<p>Fog <img src="image:${image.split("/").at(-1)}"></p>` })}`);
+  const said = page.locator(".rich-text-frame").filter({ has: editor(page) }).getByRole("status").last();
+  await editor(page).focus();
+  await page.keyboard.press("Control+Home");
+  await expect(said).toHaveText("");
+  await page.keyboard.press("Control+b");
+  await expect(said).toHaveText("Bold on");
+  await page.keyboard.type("Dense ");
+  await page.keyboard.press("Control+b");
+  await expect(said).toHaveText("Bold off");
+  const toolbar = page.getByRole("toolbar", { name: "Formatting of Body" });
+  await page.keyboard.press("ArrowLeft"); // into the bold word, which a screen reader reads
+  await expect(toolbar.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true");
+  await expect(said).toHaveText("Bold off");
+  await page.keyboard.press("Control+Alt+3");
+  await expect(said).toHaveText("Heading 3 on");
+  await page.keyboard.press("Control+Alt+2");
+  await expect(said).toHaveText("Heading 2 on, Heading 3 off");
+  await page.keyboard.press("Control+Alt+2");
+  await expect(said).toHaveText("Heading 2 off");
+
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowLeft");
+  await expect(said).toHaveText("Image: The quay at dawn. The box for its alt text comes after the text.");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("textbox", { name: "Alt text" })).toBeFocused();
+
+  await editor(page).focus();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
+  await toolbar.getByRole("button", { name: "Table" }).click();
+  await expect(said).toHaveText("Table with 3 rows and 3 columns");
+  await page.getByRole("button", { name: "Add a row below" }).click();
+  await expect(said).toHaveText("Table with 4 rows and 3 columns");
+  await page.getByRole("button", { name: "Delete table" }).click();
+  await expect(said).toHaveText("Table deleted");
 });
