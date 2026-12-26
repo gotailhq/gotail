@@ -31,7 +31,7 @@ func TestWebPKeepsTheColourOfTransparentParts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, err := encodeImage(img, "webp", 80)
+		data, err := encodeImage(img, "webp", 80, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

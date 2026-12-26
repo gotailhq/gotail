@@ -47,7 +47,8 @@ func decodeImage(data []byte) (img image.Image, format string, err error) {
 	return turn(img, orientationOf(data, format)), format, nil
 }
 
-func encodeImage(img image.Image, format string, quality int) ([]byte, error) {
+// encodeImage takes the ICC profile of the original, or nil.
+func encodeImage(img image.Image, format string, quality int, profile []byte) ([]byte, error) {
 	if quality == 0 {
 		quality = DefaultQuality
 	}
@@ -57,6 +58,7 @@ func encodeImage(img image.Image, format string, quality int) ([]byte, error) {
 	case "webp":
 		options := webp.DefaultOptions()
 		options.Quality = float32(quality)
+		options.ICC = profile
 		err = webp.Encode(&buf, img, options)
 	case "jpeg":
 		err = jpeg.Encode(&buf, flatten(img), &jpeg.Options{Quality: quality})
@@ -67,6 +69,9 @@ func encodeImage(img image.Image, format string, quality int) ([]byte, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("media: encoding %s: %w", format, err)
+	}
+	if profile != nil && format != "webp" {
+		return withProfile(buf.Bytes(), format, profile), nil
 	}
 	return buf.Bytes(), nil
 }

@@ -2,25 +2,29 @@ package media
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/draw"
+	"io"
 	"iter"
+	"slices"
 )
 
-// metadata goes through what a file says about its picture, by name: "Exif" in a JPEG, "eXIf"
-// in a PNG.
+// metadata goes through what a file says about its picture, by name: "Exif" and "ICC_PROFILE" in a
+// JPEG, "eXIf" and "iCCP" in a PNG, "ICCP" in a WebP.
 func metadata(data []byte, format string) iter.Seq2[string, []byte] {
 	return func(yield func(string, []byte) bool) {
 		switch format {
 		case "jpeg":
 			for i := 2; i+4 <= len(data) && data[i] == 0xFF; {
 				marker, size := data[i+1], int(binary.BigEndian.Uint16(data[i+2:]))
-				const startOfScan, app1 = 0xDA, 0xE1
+				const startOfScan, app1, app2 = 0xDA, 0xE1, 0xE2
 				if marker == startOfScan || size < 2 || i+2+size > len(data) {
 					return
 				}
-				if marker == app1 {
+				if marker == app1 || marker == app2 {
 					name, body, _ := bytes.Cut(data[i+4:i+2+size], []byte{0})
 					if !yield(string(name), body) {
 						return
@@ -35,6 +39,14 @@ func metadata(data []byte, format string) iter.Seq2[string, []byte] {
 					return
 				}
 				rest = rest[12+size:]
+			}
+		case "webp":
+			for rest := data[12:]; len(rest) >= 8; {
+				size := int64(binary.LittleEndian.Uint32(rest[4:]))
+				if size > int64(len(rest)-8) || !yield(string(rest[:4]), rest[8:8+size]) {
+					return
+				}
+				rest = rest[min(8+size+size%2, int64(len(rest))):]
 			}
 		}
 	}
@@ -52,6 +64,57 @@ func orientationOf(data []byte, format string) int {
 		}
 	}
 	return 1
+}
+
+// colorProfile returns the ICC profile of an image, which says how strong its colours are: the red of a
+// phone is redder than that of the web. It is nil when browsers need none to show a copy, which is
+// always in RGB.
+func colorProfile(data []byte, format string) []byte {
+	var profile []byte
+	for name, body := range metadata(data, format) {
+		switch name {
+		case "ICC_PROFILE":
+			profile = append(profile, body[min(2, len(body)):]...) // after which part it is, and of how many
+		case "iCCP":
+			_, body, _ = bytes.Cut(body, []byte{0})
+			if r, err := zlib.NewReader(bytes.NewReader(body[min(1, len(body)):])); err == nil {
+				profile, _ = io.ReadAll(io.LimitReader(r, 4<<20))
+			}
+		case "ICCP":
+			profile = body
+		}
+	}
+	if len(profile) < 128 || string(profile[16:20]) != "RGB " || bytes.Contains(profile, []byte("sRGB IEC61966")) {
+		return nil
+	}
+	return profile
+}
+
+// withProfile puts an ICC profile into a JPEG or a PNG that this package has encoded.
+func withProfile(encoded []byte, format string, profile []byte) []byte {
+	var chunk []byte
+	at := 2 // behind the first marker of a JPEG
+	switch format {
+	case "jpeg":
+		const most = 0xFFFF - 16 // in one part
+		count := (len(profile) + most - 1) / most
+		n := 0
+		for part := range slices.Chunk(profile, most) {
+			n++
+			chunk = binary.BigEndian.AppendUint16(append(chunk, 0xFF, 0xE2), uint16(len(part)+16))
+			chunk = append(append(chunk, "ICC_PROFILE\x00"...), byte(n), byte(count))
+			chunk = append(chunk, part...)
+		}
+	case "png":
+		at = 33 // behind IHDR
+		body := bytes.NewBufferString("iCCPprofile\x00\x00")
+		w := zlib.NewWriter(body)
+		_, _ = w.Write(profile)
+		_ = w.Close()
+		chunk = append(binary.BigEndian.AppendUint32(nil, uint32(body.Len()-4)), body.Bytes()...)
+		chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(body.Bytes()))
+	}
+	return slices.Insert(encoded, at, chunk...)
 }
 
 func tiffOrientation(tiff []byte) int {
