@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Alert, Button, Input, Label, TextField } from "@heroui/react";
+import { Alert, Button, FieldError, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { AuthLayout, PasswordField } from "../sign-in-layout";
 import { MutedText } from "../ui";
@@ -80,6 +80,7 @@ export function SetupPage() {
         <TextField name="email" type="email" value={email} onChange={setEmail} isRequired fullWidth>
           <Label>Email</Label>
           <Input autoComplete="username" placeholder="you@example.com" />
+          <FieldError />
         </TextField>
         <PasswordField
           name="password"

@@ -1,6 +1,6 @@
 // Every screen for people who see little or nothing, as far as a program can tell: names, headings, colours, sizes.
 import type { Locator } from "@playwright/test";
-import { barriers, expect, parts, saveDraft, test } from "./site";
+import { barriers, expect, parts, saveDraft, SIGNED_OUT, test } from "./site";
 
 for (const [device, width, theme] of [["a computer", 1280, "light"], ["a phone", 390, "dark"]] as const) {
   test(`every screen is open to all, on ${device} in the ${theme} theme`, async ({ page, cms }) => {
@@ -125,6 +125,27 @@ test("with larger letters a number keeps both of its buttons, and a list has roo
   await expect(page.getByRole("columnheader", { name: "Address" })).toBeHidden(); // each row is an item, with the label beside the value
 });
 
+test("what is new in a comparison, and what is wrong with a field, shows without colours", async ({ page, cms, browser, baseURL }) => {
+  const story = await cms.page({ headline: "Fog" });
+  await cms.send("POST", `${story}/publish`, {});
+  await page.goto(`.${story}`);
+  await page.getByRole("textbox", { name: /^Headline/ }).fill("Rain");
+  await saveDraft(page);
+  await page.getByRole("button", { name: /Unpublished changes/ }).click();
+  await expect(page.locator("ins")).toHaveCSS("text-decoration-line", "underline");
+  await expect(page.locator("del")).toHaveCSS("text-decoration-line", "line-through");
+
+  const outside = await (await browser.newContext({ storageState: SIGNED_OUT, baseURL })).newPage();
+  await outside.addInitScript(() => localStorage.setItem("gotail.theme", "dark"));
+  await outside.goto("./login");
+  await outside.getByRole("textbox", { name: "Email" }).fill("ada");
+  await outside.getByRole("button", { name: "Sign in" }).click();
+  await expect(outside.getByRole("textbox", { name: "Email" })).toHaveAccessibleDescription(/@/); // in the words of the browser
+  await expect(outside.locator(".field-error")).toHaveCount(2);
+  expect(await barriers(outside)).toEqual([]);
+  await outside.context().close();
+});
+
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
   await cms.image();
   await page.emulateMedia({ forcedColors: "active" });
@@ -156,4 +177,6 @@ test("whoever asks the system for more contrast gets stronger frames", async ({ 
   expect(await contrast()).toBeLessThan(2);
   await page.emulateMedia({ contrast: "more" });
   await expect.poll(contrast).toBeGreaterThan(3);
+  await page.goto("./users/1");
+  await expect(page.getByRole("radio", { name: "Light" })).not.toHaveCSS("box-shadow", "none"); // chosen, and not only blue
 });

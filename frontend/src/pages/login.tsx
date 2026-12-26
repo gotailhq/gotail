@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Alert, Button, Checkbox, Input, Label, TextField } from "@heroui/react";
+import { Alert, Button, Checkbox, FieldError, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { AuthLayout, PasswordField } from "../sign-in-layout";
 import { askWhoIsIn, useAuth } from "../auth";
@@ -80,6 +80,7 @@ export function LoginPage() {
         <TextField name="email" type="email" value={email} onChange={setEmail} isRequired fullWidth autoFocus>
           <Label>Email</Label>
           <Input autoComplete="username" placeholder="you@example.com" />
+          <FieldError />
         </TextField>
         <PasswordField name="password" label="Password" value={password} onChange={setPassword} />
         <div className="mb-3.5 flex w-full items-center justify-between">

@@ -35,7 +35,7 @@ function DiffText({ parts, isWhole }: { parts: Part[]; isWhole: boolean }) {
           {kind === "old" ? (
             <del role="presentation" className="rounded-sm bg-danger-soft px-0.5 text-danger-soft-foreground">{text}</del>
           ) : kind === "new" ? (
-            <ins role="presentation" className="rounded-sm bg-success-soft px-0.5 text-success-soft-foreground no-underline">{text}</ins>
+            <ins role="presentation" className="rounded-sm bg-success-soft px-0.5 text-success-soft-foreground underline underline-offset-2">{text}</ins>
           ) : (
             <span>{short(text, i === 0, i === parts.length - 1)}</span>
           )}

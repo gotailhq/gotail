@@ -1,7 +1,7 @@
 // The screens before the admin: signing in and the first account.
 
 import { type ReactNode, useState } from "react";
-import { Button, Card, InputGroup, Label, TextField } from "@heroui/react";
+import { Button, Card, FieldError, InputGroup, Label, TextField } from "@heroui/react";
 import { logo, mark, name as brandName } from "./brand";
 import { EyeIcon, EyeSlashIcon } from "./icons";
 
@@ -66,6 +66,7 @@ export function PasswordField({
           </Button>
         </InputGroup.Suffix>
       </InputGroup>
+      <FieldError />
     </TextField>
   );
 }
