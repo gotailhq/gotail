@@ -473,34 +473,55 @@ func (s *waitingStorage) Get(ctx context.Context, path string) (io.ReadCloser, e
 }
 
 // Otherwise the first visitors after a new design take all the memory of a small server.
-func TestNoMoreCopiesAreMadeAtOnceThanThereAreProcessors(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
-		storage := &waitingStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), open: make(chan struct{})}
-		store := media.NewStore(db, storage)
-		if err := storage.Save(t.Context(), "images/original/one.jpg", bytes.NewReader(makeJPEG(t, 60, 60))); err != nil {
-			t.Fatal(err)
-		}
-		most := runtime.GOMAXPROCS(0)
-		var wg sync.WaitGroup
-		for range most + 3 {
-			img := &media.Image{Title: "one", File: "images/original/one.jpg", Width: 60, Height: 60, MimeType: "image/jpeg"}
-			if err := store.SaveImage(t.Context(), img); err != nil {
-				t.Fatal(err)
-			}
-			wg.Go(func() {
-				if _, err := store.MakeRendition(t.Context(), img.ID, "width-20"); err != nil {
+func TestFewCopiesAreMadeAtOnce(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		want          int
+	}{
+		{"as many as there are processors", 60, 60, 4},
+		{"two photos of a phone", 4032, 3024, 2},
+		{"one of a good camera", 8000, 6000, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+				storage := &waitingStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), open: make(chan struct{})}
+				store := media.NewStore(db, storage)
+				if err := storage.Save(t.Context(), "images/original/one.jpg", bytes.NewReader(makeJPEG(t, 60, 60))); err != nil {
+					t.Fatal(err)
+				}
+				gone, leave := context.WithCancel(t.Context())
+				var wg sync.WaitGroup
+				for i := range 9 {
+					img := &media.Image{Title: "one", File: "images/original/one.jpg", Width: tc.width, Height: tc.height, MimeType: "image/jpeg"}
+					if err := store.SaveImage(t.Context(), img); err != nil {
+						t.Fatal(err)
+					}
+					wg.Go(func() {
+						ctx := t.Context()
+						if i%3 == 2 {
+							ctx = gone
+						}
+						if _, err := store.MakeRendition(ctx, img.ID, "width-20"); err != nil && ctx.Err() == nil {
+							t.Error(err)
+						}
+					})
+				}
+				time.Sleep(time.Minute) // SQLite waits for its lock
+				if n := int(storage.readers.Load()); n != tc.want {
+					t.Errorf("%d copies are made at once, want %d", n, tc.want)
+				}
+				leave() // some visitors do not wait
+				close(storage.open)
+				wg.Wait()
+				if _, err := store.UploadImage(t.Context(), media.Image{Title: "next"}, bytes.NewReader(makeJPEG(t, 60, 60))); err != nil {
 					t.Error(err)
 				}
 			})
-		}
-		time.Sleep(time.Minute) // SQLite waits for its lock
-		if n := int(storage.readers.Load()); n != most {
-			t.Errorf("%d copies are made at once, want %d", n, most)
-		}
-		close(storage.open)
-		wg.Wait()
-	})
+		})
+	}
 }
 
 func TestAPhotoIsReadOnceForSeveralSizes(t *testing.T) {

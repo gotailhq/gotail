@@ -55,12 +55,47 @@ type Store struct {
 	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
 	busy          claims
-	making        chan struct{} // holds an entry for each copy of an image that is being made
+	atWork        chan struct{} // an entry for each million pixels, see room
+	entering      chan struct{}
 	hasTrash      bool
 }
 
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
-	return &Store{db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, making: make(chan struct{}, runtime.GOMAXPROCS(0)), hasTrash: trash.On()}
+	return &Store{
+		db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hasTrash: trash.On(),
+		atWork: make(chan struct{}, megapixelsAtWork), entering: make(chan struct{}, 1),
+	}
+}
+
+// megapixelsAtWork is how much of all pictures together may be in memory at the same time: two photos of a phone.
+// A million pixels takes 2 to 8 MB as a rule, and Go may keep as much again. A larger picture is at work alone.
+const megapixelsAtWork = 25
+
+// room waits until there is memory and a processor for a picture of w x h. They are its own until leave.
+func (s *Store) room(ctx context.Context, w, h int) (leave func(), err error) {
+	size := min(max(w*h/1_000_000, megapixelsAtWork/runtime.GOMAXPROCS(0), 1), megapixelsAtWork)
+	taken := 0
+	leave = func() {
+		for range taken {
+			<-s.atWork
+		}
+	}
+	// One after the other, or two large pictures could wait for each other with half of the room each.
+	select {
+	case s.entering <- struct{}{}:
+		defer func() { <-s.entering }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	for ; taken < size; taken++ {
+		select {
+		case s.atWork <- struct{}{}:
+		case <-ctx.Done():
+			leave()
+			return nil, ctx.Err()
+		}
+	}
+	return leave, nil
 }
 
 func (s *Store) logf(format string, args ...any) {

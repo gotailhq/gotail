@@ -125,17 +125,15 @@ func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string
 		return made, nil
 	}
 
-	// The photo of a phone takes a hundred megabytes here, so no more are at work than there are processors.
-	select {
-	case s.making <- struct{}{}:
-		defer func() { <-s.making }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 	img, err := s.GetImage(ctx, imageID)
 	if err != nil {
 		return nil, err
 	}
+	leave, err := s.room(ctx, img.Width, img.Height)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
 	data, err := s.readFile(ctx, img.File)
 	if err != nil {
 		return nil, err

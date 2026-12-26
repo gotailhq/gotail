@@ -46,7 +46,7 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	if err != nil {
 		return nil, err
 	}
-	photo, thumb, err := s.openUpload(&info, data)
+	photo, thumb, err := s.openUpload(ctx, &info, data)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,16 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 
 // openUpload reads a new image, and makes its thumbnail while the picture is in memory. The image is
 // usable without a thumbnail, so a failure is only logged.
-func (s *Store) openUpload(img *Image, data []byte) (*original, *newCopy, error) {
+func (s *Store) openUpload(ctx context.Context, img *Image, data []byte) (*original, *newCopy, error) {
+	_, w, h, err := imageHeader(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	leave, err := s.room(ctx, w, h)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer leave()
 	photo, err := decodeImage(data)
 	if err != nil {
 		return nil, nil, err
