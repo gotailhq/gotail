@@ -5,6 +5,8 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
+	"io/fs"
 	"net/http"
 	"path"
 	"strconv"
@@ -17,14 +19,18 @@ import (
 // asset is a file of the admin, as browsers get it.
 type asset struct {
 	mime    string
-	sum     string // hash of body
-	body    []byte
+	sum     string // hash of the bytes
+	body    []byte // nil when there is only the packed file
 	gzipped []byte // nil when that saves little
 }
 
+func sumOf(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
+
 func newAsset(body []byte, mime string) asset {
-	sum := sha256.Sum256(body)
-	a := asset{mime: mime, sum: hex.EncodeToString(sum[:8]), body: body}
+	a := asset{mime: mime, sum: sumOf(body), body: body}
 	var small bytes.Buffer
 	gz := gzip.NewWriter(&small)
 	_, _ = gz.Write(body)
@@ -35,22 +41,41 @@ func newAsset(body []byte, mime string) asset {
 	return a
 }
 
-var files sync.Map // path in frontend/dist -> asset
+// plain is for whoever does not take gzip, and that is no browser.
+func (a asset) plain() []byte {
+	if a.body != nil {
+		return a.body
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(a.gzipped))
+	if err != nil {
+		return nil
+	}
+	body, _ := io.ReadAll(gz)
+	return body
+}
 
-// built returns a file of frontend/dist.
+var (
+	dist  fs.ReadFileFS = frontend.Dist
+	files sync.Map      // path in dist -> asset
+)
+
+// built returns a file of frontend/dist. The large ones are packed in a release: the program is 2 MB smaller for it.
 func built(name string) (asset, bool) {
 	if known, ok := files.Load(name); ok {
 		return known.(asset), true
 	}
-	body, err := frontend.Dist.ReadFile("dist/" + name)
-	if err != nil {
-		return asset{}, false
+	mime := mimes[strings.ToLower(path.Ext(name))]
+	var a asset
+	if body, err := dist.ReadFile("dist/" + name); err == nil {
+		a = newAsset(body, mime)
+	} else if packed, err := dist.ReadFile("dist/" + name + ".gz"); err == nil {
+		a = asset{mime: mime, sum: sumOf(packed), gzipped: packed}
+	} else {
+		return a, false
 	}
-	mime, ok := mimes[strings.ToLower(path.Ext(name))]
-	if !ok {
-		mime = http.DetectContentType(body)
+	if a.mime == "" {
+		a.mime = http.DetectContentType(a.plain())
 	}
-	a := newAsset(body, mime)
 	files.Store(name, a)
 	return a, true
 }
@@ -77,10 +102,11 @@ func (a asset) send(w http.ResponseWriter, r *http.Request, versioned bool) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	body := a.body
-	if a.gzipped != nil && acceptsGzip(r) {
+	body := a.gzipped
+	if body != nil && acceptsGzip(r) {
 		h.Set("Content-Encoding", "gzip")
-		body = a.gzipped
+	} else {
+		body = a.plain()
 	}
 	h.Set("Content-Type", a.mime)
 	h.Set("Content-Length", strconv.Itoa(len(body)))
