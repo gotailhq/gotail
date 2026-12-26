@@ -1,7 +1,8 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { openAdmin } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
+import { invalidateApi } from "../query";
 
 const news = (headline: string) => ({
   page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: false, numchild: 0 },
@@ -82,9 +83,13 @@ it("what publishing would change can be discarded where it is shown", async () =
   await user.click(within(await screen.findByRole("dialog", { name: "Not published yet" })).getByRole("button", { name: "Discard draft" }));
   const question = within(await screen.findByRole("alertdialog", { name: "Discard the draft?" }));
   expect(question.getByText(/^The page goes back/)).toHaveTextContent("The draft stays in the history. Nobody has to review it any more.");
-  await user.click(question.getByRole("button", { name: "Discard draft" }));
+  await user.click(question.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(within(screen.getByRole("dialog", { name: "Not published yet" })).getByRole("button", { name: "Discard draft" })).toHaveFocus());
+  await user.keyboard("{Enter}");
+  await user.click(within(await screen.findByRole("alertdialog", { name: "Discard the draft?" })).getByRole("button", { name: "Discard draft" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(await screen.findByDisplayValue("Online")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Publishing actions" })).not.toBeInTheDocument(); // an editor has no other
 });
 
@@ -95,4 +100,16 @@ it("somebody who may only look cannot discard a draft", async () => {
   await user.click(await screen.findByRole("button", { name: "Unpublished changes" }));
   await screen.findByRole("dialog", { name: "Not published yet" });
   expect(screen.queryByRole("button", { name: "Discard draft" })).not.toBeInTheDocument();
+});
+
+it("the comparison goes when what it shows is published", async () => {
+  let published = "2026-12-01T09:00:00Z";
+  answer("get", "/pages/5", () => ({ ...news("New"), page: { ...news("New").page, live: true, has_unpublished_changes: published < "2026-12-02" }, version: "2", published }));
+  answer("get", "/pages/5/revisions/diff", { changes: [{ label: "Headline", status: "changed", old: "Old", new: "New" }] });
+  const user = await openAdmin("/pages/5");
+  await user.click(await screen.findByRole("button", { name: "Unpublished changes" }));
+  await screen.findByRole("dialog", { name: "Not published yet" });
+  published = "2026-12-03T09:00:00Z";
+  await act(() => invalidateApi("/pages/5"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });

@@ -53,7 +53,7 @@ export function PageEditPage() {
   const can = useCan();
   const readOnly = !can(PERM.pageEdit);
   const [busy, setBusy] = useState(false);
-  const [comparing, setComparing] = useState(false);
+  const [compared, setCompared] = useState<string>(); // the published version that the open comparison is with
   const [discarding, setDiscarding] = useState<string>(); // the version that the question is about
   const [asking, setAsking] = useState<"submit" | "send-back" | "schedule" | null>(null);
   const words = useRef({ submit: { current: "" }, sendBack: { current: "" } });
@@ -195,6 +195,7 @@ export function PageEditPage() {
       // A newer one may have come in below the question. Nobody has said yes to that.
       ({ unscheduled } = await send(() => api.post<{ unscheduled?: string }>(`/pages/${id}/discard?version=${discarding}`)));
       form.discard();
+      setCompared(undefined);
       setBlamedTab("");
     } catch (err) {
       if (err instanceof Asked) return;
@@ -233,6 +234,8 @@ export function PageEditPage() {
   const publishLabel = page.live ? "Publish changes" : "Publish";
   const planned = plannedAt(page);
   const maySubmit = !readOnly && !planned && review?.status !== "waiting" && !upToDate;
+  const published = data.published ?? "never";
+  const compare = () => setCompared(published);
 
   const tabs = tabsOf(fields);
   const activeTab = tabs.some((t) => t.name === openTab) ? openTab : tabs[0]?.name ?? "";
@@ -272,7 +275,7 @@ export function PageEditPage() {
       >
         <PageStatus live={page.live} review={review?.status} />
         {page.has_unpublished_changes && (
-          <button type="button" title="See what publishing would change" onClick={() => setComparing(true)} className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+          <button type="button" title="See what publishing would change" onClick={compare} className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
             <Chip color="warning" variant="soft">
               Unpublished changes
               <ChevronRightIcon className="size-3" />
@@ -287,7 +290,7 @@ export function PageEditPage() {
           <ReviewBanner
             review={review}
             busy={busy}
-            on={{ see: () => setComparing(true), submit: () => setAsking("submit"), withdraw, approve, sendBack: () => setAsking("send-back") }}
+            on={{ see: compare, submit: () => setAsking("submit"), withdraw, approve, sendBack: () => setAsking("send-back") }}
           />
         )}
       </Gliding>
@@ -468,23 +471,17 @@ export function PageEditPage() {
       {preview.isOpen && (
         <PreviewPanel preview={preview} title={title} readOnly={readOnly} />
       )}
-      {comparing && (
+      {compared === published && (
         <ChangesDialog
           path={`/pages/${id}/revisions/diff?from=published&to=current`}
           version={others.newer?.version ?? data.version}
           title="Not published yet"
           note={`This is what publishing would change on the site.${form.dirty ? " Your unsaved edits are not in it." : ""}`}
           same="The saved draft is the same as the published page."
-          onClose={() => setComparing(false)}
+          onClose={() => setCompared(undefined)}
           extra={
             offersDiscard && (
-              <Button
-                variant="danger-soft"
-                onPress={() => {
-                  setComparing(false);
-                  setDiscarding(data.version);
-                }}
-              >
+              <Button variant="danger-soft" onPress={() => setDiscarding(data.version)}>
                 Discard draft
               </Button>
             )
