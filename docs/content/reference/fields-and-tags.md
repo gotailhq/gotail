@@ -34,7 +34,7 @@ A line of text that may stay empty. The same goes for a pointer to any other typ
 
 ### richtext.RichText
 
-A text editor with headings, lists, links, pictures and tables. In a template: `{{.Body.HTML}}`.
+A text editor with headings, lists, links, pictures and tables. Editors can also drop a picture into the text, or paste a screenshot, and it is stored with the other images. In a template: `{{.Body.HTML}}`.
 
 ![A text with the toolbar of the editor above it.](pictures/fields/richtext.webp)
 

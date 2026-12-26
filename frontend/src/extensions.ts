@@ -73,6 +73,8 @@ export type RichTextContext = {
   // address. "page:7", "document:3" and "image:5" stay right when that gets another address.
   chooseLink: (now?: string) => Promise<{ href: string; title: string } | null>;
   chooseImage: (now?: string) => Promise<{ src: string; title: string } | null>;
+  // uploadImage puts a file into the images of the site. A refusal is a message to the user, and null.
+  uploadImage: (file: File) => Promise<{ src: string; title: string } | null>;
   // lookUp tells what such an address refers to, or null when that is gone.
   lookUp: (address: string) => Promise<{ title: string; url: string; alt?: string } | null>;
   extras: Extras;

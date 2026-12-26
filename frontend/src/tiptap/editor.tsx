@@ -266,6 +266,7 @@ function Footer({ text }: { text: Text }) {
   const { editor } = text;
   const isSource = useText(text, () => text.source !== null);
   const inTable = useText(text, () => editor.isActive("table")) && !isSource;
+  const uploading = useText(text, () => (text.arriving.size > 0 ? `Uploading ${count(text.arriving.size, "image")}…` : ""));
   const [words, setWords] = useState(0);
   useEffect(() => {
     let timer = setTimeout(() => setWords(wordsIn(editor.state.doc)));
@@ -281,19 +282,23 @@ function Footer({ text }: { text: Text }) {
   return (
     <div className="flex min-h-9 flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-muted">
       {inTable && TABLE_TOOLS.map(([label, title, step]) => <SmallButton key={label} label={label} title={title} onClick={() => step(editor.chain().focus()).run()} />)}
-      <span className="ml-auto">{count(words, "word")}</span>
-      {text.ctx.allows("html") && <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} onClick={() => text.toggleSource()} />}
+      <span role="status" className="ml-auto">
+        {uploading}
+      </span>
+      {!uploading && <span>{count(words, "word")}</span>}
+      {text.ctx.allows("html") && <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} isDisabled={uploading !== ""} onClick={() => text.toggleSource()} />}
     </div>
   );
 }
 
-function SmallButton({ label, title, isOn, onClick }: { label: string; title: string; isOn?: boolean; onClick: () => void }) {
+function SmallButton({ label, title, isOn, isDisabled, onClick }: { label: string; title: string; isOn?: boolean; isDisabled?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       title={title}
       aria-label={title}
       aria-pressed={isOn}
+      disabled={isDisabled}
       onMouseDown={keepSelection}
       onClick={onClick}
       className={`cursor-pointer rounded-full px-2.5 py-1 font-medium focus-visible:outline-2 focus-visible:outline-focus ${isOn ? "bg-accent-soft text-accent-soft-foreground" : "text-foreground hover:bg-surface-secondary"}`}
@@ -377,7 +382,7 @@ function useFound(text: Text, address: string) {
   const [found, setFound] = useState<Awaited<ReturnType<RichTextContext["lookUp"]>>>();
   useEffect(() => {
     let isOld = false;
-    void text.ctx.lookUp(address).then((now) => isOld || setFound(now));
+    void text.lookUp(address).then((now) => isOld || setFound(now));
     return () => void (isOld = true);
   }, [address]);
   return found;

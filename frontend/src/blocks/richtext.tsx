@@ -9,7 +9,7 @@ import { useLatest } from "../hooks";
 import { useLoaded } from "../opening";
 import type { Features } from "../types";
 import { ErrorBanner } from "../ui";
-import { ImageDialog, LinkDialog, lookUp } from "./link-dialogs";
+import { ImageDialog, LinkDialog, lookUp, uploadImage } from "./link-dialogs";
 
 // Around a field that cannot be edited. A disabled fieldset does not stop contentEditable.
 export const ReadOnly = createContext(false);
@@ -51,7 +51,7 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
       });
     const el = host.current!.appendChild(document.createElement("div"));
     handle.current = guard("rich text editor", () =>
-      spec.render(el, { value: value.current, onChange: send, label, readOnly, allows, actions, chooseLink: ask("link"), chooseImage: ask("image"), lookUp, extras })
+      spec.render(el, { value: value.current, onChange: send, label, readOnly, allows, actions, chooseLink: ask("link"), chooseImage: ask("image"), uploadImage, lookUp, extras })
     );
     return () => {
       guard("rich text editor", () => handle.current?.destroy());

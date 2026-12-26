@@ -76,3 +76,12 @@ export function useSaveShortcut(save: () => void | Promise<void>, busy: boolean,
 }
 
 window.addEventListener("beforeunload", (e) => hasUnsavedEdits() && e.preventDefault());
+
+// A file that misses its place would open here instead of the admin.
+function keepOut(e: DragEvent) {
+  if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "none";
+}
+window.addEventListener("dragover", keepOut);
+window.addEventListener("drop", keepOut);

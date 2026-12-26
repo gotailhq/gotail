@@ -3,7 +3,9 @@
 import { Editor } from "@tiptap/core";
 import type { RichTextContext } from "../extensions";
 import { afterPaint } from "../hooks";
-import { clean, extensionsFor, piece, read, write } from "./html";
+import { ARRIVING, clean, extensionsFor, piece, read, write } from "./html";
+
+let uploads = 0;
 
 export class Text {
   readonly element = document.createElement("div");
@@ -11,6 +13,10 @@ export class Text {
   // The text of the source view, or null while it is closed.
   source: string | null = null;
   area: HTMLTextAreaElement | null = null;
+  // The images on their way to the server, by the address that they have in the text until then.
+  readonly arriving = new Map<string, { title: string; url: string }>();
+  private queue = Promise.resolve();
+  private files: File[] = []; // of the paste or the drop that is going on
   private value: string;
   // What the editor makes of value. It differs from HTML that somebody has written.
   private written: string;
@@ -21,17 +27,21 @@ export class Text {
     this.value = ctx.value;
     this.editor = new Editor({
       element: this.element,
-      extensions: extensionsFor(ctx.lookUp, ctx.allows),
+      extensions: extensionsFor(this.lookUp, ctx.allows),
       content: read(ctx.value, ctx.allows),
       editable: !ctx.readOnly,
       editorProps: {
         attributes: { class: "rich-text", role: "textbox", "aria-multiline": "true", "aria-label": ctx.label, "aria-readonly": String(ctx.readOnly) },
-        transformPastedHTML: (html) => {
-          if (/<img\b[^>]*\bsrc=["']?(file:|data:image\/(png|jpe?g))/i.test(html)) ctx.extras.toast("err", "Images cannot be pasted from another program. Use the image button.");
-          return clean(html, ctx.allows);
+        handleDOMEvents: {
+          paste: (_, event) => void (this.files = filesOf(event.clipboardData)),
+          drop: (_, event) => void (this.files = filesOf(event.dataTransfer)),
         },
-        handleDrop: (_, event) => this.refuseFiles(event.dataTransfer),
-        handlePaste: (_, event) => !event.clipboardData?.getData("text/html") && this.refuseFiles(event.clipboardData),
+        transformPastedHTML: (html) => {
+          if (/<img\b[^>]*\bsrc=["']?file:/i.test(html) && this.files.length === 0) ctx.extras.toast("err", "The images of that text were left out. Copy each of them by itself, or drop their files here.");
+          return clean(html, ctx.allows, this.files.length === 0 ? (file) => this.upload(file) : undefined);
+        },
+        handleDrop: (view, event, _, isMove) => !isMove && this.take(view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos),
+        handlePaste: () => this.take(),
       },
       onTransaction: () => this.tellSoon(),
       onUpdate: () => {
@@ -68,10 +78,47 @@ export class Text {
     });
   }
 
-  private refuseFiles(data: DataTransfer | null): boolean {
-    if (!data?.files.length) return false;
-    this.ctx.extras.toast("err", "Files cannot be put here. Use the image or the link button.");
+  lookUp: RichTextContext["lookUp"] = async (address) => this.arriving.get(address) ?? this.ctx.lookUp(address);
+
+  // take puts the images among the files into the text, in place of what is selected or where they were dropped.
+  private take(at?: number): boolean {
+    const { ctx, editor, files } = this;
+    if (files.length === 0) return false;
+    const images = ctx.allows("image") ? files.filter((file) => file.type.startsWith("image/")) : [];
+    if (images.length < files.length) ctx.extras.toast("err", ctx.allows("image") ? "Only images can be put here. Use the link button for other files." : "Files cannot be put here.");
+    const { from, to } = editor.state.selection;
+    if (images.length > 0)
+      editor.chain().focus().insertContentAt(at ?? { from, to }, images.map((file) => ({ type: "image", attrs: { src: this.upload(file) } }))).run();
     return true; // or the browser opens the file in place of the admin
+  }
+
+  // upload returns the address that an image has until it is on the server. They go there one after the other.
+  private upload(file: File): string {
+    const address = `${ARRIVING}${++uploads}`;
+    const url = URL.createObjectURL(file);
+    this.arriving.set(address, { title: file.name, url });
+    this.queue = this.queue.then(async () => {
+      const image = await this.ctx.uploadImage(file);
+      if (image) await this.ctx.lookUp(image.src); // so that it is known when the editor asks
+      this.arriving.delete(address);
+      this.replace(address, image?.src);
+      URL.revokeObjectURL(url);
+      this.tell();
+    });
+    return address;
+  }
+
+  // replace takes the image out if the server has refused it. For Undo it was like that from the beginning.
+  private replace(address: string, src?: string) {
+    if (this.editor.isDestroyed) return;
+    const { tr, doc } = this.editor.state;
+    doc.descendants((node, pos) => {
+      if (node.attrs.src !== address) return;
+      const at = tr.mapping.map(pos);
+      if (src) tr.setNodeAttribute(at, "src", src);
+      else tr.delete(at, at + node.nodeSize);
+    });
+    if (tr.docChanged) this.editor.view.dispatch(tr.setMeta("addToHistory", false));
   }
 
   // show replaces the text without telling the form. Undo can take it back.
@@ -113,4 +160,12 @@ export class Text {
     area.setRangeText(html, area.selectionStart, area.selectionEnd, "end");
     this.editSource(area.value);
   }
+}
+
+// filesOf has nothing for a text: Excel adds an image of its table. An image of another text of this admin has its address.
+function filesOf(data: DataTransfer | null): File[] {
+  const { body } = new DOMParser().parseFromString(data?.getData("text/html") ?? "", "text/html");
+  if (body.textContent!.trim() || body.querySelector("img[src^='image:']")) return [];
+  // A screenshot is always called image.png.
+  return [...(data?.files ?? [])].map((file) => (/^image\.\w+$/.test(file.name) ? new File([file], `Pasted ${file.name}`, { type: file.type }) : file));
 }

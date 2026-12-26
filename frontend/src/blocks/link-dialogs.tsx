@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import { Description, Input, Label, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { ApiError } from "../api";
+import { ApiError, uploadMedia } from "../api";
 import { PERM, useCan } from "../auth";
-import type { RichTextContext } from "../extensions";
-import { fetchApiQuery } from "../query";
+import { extras, type RichTextContext } from "../extensions";
+import { titleFromFile } from "../format";
+import { reasonOf } from "../hooks";
+import { fetchApiQuery, invalidateApi } from "../query";
+import { toast } from "../toast";
 import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, mediaItemPath, pageItemPath } from "./chooserdata";
 import { pagesToChoose } from "./page-chooser";
@@ -24,6 +27,18 @@ export const lookUp: RichTextContext["lookUp"] = async (address) => {
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return null;
     return { title: `${kind} #${id}`, url: "" }; // the account may not see it, or the server does not answer
+  }
+};
+
+export const uploadImage: RichTextContext["uploadImage"] = async (file) => {
+  try {
+    if (!extras.hasPerm(PERM.mediaUpload)) throw new ApiError(403, "Your group may not upload images.");
+    const { image } = await uploadMedia(file, titleFromFile("", file, null));
+    void invalidateApi("/media");
+    return { src: `image:${image.id}`, title: image.title };
+  } catch (err) {
+    toast("err", `${file.name} was not uploaded`, { description: reasonOf(err, "The upload did not get through.") });
+    return null;
   }
 };
 

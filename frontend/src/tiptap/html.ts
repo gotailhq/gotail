@@ -13,6 +13,7 @@ import { DOMSerializer, DOMParser as Parser, type Fragment, type Node as Doc, ty
 import type { RichTextContext } from "../extensions";
 
 const REFERENCE = /^(page|document|image):\d/;
+export const ARRIVING = "arriving:"; // the address of an image that is not on the server yet
 
 export type Allows = (feature: string) => boolean;
 
@@ -143,6 +144,7 @@ export function write(doc: Doc): string {
 function writeBlock(block: Doc): string {
   const { body } = document.implementation.createHTMLDocument();
   body.append(DOMSerializer.fromSchema(block.type.schema).serializeNode(block, { document: body.ownerDocument }));
+  for (const image of body.querySelectorAll(`img[src^="${ARRIVING}"]`)) image.remove();
   for (const line of body.querySelectorAll("li > p:first-child:empty")) if (line.nextElementSibling?.matches(":not(p)")) line.remove();
   for (const box of body.querySelectorAll("li, td, th")) {
     const paragraphs = [...box.children].filter((child) => child.localName === "p");
@@ -161,14 +163,20 @@ function writeBlock(block: Doc): string {
 }
 
 // clean undoes what Word, Google Docs and websites do in their own way: lists made of paragraphs, and headings that are
-// bold, links that are underlined and texts that are a little bolder by their style.
-export function clean(html: string, allows: Allows): string {
+// bold, links that are underlined and texts that are a little bolder by their style. upload takes the images that are
+// written into the HTML, and returns their address.
+export function clean(html: string, allows: Allows, upload?: (file: File) => string): string {
   const body = parse(html.includes("mso-list:") ? wordLists(html) : html, allows);
   for (const sheet of body.querySelectorAll("style")) sheet.remove(); // ProseMirror would apply it
   for (const el of body.querySelectorAll<HTMLElement>("[style]")) {
     if (el.closest("h1, h2, h3, h4, h5, h6, th") || el.style.fontWeight === "500") el.style.fontWeight = "";
     if (el.closest("a")) el.style.textDecoration = "";
   }
+  if (upload && allows("image"))
+    for (const image of body.querySelectorAll<HTMLImageElement>("img[src^='data:image/']")) {
+      const [, type, data] = /^data:(image\/\w+);base64,(.+)$/s.exec(image.src) ?? [];
+      if (data) image.src = upload(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], image.alt || "Pasted image", { type }));
+    }
   return body.innerHTML;
 }
 

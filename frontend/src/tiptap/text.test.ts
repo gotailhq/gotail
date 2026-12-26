@@ -15,6 +15,7 @@ function open(value: string) {
     actions: document.createElement("span"),
     chooseLink: async () => null,
     chooseImage: async () => null,
+    uploadImage: async () => null,
     lookUp: async (address) => ({ title: "", url: address }),
     extras: {} as never,
   });

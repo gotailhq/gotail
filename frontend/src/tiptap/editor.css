@@ -97,6 +97,12 @@
   vertical-align: bottom;
 }
 
+/* On its way to the server. */
+.rich-text img[src^="blob:"] {
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  opacity: 0.6;
+}
+
 /* Not loaded yet, not for this account, or deleted. */
 .rich-text img:not([src], .ProseMirror-separator) {
   background-color: var(--surface-tertiary);
