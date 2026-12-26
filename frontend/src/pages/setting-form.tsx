@@ -15,6 +15,7 @@ export function SettingFormPage() {
     noun: "setting",
     perm: PERM.settingsEdit,
     saved: () => "Settings saved",
+    editsOnly: true,
     invalidates: ["/settings"],
   });
   const name = record.data?.type_name ?? "Setting";

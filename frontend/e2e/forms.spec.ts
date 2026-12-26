@@ -98,6 +98,16 @@ test("a setting can be saved twice", async ({ page, cms }) => {
   await expect(page).toHaveTitle(/^Options · /);
 });
 
+test("two people at one setting do not undo what the other one has saved", async ({ page, cms }) => {
+  await page.goto("./settings/options");
+  await page.getByLabel("Motto").fill("Mine");
+  await cms.send("PUT", "/settings/options", { Motto: "First", Notes: "Theirs" });
+  await save(page).click();
+  await expect(page.getByText("Settings saved")).toBeVisible();
+  expect(await cms.field("/settings/options", "Motto")).toBe("Mine");
+  expect(await cms.field("/settings/options", "Notes")).toBe("Theirs");
+});
+
 test("every kind of record can be changed", async ({ page, cms, request }) => {
   const upload = async (kind: string, file: { name: string; mimeType: string; buffer: Buffer }) => (await request.post(`api/${kind}/upload`, { multipart: { file } })).json();
   const { image } = await upload("media", { name: "dot.png", mimeType: "image/png", buffer: PNG });
