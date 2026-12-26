@@ -20,6 +20,14 @@ it("shows the counts and the recently edited pages", async () => {
   expect(cards).toEqual(["1Published page", "0Images", "3Documents"]);
 });
 
+it("has the same labels for a page as the list", async () => {
+  const row = (id: number, more: object) => ({ id, title: `Page ${id}`, type: "models.Article", type_label: "Article", live: true, has_unpublished_changes: true, numchild: 0, takes_pages: false, edited_by: "Ada Marsh", edited_at: new Date().toISOString(), ...more });
+  answer("get", "/dashboard", { edited: [row(7, { review: "waiting" }), row(8, { review: "rejected" })] });
+  await openAdmin("/");
+  const rows = within(await screen.findByRole("table", { name: "Recently edited pages" })).getAllByRole("row").slice(1);
+  expect(rows.map((r) => r.textContent)).toEqual(["Page 7PublishedWaiting for reviewAda Marshjust now", "Page 8PublishedSent backAda Marshjust now"]);
+});
+
 it("shows only what the account may see", async () => {
   answer("get", "/dashboard", { images: 1, documents: 1 });
   await openAdmin("/", { ...superuser, is_superuser: false, permissions: ["admin:access", "media:view"] });

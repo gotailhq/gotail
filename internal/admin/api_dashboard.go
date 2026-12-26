@@ -119,7 +119,7 @@ func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
 			delete(pages, rev.ObjectID)
 		}
 	}
-	if err := s.addSchedules(ctx, rows); err != nil {
+	if err := errors.Join(s.addReviews(ctx, rows), s.addSchedules(ctx, rows)); err != nil {
 		return nil, err
 	}
 	edited := make([]editedPage, len(rows))

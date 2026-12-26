@@ -72,6 +72,9 @@ func TestReviewWorkflow(t *testing.T) {
 	if rows := ok(editor, "GET", fmt.Sprintf("/pages?parent_id=%d", home), nil)["rows"].([]any); rows[0].(map[string]any)["review"] != "waiting" {
 		t.Errorf("the list does not mark the page: %v", rows[0])
 	}
+	if rows := ok(editor, "GET", "/dashboard", nil)["edited"].([]any); rows[0].(map[string]any)["review"] != "waiting" {
+		t.Errorf("the dashboard does not mark the page: %v", rows[0])
+	}
 
 	refused(moderator, "POST", path+"/send-back", map[string]string{"comment": " "}, http.StatusBadRequest, "Say what has to change")
 	ok(moderator, "POST", path+"/send-back", map[string]string{"comment": "A source, please"})

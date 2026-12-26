@@ -89,7 +89,7 @@ export function DashboardPage() {
               id={(p) => p.id}
               columns={[
                 { title: "Title", cell: placed },
-                { title: "Status", cell: (p) => <PageStatus live={p.live} changed={p.has_unpublished_changes} schedule={p.schedule} /> },
+                { title: "Status", cell: (p) => <PageStatus live={p.live} changed={p.has_unpublished_changes} review={p.review} schedule={p.schedule} /> },
                 ...lastEdit,
               ]}
             />
