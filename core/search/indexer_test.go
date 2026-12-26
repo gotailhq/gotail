@@ -384,3 +384,13 @@ func TestSettingEntrySkipsEmptyRows(t *testing.T) {
 		t.Error("a setting row with text was not indexed")
 	}
 }
+
+func TestABlockWithoutWordsHasNone(t *testing.T) {
+	p := &idxPage{Subtitle: "Harbour"}
+	if err := p.Body.Append(blocks.ImageChooserBlock{ImageID: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if got := search.PageEntry(p.GetBasePage(), p).Body; got != "Harbour" {
+		t.Errorf("a page with a picture is found by %q", got)
+	}
+}

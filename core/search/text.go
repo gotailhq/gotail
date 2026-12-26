@@ -30,8 +30,10 @@ func walkText(v reflect.Value, parts *[]string, depth int) {
 		return
 	}
 	if v.CanInterface() {
-		if s := ownText(v); s != "" {
-			*parts = append(*parts, s)
+		if s, ok := ownText(v); ok {
+			if s != "" {
+				*parts = append(*parts, s)
+			}
 			return
 		}
 	}
@@ -65,20 +67,19 @@ func walkText(v reflect.Value, parts *[]string, depth int) {
 	}
 }
 
-// ownText returns the value's own Text(), which may be defined on its address.
-func ownText(v reflect.Value) string {
+// ownText returns the value's own Text(), which may be defined on its address. ok is false when it has none.
+func ownText(v reflect.Value) (text string, ok bool) {
 	if v.Kind() == reflect.Pointer && v.IsNil() {
-		return ""
+		return "", false
 	}
-	if t, ok := v.Interface().(textValue); ok {
-		return cleanText(t.Text())
+	t, ok := v.Interface().(textValue)
+	if !ok && v.Kind() != reflect.Pointer && v.CanAddr() && v.Addr().CanInterface() {
+		t, ok = v.Addr().Interface().(textValue)
 	}
-	if v.Kind() != reflect.Pointer && v.CanAddr() && v.Addr().CanInterface() {
-		if t, ok := v.Addr().Interface().(textValue); ok {
-			return cleanText(t.Text())
-		}
+	if !ok {
+		return "", false
 	}
-	return ""
+	return cleanText(t.Text()), true
 }
 
 // namedFields returns a model's heading and the rest of its text.
