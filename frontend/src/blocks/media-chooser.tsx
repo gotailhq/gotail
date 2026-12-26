@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Button, Input, Label, TextField } from "@heroui/react";
-import { Link } from "react-router-dom";
 import { ApiError, uploadDocument, uploadMedia } from "../api";
 import { PERM, useCan } from "../auth";
 import { type Choices, ChooserCard, useSelected } from "./chooser-card";
@@ -71,16 +70,7 @@ export function useMediaToChoose(kind: "image" | "document", formats?: string[])
       items: (d: any) => ({ items: (d.documents ?? d.images ?? []).map(toItem), total: d.total }),
     },
     inlineCreate: canUpload ? { render: (onCreated) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} /> } : undefined,
-    emptyHint: (
-      <span className="mt-1 block">
-        {formats?.length ? `No ${kind}s of the types this block accepts yet. ` : ""}
-        {canUpload && (
-          <Link to={isDoc ? "/documents" : "/media"} className="text-accent-soft-foreground hover:underline">
-            Upload from the {isDoc ? "Documents" : "Images"} section.
-          </Link>
-        )}
-      </span>
-    ),
+    emptyHint: !!formats?.length && <span className="mt-1 block">No {kind}s of the types this block accepts yet.</span>,
   };
 }
 
