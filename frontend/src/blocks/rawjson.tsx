@@ -34,7 +34,11 @@ function JsonText({ value, onChange }: Props) {
           }
         }}
       />
-      {bad && <p className="mt-1 text-xs text-danger-soft-foreground">Not valid JSON — the last valid value is kept.</p>}
+      {bad && (
+        <p role="alert" className="mt-1 text-xs text-danger-soft-foreground">
+          Not valid JSON — the last valid value is kept.
+        </p>
+      )}
     </div>
   );
 }

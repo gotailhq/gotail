@@ -106,9 +106,9 @@ it("the same file can be chosen again after an upload, and after a refusal", asy
   refused = true;
   await user.upload(input, quay);
   await user.click(await screen.findByRole("button", { name: "Upload" }));
-  expect(await screen.findByText("Not an image.")).toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Not an image.");
   await user.upload(input, quay);
-  expect(screen.queryByText("Not an image.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("a file that is something else than its name says is not chosen for a field that takes only some formats", async () => {

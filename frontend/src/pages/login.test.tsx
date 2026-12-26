@@ -31,7 +31,7 @@ describe("the sign-in screen", () => {
     await user.type(screen.getByLabelText("Password"), "nope");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByText("Wrong email or password")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wrong email or password");
     expect(currentPath()).toBe("/login");
   });
 

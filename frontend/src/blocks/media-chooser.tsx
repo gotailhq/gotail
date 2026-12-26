@@ -138,7 +138,7 @@ function MediaUploadPanel({
         )}
         {!file && formats.length > 0 && <MutedText className="order-last ml-auto text-xs">{formats.join(", ")} only</MutedText>}
       </DropZone>
-      {!file && error && <p className="text-xs text-danger-soft-foreground">{error}</p>}
+      {!file && <Refusal text={error} />}
       {file && (
         <>
           <TextField className="w-full" value={title} onChange={setTitle}>
@@ -151,7 +151,7 @@ function MediaUploadPanel({
               <Input placeholder="Describe the image for screen readers" />
             </TextField>
           )}
-          {error && <p className="text-xs text-danger-soft-foreground">{error}</p>}
+          <Refusal text={error} />
           <div className="flex items-center justify-end">
             <Button size="sm" variant="primary" type="submit" isPending={busy}>
               Upload
@@ -162,6 +162,13 @@ function MediaUploadPanel({
     </form>
   );
 }
+
+const Refusal = ({ text }: { text: string }) =>
+  text && (
+    <p role="alert" className="text-xs text-danger-soft-foreground">
+      {text}
+    </p>
+  );
 
 // canonicalExt spells a file name's extension the way the server does (Go:
 // streamfield.CanonicalExt).

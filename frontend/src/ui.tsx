@@ -154,23 +154,25 @@ export function EmptyState({
 export function LoadFailure({ error, noun, back, retry }: { error: Error; noun: string; back: string; retry: () => unknown }) {
   const gone = error instanceof ApiError && error.status === 404;
   return (
-    <EmptyState
-      icon={<WarningIcon className="size-5" />}
-      title={gone ? `This ${noun} does not exist` : `The ${noun} could not be loaded`}
-      description={gone ? "It may have been deleted, or the address is wrong." : error.message}
-      action={
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {!gone && (
-            <Button size="sm" onPress={() => void retry()}>
-              Try again
-            </Button>
-          )}
-          <ButtonLink to={back} variant={gone ? "primary" : "outline"}>
-            Back
-          </ButtonLink>
-        </div>
-      }
-    />
+    <div role="alert">
+      <EmptyState
+        icon={<WarningIcon className="size-5" />}
+        title={gone ? `This ${noun} does not exist` : `The ${noun} could not be loaded`}
+        description={gone ? "It may have been deleted, or the address is wrong." : error.message}
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {!gone && (
+              <Button size="sm" onPress={() => void retry()}>
+                Try again
+              </Button>
+            )}
+            <ButtonLink to={back} variant={gone ? "primary" : "outline"}>
+              Back
+            </ButtonLink>
+          </div>
+        }
+      />
+    </div>
   );
 }
 

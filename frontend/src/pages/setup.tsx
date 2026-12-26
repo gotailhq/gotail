@@ -60,7 +60,7 @@ export function SetupPage() {
     <AuthLayout title="Create the first admin" subtitle="No admin account exists yet.">
       <form onSubmit={submit} className="space-y-5">
         {error && (
-          <Alert status="danger">
+          <Alert status="danger" role="alert">
             <Alert.Indicator />
             <Alert.Content>
               <Alert.Description>{error}</Alert.Description>

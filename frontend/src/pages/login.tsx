@@ -70,7 +70,7 @@ export function LoginPage() {
           </Alert>
         )}
         {error && (
-          <Alert status="danger">
+          <Alert status="danger" role="alert">
             <Alert.Indicator />
             <Alert.Content>
               <Alert.Description>{error}</Alert.Description>

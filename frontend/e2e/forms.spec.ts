@@ -227,7 +227,7 @@ test("a record that is not there leads back to its list", async ({ page }) => {
     ["users/999", "account", /\/users$/],
   ] as const) {
     await page.goto(`./${path}`);
-    await expect(page.getByText(`This ${noun} does not exist`)).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText(`This ${noun} does not exist`);
     await page.getByRole("link", { name: "Back" }).click();
     await expect(page).toHaveURL(back);
   }
