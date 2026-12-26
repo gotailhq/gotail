@@ -43,6 +43,19 @@ test("what is not a number yet leaves the one from before", async () => {
   expect(passed.at(-1)).toBe(10);
 });
 
+test("a number just below zero keeps its sign", async () => {
+  function Form() {
+    const [text, setText] = useState(""); // as a form has it
+    return <NumberControl name="Longitude" value={text} onChange={(n) => setText(String(n ?? ""))} />;
+  }
+  render(<Form />);
+  const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Longitude" });
+  await userEvent.type(input, "-0.1278");
+  expect(input.value).toBe("-0.1278");
+  await userEvent.tab();
+  expect(input.value).toBe("-0.1278");
+});
+
 test("a number that is being typed is not called wrong before it is finished", async () => {
   const { input } = open(2025, { min: 1900, step: 1 });
   const user = userEvent.setup();

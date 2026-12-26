@@ -68,7 +68,8 @@ export function NumberControl({
   const whole = Number.isInteger(step) && (Number.isNaN(before) || Number.isInteger(before));
   const pass = (n: number) => onChange(Number.isFinite(n) ? n : null);
   const type = (text: string, number: number) => {
-    const next = text === "" || !Number.isNaN(number) ? number : before; // "-" is none yet
+    // "-" is none yet, and "-0" is a plain 0: a form that has it as a text knows no other.
+    const next = text === "" || !Number.isNaN(number) ? number + 0 : before;
     if (Object.is(next, num)) return;
     setTyped({ number: next, before });
     pass(next);
