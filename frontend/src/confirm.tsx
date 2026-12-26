@@ -4,6 +4,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { AlertDialog, Button } from "@heroui/react";
 import { BarButton } from "./buttons";
 import { TrashIcon } from "./icons";
+import { DialogError } from "./ui";
 
 // Question is the text of a dialog. If it has to be asked for, the button waits for it, and the dialog opens in one piece.
 export type Question = ReactNode | (() => Promise<ReactNode>);
@@ -81,11 +82,7 @@ export function ConfirmDialog({
               <div id={told} className="text-sm">
                 {question.current}
               </div>
-              {error && (
-                <p className="mt-3 text-xs text-danger-soft-foreground" role="alert">
-                  {error}
-                </p>
-              )}
+              {error && <DialogError className="mt-3 text-xs">{error}</DialogError>}
             </AlertDialog.Body>
             <AlertDialog.Footer>
               <Button slot="close" type="button" variant="ghost">

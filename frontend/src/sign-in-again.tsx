@@ -6,6 +6,7 @@ import { hasUnsavedEdits } from "./unsaved";
 import { REMEMBER } from "./pages/login";
 import { toast } from "./toast";
 import { PasswordField } from "./sign-in-layout";
+import { DialogError } from "./ui";
 
 const isWriting = () => !!document.querySelector("[role=dialog], [role=alertdialog]") || !!document.activeElement?.matches("input, textarea, [contenteditable=true]");
 
@@ -67,11 +68,7 @@ export function SignInAgain() {
                   What you have typed is still here. Sign in as {user?.email} to go on.
                 </p>
                 <PasswordField name="password-again" label="Password" value={password} onChange={setPassword} autoFocus />
-                {error && (
-                  <p role="alert" className="text-sm text-danger-soft-foreground">
-                    {error}
-                  </p>
-                )}
+                {error && <DialogError>{error}</DialogError>}
               </Modal.Body>
               <Modal.Footer>
                 <Button type="submit" isPending={busy} isDisabled={!password}>

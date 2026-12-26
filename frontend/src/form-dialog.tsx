@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { Button, Modal } from "@heroui/react";
 import { reasonOf } from "./hooks";
 import { Asked } from "./parallel";
+import { DialogError } from "./ui";
 
 export type Asking = { title: string; text: string; confirmLabel: string; isReady: boolean; onClose: () => void; action: () => Promise<void> };
 
@@ -38,11 +39,7 @@ export function FormDialog({ title, text, confirmLabel, isReady, onClose, action
                 {text}
               </p>
               {children}
-              {error && (
-                <p role="alert" className="text-sm text-danger-soft-foreground">
-                  {error}
-                </p>
-              )}
+              {error && <DialogError>{error}</DialogError>}
             </Modal.Body>
             <Modal.Footer>
               <Button variant="ghost" onPress={onClose}>

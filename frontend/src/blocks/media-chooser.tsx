@@ -11,7 +11,7 @@ import { extOf, fileSize, titleFromFile } from "../format";
 import { FileIcon, ImageIcon } from "../icons";
 import { invalidateApi } from "../query";
 import type { MediaDocument, MediaImage } from "../types";
-import { MutedText } from "../ui";
+import { DialogError, MutedText } from "../ui";
 import { DropZone } from "../upload";
 
 export function MediaChooser({
@@ -140,7 +140,7 @@ function MediaUploadPanel({
         </span>
         {!file && formats.length > 0 && <MutedText className="order-last ml-auto text-xs">{formats.join(", ")} only</MutedText>}
       </DropZone>
-      {!file && <Refusal text={error} />}
+      {!file && error && <DialogError className="text-xs">{error}</DialogError>}
       {file && (
         <>
           <TextField className="w-full" value={title} onChange={setTitle}>
@@ -153,7 +153,7 @@ function MediaUploadPanel({
               <Input placeholder="Describe the image for screen readers" />
             </TextField>
           )}
-          <Refusal text={error} />
+          {error && <DialogError className="text-xs">{error}</DialogError>}
           <div className="flex items-center justify-end">
             <Button size="sm" variant="primary" type="submit" isPending={busy}>
               Upload
@@ -164,13 +164,6 @@ function MediaUploadPanel({
     </form>
   );
 }
-
-const Refusal = ({ text }: { text: string }) =>
-  text && (
-    <p role="alert" className="text-xs text-danger-soft-foreground">
-      {text}
-    </p>
-  );
 
 // canonicalExt spells a file name's extension the way the server does (Go:
 // streamfield.CanonicalExt).

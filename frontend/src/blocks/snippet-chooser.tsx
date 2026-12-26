@@ -15,7 +15,7 @@ import { useFailure } from "../hooks";
 import { SnippetIcon } from "../icons";
 import { useApiQuery } from "../query";
 import type { FieldView } from "../types";
-import { MutedText } from "../ui";
+import { DialogError, MutedText } from "../ui";
 
 export function SnippetChooser({
   value,
@@ -121,11 +121,7 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
       }}
       className="space-y-3"
     >
-      {failure.message && (
-        <p role="alert" className="text-xs text-danger-soft-foreground">
-          {failure.message}
-        </p>
-      )}
+      {failure.message && <DialogError className="text-xs">{failure.message}</DialogError>}
       <ScrollShadow.Root className="max-h-90 low:max-h-none space-y-3 pr-1">
         {data ? (
           <FormScopeContext.Provider value={scope}>

@@ -110,6 +110,15 @@ export function ErrorBanner({ children, onDismiss }: { children: ReactNode; onDi
   );
 }
 
+const showIt = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
+// DialogError says in a dialog why the server has refused. With a large zoom it would be below the edge.
+export const DialogError = ({ children, className = "text-sm" }: { children: string; className?: string }) => (
+  <p role="alert" ref={showIt} className={`text-danger-soft-foreground ${className}`}>
+    {children}
+  </p>
+);
+
 export function FailureBanner({ failure, retry }: { failure: Failure; retry?: () => unknown }) {
   if (!failure.message) return null;
   return (

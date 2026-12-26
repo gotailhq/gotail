@@ -76,6 +76,19 @@ test.describe("in a low window", () => {
     await page.mouse.wheel(0, 1000);
     await expect(page.getByRole("gridcell").last()).toBeInViewport();
   });
+
+  test("a dialog shows why it has refused", async ({ page, cms }) => {
+    await page.goto(`.${await cms.page()}`);
+    await page.getByRole("textbox", { name: /^Headline/ }).fill("New");
+    await page.context().clearCookies();
+    await page.keyboard.press("Control+s");
+    await page.getByRole("textbox", { name: "Password" }).fill("not this one");
+    await page.keyboard.press("Enter");
+    const why = page.getByRole("dialog").getByRole("alert");
+    await expect(why).toBeInViewport({ ratio: 1 });
+    const { x, y } = (await why.boundingBox())!;
+    expect(await why.evaluate((e, [x, y]) => e.contains(document.elementFromPoint(x, y)), [x + 5, y + 5])).toBe(true); // the buttons are not above it
+  });
 });
 
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
