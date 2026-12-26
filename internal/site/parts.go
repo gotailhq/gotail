@@ -2,6 +2,7 @@ package site
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"html/template"
 	"reflect"
@@ -74,7 +75,8 @@ func (h *Handler) partsStamp() string {
 		return true
 	})
 	slices.Sort(stamps)
-	now := &partsState{at: time.Now(), stamp: strings.Join(stamps, " ")}
+	sum := sha256.Sum256([]byte(strings.Join(stamps, " ")))
+	now := &partsState{at: time.Now(), stamp: fmt.Sprintf("%x", sum[:8])}
 	h.partsAt.Store(now)
 	return now.stamp
 }

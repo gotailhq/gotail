@@ -2,9 +2,8 @@
 package site
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -12,6 +11,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -94,6 +95,14 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
+	key := ""
+	if h.Cache != nil && r.Method != http.MethodPost {
+		key = h.pageKey(ctx, base, site)
+		if body, who, ok := h.cachedPage(asked, key); ok {
+			writePage(w, http.StatusOK, body, who)
+			return
+		}
+	}
 	obj, err := page.MaterializePage(ctx, h.DB, base)
 	if errors.Is(err, page.ErrUnknownType) {
 		h.notFound(w, r)
@@ -134,27 +143,20 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 			asked.Body = http.MaxBytesReader(w, asked.Body, limit)
 		}
 	}
-	h.writeAnswer(w, asked, site, obj, visit, answer)
+	h.writeAnswer(w, asked, key, obj, visit, answer)
 }
 
-// writeAnswer sends what a page answers: its template, or what an http.Handler does instead.
-func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, site page.SiteTree, p page.PageInterface, visit Visit, answer func() (any, error)) {
-	ctx := context.WithoutCancel(r.Context()) // the next visitor gets the page from the cache
+// writeAnswer sends what a page answers: its template, or what an http.Handler does instead. It is kept under key,
+// unless that is empty.
+func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string, p page.PageInterface, visit Visit, answer func() (any, error)) {
+	path := strings.TrimSpace(p.TemplatePath())
 	var tmpl *pageSet
-	var key string
-	if path := strings.TrimSpace(p.TemplatePath()); path != "" {
+	if path != "" {
 		var err error
 		if tmpl, err = h.pageTemplate(path); err != nil {
 			h.serverError(w, r, err)
 			return
 		}
-		if r.Method != http.MethodPost && !page.IsPreview(ctx) {
-			key = h.pageKey(ctx, p, tmpl, site)
-		}
-	}
-	if body, who, ok := h.cachedPage(r, key); ok {
-		writePage(w, http.StatusOK, body, who)
-		return
 	}
 	data, err := answer()
 	if err != nil {
@@ -178,44 +180,38 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, site page.
 	if r.Method == http.MethodPost {
 		who = OneVisitor
 	}
-	h.storePage(ctx, key, body, who)
+	if key != "" && who <= SignedOut { // also when this visitor is gone by now
+		_ = h.Cache.Set(context.WithoutCancel(r.Context()), who.key(key), slices.Concat([]byte(path+"\n"+tmpl.stamp+"\n"), body), pageCacheTTL)
+	}
 	writePage(w, http.StatusOK, body, who)
 }
 
 // pageCacheTTL is for what code changes in the database, which the key does not see.
 const pageCacheTTL = time.Minute
 
-// pageKey identifies a rendered page by its site, content, template files and site stamp.
-func (h *Handler) pageKey(ctx context.Context, obj page.PageInterface, tmpl *pageSet, site page.SiteTree) string {
-	content, err := json.Marshal(obj)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(append(content, h.partsStamp()...))
-	return fmt.Sprintf("page:%d:%x:%s:%s", site.ID, sum[:8], tmpl.stamp, h.Pages.SiteStamp(ctx))
+// pageKey identifies a rendered page by its site, its last change, the templates of its parts and the site stamp.
+func (h *Handler) pageKey(ctx context.Context, p *page.BasePage, site page.SiteTree) string {
+	return fmt.Sprintf("page:%d:%d:%d:%s:%s", site.ID, p.ID, p.UpdatedAt.UnixNano(), h.partsStamp(), h.Pages.SiteStamp(ctx))
 }
 
+// cachedPage finds a page that was rendered with the template as it is now.
 func (h *Handler) cachedPage(r *http.Request, key string) ([]byte, Audience, bool) {
-	if h.Cache == nil || key == "" {
-		return nil, Everybody, false
-	}
 	keptFor := []Audience{Everybody}
 	if _, err := r.Cookie(auth.SessionCookieName); err != nil {
 		keptFor = append(keptFor, SignedOut)
 	}
 	for _, who := range keptFor {
-		if body, ok, err := h.Cache.Get(r.Context(), who.key(key)); ok && err == nil {
+		kept, ok, err := h.Cache.Get(r.Context(), who.key(key))
+		if !ok || err != nil {
+			continue
+		}
+		path, kept, _ := bytes.Cut(kept, []byte("\n"))
+		stamp, body, _ := bytes.Cut(kept, []byte("\n"))
+		if tmpl, err := h.pageTemplate(string(path)); err == nil && tmpl.stamp == string(stamp) {
 			return body, who, true
 		}
 	}
 	return nil, Everybody, false
-}
-
-func (h *Handler) storePage(ctx context.Context, key string, body []byte, who Audience) {
-	if h.Cache == nil || key == "" || who > SignedOut {
-		return
-	}
-	_ = h.Cache.Set(ctx, who.key(key), body, pageCacheTTL)
 }
 
 func writePage(w http.ResponseWriter, status int, body []byte, who Audience) {
@@ -278,6 +274,7 @@ func (h *Handler) failed(w http.ResponseWriter, r *http.Request, err error) {
 
 func writeBody(w http.ResponseWriter, status int, contentType string, body []byte) {
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }

@@ -2,12 +2,14 @@ package tests
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -334,4 +336,22 @@ func TestVisitorsSeeAChangeOfAnAccountAtOnce(t *testing.T) {
 	shows("Admin Ines ")
 	env.must(t, "DELETE", fmt.Sprintf("users/%v", id), "")
 	shows("Admin ")
+}
+
+func TestAnEditedTemplateShowsInAPageThatIsKept(t *testing.T) {
+	const file = "templates/article.html"
+	project := newProject(t, gotail.Config{}, map[string]string{"article.html": "before"}, &article{})
+	project.publish(project.home, "one", &article{})
+	for i, want := range []string{"before", "before", "after the edit"} {
+		if i == 2 {
+			if err := errors.Join(os.WriteFile(file, []byte(want), 0o644), os.Chtimes(file, time.Now(), time.Now().Add(time.Hour))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w := httptest.NewRecorder()
+		project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/one", nil))
+		if got := w.Body.String(); got != want || w.Header().Get("Content-Length") != fmt.Sprint(len(want)) {
+			t.Errorf("visit %d shows %q in %s bytes, want %q", i+1, got, w.Header().Get("Content-Length"), want)
+		}
+	}
 }
