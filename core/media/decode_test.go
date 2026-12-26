@@ -7,7 +7,9 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/jpeg"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -108,6 +110,37 @@ func TestDamagedExifIsIgnored(t *testing.T) {
 			// Either answer will do, as long as it is an answer.
 			_, _ = store.UploadImage(context.Background(), media.Image{Title: "damaged"}, bytes.NewReader(data))
 		}
+	}
+}
+
+func TestAGIFIsAsLargeAsItsCanvas(t *testing.T) {
+	store, storage := newURLStore(t)
+	first := image.NewPaletted(image.Rect(30, 10, 50, 20), color.Palette{color.White, color.RGBA{R: 255, A: 255}})
+	for i := range first.Pix {
+		first.Pix[i] = 1
+	}
+	var file bytes.Buffer
+	if err := gif.EncodeAll(&file, &gif.GIF{Image: []*image.Paletted{first}, Delay: []int{0}, Config: image.Config{Width: 60, Height: 40}}); err != nil {
+		t.Fatal(err)
+	}
+	img, err := store.UploadImage(t.Context(), media.Image{Title: "moving"}, &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd, err := store.MakeRendition(t.Context(), img.ID, "format-png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Width != 60 || img.Height != 40 || rd.Width != 60 || rd.Height != 40 {
+		t.Fatalf("the image is %dx%d, its copy %dx%d", img.Width, img.Height, rd.Width, rd.Height)
+	}
+	out, err := png.Decode(strings.NewReader(readStored(t, storage, rd.File)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, outside := out.At(5, 5).RGBA()
+	if red, _, _, inside := out.At(40, 15).RGBA(); outside != 0 || inside == 0 || red == 0 {
+		t.Error("the first frame is not where it belongs")
 	}
 }
 

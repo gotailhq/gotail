@@ -44,6 +44,11 @@ func decodeImage(data []byte) (img image.Image, format string, err error) {
 	if img, _, err = image.Decode(bytes.NewReader(data)); err != nil {
 		return nil, "", fmt.Errorf("%w (%s: %w)", refusal.New("The image is damaged and cannot be read."), format, err)
 	}
+	if canvas := image.Rect(0, 0, w, h); img.Bounds() != canvas { // the first frame of a GIF may be smaller
+		whole := image.NewRGBA(canvas)
+		draw.Draw(whole, img.Bounds(), img, img.Bounds().Min, draw.Src)
+		img = whole
+	}
 	return turn(img, orientationOf(data, format)), format, nil
 }
 
