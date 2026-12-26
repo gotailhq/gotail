@@ -48,7 +48,7 @@ it("a page of a list that cannot be loaded says so, and can be loaded again", as
   const asked = answer("get", "/users", ({ query }) => (query.includes("&page=2&") ? (isDown ? proxyPage(413) : { users: people(21), total: 40 }) : { users: people(1), total: 40 }));
   const user = await openAdmin("/users");
   await screen.findByText("person1@example.com");
-  await user.click(screen.getByRole("button", { name: "2" }));
+  await user.click(screen.getByRole("button", { name: "Next page" }));
   expect(await screen.findByText("This is too large for the server.")).toBeInTheDocument();
   isDown = false;
   await user.click(screen.getByRole("button", { name: "Retry" }));

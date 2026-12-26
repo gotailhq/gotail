@@ -277,7 +277,7 @@ const AddBlock = memo(function AddBlock({ allowed, isNested, act }: { allowed: B
 
   return (
     <div className={`flex flex-wrap items-center gap-2 ${isNested ? "mt-3" : "mt-4"}`}>
-      <Select className="w-auto min-w-48" name="block-type" value={type} onChange={(v) => setType(String(v ?? ""))}>
+      <Select className="w-auto min-w-48" name="block-type" aria-label="Block type" value={type} onChange={(v) => setType(String(v ?? ""))}>
         <Select.Trigger>
           <Select.Value />
           <Select.Indicator />

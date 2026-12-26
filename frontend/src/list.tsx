@@ -173,7 +173,7 @@ export function Pager({ page, totalPages, onPage }: { page: number; totalPages: 
     <Pagination.Root ref={box} className="mt-3 justify-end">
       <Pagination.Content className="max-sm:self-center">
         <Pagination.Item>
-          <Pagination.Previous isDisabled={page <= 1} onPress={() => onPage(page - 1)}>
+          <Pagination.Previous aria-label="Previous page" isDisabled={page <= 1} onPress={() => onPage(page - 1)}>
             <Pagination.PreviousIcon>
               <ChevronLeftIcon className="size-4" />
             </Pagination.PreviousIcon>
@@ -193,7 +193,7 @@ export function Pager({ page, totalPages, onPage }: { page: number; totalPages: 
           )
         )}
         <Pagination.Item>
-          <Pagination.Next isDisabled={page >= totalPages} onPress={() => onPage(page + 1)}>
+          <Pagination.Next aria-label="Next page" isDisabled={page >= totalPages} onPress={() => onPage(page + 1)}>
             <Pagination.NextIcon>
               <ChevronRightIcon className="size-4" />
             </Pagination.NextIcon>
