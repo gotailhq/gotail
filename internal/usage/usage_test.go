@@ -1,0 +1,301 @@
+package usage_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"slices"
+	"strings"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"gotail.org/core/auth"
+	"gotail.org/core/media"
+	"gotail.org/core/page"
+	"gotail.org/core/redirect"
+	"gotail.org/core/richtext"
+	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
+	"gotail.org/core/versioning"
+	"gotail.org/internal/testutil"
+	"gotail.org/internal/usage"
+)
+
+type author struct {
+	ID       uint
+	Name     string
+	Portrait *media.ImageRef
+}
+
+func (author) TableName() string   { return "authors" }
+func (author) DisplayName() string { return "Authors" }
+
+type hours struct {
+	ID   uint
+	Text string
+}
+
+func (hours) TableName() string   { return "hours" }
+func (hours) DisplayName() string { return "Opening hours" }
+
+type footer struct {
+	ID   uint
+	Note richtext.RichText
+}
+
+func (footer) TableName() string   { return "footers" }
+func (footer) DisplayName() string { return "Footer" }
+
+type photo struct {
+	media.Image `gorm:"embedded"`
+	By          *snippet.Ref[author]
+}
+
+type story struct {
+	page.BasePage
+	Cover   *media.ImageRef
+	Author  *snippet.Ref[author]
+	Gallery []media.ImageRef `gorm:"serializer:json"`
+	Intro   richtext.RichText
+	Price   int
+	More    string
+	Body    streamfield.Schema[body]
+}
+
+func (*story) ContentType() string          { return "usage.Story" }
+func (*story) AllowedParentTypes() []string { return nil }
+func (*story) AllowedChildTypes() []string  { return nil }
+func (*story) TemplatePath() string         { return "" }
+
+type plain struct{ page.BasePage }
+
+func (*plain) ContentType() string          { return "usage.Plain" }
+func (*plain) AllowedParentTypes() []string { return nil }
+func (*plain) AllowedChildTypes() []string  { return nil }
+func (*plain) TemplatePath() string         { return "" }
+
+type stream struct {
+	page.BasePage
+	Body *streamfield.Schema[inner]
+}
+
+func (*stream) ContentType() string          { return "usage.Stream" }
+func (*stream) AllowedParentTypes() []string { return nil }
+func (*stream) AllowedChildTypes() []string  { return nil }
+func (*stream) TemplatePath() string         { return "" }
+
+type inner struct{}
+
+func (inner) Blocks() []streamfield.Block { return []streamfield.Block{teams} }
+
+type body struct{}
+
+var (
+	writer  = blocks.RegisterSnippetChooser("usage_author", author{})
+	figure  = blocks.RegisterStructBlock("usage_figure", blocks.StructField{Name: "picture", Block: blocks.ImageChooserBlock{}}, blocks.StructField{Name: "width", Block: blocks.IntegerBlock{}})
+	figures = blocks.RegisterStreamBlock("usage_figures", figure)
+	owns    = blocks.RegisterStructBlock("usage_owns", blocks.StructField{Name: "one", Block: own{}})
+	teams   = blocks.RegisterStreamBlock("usage_teams", blocks.RegisterStructBlock("usage_team", blocks.StructField{Name: "lead", Block: writer}))
+)
+
+// own is a project's own block, which uses editors of the admin and does not say to what it refers.
+type own struct {
+	Picture media.ImageRef `json:"picture"`
+	By      struct {
+		Table string `json:"snippet_type"`
+		ID    uint   `json:"snippet_id"`
+	} `json:"by"`
+}
+
+func (own) Type() string                                        { return "usage_own" }
+func (own) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{} }
+func (own) Validate() error                                     { return nil }
+func (own) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
+func (own) Describe() streamfield.BlockView {
+	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{
+		{Name: "picture", Kind: "image_chooser"},
+		{Name: "by", Block: streamfield.BlockView{Kind: "snippet_chooser", SnippetTypes: []string{"authors"}}},
+	}}
+}
+
+// silent is one without an editor, which says to what it refers.
+type silent struct {
+	Films []uint `json:"films"`
+}
+
+func (silent) Type() string                                        { return "usage_silent" }
+func (silent) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{} }
+func (silent) Validate() error                                     { return nil }
+func (silent) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
+func (s silent) References(add func(kind string, id uint)) {
+	for _, id := range s.Films {
+		add("films", id)
+	}
+}
+
+type film struct {
+	ID   uint
+	Name string
+}
+
+func (film) TableName() string   { return "films" }
+func (film) DisplayName() string { return "Films" }
+
+func (body) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.PageChooserBlock{}, blocks.IntegerBlock{}, blocks.URLBlock{}, writer, figures, own{}, owns, silent{}}
+}
+
+func items(t *testing.T, typesAndValues ...string) (s streamfield.Schema[body]) {
+	t.Helper()
+	for i := 0; i < len(typesAndValues); i += 2 {
+		s.Items = append(s.Items, streamfield.TypedBlock{Type: typesAndValues[i], Value: []byte(typesAndValues[i+1])})
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func newSite(t *testing.T) (*gorm.DB, *page.Store) {
+	t.Helper()
+	page.ResetPageTypes()
+	page.RegisterPageType(&story{})
+	page.RegisterPageType(&plain{})
+	snippet.ResetSnippets()
+	snippet.RegisterSnippet(&author{})
+	snippet.RegisterSnippet(&hours{})
+	snippet.RegisterSnippet(&film{})
+	setting.ResetSettings()
+	setting.RegisterSetting(&footer{})
+	media.RegisterImageModel(&photo{})
+	t.Cleanup(func() { media.RegisterImageModel(nil) })
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &author{}, &hours{}, &film{}, &footer{}, &photo{}, &media.Document{}, &auth.User{}, &redirect.Redirect{}, &versioning.Revision{})
+	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db)); err != nil {
+		t.Fatal(err)
+	}
+	return db, page.NewStore(db)
+}
+
+// uses says what has the record, in a word for each.
+func uses(t *testing.T, db *gorm.DB, kind string, id uint) string {
+	t.Helper()
+	found, err := usage.Of(t.Context(), db, kind, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, use := range found {
+		name := fmt.Sprint(use.Kind, " ", use.ID)
+		if base, ok := use.Row.(*page.BasePage); ok {
+			name = base.Slug
+		}
+		if use.IsDraft {
+			name += " (draft)"
+		}
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
+}
+
+func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
+	db, store := newSite(t)
+	ctx := context.Background()
+	root, err := store.EnsureAbstractRoot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pic := func(id media.ImageRef) *media.ImageRef { return &id }
+	create := func(slug string, p page.PageInterface) page.PageInterface {
+		t.Helper()
+		p.GetBasePage().Title, p.GetBasePage().Slug = slug, slug
+		if err := store.CreatePage(ctx, root, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	twelve, by := uint(12), snippet.Ref[author](3)
+	create("cover", &story{Cover: pic(12)})
+	create("gallery", &story{Gallery: []media.ImageRef{4, 12}})
+	create("intro", &story{Intro: `<p>Look: <img src="image:12"></p>`})
+	create("block", &story{Body: items(t, "image_chooser", "12")})
+	create("nested", &story{Body: items(t, "usage_figures", `{"items":[{"type":"usage_figure","value":{"picture":12,"width":3}}]}`)})
+	create("text-block", &story{Body: items(t, "rich_text", `"<p><img src=\"image:12\"></p>"`)})
+	create("shared", &plain{})
+	if err := db.Model(&page.BasePage{}).Where("slug = ?", "shared").UpdateColumn("og_image_id", twelve).Error; err != nil {
+		t.Fatal(err)
+	}
+	create("document", &story{Intro: `<a href="document:12">Read</a>`, Body: items(t, "document_chooser", "12")})
+	create("link", &story{Intro: `<a href="page:12#prices">There</a>`})
+	create("by", &story{Author: &by, Body: items(t, "usage_author", `{"snippet_type":"authors","snippet_id":3}`)})
+	create("typed", &story{More: "https://harbour.example/media/documents/menu.pdf"})
+	create("typed-block", &story{Body: items(t, "url", `"/media/documents/menu.pdf"`)})
+	create("typed-text", &story{Intro: `<a href="/media/documents/menu.pdf#page=2">Menu</a>`})
+	create("own", &story{Body: items(t, "usage_own", `{"picture":12,"by":{"snippet_type":"authors","snippet_id":3}}`)})
+	create("own-inside", &story{Body: items(t, "usage_owns", `{"one":{"picture":12,"by":{"snippet_type":"authors","snippet_id":3}}}`)})
+	create("silent", &story{Body: items(t, "usage_silent", `{"films":[4,12]}`)})
+	// None of these is picture 12.
+	create("other", &story{Cover: pic(112), Gallery: []media.ImageRef{120, 1}, Price: 12, Intro: `12 <img src="image:121"> image:12`, Body: items(t, "integer", "12", "usage_figures", `{"items":[{"type":"usage_figure","value":{"picture":1,"width":12}}]}`)})
+
+	online := create("online", &story{Cover: pic(12)}).(*story)
+	if err := store.Publish(ctx, online); err != nil {
+		t.Fatal(err)
+	}
+	online.Cover = pic(13)
+	if err := store.SavePage(ctx, online); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []any{&author{ID: 5, Name: "Ada", Portrait: pic(12)}, &author{ID: 6, Name: "Ines"}, &footer{ID: 1, Note: `<img src="image:12">`}, &photo{Image: media.Image{ID: 7, Title: "By Ada"}, By: &by},
+		&photo{Image: media.Image{ID: 12, File: "images/original/pier.jpg"}}, &media.Document{ID: 12, File: "documents/menu.pdf"}, &redirect.Redirect{ID: 2, SiteID: 1, OldPath: "/menu", URL: "/media/documents/menu.pdf"}} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range []struct {
+		kind string
+		id   uint
+		want string
+	}{
+		{"image", 12, "authors 5, block, cover, footers 1, gallery, intro, nested, online, own, own-inside, shared, text-block"},
+		{"image", 13, "online (draft)"},
+		{"image", 1, "other"},
+		{"image", 2, ""},
+		{"document", 12, "document, redirect 2, typed, typed-block, typed-text"},
+		{"page", 12, "link"},
+		{"authors", 3, "by, image 7, own, own-inside"},
+		{"films", 12, "silent"},
+	} {
+		if got := uses(t, db, c.kind, c.id); got != c.want {
+			t.Errorf("%s %d is used by %q, want %q", c.kind, c.id, got, c.want)
+		}
+	}
+	if err := store.DeletePage(ctx, online.GetBasePage(), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := uses(t, db, "image", 13); got != "" {
+		t.Errorf("a page that is gone still uses a picture: %q", got)
+	}
+}
+
+func TestASnippetHasAPlaceInOtherContent(t *testing.T) {
+	newSite(t)
+	for table, want := range map[string]bool{"authors": true, "hours": false, "footers": false, "films": false} {
+		if got := usage.HasPlaceFor(table); got != want {
+			t.Errorf("something takes one of %q: %v, want %v", table, got, want)
+		}
+	}
+	page.ResetPageTypes()
+	media.RegisterImageModel(nil)
+	if usage.HasPlaceFor("authors") {
+		t.Error("something takes an author after the pages and the photos are gone")
+	}
+	page.RegisterPageType(&stream{})
+	if !usage.HasPlaceFor("authors") {
+		t.Error("a chooser inside of another block does not count")
+	}
+}

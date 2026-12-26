@@ -43,12 +43,18 @@ func parseListPaging(r *http.Request) listPaging {
 		p.Page = min(p.Page-1, math.MaxInt/p.PerPage) + 1 // so that the rows before it can be counted
 	}
 	p.ID = parseID(q.Get("id"))
-	for _, part := range strings.Split(q.Get("exclude"), ",") {
+	p.Exclude = idsOf(r, "exclude")
+	return p
+}
+
+// idsOf reads a comma-separated parameter ("exclude=3,8").
+func idsOf(r *http.Request, name string) (ids []uint) {
+	for part := range strings.SplitSeq(r.URL.Query().Get(name), ",") {
 		if id := parseID(part); id != 0 {
-			p.Exclude = append(p.Exclude, id)
+			ids = append(ids, id)
 		}
 	}
-	return p
+	return ids
 }
 
 // effectivePerPage is the per_page of a list response: the total when there is no paging.

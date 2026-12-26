@@ -36,7 +36,7 @@ const (
 // Lists is the GORM plugin that looks at the rows of every query.
 type Lists struct {
 	tableOf func(t reflect.Type) string
-	plans   sync.Map // reflect.Type -> collect
+	plans   sync.Map // reflect.Type -> Collect
 
 	mu      sync.Mutex
 	newest  map[record]*list
@@ -303,34 +303,42 @@ func (l *Lists) tick() {
 	}
 }
 
-// collect finds the references in a value.
-type collect func(v reflect.Value, add func(table string, id uint))
+// Collect finds the references in a value.
+type Collect func(v reflect.Value, add func(table string, id uint))
 
-func (l *Lists) plan(t reflect.Type) collect {
+func (l *Lists) plan(t reflect.Type) Collect {
 	if known, ok := l.plans.Load(t); ok {
-		return known.(collect)
+		return known.(Collect)
 	}
-	made := l.collectorOf(t, nil)
+	made := CollectorOf(t, l.reference)
 	l.plans.Store(t, made)
 	return made
 }
 
-// collectorOf returns nil for a type without references. outer are the types around t.
-func (l *Lists) collectorOf(t reflect.Type, outer []reflect.Type) collect {
+func (l *Lists) reference(t reflect.Type) Collect {
+	if l.tableOf(t) == "" {
+		return nil
+	}
+	return func(v reflect.Value, add func(string, uint)) {
+		if id := v.Uint(); id != 0 {
+			add(l.tableOf(t), uint(id))
+		}
+	}
+}
+
+// CollectorOf looks for references anywhere in a type: reference returns nil for a type that is none.
+// The result is nil for a type without any. outer are the types around t.
+func CollectorOf(t reflect.Type, reference func(t reflect.Type) Collect, outer ...reflect.Type) Collect {
 	if slices.Contains(outer, t) {
 		return nil
 	}
-	if l.tableOf(t) != "" {
-		return func(v reflect.Value, add func(string, uint)) {
-			if id := v.Uint(); id != 0 {
-				add(l.tableOf(t), uint(id))
-			}
-		}
+	if found := reference(t); found != nil {
+		return found
 	}
 	outer = append(slices.Clip(outer), t)
 	switch t.Kind() {
 	case reflect.Pointer:
-		inside := l.collectorOf(t.Elem(), outer)
+		inside := CollectorOf(t.Elem(), reference, outer...)
 		if inside == nil {
 			return nil
 		}
@@ -340,7 +348,7 @@ func (l *Lists) collectorOf(t reflect.Type, outer []reflect.Type) collect {
 			}
 		}
 	case reflect.Slice, reflect.Array:
-		inside := l.collectorOf(t.Elem(), outer)
+		inside := CollectorOf(t.Elem(), reference, outer...)
 		if inside == nil {
 			return nil
 		}
@@ -350,10 +358,10 @@ func (l *Lists) collectorOf(t reflect.Type, outer []reflect.Type) collect {
 			}
 		}
 	case reflect.Struct:
-		fields := map[int]collect{}
+		fields := map[int]Collect{}
 		for i := range t.NumField() {
 			if f := t.Field(i); f.IsExported() {
-				if inside := l.collectorOf(f.Type, outer); inside != nil {
+				if inside := CollectorOf(f.Type, reference, outer...); inside != nil {
 					fields[i] = inside
 				}
 			}

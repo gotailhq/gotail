@@ -14,6 +14,7 @@ import (
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/rowlock"
+	"gotail.org/internal/usage"
 )
 
 func (s *Server) snippetReg(w http.ResponseWriter, r *http.Request) (*snippet.Registration, bool) {
@@ -35,6 +36,7 @@ func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
 			Description: reg.Meta.Description,
 			Icon:        iconOf(reg.Meta.Icon, reg.Meta.DisableIcon),
 			Direct:      reg.Meta.Direct,
+			Pickable:    usage.HasPlaceFor(reg.Proto.TableName()),
 		})
 		counted[reg.Proto.TableName()] = s.DB.Model(reg.Proto)
 	}

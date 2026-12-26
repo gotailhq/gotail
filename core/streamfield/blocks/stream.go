@@ -91,14 +91,7 @@ func (s *streamInstance) Describe() streamfield.BlockView {
 	return v
 }
 
-func (s *streamInstance) References(add adder) {
-	for _, item := range s.items {
-		b, err := streamfield.DecodeItem(s.allowed, item)
-		if r, ok := b.(streamfield.ReferringBlock); ok && err == nil {
-			r.References(add)
-		}
-	}
-}
+func (s *streamInstance) References(add adder) { streamfield.ItemReferences(s.allowed, s.items, add) }
 
 // itemsFromWire parses {"items":[...]} or a bare array.
 func itemsFromWire(data []byte) ([]streamfield.TypedBlock, error) {

@@ -31,9 +31,11 @@ type typeEntry struct {
 	DisplayName string `json:"display_name"`
 	Description string `json:"description,omitempty"`
 	// Icon is a URL, null for the default glyph, or "" for none.
-	Icon   any    `json:"icon"`
-	Direct bool   `json:"direct"` // has a sidebar entry of its own
-	Count  *int64 `json:"count,omitempty"`
+	Icon   any  `json:"icon"`
+	Direct bool `json:"direct"` // has a sidebar entry of its own
+	// Pickable is set for snippets that a field or a block of other content takes.
+	Pickable bool   `json:"pickable,omitempty"`
+	Count    *int64 `json:"count,omitempty"`
 }
 
 func iconOf(file string, none bool) any {

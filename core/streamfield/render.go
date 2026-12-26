@@ -57,6 +57,21 @@ type ReferringBlock interface {
 	References(add func(kind string, id uint))
 }
 
+// ItemReferences is for any block that holds others.
+func ItemReferences(allowed []Block, items []TypedBlock, add func(kind string, id uint)) {
+	for _, item := range items {
+		b, err := DecodeItem(allowed, item)
+		if r, ok := b.(ReferringBlock); ok && err == nil {
+			r.References(add)
+		}
+	}
+}
+
+// References names all records that the blocks show, see ReferringBlock.
+func (s Schema[T]) References(add func(kind string, id uint)) {
+	ItemReferences(s.AllowedBlocks(), s.Items, add)
+}
+
 // Render is the HTML of a block: from the project's template for its type, or else its own.
 func Render(ctx context.Context, b Block) (template.HTML, error) {
 	if own := ResolversFrom(ctx).Block; own != nil {

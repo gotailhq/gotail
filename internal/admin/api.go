@@ -38,6 +38,7 @@ func (s *Server) registerRoutes() {
 
 	s.api("GET", "/admin/api/pages", s.apiPagesList, rbac.PermPageView)
 	s.api("GET", "/admin/api/pages/new", s.apiPageNewForm, rbac.PermPageCreate)
+	s.api("GET", "/admin/api/pages/uses", s.apiPageUses, rbac.PermPageView)
 	s.api("POST", "/admin/api/pages", s.apiPageNew, rbac.PermPageCreate)
 	s.api("GET", "/admin/api/pages/{id}", s.apiPageGet, rbac.PermPageView)
 	s.api("PUT", "/admin/api/pages/{id}", s.apiPageUpdate, rbac.PermPageEdit)
@@ -73,6 +74,7 @@ func (s *Server) registerRoutes() {
 	s.api("GET", "/admin/api/snippets/{table}/{id}", s.apiSnippetGet, rbac.PermSnippetView)
 	s.api("PUT", "/admin/api/snippets/{table}/{id}", s.apiSnippetUpdate, rbac.PermSnippetEdit)
 	s.api("DELETE", "/admin/api/snippets/{table}/{id}", s.apiSnippetDelete, rbac.PermSnippetDelete)
+	s.api("GET", "/admin/api/snippets/{table}/{id}/uses", s.apiUses(""), rbac.PermSnippetView)
 
 	s.api("POST", "/admin/api/snippets/{table}/{id}/changes", s.apiChangedSince(s.snippetHistory), rbac.PermSnippetView)
 	s.api("GET", "/admin/api/snippets/{table}/{id}/revisions", s.apiRevisions(s.snippetHistory), rbac.PermSnippetView)
@@ -84,12 +86,14 @@ func (s *Server) registerRoutes() {
 	s.api("POST", "/admin/api/media/upload", s.apiMediaUpload, rbac.PermMediaUpload)
 	s.api("PUT", "/admin/api/media/{id}", s.apiMediaUpdate, rbac.PermMediaEdit)
 	s.api("DELETE", "/admin/api/media/{id}", s.apiMediaDelete, rbac.PermMediaDelete)
+	s.api("GET", "/admin/api/media/{id}/uses", s.apiUses("image"), rbac.PermMediaView)
 
 	s.api("GET", "/admin/api/documents", s.apiDocumentList, rbac.PermMediaView)
 	s.api("GET", "/admin/api/documents/{id}", s.apiDocumentGet, rbac.PermMediaView)
 	s.api("POST", "/admin/api/documents/upload", s.apiDocumentUpload, rbac.PermMediaUpload)
 	s.api("PUT", "/admin/api/documents/{id}", s.apiDocumentUpdate, rbac.PermMediaEdit)
 	s.api("DELETE", "/admin/api/documents/{id}", s.apiDocumentDelete, rbac.PermMediaDelete)
+	s.api("GET", "/admin/api/documents/{id}/uses", s.apiUses("document"), rbac.PermMediaView)
 
 	s.api("GET", "/admin/api/users", s.apiUsersList, rbac.PermUserView)
 	s.api("GET", "/admin/api/users/new", s.apiUserNewForm, rbac.PermUserManage)
