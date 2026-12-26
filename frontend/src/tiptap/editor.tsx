@@ -60,9 +60,8 @@ async function link(editor: Editor, { chooseLink }: RichTextContext) {
 }
 
 async function image(editor: Editor, { chooseImage }: RichTextContext) {
-  const { src: now, alt } = editor.getAttributes("image");
-  const chosen = await chooseImage(now);
-  if (chosen) editor.chain().focus().insertContent({ type: "image", attrs: { src: chosen.src, alt: now ? alt : null } }).run();
+  const chosen = await chooseImage(editor.getAttributes("image").src);
+  if (chosen) editor.chain().focus().insertContent({ type: "image", attrs: { src: chosen.src } }).run();
 }
 
 const clear = (chain: ChainedCommands) =>

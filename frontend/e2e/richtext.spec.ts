@@ -170,6 +170,7 @@ test("a link leads to a page and not to its address, and can be changed and remo
 });
 
 test("an image comes from the library, and gets its own alt text", async ({ page, cms }) => {
+  const other = await cms.image("quay.png");
   await page.goto("./media");
   await page.getByLabel("choose files").setInputFiles({ name: "jetty.png", mimeType: "image/png", buffer: PNG });
   await expect(page.getByText("1 image uploaded")).toBeVisible();
@@ -194,6 +195,15 @@ test("an image comes from the library, and gets its own alt text", async ({ page
   await expect(alt).toHaveValue("A crane at dawn");
   await saveDraft(page);
   expect(await cms.field(path, "body")).toBe(`<p>Text<img src="image:${id}" alt="A crane at dawn"></p>`);
+
+  await image.click();
+  await button(page, "Change image").click();
+  const change = page.getByRole("dialog", { name: "Change image" });
+  await change.getByText("quay.png", { exact: true }).click();
+  await change.getByRole("button", { name: "Change image" }).click();
+  await expect(editor(page).locator("img[title='quay.png']")).toBeVisible();
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe(`<p>Text<img src="image:${other.split("/").at(-1)}"></p>`); // the words were about the other one
 });
 
 test("an image that is gone, or that the account may not see, still has a place in the text", async ({ page, cms }) => {
