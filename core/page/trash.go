@@ -195,20 +195,17 @@ func restoreBelow(tx *gorm.DB, e *trash.Entry, under *BasePage) (*BasePage, erro
 	if errors.Is(err, ErrNotFound) {
 		return nil, errPlaceGone
 	}
-	if err != nil {
-		return nil, err
+	if err != nil || under == nil {
+		return above, err
 	}
 	child, err := NewPageInstance(e.Type)
 	if err != nil {
 		child = &OrphanPage{BasePage{ContentType: e.Type}}
 	}
-	switch {
-	case fits(child, above.ContentType):
-		return above, nil
-	case under == nil:
-		return nil, errPlaceGone
+	if !fits(child, above.ContentType) {
+		return nil, refusePlace(e.Type, above)
 	}
-	return nil, refusePlace(e.Type, above)
+	return above, nil
 }
 
 // freePath returns the path of slug below parent for the page id, or of "slug-2" and so on when

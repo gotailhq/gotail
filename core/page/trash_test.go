@@ -58,6 +58,19 @@ func deletePage(t *testing.T, s *page.Store, p page.PageInterface) *trash.Entry 
 	return onlyTrashed(t, s.DB())
 }
 
+// The rules of a project change, and what was there before may stay where it is.
+func TestAPageComesBackToAPlaceWhereItsTypeIsNoLongerAllowed(t *testing.T) {
+	s, root := newTestStore(t)
+	old := mustCreate(t, s, root, "old")
+	if err := s.DB().Exec("UPDATE gotail_pages SET content_type = 'blog.BlogPostPage' WHERE id = ?", old.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	e := deletePage(t, s, old)
+	if _, err := s.RestorePage(context.Background(), e.ID, nil, true); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestARestoredSectionIsWhatItWas(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx, db := context.Background(), s.DB()
