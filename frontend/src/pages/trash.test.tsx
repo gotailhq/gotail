@@ -100,7 +100,8 @@ describe("the trash", () => {
   it("is called a trash bin also when it does not load", async () => {
     answer("get", "/trash", () => HttpResponse.error());
     await openAdmin("/trash", superuser, withTrash);
-    expect(await screen.findByText(/Failed to load the trash bin/)).toBeInTheDocument();
+    expect(await screen.findByText(/^The server does not answer/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Trash bin" })).toBeInTheDocument();
   });
 
   it("is not there when it is switched off", async () => {

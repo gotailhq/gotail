@@ -150,7 +150,7 @@ export function LoadFailure({ error, noun, back, retry }: { error: Error; noun: 
     <EmptyState
       icon={<WarningIcon className="size-5" />}
       title={gone ? `This ${noun} does not exist` : `The ${noun} could not be loaded`}
-      description={gone ? "It may have been deleted, or the address is wrong." : error instanceof ApiError ? error.message : "The server does not answer."}
+      description={gone ? "It may have been deleted, or the address is wrong." : error.message}
       action={
         <div className="flex flex-wrap items-center justify-center gap-2">
           {!gone && (

@@ -29,6 +29,8 @@ describe("a request", () => {
     await expect(api.get("/pages")).rejects.toMatchObject({ status: 502, message: "The server did not answer properly (502). Try again in a moment.", fields: [] });
     answer("get", "/pages", () => new Response("<h1>no</h1>", { status: 413 }));
     await expect(api.get("/pages")).rejects.toMatchObject({ message: "This is too large for the server." });
+    answer("get", "/pages", () => HttpResponse.error());
+    await expect(api.get("/pages")).rejects.toMatchObject({ status: 0, message: "The server does not answer. Check your connection and try again." });
   });
 });
 

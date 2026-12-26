@@ -1,7 +1,7 @@
 // The form as the server has it for the preview, and the link that shows it.
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { api, ApiError, sendOnLeaving, SIGNED_IN } from "../api";
+import { api, ApiError, NO_ANSWER, sendOnLeaving, SIGNED_IN } from "../api";
 import type { FormState } from "../formstate";
 import { reasonOf, useLatest } from "../hooks";
 
@@ -10,8 +10,6 @@ const PAUSE = 400; // without a key, so that drawing the page never gets in the 
 const COMPOSING = 2000; // the same in the middle of a word, for example a Japanese one
 export const RETRY = 5000;
 export const LIMIT = 15_000; // for an answer
-
-export const NO_ANSWER = "The server does not answer.";
 
 type Values = Record<string, string>;
 
@@ -80,7 +78,7 @@ class Keeper {
       } catch (err) {
         if (isOver) return;
         this.set({ problem: reasonOf(err, NO_ANSWER) });
-        if (!(err instanceof ApiError) || err.status >= 500) wait(RETRY);
+        if (!(err instanceof ApiError) || err.status < 400 || err.status >= 500) wait(RETRY);
       } finally {
         isSending = false;
       }

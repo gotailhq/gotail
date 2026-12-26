@@ -3,13 +3,13 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { createPortal } from "react-dom";
-import { ApiError } from "../api";
+import { ApiError, NO_ANSWER } from "../api";
 import { IconAction } from "../buttons";
 import { SidePanelSlotContext } from "../form-layout";
 import { reasonOf } from "../hooks";
 import { CloseIcon, DesktopIcon, ExternalLinkIcon, LinkIcon, PhoneIcon, TabletIcon } from "../icons";
 import { Frames, type FramesProps } from "./frames";
-import { NO_ANSWER, type Preview } from "./keeper";
+import type { Preview } from "./keeper";
 import { toast } from "../toast";
 
 const LATE = 3000; // until the panel says that it is behind

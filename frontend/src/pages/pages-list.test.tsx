@@ -15,7 +15,7 @@ it("a refused move keeps the dialog open, and can be tried again", async () => {
   const dialog = within(await screen.findByRole("dialog", { name: "Move 1 page" }));
   await user.click(await dialog.findByRole("button", { name: "Top level" }));
   await user.click(dialog.getByRole("button", { name: "Move here" }));
-  expect(await screen.findByText("The action failed")).toBeInTheDocument();
+  expect(await screen.findByText("The server does not answer. Check your connection and try again.")).toBeInTheDocument();
 
   const sent = answer("post", "/pages/bulk", { results: [{ id: 5, title: "News", ok: true }] });
   await user.click(await dialog.findByRole("button", { name: "Move here" }));

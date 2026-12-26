@@ -16,6 +16,8 @@ export class ApiError extends Error {
   }
 }
 
+export const NO_ANSWER = "The server does not answer. Check your connection and try again."; // with the status 0
+
 // Said when the answer is not from the API, but for example the error page of a proxy.
 const noAnswer = (status: number) => (status === 413 ? "This is too large for the server." : `The server did not answer properly (${status}). Try again in a moment.`);
 
@@ -35,7 +37,9 @@ export const SIGNED_IN = "gotail:signed-in"; // an event on window, when the pas
 
 // send throws an ApiError for every answer that is not a success.
 async function send(path: string, init?: RequestInit, isWrite = !!init?.method && init.method !== "GET"): Promise<Response> {
-  const res = await fetch(BASE + path, { credentials: "same-origin", ...init });
+  const res = await fetch(BASE + path, { credentials: "same-origin", ...init }).catch((err) => {
+    throw err instanceof TypeError ? new ApiError(0, NO_ANSWER) : err; // the other one is a request that was called off
+  });
   if (res.ok) return res;
   // The session has expired. A 401 from /me or /login is for the caller to handle.
   if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {

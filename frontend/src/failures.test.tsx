@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
 import { openAdmin } from "../test/admin";
 import { answer } from "../test/server";
@@ -54,6 +55,18 @@ it("a page of a list that cannot be loaded says so, and can be loaded again", as
   expect(await screen.findByText("person21@example.com")).toBeInTheDocument();
   expect(asked.at(-1)!.query).toContain("&page=2&");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("without a connection a list says so, and comes by itself when it is back", async () => {
+  answer("get", "/pages", { rows: [], total: 0 });
+  const user = await openAdmin("/pages");
+  answer("get", "/users", () => HttpResponse.error());
+  window.dispatchEvent(new Event("offline"));
+  await user.click(await screen.findByRole("link", { name: "Users" }));
+  expect(await screen.findByText("The server does not answer. Check your connection and try again.")).toBeInTheDocument();
+  answer("get", "/users", { users: [{ id: 1, email: "person@example.com", is_active: true }], total: 1 });
+  window.dispatchEvent(new Event("online"));
+  expect(await screen.findByText("person@example.com")).toBeInTheDocument();
 });
 
 const article = (fields: object[]) => ({ page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: false, numchild: 0 }, crumbs: [], review: null, version: "v1", fields });

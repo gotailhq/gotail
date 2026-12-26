@@ -11,6 +11,8 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: (count, error) => error instanceof ApiError && error.status >= 500 && count < 2,
+      networkMode: "always", // or a screen waits in silence for the connection, even that of a site on the same computer
+      refetchOnReconnect: true,
       staleTime: 30_000,
       gcTime: 5 * 60_000,
       refetchOnWindowFocus: false,
