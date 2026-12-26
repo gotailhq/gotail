@@ -104,13 +104,13 @@ export function FormActionBar({
         )}
         {notice}
         <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-2 px-4 py-3 sm:px-6 lg:px-8">
-          <span className="flex shrink-0 flex-wrap items-center gap-2">{children}</span>
+          <span className="flex flex-wrap items-center gap-2">{children}</span>
           <span className={hint ? "hidden min-w-0 flex-1 truncate text-xs text-muted xl:block" : "flex-1"} title={hint}>
             {hint}
           </span>
           {(secondary || destructive) && (
             // Below xl there is no hint to push this group to the right edge.
-            <span className="ms-auto flex shrink-0 flex-wrap items-center gap-2 xl:ms-0">
+            <span className="ms-auto flex flex-wrap items-center gap-2 xl:ms-0">
               {secondary}
               {destructive}
             </span>

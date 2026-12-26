@@ -67,6 +67,17 @@ test("a draft that somebody else has changed is looked at before it is discarded
   await expect(headline(page)).toHaveValue("Online");
 });
 
+test("the buttons of an editor fit on a narrow phone", async ({ cms, browser, site, baseURL }) => {
+  const path = await live(cms);
+  await cms.send("PUT", path, { title: "Shared", slug: "shared", headline: "New", body: "<p>Text</p>", rating: "3", price: "1" });
+  await cms.send("POST", "/users", { email: "yann@discard.example", password: "secret123", role: "editor", is_active: "1" });
+  const page = await (await browser.newContext({ storageState: await site.signIn("yann@discard.example"), baseURL, viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true })).newPage();
+  await page.goto(`.${path}`);
+  await expect(page.getByRole("button", { name: "Submit for review" })).toBeVisible();
+  const { x, width } = (await page.getByRole("button", { name: "Back", exact: true }).boundingBox())!;
+  expect(x + width).toBeLessThanOrEqual(320);
+});
+
 test.describe("beside the preview", () => {
   test.use({ siteFlags: ["-templates"] });
 
