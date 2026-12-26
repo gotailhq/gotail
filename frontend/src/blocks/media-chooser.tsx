@@ -129,13 +129,15 @@ function MediaUploadPanel({
   return (
     <form onSubmit={submit} className="space-y-3">
       <DropZone accept={isDoc ? fileAccept(formats) : (fileAccept(formats) ?? "image/*")} onFiles={([f]) => pickFile(f ?? null)} choose={file ? "Choose a different file" : "choose a file"}>
-        {file ? (
-          <span className="min-w-0 break-words">
-            <span className="font-medium">{file.name}</span> <span className="text-muted">({fileSize(file.size)})</span>
-          </span>
-        ) : (
-          <span className="-mr-2">{`Drag ${isDoc ? "a" : "an"} ${kind} here, or`}</span>
-        )}
+        <span role="status" className={file ? "min-w-0 break-words" : "-mr-2"}>
+          {file ? (
+            <>
+              <span className="font-medium">{file.name}</span> <span className="text-muted">({fileSize(file.size)})</span>
+            </>
+          ) : (
+            <span aria-hidden="true">{`Drag ${isDoc ? "a" : "an"} ${kind} here, or`}</span>
+          )}
+        </span>
         {!file && formats.length > 0 && <MutedText className="order-last ml-auto text-xs">{formats.join(", ")} only</MutedText>}
       </DropZone>
       {!file && <Refusal text={error} />}

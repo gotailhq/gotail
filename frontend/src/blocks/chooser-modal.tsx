@@ -1,6 +1,6 @@
 // The dialog of every chooser: a search box, a paged list and a Select button.
 
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, ListBox, Modal, Spinner } from "@heroui/react";
 import { count } from "../format";
 import { useFailure } from "../hooks";
@@ -146,6 +146,7 @@ function Trail({
       <button
         type="button"
         onClick={() => onUp(0)}
+        aria-current={trail.length === 0 || undefined}
         className={`rounded px-1.5 py-0.5 transition-colors ${
           trail.length === 0 ? "font-medium" : "text-accent-soft-foreground hover:bg-surface-hover"
         }`}
@@ -160,6 +161,7 @@ function Trail({
           <button
             type="button"
             onClick={() => onUp(i + 1)}
+            aria-current={i === trail.length - 1 || undefined}
             className={`rounded px-1.5 py-0.5 transition-colors ${
               i === trail.length - 1 ? "font-medium" : "text-accent-soft-foreground hover:bg-surface-hover"
             }`}
@@ -218,6 +220,8 @@ export function ChooseModal<T>({
   const formId = useId();
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
+  const [uploaded, setUploaded] = useState(0); // the last one from here
+  const selectButton = useRef<HTMLButtonElement>(null);
   // The pages opened to get to the level on screen. Empty is the top of the tree.
   const [trail, setTrail] = useState<ChooserItem[]>([]);
   const browse = list.browse;
@@ -232,6 +236,7 @@ export function ChooseModal<T>({
       setPage(1);
       setSelected(null);
       setCreating(false);
+      setUploaded(0);
       setTrail([]);
     }
   }, [open, resource]);
@@ -251,7 +256,7 @@ export function ChooseModal<T>({
 
   // The previous page stays on screen while the next one loads.
   const path = list.path(q, page);
-  const { data, isPending, error: listError, refetch: loadList } = useApiQuery<T>(path, {
+  const { data, isPending, isPlaceholderData, error: listError, refetch: loadList } = useApiQuery<T>(path, {
     enabled: isListed && !browsing && path !== "",
     placeholderData: (rows, from) => (resourcePath(String(from?.queryKey[1])) === resource ? rows : undefined),
   });
@@ -282,10 +287,14 @@ export function ChooseModal<T>({
       setQ("");
       setPage(1);
       setSelected(id);
+      setUploaded(id);
       void invalidateApi(resource);
     },
     [resource]
   );
+  useEffect(() => {
+    if (uploaded) selectButton.current?.focus(); // the button that has uploaded it is gone
+  }, [uploaded]);
 
   useEffect(() => {
     if (initialId && selected === null && items.some((i) => i.id === initialId)) {
@@ -294,6 +303,9 @@ export function ChooseModal<T>({
   }, [items, initialId, selected]);
 
   const totalPages = Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE));
+  const isEmpty = !loading && !failure.message && items.length === 0 && !topLevelShown;
+  const place = browsing && trail.length > 0 ? `${trail[trail.length - 1].title}: ` : "";
+  const found = uploaded && !q ? "Uploaded and selected" : `${place}${count(total, noun)}${totalPages > 1 ? `, page ${page} of ${totalPages}` : ""}`;
 
   function drill(item: ChooserItem) {
     setTrail((t) => [...t, item]);
@@ -342,24 +354,31 @@ export function ChooseModal<T>({
                   />
                 )}
 
-                {loading ? (
-                  <div className="flex items-center justify-center gap-2 py-8 text-muted">
-                    <Spinner size="sm" />
-                    <span className="text-sm">Loading…</span>
-                  </div>
-                ) : failure.message ? (
+                {/* It is there from the beginning, or a screen reader would not say what is in it. */}
+                <div role="status" className={loading ? "flex items-center justify-center gap-2 py-8 text-muted" : isEmpty ? "py-8 text-center text-sm text-muted" : "sr-only"}>
+                  {loading ? (
+                    <>
+                      <Spinner size="sm" aria-hidden="true" />
+                      <span className="text-sm">Loading…</span>
+                    </>
+                  ) : isEmpty ? (
+                    <>
+                      {browsing
+                        ? trail.length === 0
+                          ? `No ${noun}s yet.`
+                          : "Nothing below this page."
+                        : q
+                          ? `No ${noun}s match “${q}”.`
+                          : `No ${noun}s yet.`}
+                      {!q && emptyHint}
+                    </>
+                  ) : (
+                    !failure.message && !isPlaceholderData && found
+                  )}
+                </div>
+
+                {loading || isEmpty ? null : failure.message ? (
                   <FailureBanner failure={failure} retry={browsing ? loadLevel : loadList} />
-                ) : items.length === 0 && !topLevelShown ? (
-                  <div className="py-8 text-center text-sm text-muted">
-                    {browsing
-                      ? trail.length === 0
-                        ? `No ${noun}s yet.`
-                        : "Nothing below this page."
-                      : q
-                        ? `No ${noun}s match “${q}”.`
-                        : `No ${noun}s yet.`}
-                    {!q && emptyHint}
-                  </div>
                 ) : browse ? (
                   <div className="max-h-[420px] overflow-y-auto pr-1">
                     <ChooserTable
@@ -407,6 +426,7 @@ export function ChooseModal<T>({
                     </Button>
                   ) : (
                     <Button
+                      ref={selectButton}
                       variant="primary"
                       isPending={actionPending}
                       isDisabled={selected === null}

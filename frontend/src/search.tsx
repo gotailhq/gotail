@@ -135,7 +135,7 @@ function SearchModal({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
                   role="status"
                   className={results.length > 0 ? "sr-only" : `flex items-center justify-center gap-2 py-8 text-center text-sm ${error ? "text-danger-soft-foreground" : "text-muted"}`}
                 >
-                  {loading && <Spinner size="sm" />}
+                  {loading && <Spinner size="sm" aria-hidden="true" />}
                   {said}
                 </div>
                 {results.length > 0 && (

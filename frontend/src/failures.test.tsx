@@ -126,6 +126,6 @@ for (const [kind, role, name] of [["number", "textbox", "Rating"], ["datetime", 
     await user.keyboard("{Control>}s{/Control}");
     const control = await screen.findByRole(role, { name });
     await waitFor(() => expect(control).toHaveFocus());
-    expect(control.closest("[aria-describedby]")).toHaveAccessibleDescription(/Rating is required\. ?Where it counts\./);
+    expect(control.closest(kind === "image" ? "[role=group]" : "[aria-describedby]")).toHaveAccessibleDescription(/Rating is required\. ?Where it counts\./);
   });
 }
