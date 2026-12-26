@@ -5,6 +5,9 @@ import { AlertDialog, Button } from "@heroui/react";
 import { BarButton } from "./buttons";
 import { TrashIcon } from "./icons";
 
+// Question is the text of a dialog. If it has to be asked for, the button waits for it, and the dialog opens in one piece.
+export type Question = ReactNode | (() => Promise<ReactNode>);
+
 // ConfirmDialog asks before an action and shows its failure inside the dialog. HeroUI does
 // not close it on Escape or a click outside.
 export function ConfirmDialog({
@@ -18,11 +21,11 @@ export function ConfirmDialog({
   action,
 }: {
   title: string;
-  body: ReactNode;
+  body: Question;
   confirmLabel: string;
   danger?: boolean;
   // Renders the opening button. Leave it out to control the dialog with isOpen.
-  trigger?: (open: () => void) => ReactNode;
+  trigger?: (opener: { isPending: boolean; onPress: () => void }) => ReactNode;
   isOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   action: () => Promise<void> | void;
@@ -31,14 +34,25 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isShown = isOpen ?? open;
-  const question = useRef(body); // as it was asked, whatever the action has changed below it by now
-  if (isShown && !busy) question.current = body;
+  const [answer, setAnswer] = useState<ReactNode>(null);
+  const [asking, setAsking] = useState(false);
+  const text = typeof body === "function" ? answer : body;
+  const question = useRef(text); // as it was asked, whatever the action has changed below it by now
+  if (isShown && !busy) question.current = text;
   // Every close goes through here, so a controlled dialog tells its owner as well.
   const setShown = (next: boolean) => {
     if (next) setError(null);
     setOpen(next);
     onOpenChange?.(next);
   };
+  async function ask() {
+    if (typeof body === "function") {
+      setAsking(true);
+      setAnswer(await body());
+      setAsking(false);
+    }
+    setShown(true);
+  }
   async function confirm() {
     setError(null);
     setBusy(true);
@@ -54,7 +68,7 @@ export function ConfirmDialog({
 
   return (
     <>
-      {trigger?.(() => setShown(true))}
+      {trigger?.({ isPending: asking, onPress: () => void ask() })}
       <AlertDialog.Backdrop isOpen={isShown} onOpenChange={setShown}>
         <AlertDialog.Container>
           <AlertDialog.Dialog className="sm:max-w-[440px]">
@@ -90,7 +104,7 @@ export function ConfirmDialog({
   );
 }
 
-type Deletion = { title: string; body: ReactNode; action: () => Promise<void> };
+type Deletion = { title: string; body: Question; action: () => Promise<void> };
 
 // ConfirmAction is the button that deletes the record of a form.
 export function ConfirmAction({ confirmLabel, ...deletion }: Deletion & { confirmLabel: string }) {
@@ -98,8 +112,8 @@ export function ConfirmAction({ confirmLabel, ...deletion }: Deletion & { confir
     <ConfirmDialog
       {...deletion}
       confirmLabel={confirmLabel}
-      trigger={(open) => (
-        <BarButton type="button" variant="danger-soft" className="shrink-0" icon={<TrashIcon />} onPress={open}>
+      trigger={(opener) => (
+        <BarButton type="button" variant="danger-soft" className="shrink-0" icon={<TrashIcon />} {...opener}>
           Delete
         </BarButton>
       )}
@@ -113,9 +127,9 @@ export function DeleteAction({ label = "Delete", ...deletion }: Deletion & { lab
     <ConfirmDialog
       {...deletion}
       confirmLabel={label}
-      trigger={(open) => (
+      trigger={(opener) => (
         <span className="inline-flex" title={label}>
-          <Button size="sm" type="button" variant="ghost" className="size-8 min-w-8 rounded-full p-0 text-muted hover:bg-danger-soft hover:text-danger-soft-foreground" aria-label={label} onPress={open}>
+          <Button size="sm" type="button" variant="ghost" className="size-8 min-w-8 rounded-full p-0 text-muted hover:bg-danger-soft hover:text-danger-soft-foreground" aria-label={label} {...opener}>
             <TrashIcon className="size-4" />
           </Button>
         </span>

@@ -1,16 +1,16 @@
 import { useParams } from "react-router-dom";
-import { PERM, useAuth, useCan } from "../auth";
+import { PERM, useCan } from "../auth";
 import { useSnippetTypes } from "../blocks/chooserdata";
 import { HistoryIcon, PlusIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { Crumb, FieldView } from "../types";
 import { ButtonLink } from "../buttons";
-import { WhatHappens } from "../trash";
+import { deletionOf } from "../trash";
+import { kindOfEntry, UsedOn, useUses } from "../uses";
 
 export function SnippetFormPage() {
   const { table = "", id } = useParams();
   const can = useCan();
-  const { hasPages } = useAuth();
   const list = `/snippets/${table}`;
   const type = useSnippetTypes().find((t) => t.table === table);
   const record = useRecordForm<{ title?: string; type_name: string; fields: FieldView[] }, { id: number }>({
@@ -22,6 +22,7 @@ export function SnippetFormPage() {
     invalidates: ["/snippets"],
     next: id ? undefined : (made) => `${list}/${made.id}`,
   });
+  const uses = useUses(id ? `${list}/${id}` : "");
   const { data } = record;
   const title = id ? data?.title || "Entry" : "New entry";
   const crumbs: Crumb[] = [{ label: data?.type_name ?? type?.display_name ?? "Entries", url: list }, { label: title }];
@@ -48,11 +49,9 @@ export function SnippetFormPage() {
           </ButtonLink>
         )
       }
-      deletionWarning={
-        can(PERM.snippetDelete) && (
-          <WhatHappens name={title}>{hasPages && "Pages that show it lose it."}</WhatHappens>
-        )
-      }
-    />
+      deletionWarning={can(PERM.snippetDelete) && deletionOf(kindOfEntry(type), title, `${list}/${id}`)}
+    >
+      {id && <UsedOn kind={kindOfEntry(type)} uses={uses} />}
+    </RecordScreen>
   );
 }

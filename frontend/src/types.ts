@@ -200,6 +200,7 @@ export type TypeEntry = {
   // A URL; null means the default glyph and "" none.
   icon: string | null;
   direct: boolean;
+  pickable?: boolean; // for a snippet type: other content has a field or a block for its entries
   count?: number;
 };
 

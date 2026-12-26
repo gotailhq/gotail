@@ -10,6 +10,7 @@ import { TrashIcon } from "./icons";
 import { invalidateApi } from "./query";
 import { router } from "./router";
 import { toast } from "./toast";
+import { lossOf } from "./uses";
 
 // What the server answers to a deletion, unless the trash is switched off.
 export type Trashed = { trashed: number } | undefined;
@@ -32,6 +33,11 @@ export function WhatHappens({ name, isMany, withPages, children }: { name: strin
     </>
   );
 }
+
+// deletionOf is the question about one record, whose path in the API it takes.
+export const deletionOf = (kind: Parameters<typeof lossOf>[0], name: string, path: string) => async () => (
+  <WhatHappens name={name}>{await lossOf(kind, `${path}/uses`)}</WhatHappens>
+);
 
 // toastDeleted offers to undo a deletion, if its things are in the trash. shows are the lists that they are in.
 export function toastDeleted(text: string, things: ({ trashed?: number; title?: string } | undefined)[], ...shows: string[]) {

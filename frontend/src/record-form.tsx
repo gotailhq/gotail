@@ -17,7 +17,7 @@ import { toast } from "./toast";
 import { toastDeleted, type Trashed } from "./trash";
 import type { Crumb, FieldView } from "./types";
 import { ButtonLink } from "./buttons";
-import { ConfirmAction, UnsavedChangesDialog } from "./confirm";
+import { ConfirmAction, UnsavedChangesDialog, type Question } from "./confirm";
 import { FormActionBar, FormSection, FormSkeleton } from "./form-layout";
 import { LoadFailure, MutedText, PageHeader, SectionTitle } from "./ui";
 
@@ -139,7 +139,7 @@ type Props = {
   note?: ReactNode;
   children?: ReactNode;
   links?: ReactNode;
-  deletionWarning?: ReactNode;
+  deletionWarning?: Question;
   onValueChange?: (name: string, value: string) => void;
 };
 
@@ -196,13 +196,18 @@ export function RecordScreen({
             {aside ? (
               // Beside the form, as with pages. On a phone it comes first.
               <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,48rem)_minmax(22rem,1fr)]">
-                {card}
+                <div>
+                  {card}
+                  {children}
+                </div>
                 <div className="max-lg:order-first lg:sticky lg:top-6">{aside}</div>
               </div>
             ) : (
-              card
+              <>
+                {card}
+                {children}
+              </>
             )}
-            {children}
           </div>
 
           <FormActionBar

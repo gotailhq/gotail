@@ -49,6 +49,8 @@ export function fetchApiQuery<T>(path: string): Promise<T> {
 // invalidateApi marks every cached path with one of these prefixes as stale, and reloads
 // the ones on screen. invalidateApi("/pages") covers the tree, every page and the search.
 export function invalidateApi(...prefixes: string[]): Promise<void> {
+  // Any change may put something on another page. A screen would show the old list first.
+  queryClient.removeQueries({ type: "inactive", predicate: (q) => String(q.queryKey[1]).includes("/uses") });
   return Promise.all(
     [...prefixes, "/search"].map((prefix) =>
       queryClient.invalidateQueries({

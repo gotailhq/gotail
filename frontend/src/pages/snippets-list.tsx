@@ -9,8 +9,9 @@ import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../li
 import { invalidateApi } from "../query";
 import { ButtonLink, TextLink } from "../buttons";
 import { DeleteAction } from "../confirm";
-import { toastDeleted, TrashLink, WhatHappens, type Trashed } from "../trash";
+import { deletionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
 import { EmptyState, FailureBanner, PageHeader } from "../ui";
+import { kindOfEntry } from "../uses";
 
 type Row = { id: number; cells: string[] };
 type ListData = { type_name: string; description?: string; headers: string[]; rows: Row[]; total: number };
@@ -22,6 +23,7 @@ export function SnippetsListPage() {
   const list = useSearchList<ListData>(path, "the entries");
   const { data, failure, q, total } = list;
   const type = useSnippetTypes().find((t) => t.table === table);
+  const isOnPages = hasPages && type?.pickable;
   const name = data?.type_name ?? type?.display_name ?? "Snippets";
   useDocumentTitle(name);
 
@@ -43,7 +45,7 @@ export function SnippetsListPage() {
     <div>
       <PageHeader
         title={name}
-        description={data?.description || (hasPages ? "Used on any number of pages. A change shows on all of them." : undefined)}
+        description={data?.description || (isOnPages ? "Used on any number of pages. A change shows on all of them." : undefined)}
         crumbs={type && !type.direct ? [{ label: "Snippets", url: "/snippets" }, { label: name }] : undefined}
       >
         <TrashLink kind={`snippet:${table}`} perm={PERM.snippetDelete} />
@@ -54,7 +56,7 @@ export function SnippetsListPage() {
         <EmptyState
           icon={<SnippetIcon className="size-5" />}
           title={`No ${name.toLowerCase()} yet`}
-          description={hasPages ? "An entry is written once and can be picked on every page." : "The entries are listed here."}
+          description={isOnPages ? "An entry is written once and can be picked on every page." : "The entries are listed here."}
           action={newEntry}
         />
       ) : (
@@ -84,13 +86,7 @@ export function SnippetsListPage() {
                 <RowActions resource="snippets" target={{ id: r.id, label: nameOf(r), type: table }} />
                 <EditLink to={`${path}/${r.id}`} name={nameOf(r)} perm={PERM.snippetEdit} />
                 <Allowed perm={PERM.snippetDelete}>
-                  <DeleteAction
-                    title="Delete this entry?"
-                    body={
-                      <WhatHappens name={nameOf(r)}>{hasPages && "Pages that show it lose it."}</WhatHappens>
-                    }
-                    action={() => remove(r)}
-                  />
+                  <DeleteAction title="Delete this entry?" body={deletionOf(kindOfEntry(type), nameOf(r), `${path}/${r.id}`)} action={() => remove(r)} />
                 </Allowed>
               </>
             )}

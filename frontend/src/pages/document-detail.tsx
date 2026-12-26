@@ -5,8 +5,9 @@ import { ExternalLinkIcon, FileIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { DocumentDetailData } from "../types";
 import { IconAction } from "../buttons";
-import { WhatHappens } from "../trash";
+import { deletionOf } from "../trash";
 import { MutedText } from "../ui";
+import { UsedOn, useUses } from "../uses";
 
 // The editable fields include those that the project's Config.DocumentModel adds.
 export function DocumentDetailPage() {
@@ -21,6 +22,7 @@ export function DocumentDetailPage() {
     saved: () => "Document saved",
     invalidates: ["/documents"],
   });
+  const uses = useUses(`/documents/${id}`);
   const doc = record.data?.document;
   const title = doc?.title || "Document";
   return (
@@ -46,11 +48,9 @@ export function DocumentDetailPage() {
           </div>
         )
       }
-      deletionWarning={
-        can(PERM.mediaDelete) && (
-          <WhatHappens name={title}>Links to it stop working.</WhatHappens>
-        )
-      }
-    />
+      deletionWarning={can(PERM.mediaDelete) && deletionOf("document", title, `/documents/${id}`)}
+    >
+      <UsedOn kind="document" uses={uses} />
+    </RecordScreen>
   );
 }

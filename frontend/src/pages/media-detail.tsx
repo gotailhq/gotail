@@ -8,8 +8,9 @@ import { ExternalLinkIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { MediaDetailData, MediaImage } from "../types";
 import { IconAction } from "../buttons";
-import { WhatHappens } from "../trash";
+import { deletionOf } from "../trash";
 import { MutedText, SectionTitle } from "../ui";
+import { UsedOn, useUses } from "../uses";
 
 // The editable fields include those that the project's Config.ImageModel adds.
 export function MediaDetailPage() {
@@ -24,6 +25,7 @@ export function MediaDetailPage() {
     saved: () => "Image saved",
     invalidates: ["/media"],
   });
+  const uses = useUses(`/media/${id}`);
   const image = record.data?.image;
   const title = image?.title || "Image";
   return (
@@ -36,12 +38,10 @@ export function MediaDetailPage() {
       back="/media"
       heading="Details"
       aside={image && <Preview image={image} form={record.form} />}
-      deletionWarning={
-        can(PERM.mediaDelete) && (
-          <WhatHappens name={title}>Pages that show it lose it.</WhatHappens>
-        )
-      }
-    />
+      deletionWarning={can(PERM.mediaDelete) && deletionOf("image", title, `/media/${id}`)}
+    >
+      <UsedOn kind="image" uses={uses} />
+    </RecordScreen>
   );
 }
 

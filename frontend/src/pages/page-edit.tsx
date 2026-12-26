@@ -28,6 +28,7 @@ import type { FormScope } from "../actions";
 import { FormActions, ScopedForm } from "../action-buttons";
 import { SEE_ONLY } from "../record-form";
 import { toastDeleted, WhatHappens, type Trashed } from "../trash";
+import { lossOf } from "../uses";
 
 type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null; preview: boolean; published: string | null };
 
@@ -367,7 +368,11 @@ export function PageEditPage() {
           can(PERM.pageDelete) && (
             <ConfirmAction
               title="Delete this page?"
-              body={<WhatHappens name={title} withPages={page.numchild > 0} />}
+              body={async () => (
+                <WhatHappens name={title} withPages={page.numchild > 0}>
+                  {await lossOf("page", `/pages/uses?ids=${id}`)}
+                </WhatHappens>
+              )}
               confirmLabel="Delete page"
               action={del}
             />

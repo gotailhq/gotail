@@ -126,6 +126,7 @@ test("the trash works with the keyboard alone", async ({ page, cms }) => {
   await page.getByRole("button", { name: "Restore Brazil" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Entry restored")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore Brazil" })).toHaveCount(0);
   await page.getByRole("button", { name: "Delete for good" }).focus();
   await page.keyboard.press("Enter");
   const question = page.getByRole("alertdialog", { name: "Delete it for good?" });
@@ -155,7 +156,7 @@ test.describe("without a trash", () => {
     await expect(page.getByRole("button", { name: "Trash bin" })).toHaveCount(0);
     await page.getByRole("button", { name: "Delete" }).click();
     const question = page.getByRole("alertdialog");
-    await expect(question).toContainText("Alien will be deleted. Pages that show it lose it. This cannot be undone.");
+    await expect(question).toContainText("Alien will be deleted. It is not picked anywhere. This cannot be undone.");
     await question.getByRole("button", { name: "Delete" }).click();
     await expect(page.getByText("Entry deleted")).toBeVisible();
     await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);

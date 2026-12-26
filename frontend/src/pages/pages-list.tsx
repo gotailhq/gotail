@@ -22,6 +22,7 @@ import { ConfirmDialog } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus } from "../ui";
 import { Tick } from "../form-layout";
 import { toastDeleted, TrashLink, WhatHappens } from "../trash";
+import { lossOf } from "../uses";
 import { openOrder, PagesOrder } from "./pages-order";
 
 type ListData = { rows: PageRow[]; total: number; takes_pages?: boolean; crumbs?: Crumb[] };
@@ -154,6 +155,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
   const [busy, setBusy] = useState("");
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [loss, setLoss] = useState("");
   const [inDialog, setInDialog] = useState<PageRow[]>([]);
   const [failures, setFailures] = useState<BulkResult[]>([]);
 
@@ -219,8 +221,11 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       perm: PERM.pageDelete,
       why: "",
       icon: <TrashIcon className="size-4" />,
-      run: () => {
+      run: async () => {
         setInDialog(chosen);
+        setBusy("delete");
+        setLoss(await lossOf("page", `/pages/uses?ids=${chosen.map((p) => p.id)}`, chosen.length === 1 ? "it" : "them"));
+        setBusy("");
         setDeleting(true);
       },
     },
@@ -376,7 +381,9 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
       <ConfirmDialog
         title={`Delete ${count(inDialog.length, "page")}?`}
         body={
-          <WhatHappens name={andList(inDialog.map((p) => p.title || "(untitled)"), 5)} isMany={inDialog.length !== 1} withPages />
+          <WhatHappens name={andList(inDialog.map((p) => p.title || "(untitled)"), 5)} isMany={inDialog.length !== 1} withPages>
+            {loss}
+          </WhatHappens>
         }
         confirmLabel="Delete"
         isOpen={deleting}
