@@ -22,9 +22,9 @@ func (posterBlocks) Blocks() []streamfield.Block {
 
 type posterPage struct {
 	page.BasePage
-	Cover *media.ImageRef                  `json:"cover"`
-	Maker *snippet.Ref[author]             `json:"maker" label:"Made by"`
-	Body  streamfield.Schema[posterBlocks] `json:"body"`
+	Cover *media.ImageRef      `json:"cover"`
+	Maker *snippet.Ref[author] `json:"maker" label:"Made by"`
+	Body  posterBody           `json:"body"`
 }
 
 func (posterPage) ContentType() string          { return "test.PosterPage" }

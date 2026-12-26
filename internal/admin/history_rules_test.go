@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"gotail.org/core/media"
 	"gotail.org/core/rbac"
+	"gotail.org/core/streamfield"
 )
 
 func newPoster(t *testing.T, env *testEnv, slug string) string {
@@ -107,6 +109,30 @@ func TestAVersionFromBeforeATextWasBlocks(t *testing.T) {
 	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, older), nil)
 	if got := fieldByName(t, ask(t, env, "GET", path, nil), "body")["value"].(string); !strings.Contains(got, "One") {
 		t.Errorf("the restored body is %s", got)
+	}
+}
+
+// posterBody is what a project does to rename a block that is in use.
+type posterBody struct {
+	streamfield.Schema[posterBlocks]
+}
+
+func (b *posterBody) UnmarshalJSON(data []byte) error {
+	return b.Schema.UnmarshalJSON(bytes.ReplaceAll(data, []byte(`"type":"text_with_style"`), []byte(`"type":"rich_text"`)))
+}
+
+func TestAVersionFromBeforeABlockWasRenamed(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	for _, text := range []string{"<p>One</p>", "<p>Two</p>"} {
+		savePoster(t, env, path, map[string]string{"body": streamBodyJSON(map[string]any{"type": "rich_text", "value": text})})
+	}
+	older := revisionsOf(t, env, path)[1]["id"]
+	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Poster", "slug": "poster", "body": {"items": [{"type": "text_with_style", "value": "<p>One</p>"}]}}`, older).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := changesOf(t, env, path, "current", older); got != "Body › Rich Text changed: Two > One" {
+		t.Errorf("restoring would change\n%s", got)
 	}
 }
 
