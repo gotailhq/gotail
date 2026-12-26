@@ -90,7 +90,7 @@ it("Retry is only offered for a list that could not be loaded", async () => {
   answer("get", "/pages/5/revisions/diff", { changes: [{ label: "Title", status: "changed", old: "a", new: "b" }] });
   answer("post", "/pages/5/revisions/1/restore", { error: "The type is gone." }, 400);
   const user = await openAdmin("/pages/5/revisions");
-  await user.click(await screen.findByRole("button", { name: "Restore" }));
+  await user.click(await screen.findByRole("button", { name: /^Restore: version/ }));
   const restore = await screen.findByRole("button", { name: "Restore this version" });
   await waitFor(() => expect(restore).toBeEnabled());
   await user.click(restore);

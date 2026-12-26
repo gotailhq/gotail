@@ -29,10 +29,10 @@ it("says which version is current and which one is on the site, and what a save 
   expect(rowOf(14).getByText("Current")).toBeInTheDocument();
   expect(rowOf(13).getByText("Published")).toBeInTheDocument();
   expect(rowOf(12).getByText("Earlier")).toBeInTheDocument();
-  expect(rowOf(14).queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
-  expect(rowOf(12).queryByRole("button", { name: "Changes" })).not.toBeInTheDocument();
+  expect(rowOf(14).queryByRole("button", { name: /^Restore: version/ })).not.toBeInTheDocument();
+  expect(rowOf(12).queryByRole("button", { name: /^Changes: version/ })).not.toBeInTheDocument();
 
-  await user.click(rowOf(14).getByRole("button", { name: "Changes" }));
+  await user.click(rowOf(14).getByRole("button", { name: /^Changes: version/ }));
   const list = within(await screen.findByRole("list", { name: "Changes" }));
   expect(list.getAllByRole("listitem").map((c) => c.textContent)).toEqual([
     "TitleThe  removed: first added: last unchanged:  ferry",
@@ -50,14 +50,14 @@ it("says how many versions it keeps, and compares the last one of a page with th
   serve({ total: 50, per_page: 3, limit: 50 });
   await openAdmin("/pages/5/revisions");
   expect(await screen.findByText(/^The last 50 saves of “News” are kept\./)).toBeInTheDocument();
-  expect(rowOf(12).getByRole("button", { name: "Changes" })).toBeInTheDocument();
+  expect(rowOf(12).getByRole("button", { name: /^Changes: version/ })).toBeInTheDocument();
 });
 
 it("does not compare the last save that is kept with the published version", async () => {
   serve({ limit: 2 });
   await openAdmin("/pages/5/revisions");
   await screen.findByText("Current");
-  expect([14, 13, 12].map((day) => !!rowOf(day).queryByRole("button", { name: "Changes" }))).toEqual([true, false, false]);
+  expect([14, 13, 12].map((day) => !!rowOf(day).queryByRole("button", { name: /^Changes: version/ }))).toEqual([true, false, false]);
 });
 
 it("compares two ticked versions, the older one first", async () => {
@@ -76,7 +76,7 @@ it("shows what a restore changes before it does it, and opens the page after it"
   answer("get", "/pages/5", { page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: true, numchild: 0 }, crumbs, fields: [] });
   const user = await openAdmin("/pages/5/revisions");
   await screen.findByText("Current");
-  await user.click(rowOf(13).getByRole("button", { name: "Restore" }));
+  await user.click(rowOf(13).getByRole("button", { name: /^Restore: version/ }));
   const dialog = within(await screen.findByRole("dialog", { name: /^Restore the version of Dec 13, 2026/ }));
   await dialog.findByRole("list", { name: "Changes" });
   expect(asked.map((r) => r.query)).toEqual(["?from=current&to=13"]);
@@ -93,7 +93,7 @@ it("says that the page keeps its slug when another page has the old one", async 
   answer("get", "/pages/5", { page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: true, numchild: 0 }, crumbs, fields: [] });
   const user = await openAdmin("/pages/5/revisions");
   await screen.findByText("Current");
-  await user.click(rowOf(13).getByRole("button", { name: "Restore" }));
+  await user.click(rowOf(13).getByRole("button", { name: /^Restore: version/ }));
   await user.click(await screen.findByRole("button", { name: "Restore this version" }));
   expect(await screen.findByText("The page keeps the slug “news-2”, because another page has the old one by now.")).toBeInTheDocument();
 });
@@ -104,7 +104,7 @@ it("cuts a long unchanged text between two words", async () => {
   answer("get", "/pages/5/revisions/diff", { changes: [{ label: "Body", status: "changed", old: `${long}old`, new: `${long}new` }] });
   const user = await openAdmin("/pages/5/revisions");
   await screen.findByText("Current");
-  await user.click(rowOf(14).getByRole("button", { name: "Changes" }));
+  await user.click(rowOf(14).getByRole("button", { name: /^Changes: version/ }));
   const list = await screen.findByRole("list", { name: "Changes" });
   expect(list).toHaveTextContent("removed: old added: new"); // for people who do not see the colours
   const text = [...list.querySelectorAll("p > :not(.sr-only)")].map((part) => part.textContent).join("");
@@ -119,7 +119,7 @@ it("does not show an old comparison while a new one loads", async () => {
   answer("get", "/pages/5/revisions/diff", async () => (await wait, Response.json({ changes: [{ label: "Title", status: "added", new: text }] })));
   const user = await openAdmin("/pages/5/revisions");
   await screen.findByText("Current");
-  const open = () => user.click(rowOf(14).getByRole("button", { name: "Changes" }));
+  const open = () => user.click(rowOf(14).getByRole("button", { name: /^Changes: version/ }));
   await open();
   await screen.findByText("Frist draft");
   await user.click(screen.getAllByRole("button", { name: "Close" })[0]);
@@ -137,6 +137,6 @@ it("does not show an old comparison while a new one loads", async () => {
 it("only compares for somebody who may not edit", async () => {
   serve();
   await openAdmin("/pages/5/revisions", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view"] });
-  expect(await screen.findAllByRole("button", { name: "Compare with current" })).toHaveLength(2);
-  expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+  expect(await screen.findAllByRole("button", { name: /^Compare with current: version/ })).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: /^Restore: version/ })).not.toBeInTheDocument();
 });

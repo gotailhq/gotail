@@ -34,7 +34,9 @@ function NavLink({ item, active, narrow, onNavigate }: { item: NavItem; active: 
         <span className={narrow ? "sr-only" : "truncate"}>{item.label}</span>
         {!!item.badge && (
           <span title="Pages that need you" className={`rounded-full bg-warning text-center text-[11px] leading-4 font-bold text-warning-foreground ${narrow ? "absolute top-0.5 right-0.5 min-w-4" : "ml-auto min-w-5 px-1.5 py-0.5"}`}>
+            <span className="sr-only">, </span>
             {item.badge}
+            <span className="sr-only"> waiting for you</span>
           </span>
         )}
       </Link>

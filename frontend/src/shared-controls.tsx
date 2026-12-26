@@ -258,13 +258,14 @@ export function DateRangeControl({
         <CalendarIcon className="size-4" />
         {dayRangeLabel(value)}
       </Button>
-      <Popover.Content className="p-4">
+      <Popover.Content aria-label="Dates" className="p-4">
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
           {DAY_RANGE_DAYS.map((days) => (
             <Button
               key={days}
               size="sm"
               variant={selection === days ? "primary" : "outline"}
+              aria-pressed={selection === days}
               onPress={() => apply(dayRange(days))}
             >
               {presetLabel(days)}
@@ -273,6 +274,7 @@ export function DateRangeControl({
           <Button
             size="sm"
             variant={selection === null ? "primary" : "ghost"}
+            aria-pressed={selection === null}
             onPress={() => apply({})}
           >
             Any dates
@@ -353,7 +355,7 @@ export function ZoneControl({ value, onChange, label }: { value: string; onChang
         <Autocomplete.Value />
         <Autocomplete.Indicator />
       </Autocomplete.Trigger>
-      <Autocomplete.Popover>
+      <Autocomplete.Popover aria-label="Time zones">
         <Autocomplete.Filter filter={matches}>
           {/* With a finger the keyboard of the phone would cover the list. */}
           <SearchField autoFocus={!matchMedia("(pointer: coarse)").matches} aria-label="Search for a time zone" variant="secondary">

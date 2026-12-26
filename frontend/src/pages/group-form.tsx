@@ -32,6 +32,7 @@ function PermissionSection({
           level={3}
           action={
             <Checkbox
+              aria-label={`${all ? "Clear all" : "Select all"}: ${group.name}`}
               isSelected={all}
               isIndeterminate={some}
               isDisabled={readOnly}

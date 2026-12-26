@@ -253,7 +253,7 @@ describe("the message after an edit", () => {
     answer("get", "/pages/5/revisions/diff", { changes: [{ label: "Title", status: "changed", old: "One", new: "Two" }] });
     answer("post", "/pages/5/revisions/1/restore", { unscheduled: at });
     const user = await openAdmin("/pages/5/revisions");
-    await user.click(await screen.findByRole("button", { name: "Restore" }));
+    await user.click(await screen.findByRole("button", { name: /^Restore: version/ }));
     await user.click(await screen.findByRole("button", { name: "Restore this version" }));
     expect(await screen.findByText("Version restored as the draft")).toBeInTheDocument();
     expect(screen.getByText(text(at))).toBeInTheDocument();

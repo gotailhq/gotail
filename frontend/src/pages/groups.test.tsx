@@ -151,8 +151,7 @@ describe("the group form", () => {
     const user = await openAdmin("/settings/groups/new");
     await screen.findByText("0 of 4 permissions selected.");
 
-    const [, users] = screen.getAllByRole("checkbox", { name: "Select all" });
-    await user.click(users);
+    await user.click(screen.getByRole("checkbox", { name: "Select all: Users" }));
     expect(screen.getByText("1 of 4 permissions selected.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create group" }));

@@ -168,3 +168,32 @@ test("a text says what a key has switched on, how large a table is, and that an 
   await page.getByRole("button", { name: "Delete table" }).click();
   await expect(said).toHaveText("Table deleted");
 });
+
+test("what is ticked is said, and what to do with it", async ({ page, cms }) => {
+  const paths = [await cms.page({}, "2"), await cms.page({}, "2")];
+  await page.goto("./pages?section=2");
+  await page.getByRole("checkbox", { name: /^Select Page/ }).first().press("Space");
+  await expect(page.getByRole("status").filter({ hasText: "1 selected. What to do with them comes before the list." })).toBeAttached();
+
+  await page.goto(`.${paths[0]}/revisions`);
+  await expect(page.getByRole("status").filter({ hasText: "Tick two versions to compare them." })).toBeVisible();
+  const [newest, first] = [page.getByRole("checkbox", { name: /^Compare version #\d+ of / }).first(), page.getByRole("checkbox", { name: /^Compare version #\d+ of / }).last()];
+  expect(await newest.getAttribute("aria-label")).not.toBe(await first.getAttribute("aria-label")); // though they are of the same minute
+  await newest.press("Space");
+  await first.press("Space");
+  await expect(page.getByRole("status").filter({ hasText: "2 versions ticked" })).toBeVisible();
+});
+
+test("a filter, a list that opens, and the boxes of a group say what they are about", async ({ page }) => {
+  await page.goto("./audit");
+  await page.getByRole("button", { name: "Any dates" }).click();
+  const dates = page.getByRole("dialog", { name: "Dates" });
+  await expect(dates.getByRole("button", { name: "Any dates" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dates.getByRole("button", { name: "Today", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.goto("./users/1");
+  await page.getByRole("button", { name: /Time zone$/ }).click();
+  await expect(page.getByRole("dialog", { name: "Time zones" })).toBeVisible();
+  await page.goto("./settings/groups/editor");
+  await expect(page.getByRole("checkbox", { name: "Clear all: Snippets" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Select all: Users" })).not.toBeChecked();
+});

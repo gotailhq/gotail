@@ -22,6 +22,7 @@ type Data = { title: string; crumbs: Crumb[]; published_id?: number; rows: Versi
 type Compared = { from: string; to: number; title: string; restores?: boolean };
 
 const when = (v: Version) => formatDateTime(v.created_at);
+const nameOf = (v: Version) => `version #${v.id} of ${when(v)}`; // two of them may be of the same minute
 
 export function PageHistoryPage() {
   const { id } = useParams();
@@ -96,11 +97,11 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
         <>
           {noun === "page" && <ReviewStory pageId={record.replace("/pages/", "")} />}
           <div className="mb-3 flex min-h-9 flex-wrap items-center gap-2 text-sm">
-            {picked.length === 0 ? (
-              <MutedText>Tick two versions to compare them.</MutedText>
-            ) : (
+            <div role="status">
+              {picked.length === 0 ? <MutedText>Tick two versions to compare them.</MutedText> : <span className="font-medium">{picked.length === 1 ? "1 version ticked" : "2 versions ticked"}</span>}
+            </div>
+            {picked.length > 0 && (
               <>
-                <span className="font-medium">{picked.length === 1 ? "1 version ticked" : "2 versions ticked"}</span>
                 <Button size="sm" isDisabled={picked.length < 2} onPress={comparePicked}>
                   Compare
                 </Button>
@@ -123,7 +124,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
                   const isPicked = picked.some((p) => p.id === v.id);
                   return (
                     <Checkbox
-                      aria-label={`Compare the version of ${when(v)}`}
+                      aria-label={`Compare ${nameOf(v)}`}
                       isSelected={isPicked}
                       isDisabled={!isPicked && picked.length === 2}
                       onChange={(on) => setPicked(on ? [...picked, v] : picked.filter((p) => p.id !== v.id))}
@@ -157,12 +158,12 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
             actions={(v) => (
               <>
                 {hasBefore(v) && (
-                  <Button size="sm" variant="ghost" onPress={() => setCompared({ from: "previous", to: v.id, title: `What changed on ${when(v)}` })}>
+                  <Button size="sm" variant="ghost" aria-label={`Changes: ${nameOf(v)}`} onPress={() => setCompared({ from: "previous", to: v.id, title: `What changed on ${when(v)}` })}>
                     Changes
                   </Button>
                 )}
                 {v.id !== newest && (
-                  <Button size="sm" variant="ghost" onPress={() => setCompared({ from: "current", to: v.id, title: mayRestore ? `Restore the version of ${when(v)}?` : `The current version, compared with ${when(v)}`, restores: mayRestore })}>
+                  <Button size="sm" variant="ghost" aria-label={`${mayRestore ? "Restore" : "Compare with current"}: ${nameOf(v)}`} onPress={() => setCompared({ from: "current", to: v.id, title: mayRestore ? `Restore the version of ${when(v)}?` : `The current version, compared with ${when(v)}`, restores: mayRestore })}>
                     {mayRestore ? "Restore" : "Compare with current"}
                   </Button>
                 )}

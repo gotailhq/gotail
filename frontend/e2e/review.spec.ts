@@ -23,7 +23,7 @@ test("an editor asks for a review, gets the page back, and a moderator approves 
   expect(await cms.field(path, "headline")).toBe("New times");
 
   await moderator.goto("./");
-  await expect(moderator.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Pages" })).toContainText("1");
+  await expect(moderator.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: /^Pages ?, 1 waiting for you$/ })).toBeVisible();
   const waiting = moderator.getByRole("table", { name: "Waiting for review" }).getByRole("row").filter({ hasText: title });
   await expect(waiting).toContainText("Ines");
   await expect(waiting).toContainText("Please check the times");
