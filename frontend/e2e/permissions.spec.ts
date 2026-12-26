@@ -31,7 +31,7 @@ test("the sidebar offers only what the group may open", async ({ page, cms }) =>
     await expect(page.getByText(`No ${name.toLowerCase()} yet`)).toBeVisible();
   }
   await expect(sections).toHaveText(["Images", "Documents"]);
-  await page.getByRole("link", dashboard).click();
+  await page.getByRole("link", { name: "GoTail" }).click();
   await expect(page.getByRole("heading", dashboard)).toBeVisible();
 });
 

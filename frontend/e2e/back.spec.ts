@@ -43,7 +43,7 @@ test("Back leads to the section of the page, and so does deleting it", async ({ 
   await below(other);
   const child = await below(section);
   await page.goto(`./pages?section=${other}`);
-  await page.getByRole("link", { name: "Dashboard" }).click();
+  await page.getByRole("link", { name: "GoTail" }).click();
   await page.getByRole("link", { name: `Below ${section}` }).first().click();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`section=${section}$`));

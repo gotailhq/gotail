@@ -148,7 +148,6 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
         <Link
           to="/"
           onClick={onClose}
-          aria-label="Dashboard"
           title="Dashboard"
           className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >

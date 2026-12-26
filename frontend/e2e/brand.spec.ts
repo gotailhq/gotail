@@ -5,8 +5,8 @@ test.use({ siteFlags: ["-brand"] });
 test("a project's own name and logo take the place of GoTail's", async ({ page }) => {
   await page.goto("./pages");
   await expect(page).toHaveTitle("Pages · Harbour CMS");
-  const home = page.getByRole("link", { name: "Dashboard" });
-  await expect(home).toHaveText("Harbour CMSUI test");
+  const home = page.getByRole("link", { name: "Harbour CMS UI test" });
+  await expect(home).toHaveAccessibleDescription("Dashboard");
   const picture = home.locator("img");
   await expect(picture).toHaveAttribute("src", "/favicon.ico");
   await expect(picture).not.toHaveJSProperty("naturalWidth", 0);

@@ -202,7 +202,7 @@ describe("the message after an edit", () => {
     await edit(user);
     await screen.findByText(text(at));
     await user.type(screen.getByLabelText("Headline"), " thrown away");
-    await user.click(screen.getByRole("link", { name: "Dashboard" }));
+    await user.click(screen.getByRole("link", { name: /^GoTail/ }));
     await user.click(await screen.findByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(currentPath()).toBe("/"));
     await user.click(screen.getByRole("button", { name: "Schedule again" }));

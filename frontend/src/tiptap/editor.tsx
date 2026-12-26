@@ -112,7 +112,7 @@ const TABLE_TOOLS: [string, string, (chain: ChainedCommands) => ChainedCommands]
   ["+ Column", "Add a column on the right", (c) => c.addColumnAfter()],
   ["− Row", "Delete this row", (c) => c.deleteRow()],
   ["− Column", "Delete this column", (c) => c.deleteColumn()],
-  ["Delete table", "Delete the whole table", (c) => c.deleteTable()],
+  ["Delete table", "Delete table", (c) => c.deleteTable()],
 ];
 
 const useText = <T extends string | boolean | null>(text: Text, read: () => T) => useSyncExternalStore(text.subscribe, read);
