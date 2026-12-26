@@ -67,17 +67,17 @@ func checkPathFree(tx *gorm.DB, path Path, id uint) error {
 	return nil
 }
 
+// checkFront refuses a front page below which a page is at such a name, or gets there with its draft.
 func checkFront(tx *gorm.DB, id uint) error {
 	var front Path
 	if err := tx.Model(&BasePage{}).Select("path").Where("id = ?", id).Scan(&front).Error; err != nil {
 		return err
 	}
-	var below []Path
-	for _, name := range ownNames {
-		below = append(below, front.ChildPath(name))
-	}
-	var hidden []BasePage
-	if err := tx.Where("path IN ?", below).Limit(1).Find(&hidden).Error; err != nil || len(hidden) == 0 {
+	var hidden []struct{ Title, Slug string }
+	err := childrenWhere(tx.Model(&BasePage{}), front).Select("title, own.slug").
+		Joins("JOIN (SELECT id AS page_id, slug FROM gotail_pages UNION ALL SELECT page_id, slug FROM gotail_page_drafts) own ON own.page_id = gotail_pages.id AND own.slug IN ?", ownNames).
+		Limit(1).Find(&hidden).Error
+	if err != nil || len(hidden) == 0 {
 		return err
 	}
 	return refusal.On("root_page", "The page %s would be at /%s, where GoTail itself is. Please give it another slug first.", hidden[0].Title, hidden[0].Slug)

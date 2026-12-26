@@ -171,6 +171,26 @@ func TestTheSlugOfADraftFromBeforeIsTaken(t *testing.T) {
 	}
 }
 
+func TestAFrontPageLeavesTheAddressesOfGoTailFree(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	for _, c := range []struct{ slug, draft string }{{"media", ""}, {"press", "media"}} {
+		front := mustCreate(t, s, root, "front-"+c.slug)
+		p := mustCreate(t, s, front.GetBasePage(), c.slug)
+		if c.draft != "" {
+			err := s.Publish(ctx, p)
+			p.Slug = c.draft
+			if err := errors.Join(err, s.SavePage(ctx, p)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		site := &page.Site{Hostname: c.slug + ".test", RootPageID: front.ID}
+		if err := s.CreateSite(ctx, site); err == nil || !strings.Contains(err.Error(), "The page "+c.slug+" would be at /media, where GoTail itself is.") {
+			t.Errorf("a site with a page at %+v below its front page: %v", c, err)
+		}
+	}
+}
+
 func TestMoveToTheSameParentKeepsThePage(t *testing.T) {
 	s, root := newTestStore(t)
 	first := mustCreate(t, s, root, "first")
