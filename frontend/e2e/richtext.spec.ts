@@ -261,6 +261,52 @@ for (const [from, html, want] of [
   });
 }
 
+test("Escape and Tab lead out of a table and a list, to the buttons of the table and to the next field", async ({ page, cms }) => {
+  const path = await cms.page({ body: "<table><tbody><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></tbody></table><ul><li>One</li><li>Two</li></ul>" });
+  await page.goto(`.${path}`);
+  await editor(page).getByText("C", { exact: true }).click();
+  const hint = page.getByText("Esc, then Tab leaves the text");
+  await expect(hint).toHaveCount(0);
+  await page.keyboard.press("Tab"); // to the next cell
+  await expect(hint).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Add a row below")).toBeFocused();
+  await expect(hint).toHaveCount(0);
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Tab");
+  await expect(button(page, "Delete this row")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(editor(page).getByRole("row")).toHaveCount(1);
+
+  await editor(page).getByText("Two").click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+Tab");
+  await expect(toolbar(page).locator(":focus")).toHaveCount(1);
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toContain("<ul><li>One</li><li>Two</li></ul>");
+});
+
+test("Home and End lead to the ends of the toolbar, and Enter from an alt text back to the text", async ({ page, cms }) => {
+  const path = await cms.page({ body: `<p>Quay <img src="image:${(await cms.image()).split("/").at(-1)}"></p>` });
+  await page.goto(`.${path}`);
+  await button(toolbar(page), "Bold").focus();
+  await page.keyboard.press("End");
+  await expect(toolbar(page).getByRole("button").last()).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(button(toolbar(page), "Heading 2")).toBeFocused(); // there is nothing to undo
+
+  await editor(page).locator("p").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("ArrowLeft");
+  await page.getByRole("textbox", { name: "Alt text" }).focus();
+  await page.keyboard.type("A crane");
+  await page.keyboard.press("Enter");
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type(" at five");
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toMatch(/^<p>Quay <img src="image:\d+" alt="A crane"> at five<\/p>$/);
+});
+
 test("an image of another website has its place in the text", async ({ page, cms }) => {
   const path = await cms.page({ body: "<br>" });
   await page.goto(`.${path}`);

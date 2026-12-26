@@ -1,6 +1,6 @@
 // The built-in rich text editor: Tiptap, with the admin's buttons.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Button, Dropdown, Label, Toolbar as ToolbarRoot } from "@heroui/react";
 import type { ChainedCommands, Editor } from "@tiptap/core";
 import type { Node as Doc } from "@tiptap/pm/model";
@@ -175,6 +175,15 @@ function MoreTools({ text, groups }: { text: Text; groups: Tool[][] }) {
   );
 }
 
+// toEnd adds the Home and End keys to the arrows of the toolbar.
+function toEnd(e: KeyboardEvent) {
+  const bar = (e.target as Element).closest(".rich-text-toolbar");
+  if (!bar || (e.key !== "Home" && e.key !== "End")) return;
+  e.preventDefault();
+  const buttons = [...bar.querySelectorAll<HTMLElement>("button:enabled")].filter((button) => button.checkVisibility({ visibilityProperty: true }));
+  buttons.at(e.key === "Home" ? 0 : -1)?.focus();
+}
+
 const ARROW = 34;
 
 // Toolbar stays on one line. What does not fit is in a menu, but a phone scrolls the line.
@@ -234,7 +243,7 @@ function Frame({ text }: { text: Text }) {
     area?.setSelectionRange(area.value.length, area.value.length);
   }, []); // a new function would be called again after every key
   return (
-    <div className="rich-text-frame relative rounded-2xl border bg-field">
+    <div className="rich-text-frame relative rounded-2xl border bg-field" onKeyDown={toEnd}>
       {!ctx.readOnly && <Toolbar text={text} isDisabled={source !== null} />}
       <div ref={holder} hidden={source !== null} />
       {source !== null && (
@@ -294,6 +303,7 @@ function Footer({ text }: { text: Text }) {
   const isSource = useText(text, () => text.source !== null);
   const inTable = useText(text, () => editor.isActive("table")) && !isSource;
   const uploading = useText(text, () => (text.arriving.size > 0 ? `Uploading ${count(text.arriving.size, "image")}…` : ""));
+  const notice = useText(text, () => uploading || (text.hasTakenTab ? "Esc, then Tab leaves the text" : ""));
   const said = useText(text, () => text.said);
   useSteps(text);
   const [words, setWords] = useState(0);
@@ -312,12 +322,12 @@ function Footer({ text }: { text: Text }) {
     <div className="flex min-h-9 flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-muted">
       {inTable && TABLE_TOOLS.map(([label, title, step]) => <SmallButton key={label} label={label} title={title} onClick={() => step(editor.chain().focus()).run()} />)}
       <span role="status" className="ml-auto">
-        {uploading}
+        {notice}
       </span>
       <span role="status" className="sr-only">
         {said}
       </span>
-      {!uploading && <span>{count(words, "word")}</span>}
+      {!notice && <span>{count(words, "word")}</span>}
       {text.ctx.allows("html") && <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} isDisabled={uploading !== ""} onClick={() => text.toggleSource()} />}
     </div>
   );
@@ -356,6 +366,7 @@ function Bubble({ text }: { text: Text }) {
   const [isActive, setActive] = useState(false);
   const [groups] = useState(() => offered(text, BUBBLE));
   const what = useText(text, () => whatIsThere(editor));
+  const isLeaving = useText(text, () => text.isLeaving);
   const place = useText(text, () => `${editor.state.selection.from}-${editor.state.selection.to}`);
 
   useEffect(() => {
@@ -375,7 +386,7 @@ function Bubble({ text }: { text: Text }) {
     };
   }, []);
 
-  const isShown = isActive && !isPressed && what !== "" && (what !== "text" || groups.length > 0);
+  const isShown = isActive && !isPressed && !isLeaving && what !== "" && (what !== "text" || groups.length > 0);
   useLayoutEffect(() => {
     if (!isShown) return;
     const watch = new ResizeObserver(put); // the title of a link comes later
@@ -465,6 +476,11 @@ function ImageInfo({ text }: { text: Text }) {
         placeholder={found === null ? "This image was deleted" : found?.alt ? `Alt text: ${found.alt}` : "Alt text: what does it show?"}
         onChange={(e) => change(e.target.value)}
         onBlur={() => setTyped(null)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== "Escape") return;
+          e.preventDefault();
+          editor.chain().focus().setTextSelection(editor.state.selection.to).run(); // one goes on writing behind the image
+        }}
         className="w-72 min-w-0 bg-transparent px-2.5 py-1 outline-none"
       />
       <IconAction label="Change image" icon={<PencilIcon />} onMouseDown={keepSelection} onPress={() => void image(editor, ctx)} />

@@ -14,6 +14,9 @@ export class Text {
   source: string | null = null;
   area: HTMLTextAreaElement | null = null;
   said = ""; // for a screen reader, about what it does not find in the text itself
+  // A list or a table has taken the Tab key for itself. After Escape the next one leads out of the text.
+  hasTakenTab = false;
+  isLeaving = false;
   // The images on their way to the server, by the address that they have in the text until then.
   readonly arriving = new Map<string, { title: string; url: string }>();
   private queue = Promise.resolve();
@@ -34,6 +37,13 @@ export class Text {
       editorProps: {
         attributes: { class: "rich-text", role: "textbox", "aria-multiline": "true", "aria-label": ctx.label, "aria-readonly": String(ctx.readOnly) },
         handleDOMEvents: {
+          keydown: (_, event) => {
+            const isTab = event.key === "Tab";
+            if (isTab && this.isLeaving) return true; // for the browser, and not for the editor
+            if (event.key !== "Shift") this.setTab(this.hasTakenTab, event.key === "Escape");
+            if (isTab) setTimeout(() => this.setTab(event.defaultPrevented));
+          },
+          blur: () => this.setTab(false),
           paste: (_, event) => void (this.files = filesOf(event.clipboardData)),
           drop: (_, event) => void (this.files = filesOf(event.dataTransfer)),
         },
@@ -67,6 +77,12 @@ export class Text {
 
   say(words: string) {
     this.said = words;
+    this.tell();
+  }
+
+  private setTab(hasTaken: boolean, isLeaving = false) {
+    if (hasTaken === this.hasTakenTab && isLeaving === this.isLeaving) return;
+    [this.hasTakenTab, this.isLeaving] = [hasTaken, isLeaving];
     this.tell();
   }
 
