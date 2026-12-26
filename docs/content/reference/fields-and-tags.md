@@ -142,6 +142,12 @@ What the editor of a rich text offers: only these, or with `gotail:"without=tabl
 
 ![A text editor with only two buttons, bold and link.](pictures/fields/features.webp)
 
+### was
+
+`gotail:"was=summary"`
+
+The name that a field had before. If its column had another name, as with `gorm:"column:short_text"`, it is that one. The content comes along at the next start: [Rename a field](../guides/changes.md#rename-a-field). It can stand beside others: `gotail:"date,was=day"`. Two fields cannot swap their names this way. Give one of them a third name first.
+
 ## GORM's struct tags
 
 Some of what GORM reads for the database changes the field in the admin as well.

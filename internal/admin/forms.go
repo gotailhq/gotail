@@ -99,7 +99,7 @@ func modelFields(model any) []modelField {
 				fv.Step = new(1.0)
 			}
 		case kindTime:
-			fv.DateMode = dateMode(f)
+			fv.DateMode = formfield.DateMode(f.Tag)
 		case kindRichText:
 			fv.Features = formfield.Features(f)
 		case kindSnippet:
@@ -151,14 +151,6 @@ func controlOf(f reflect.StructField) string {
 	return kindNumber
 }
 
-// dateMode is "date", "time" or else "datetime", which is in the time zone of the server.
-func dateMode(f reflect.StructField) string {
-	if tag := f.Tag.Get("gotail"); tag == "date" || tag == "time" {
-		return tag
-	}
-	return "datetime"
-}
-
 // timeLayouts holds the accepted forms of each date mode. Values are written in the first.
 var timeLayouts = map[string][]string{
 	"date":     {"2006-01-02"},
@@ -187,7 +179,7 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 		if x.IsZero() {
 			return ""
 		}
-		mode := dateMode(f)
+		mode := formfield.DateMode(f.Tag)
 		if mode == "datetime" {
 			x = x.Local()
 		}

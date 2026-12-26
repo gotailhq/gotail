@@ -106,7 +106,7 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 		}
 		return "No"
 	case time.Time:
-		if x.IsZero() || dateMode(f) != "datetime" {
+		if x.IsZero() || formfield.DateMode(f.Tag) != "datetime" {
 			return valueText(f, v)
 		}
 		return x.Local().Format("2006-01-02 15:04")
@@ -135,7 +135,7 @@ func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
 			found = found.Or("? IN (?)", clause.Column{Name: col.DBName}, s.DB.Model(model).Select(key).Where(lookup.Contains(text, name)))
 			continue
 		}
-		switch kind, mode := controlOf(f), dateMode(f); {
+		switch kind, mode := controlOf(f), formfield.DateMode(f.Tag); {
 		case kind == kindTime && mode != "date":
 			if from, to, ok := timeSpan(mode, text); ok {
 				found = found.Or(clause.And(clause.Gte{Column: col.DBName, Value: from}, clause.Lt{Column: col.DBName, Value: to}))

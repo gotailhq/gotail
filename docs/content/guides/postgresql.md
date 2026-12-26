@@ -119,7 +119,7 @@ Go opens as many connections as it likes, and PostgreSQL has 100 for everybody. 
 
 ## More than one server
 
-Several copies of your program can work on one database. When you start a new version, they change the tables one after the other, so you can replace them one at a time. Two things they have to share:
+Several copies of your program can work on one database. When you start a new version, they change the tables one after the other, so you can replace them one at a time. Only if a field has [a new name](changes.md#rename-a-field) or another type, stop them all first, because the old version cannot read it any more. Two things they have to share:
 
 **Uploads.** Every server needs the same pictures. Put `media` on a disk that all of them see, or give the setting [Storage](../reference/configuration.md#storage) a type of yours that keeps files somewhere else. It has five methods: `Save`, `Get`, `Delete`, `URL` and `Exists`. `URL` returns `/media/` and the path if GoTail serves the file, or else its whole address. When you move to it, copy every file with the path that it has in `media`. Your content stays the same. The files of deleted pictures and documents are below `trash/`, which should not be public there.
 

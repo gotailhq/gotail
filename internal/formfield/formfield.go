@@ -62,22 +62,51 @@ func stored(t reflect.Type) []reflect.StructField {
 	return out
 }
 
-// Features reads the gotail tag of a rich text: "features=bold|link", or "without=table" for all but that.
-func Features(f reflect.StructField) (allowed streamfield.Features) {
-	for option := range strings.SplitSeq(f.Tag.Get("gotail"), ",") {
-		name, list, _ := strings.Cut(option, "=")
-		names := strings.FieldsFunc(list, func(r rune) bool { return r == '|' || r == ' ' })
-		switch strings.TrimSpace(name) {
-		case "features":
-			allowed.Only = append([]string{}, names...)
-		case "without":
-			allowed.Without = names
+// Option returns an option of a gotail tag, such as 5 for max in "min=0,max=5". date and time have no value.
+func Option(tag reflect.StructTag, name string) (value string, has bool) {
+	for option := range strings.SplitSeq(tag.Get("gotail"), ",") {
+		if key, value, _ := strings.Cut(option, "="); strings.TrimSpace(key) == name {
+			return strings.TrimSpace(value), true
 		}
 	}
+	return "", false
+}
+
+// names reads the list of an option: "bold|link".
+func names(tag reflect.StructTag, option string) (list []string, has bool) {
+	value, has := Option(tag, option)
+	if !has {
+		return nil, false
+	}
+	return strings.FieldsFunc(value, func(r rune) bool { return r == '|' || r == ' ' }), true
+}
+
+// Was returns the name that a field had before: "was=summary".
+func Was(tag reflect.StructTag) string {
+	was, _ := Option(tag, "was")
+	return was
+}
+
+// DateMode is "date", "time" or else "datetime", which is in the time zone of the server.
+func DateMode(tag reflect.StructTag) string {
+	for _, mode := range []string{"date", "time"} {
+		if _, has := Option(tag, mode); has {
+			return mode
+		}
+	}
+	return "datetime"
+}
+
+// Features reads the gotail tag of a rich text: "features=bold|link", or "without=table" for all but that.
+func Features(f reflect.StructField) (allowed streamfield.Features) {
+	if only, has := names(f.Tag, "features"); has {
+		allowed.Only = append([]string{}, only...)
+	}
+	allowed.Without, _ = names(f.Tag, "without")
 	return allowed
 }
 
-// CheckEmbedded panics when model type t embeds a struct that GORM would not store.
+// CheckEmbedded panics when model type t embeds a struct that GORM would not store, or with a tag that would be ignored.
 func CheckEmbedded(t reflect.Type) {
 	for i := range t.NumField() {
 		f := t.Field(i)
@@ -86,6 +115,9 @@ func CheckEmbedded(t reflect.Type) {
 		}
 		if !f.IsExported() {
 			panic(fmt.Sprintf("gotail: %s embeds %s, whose fields GORM does not store: its name needs a capital letter", t, f.Name))
+		}
+		if tag := f.Tag.Get("gotail"); tag != "" {
+			panic(fmt.Sprintf("gotail: %s embeds %s with the tag gotail:%q, which does nothing there: it belongs to a field of %[2]s", t, f.Name, tag))
 		}
 		CheckEmbedded(f.Type)
 	}
@@ -106,24 +138,32 @@ func CheckFields(t reflect.Type, taken ...string) {
 		called[name] = f.Name
 		if option, wrong := ignored(f.Tag.Get("gotail")); wrong {
 			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
-				"a tag is date or time, or has min=, max=, step=, features= or without=, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
+				"a tag is date or time, or has min=, max=, step=, features=, without=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
 		}
 	}
 }
 
 func ignored(tag string) (option string, wrong bool) {
-	if tag == "" || tag == "date" || tag == "time" {
+	if tag == "" {
 		return "", false
 	}
+	isTime := DateMode(reflect.StructTag("gotail:"+strconv.Quote(tag))) != "datetime"
 	for option := range strings.SplitSeq(tag, ",") {
-		name, value, _ := strings.Cut(option, "=")
+		name, value, hasValue := strings.Cut(option, "=")
 		switch strings.TrimSpace(name) {
+		case "date", "time":
+			wrong = hasValue
 		case "min", "max", "step":
-			if _, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err != nil {
-				return option, true
-			}
+			_, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			wrong = err != nil || isTime
 		case "features", "without":
+			wrong = isTime
+		case "was":
+			wrong = len(strings.Fields(value)) != 1 || strings.Contains(value, "|")
 		default:
+			wrong = true
+		}
+		if wrong {
 			return option, true
 		}
 	}
@@ -253,22 +293,15 @@ func isCount(f reflect.StructField) bool {
 // Limits reads a gotail tag like "min=0,max=5,step=0.01". min and max are enforced
 // on save; step only steers the control.
 func Limits(f reflect.StructField) (min, max, step *float64) {
-	for _, part := range strings.Split(f.Tag.Get("gotail"), ",") {
-		name, text, _ := strings.Cut(part, "=")
-		n, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+	number := func(option string) *float64 {
+		value, _ := Option(f.Tag, option)
+		n, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			continue
+			return nil
 		}
-		switch strings.TrimSpace(name) {
-		case "min":
-			min = &n
-		case "max":
-			max = &n
-		case "step":
-			step = &n
-		}
+		return &n
 	}
-	return min, max, step
+	return number("min"), number("max"), number("step")
 }
 
 func CheckHidden(owner string, f reflect.StructField) {

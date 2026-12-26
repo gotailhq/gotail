@@ -38,8 +38,8 @@ func TestALongStartKeepsItsLock(t *testing.T) {
 type event struct {
 	ID    uint
 	Day   time.Time  `gotail:"date"`
-	Until *time.Time `gotail:"date"`
-	Opens time.Time  `gotail:"time"`
+	Until *time.Time `gotail:"date,was=end"`
+	Opens time.Time  `gotail:"was=start,time"`
 	Seen  time.Time
 }
 

@@ -18,17 +18,27 @@ Old stories have the new field, too, and there it is empty. Stories that are onl
 
 ## Rename a field
 
-For the database, a field with a new name is a new field, and it is empty. To keep the old texts, say what the field is called there:
+Change the name, and say what it was before:
 
 ```go
-Teaser string `json:"summary" gorm:"column:summary"`
+Teaser string `json:"teaser" gotail:"was=summary"`
 ```
 
-`column` is the name in the database, and `json` the one in old versions of a page. The admin shows the new name.
+At the next start GoTail renames the field in the database, in drafts, in old versions and in the trash bin. All content stays. Keep `was=summary` until your server has started with it as well.
+
+If the new field already has content, GoTail does not rename it. In that case, move that content to the old column, drop the new one, and start again:
+
+```sql
+DROP VIEW IF EXISTS page_models_story;
+UPDATE models_story SET summary = teaser WHERE teaser <> '';
+ALTER TABLE models_story DROP COLUMN teaser;
+```
+
+If you go back to an older version of your program, its field will be empty. Give it `was=teaser` then.
 
 ## Remove a field
 
-Delete the line. The content stays in the database, and it is back when you put the line back.
+Delete the line. The content stays in the database, and it is back when you put the line back. If the field has `gorm:"not null"`, remove its column as well. Otherwise no new page can be saved.
 
 To delete the content as well, remove its column. The view of the page type uses it, so that goes first, and GoTail makes it again at the next start:
 
@@ -57,7 +67,7 @@ app.DB().Table("models_story").
 
 ## Rename a type
 
-The struct and its package may get any name. Only [ContentType](../reference/page-types.md#contenttype) has to stay the same. What the admin shows comes from [DisplayName](../reference/fields-and-tags.md#displayname).
+The struct and its package may get any name. Only the [ContentType](../reference/page-types.md#contenttype) of a page type and the `TableName` of a snippet have to stay the same. What the admin shows comes from [DisplayName](../reference/fields-and-tags.md#displayname).
 
 What becomes of old blocks is in [Rename or remove a block](blocks.md#rename-or-remove-a-block).
 

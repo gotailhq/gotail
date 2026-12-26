@@ -3,6 +3,7 @@ package trash
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -210,4 +211,27 @@ func (t Table) Set(i int, column string, v any) error {
 		t.Rows[i][at] = value
 	}
 	return err
+}
+
+// Change lets change work on each row, by the names of the columns.
+func (t *Table) Change(change func(row map[string]stored.Value)) {
+	columns := map[string]bool{}
+	rows := make([]map[string]stored.Value, len(t.Rows))
+	for i, values := range t.Rows {
+		rows[i] = make(map[string]stored.Value, len(values))
+		for at, name := range t.Columns {
+			rows[i][name] = values[at]
+		}
+		change(rows[i])
+		for name := range rows[i] {
+			columns[name] = true
+		}
+	}
+	t.Columns = slices.Sorted(maps.Keys(columns))
+	for i, row := range rows {
+		t.Rows[i] = make([]stored.Value, len(t.Columns))
+		for at, name := range t.Columns {
+			t.Rows[i][at] = row[name]
+		}
+	}
 }

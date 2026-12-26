@@ -100,7 +100,7 @@ func setValue(f reflect.StructField, v reflect.Value, text string, unfinished bo
 func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old string, unfinished bool) error {
 	switch {
 	case kind == kindTime:
-		return parseTime(dateMode(f), v, text)
+		return parseTime(formfield.DateMode(f.Tag), v, text)
 	case kind == kindStream:
 		stream := reflect.New(v.Type())
 		if err := json.Unmarshal([]byte(text), stream.Interface()); err != nil {

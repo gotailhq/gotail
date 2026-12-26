@@ -80,6 +80,18 @@ func TestConvert(t *testing.T) {
 	}
 }
 
+func TestATagBesideAnEmbeddedStruct(t *testing.T) {
+	type Card struct{ Label string }
+	defer func() {
+		if said := fmt.Sprint(recover()); !strings.Contains(said, `embeds Card with the tag gotail:"was=card_", which does nothing there`) {
+			t.Errorf("it says %q", said)
+		}
+	}()
+	formfield.CheckEmbedded(reflect.TypeOf(struct {
+		Card `gorm:"embeddedPrefix:box_" gotail:"was=card_"`
+	}{}))
+}
+
 func TestCheckFields(t *testing.T) {
 	refusal := func(model any) (said string) {
 		defer func() {
@@ -104,6 +116,7 @@ func TestCheckFields(t *testing.T) {
 			Text  string    `gotail:"features=bold|link"`
 			Note  string    `json:"-"`
 			Aside string    `json:"-"`
+			Until time.Time `gotail:"date,was=end"`
 		}{}, ""},
 		{struct {
 			Summary string `json:"Teaser,omitempty"`
@@ -122,6 +135,15 @@ func TestCheckFields(t *testing.T) {
 		{struct {
 			Until time.Time `gotail:"dat"`
 		}{}, `does not know "dat"`},
+		{struct {
+			Until time.Time `gotail:"date,min=1"`
+		}{}, `does not know "min=1"`},
+		{struct {
+			Teaser string `gotail:"was="`
+		}{}, `does not know "was="`},
+		{struct {
+			Teaser string `gotail:"was=summary|lead"`
+		}{}, `does not know "was=summary|lead"`},
 		{struct {
 			Text string `gotail:"features=bold,link"`
 		}{}, `does not know "link"`},

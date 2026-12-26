@@ -11,6 +11,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
+
+	"gotail.org/internal/formfield"
 )
 
 const startLock int64 = 0x676f7461696c // "gotail"
@@ -395,10 +397,10 @@ var sizedType = regexp.MustCompile(`(?i)^(decimal|numeric|char) *\( *(\d+) *(?:,
 // columnType leaves the time zone off a typed date or time, or PostgreSQL would shift it.
 func columnType(f *schema.Field, postgres bool) schema.DataType {
 	kind := f.DataType
-	switch tag := strings.TrimSpace(f.Tag.Get("gotail")); {
-	case kind == schema.Time && tag == "date":
+	switch mode := formfield.DateMode(f.Tag); {
+	case kind == schema.Time && mode == "date":
 		return "date"
-	case kind == schema.Time && tag == "time":
+	case kind == schema.Time && mode == "time":
 		return "timestamp"
 	case kind == schema.Float && f.Precision > 0 && postgres:
 		kind = schema.DataType(fmt.Sprintf("numeric(%d,%d)", f.Precision, f.Scale))

@@ -17,6 +17,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/migrate"
+	"gotail.org/internal/rename"
 	"gotail.org/internal/trash"
 )
 
@@ -78,18 +79,24 @@ func claim(owners map[string]string, table, owner string) error {
 	return nil
 }
 
+// Renamed gives the fields of a snippet, or of whatever else has a table of its own, their new names in its old versions and
+// in the trash bin.
+func Renamed(db *gorm.DB, r migrate.Renames) error {
+	return rename.Stored(db, search.SnippetKey(r.Table), r, nil)
+}
+
 // Migrate brings the tables of GoTail itself up to date.
 func Migrate(db *gorm.DB) error {
 	for _, m := range []any{
-		media.ImagePrototype(), // the built-in images table, or the project's model
 		&media.StoredRendition{},
-		media.DocumentPrototype(),
-		auth.UserPrototype(), // the built-in users table, or the project's model
 		&versioning.Revision{},
 		&search.ContentIndex{},
 		&trash.Entry{},
+		media.ImagePrototype(), // the built-in tables, or the project's models
+		media.DocumentPrototype(),
+		auth.UserPrototype(),
 	} {
-		if err := migrate.Tables(db, m); err != nil {
+		if err := migrate.Model(db, m, Renamed); err != nil {
 			return fmt.Errorf("migrating %T: %w", m, err)
 		}
 	}
