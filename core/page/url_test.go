@@ -38,7 +38,6 @@ func TestURL(t *testing.T) {
 		t.Errorf("AbsoluteURL = %q", got.AbsoluteURL())
 	}
 
-	kids := []*SectionPage{}
 	for _, slug := range []string{"one", "two"} {
 		p := &SectionPage{}
 		p.Title, p.Slug = slug, slug
@@ -48,7 +47,6 @@ func TestURL(t *testing.T) {
 		if err := store.Publish(ctx, p); err != nil {
 			t.Fatal(err)
 		}
-		kids = append(kids, p)
 	}
 	children, err := store.GetLiveChildren(ctx, got)
 	if err != nil {

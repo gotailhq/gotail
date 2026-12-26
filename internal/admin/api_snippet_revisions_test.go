@@ -38,7 +38,7 @@ func TestSnippetRevisionCap(t *testing.T) {
 		}
 	}
 
-	w, out = doJSON(t, env, "GET", base+"/revisions", env.admin, nil)
+	_, out = doJSON(t, env, "GET", base+"/revisions", env.admin, nil)
 	rows, _ := out["rows"].([]any)
 	if len(rows) != 2 {
 		t.Fatalf("kept %d revisions, want the configured 2", len(rows))

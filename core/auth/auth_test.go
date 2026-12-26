@@ -19,16 +19,6 @@ func setup(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t, &auth.User{})
 }
 
-// sessionStore is a session store over a fresh database.
-func sessionStore(t *testing.T, ttl time.Duration) *auth.Store {
-	t.Helper()
-	db := setup(t)
-	if err := auth.Migrate(db); err != nil {
-		t.Fatal(err)
-	}
-	return auth.NewStore(db, testutil.SecretKey, ttl)
-}
-
 // accountFixture is a database with one account, and a session store.
 type accountFixture struct {
 	db    *gorm.DB

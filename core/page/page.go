@@ -64,7 +64,7 @@ type BasePage struct {
 func (BasePage) TableName() string { return "gotail_pages" }
 
 // GetBasePage returns the embedded BasePage itself, not a copy.
-func (b *BasePage) GetBasePage() *BasePage { return b }
+func (p *BasePage) GetBasePage() *BasePage { return p }
 
 // In sets the context that blocks get, on p and on the pages that p leads to. These may be p
 // again: the front page also shows {{.Home.Footer.HTML}}.

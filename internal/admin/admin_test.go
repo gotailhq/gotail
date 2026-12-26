@@ -479,7 +479,7 @@ func TestPagesCRUD(t *testing.T) {
 		t.Error("page not live after publish")
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/pages", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/pages", env.admin, nil)
 	rows := out["rows"].([]any)
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["title"]) != "Hello" {
 		t.Fatalf("pages list: %v", rows)
@@ -490,13 +490,13 @@ func TestPagesCRUD(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create child: %d %v", w.Code, out)
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/pages", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/pages", env.admin, nil)
 	rows = out["rows"].([]any)
 	if int(rows[0].(map[string]any)["numchild"].(float64)) != 1 {
 		t.Errorf("Hello row missing numchild: %v", rows)
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/pages?parent_id="+idStr, env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/pages?parent_id="+idStr, env.admin, nil)
 	rows = out["rows"].([]any)
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["title"]) != "Child" {
 		t.Fatalf("hello section list: %v", rows)
@@ -592,7 +592,7 @@ func TestSitesManagement(t *testing.T) {
 		t.Errorf("site name = %q", s.SiteName)
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/sites", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/sites", env.admin, nil)
 	sites := out["sites"].([]any)
 	if len(sites) != 1 || fmt.Sprint(sites[0].(map[string]any)["hostname"]) != "example.com" {
 		t.Fatalf("sites list: %v", sites)

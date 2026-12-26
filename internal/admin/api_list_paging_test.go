@@ -37,36 +37,36 @@ func TestListSearchAndPaging(t *testing.T) {
 		t.Fatalf("media unpaginated: %v", out)
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/media?q=BETA", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/media?q=BETA", env.admin, nil)
 	imgs = out["images"].([]any)
 	if len(imgs) != 1 || fmt.Sprint(imgs[0].(map[string]any)["title"]) != "beta.jpg" {
 		t.Fatalf("media search: %v", out)
 	}
 
 	// A literal % is not a wildcard (URL-encoded: q=a%25b arrives as "a%b").
-	w, out = doJSON(t, env, "GET", "/admin/api/media?q=a%25b", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/media?q=a%25b", env.admin, nil)
 	if asInt(out["total"]) != 0 {
 		t.Fatalf("media escaped search: %v", out)
 	}
 
 	// Pagination: newest first, so page 1 is [gamma, beta], page 2 [alpha].
-	w, out = doJSON(t, env, "GET", "/admin/api/media?page=1&per_page=2", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/media?page=1&per_page=2", env.admin, nil)
 	imgs = out["images"].([]any)
 	if len(imgs) != 2 || fmt.Sprint(imgs[0].(map[string]any)["title"]) != "gamma-2025.jpg" {
 		t.Fatalf("media page 1: %v", out)
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/media?page=2&per_page=2", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/media?page=2&per_page=2", env.admin, nil)
 	imgs = out["images"].([]any)
 	if len(imgs) != 1 || fmt.Sprint(imgs[0].(map[string]any)["title"]) != "alpha.jpg" || asInt(out["total"]) != 3 {
 		t.Fatalf("media page 2: %v", out)
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/media?page=9&per_page=2", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/media?page=9&per_page=2", env.admin, nil)
 	if len(out["images"].([]any)) != 0 || asInt(out["total"]) != 3 {
 		t.Fatalf("media past end: %v", out)
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/media?id=1", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/media?id=1", env.admin, nil)
 	imgs = out["images"].([]any)
 	if len(imgs) != 1 || fmt.Sprint(imgs[0].(map[string]any)["title"]) != "alpha.jpg" || asInt(out["total"]) != 1 {
 		t.Fatalf("media by id: %v", out)
@@ -88,17 +88,17 @@ func TestListSearchAndPaging(t *testing.T) {
 		}
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/documents?q=REPORT", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/documents?q=REPORT", env.admin, nil)
 	docs := out["documents"].([]any)
 	if len(docs) != 1 || fmt.Sprint(docs[0].(map[string]any)["title"]) != "annual-report.pdf" {
 		t.Fatalf("documents search: %v", out)
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/documents?page=2&per_page=1", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/documents?page=2&per_page=1", env.admin, nil)
 	docs = out["documents"].([]any)
 	if len(docs) != 1 || fmt.Sprint(docs[0].(map[string]any)["title"]) != "annual-report.pdf" {
 		t.Fatalf("documents page 2: %v", out) // newest first: [notes, report]
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/documents?id=1", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/documents?id=1", env.admin, nil)
 	docs = out["documents"].([]any)
 	if len(docs) != 1 || fmt.Sprint(docs[0].(map[string]any)["title"]) != "annual-report.pdf" {
 		t.Fatalf("documents by id: %v", out)
@@ -111,17 +111,17 @@ func TestListSearchAndPaging(t *testing.T) {
 		}
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors?q=bob", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors?q=bob", env.admin, nil)
 	rows := out["rows"].([]any)
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["cells"].([]any)[0]) != "Bob Brown" {
 		t.Fatalf("snippet search: %v", out)
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors?page=2&per_page=2", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors?page=2&per_page=2", env.admin, nil)
 	rows = out["rows"].([]any)
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["cells"].([]any)[0]) != "Carol Clark" {
 		t.Fatalf("snippet page 2: %v", out)
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors?id=2", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors?id=2", env.admin, nil)
 	rows = out["rows"].([]any)
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["cells"].([]any)[0]) != "Bob Brown" {
 		t.Fatalf("snippet by id: %v", out)
@@ -140,11 +140,11 @@ func TestListSearchAndPaging(t *testing.T) {
 		}
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true", env.admin, nil)
 	if asInt(out["total"]) != 3 { // the three pages; the abstract root is not one
 		t.Fatalf("pages flat: %v", out)
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true&q=BETA", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true&q=BETA", env.admin, nil)
 	prows := out["rows"].([]any)
 	if len(prows) != 1 || fmt.Sprint(prows[0].(map[string]any)["title"]) != "Beta page" {
 		t.Fatalf("pages search: %v", out)
@@ -162,7 +162,7 @@ func TestListSearchAndPaging(t *testing.T) {
 			}
 		}
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true&page=2&per_page=2", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/pages?flat=true&page=2&per_page=2", env.admin, nil)
 	prows = out["rows"].([]any)
 	if len(prows) != 1 {
 		t.Fatalf("pages page 2: %v", out)
@@ -179,7 +179,7 @@ func TestListSearchAndPaging(t *testing.T) {
 	if err := env.db.Where("slug = ?", "gamma").First(&gamma).Error; err != nil {
 		t.Fatal(err)
 	}
-	w, out = doJSON(t, env, "GET", fmt.Sprintf("/admin/api/pages?flat=true&id=%d", gamma.ID), env.admin, nil)
+	_, out = doJSON(t, env, "GET", fmt.Sprintf("/admin/api/pages?flat=true&id=%d", gamma.ID), env.admin, nil)
 	prows = out["rows"].([]any)
 	if len(prows) != 1 || fmt.Sprint(prows[0].(map[string]any)["title"]) != "Gamma page" {
 		t.Fatalf("pages by id: %v", out)
@@ -195,7 +195,7 @@ func TestListSearchAndPaging(t *testing.T) {
 	if err := env.db.Where("slug = ?", "beta").First(&beta).Error; err != nil {
 		t.Fatal(err)
 	}
-	w, out = doJSON(t, env, "GET",
+	_, out = doJSON(t, env, "GET",
 		fmt.Sprintf("/admin/api/pages?flat=true&exclude=%d,%d", alpha.ID, beta.ID), env.admin, nil)
 	for _, r := range out["rows"].([]any) {
 		id := uint(r.(map[string]any)["id"].(float64))

@@ -111,7 +111,7 @@ func TestGroupsCRUDAndEnforcement(t *testing.T) {
 		t.Errorf("created group permissions = %v", created)
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/roles", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/roles", env.admin, nil)
 	if row := roleNamesOf(t, out)["writer"]; row == nil || row["is_built_in"] == true {
 		t.Errorf("custom group missing or marked built-in: %v", out)
 	} else if fmt.Sprint(row["label"]) != "Writer" {
@@ -384,7 +384,7 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 		t.Errorf("reader edited another account: %d", w.Code)
 	}
 	// A submitted group is ignored, not refused.
-	w, out = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", id), tok, map[string]string{
+	w, _ = doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/users/%d", id), tok, map[string]string{
 		"email": "reader@test.dev", "first_name": "Rea", "last_name": "Der", "password": "pw-reader-2", "role": rbac.RoleAdmin,
 	})
 	if w.Code != http.StatusOK {

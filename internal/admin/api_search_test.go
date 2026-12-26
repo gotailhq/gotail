@@ -172,7 +172,7 @@ func TestSearchRespectsPermissions(t *testing.T) {
 		t.Errorf("an account with no group reached the search API: %d", w.Code)
 	}
 
-	w, out = doJSON(t, env, "GET", "/admin/api/search?q=invoice", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/search?q=invoice", env.admin, nil)
 	if rows := searchRows(t, out); len(rows) != 4 {
 		t.Errorf("the superuser found %d of 4: %v", len(rows), rowTitles(rows))
 	}

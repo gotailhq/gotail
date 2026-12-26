@@ -166,7 +166,7 @@ func TestDeactivatedAccountLosesSessionAcrossRestart(t *testing.T) {
 		t.Fatalf("no user id in the sign-in response: %s", w.Body.String())
 	}
 
-	w, out = doJSON(t, env, "PUT", "/admin/api/users/"+id, env.admin, map[string]string{
+	w, _ = doJSON(t, env, "PUT", "/admin/api/users/"+id, env.admin, map[string]string{
 		"email": "temp@test.dev", "first_name": "", "last_name": "", "role": "",
 		"is_active": "", "password": "",
 	})

@@ -381,7 +381,7 @@ func TestTheReferenceIsComplete(t *testing.T) {
 	}
 
 	// What a project can replace with a type of its own.
-	sentences := regexp.MustCompile("It has (\\w+) methods: ([^.]+)").FindAllStringSubmatch(read(t, docs+"guides/postgresql.md"), -1)
+	sentences := regexp.MustCompile(`It has (\w+) methods: ([^.]+)`).FindAllStringSubmatch(read(t, docs+"guides/postgresql.md"), -1)
 	for i, what := range []reflect.Type{reflect.TypeFor[media.StorageBackend](), reflect.TypeFor[cache.Cache]()} {
 		said, there := strings.FieldsFunc(sentences[i][2], func(r rune) bool { return strings.ContainsRune("`, ", r) }), []string{"and"}
 		for n := range what.NumMethod() {

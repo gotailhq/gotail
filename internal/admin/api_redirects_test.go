@@ -170,7 +170,7 @@ func TestRedirectsAPI(t *testing.T) {
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d", w.Code)
 	}
-	w, out = doJSON(t, env, "GET", "/admin/api/redirects", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/redirects", env.admin, nil)
 	if rows := redirectRows(t, out); len(rows) != 0 {
 		t.Errorf("after delete: %v", rows)
 	}
