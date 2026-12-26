@@ -69,7 +69,7 @@ export function FocalPointPicker({ image, form }: { image: MediaImage; form: For
   const ring = `absolute size-9 -translate-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.45),0_1px_6px_rgb(0_0_0/0.5),inset_0_0_0_1px_rgb(0_0_0/0.45)] ${value ? "" : "opacity-60"}`;
   const dot = <span className="absolute inset-0 m-auto size-1.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.45)]" />;
   return (
-    <div className="space-y-3">
+    <div className="group space-y-3">
       {/* As large as there is room, so that a click is where it seems to be. */}
       <div
         ref={box}
@@ -122,7 +122,7 @@ export function FocalPointPicker({ image, form }: { image: MediaImage; form: For
           </div>
           <p id={hint} className="text-sm text-muted">
             {form.readOnly ? "It stays in view wherever the picture is cropped." : "Click on what matters most, and it stays in view wherever the picture is cropped."}
-            {!form.readOnly && <span className="sr-only"> The arrow keys move it, and with Shift in larger steps.</span>}
+            {!form.readOnly && <span className="sr-only group-has-[[role=slider]:focus-visible]:not-sr-only"> The arrow keys move it, and with Shift in larger steps.</span>}
           </p>
           <div className="mt-3 flex gap-3" aria-hidden="true">
             {Object.entries(SAMPLES).map(([label, ratio]) => (

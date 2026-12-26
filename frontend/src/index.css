@@ -81,6 +81,17 @@ html {
   scroll-padding-block: 4.5rem calc(var(--action-bar, 0px) + 1rem);
 }
 
+/* What the keyboard reaches is not below a message either. */
+html:has(.toast) {
+  scroll-padding-bottom: calc(var(--action-bar, 0px) + 5.5rem);
+}
+
+/* The strip of the tabs would cut a ring off that is around one of them. */
+.tabs__tab:is(:focus-visible, [data-focus-visible="true"]) {
+  border-radius: 0.5rem;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
 @variant low {
   html {
     scroll-padding-top: 1rem;

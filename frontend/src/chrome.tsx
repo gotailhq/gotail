@@ -37,6 +37,8 @@ function Loading() {
   );
 }
 
+const beginMain = () => toTitle();
+
 export function Shell({ children }: { children: ReactNode }) {
   const { siteName } = useAuth();
   useScreenWatch();
@@ -44,7 +46,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useKeyboardPlace();
   const loc = useLocation();
   const main = useRef<HTMLElement>(null);
-  useLandmark({ role: "main", focus: toTitle }, main);
+  useLandmark({ role: "main", focus: beginMain }, main);
   const [navOpen, setNavOpen] = useState(false);
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const [sideSlot, setSideSlot] = useState<HTMLDivElement | null>(null);

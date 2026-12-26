@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { expect, holdAnswers, parts, PNG, test } from "./site";
+import { expect, holdAnswers, parts, PNG, test, WIDE } from "./site";
 
 const focused = "document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent";
 
@@ -298,4 +298,37 @@ test("a new entry in a chooser begins in its first field", async ({ page, cms })
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Add snippet" }).press("Enter");
   await expect(dialog.getByRole("textbox", { name: /^Name/ })).toBeFocused();
+});
+
+test("one can see where the keyboard is: on a tab, and in a field while there is a message", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto(`.${await cms.page()}`);
+  await page.getByRole("tab", { name: "Content" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Promote" })).toHaveCSS("box-shadow", /inset/);
+  await page.keyboard.press("ArrowLeft");
+
+  await page.keyboard.press("Control+s");
+  const message = page.locator(".toast", { hasText: "No changes to save" });
+  await expect(message).toBeVisible();
+  const above = (await page.getByRole("region", { name: "Actions" }).boundingBox())!.y;
+  await expect(async () => expect((await message.boundingBox())!.y).toBeLessThan(above - 60)).toPass(); // it has arrived
+  const { y } = (await message.boundingBox())!;
+  const rating = page.getByRole("textbox", { name: "Rating" });
+  await page.getByRole("button", { name: "Choose image" }).focus();
+  await rating.evaluate((el, y) => window.scrollBy(0, el.getBoundingClientRect().top - y - 5), y); // it is below the message now
+  await page.keyboard.press("Tab");
+  await expect(rating).toBeFocused();
+  const box = (await rating.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(y);
+});
+
+test("the focal point says which keys move it to whoever has reached it with them", async ({ page, cms }) => {
+  await page.goto(`.${await cms.image("quay.png", WIDE)}`);
+  const hint = page.getByText("The arrow keys move it");
+  await expect(hint).toHaveCSS("position", "absolute"); // for a screen reader only
+  await page.getByRole("textbox", { name: "Alt text" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("slider", { name: "Focal point" })).toBeFocused();
+  await expect(hint).toHaveCSS("position", "static");
 });

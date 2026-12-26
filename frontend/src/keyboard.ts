@@ -9,7 +9,7 @@ import { afterPaint } from "./hooks";
 export const STOPS = ":is(a[href], button, input, select, textarea, [tabindex='0'], [contenteditable=true]):not(:disabled, [inert] *)";
 
 // toTitle moves the keyboard to the title of the screen, which a screen reader then says.
-export const toTitle = () => document.querySelector<HTMLElement>("#admin-main h1")?.focus({ preventScroll: true });
+export const toTitle = (options?: FocusOptions) => document.querySelector<HTMLElement>("#admin-main h1")?.focus(options);
 
 // useScreenForItself gives the keyboard to a part of the admin that lies over all the others, and back when it is gone. Part
 // is one of those that Shell puts side by side.
@@ -77,7 +77,7 @@ function watch(main: HTMLElement) {
       opened = undefined;
       if (main.contains(at)) return; // in a field that wants to be the first
       if (link) link.focus({ preventScroll: true });
-      else toTitle();
+      else toTitle({ preventScroll: true });
     } else if (at === document.body && last) {
       if (last.el.isConnected && !last.el.matches(":disabled, [inert] *")) {
         if (isWaiting || outside?.isConnected === false) last.el.focus({ preventScroll: true });
