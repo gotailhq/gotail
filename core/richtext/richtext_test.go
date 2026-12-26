@@ -33,6 +33,22 @@ func TestHTMLReturnsSanitizedTemplateHTML(t *testing.T) {
 	}
 }
 
+// A project starts with a text field and makes it a rich text later.
+func TestAPlainTextKeepsItsParagraphs(t *testing.T) {
+	for stored, want := range map[string]template.HTML{
+		"One line": "<p>One line</p>",
+		"One.\r\nStill one.\r\n\r\nTwo & 1 < 3.\n\n\nWrite to <ada@harbour.example>": "<p>One.<br>Still one.</p><p>Two &amp; 1 &lt; 3.</p>" +
+			"<p>Write to &lt;ada@harbour.example&gt;</p>",
+		"One <b>bold</b>\n\nword":                            "One <b>bold</b>\n\nword",
+		"One\n\u00a0\nharbour.example/?day=2&region=3&amp;x": "<p>One</p><p>harbour.example/?day=2&amp;region=3&amp;x</p>",
+		" \n": "",
+	} {
+		if got := RichText(stored).HTML(); got != want {
+			t.Errorf("%q became %s", stored, got)
+		}
+	}
+}
+
 func TestSanitizeKeepsWhatTheEditorMakes(t *testing.T) {
 	for _, in := range []string{
 		`<a href="/about/">x</a>`,

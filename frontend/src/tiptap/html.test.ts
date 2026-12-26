@@ -33,6 +33,10 @@ it.each([
 
 it.each([
   [`plain words`, `<p>plain words</p>`],
+  // The same text as in core/richtext/richtext_test.go: the site shows it like that.
+  [`One.\r\nStill one.\r\n\r\nTwo & 1 < 3.\n\n\nWrite to <ada@harbour.example>`, `<p>One.<br>Still one.</p><p>Two &amp; 1 &lt; 3.</p><p>Write to &lt;ada@harbour.example&gt;</p>`],
+  [`One\n\u00a0\nharbour.example/?day=2&region=3&amp;x`, `<p>One</p><p>harbour.example/?day=2&amp;region=3&amp;x</p>`],
+  [` \n`, ``],
   [`<h1>Title</h1><h5>Small</h5>`, `<h2>Title</h2><h4>Small</h4>`],
   [`<br>`, ``],
   [`<p>One<br></p><p>Two<br><br></p>`, `<p>One</p><p>Two<br></p>`],

@@ -4,9 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
-	"html"
 	"slices"
-	"strings"
 
 	"gotail.org/internal/samejson"
 )
@@ -82,9 +80,6 @@ func (s *Schema[T]) fromText(raw []byte) ([]TypedBlock, bool) {
 			}
 			if text == "" {
 				return nil, true
-			}
-			if kind == "rich_text" && !strings.Contains(text, "<") {
-				text = "<p>" + html.EscapeString(text) + "</p>"
 			}
 			value, err := json.Marshal(text)
 			return []TypedBlock{{Type: b.Type(), Value: value}}, err == nil

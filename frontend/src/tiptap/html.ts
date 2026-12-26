@@ -117,9 +117,17 @@ function parse(html: string, allows: Allows): HTMLElement {
   return body;
 }
 
+// paragraphs makes HTML of a plain text, which is in the field when it was a text field before. The function of this
+// name in core/richtext does the same for the site.
+function paragraphs(text: string): string {
+  if (/<\/?[a-z][a-z0-9]*[\s/>]/i.test(text)) return text;
+  const html = text.trim().replaceAll("\r\n", "\n").replace(/&(?!#?\w+;)/g, "&amp;").replaceAll("<", "&lt;").replace(/\n\s*\n/g, "</p><p>").replaceAll("\n", "<br>");
+  return `<p>${html}</p>`;
+}
+
 // read drops the line breaks at the end of blocks. A browser does not show them, the editor would.
 export function read(html: string, allows: Allows): string {
-  const body = parse(html, allows);
+  const body = parse(paragraphs(html), allows);
   for (const br of body.querySelectorAll("br")) if (!br.nextSibling && br.parentElement!.matches("body, p, li, td, th, h1, h2, h3, h4, h5, h6")) br.remove();
   return body.innerHTML;
 }
