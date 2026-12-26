@@ -29,3 +29,16 @@ test("the global search opens what is shown", async ({ page, cms }) => {
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`${beta}$`));
 });
+
+test("the account is asked for once, and does not wait for the scripts", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => request.url().endsWith("/api/me") && asked.push(request.url()));
+  const account = page.waitForResponse("**/api/me");
+  await page.route("**/index.js", async (route) => {
+    await account;
+    await route.continue();
+  });
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  expect(asked).toHaveLength(1);
+});

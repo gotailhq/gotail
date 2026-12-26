@@ -12,6 +12,8 @@
     <link rel="icon" href="/favicon.ico" />
     <title>GoTail admin</title>
     <script src="/assets/theme.js"></script>
+    <!-- Who is signed in, asked while the scripts are still on their way: every screen waits for it. -->
+    <link rel="preload" href="/admin/api/me" as="fetch" crossorigin />
   </head>
   <body>
     <div id="root"></div>
