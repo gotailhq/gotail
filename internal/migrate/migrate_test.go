@@ -356,13 +356,8 @@ func noticesOf(t *testing.T, texts ...string) *gorm.DB {
 }
 
 func TestTextsBecomeBlocksAndGoBack(t *testing.T) {
-	texts := []string{"Open today", "2026", "007"}
+	texts := []string{"Open today", "2026", "007", `"To be or not to be"`, "null", "true"}
 	db := noticesOf(t, texts...)
-	postgres := db.Dialector.Name() == "postgres"
-	if postgres {
-		texts = append(texts, `"To be or not to be"`)
-		db.Create(&notice{Text: texts[3]})
-	}
 	for _, round := range []string{"first", "second"} {
 		if err := migrate.Tables(db, &noticeOf[words]{}); err != nil {
 			t.Fatal(err)
@@ -384,7 +379,7 @@ func TestTextsBecomeBlocksAndGoBack(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, n := range old {
-			if postgres && n.Text != texts[i] {
+			if n.Text != texts[i] {
 				t.Errorf("the %s time %q came back as %q", round, texts[i], n.Text)
 			}
 		}

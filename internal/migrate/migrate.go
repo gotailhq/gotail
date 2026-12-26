@@ -34,6 +34,7 @@ func OneAtATime(db *gorm.DB, fn func() error) error {
 func Tables(db *gorm.DB, models ...any) error {
 	postgres := db.Dialector.Name() == "postgres"
 	var schemas []*schema.Schema
+	var wereJSON []func() error   // for columns of SQLite
 	if db.Statement.Table != "" { // GORM would look for the related models under that name
 		db = db.Session(&gorm.Session{})
 		db.IgnoreRelationshipsWhenMigrating = true
@@ -50,8 +51,10 @@ func Tables(db *gorm.DB, models ...any) error {
 			if err := textToJSON(db, stmt.Schema); err != nil {
 				return err
 			}
-		} else if err := checkValues(db, stmt.Schema); err != nil {
+		} else if texts, err := checkValues(db, stmt.Schema); err != nil {
 			return err
+		} else {
+			wereJSON = append(wereJSON, texts...)
 		}
 		schemas = append(schemas, stmt.Schema)
 	}
@@ -65,6 +68,11 @@ func Tables(db *gorm.DB, models ...any) error {
 	}
 	if err := db.AutoMigrate(models...); err != nil {
 		return whatToDo(err, schemas[0].Table)
+	}
+	for _, makeText := range wereJSON {
+		if err := makeText(); err != nil {
+			return err
+		}
 	}
 	if err := errors.Join(bringBack(db, before), keepLastIDs(db, ids)); err != nil || !postgres || db.Statement.Table != "" {
 		return err
@@ -99,33 +107,48 @@ func whatToDo(err error, table string) error {
 }
 
 // checkValues refuses a new type for a column of an SQLite database when a value in it does not
-// fit. SQLite would keep the value, and nothing could read its row any more.
-func checkValues(db *gorm.DB, s *schema.Schema) error {
+// fit. SQLite would keep the value, and nothing could read its row any more. What it returns has to be done once the
+// columns have their new types: before, SQLite would make a number of the text 007 again.
+func checkValues(db *gorm.DB, s *schema.Schema) (after []func() error, err error) {
 	var columns []struct{ Name, Type string }
 	if err := db.Raw("SELECT name, type FROM pragma_table_info(?)", s.Table).Scan(&columns).Error; err != nil {
-		return err
+		return nil, err
 	}
 	for _, column := range columns {
 		f := s.FieldsByDBName[column.Name]
-		if f == nil || f.PrimaryKey || f.IgnoreMigration || f.Serializer != nil || f.IndirectFieldType.Kind() == reflect.String {
-			continue // a text can hold anything
+		if f == nil || f.PrimaryKey || f.IgnoreMigration || f.Serializer != nil {
+			continue
+		}
+		if f.IndirectFieldType.Kind() == reflect.String { // it can hold anything
+			if strings.HasPrefix(strings.ToLower(column.Type), "json") && !isJSON(f) {
+				after = append(after, func() error { return fromJSON(db, s.Table, f) })
+			}
+			continue
 		}
 		kind := db.Dialector.DataTypeOf(f)
 		if strings.HasPrefix(strings.ToLower(kind), strings.ToLower(column.Type)) {
 			continue // GORM leaves it alone, too: what follows the type is a rule, such as a check
 		}
 		if err := db.Transaction(func(tx *gorm.DB) error { return checkColumn(tx, s.Table, f, kind) }); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return after, nil
+}
+
+// fromJSON makes texts of the strings in a column again, for an older version of the program. A list of blocks stays JSON
+// there, and is one when it comes back.
+func fromJSON(db *gorm.DB, table string, f *schema.Field) error {
+	column := db.Statement.Quote(f.DBName)
+	return db.Exec("UPDATE " + db.Statement.Quote(table) + " SET " + column + " = json_extract(" + column + ", '$') WHERE json_valid(" + column + ") AND json_type(" + column + ") = 'text'").Error
 }
 
 // checkColumn reads the values from a copy that has the new type.
 func checkColumn(tx *gorm.DB, table string, f *schema.Field, kind string) error {
 	column, from := tx.Statement.Quote(f.DBName), tx.Statement.Quote(table)
-	if isJSON(f) { // which would make a number of the text 007
-		if err := tx.Exec("UPDATE " + from + " SET " + column + " = json_quote(" + column + ") WHERE typeof(" + column + ") = 'text' AND CAST(" + column + " AS NUMERIC) = " + column).Error; err != nil {
+	if isJSON(f) { // which would make a number of the text 007, and take a text in quotes for one without
+		if err := tx.Exec("UPDATE " + from + " SET " + column + " = json_quote(" + column + ") WHERE typeof(" + column + ") = 'text' AND " + column + " <> '' " +
+			"AND CASE WHEN json_valid(" + column + ") THEN json_type(" + column + ") NOT IN ('object', 'array') ELSE 1 END").Error; err != nil {
 			return err
 		}
 	}
@@ -241,7 +264,7 @@ func textToJSON(db *gorm.DB, s *schema.Schema) error {
 					ALTER TABLE $table ALTER COLUMN $column TYPE text;
 					FOR old IN SELECT ctid AS place, $column AS value FROM $table WHERE $column IS NOT NULL LOOP
 						BEGIN
-							CONTINUE WHEN jsonb_typeof(old.value::jsonb) <> 'string';
+							CONTINUE WHEN jsonb_typeof(old.value::jsonb) IN ('object', 'array');
 						EXCEPTION WHEN data_exception THEN -- a plain text
 						END;
 						UPDATE $table SET $column = to_jsonb(old.value)::text WHERE ctid = old.place;
