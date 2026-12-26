@@ -18,7 +18,7 @@ export function FormDialog({ title, text, confirmLabel, isReady, onClose, action
       await action();
       onClose();
     } catch (err) {
-      if (!(err instanceof Asked)) setError(reasonOf(err, "That did not work."));
+      setError(err instanceof Asked ? err.message : reasonOf(err, "That did not work."));
       setBusy(false);
     }
   }

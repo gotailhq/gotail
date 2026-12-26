@@ -29,13 +29,16 @@ export type Others = {
   answer: (keep: boolean) => void;
 };
 
-// Asked says that a request was refused because of a newer version, and that the question is open.
+// Asked says that a request was refused because of what somebody else has done, and that the screen shows it. Its
+// message is for a dialog that covers the screen.
 export class Asked extends Error {}
 
 function news({ changed }: Shared, noun: string): string {
   if (changed?.own) return `You changed this ${noun} in another window`;
   return changed ? `${changed.by || "Somebody"} changed this ${noun}` : `This ${noun} has changed`;
 }
+
+const isGone = (error: Error | null) => error instanceof ApiError && error.status === 404;
 
 // alsoNew says what else a new version of somebody else has changed, in a sentence.
 export function useShared<D extends Shared>(path: string, noun: string, options: (data?: D) => Options, alsoNew?: (was: D, is: D) => string | undefined) {
@@ -66,16 +69,17 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
   const look = () => seen?.version && !isSending && refetch();
   usePoll(look, 20);
 
-  async function send<A>(run: (query: string) => Promise<A>): Promise<A> {
-    if (waits) {
+  async function send<A>(run: (query: string) => Promise<A>, isAboutContent = true): Promise<A> {
+    if (waits && isAboutContent) {
       ask(true);
       throw new Asked();
     }
     try {
-      return await run(now.current?.version ? `?version=${now.current.version}` : "");
+      return await run(isAboutContent && now.current?.version ? `?version=${now.current.version}` : "");
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 412)) throw err;
+      if (!(err instanceof ApiError && [404, 412].includes(err.status))) throw err;
       const { data, error } = await refetch();
+      if (isGone(error)) throw new Asked(`This ${noun} has been deleted.`);
       if (error || data?.version === now.current?.version || !(form.dirty || reviews)) throw err;
       ask(true);
       throw new Asked();
@@ -99,7 +103,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
     }
   }
 
-  const gone = error instanceof ApiError && error.status === 404;
+  const gone = isGone(error);
   const others: Others = {
     path,
     noun,

@@ -154,10 +154,10 @@ export function PageEditPage() {
     setBusy(true);
     failure.clear();
     let unscheduled: string | undefined;
-    const run = (version = "") => api.post<{ unscheduled?: string }>(`/pages/${id}/${path}${version}`, body);
+    const run = (version: string) => api.post<{ unscheduled?: string }>(`/pages/${id}/${path}${version}`, body);
     try {
       if (isAboutContent && form.dirty) unscheduled = await saveDraft();
-      const answer = await (isAboutContent ? send(run) : run());
+      const answer = await send(run, isAboutContent);
       const goesLive = ["publish", "approve", "schedule"].includes(path);
       say(done, goesLive ? undefined : unscheduled ?? answer.unscheduled, path !== "send-back");
       setBlamedTab("");

@@ -38,6 +38,7 @@ function serve() {
   const opened = answer("get", "/pages/5", () => (isGone ? refusal(404, "page not found") : record()));
   let duringSave = () => {};
   const saves = answer("put", "/pages/5", ({ body, query }) => {
+    if (isGone) return refusal(404, "page not found");
     if (query !== `?version=v${version}`) return outdated();
     change({ ...body, title: body.title.trim() }, true);
     by.by = "Ada Admin";
@@ -56,7 +57,7 @@ function serve() {
   const compared = answer("post", "/pages/5/changes", () => ({ changes: [{ label: "Title", status: "changed", old: "News", new: stored.title }] }));
   return {
     opened, saves, compared, stored, change, acted,
-    remove: () => (isGone = true),
+    remove: (gone = true) => (isGone = gone),
     duringSave: (then: () => void) => (duringSave = then),
     review: (next: object | null, online = false) => {
       review = next;
@@ -145,6 +146,27 @@ it("says that the page is gone, and keeps the unsaved edits on the screen", asyn
   await passes(20_000);
   expect(await screen.findByText("This page has been deleted, so your edits cannot be saved.")).toBeInTheDocument();
   expect(box("Headline")).toHaveValue("Older");
+});
+
+it("says so when a page is gone that somebody saves, until it is back", async () => {
+  const site = serve();
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByRole("textbox", { name: "Headline" }), "er");
+  site.remove();
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(await screen.findByText("This page has been deleted, so your edits cannot be saved.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Publishing actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Submit/ }));
+  await user.click(await screen.findByRole("button", { name: "Submit" }));
+  expect(await screen.findByText("This page has been deleted.")).toBeInTheDocument(); // the dialog covers the line below
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  site.remove(false);
+  await passes(20_000);
+  await waitFor(() => expect(screen.queryByText(/has been deleted/)).not.toBeInTheDocument());
+  expect(screen.queryByText("page not found")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(site.stored.headline).toBe("Older"));
 });
 
 it("does not ask while nobody is at the screen", async () => {
