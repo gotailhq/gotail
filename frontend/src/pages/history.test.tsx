@@ -95,7 +95,7 @@ it("says that the page keeps its slug when another page has the old one", async 
   await screen.findByText("Current");
   await user.click(rowOf(13).getByRole("button", { name: "Restore" }));
   await user.click(await screen.findByRole("button", { name: "Restore this version" }));
-  expect(await screen.findByText("Version restored as the draft. The page keeps the slug “news-2”, because another page has the old one by now.")).toBeInTheDocument();
+  expect(await screen.findByText("The page keeps the slug “news-2”, because another page has the old one by now.")).toBeInTheDocument();
 });
 
 it("cuts a long unchanged text between two words", async () => {

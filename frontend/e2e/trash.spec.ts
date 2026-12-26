@@ -113,7 +113,8 @@ test("Undo brings back what it can, and says what is not as before", async ({ pa
   await cms.send("DELETE", `/trash/${rows.find((row: { title: string }) => row.title === "Quay").id}`);
   await cms.page({ title: "Pier", slug: "pier" }, "2");
   await undo.click();
-  await expect(page.getByText("2 of 3 came back. 1 address had to change, because another page has the old one by now: “pier-2”. “Quay”: This is not in the trash bin any more.")).toBeVisible();
+  await expect(page.getByText("2 of 3 came back")).toBeVisible();
+  await expect(page.getByText("1 address had to change, because another page has the old one by now: “pier-2”. “Quay”: This is not in the trash bin any more.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Harbour" })).toBeVisible();
   expect(await trashed(cms)).toEqual([]);
 });

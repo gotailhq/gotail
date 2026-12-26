@@ -54,10 +54,10 @@ async function undo(entries: { id: number; title: string }[], shows: string[]) {
       isHomeless ||= err instanceof ApiError && err.fields.includes("parent");
     }
   }
-  const open = { action: isHomeless ? { label: "Open", run: () => void router.navigate("/trash?kind=page") } : undefined };
-  if (missing.length === 0) toast("ok", wordsFor(back.length === 1 ? "It is back" : "They are back", ...back));
-  else if (entries.length === 1) toast("err", reason, open);
-  else toast("err", `${wordsFor(`${back.length || "None"} of ${entries.length} came back.`, ...back)} ${andList(missing, 3)}: ${reason}`, open);
+  const action = isHomeless ? { label: "Open", run: () => void router.navigate("/trash?kind=page") } : undefined;
+  if (missing.length === 0) toast("ok", back.length === 1 ? "It is back" : "They are back", { description: newsOf(...back) });
+  else if (entries.length === 1) toast("err", reason, { action });
+  else toast("err", `${back.length || "None"} of ${entries.length} came back`, { description: `${newsOf(...back)} ${andList(missing, 3)}: ${reason}`.trim(), action });
   await invalidateApi("/trash", ...shows);
 }
 
@@ -67,8 +67,8 @@ export type Restored = { url: string; slug?: string; draft_slug?: string; is_dra
 
 export const restore = (entry: number, parent?: number) => api.post<Restored>(`/trash/${entry}/restore`, { parent });
 
-// wordsFor adds to text what is not as before. All of it are sentences then.
-export function wordsFor(text: string, ...back: Restored[]): string {
+// newsOf says what is not as before, in sentences.
+export function newsOf(...back: Restored[]): string {
   const drafts = back.filter((b) => b.is_draft).length;
   const news: string[] = [];
   const missed = (n: number, noun = "page", nouns = "pages") => n > 0 && news.push(`${count(n, noun, nouns)} no longer ${n === 1 ? "goes" : "go"} live, because ${n === 1 ? "its" : "their"} time is over.`);
@@ -85,8 +85,7 @@ export function wordsFor(text: string, ...back: Restored[]): string {
     if (drafts > 0) news.push(`${count(drafts, "page")} ${drafts === 1 ? "is a draft" : "are drafts"}, because your group may not publish pages.`);
     missed(back.reduce((n, b) => n + (b.unscheduled ? 1 : 0) + (b.missed_below ?? 0), 0));
   }
-  if (news.length === 0) return text;
-  return [text.replace(/\.?$/, "."), ...news].join(" ");
+  return news.join(" ");
 }
 
 export function TrashLink({ kind, perm }: { kind: string; perm: string }) {

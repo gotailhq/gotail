@@ -35,17 +35,18 @@ describe("the trash", () => {
     const sent = answer("post", "/trash/11/restore", { url: "/pages/5", slug: "ferry-2", is_draft: true });
     const user = await openAdmin("/trash", superuser, withTrash);
     await user.click(await screen.findByRole("button", { name: "Restore The ferry" }));
-    expect(await screen.findByText("Page restored. Another page has its address by now, so it ends in “ferry-2”. It is a draft, because your group may not publish pages.")).toBeInTheDocument();
+    expect(await screen.findByText("Page restored")).toBeInTheDocument();
+    expect(screen.getByText("Another page has its address by now, so it ends in “ferry-2”. It is a draft, because your group may not publish pages.")).toBeInTheDocument();
     expect(sent[0].body).toEqual({});
     await user.click(screen.getByRole("button", { name: "Open" }));
     await waitFor(() => expect(currentPath()).toBe("/pages/5"));
   });
 
   it.each([
-    [{ unscheduled: "2026-01-01T08:00:00Z" }, `Page restored. It no longer goes live on ${formatDateTime("2026-01-01T08:00:00Z")}, because that time is over.`],
-    [{ missed_below: 1 }, "Page restored. 1 page below it no longer goes live, because its time is over."],
-    [{ missed_below: 2 }, "Page restored. 2 pages below it no longer go live, because their time is over."],
-    [{ draft_slug: "election-2" }, "Page restored. Another page has the address of its draft by now, so that one ends in “election-2”."],
+    [{ unscheduled: "2026-01-01T08:00:00Z" }, `It no longer goes live on ${formatDateTime("2026-01-01T08:00:00Z")}, because that time is over.`],
+    [{ missed_below: 1 }, "1 page below it no longer goes live, because its time is over."],
+    [{ missed_below: 2 }, "2 pages below it no longer go live, because their time is over."],
+    [{ draft_slug: "election-2" }, "Another page has the address of its draft by now, so that one ends in “election-2”."],
   ])("says what else is not as before: %#", async (more, text) => {
     answer("get", "/trash", trash(ferry));
     answer("post", "/trash/11/restore", { url: "/pages/5", missed_below: 0, ...more });
@@ -194,27 +195,33 @@ describe("a deletion", () => {
     it.each([
       [
         { 22: gone("This is not in the trash bin any more.") },
-        "2 of 3 came back. “Above”: This is not in the trash bin any more.",
+        "2 of 3 came back",
+        "“Above”: This is not in the trash bin any more.",
       ],
       [
         { 21: gone("Gone."), 22: gone("Gone."), 23: gone("Gone.") },
-        "None of 3 came back. “Beside”, “Above”, and “Below”: Gone.",
+        "None of 3 came back",
+        "“Beside”, “Above”, and “Below”: Gone.",
       ],
       [
         { 21: { url: "/pages/5", slug: "below-2" }, 22: { url: "/pages/6", is_draft: true }, 23: { url: "/pages/7", is_draft: true } },
-        "They are back. 1 address had to change, because another page has the old one by now: “below-2”. 2 pages are drafts, because your group may not publish pages.",
+        "They are back",
+        "1 address had to change, because another page has the old one by now: “below-2”. 2 pages are drafts, because your group may not publish pages.",
       ],
       [
         { 21: { url: "/pages/5", unscheduled: "2026-01-01T08:00:00Z", missed_below: 1 }, 22: { url: "/pages/6", unscheduled: "2026-01-01T08:00:00Z" } },
-        "They are back. 3 pages no longer go live, because their time is over.",
+        "They are back",
+        "3 pages no longer go live, because their time is over.",
       ],
       [
         { 21: { url: "/pages/5", slug: "below-2" }, 22: { url: "/pages/6", draft_slug: "above-2" }, 23: gone("Gone.") },
-        "2 of 3 came back. 2 addresses had to change, because other pages have the old ones by now: “above-2” and “below-2”. “Beside”: Gone.",
+        "2 of 3 came back",
+        "2 addresses had to change, because other pages have the old ones by now: “above-2” and “below-2”. “Beside”: Gone.",
       ],
-    ])("says what is not as before: %#", async (restored, text) => {
+    ])("says what is not as before: %#", async (restored, text, news) => {
       const order = await undo(restored);
       expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.getByText(news)).toBeInTheDocument();
       expect(order).toHaveLength(3);
     });
   });

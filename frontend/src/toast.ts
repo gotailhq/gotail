@@ -14,7 +14,7 @@ export function toast(kind: "ok" | "err", text: string, { description, action }:
     action?.run();
   };
   const id = hero[kind === "ok" ? "success" : "danger"](text, {
-    description,
+    description: description || undefined,
     timeout: description || action ? 10_000 : undefined, // there is more to read, or something to press
     actionProps: action && { children: action.label, variant: "outline", onPress: press },
   });

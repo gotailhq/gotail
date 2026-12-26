@@ -59,7 +59,10 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
       // The one that was restored, also when somebody else has edited the page before the button is pressed.
       const version = unscheduled ? fetchApiQuery<{ version: string }>(record).then((page) => page.version) : undefined;
       if (noun === "entry") toast("ok", "Version restored");
-      else sayDone(`Version restored as the draft${slug ? `. The page keeps the slug “${slug}”, because another page has the old one by now.` : ""}`, unscheduled, can(PERM.pagePublish) ? { path: record, version: () => version } : undefined);
+      else {
+        const news = slug ? `The page keeps the slug “${slug}”, because another page has the old one by now.` : "";
+        sayDone("Version restored as the draft", unscheduled, can(PERM.pagePublish) ? { path: record, version: () => version } : undefined, news);
+      }
       if (isOpen.current) nav(record);
     } catch (err) {
       failure.show(err, "The version could not be restored");

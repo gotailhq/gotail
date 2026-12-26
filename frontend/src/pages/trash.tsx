@@ -12,7 +12,7 @@ import { TrashIcon } from "../icons";
 import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { toast } from "../toast";
-import { restore, TRASH_PERMS, wordsFor } from "../trash";
+import { newsOf, restore, TRASH_PERMS } from "../trash";
 import { EmptyState, FailureBanner, MutedText, PageHeader, When } from "../ui";
 import { NotFoundPage } from "./not-found";
 import { MoveDialog } from "./pages-list";
@@ -71,7 +71,7 @@ function Trash({ trashDays }: { trashDays: number }) {
     setBusy(row.id);
     try {
       const back = await restore(row.id, parent);
-      toast("ok", wordsFor(`${row.kind.startsWith("snippet:") ? "Entry" : row.kind_label} restored`, back), { action: { label: "Open", run: () => nav(back.url) } });
+      toast("ok", `${row.kind.startsWith("snippet:") ? "Entry" : row.kind_label} restored`, { description: newsOf(back), action: { label: "Open", run: () => nav(back.url) } });
       return true;
     } catch (err) {
       if (parent === undefined && err instanceof ApiError && err.fields.includes("parent")) setHomeless(row);
