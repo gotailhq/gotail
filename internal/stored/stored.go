@@ -109,5 +109,8 @@ func (v Value) SetOn(ctx context.Context, f *schema.Field, row reflect.Value) er
 	if f.Serializer != nil {
 		return f.Serializer.Scan(ctx, f, row, v.Any())
 	}
+	if v.Int != nil && f.IndirectFieldType.Kind() == reflect.String { // it is a number no more, and GORM would take 65 for an A
+		return f.Set(ctx, row, strconv.FormatInt(*v.Int, 10))
+	}
 	return f.Set(ctx, row, v.Any())
 }
