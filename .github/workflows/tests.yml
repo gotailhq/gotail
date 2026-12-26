@@ -2,8 +2,7 @@ name: Tests
 
 on:
   pull_request:
-  release:
-    types: [published]
+  workflow_call: # by release.yml, before it makes a version
   workflow_dispatch:
 
 permissions:
