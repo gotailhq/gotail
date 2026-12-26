@@ -1,13 +1,14 @@
 // What a deletion says before and after it, and the way to the trash. The screen of the trash is pages/trash.tsx.
 
 import type { ReactNode } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { PERM, useAuth, useCan } from "./auth";
 import { ButtonLink } from "./buttons";
 import { andList, count, formatDateTime } from "./format";
 import { reasonOf } from "./hooks";
 import { TrashIcon } from "./icons";
 import { invalidateApi } from "./query";
+import { router } from "./router";
 import { toast } from "./toast";
 
 // What the server answers to a deletion, unless the trash is switched off.
@@ -42,6 +43,7 @@ async function undo(entries: { id: number; title: string }[], shows: string[]) {
   const back: Restored[] = [];
   const missing: string[] = [];
   let reason = "";
+  let isHomeless = false; // and only the trash bin asks for a new place
   // The last one first: it may have been above the others.
   for (const { id, title } of [...entries].reverse()) {
     try {
@@ -49,11 +51,13 @@ async function undo(entries: { id: number; title: string }[], shows: string[]) {
     } catch (err) {
       missing.push(`“${title}”`);
       reason ||= reasonOf(err, "This could not be undone");
+      isHomeless ||= err instanceof ApiError && err.fields.includes("parent");
     }
   }
+  const open = { action: isHomeless ? { label: "Open", run: () => void router.navigate("/trash?kind=page") } : undefined };
   if (missing.length === 0) toast("ok", wordsFor(back.length === 1 ? "It is back" : "They are back", ...back));
-  else if (entries.length === 1) toast("err", reason);
-  else toast("err", `${wordsFor(`${back.length || "None"} of ${entries.length} came back.`, ...back)} ${andList(missing, 3)}: ${reason}`);
+  else if (entries.length === 1) toast("err", reason, open);
+  else toast("err", `${wordsFor(`${back.length || "None"} of ${entries.length} came back.`, ...back)} ${andList(missing, 3)}: ${reason}`, open);
   await invalidateApi("/trash", ...shows);
 }
 

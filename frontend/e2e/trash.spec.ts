@@ -17,7 +17,7 @@ test("a deleted page comes back with Undo, together with the pages below it", as
   await expect(page.getByText("0 pages")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Harbour" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByText("Undo", { exact: true }).click(); // and not the one of the editor, which has only an icon
   await expect(page.getByText("It is back")).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Harbour" })).toContainText("Published");
   expect(await cms.field(below, "title")).toBe("Lighthouse");
@@ -82,6 +82,22 @@ test("a page whose parent is gone gets a new place", async ({ page, cms }) => {
   await expect(dialog).toHaveCount(0);
   const { crumbs } = await cms.send("GET", child);
   expect(crumbs.map((c: { label: string }) => c.label)).toEqual(["Pages", "Home", "New section", "Orphan"]);
+});
+
+test("Undo leads to the trash bin when the place of a page is gone", async ({ page, cms }) => {
+  const section = await cms.page({ title: "Old section" }, "2");
+  const child = await cms.page({ title: "Orphan" }, String(idOf(section)));
+  await page.goto(`.${child}`);
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
+  const undo = page.getByText("Undo", { exact: true });
+  await expect(undo).toBeVisible();
+  await cms.send("DELETE", section);
+  await undo.click();
+  await expect(page.getByText("The place where it was is gone. Choose a new one in the trash bin.")).toBeVisible();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByRole("button", { name: "Restore Orphan" }).click();
+  await expect(page.getByRole("dialog", { name: "Where should “Orphan” go?" })).toBeVisible();
 });
 
 test("Undo brings back what it can, and says what is not as before", async ({ page, cms }) => {

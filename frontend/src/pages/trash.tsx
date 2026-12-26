@@ -57,7 +57,7 @@ function Trash({ trashDays }: { trashDays: number }) {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const kind = params.get("kind") ?? EVERY;
-  const list = useSearchList<TrashData>("/trash", "the trash", { filters: kind === EVERY ? {} : { kind }, staleTime: 0 });
+  const list = useSearchList<TrashData>("/trash", "the trash bin", { filters: kind === EVERY ? {} : { kind }, staleTime: 0 });
   const { data, failure, q } = list;
   const [busy, setBusy] = useState(0);
   const [homeless, setHomeless] = useState<TrashRow | null>(null);

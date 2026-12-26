@@ -81,7 +81,7 @@ type Restored struct {
 	Missed []Schedule
 }
 
-var errPlaceGone = refusal.On("parent", "The place where it was is gone. Choose a new one.")
+var errPlaceGone = refusal.On("parent", "The place where it was is gone. Choose a new one in the trash bin.")
 
 // RestorePage brings a page and everything below it back from the trash bin, under the old IDs.
 // trashed is the ID of the entry there. The page goes to where it was, or below another page

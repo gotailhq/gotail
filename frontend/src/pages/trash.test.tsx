@@ -96,6 +96,12 @@ describe("the trash", () => {
     expect(await screen.findByText("1 of the 2 things in it will be gone. The others were published, and your group may not take pages offline. This cannot be undone.")).toBeInTheDocument();
   });
 
+  it("is called a trash bin also when it does not load", async () => {
+    answer("get", "/trash", () => HttpResponse.error());
+    await openAdmin("/trash", superuser, withTrash);
+    expect(await screen.findByText(/Failed to load the trash bin/)).toBeInTheDocument();
+  });
+
   it("is not there when it is switched off", async () => {
     await openAdmin("/trash", superuser, { trash_days: 0 });
     expect(await screen.findByText("We could not find this page")).toBeInTheDocument();
@@ -135,6 +141,19 @@ describe("a deletion", () => {
     expect(await screen.findByText("It is back")).toBeInTheDocument();
     expect(sent).toHaveLength(1);
     await waitFor(() => expect(screen.queryByText("Document deleted")).not.toBeInTheDocument());
+  });
+
+  it("leads to the trash bin when it needs a new place", async () => {
+    answer("delete", "/documents/7", { trashed: 11 });
+    answer("post", "/trash/11/restore", { error: "The place where it was is gone. Choose a new one in the trash bin.", fields: ["parent"] }, 400);
+    answer("get", "/trash", trash(ferry));
+    const { user, question } = await ask(withTrash);
+    await user.click(within(question).getByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("The place where it was is gone. Choose a new one in the trash bin.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("button", { name: "Restore The ferry" })).toBeInTheDocument();
+    expect(currentPath()).toBe("/trash");
   });
 
   it("offers no undo without a trash", async () => {
