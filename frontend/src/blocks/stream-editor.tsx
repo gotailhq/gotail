@@ -96,9 +96,14 @@ export function StreamEditor({
     const uid = ++uidCounter.current;
     sorting.remember();
     send([...known.items, { type: view.type, value: initialBlockValue(view) }], [...uids, uid]);
-    requestAnimationFrame(() => {
-      sorting.items.get(uid)?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select")?.focus();
-    });
+    const before = document.activeElement;
+    const focus = () => {
+      const card = sorting.items.get(uid);
+      const field = card?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select");
+      if (field) field.focus();
+      else if (card?.querySelector(".animate-pulse") && document.activeElement === before) requestAnimationFrame(focus); // its editor is loading
+    };
+    requestAnimationFrame(focus);
   };
 
   const removeAt = (uid: number) => {

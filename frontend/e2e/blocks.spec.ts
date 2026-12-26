@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { editor, expect, parts, saveDraft, test, type CMS } from "./site";
+import { editor, expect, holdAnswers, parts, saveDraft, test, type CMS } from "./site";
 
 const char = (value: string) => ({ type: "char", value });
 const cards = (page: Page) => page.locator("[data-block-card]");
@@ -139,4 +139,21 @@ test("a block is out of the form the moment it is removed", async ({ page, cms }
   await cards(page).first().getByRole("button", { name: "Remove block" }).evaluate((el: HTMLElement) => el.click());
   await saveDraft(page);
   expect(await values(cms, path)).toEqual(["two"]);
+});
+
+test("a new text can be written in at once, also when its editor is still loading", async ({ page, cms }) => {
+  const path = await cms.page();
+  const go = await holdAnswers(page, "**/editor.js");
+  await page.goto(`.${path}`);
+  await page.getByRole("button", { name: /^Char/ }).click();
+  await page.getByRole("option", { name: "Rich Text", exact: true }).click();
+  await page.getByRole("button", { name: "Add block" }).click();
+  await expect(cards(page)).toHaveCount(1);
+  await expect(editor(page)).toHaveCount(0);
+  go();
+  const text = cards(page).getByRole("textbox", { name: "Rich Text" });
+  await expect(text).toBeFocused();
+  await page.keyboard.type("Hello there");
+  await expect(text).toHaveText("Hello there");
+  await expect(cards(page)).toHaveCount(1);
 });
