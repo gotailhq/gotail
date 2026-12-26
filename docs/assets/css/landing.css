@@ -41,7 +41,6 @@
   border: 4px solid var(--navy); border-radius: 1rem; background: var(--white);
 }
 .command code { flex: 1; min-width: 0; padding: .8rem .2rem .8rem 1rem; font: 500 max(15px, .9375rem)/1.3 var(--code); white-space: nowrap; }
-.command code:last-child { padding-right: 1rem; }
 
 .copy { flex: none; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; color: inherit; }
 .copy::before { content: ""; grid-area: 1 / 1; width: 36px; height: 36px; border-radius: 8px; }
@@ -50,6 +49,7 @@
 .copy:hover::before { background: var(--pale); }
 .copy:focus-visible { outline: 0; }
 .copy:focus-visible::before { outline: 3px solid var(--blue); }
+@media (scripting: none) { .copy { visibility: hidden; } }
 
 .code { position: relative; border: 5px solid var(--bright); border-radius: 1.1rem; background: var(--deepest); color: var(--white); }
 .code pre { overflow-x: auto; padding: 1rem 1.4rem 1.1rem; border-radius: 1rem; font: 500 max(15px, .9375rem)/1.75 var(--code); tab-size: 4; scrollbar-width: thin; scrollbar-color: var(--sky) transparent; }

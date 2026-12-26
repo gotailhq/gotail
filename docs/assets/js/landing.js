@@ -91,7 +91,7 @@ const rooms = $$("[data-room]");
 const asked = new URLSearchParams(location.search).get("scroll");
 const free = () => asked === "free" || !wide.matches || calm.matches;
 
-let stops = [];                   // for each room the first and the last position in which it rests; two only if it is taller than the window
+let stops = rooms.map(() => [0, 0]);      // for each room the first and the last position in which it rests; two only if it is taller than the window
 let place = { room: 0, part: 0 }; // where one is: in which room, and how many of its heights below its stop
 let flight = null, soft = null;   // a glide, and where the soft scrolling in a tall room goes
 let expected = null;              // where we have scrolled to; if the page is somewhere else, somebody else has scrolled
@@ -387,9 +387,9 @@ calm.addEventListener("change", listen); wide.addEventListener("change", listen)
 addEventListener("touchstart", halt, { passive: true });
 addEventListener("pointerdown", (e) => e.clientX >= root.clientWidth && halt());      // on the scroll bar
 
-measure(); where(); listen();
+listen();
+// For the first time right after the browser has laid out the page. Asked before that, it would have to do so at once.
 new ResizeObserver(() => { if (!flight) { measure(); where(); } }).observe(document.body);
-addEventListener("load", () => { measure(); where(); });
 
 /* So that the first glide into a room is as smooth as the second, everything is prepared while the page rests. The pictures of
    the rooms below are fetched, unpacked and copied one after the other. Then every room stands behind the present one for a
@@ -420,9 +420,7 @@ addEventListener("load", () => (free() ? setTimeout(weigh, 1500) : woken.then(()
 
 /* 2  Copy buttons ---------------------------------------------------------- */
 
-const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const COPY = icon("M9 9V5.5A1.5 1.5 0 0 1 10.5 4h8A1.5 1.5 0 0 1 20 5.5v8a1.5 1.5 0 0 1-1.5 1.5H15M5.5 9h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 18.5v-8A1.5 1.5 0 0 1 5.5 9z");
-const DONE = icon("M5 12.5 10 17.5 19 7");
+const DONE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg>';
 
 async function copy(text) {
   try {
@@ -437,15 +435,14 @@ async function copy(text) {
   }
 }
 
-for (const box of $$(".command, .code")) {
-  const button = Object.assign(document.createElement("button"), { type: "button", className: "copy", innerHTML: COPY, ariaLabel: "Copy" });
+for (const button of $$(".copy")) {
+  const icon = button.innerHTML;
   button.addEventListener("click", async () => {
-    await copy($("code", box).textContent);
+    await copy($("code", button.parentElement).textContent);
     button.innerHTML = DONE;
     button.ariaLabel = "Copied";
-    setTimeout(() => { button.innerHTML = COPY; button.ariaLabel = "Copy"; }, 1800);
+    setTimeout(() => { button.innerHTML = icon; button.ariaLabel = "Copy"; }, 1800);
   });
-  box.append(button);
 }
 
 
@@ -640,9 +637,10 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
   // t.at goes from 0, drawn back into its line, to 1, grown into its field. All in px of the drawing.
   function draw() {
     if (!drawn.matches) return;
+    for (const t of threads) t.group.style.display = t.at ? "" : "none";
+    if (!threads.some((t) => t.at)) return;
     const box = svg.getBoundingClientRect(), u = box.width / 1440, x0 = (sheet.getBoundingClientRect().right - box.left) / u - 8, x1 = (paper.getBoundingClientRect().left - box.left) / u + 14, bend = (x1 - x0) * .55;
     for (const t of threads) {
-      t.group.style.display = t.at ? "" : "none";
       if (!t.at) continue;
       const line = t.element.getBoundingClientRect(), field = t.field.getBoundingClientRect(), y0 = (line.top + line.height / 2 - box.top) / u, y1 = (field.top + 10.5 * field.width / 433 - box.top) / u;
       const s = t.at * t.at * (3 - 2 * t.at), a = [x0, y0], b = [x0 + bend, y0], c = [x1 - bend, y1], d = [x1, y1];
@@ -692,7 +690,7 @@ look(); drawn.addEventListener("change", look); calm.addEventListener("change", 
     if (t.input) t.input.addEventListener("change", () => { light(t); grow(); setTimeout(freeze, 900, $(".paper__empty", paper)); });
     else t.element.addEventListener("click", () => light(t));
   }
-  new ResizeObserver(draw).observe(hall); addEventListener("load", draw); document.fonts.ready.then(draw);
+  new ResizeObserver(draw).observe(hall); addEventListener("load", draw); document.fonts.addEventListener("loadingdone", draw);
 
   // The first time somebody comes in, the roots grow one after the other.
   const mine = rooms.indexOf(hall);

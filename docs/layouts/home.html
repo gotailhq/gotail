@@ -1,3 +1,4 @@
+{{- $copy := `<button type="button" class="copy" aria-label="Copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9V5.5A1.5 1.5 0 0 1 10.5 4h8A1.5 1.5 0 0 1 20 5.5v8a1.5 1.5 0 0 1-1.5 1.5H15M5.5 9h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 18.5v-8A1.5 1.5 0 0 1 5.5 9z"/></svg></button>` | safeHTML -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -31,7 +32,7 @@
 <p>A content management system, made for both <b class="marked">developers</b> who want it fast and <b class="marked marked--pink">editors</b> who need it simple.</p>
 <div class="start">
 <a class="button" href="#start">Get started</a>
-<div class="command"><code>go install gotail.org/<wbr>cmd/<wbr>gotail@latest</code></div>
+<div class="command"><code>go install gotail.org/<wbr>cmd/<wbr>gotail@latest</code>{{ $copy }}</div>
 </div>
 </div>
 </header>
@@ -194,7 +195,7 @@
 <span class="k">gotail</span> init mysite --site-name "My site"
 <span class="k">cd</span> mysite
 <span class="k">go</span> mod tidy
-<span class="k">go</span> run .</code></pre></div>
+<span class="k">go</span> run .</code></pre>{{ $copy }}</div>
 <p>The first start prints a one-time link. Open it and create your account. <a href="{{ relref . "/start" }}">Step by step</a></p>
 </div>
 <svg class="thing thing--lantern" viewBox="0 0 176 212" aria-hidden="true"><circle cx="88" cy="124" r="88" fill="#0a3f9c"/><path d="M88 0V62" stroke="#001f52" stroke-width="5"/><g transform="translate(53 64)">{{ partial "burrow/lantern.html" . }}</g></svg>

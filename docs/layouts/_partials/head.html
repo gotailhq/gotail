@@ -24,6 +24,6 @@ addresses, because it asks for each package. It reads the head like XML, so this
 {{- if .IsHome }}{{ $css = $css | append (resources.Get "css/landing.css") }}{{ else }}{{ range resources.Match "css/docs/*.css" }}{{ $css = $css | append . }}{{ end }}{{ end -}}
 {{- with $css | resources.Concat (printf "css/%s.css" $name) | minify | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}">
 {{ end }}
-{{- if .IsHome }}{{ with resources.Get "css/landing-motion.css" | minify | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}" id="movements" media="(prefers-reduced-motion: no-preference)">
+{{- if .IsHome }}{{ with resources.Get "css/landing-motion.css" | minify | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}" id="movements" media="not all">
 {{ end }}{{ end -}}
 {{- with resources.Get (printf "js/%s.js" $name) | js.Build (dict "minify" hugo.IsProduction) | fingerprint }}<script src="{{ .RelPermalink }}" defer></script>{{ end }}
