@@ -38,7 +38,7 @@ func TestDatabaseThatIsAwayForAMoment(t *testing.T) {
 		if !strings.Contains(log.String(), table) {
 			t.Errorf("the log does not say what is wrong: %s", &log)
 		}
-		if table == "users" {
+		if table == "gotail_users" {
 			if w, out := doJSON(t, env, "POST", "/admin/api/setup", "", map[string]string{"token": "setup"}); w.Code != http.StatusServiceUnavailable {
 				t.Errorf("setup without accounts: %d %v", w.Code, out)
 			}
