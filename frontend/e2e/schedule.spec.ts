@@ -30,7 +30,7 @@ test("a page is published later, and an edit cancels that until it is scheduled 
   await expect(dialog).toContainText(/in \d+ years/);
   await dialog.getByRole("button", { name: "Publish later" }).click();
   await expect(banner(page)).toContainText(/Goes live in \d+ years/);
-  await expect(banner(page)).toContainText(/Sunday,? 3 July 2095 at 09:30\. You set this just now\. An edit cancels it\./);
+  await expect(banner(page)).toContainText(/Sunday,? 3 July 2095 at 09:30\. You set this just now, .*\. An edit cancels it\./);
   await expect(dialog).toHaveCount(0);
   expect((await scheduleOf(cms, path)).at).toBe("2095-07-03T07:30:00Z");
   expect(await cms.field(path, "headline")).toBe("Lights on the pier");
@@ -105,7 +105,7 @@ test("somebody else sees at once that a page is scheduled, and whose edit has ca
 
   await cms.send("POST", `${path}/schedule`, { at: "2095-01-03T08:00:00Z" });
   await editor.reload();
-  await expect(banner(editor)).toContainText("Ada Admin set this just now. An edit cancels it.");
+  await expect(banner(editor)).toContainText(/Ada Admin set this just now, .*\. An edit cancels it\./);
   await expect(banner(editor).getByRole("button")).toHaveCount(0);
 
   const title = await cms.field(path, "title");

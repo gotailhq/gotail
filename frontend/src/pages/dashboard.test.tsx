@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { openAdmin } from "../../test/admin";
+import { openAdmin, seen } from "../../test/admin";
 import { answer, signedIn, superuser } from "../../test/server";
 import { App } from "../app";
 import { router } from "../router";
@@ -25,7 +25,7 @@ it("has the same labels for a page as the list", async () => {
   answer("get", "/dashboard", { edited: [row(7, { review: "waiting" }), row(8, { review: "rejected" })] });
   await openAdmin("/");
   const rows = within(await screen.findByRole("table", { name: "Recently edited pages" })).getAllByRole("row").slice(1);
-  expect(rows.map((r) => r.textContent)).toEqual(["Page 7PublishedWaiting for reviewAda Marshjust now", "Page 8PublishedSent backAda Marshjust now"]);
+  expect(rows.map(seen)).toEqual(["Page 7PublishedWaiting for reviewAda Marshjust now", "Page 8PublishedSent backAda Marshjust now"]);
 });
 
 it("shows only what the account may see", async () => {

@@ -258,9 +258,16 @@ export function Gliding({ children }: { children: ReactNode }) {
   );
 }
 
-// When says how long ago something was, or how long it takes until something that is planned. The time is in its tooltip.
+// When says how long ago something was, or how long it takes until something that is planned. The time is in its tooltip,
+// which a screen reader does not say. Beside what is planned it stands anyway.
 export function When({ at = "", isPlanned }: { at?: string; isPlanned?: boolean }) {
-  return <span className="whitespace-nowrap" title={formatDateTime(at)}>{useClock(() => relativeTime(at, isPlanned))}</span>;
+  const [words, time] = [useClock(() => relativeTime(at, isPlanned)), formatDateTime(at)];
+  return (
+    <span className="whitespace-nowrap" title={time}>
+      {words}
+      {!isPlanned && <span className="sr-only">, {time}</span>}
+    </span>
+  );
 }
 
 export type Thumb = Pick<MediaImage, "file_url" | "thumb_url" | "position">;

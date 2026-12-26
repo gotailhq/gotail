@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { currentPath, openAdmin } from "../../test/admin";
+import { currentPath, openAdmin, seen } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
 import { formatDateTime } from "../format";
 
@@ -21,7 +21,7 @@ describe("the trash", () => {
     const user = await openAdmin("/trash", superuser, withTrash);
     await screen.findByText("The ferry");
     const rows = screen.getAllByRole("row").slice(1);
-    expect(rows.map((row) => row.textContent)).toEqual(["QuayImageyesterday—29 daysRestore", "The ferrywith 2 pages below itStory2 days agoAda Marsh28 daysRestore"]);
+    expect(rows.map(seen)).toEqual(["QuayImageyesterday—29 daysRestore", "The ferrywith 2 pages below itStory2 days agoAda Marsh28 daysRestore"]);
 
     await user.click(screen.getByRole("button", { name: /Kind/ }));
     await user.click(await screen.findByRole("option", { name: "Images" }));

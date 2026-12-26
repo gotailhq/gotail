@@ -124,7 +124,7 @@ it("publishes later, with the edits that were not saved yet", async () => {
 
   await waitFor(() => expect(sent).toEqual([{ query: "?version=2", body: { at: momentOf(last.at) } }]));
   await waitFor(() => expect(banner()).toHaveTextContent(/^Goes live in \d+ (hours|days)/));
-  expect(banner()).toHaveTextContent(`${formatMoment(momentOf(last.at))}. You set this just now. An edit cancels it.`);
+  expect(banner()).toHaveTextContent(new RegExp(`${formatMoment(momentOf(last.at))}. You set this just now, .*\\. An edit cancels it.`));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -274,7 +274,7 @@ it("cancels the schedule", async () => {
     return {};
   });
   const user = await openAdmin("/pages/5");
-  expect(await screen.findByRole("region", { name: "Schedule" })).toHaveTextContent("Yann set this just now. An edit cancels it.");
+  expect(await screen.findByRole("region", { name: "Schedule" })).toHaveTextContent(/Yann set this just now, .*\. An edit cancels it\./);
   await user.click(screen.getByRole("button", { name: "Cancel schedule" }));
   await waitFor(() => expect(banner()).not.toBeInTheDocument());
   expect(screen.getByText("Schedule cancelled")).toBeInTheDocument();
@@ -386,7 +386,7 @@ it("stays above the form at its time, and says when the page has gone live", asy
   page = news({ live: true, url: "/news", link: "/news", published: new Date().toISOString() });
   await act(() => invalidateApi("/pages/5"));
   await waitFor(() => expect(banner()).toHaveTextContent("Went live just now"));
-  expect(banner()).toHaveTextContent(`${formatMoment(at)}. Yann set this just now. Visitors see it now.`);
+  expect(banner()).toHaveTextContent(new RegExp(`${formatMoment(at)}. Yann set this just now, .*\\. Visitors see it now.`));
   expect(screen.getByText("The page is live now.")).toHaveRole("status");
   expect(within(banner()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["View page"]);
 
