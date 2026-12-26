@@ -61,6 +61,18 @@ it("the search for a page says where each of them is", async () => {
   expect(screen.getByText("Home › Museum")).toBeInTheDocument();
 });
 
+it("a search that finds nothing does not say that there is nothing at all", async () => {
+  answer("get", "/media", { images: [], total: 0 });
+  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/pages", { rows: [], total: 0 });
+  answer("get", "/snippets/authors", ({ query }) => (query.includes("q=x") ? { rows: [], total: 0 } : { rows: [{ id: 7, cells: ["Ada"] }], total: 1 }));
+  await openPage();
+  await userEvent.click(await screen.findByRole("button", { name: "Change snippet" }));
+  await userEvent.type(await screen.findByRole("searchbox", { name: "Search snippets" }), "x");
+  expect(await screen.findByText("No snippets match “x”.")).toBeInTheDocument();
+  expect(screen.queryByText("No snippets of this type yet.")).not.toBeInTheDocument();
+});
+
 it("the same file can be chosen again after an upload, and after a refusal", async () => {
   let refused = false;
   const real = window.fetch;

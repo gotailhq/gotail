@@ -341,7 +341,7 @@ export function ChooseModal<T>({
                       : q
                         ? `No ${noun}s match “${q}”.`
                         : `No ${noun}s yet.`}
-                    {emptyHint}
+                    {!q && emptyHint}
                   </div>
                 ) : browse ? (
                   <div className="max-h-[420px] overflow-y-auto pr-1">
