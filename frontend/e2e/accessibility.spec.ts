@@ -1,6 +1,6 @@
 // Every screen for people who see little or nothing, as far as a program can tell: names, headings, colours, sizes.
 import type { Locator } from "@playwright/test";
-import { barriers, expect, parts, test } from "./site";
+import { barriers, expect, parts, saveDraft, test } from "./site";
 
 for (const [device, width, theme] of [["a computer", 1280, "light"], ["a phone", 390, "dark"]] as const) {
   test(`every screen is open to all, on ${device} in the ${theme} theme`, async ({ page, cms }) => {
@@ -97,6 +97,18 @@ test.describe("in a low window", () => {
     await page.goto("./users/1");
     await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
   });
+});
+
+test("a message does not lie on a question that has no room beside it", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 700, height: 500 });
+  await page.goto(`.${await cms.page()}`);
+  await page.getByRole("textbox", { name: /^Headline/ }).fill("New");
+  await saveDraft(page);
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await page.getByRole("menuitem", { name: /Publish later/ }).click();
+  await expect(page.getByRole("dialog", { name: "Publish later" })).toBeVisible();
+  const levels = await page.evaluate(() => [".toast-region", ".modal__backdrop"].map((name) => Number(getComputedStyle(document.querySelector(name)!).zIndex)));
+  expect(levels[0]).toBeLessThan(levels[1]);
 });
 
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
