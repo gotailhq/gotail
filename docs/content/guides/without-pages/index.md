@@ -172,6 +172,8 @@ The router that you have can go on as before, with GoTail in front of it. That w
 app.Mux().Handle("/", router)
 ```
 
+GoTail adds the headers `X-Content-Type-Options`, `Referrer-Policy` and `X-Frame-Options: DENY` to every answer. If another website shows one of your pages in a frame, remove the last one there: `w.Header().Del("X-Frame-Options")`.
+
 Or the other way round, when your router has to stay in front:
 
 ```go
