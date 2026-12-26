@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"gotail.org/internal/logs"
+	"gotail.org/internal/together"
 )
 
 // PreviewLife is how long the link to a preview works after the last edit, or after it was
@@ -248,9 +249,29 @@ func PreviewAsked(from *url.URL) (contentType, token string, ok bool) {
 
 type previewing struct{} // the key of a context that belongs to a preview
 
-// InPreview is ctx for a page that somebody only looks at while it is edited.
-func InPreview(ctx context.Context) context.Context {
-	return context.WithValue(ctx, previewing{}, true)
+type previewOf struct{ page PageInterface } // what is there
+
+// InPreview is ctx for p, which somebody only looks at while it is edited, or for whatever goes
+// with it when p is nil.
+func InPreview(ctx context.Context, p PageInterface) context.Context {
+	return context.WithValue(ctx, previewing{}, previewOf{p})
+}
+
+// previewAt is the page that ctx is a preview of, if that is the one at path: its template may ask
+// for it again, as {{.Home.Imprint}} does on the front page.
+func previewAt(ctx context.Context, path Path) PageInterface {
+	if ctx == nil {
+		return nil
+	}
+	shown, _ := ctx.Value(previewing{}).(previewOf)
+	if shown.page == nil || shown.page.GetBasePage().Path != path {
+		return nil
+	}
+	own := reflect.New(reflect.TypeOf(shown.page).Elem())
+	together.Copy(own.Elem(), reflect.ValueOf(shown.page).Elem())
+	p := own.Interface().(PageInterface)
+	showOn(ctx, []PageInterface{p})
+	return p
 }
 
 func IsPreview(ctx context.Context) bool { return ctx.Value(previewing{}) != nil }

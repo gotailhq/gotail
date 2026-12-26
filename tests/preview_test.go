@@ -225,6 +225,35 @@ func TestPreviewOfAPageOnAnotherSite(t *testing.T) {
 	}
 }
 
+// The imprint in the footer is a field of the front page, and its editor wants to see the new one.
+func TestPreviewOfAPageThatShowsItself(t *testing.T) {
+	p := newPreviewed(t, gotail.Config{BaseURL: "https://main.test"}, &section{})
+	template := `{{.Title}}:{{range .Children}} {{.Title}} in {{.Parent.Title}}{{end}}; {{.Home.Title}}, {{.Home.Intro}}{{range .Home.Children}}, {{.Title}}{{end}}`
+	if err := os.WriteFile("templates/section.html", []byte(template), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.publish(p.home, "port", &section{})
+	link := p.types(p.home.ID, map[string]string{"title": "Harbour", "intro": "Printed on the quay"})
+	p.wantPreview(link, "Harbour: PORT in Harbour; Harbour, Printed on the quay, PORT")
+	if w := p.get("GET", "/"); w.Body.String() != "Home: PORT in Home; Home, , PORT" {
+		t.Errorf("during the preview visitors get %d %s", w.Code, w.Body)
+	}
+
+	root, err := p.Pages().EnsureAbstractRoot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	blog := &section{Intro: "Printed at sea"}
+	blog.Title, blog.Slug = "Blog", "blog"
+	if err := p.Pages().CreatePage(context.Background(), root, blog); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Pages().CreateSite(context.Background(), &page.Site{Hostname: "blog.test", RootPageID: blog.ID}); err != nil {
+		t.Fatal(err)
+	}
+	p.wantPreview(p.types(blog.ID, nil), "Blog:; Blog, Printed at sea")
+}
+
 // dispatch is a page type for a front end of the project's own.
 type dispatch struct {
 	page.BasePage `gorm:"embedded"`

@@ -58,6 +58,10 @@ func (p BasePage) livePagesAt(around func(root, path Path) []Path) ([]PageInterf
 	}
 	var pages []PageInterface
 	for _, path := range wanted {
+		if page := previewAt(p.ctx, path); page != nil {
+			pages = append(pages, page)
+			continue
+		}
 		page, err := shownPage(p.ctx, path, others, func(paths []Path) (map[Path]PageInterface, error) {
 			found, err := livePages(func(q *gorm.DB) *gorm.DB { return q.Where("path IN ?", paths) })
 			at := make(map[Path]PageInterface, len(found))

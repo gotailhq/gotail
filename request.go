@@ -94,9 +94,9 @@ func (r *Request) Preview(into page.PageInterface) error {
 	if reflect.TypeOf(found) != reflect.TypeOf(into) {
 		return fmt.Errorf("gotail: Preview needs a %T for %s, and got a %T", found, contentType, into)
 	}
-	shown := page.InPreview(page.Showing(context.Background(), found.GetBasePage().ID))
+	shown := page.InPreview(page.Showing(context.Background(), found.GetBasePage().ID), found)
 	streamfield.Bind(visit{r}.In(shown), found)
-	r.http = r.http.WithContext(page.InPreview(r.http.Context()))
+	r.http = r.http.WithContext(page.InPreview(r.http.Context(), nil))
 	reflect.ValueOf(into).Elem().Set(reflect.ValueOf(found).Elem())
 	return nil
 }

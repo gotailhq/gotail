@@ -164,7 +164,7 @@ func (typeReader) bind(db *gorm.DB) {
 	ctx := context.WithoutCancel(stmt.Context)
 	var shown *preview
 	if kept, ok := db.Get(keptContent); ok {
-		shown, ctx = kept.(*preview), InPreview(ctx)
+		shown, ctx = kept.(*preview), InPreview(ctx, nil)
 	}
 	var paths []Path
 	for row := range rowsOf(stmt) {

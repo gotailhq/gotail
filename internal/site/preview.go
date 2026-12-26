@@ -77,7 +77,7 @@ type previewNote struct {
 
 // servePreview answers a link to a preview, unless the page has no template.
 func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, contentType, token string) (answered bool) {
-	r = r.WithContext(page.InPreview(r.Context()))
+	r = r.WithContext(page.InPreview(r.Context(), nil))
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		h.writeNote(w, http.StatusMethodNotAllowed, previewNote{
@@ -112,7 +112,7 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, contentTy
 		site, _ = h.site(r)
 	}
 	visit := h.visit(r, site)
-	streamfield.Bind(visit.In(page.InPreview(page.Showing(context.Background(), base.ID))), p)
+	streamfield.Bind(visit.In(page.InPreview(page.Showing(context.Background(), base.ID), p)), p)
 	h.writeAnswer(shown, r, site, p, visit, visit.Answer(p, http.MethodGet))
 	shown.WriteHeader(http.StatusOK) // a handler may have written nothing
 	if shown.leadsTo != "" {
