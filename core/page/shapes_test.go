@@ -196,20 +196,27 @@ func (shapeAfter) AllowedParentTypes() []string  { return nil }
 func (shapeAfter) AllowedChildTypes() []string   { return nil }
 func (shapeAfter) TemplatePath() string          { return "" }
 
-func TestTheViewHasThePagesOlderThanItsFields(t *testing.T) {
+// newVersions gives a store, and a function that starts a version of the project with another type.
+func newVersions(t *testing.T) (s *page.Store, root *page.BasePage, start func(page.PageInterface)) {
+	t.Helper()
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{}, &trash.Entry{})
-	s := page.NewStore(db)
+	s = page.NewStore(db)
 	root, err := s.EnsureAbstractRoot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := func(proto page.PageInterface) {
+	return s, root, func(proto page.PageInterface) {
+		t.Helper()
 		page.ResetPageTypes()
 		page.RegisterPageType(proto)
 		if err := page.MigrateExtras(db); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestTheViewHasThePagesOlderThanItsFields(t *testing.T) {
+	s, root, start := newVersions(t)
 	start(&shapeBefore{})
 	for _, slug := range []string{"old", "gone"} {
 		p := &shapeBefore{}
@@ -225,8 +232,45 @@ func TestTheViewHasThePagesOlderThanItsFields(t *testing.T) {
 	}
 	start(&shapeAfter{})
 	var rows []shapeAfter
-	if err := db.Table(page.ViewName("shape.Later")).Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Title != "old" {
+	if err := s.DB().Table(page.ViewName("shape.Later")).Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Title != "old" {
 		t.Errorf("the view has %+v, %v", rows, err)
+	}
+}
+
+type shapeOther struct {
+	page.BasePage
+	Place string
+}
+
+func (shapeOther) ContentType() string          { return "shape.Later" }
+func (shapeOther) AllowedParentTypes() []string { return nil }
+func (shapeOther) AllowedChildTypes() []string  { return nil }
+func (shapeOther) TemplatePath() string         { return "" }
+
+// While servers get a new version one after the other, two versions read the same pages.
+func TestTwoVersionsReadTheirFieldsAtTheSameTime(t *testing.T) {
+	s, root, start := newVersions(t)
+	start(&shapeAfter{})
+	p := &shapeAfter{Intro: "in"}
+	p.Title, p.Slug = "Old", "old"
+	if err := s.CreatePage(context.Background(), root, p); err != nil {
+		t.Fatal(err)
+	}
+	// PostgreSQL keeps ours as it is while one of the project reads it.
+	if err := s.DB().Exec("CREATE VIEW intros AS SELECT title, intro FROM " + page.ViewName("shape.Later")).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, next := range []page.PageInterface{&shapeOther{}, &shapeAfter{}} {
+		start(next)
+		var before shapeAfter
+		var after shapeOther
+		view := page.ViewName("shape.Later")
+		if err := s.DB().Table(view).First(&before).Error; err != nil || before.Intro != "in" {
+			t.Errorf("after the start of %T one version reads %q, %v", next, before.Intro, err)
+		}
+		if err := s.DB().Table(view).First(&after).Error; err != nil {
+			t.Errorf("after the start of %T the other version cannot read: %v", next, err)
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -311,7 +312,7 @@ func viewQuery(db *gorm.DB, contentType string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	extra, err := columnsOf(db, reflect.New(own.proto).Interface())
+	stored, err := storedColumns(db, own.table)
 	if err != nil {
 		return "", err
 	}
@@ -319,8 +320,9 @@ func viewQuery(db *gorm.DB, contentType string) (string, error) {
 	for _, c := range shared {
 		columns = append(columns, "p."+db.Statement.Quote(c))
 	}
-	for _, c := range extra {
-		if c != "base_id" { // the view has it as id
+	for _, c := range stored {
+		isC := func(other string) bool { return strings.EqualFold(c, other) }
+		if c != "base_id" && !slices.ContainsFunc(shared, isC) { // the view has it as id
 			columns = append(columns, "x."+db.Statement.Quote(c))
 		}
 	}
@@ -334,4 +336,17 @@ func columnsOf(db *gorm.DB, model any) ([]string, error) {
 		return nil, fmt.Errorf("page: reading the columns of %T: %w", model, err)
 	}
 	return stmt.Schema.DBNames, nil
+}
+
+// storedColumns lists the columns of a table, also those of fields that are gone here: another server may
+// still have a version of the type with them. In the order of the table every version wants the same view.
+func storedColumns(db *gorm.DB, table string) (columns []string, err error) {
+	query := "SELECT name FROM pragma_table_info(?) ORDER BY cid"
+	if db.Dialector.Name() == "postgres" {
+		query = "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_position"
+	}
+	if err := db.Raw(query, table).Scan(&columns).Error; err != nil {
+		return nil, fmt.Errorf("page: reading the columns of %s: %w", table, err)
+	}
+	return columns, nil
 }
