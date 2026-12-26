@@ -228,6 +228,49 @@ func TestABlockOnTwoSites(t *testing.T) {
 	}
 }
 
+// What all pages of a project have may be a struct in between, blocks included.
+type House struct {
+	page.BasePage `gorm:"embedded"`
+	Body          streamfield.Schema[longreadBody] `json:"body"`
+}
+
+type room struct {
+	House `gorm:"embedded"`
+	Aside *streamfield.Schema[longreadBody] `json:"aside"`
+}
+
+func (room) ContentType() string          { return "news.Room" }
+func (room) TemplatePath() string         { return "templates/room.html" }
+func (room) AllowedParentTypes() []string { return nil }
+func (room) AllowedChildTypes() []string  { return nil }
+
+type path struct{ newest }
+
+func (path) Type() string { return "path" }
+func (path) GetContext(request *gotail.Request) (any, error) {
+	return request.HTTP().URL.Path, nil
+}
+
+func TestTheBlocksOfAnEmbeddedStructGetTheRequest(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	streamfield.RegisterBlock(path{})
+	longreadBlocks = []streamfield.Block{path{}}
+	project := newProject(t, gotail.Config{}, map[string]string{"room.html": `{{.Body.HTML}}{{with .Aside}} {{.HTML}}{{end}}`, "blocks/path.html": `{{.}}`}, &room{})
+	attic := &room{}
+	if err := json.Unmarshal([]byte(`{"items":[{"type":"path","value":{}}]}`), &attic.Body); err != nil {
+		t.Fatal(err)
+	}
+	project.publish(project.home, "cellar", &room{House: House{Body: attic.Body}})
+	attic.Aside = &attic.Body
+	project.publish(project.home, "attic", attic)
+	for path, want := range map[string]string{"/attic": "/attic /attic", "/cellar": "/cellar"} {
+		if code, body := project.visit(path); code != 200 || body != want {
+			t.Errorf("%s gives %d %q, want %q", path, code, body, want)
+		}
+	}
+}
+
 // What only one site has is a field of its front page, and every page shows it, also this one.
 func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 	streamfield.ResetBlocks()

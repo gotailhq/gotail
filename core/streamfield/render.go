@@ -107,12 +107,15 @@ func Bind(ctx context.Context, v any) { bind(together.NewContent(ctx), reflect.V
 
 func bind(ctx context.Context, v reflect.Value) {
 	for i := range v.NumField() {
-		if f := v.Type().Field(i); !f.IsExported() {
+		f, field := v.Type().Field(i), reflect.Indirect(v.Field(i))
+		if !f.IsExported() || !field.IsValid() { // it is a nil pointer
 			continue
-		} else if s, ok := v.Field(i).Addr().Interface().(interface{ In(context.Context) }); ok {
+		}
+		if s, ok := field.Addr().Interface().(interface{ In(context.Context) }); ok {
 			s.In(ctx)
-		} else if f.Anonymous && f.Type.Kind() == reflect.Struct {
-			bind(ctx, v.Field(i))
+		}
+		if f.Anonymous && field.Kind() == reflect.Struct {
+			bind(ctx, field) // the method above may be only that of a page inside
 		}
 	}
 }
