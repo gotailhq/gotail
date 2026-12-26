@@ -145,6 +145,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 			"role":         account.Role,
 			"first_name":   account.FirstName,
 			"last_name":    account.LastName,
+			"time_zone":    account.TimeZone,
 			"permissions":  s.currentPermissions(sess),
 		},
 		"site_name":       s.SiteName,
@@ -157,7 +158,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 // accountOf returns the parts of the account that the session does not carry.
 func (s *Server) accountOf(userID uint) *auth.User {
 	u := auth.NewUser() // allocated from the registered model, not a hardcoded one
-	if err := lookup.First(s.DB.Select("role", "first_name", "last_name"), u, userID); err != nil {
+	if err := lookup.First(s.DB.Select("role", "first_name", "last_name", "time_zone"), u, userID); err != nil {
 		return &auth.User{}
 	}
 	return u.Base()

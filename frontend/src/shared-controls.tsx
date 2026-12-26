@@ -1,11 +1,17 @@
-// The number and date controls. DateControl's values have no time zone:
+// The controls for numbers, dates and time zones. DateControl's values have no zone:
 // "YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD" or "HH:mm".
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Calendar, DateField, DatePicker, Label, NumberField, Popover, RangeCalendar, TimeField } from "@heroui/react";
+import { Autocomplete, Button, Calendar, DateField, DatePicker, Description, Label, ListBox, ListLayout, NumberField, Popover, RangeCalendar, SearchField, TimeField, Virtualizer } from "@heroui/react";
 import { CalendarDate, CalendarDateTime, Time } from "@internationalized/date";
-import { DAY_RANGE_DAYS, dayRange, dayRangeLabel, endDay, localBounds, matchesPreset, pad2, presetLabel, startDay, type DayRange } from "./dayrange";
+import { boundsOf, DAY_RANGE_DAYS, dayRange, dayRangeLabel, endDay, matchesPreset, presetLabel, startDay, type DayRange } from "./dayrange";
+import { formatTime, slugify } from "./format";
+import { useClock } from "./hooks";
 import { CalendarIcon } from "./icons";
+import { MutedText } from "./ui";
+import { known, zone } from "./zone";
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
 
 // The year has four digits even while it is being typed: 2, 20, 202, 2026.
 const dayText = (d: { year: number; month: number; day: number }) => `${String(d.year).padStart(4, "0")}-${pad2(d.month)}-${pad2(d.day)}`;
@@ -27,6 +33,12 @@ function parseLocalTime(s: string): Time | null {
   if (!m) return null;
   return new Time(Number(m[1]), Number(m[2]));
 }
+
+// inZone lets a calendar mark the day that is today in the zone of the admin. By itself it takes that of the browser.
+const inZone = (calendar: ReactNode) => ({ state }: { state: { timeZone: string } }) => {
+  state.timeZone = zone() ?? state.timeZone;
+  return calendar;
+};
 
 // onChange gets null when the input is cleared. name labels a control without a label.
 export function NumberControl({
@@ -157,21 +169,25 @@ export function DateControl({
           </DateField.Group>
           <DatePicker.Popover className="flex flex-col gap-3">
             <Calendar.Root>
-              <Calendar.Header>
-                <Calendar.YearPickerTrigger>
-                  <Calendar.YearPickerTriggerHeading />
-                  <Calendar.YearPickerTriggerIndicator />
-                </Calendar.YearPickerTrigger>
-                <Calendar.NavButton slot="previous" />
-                <Calendar.NavButton slot="next" />
-              </Calendar.Header>
-              <Calendar.Grid>
-                <Calendar.GridHeader>{(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}</Calendar.GridHeader>
-                <Calendar.GridBody>{(date) => <Calendar.Cell date={date} />}</Calendar.GridBody>
-              </Calendar.Grid>
-              <Calendar.YearPickerGrid>
-                <Calendar.YearPickerGridBody>{({ year }) => <Calendar.YearPickerCell year={year} />}</Calendar.YearPickerGridBody>
-              </Calendar.YearPickerGrid>
+              {inZone(
+                <>
+                  <Calendar.Header>
+                    <Calendar.YearPickerTrigger>
+                      <Calendar.YearPickerTriggerHeading />
+                      <Calendar.YearPickerTriggerIndicator />
+                    </Calendar.YearPickerTrigger>
+                    <Calendar.NavButton slot="previous" />
+                    <Calendar.NavButton slot="next" />
+                  </Calendar.Header>
+                  <Calendar.Grid>
+                    <Calendar.GridHeader>{(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}</Calendar.GridHeader>
+                    <Calendar.GridBody>{(date) => <Calendar.Cell date={date} />}</Calendar.GridBody>
+                  </Calendar.Grid>
+                  <Calendar.YearPickerGrid>
+                    <Calendar.YearPickerGridBody>{({ year }) => <Calendar.YearPickerCell year={year} />}</Calendar.YearPickerGridBody>
+                  </Calendar.YearPickerGrid>
+                </>
+              )}
             </Calendar.Root>
             {hasTime && (
               <div className="flex items-center justify-between">
@@ -238,24 +254,100 @@ export function DateRangeControl({
           <RangeCalendar.Root
             value={start && end ? { start, end } : null}
             onChange={(range) => {
-              if (!range) return;
-              const first = new Date(range.start.year, range.start.month - 1, range.start.day);
-              const last = new Date(range.end.year, range.end.month - 1, range.end.day);
-              apply(localBounds(first, last));
+              if (range) apply(boundsOf(dayText(range.start), dayText(range.end)));
             }}
           >
-            <RangeCalendar.Header>
-              <RangeCalendar.NavButton slot="previous" />
-              <RangeCalendar.Heading />
-              <RangeCalendar.NavButton slot="next" />
-            </RangeCalendar.Header>
-            <RangeCalendar.Grid>
-              <RangeCalendar.GridHeader>{(day) => <RangeCalendar.HeaderCell>{day}</RangeCalendar.HeaderCell>}</RangeCalendar.GridHeader>
-              <RangeCalendar.GridBody>{(date) => <RangeCalendar.Cell date={date} />}</RangeCalendar.GridBody>
-            </RangeCalendar.Grid>
+            {inZone(
+              <>
+                <RangeCalendar.Header>
+                  <RangeCalendar.NavButton slot="previous" />
+                  <RangeCalendar.Heading />
+                  <RangeCalendar.NavButton slot="next" />
+                </RangeCalendar.Header>
+                <RangeCalendar.Grid>
+                  <RangeCalendar.GridHeader>{(day) => <RangeCalendar.HeaderCell>{day}</RangeCalendar.HeaderCell>}</RangeCalendar.GridHeader>
+                  <RangeCalendar.GridBody>{(date) => <RangeCalendar.Cell date={date} />}</RangeCalendar.GridBody>
+                </RangeCalendar.Grid>
+              </>
+            )}
           </RangeCalendar.Root>
         </div>
       </Popover.Content>
     </Popover>
+  );
+}
+
+// What Chrome still calls by an old name. Every browser knows the new ones, too.
+const RENAMED: Record<string, string> = {
+  "Africa/Asmera": "Africa/Asmara",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "America/Catamarca": "America/Argentina/Catamarca",
+  "America/Coral_Harbour": "America/Atikokan",
+  "America/Cordoba": "America/Argentina/Cordoba",
+  "America/Godthab": "America/Nuuk",
+  "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Jujuy": "America/Argentina/Jujuy",
+  "America/Louisville": "America/Kentucky/Louisville",
+  "America/Mendoza": "America/Argentina/Mendoza",
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "Europe/Kiev": "Europe/Kyiv",
+  "Pacific/Enderbury": "Pacific/Kanton",
+  "Pacific/Ponape": "Pacific/Pohnpei",
+  "Pacific/Truk": "Pacific/Chuuk",
+};
+
+const renamed = (name: string) => RENAMED[name] ?? name;
+const readable = (name: string) => name.replaceAll("_", " ");
+
+// Those that begin with "Etc" count the wrong way round: Etc/GMT+2 is two hours behind.
+const zoneNames = () => [...new Set(Intl.supportedValuesOf("timeZone").map(renamed)), "UTC"].filter((name) => !name.startsWith("Etc/"));
+
+// ZoneControl chooses a time zone, or "" for that of the browser.
+export function ZoneControl({ value, onChange, label }: { value: string; onChange: (name: string) => void; label: ReactNode }) {
+  const [names] = useState(() => [...new Set([...zoneNames(), value])].filter(Boolean).sort());
+  const own = readable(renamed(new Intl.DateTimeFormat().resolvedOptions().timeZone));
+  const time = useClock(() => formatTime(new Date(), known(value)));
+  // "new york" finds "America/New York", and so does "york america". An old name finds the new one.
+  const matches = (text: string, typed: string) => {
+    const old = Object.keys(RENAMED).filter((name) => readable(RENAMED[name]) === text);
+    const names = slugify([text, ...old].join(" "));
+    return slugify(typed).split("-").every((word) => names.includes(word));
+  };
+  const options = [{ id: "", text: `Like the browser (${own})` }, ...names.map((name) => ({ id: name, text: readable(name) }))];
+  return (
+    <Autocomplete className="w-full" value={value} onChange={(name) => onChange(String(name ?? ""))}>
+      {label}
+      <Autocomplete.Trigger>
+        <Autocomplete.Value />
+        <Autocomplete.Indicator />
+      </Autocomplete.Trigger>
+      <Autocomplete.Popover>
+        <Autocomplete.Filter filter={matches}>
+          {/* With a finger the keyboard of the phone would cover the list. */}
+          <SearchField autoFocus={!matchMedia("(pointer: coarse)").matches} aria-label="Search for a time zone" variant="secondary">
+            <SearchField.Group>
+              <SearchField.SearchIcon />
+              <SearchField.Input placeholder="City or region" />
+              <SearchField.ClearButton />
+            </SearchField.Group>
+          </SearchField>
+          <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 36 }}>
+            <ListBox className="h-64 overflow-y-auto" items={options} renderEmptyState={() => <MutedText className="block p-3">There is no such time zone.</MutedText>}>
+              {({ id, text }) => (
+                <ListBox.Item id={id} textValue={text}>
+                  {text}
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              )}
+            </ListBox>
+          </Virtualizer>
+        </Autocomplete.Filter>
+      </Autocomplete.Popover>
+      <Description>The admin shows in this zone when something was saved or goes live. It is {time} there now.</Description>
+    </Autocomplete>
   );
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"gorm.io/gorm"
@@ -24,6 +25,10 @@ type userRow struct {
 	LastLoginAt string `json:"last_login_at,omitempty"`
 	CreatedAt   string `json:"created_at,omitempty"`
 }
+
+// zoneName is what the name of a time zone looks like. The browser knows which there are: a server
+// without tzdata does not.
+var zoneName = regexp.MustCompile(`^[A-Za-z0-9_+/-]{0,64}$`)
 
 // userDetail is the account on the edit screen. IsSelf marks the signed-in account.
 type userDetail struct {
@@ -112,6 +117,9 @@ func (s *Server) accountFormFields(r *http.Request, m auth.UserModel) []FieldVie
 	}
 	if creating || s.isSelf(r, u.ID) || s.isSuperuserCaller(r) {
 		fields = append(fields, password)
+	}
+	if s.isSelf(r, u.ID) {
+		fields = append(fields, FieldView{Name: "time_zone", Label: "Time zone", Kind: "timezone", Value: u.TimeZone})
 	}
 	if s.can(r, rbac.PermUserManage) && !s.isSelf(r, u.ID) {
 		fields = append(fields, FieldView{
@@ -263,6 +271,10 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	ctx, b := r.Context(), u.Base()
 	creating, self := b.ID == 0, s.isSelf(r, b.ID)
 	email, password := auth.NormalizeEmail(text("email", b.Email)), in["password"]
+	zone := b.TimeZone
+	if self {
+		zone = text("time_zone", zone)
+	}
 	role, active, superuser := b.Role, b.IsActive, b.IsSuperuser
 	if s.can(r, rbac.PermUserManage) {
 		role = rbac.NormalizeRoleName(text("role", role))
@@ -276,6 +288,8 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		return refuse(http.StatusBadRequest, "Password is required.")
 	case password != "" && passwordProblem(password) != "":
 		return refuse(http.StatusBadRequest, passwordProblem(password))
+	case !zoneName.MatchString(zone):
+		return refuse(http.StatusBadRequest, "There is no such time zone.")
 	case superuser != b.IsSuperuser && !s.isSuperuserCaller(r):
 		return refuse(http.StatusForbidden, "Only a superuser can change superuser access.")
 	case password != "" && !creating && !self && !s.isSuperuserCaller(r):
@@ -296,6 +310,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	b.Email = email
 	b.FirstName = text("first_name", b.FirstName)
 	b.LastName = text("last_name", b.LastName)
+	b.TimeZone = zone
 	b.Role, b.IsActive, b.IsSuperuser = role, active, superuser
 	if password != "" {
 		hash, err := auth.HashPassword(password)

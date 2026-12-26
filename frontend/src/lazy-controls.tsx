@@ -1,5 +1,5 @@
-// The date and number controls, loaded on demand: they are heavy, because of react-aria's
-// calendar and locale data, and most screens do not use them.
+// The controls for dates, numbers and time zones, loaded on demand: they are heavy, because of
+// react-aria's calendar and locale data, and most screens do not use them.
 
 import type { ComponentType } from "react";
 import { useLoaded } from "./opening";
@@ -21,3 +21,4 @@ const lazyControl = <P extends object>(pick: (all: Controls) => ComponentType<P>
 export const NumberControl = lazyControl((all) => all.NumberControl);
 export const DateControl = lazyControl((all) => all.DateControl);
 export const DateRangeControl = lazyControl((all) => all.DateRangeControl);
+export const ZoneControl = lazyControl((all) => all.ZoneControl);

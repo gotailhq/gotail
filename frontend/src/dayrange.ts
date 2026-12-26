@@ -1,7 +1,9 @@
-// Date ranges for the admin's date filter. The bounds are timestamps at local midnight,
-// because the API reads a bare day in UTC.
+// Date ranges for the admin's date filter. The bounds are timestamps at midnight in the zone of the
+// admin, because the API reads a bare day in UTC.
 
-// DayRange runs from local midnight of the first day to local midnight after the last one.
+import { momentAt, wallTime } from "./zone";
+
+// DayRange runs from midnight of the first day to midnight after the last one.
 // The last day to show is endDay(range), never end. A missing side is unbounded.
 export type DayRange = { start?: string; end?: string };
 
@@ -16,21 +18,21 @@ export function presetLabel(days: DateRangeDays): string {
   return DAY_RANGE_LABELS[days];
 }
 
-// localBounds turns an inclusive range of local days into a DayRange.
-export function localBounds(firstDay: Date, lastDay: Date): DayRange {
-  const from = new Date(firstDay);
-  from.setHours(0, 0, 0, 0);
-  const afterLast = new Date(lastDay);
-  afterLast.setHours(0, 0, 0, 0);
-  afterLast.setDate(afterLast.getDate() + 1);
-  return { start: from.toISOString(), end: afterLast.toISOString() };
-}
+// Days are plain: "2026-09-19".
+export const dayOf = (d: Date) => wallTime(d).slice(0, 10);
+
+// addDays counts in UTC, where every day has 24 hours.
+export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+
+const midnight = (day: string) => momentAt(`${day}T00:00:00`).toISOString();
+
+// boundsOf turns an inclusive range of days into a DayRange.
+export const boundsOf = (first: string, last: string): DayRange => ({ start: midnight(first), end: midnight(addDays(last, 1)) });
 
 // dayRange returns the range a preset stands for, in the reader's own days.
 export function dayRange(days: DateRangeDays, now: Date = new Date()): DayRange {
-  const first = new Date(now);
-  first.setDate(first.getDate() - (days - 1));
-  return localBounds(first, now);
+  const today = dayOf(now);
+  return boundsOf(addDays(today, 1 - days), today);
 }
 
 // matchesPreset returns the preset that covers exactly this range, or null.
@@ -42,19 +44,12 @@ export function matchesPreset(range: DayRange, now: Date = new Date()): DateRang
   return DAY_RANGE_DAYS.find(isIt) ?? null;
 }
 
-export const pad2 = (n: number) => String(n).padStart(2, "0");
-
-// Local getters, because toISOString would give the UTC day.
-export function localDayOf(d: Date): string {
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-}
-
 // startDay returns the first day of a range as a plain day.
 export function startDay(range: DayRange): string | undefined {
   if (!range.start) return undefined;
   if (range.start.length <= 10) return range.start; // already a plain day
   const d = new Date(range.start);
-  return Number.isNaN(d.getTime()) ? undefined : localDayOf(d);
+  return Number.isNaN(d.getTime()) ? undefined : dayOf(d);
 }
 
 // endDay returns the last day inside a range. A timestamp end is exclusive, a bare day is
@@ -63,9 +58,7 @@ export function endDay(range: DayRange): string | undefined {
   if (!range.end) return undefined;
   if (range.end.length <= 10) return range.end; // already a plain, inclusive day
   const d = new Date(range.end);
-  if (Number.isNaN(d.getTime())) return undefined;
-  d.setDate(d.getDate() - 1);
-  return localDayOf(d);
+  return Number.isNaN(d.getTime()) ? undefined : addDays(dayOf(d), -1);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

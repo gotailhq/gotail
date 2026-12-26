@@ -5,7 +5,7 @@ import { Button, Description, Label } from "@heroui/react";
 import { api, ApiError } from "./api";
 import { PERM, useCan } from "./auth";
 import { ExternalButton } from "./buttons";
-import { localDayOf, pad2 } from "./dayrange";
+import { addDays, dayOf } from "./dayrange";
 import { FormDialog } from "./form-dialog";
 import { formatDateTime, formatMoment, formatTime, relativeTime } from "./format";
 import { reasonOf, somebodyIsHere, useClock, usePoll } from "./hooks";
@@ -15,6 +15,7 @@ import { invalidateApi } from "./query";
 import { toast } from "./toast";
 import type { PageRow, Review, Schedule } from "./types";
 import { notLive, StateBanner, When } from "./ui";
+import { momentAt, wallTime, zone } from "./zone";
 
 const isOver = (at: string) => new Date(at) <= new Date();
 
@@ -143,30 +144,25 @@ export function sayDone(done: string, unscheduled?: string, again?: Again) {
   });
 }
 
-// The control for a date and a time has a text without a time zone, which is the one of the browser.
-const localText = (d: Date) => `${localDayOf(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:00`;
-
 // momentOf returns "" also while the year is being typed: 2, 20, 202.
-export function momentOf(text: string): string {
-  const d = new Date(text);
-  return d.getFullYear() >= 1000 ? d.toISOString() : "";
-}
+export const momentOf = (text: string) => (Number(text.slice(0, 4)) < 1000 ? "" : momentAt(text).toISOString());
 
 export function quickTimes(now: Date): { label: string; at: string }[] {
+  const today = dayOf(now);
   const nineIn = (days: number, name: string) => {
-    const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 9);
-    return { label: `${name}, ${formatTime(at)}`, at: localText(at) };
+    const at = `${addDays(today, days)}T09:00:00`;
+    return { label: `${name}, ${formatTime(momentAt(at), zone())}`, at };
   };
-  const monday = (8 - now.getDay()) % 7 || 7;
+  const monday = (8 - new Date(today).getUTCDay()) % 7 || 7;
   return monday === 1 ? [nineIn(1, "Tomorrow")] : [nineIn(1, "Tomorrow"), nineIn(monday, "Next Monday")];
 }
 
 // "Eastern European Time", also in summer.
-const zone = new Intl.DateTimeFormat("en", { timeZoneName: "longGeneric" }).formatToParts().find((part) => part.type === "timeZoneName")?.value;
+const zoneName = () => new Intl.DateTimeFormat("en", { timeZone: zone(), timeZoneName: "longGeneric" }).formatToParts().find((part) => part.type === "timeZoneName")?.value;
 
 export function ScheduleDialog({ schedule, onClose, action }: { schedule?: Schedule; onClose: () => void; action: (at: string) => Promise<void> }) {
   const [quick] = useState(() => quickTimes(new Date()));
-  const [text, setText] = useState(schedule && !isOver(schedule.at) ? localText(new Date(schedule.at)) : quick[0].at);
+  const [text, setText] = useState(schedule && !isOver(schedule.at) ? `${wallTime(new Date(schedule.at)).slice(0, 16)}:00` : quick[0].at);
   const at = momentOf(text);
   const left = useClock(() => at && (isOver(at) ? "" : relativeTime(at, true)));
   return (
@@ -199,7 +195,7 @@ export function ScheduleDialog({ schedule, onClose, action }: { schedule?: Sched
             ) : (
               <span className="first-letter:uppercase">{left}</span>
             )}
-            <span>{zone}</span>
+            <span>{zoneName()}</span>
           </Description>
         }
       />

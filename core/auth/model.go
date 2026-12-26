@@ -12,7 +12,7 @@ import (
 //
 //	type Account struct {
 //	    auth.User `gorm:"embedded"`
-//	    Timezone  string `json:"timezone" gorm:"size:64"`
+//	    Phone     string `json:"phone" gorm:"size:32"`
 //	}
 //
 // The fields are added to the table of User, so the accounts that are in it stay. A model that

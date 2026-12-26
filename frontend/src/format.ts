@@ -1,3 +1,5 @@
+import { zone } from "./zone";
+
 // monthsBetween counts whole months as the calendar does, because they are not of one length.
 function monthsBetween(from: Date, to: Date): number {
   const months = (to.getFullYear() - from.getFullYear()) * 12 + to.getMonth() - from.getMonth();
@@ -43,7 +45,7 @@ export function andList(words: string[], max = words.length): string {
 const { locale, hourCycle } = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions();
 const english = locale.startsWith("en") ? locale : "en-GB";
 
-// "2026-03-14T07:00:00Z" -> "14 Mar 2026, 09:00", in the time of the browser.
+// "2026-03-14T07:00:00Z" -> "14 Mar 2026, 09:00".
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -54,14 +56,15 @@ export function formatDateTime(iso: string): string {
     hour: hourCycle?.startsWith("h1") ? "numeric" : "2-digit", // "9:00 AM", but "09:00"
     minute: "2-digit",
     hourCycle,
+    timeZone: zone(),
   });
 }
 
 // "9:00", or "9:00 AM".
-export const formatTime = (d: Date) => d.toLocaleTimeString(english, { hour: "numeric", minute: "2-digit", hourCycle });
+export const formatTime = (d: Date, timeZone: string | undefined) => d.toLocaleTimeString(english, { hour: "numeric", minute: "2-digit", hourCycle, timeZone });
 
 // "2026-03-14T07:00:00Z" -> "Saturday, 14 March 2026 at 09:00".
-export const formatMoment = (iso: string) => new Date(iso).toLocaleString(english, { dateStyle: "full", timeStyle: "short", hourCycle });
+export const formatMoment = (iso: string) => new Date(iso).toLocaleString(english, { dateStyle: "full", timeStyle: "short", hourCycle, timeZone: zone() });
 
 // "demo.ArticlePage" -> "Article page"; "root.RootPage" -> "Root page".
 export function humanizeContentType(contentType: string): string {

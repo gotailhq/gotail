@@ -22,7 +22,10 @@ type User struct {
 	IsActive     bool   `json:"is_active"`
 	IsSuperuser  bool   `json:"is_superuser"`
 	// Role is the name of the account's group, or empty for none.
-	Role        string     `json:"role"`
+	Role string `json:"role"`
+	// TimeZone is the zone in which the admin says when something happens, such as "Europe/Kyiv", or empty for
+	// that of the browser. The fields of a project stay in the zone of the server.
+	TimeZone    string     `gorm:"size:64" json:"time_zone"`
 	LastLoginAt *time.Time `json:"last_login_at"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`

@@ -12,6 +12,7 @@ import { ReadOnly, RichTextEditor } from "./blocks/richtext";
 import { parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks/streamfield";
 import { ExtensionEditor, useFieldEditor } from "./extension-hosts";
 import { SelectList } from "./form-layout";
+import { ZoneControl } from "./lazy-controls";
 import { ValueControl } from "./value-control";
 
 export type FieldSection = { title: string; fields: FieldView[] };
@@ -138,6 +139,8 @@ function FieldControl({ field, form, onValueChange, hint }: FieldProps) {
       return withHint(<ValueControl kind="number" value={value} onChange={(n) => set(n == null ? "" : String(n))} limits={field} label={labelText} help={help} />);
     case "datetime":
       return withHint(<ValueControl kind={field.date_mode ?? "datetime"} value={value} onChange={set} label={labelText} help={help} />);
+    case "timezone":
+      return withHint(<ZoneControl value={value} onChange={set} label={<Label>{labelText}</Label>} />);
     case "file":
       // A native input, because HeroUI's TextField does not expose the chosen file.
       return labelled(

@@ -74,6 +74,33 @@ func TestAccountUpdateKeepsWhatIsNotSent(t *testing.T) {
 	}
 }
 
+func TestATimeZoneIsChosenByItsOwnAccount(t *testing.T) {
+	env := newEnv(t)
+	own := fmt.Sprintf("/admin/api/users/%d", accountID(t, env, "editor@test.dev"))
+	for _, c := range []struct {
+		who, session, sent string
+		status             int
+		want               string
+	}{
+		{"the account itself", env.editor, "America/Argentina/Buenos_Aires", http.StatusOK, "America/Argentina/Buenos_Aires"},
+		{"a name that cannot be one", env.editor, "In the west", http.StatusBadRequest, "America/Argentina/Buenos_Aires"},
+		{"a superuser", env.admin, "Europe/Kyiv", http.StatusOK, "America/Argentina/Buenos_Aires"},
+		{"back to that of the browser", env.editor, "", http.StatusOK, ""},
+	} {
+		if w, out := doJSON(t, env, "PUT", own, c.session, map[string]string{"time_zone": c.sent}); w.Code != c.status {
+			t.Errorf("%s: %d %v, want %d", c.who, w.Code, out, c.status)
+		}
+		_, me := doJSON(t, env, "GET", "/admin/api/me", env.editor, nil)
+		if got := me["user"].(map[string]any)["time_zone"]; got != c.want {
+			t.Errorf("after %s has sent %q the zone is %v, want %q", c.who, c.sent, got, c.want)
+		}
+		_, form := doJSON(t, env, "GET", own, c.session, nil)
+		if got, offered := formValues(form)["time_zone"]; offered != (c.session == env.editor) || got != "" && got != c.want {
+			t.Errorf("%s: the form has %q (offered: %v)", c.who, got, offered)
+		}
+	}
+}
+
 func TestSuperuserCheckboxIsForSuperusers(t *testing.T) {
 	env := newEnv(t)
 	manager := addAccount(t, env, "manager@test.dev", rbac.RoleAdmin)

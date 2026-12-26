@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dayRange, dayRangeLabel, endDay, localBounds, matchesPreset, startDay } from "./dayrange";
+import { boundsOf, dayRange, dayRangeLabel, endDay, matchesPreset, startDay } from "./dayrange";
 
 const day = (month: number, date: number) => new Date(2026, month - 1, date);
 
@@ -7,7 +7,7 @@ beforeEach(() => void vi.useFakeTimers({ now: new Date(2026, 8, 19, 0, 7) }));
 afterEach(() => void vi.useRealTimers());
 
 describe("dayRange", () => {
-  it("runs from local midnight to local midnight", () => {
+  it("runs from midnight to midnight", () => {
     expect(dayRange(1)).toEqual({ start: day(9, 19).toISOString(), end: day(9, 20).toISOString() });
     expect(dayRange(1).start).toBe("2026-09-18T21:00:00.000Z");
   });
@@ -18,13 +18,13 @@ describe("dayRange", () => {
   });
 });
 
-describe("localBounds", () => {
+describe("boundsOf", () => {
   it("includes the last day, also across a month", () => {
-    expect(localBounds(day(8, 30), day(9, 1))).toEqual({ start: day(8, 30).toISOString(), end: day(9, 2).toISOString() });
+    expect(boundsOf("2026-08-30", "2026-09-01")).toEqual({ start: day(8, 30).toISOString(), end: day(9, 2).toISOString() });
   });
 
   it("covers a day of 25 hours when the clock goes back", () => {
-    const { start, end } = localBounds(day(10, 25), day(10, 25));
+    const { start, end } = boundsOf("2026-10-25", "2026-10-25");
     expect((Date.parse(end!) - Date.parse(start!)) / 3_600_000).toBe(25);
   });
 });
@@ -48,7 +48,7 @@ describe("dayRangeLabel", () => {
     ["Last 30 days", dayRange.bind(null, 30)],
     ["Any dates", () => ({})],
     ["1 Sep – 3 Sep", () => ({ start: "2026-09-01", end: "2026-09-03" })],
-    ["5 Sep", () => localBounds(day(9, 5), day(9, 5))],
+    ["5 Sep", () => boundsOf("2026-09-05", "2026-09-05")],
     ["From 5 Sep", () => ({ start: day(9, 5).toISOString() })],
     ["Until 5 Sep", () => ({ end: "2026-09-05" })],
   ])("says %s", (label, range) => {
@@ -57,6 +57,6 @@ describe("dayRangeLabel", () => {
 });
 
 it("takes no hand-picked range for a preset", () => {
-  expect(matchesPreset(localBounds(day(9, 1), day(9, 3)))).toBeNull();
+  expect(matchesPreset(boundsOf("2026-09-01", "2026-09-03"))).toBeNull();
   expect(matchesPreset(dayRange(7))).toBe(7);
 });

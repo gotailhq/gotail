@@ -52,7 +52,7 @@ The story about the fish market should be online on Monday morning, and nobody w
 
 ![The story says: Goes live in 2 days. Below that are the exact time, who has set it, and the buttons Publish now, Change time and Cancel schedule.](later.webp)
 
-The story, the list of pages and the dashboard count down until then. Everybody sees the exact time in their own time zone.
+The story, the list of pages and the dashboard count down until then. Everybody sees the exact time in their own time zone. It is that of the browser, unless they choose another one in their profile.
 
 If somebody edits the story before that, it no longer goes live by itself, because nobody has approved the new version. The message after the edit says so, and **Schedule again** sets the same time once more.
 

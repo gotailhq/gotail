@@ -101,7 +101,7 @@ describe("a time of the server", () => {
     vi.restoreAllMocks();
     expect(format.formatDateTime("2026-03-14T13:05:00Z")).toMatch(short);
     expect(format.formatMoment("2026-03-14T13:05:00Z")).toMatch(long);
-    expect(format.formatTime(new Date(2026, 2, 14, 9))).toMatch(nine);
+    expect(format.formatTime(new Date(2026, 2, 14, 9), undefined)).toMatch(nine);
   });
 });
 

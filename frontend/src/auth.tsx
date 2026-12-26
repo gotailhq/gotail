@@ -6,6 +6,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { ApiError, api, setMaxUpload } from "./api";
 import { waitForAnswers } from "./opening";
 import { apiKey, queryClient, useApiQuery } from "./query";
+import { setZone } from "./zone";
 
 export type User = {
   id: number;
@@ -17,6 +18,8 @@ export type User = {
   last_name?: string;
   // Keys such as "page:create". A superuser has all of them.
   permissions?: string[];
+  // Such as "Europe/Kyiv"; empty for that of the browser.
+  time_zone?: string;
 };
 
 type Me = { user: User; site_name: string; has_pages?: boolean; max_upload_size?: number; trash_days?: number };
@@ -92,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (me.isPending && !isShown.current) waitForAnswers(Infinity); // nothing can be drawn without the account
 
   useEffect(() => setMaxUpload(me.data?.max_upload_size ?? 0), [me.data]);
+  setZone(me.data?.user.time_zone); // before the screens below are drawn
 
   const auth = useMemo<Auth>(
     () => ({
