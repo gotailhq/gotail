@@ -31,6 +31,17 @@ func (hidingPage) EditFields() []page.FieldGroup {
 	return []page.FieldGroup{{Fields: []string{"title", "headline"}}}
 }
 
+// recipePage is for one person at least, so 0 stands for a number that nobody has typed yet.
+type recipePage struct {
+	page.BasePage `gorm:"embedded"`
+	Servings      int `json:"servings" gotail:"min=1"`
+}
+
+func (recipePage) ContentType() string          { return "test.RecipePage" }
+func (recipePage) TemplatePath() string         { return "" }
+func (recipePage) AllowedParentTypes() []string { return nil }
+func (recipePage) AllowedChildTypes() []string  { return nil }
+
 // fieldSettings has a field of every shape that the forms support, and three that they do not.
 type fieldSettings struct {
 	ID     uint `gorm:"primaryKey"`
@@ -260,6 +271,30 @@ func TestFormRefusesValuesThatDoNotFit(t *testing.T) {
 	}
 	if row := storedFields(t, env); row.Small != 127 || row.Size != 5 {
 		t.Errorf("a refused value was stored: %+v", row)
+	}
+}
+
+func TestADraftMayLackANumberThatCannotBe0(t *testing.T) {
+	env := newEnv(t)
+	values := map[string]string{"title": "Soup", "slug": "soup"}
+	id := ask(t, env, "POST", "/admin/api/pages", map[string]string{"parent": fmt.Sprint(homePageID(t, env)), "content_type": "test.RecipePage", "title": "Soup", "slug": "soup"})["id"]
+	path := fmt.Sprintf("/admin/api/pages/%v", id)
+	servings := func() any { return fieldByName(t, ask(t, env, "GET", path, nil), "servings")["value"] }
+	if got := servings(); got != nil {
+		t.Errorf("a new page is for %v", got)
+	}
+	values["servings"] = ""
+	ask(t, env, "PUT", path, values)
+	if w, out := doJSON(t, env, "POST", path+"/publish", env.admin, nil); w.Code != http.StatusBadRequest || out["error"] != "Servings is required." {
+		t.Errorf("publishing it: %d %v", w.Code, out)
+	}
+	values["servings"] = "4"
+	ask(t, env, "PUT", path, values)
+	ask(t, env, "POST", path+"/publish", nil)
+	created := revisionsOf(t, env, path)
+	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, created[len(created)-1]["id"]), nil)
+	if got := servings(); got != nil {
+		t.Errorf("the first version was for %v", got)
 	}
 }
 

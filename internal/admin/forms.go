@@ -94,7 +94,7 @@ func modelFields(model any) []modelField {
 		case kindCheckbox:
 			fv.Checked = fv.Value == "true"
 		case kindNumber:
-			fv.MinValue, fv.MaxValue, fv.Step = numberParams(f)
+			fv.MinValue, fv.MaxValue, fv.Step = formfield.Limits(f)
 			if k := baseType(f.Type).Kind(); fv.Step == nil && k != reflect.Float32 && k != reflect.Float64 {
 				fv.Step = new(1.0)
 			}
@@ -166,29 +166,11 @@ var timeLayouts = map[string][]string{
 	"datetime": {"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"},
 }
 
-// numberParams reads a gotail tag like "min=0,max=5,step=0.01". min and max are enforced
-// on save; step only steers the control.
-func numberParams(f reflect.StructField) (min, max, step *float64) {
-	for _, part := range strings.Split(f.Tag.Get("gotail"), ",") {
-		name, text, _ := strings.Cut(part, "=")
-		n, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
-		if err != nil {
-			continue
-		}
-		switch strings.TrimSpace(name) {
-		case "min":
-			min = &n
-		case "max":
-			max = &n
-		case "step":
-			step = &n
-		}
-	}
-	return min, max, step
-}
-
 // valueText is a field's value the way its control sends it back.
 func valueText(f reflect.StructField, v reflect.Value) string {
+	if controlOf(f) == kindNumber && formfield.Missing(f, v) {
+		return ""
+	}
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() && controlOf(f) != kindStream {
 			return ""

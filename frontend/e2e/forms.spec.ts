@@ -324,9 +324,24 @@ test("a whole number takes no decimals", async ({ page, cms }) => {
 });
 
 test("a number outside its range is shown as it is", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.route(`**/admin/api${path}`, async (route) => {
+    const response = await route.fetch();
+    const form = await response.json();
+    form.fields.find((f: { name: string }) => f.name === "rating").value = "9"; // from before there was a limit
+    await route.fulfill({ response, json: form });
+  });
+  await page.goto(`.${path}`);
+  await expect(number(page, "Rating")).toHaveValue("9");
+});
+
+test("a number that has to be 1 or more begins empty, and a draft can be saved without it", async ({ page, cms }) => {
   const { id } = await cms.send("POST", "/pages", { parent: "1", content_type: "models.Article", title: "Unrated", slug: "unrated" });
   await page.goto(`./pages/${id}`);
-  await expect(number(page, "Rating")).toHaveValue("0");
+  await expect(number(page, "Rating")).toHaveValue("");
+  await page.getByRole("textbox", { name: "Headline" }).fill("Soon");
+  await saveDraft(page);
+  expect(await cms.field(`/pages/${id}`, "headline")).toBe("Soon");
 });
 
 test("a number out of range is explained", async ({ page, cms }) => {

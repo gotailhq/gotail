@@ -132,7 +132,7 @@ For a `time.Time`: only a day, or with `gotail:"time"` only a time of day.
 
 `gotail:"min=1,max=5,step=0.5"`
 
-The limits of a number. `step` is only for the arrows beside it.
+The limits of a number. If they leave out 0, a new field is empty and has to be filled in. `step` is only for the arrows beside it.
 
 ### features, without
 

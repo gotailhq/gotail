@@ -176,6 +176,7 @@ func TestMain(m *testing.M) {
 	page.RegisterPageType(&panelledPage{})
 	page.RegisterPageType(&promoteOnlyPage{})
 	page.RegisterPageType(&hidingPage{})
+	page.RegisterPageType(&recipePage{})
 	page.RegisterPageType(&productPage{})
 	page.RegisterPageType(&catalogPage{})
 	page.RegisterPageType(&leafPage{})

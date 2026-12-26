@@ -239,18 +239,40 @@ func Required(f reflect.StructField, empty bool) bool {
 	}
 }
 
-// Missing reports whether v, the value of a required field, is none.
-func Missing(v reflect.Value) bool { return v.IsZero() && !isCount(v.Type()) }
+// Missing reports whether v, the value of the required field f, is none.
+func Missing(f reflect.StructField, v reflect.Value) bool { return v.IsZero() && !isCount(f) }
 
-// isCount reports whether t is a number for which 0 is a value: not a media.ImageRef or the like,
-// where it means that nothing is chosen.
-func isCount(t reflect.Type) bool {
-	_, refers := t.MethodByName("Get")
-	return isNumber(t.Kind()) && !refers
+// isCount reports whether f is a number for which 0 is a value. In a media.ImageRef or the like it
+// means that nothing is chosen, and outside of the limits that nobody has typed a number yet.
+func isCount(f reflect.StructField) bool {
+	_, refers := f.Type.MethodByName("Get")
+	min, max, _ := Limits(f)
+	return isNumber(f.Type.Kind()) && !refers && (min == nil || *min <= 0) && (max == nil || *max >= 0)
+}
+
+// Limits reads a gotail tag like "min=0,max=5,step=0.01". min and max are enforced
+// on save; step only steers the control.
+func Limits(f reflect.StructField) (min, max, step *float64) {
+	for _, part := range strings.Split(f.Tag.Get("gotail"), ",") {
+		name, text, _ := strings.Cut(part, "=")
+		n, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+		if err != nil {
+			continue
+		}
+		switch strings.TrimSpace(name) {
+		case "min":
+			min = &n
+		case "max":
+			max = &n
+		case "step":
+			step = &n
+		}
+	}
+	return min, max, step
 }
 
 func CheckHidden(owner string, f reflect.StructField) {
-	if !Required(f, true) || isCount(f.Type) {
+	if !Required(f, true) || isCount(f) {
 		return
 	}
 	way := "make it a *" + f.Type.String()

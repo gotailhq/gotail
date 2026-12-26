@@ -36,7 +36,7 @@ func bindForm(model any, vals map[string]string, reserved map[string]bool, parti
 	}
 	for _, f := range required {
 		name := formfield.Name(f)
-		if _, sent := vals[name]; (sent || !partial) && formfield.Missing(v.FieldByIndex(f.Index)) {
+		if _, sent := vals[name]; (sent || !partial) && formfield.Missing(f, v.FieldByIndex(f.Index)) {
 			return refusal.On(name, "%s is required.", formfield.Label(f))
 		}
 	}
@@ -219,13 +219,14 @@ func columnOf(f reflect.StructField) column {
 
 var errNotWhole = errors.New("must be a whole number")
 
-// parseNumber reads an empty id as 0, which stands for none.
+// parseNumber reads an empty text as 0 where that stands for none.
 func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 	if text == "" {
-		if controlOf(f) == kindNumber {
+		if !formfield.Missing(f, reflect.Zero(v.Type())) {
 			return errors.New("is required")
 		}
-		text = "0"
+		v.SetZero()
+		return nil
 	}
 	n, err := strconv.ParseFloat(text, 64)
 	switch {
@@ -236,7 +237,7 @@ func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 	}
 	col := columnOf(f)
 	low, high := numberRange(v, col)
-	min, max, _ := numberParams(f)
+	min, max, _ := formfield.Limits(f)
 	if min != nil {
 		low = math.Max(low, *min)
 	}
