@@ -26,6 +26,7 @@ it.each([
   `<pre><code>if x &lt; 1 {\n\treturn\n}</code></pre>`,
   `<table><thead><tr><th>Day</th><th>Hours</th></tr></thead><tbody><tr><td>Monday</td><td><strong>9–17</strong></td></tr><tr><td colspan="2">closed</td></tr></tbody></table>`,
   `<p>One</p><p><br></p><p>Two</p>`,
+  `<ol><li><h3>One</h3><p>More</p></li><li><ul><li>Two</li></ul></li><li><table><tbody><tr><td>Three</td></tr></tbody></table></li></ol>`,
 ])("keeps %s", (html) => {
   expect(through(html)).toBe(html);
 });
@@ -43,6 +44,7 @@ it.each([
   [`<p><a href="/x" target="_blank" rel="noopener" class="button">x</a></p>`, `<p><a href="/x">x</a></p>`],
   [`<ul><li><p>One</p></li></ul><p></p><p></p>`, `<ul><li>One</li></ul>`],
   [`<table><tr><td><p>a</p></td><td></td></tr></table>`, `<table><tbody><tr><td>a</td><td></td></tr></tbody></table>`],
+  [`<ol><li> <a href="/x"><div><h3>One</h3></div></a></li><li>Two</li></ol>`, `<ol><li><h3><a href="/x">One</a></h3></li><li>Two</li></ol>`],
   [`<pre>two\n  lines</pre>`, `<pre><code>two\n  lines</code></pre>`],
 ])("turns %s into %s", (html, want) => {
   expect(through(html)).toBe(want);

@@ -89,9 +89,19 @@ const imageOf = (lookUp: RichTextContext["lookUp"]) =>
     },
   }).configure({ inline: true });
 
-// parse makes each cell a paragraph where tables are not allowed, or its words would stick to the next.
+const BLOCK = "p, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, hr";
+
+function firstBlock(box: Element): Element | undefined {
+  const first = [...box.childNodes].find((node) => node instanceof Element || node.textContent!.trim());
+  if (!(first instanceof Element)) return undefined;
+  return first.matches(BLOCK) ? first : firstBlock(first);
+}
+
+// parse makes each cell a paragraph where tables are not allowed, or its words would stick to the next. An item that
+// begins with a list or a heading gets the empty line that write leaves out, or the editor would take the list apart.
 function parse(html: string, allows: Allows): HTMLElement {
   const { body } = new DOMParser().parseFromString(`<body>${html}`, "text/html");
+  for (const item of body.querySelectorAll("li")) if (firstBlock(item)?.matches(":not(p)")) item.prepend(document.createElement("p"));
   if (allows("table")) return body;
   for (const cell of body.querySelectorAll("td, th")) {
     const box = document.createElement("div");
@@ -128,6 +138,7 @@ export function write(doc: Doc): string {
 function writeBlock(block: Doc): string {
   const { body } = document.implementation.createHTMLDocument();
   body.append(DOMSerializer.fromSchema(block.type.schema).serializeNode(block, { document: body.ownerDocument }));
+  for (const line of body.querySelectorAll("li > p:first-child:empty")) if (line.nextElementSibling?.matches(":not(p)")) line.remove();
   for (const box of body.querySelectorAll("li, td, th")) {
     const paragraphs = [...box.children].filter((child) => child.localName === "p");
     if (paragraphs.length === 1 && paragraphs[0] === box.firstChild) paragraphs[0].replaceWith(...paragraphs[0].childNodes);
