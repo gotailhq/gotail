@@ -51,6 +51,16 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// apiSetupOpen tells the sign-in screen that there is nobody yet who could sign in.
+func (s *Server) apiSetupOpen(w http.ResponseWriter, r *http.Request) {
+	n, err := auth.CountSuperusers(r.Context(), s.DB)
+	if err != nil {
+		s.unavailable(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, H{"open": n == 0})
+}
+
 // setupValid reports whether the token matches and no superuser exists yet.
 func (s *Server) setupValid(token string) (bool, error) {
 	if s.setupToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.setupToken)) != 1 {

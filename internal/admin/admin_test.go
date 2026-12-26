@@ -1132,7 +1132,16 @@ func TestSetupFlow(t *testing.T) {
 		return w
 	}
 
-	// A wrong token is a plain 404 (the endpoint does not advertise itself).
+	isOpen := func(want bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, httptest.NewRequest("GET", "/admin/api/setup", nil))
+		if got := strings.TrimSpace(w.Body.String()); got != fmt.Sprintf(`{"open":%v}`, want) {
+			t.Errorf("the setup answers %d %s", w.Code, got)
+		}
+	}
+	isOpen(true)
+
 	w := post(`{"token":"wrong","email":"a@b.c","password":"pw"}`)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("bad token: %d (want 404)", w.Code)
@@ -1160,6 +1169,7 @@ func TestSetupFlow(t *testing.T) {
 		t.Fatalf("superuser count = %d (want 1)", n)
 	}
 
+	isOpen(false)
 	// Setup is one-shot: the same token now 404s.
 	w = post(`{"token":"tok-123","email":"other@test.dev","password":"pw"}`)
 	if w.Code != http.StatusNotFound {

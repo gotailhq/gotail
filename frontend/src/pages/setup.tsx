@@ -5,6 +5,9 @@ import { api, ApiError } from "../api";
 import { AuthLayout, PasswordField } from "../sign-in-layout";
 import { MutedText } from "../ui";
 import { useDocumentTitle } from "../hooks";
+import { useApiQuery } from "../query";
+
+export const useSetup = () => useApiQuery<{ open: boolean }>("/setup").data;
 
 // The server prints the link here, with a one-time token, while no superuser exists.
 export function SetupPage() {
@@ -17,6 +20,7 @@ export function SetupPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const nav = useNavigate();
+  const setup = useSetup();
   useDocumentTitle("Create the first admin");
 
   async function submit(e: React.FormEvent) {
@@ -32,6 +36,15 @@ export function SetupPage() {
     }
   }
 
+  if (setup && !setup.open) {
+    return (
+      <AuthLayout title="There is an account already" subtitle="This link has done its work.">
+        <Button size="lg" fullWidth onPress={() => nav("/login")}>
+          Sign in
+        </Button>
+      </AuthLayout>
+    );
+  }
   if (!token) {
     return (
       <AuthLayout title="Setup link required">

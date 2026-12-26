@@ -12,7 +12,10 @@ export const superuser: User = { id: 1, email: "admin@example.com", first_name: 
 export function signedIn(user: User | null | "away" = superuser, more = {}) {
   if (user === "away") answer("get", "/me", { error: "The database does not answer." }, 503);
   else if (user) answer("get", "/me", { user, site_name: "Test site", ...more });
-  else answer("get", "/me", { error: "not signed in" }, 401);
+  else {
+    answer("get", "/me", { error: "not signed in" }, 401);
+    answer("get", "/setup", { open: false });
+  }
 }
 
 type Method = "get" | "post" | "put" | "delete";

@@ -21,6 +21,18 @@ test("without a link the screen says where to find it, and fills the window", as
   expect(screen!.width).toBe(page.viewportSize()!.width); // without a strip for a scrollbar that is not there
 });
 
+test("the sign-in screen leads to the first account, and a link that was used leads back to it", async ({ page, request }) => {
+  await page.goto("./login");
+  await expect(page.getByText("There is no account yet.")).toBeVisible();
+  await page.route("**/admin/api/setup", (route) => route.fulfill({ json: { open: false } }));
+  await page.goto("./setup?token=used");
+  await expect(page.getByText("There is an account already")).toBeVisible();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await expect(page.getByText("There is no account yet.")).toHaveCount(0);
+  expect(await (await request.get("api/setup")).json()).toEqual({ open: true });
+});
+
 test("a wrong link makes no account and keeps what was typed", async ({ page, request }) => {
   await page.goto("./setup?token=wrong");
   await fillIn(page);
@@ -34,6 +46,7 @@ test("a wrong link makes no account and keeps what was typed", async ({ page, re
 test("a good link sends the account once it is complete, and the sign-in screen opens", async ({ page }) => {
   const sent: unknown[] = [];
   await page.route("**/admin/api/setup", (route) => {
+    if (route.request().method() === "GET") return route.continue();
     sent.push(route.request().postDataJSON());
     return route.fulfill({ status: 204 });
   });

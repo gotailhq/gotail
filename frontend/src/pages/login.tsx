@@ -5,6 +5,7 @@ import { api, ApiError } from "../api";
 import { AuthLayout, PasswordField } from "../sign-in-layout";
 import { askWhoIsIn, useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
+import { useSetup } from "./setup";
 
 // Mirrors RememberedSessionTTL in core/auth/session.go: change both together.
 const REMEMBER_DAYS = 30;
@@ -31,6 +32,7 @@ export function LoginPage() {
   const from = (loc.state as { from?: string } | null)?.from ?? "/";
   const next = siteAddress(loc.search);
   const { siteName, user, loading } = useAuth();
+  const setup = useSetup();
   useDocumentTitle("Sign in");
 
   // Wait for the session, so that the form does not flash before the redirect.
@@ -59,6 +61,14 @@ export function LoginPage() {
   return (
     <AuthLayout title="Sign in" subtitle={siteName ? `Continue to ${siteName}` : "Continue to the admin"}>
       <form onSubmit={submit} className="space-y-5">
+        {setup?.open && (
+          <Alert status="accent">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>There is no account yet. To create the first one, open the link that the program has printed in its terminal.</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        )}
         {error && (
           <Alert status="danger">
             <Alert.Indicator />
