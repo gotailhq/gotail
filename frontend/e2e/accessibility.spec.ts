@@ -60,3 +60,19 @@ test("in high contrast mode one sees what is chosen, and where the keyboard is",
   expect(await colour(page.getByRole("button", { name: "Grid" }))).not.toBe(await colour(page.getByRole("button", { name: "List" })));
 });
 
+test("whoever asks the system for more contrast gets stronger frames", async ({ page }) => {
+  await page.goto("./settings/redirects/new");
+  const field = page.getByRole("textbox", { name: /^Old path/ });
+  // contrast compares the frame of the field with the white card around it, as WCAG does.
+  const contrast = () =>
+    field.evaluate((e) => {
+      const canvas = new OffscreenCanvas(1, 1).getContext("2d")!;
+      canvas.fillStyle = getComputedStyle(e).borderTopColor;
+      canvas.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+    });
+  expect(await contrast()).toBeLessThan(2);
+  await page.emulateMedia({ contrast: "more" });
+  await expect.poll(contrast).toBeGreaterThan(3);
+});

@@ -8,6 +8,7 @@
 :root {
   --field-border-width: 1px;
   --field-border: var(--border);
+  --switch-off: oklch(85% 0.008 286);
   --accent: oklch(55% 0.195 253.83);
   --danger: oklch(57% 0.2328 25.74);
   --muted: oklch(51.5% 0.0138 285.94);
@@ -21,6 +22,7 @@
 /* On a dark card the usual border is too faint for an empty box. */
 [data-theme="dark"] {
   --field-border: oklch(42% 0.006 286);
+  --switch-off: oklch(40% 0.008 286);
   --muted: oklch(70.5% 0.015 286.067);
 }
 
@@ -31,6 +33,28 @@
 /* The tint of a label is translucent. On a row with a colour of its own it would swallow the letters. */
 .chip--soft {
   background: linear-gradient(var(--chip-bg), var(--chip-bg)) var(--surface);
+}
+
+/* HeroUI's grey of a switch that is off can hardly be seen on a white card. */
+.switch {
+  --switch-control-bg: var(--switch-off);
+}
+
+/* The frames are faint on purpose. Whoever asks the system for more contrast gets the 3 to 1 of WCAG, and darker words. */
+@media (prefers-contrast: more) {
+  :root {
+    --field-border: oklch(58% 0.01 286);
+    --switch-off: oklch(58% 0.01 286);
+    --border: oklch(75% 0.008 286);
+    --muted: oklch(42% 0.0138 285.94);
+  }
+
+  [data-theme="dark"] {
+    --field-border: oklch(62% 0.01 286);
+    --switch-off: oklch(62% 0.01 286);
+    --border: oklch(48% 0.008 286);
+    --muted: oklch(80% 0.015 286.067);
+  }
 }
 
 .label::after,
