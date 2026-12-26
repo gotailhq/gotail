@@ -114,14 +114,14 @@ export function EditLink({ to, name, perm }: { to: string; name: string; perm: s
 // filters are sent along with the search.
 export function useSearchList<D extends { total: number }>(path: string, what: string, opts: { filters?: Record<string, string>; staleTime?: number } = {}) {
   const search = useListSearch();
-  const { data, error, refetch } = useApiQuery<D>(`${path}?${listParams(search.q, search.page, opts.filters)}`, {
+  const { data, error, refetch, isPlaceholderData } = useApiQuery<D>(`${path}?${listParams(search.q, search.page, opts.filters)}`, {
     placeholderData: keepPreviousData,
     ...(opts.staleTime !== undefined && { staleTime: opts.staleTime }),
   });
-  return { ...search, data, total: data?.total, error, failure: useFailure(error, `Failed to load ${what}`), refetch };
+  return { ...search, data, total: data?.total, isFromBefore: isPlaceholderData, error, failure: useFailure(error, `Failed to load ${what}`), refetch };
 }
 
-type SearchList = ReturnType<typeof useListSearch> & { total?: number };
+type SearchList = ReturnType<typeof useListSearch> & { total?: number; isFromBefore?: boolean };
 
 // children are filters, and action is a button behind the number of rows.
 export function ListSearch({ list, placeholder, noun, nouns, children, action }: { list: SearchList; placeholder: string; noun: string; nouns?: string; children?: ReactNode; action?: ReactNode }) {
@@ -132,10 +132,12 @@ export function ListSearch({ list, placeholder, noun, nouns, children, action }:
       </div>
       {children}
       {list.total !== undefined && (
-        <MutedText className="ml-auto">
-          {count(list.total, noun, nouns)}
-          {list.q && " found"}
-        </MutedText>
+        <div role="status" className="ml-auto">
+          <MutedText>
+            {count(list.total, noun, nouns)}
+            {list.q && !list.isFromBefore && " found"}
+          </MutedText>
+        </div>
       )}
       {action}
     </div>

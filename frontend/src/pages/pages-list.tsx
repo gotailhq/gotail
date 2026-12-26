@@ -37,14 +37,14 @@ export function PagesListPage() {
 function PagesLevel({ section }: { section: string }) {
   const search = useListSearch();
   const { q, page } = search;
-  const { data, error, refetch } = useApiQuery<ListData>(q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page), {
+  const { data, error, refetch, isPlaceholderData } = useApiQuery<ListData>(q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page), {
     placeholderData: keepPreviousData,
   });
   const failure = useFailure(error, "Failed to load pages");
   useDue(data?.rows, refetch);
   const can = useCan();
   const mayEdit = can(PERM.pageEdit);
-  const list = { ...search, total: data?.total };
+  const list = { ...search, total: data?.total, isFromBefore: isPlaceholderData };
 
   // A search sends neither, so the last answer for the section is kept.
   const level = useRef<ListData>(undefined);
