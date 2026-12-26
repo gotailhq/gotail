@@ -17,8 +17,8 @@ import (
 	"gotail.org/internal/trash"
 )
 
-// belongings are the tables with something about a page, besides the own fields of the types.
-var belongings = []struct {
+// pageTables are the tables with something about a page, besides the own fields of the types.
+var pageTables = []struct {
 	table, page string // page is the column with the ID of the page
 	isKept      bool   // in the trash, or else it is gone with the page
 }{
@@ -59,8 +59,8 @@ func takeSection(tx *gorm.DB, path Path) ([]trash.Table, error) {
 			return nil, err
 		}
 	}
-	for _, b := range belongings {
-		if err := take(b.table, b.page, b.isKept); err != nil {
+	for _, t := range pageTables {
+		if err := take(t.table, t.page, t.isKept); err != nil {
 			return nil, err
 		}
 	}
