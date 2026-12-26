@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -118,21 +119,30 @@ func (x *Indexer) Rebuild(ctx context.Context) error {
 
 // IndexPage indexes the stored page p, whose unpublished changes stay out of the index.
 func (x *Indexer) IndexPage(ctx context.Context, p *page.BasePage) error {
-	if p == nil || p.ID == 0 {
+	if p == nil {
 		return nil
 	}
-	pages, db := x.pageStore, txctx.From(ctx, x.db)
+	return x.indexStored(ctx, []*page.BasePage{p})
+}
+
+func (x *Indexer) indexStored(ctx context.Context, pages []*page.BasePage) error {
+	store, db := x.pageStore, txctx.From(ctx, x.db)
 	if txctx.Has(ctx) {
-		pages = page.NewStore(db)
+		store = page.NewStore(db)
 	}
-	base, err := pages.GetPage(ctx, p.ID)
-	if errors.Is(err, page.ErrNotFound) {
-		return nil
+	var failed []error
+	for some := range slices.Chunk(pages, 200) {
+		ids := make([]uint, len(some))
+		for i, p := range some {
+			ids[i] = p.ID
+		}
+		found, err := store.GetPages(ctx, ids)
+		if err == nil && len(found) > 0 { // or somebody has deleted them since
+			err = x.indexPages(ctx, db, slices.Collect(maps.Values(found)))
+		}
+		failed = append(failed, err)
 	}
-	if err != nil {
-		return fmt.Errorf("search: reading page %d: %w", p.ID, err)
-	}
-	return x.indexPages(ctx, db, []page.BasePage{*base})
+	return errors.Join(failed...)
 }
 
 func (x *Indexer) indexPages(ctx context.Context, db *gorm.DB, bases []page.BasePage) error {

@@ -14,6 +14,7 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/trash"
 )
 
@@ -171,12 +172,13 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 	if err != nil {
 		return nil, err
 	}
+	ctx = sectionctx.With(s.hookContext(ctx), full)
 	for _, p := range full {
 		event := hooks.HookAfterSave
 		if p.GetBasePage().Live {
 			event = hooks.HookAfterPublish
 		}
-		hooks.Fire(s.hookContext(ctx), event, p)
+		hooks.Fire(ctx, event, p)
 	}
 	top := bases[ids[0]]
 	back.Page = &top

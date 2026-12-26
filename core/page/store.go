@@ -10,6 +10,7 @@ import (
 
 	"gotail.org/core/cache"
 	"gotail.org/internal/rowlock"
+	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/trash"
 	"gotail.org/internal/txctx"
 )
@@ -84,9 +85,9 @@ func (s *Store) changePage(ctx context.Context, id uint, when []Condition, fn fu
 // hookContext lets the hooks see what a transaction of the project has written so far.
 func (s *Store) hookContext(ctx context.Context) context.Context {
 	if _, ok := s.db.Statement.ConnPool.(gorm.TxCommitter); ok {
-		return txctx.With(ctx, s.db)
+		ctx = txctx.With(ctx, s.db)
 	}
-	return ctx
+	return sectionctx.With(ctx, nil) // ctx may come from a hook that changes another page
 }
 
 // stampURL tells p where its URL starts. If the sites cannot be read now, p.URL() tries again.

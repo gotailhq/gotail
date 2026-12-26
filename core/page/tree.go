@@ -10,6 +10,7 @@ import (
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/trash"
 )
 
@@ -301,9 +302,10 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 	}
 
 	s.siteChanged(ctx)
+	ctx = sectionctx.With(s.hookContext(ctx), deleted)
 	for _, full := range deleted {
 		s.stampURL(ctx, full.GetBasePage())
-		hooks.Fire(s.hookContext(ctx), hooks.HookAfterDelete, full)
+		hooks.Fire(ctx, hooks.HookAfterDelete, full)
 	}
 	return nil
 }
