@@ -26,16 +26,20 @@ type StructField struct {
 	Default any
 }
 
-// RegisterStructBlock registers a named group of fields. It panics if a field's
-// default does not fit its block.
+// RegisterStructBlock registers a named group of fields. It panics if two of them have one
+// name, or if a field's default does not fit its block.
 func RegisterStructBlock(typeID string, fields ...StructField) streamfield.Block {
-	checkStructDefaults(typeID, fields)
+	checkStructFields(typeID, fields)
 	return streamfield.RegisterBlock(&structInstance{typeID: typeID, fields: fields})
 }
 
-// checkStructDefaults panics if a declared default does not fit its field's block.
-func checkStructDefaults(typeID string, fields []StructField) {
+func checkStructFields(typeID string, fields []StructField) {
+	names := map[string]bool{}
 	for _, f := range fields {
+		if names[f.Name] {
+			panic(fmt.Sprintf("streamfield: block %q has two fields %q", typeID, f.Name))
+		}
+		names[f.Name] = true
 		val, ok := resolveDefault(f.Default)
 		if !ok {
 			continue
