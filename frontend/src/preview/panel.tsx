@@ -1,7 +1,8 @@
 // The page as visitors would see it, beside its form.
 
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { useLandmark } from "react-aria";
 import { createPortal } from "react-dom";
 import { ApiError, NO_ANSWER } from "../api";
 import { IconAction } from "../buttons";
@@ -38,6 +39,8 @@ export function PreviewPanel({ preview, title, readOnly }: { preview: Preview; t
   });
   const panel = useRef<HTMLElement>(null);
   const close = () => show(false);
+  const enter = useCallback(() => panel.current?.querySelector<HTMLElement>("[role=radio]")?.focus(), []);
+  const { landmarkProps } = useLandmark({ role: "complementary", "aria-label": "Preview", focus: enter }, panel);
 
   useScreenForItself(!isBeside && !!slot, () => slot!, () => panel.current);
 
@@ -79,8 +82,8 @@ export function PreviewPanel({ preview, title, readOnly }: { preview: Preview; t
       {!isBeside && <div className="fixed inset-0 z-40 bg-backdrop" onClick={close} aria-hidden="true" />}
       <aside
         ref={panel}
+        {...landmarkProps}
         tabIndex={-1}
-        aria-label="Preview"
         onKeyDown={(e) => !isBeside && e.key === "Escape" && close()}
         className={`flex flex-col border-l border-separator bg-surface-secondary outline-none ${
           isBeside

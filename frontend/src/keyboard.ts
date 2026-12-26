@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import { afterPaint } from "./hooks";
 
-const STOPS = ":is(a[href], button, input, select, textarea, [tabindex='0'], [contenteditable=true]):not(:disabled, [inert] *)";
+export const STOPS = ":is(a[href], button, input, select, textarea, [tabindex='0'], [contenteditable=true]):not(:disabled, [inert] *)";
 
 // toTitle moves the keyboard to the title of the screen, which a screen reader then says.
 export const toTitle = () => document.querySelector<HTMLElement>("#admin-main h1")?.focus({ preventScroll: true });

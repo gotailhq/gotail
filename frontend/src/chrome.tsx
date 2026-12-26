@@ -1,6 +1,7 @@
 // The admin's frame: the sidebar, the content column and the slot for the action bar.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLandmark } from "react-aria";
 import { ScrollRestoration, useLocation, type Location } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { useIsFetching } from "@tanstack/react-query";
@@ -42,6 +43,8 @@ export function Shell({ children }: { children: ReactNode }) {
   useLastList();
   useKeyboardPlace();
   const loc = useLocation();
+  const main = useRef<HTMLElement>(null);
+  useLandmark({ role: "main", focus: toTitle }, main);
   const [navOpen, setNavOpen] = useState(false);
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const [sideSlot, setSideSlot] = useState<HTMLDivElement | null>(null);
@@ -91,16 +94,22 @@ export function Shell({ children }: { children: ReactNode }) {
       <SignInAgain />
       <ScrollRestoration getKey={scrollKey} />
       <Loading />
-      <a
-        href="#admin-main"
-        onClick={(e) => {
-          e.preventDefault(); // it is no address of the admin
-          toTitle();
-        }}
-        className="sr-only rounded-md bg-surface px-3 py-2 text-sm shadow focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[60]"
-      >
-        Skip to content
-      </a>
+      <div className="sr-only rounded-md bg-surface text-sm shadow focus-within:not-sr-only focus-within:absolute focus-within:top-3 focus-within:left-3 focus-within:z-[60]">
+        <a
+          href="#admin-main"
+          aria-describedby="admin-keys"
+          onClick={(e) => {
+            e.preventDefault(); // it is no address of the admin
+            toTitle();
+          }}
+          className="m-1 inline-block rounded-sm px-2 py-1 focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          Skip to content
+        </a>
+        <span id="admin-keys" aria-hidden="true" className="pr-3 pl-1 text-muted">
+          F6 goes to the next part of the screen, Ctrl/⌘+S saves.
+        </span>
+      </div>
 
       {navOpen && (
         <div className="fixed inset-0 z-40 bg-backdrop lg:hidden" onClick={() => setNavOpen(false)} aria-hidden="true" />
@@ -129,7 +138,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
         {/* The content column takes the free space, so the bar's slot below it sits on the
             bottom edge. No padding here: the bar is full width. */}
-        <main id="admin-main" className="flex flex-1 flex-col">
+        <main ref={main} id="admin-main" className="flex flex-1 flex-col">
           <ActionBarSlotContext.Provider value={barSlot}>
             <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">
               <SidePanelSlotContext.Provider value={sideSlot}>

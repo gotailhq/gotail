@@ -7,7 +7,7 @@ import { IconAction } from "./buttons";
 import { count } from "./format";
 import { useSettled, type Failure } from "./hooks";
 import { ChevronRightIcon, CloseIcon, WarningIcon } from "./icons";
-import { Title } from "./ui";
+import { Part, Title } from "./ui";
 
 // FormSection is one collapsible panel of a form. Collapsed fields stay mounted, hidden by
 // CSS, because unmounting would lose the state of the rich text and StreamField editors.
@@ -97,7 +97,7 @@ export function FormActionBar({
   return (
     slot &&
     createPortal(
-      <div className="action-bar border-t border-border">
+      <Part label="Actions" className="action-bar border-t border-border">
         {failure?.message && (
           <BarNotice isError action={<IconAction label="Dismiss" icon={<CloseIcon className="size-4" />} onPress={failure.dismiss} />}>
             {failure.message}
@@ -118,7 +118,7 @@ export function FormActionBar({
             </span>
           )}
         </div>
-      </div>,
+      </Part>,
       slot
     )
   );

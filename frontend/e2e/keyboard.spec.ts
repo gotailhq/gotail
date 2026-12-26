@@ -226,3 +226,25 @@ test("the keyboard comes back from a message, and to a button that has worked", 
   await expect(page.getByText("Page published")).toBeVisible();
   await expect(actions).toBeFocused();
 });
+
+test("F6 leads from the text to the buttons and back, and from a list to what can be done with the selected pages", async ({ page, cms }) => {
+  const path = await cms.page({ title: "Quay" });
+  await page.goto(`.${path}`);
+  await expect(page.getByRole("heading", { name: "Quay", level: 1 })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByText("F6 goes to the next part of the screen")).toBeInViewport();
+  const body = page.getByRole("textbox", { name: "Body" });
+  await body.focus();
+  await page.keyboard.press("F6");
+  await expect(page.getByRole("button", { name: "Save draft" })).toBeFocused();
+  await page.keyboard.press("F6");
+  await expect(body).toBeFocused();
+
+  await page.goto("./pages");
+  const box = page.getByRole("checkbox", { name: "Select Quay" });
+  await box.press("Space");
+  await page.keyboard.press("F6");
+  await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+F6");
+  await expect(box).toBeFocused();
+});

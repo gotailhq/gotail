@@ -19,7 +19,7 @@ import { toast } from "../toast";
 import type { Crumb, PageRow } from "../types";
 import { ButtonLink, ExternalLink, IconLink, TextLink } from "../buttons";
 import { ConfirmDialog } from "../confirm";
-import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus } from "../ui";
+import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus, Part } from "../ui";
 import { Tick } from "../form-layout";
 import { toastDeleted, TrashLink, WhatHappens } from "../trash";
 import { lossOf } from "../uses";
@@ -251,7 +251,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
         {chosen.length > 0 && `${chosen.length} selected. What to do with them comes before the list.`}
       </p>
       {chosen.length > 0 && (
-        <div className="sticky top-16 z-10 low:top-2 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-secondary px-3 py-2 shadow-sm lg:top-2">
+        <Part label="Selected pages" className="sticky top-16 z-10 low:top-2 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-secondary px-3 py-2 shadow-sm lg:top-2">
           <span className="text-sm font-medium">
             {chosen.length} selected
           </span>
@@ -279,7 +279,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
           <Button size="sm" variant="ghost" onPress={() => setSelected(new Set())}>
             Clear
           </Button>
-        </div>
+        </Part>
       )}
 
       <ListTable

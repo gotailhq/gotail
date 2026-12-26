@@ -1,13 +1,15 @@
 // The small pieces of every screen: its header, what it says instead of content, and marks in a text.
 
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Alert, Button, Chip, TypographyRoot } from "@heroui/react";
+import { useLandmark } from "react-aria";
 import { Link } from "react-router-dom";
 import { ApiError } from "./api";
 import { ButtonLink } from "./buttons";
 import { formatDateTime, relativeTime } from "./format";
 import { useClock, type Failure } from "./hooks";
 import { ChevronRightIcon, CloseIcon, WarningIcon } from "./icons";
+import { STOPS } from "./keyboard";
 import type { Crumb, MediaImage, Schedule } from "./types";
 
 // Title is a heading of a screen: 1 is its name, 2 a section, 3 a part of one. A screen reader jumps from one to the next.
@@ -15,6 +17,14 @@ import type { Crumb, MediaImage, Schedule } from "./types";
 export function Title({ level, className = "", ...rest }: { level: 1 | 2 | 3 } & ComponentProps<"h1">) {
   const Tag = `h${level}` as const;
   return <Tag className={`typography typography--${level === 1 ? "h2" : "h4"} ${className}`} {...rest} />;
+}
+
+// Part is a part of the screen that the F6 key leads to, and back from. React Aria does so for the messages by itself.
+export function Part({ label, ...rest }: { label: string } & ComponentProps<"div">) {
+  const ref = useRef<HTMLDivElement>(null);
+  const focus = useCallback(() => ref.current!.querySelector<HTMLElement>(STOPS)?.focus(), []);
+  const { landmarkProps } = useLandmark({ role: "region", "aria-label": label, focus }, ref);
+  return <div ref={ref} {...rest} {...landmarkProps} />;
 }
 
 export function PageHeader({

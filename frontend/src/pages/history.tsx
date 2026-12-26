@@ -14,7 +14,7 @@ import { sayDone } from "../schedule";
 import { toast } from "../toast";
 import type { Crumb, Version } from "../types";
 import { ButtonLink } from "../buttons";
-import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
+import { EmptyState, FailureBanner, MutedText, PageHeader, Part } from "../ui";
 import { Tick } from "../form-layout";
 
 type Data = { title: string; crumbs: Crumb[]; published_id?: number; rows: Version[]; total: number; page: number; per_page: number; limit?: number };
@@ -101,14 +101,14 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
               {picked.length === 0 ? <MutedText>Tick two versions to compare them.</MutedText> : <span className="font-medium">{picked.length === 1 ? "1 version ticked" : "2 versions ticked"}</span>}
             </div>
             {picked.length > 0 && (
-              <>
+              <Part label="Ticked versions" className="contents">
                 <Button size="sm" isDisabled={picked.length < 2} onPress={comparePicked}>
                   Compare
                 </Button>
                 <Button size="sm" variant="ghost" onPress={() => setPicked([])}>
                   Clear
                 </Button>
-              </>
+              </Part>
             )}
           </div>
           <ListTable
