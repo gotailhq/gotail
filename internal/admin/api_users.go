@@ -388,17 +388,7 @@ func (s *Server) lockOut(ctx context.Context, id uint) {
 
 // loadUser resolves :id, answering 404 when the account does not exist.
 func (s *Server) loadUser(w http.ResponseWriter, r *http.Request) (auth.UserModel, bool) {
-	id, ok := routeID(w, r, "user")
-	if !ok {
-		return nil, false
-	}
-	u, err := s.users.ByID(r.Context(), id)
-	if err != nil {
-		s.loadError(w, r, err, "user")
-		return nil, false
-	}
-	auditObject(r, "account", id, u.Base().Email)
-	return u, true
+	return load(s, w, r, "account", s.users.ByID, func(u auth.UserModel) string { return u.Base().Email })
 }
 
 func (s *Server) isSelf(r *http.Request, id uint) bool {

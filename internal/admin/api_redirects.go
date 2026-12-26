@@ -182,17 +182,7 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadRedirect(w http.ResponseWriter, r *http.Request) (*redirect.Redirect, bool) {
-	id, ok := routeID(w, r, "redirect")
-	if !ok {
-		return nil, false
-	}
-	rd, err := s.Redirects.Get(r.Context(), id)
-	if err != nil {
-		s.loadError(w, r, err, "redirect")
-		return nil, false
-	}
-	auditObject(r, "redirect", id, rd.OldPath)
-	return rd, true
+	return load(s, w, r, "redirect", s.Redirects.Get, func(rd *redirect.Redirect) string { return rd.OldPath })
 }
 
 // apiRedirectCreate stores a redirect from raw form values.

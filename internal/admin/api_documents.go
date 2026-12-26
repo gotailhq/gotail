@@ -91,17 +91,7 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadDocument(w http.ResponseWriter, r *http.Request) (media.DocumentModel, bool) {
-	id, ok := routeID(w, r, "document")
-	if !ok {
-		return nil, false
-	}
-	m, err := s.Media.DocumentByID(r.Context(), id)
-	if err != nil {
-		s.loadError(w, r, err, "document")
-		return nil, false
-	}
-	auditObject(r, "document", id, m.Base().Title)
-	return m, true
+	return load(s, w, r, "document", s.Media.DocumentByID, func(m media.DocumentModel) string { return m.Base().Title })
 }
 
 func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {

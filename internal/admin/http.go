@@ -2,6 +2,7 @@ package admin
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -132,6 +133,21 @@ func routeID(w http.ResponseWriter, r *http.Request, what string) (uint, bool) {
 		apiError(w, http.StatusBadRequest, "invalid "+what+" id")
 	}
 	return id, ok
+}
+
+// load finds the object of a route with {id}, or answers with an error. name is for the audit log.
+func load[T any](s *Server, w http.ResponseWriter, r *http.Request, what string, find func(context.Context, uint) (T, error), name func(T) string) (found T, ok bool) {
+	id, ok := routeID(w, r, what)
+	if !ok {
+		return found, false
+	}
+	found, err := find(r.Context(), id)
+	if err != nil {
+		s.loadError(w, r, err, what)
+		return found, false
+	}
+	auditObject(r, what, id, name(found))
+	return found, true
 }
 
 // idValue is the value of a field for something that is chosen by its id, or "" for none.

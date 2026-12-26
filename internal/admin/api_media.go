@@ -190,17 +190,7 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadImage(w http.ResponseWriter, r *http.Request) (media.ImageModel, bool) {
-	id, ok := routeID(w, r, "image")
-	if !ok {
-		return nil, false
-	}
-	m, err := s.Media.ImageByID(r.Context(), id)
-	if err != nil {
-		s.loadError(w, r, err, "image")
-		return nil, false
-	}
-	auditObject(r, "image", id, m.Base().Title)
-	return m, true
+	return load(s, w, r, "image", s.Media.ImageByID, func(m media.ImageModel) string { return m.Base().Title })
 }
 
 func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {

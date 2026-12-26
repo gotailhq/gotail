@@ -84,17 +84,7 @@ func (s *Server) apiSiteNewForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadSite(w http.ResponseWriter, r *http.Request) (*page.Site, bool) {
-	id, ok := routeID(w, r, "site")
-	if !ok {
-		return nil, false
-	}
-	site, err := s.Pages.GetSite(r.Context(), id)
-	if err != nil {
-		s.loadError(w, r, err, "site")
-		return nil, false
-	}
-	auditObject(r, "site", id, site.Hostname)
-	return site, true
+	return load(s, w, r, "site", s.Pages.GetSite, func(site *page.Site) string { return site.Hostname })
 }
 
 func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
