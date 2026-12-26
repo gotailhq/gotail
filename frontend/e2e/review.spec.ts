@@ -27,7 +27,7 @@ test("an editor asks for a review, gets the page back, and a moderator approves 
   const waiting = moderator.getByRole("table", { name: "Waiting for review" }).getByRole("row").filter({ hasText: title });
   await expect(waiting).toContainText("Ines");
   await expect(waiting).toContainText("Please check the times");
-  await waiting.getByRole("button", { name: "Review" }).click();
+  await waiting.getByRole("link", { name: "Review" }).click();
   await expect(banner(moderator)).toContainText("Ines asks for a review");
   await banner(moderator).getByRole("button", { name: "See what changes" }).click();
   await expect(moderator.getByRole("dialog").getByRole("listitem").filter({ hasText: "Headline" })).toContainText("New times");
@@ -40,7 +40,7 @@ test("an editor asks for a review, gets the page back, and a moderator approves 
   await expect(banner(moderator)).toContainText("Tomas sent it back");
 
   await editor.goto("./");
-  await editor.getByRole("table", { name: "Sent back to you" }).getByRole("row").filter({ hasText: "The ferry leaves at ten" }).getByRole("button", { name: "Open" }).click();
+  await editor.getByRole("table", { name: "Sent back to you" }).getByRole("row").filter({ hasText: "The ferry leaves at ten" }).getByRole("link", { name: "Open" }).click();
   await editor.getByRole("textbox", { name: "Headline" }).fill("Ten past ten");
   await banner(editor).getByRole("button", { name: "Submit again" }).click();
   await editor.getByRole("button", { name: "Submit", exact: true }).click();
@@ -63,6 +63,6 @@ test("an editor asks for a review, gets the page back, and a moderator approves 
   await expect(banner(moderator)).toHaveCount(0);
   expect((await cms.send("GET", path)).page.live).toBe(true);
 
-  await moderator.getByRole("button", { name: "History" }).click();
+  await moderator.getByRole("link", { name: "History" }).click();
   await expect(moderator.getByRole("list", { name: "Reviews" }).getByRole("listitem")).toHaveText([/^Ines asked for a review .*Tomas approved it/, /^Ines asked for a review .*“Please check the times”Tomas sent it back .*“The ferry leaves at ten”/]);
 });

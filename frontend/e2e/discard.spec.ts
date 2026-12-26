@@ -28,7 +28,7 @@ test("a draft is discarded, and comes back from the history", async ({ page, cms
   await expect(page.getByRole("button", { name: "Unpublished changes" })).toHaveCount(0);
   expect((await cms.send("GET", path)).page.has_unpublished_changes).toBeUndefined();
 
-  await page.getByRole("button", { name: "History" }).click();
+  await page.getByRole("link", { name: "History" }).click();
   const versions = page.getByRole("table", { name: "Versions" }).locator("tbody tr");
   await expect(versions.first()).toContainText("Draft discarded");
   await expect(versions.first()).toContainText("Current");
@@ -74,7 +74,7 @@ test("the buttons of an editor fit on a narrow phone", async ({ cms, browser, si
   const page = await (await browser.newContext({ storageState: await site.signIn("yann@discard.example"), baseURL, viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true })).newPage();
   await page.goto(`.${path}`);
   await expect(page.getByRole("button", { name: "Submit for review" })).toBeVisible();
-  const { x, width } = (await page.getByRole("button", { name: "Back", exact: true }).boundingBox())!;
+  const { x, width } = (await page.getByRole("link", { name: "Back", exact: true }).boundingBox())!;
   expect(x + width).toBeLessThanOrEqual(320);
 });
 

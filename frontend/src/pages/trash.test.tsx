@@ -164,7 +164,7 @@ describe("a deletion", () => {
     await user.click(within(question).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Document deleted")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Trash bin" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Trash bin" })).not.toBeInTheDocument();
   });
 
   describe("of several pages", () => {

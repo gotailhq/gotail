@@ -16,7 +16,7 @@ it("lists the kinds of snippets, but not those with an entry in the sidebar", as
   expect(film).toHaveAttribute("href", "/admin/snippets/films");
   const rows = within(film.closest("table")!).getAllByRole("row").slice(1);
   expect(rows.map((row) => row.textContent)).toEqual(["AuthorsThe people who write3", "Films0"]);
-  expect(within(rows[1]).getByRole("button", { name: "New entry in Films" })).toBeInTheDocument();
+  expect(within(rows[1]).getByRole("link", { name: "New entry in Films" })).toBeInTheDocument();
 });
 
 it("offers a new entry only to those who may create one", async () => {

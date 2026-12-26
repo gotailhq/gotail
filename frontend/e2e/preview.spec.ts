@@ -288,7 +288,7 @@ test.describe("with a template", () => {
     };
     expect(await seen()).toBe("Not for others");
     const discard = async () => {
-      await page.getByRole("button", { name: "Back" }).click();
+      await page.getByRole("link", { name: "Back" }).click();
       await page.getByRole("button", { name: "Discard" }).click();
       await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
     };

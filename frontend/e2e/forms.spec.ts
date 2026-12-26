@@ -51,11 +51,11 @@ test("whoever leaves while a save is running gets there when it is done", async 
   await title(page).fill("Saved in time");
   await saveKey(page);
   await held;
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("link", { name: "Back", exact: true }).click();
   await expect(page.getByRole("alertdialog", { name: "Unsaved changes" })).toBeVisible();
   release();
   await expect(page).toHaveURL(/\/pages$/);
-  await expect(page.getByRole("link", { name: "Saved in time" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Saved in time", exact: true })).toBeVisible();
 });
 
 test("Ctrl+S twice creates one entry", async ({ page }) => {
@@ -176,13 +176,13 @@ test("text typed while an entry is saved stays an unsaved edit", async ({ page, 
 
 test("a new record opens once it is made", async ({ page }) => {
   await page.goto("./snippets/movies");
-  await page.getByRole("button", { name: "New entry" }).first().click();
+  await page.getByRole("link", { name: "New entry" }).first().click();
   await page.getByLabel("Name").fill("Nostalghia");
   await page.getByRole("button", { name: "Create entry" }).click();
   await expect(page).toHaveURL(/\/movies\/\d+$/);
   await expect(page.getByRole("heading", { name: "Nostalghia" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("listitem")).toHaveText(["Movies", "Nostalghia"]);
-  await page.getByRole("button", { name: "New entry" }).click();
+  await page.getByRole("link", { name: "New entry" }).click();
   await expect(page.getByLabel("Name")).toHaveValue("");
   await page.goBack();
   await page.goBack();
@@ -228,7 +228,7 @@ test("a record that is not there leads back to its list", async ({ page }) => {
   ] as const) {
     await page.goto(`./${path}`);
     await expect(page.getByText(`This ${noun} does not exist`)).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("link", { name: "Back" }).click();
     await expect(page).toHaveURL(back);
   }
 });
@@ -416,7 +416,7 @@ test("without unsaved edits the sign-in screen opens when the session has ended"
   await page.goto(`.${await cms.page()}`);
   await expect(title(page)).toBeVisible();
   await context.clearCookies();
-  await page.getByRole("button", { name: "History" }).click();
+  await page.getByRole("link", { name: "History" }).click();
   await expect(page).toHaveURL(/\/admin\/login$/);
   await page.getByLabel("Email").fill("admin@example.com");
   await page.getByLabel("Password", { exact: true }).fill("secret123");

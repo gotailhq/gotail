@@ -7,7 +7,7 @@ import type { FormState } from "../formstate";
 import { ExternalLinkIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { MediaDetailData, MediaImage } from "../types";
-import { IconAction } from "../buttons";
+import { ExternalIcon } from "../buttons";
 import { deletionOf } from "../trash";
 import { MutedText, SectionTitle } from "../ui";
 import { UsedOn, useUses } from "../uses";
@@ -58,7 +58,7 @@ function Preview({ image, form }: { image: MediaImage; form: FormState }) {
             <p className="text-sm font-medium">Stored file</p>
             <MutedText className="truncate">{image.file_url}</MutedText>
           </div>
-          <IconAction label="Open the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={image.file_url} />
+          <ExternalIcon label="Open the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={image.file_url} />
         </div>
       </Card.Content>
     </Card>

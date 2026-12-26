@@ -1,6 +1,5 @@
-import { Link } from "react-router-dom";
-import { Button } from "@heroui/react";
 import { Allowed, PERM } from "../auth";
+import { ButtonLink } from "../buttons";
 import { EmptyState, PageHeader } from "../ui";
 import { WarningIcon } from "../icons";
 import { useDocumentTitle } from "../hooks";
@@ -16,17 +15,11 @@ export function NotFoundPage() {
         description="The link may be out of date, or the address may have a typo."
         action={
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <Link to="/">
-              <Button size="sm" variant="primary">
-                Back to the dashboard
-              </Button>
-            </Link>
+            <ButtonLink to="/">Back to the dashboard</ButtonLink>
             <Allowed perm={PERM.pageView}>
-              <Link to="/pages">
-                <Button size="sm" variant="outline">
-                  Browse pages
-                </Button>
-              </Link>
+              <ButtonLink to="/pages" variant="outline">
+                Browse pages
+              </ButtonLink>
             </Allowed>
           </div>
         }

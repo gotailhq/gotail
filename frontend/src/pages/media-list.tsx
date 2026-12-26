@@ -12,7 +12,7 @@ import { toast } from "../toast";
 import type { MediaImage } from "../types";
 import { DeleteAction } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, Thumbnail } from "../ui";
-import { IconAction, TextLink } from "../buttons";
+import { ExternalIcon, IconAction, TextLink } from "../buttons";
 import { deletionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
 import { UploadPanel } from "../upload";
 
@@ -52,7 +52,7 @@ export function MediaListPage() {
     <>
       <RowActions resource="media" target={{ id: img.id, label: img.title, type: img.mime }} />
       <EditLink to={`/media/${img.id}`} name={img.title} perm={PERM.mediaEdit} />
-      <IconAction label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
+      <ExternalIcon label={`Open ${img.title} in a new tab`} icon={<ExternalLinkIcon className="size-4" />} href={img.file_url} />
       <Allowed perm={PERM.mediaDelete}>
         <DeleteAction title="Delete this image?" body={deletionOf("image", img.title, `/media/${img.id}`)} action={() => remove(img)} />
       </Allowed>

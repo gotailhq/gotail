@@ -388,7 +388,7 @@ it("stays above the form at its time, and says when the page has gone live", asy
   await waitFor(() => expect(banner()).toHaveTextContent("Went live just now"));
   expect(banner()).toHaveTextContent(`${formatMoment(at)}. Yann set this just now. Visitors see it now.`);
   expect(within(banner()!).getByRole("status")).toHaveTextContent("The page is live now.");
-  expect(within(banner()!).getAllByRole("button").map((b) => b.textContent)).toEqual(["View page"]);
+  expect(within(banner()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["View page"]);
 
   page = news({ live: true, has_unpublished_changes: true, version: "2", published: page.published });
   await act(() => invalidateApi("/pages/5"));

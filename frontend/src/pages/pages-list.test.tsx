@@ -53,16 +53,16 @@ it("a section shows its pages, and a search finds pages everywhere and says wher
   expect(await screen.findByText("Home › Stories")).toBeInTheDocument();
   expect(screen.getByText("1 page found")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Stories" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Edit this page" }));
+  await user.click(screen.getByRole("link", { name: "Edit this page" }));
   await waitFor(() => expect(currentPath()).toBe("/pages/3"));
 });
 
 it("offers new pages only where some type fits", async () => {
   answer("get", "/pages", { rows: [row(3, "Stories", { takes_pages: true }), row(4, "Imprint")], total: 2, takes_pages: false, crumbs: [{ label: "Pages" }] });
   await openAdmin("/pages");
-  expect(await screen.findByRole("button", { name: "Add a page under Stories" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Add a page under Imprint" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "New page" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Add a page under Stories" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Add a page under Imprint" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "New page" })).not.toBeInTheDocument();
 });
 
 it("acts on the ticked pages that are on the screen, and names them before it deletes", async () => {
@@ -118,6 +118,6 @@ it("a move offers only the places that take the page", async () => {
 it("does not promise an edit to somebody who may only look", async () => {
   answer("get", "/pages", { rows: [row(7, "New crane")], total: 1, crumbs: [{ label: "Pages", url: "/pages" }, { label: "Stories" }] });
   await openAdmin("/pages?section=3", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view"] });
-  expect(await screen.findByRole("button", { name: "Open this page" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Edit this page" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Open this page" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Edit this page" })).not.toBeInTheDocument();
 });

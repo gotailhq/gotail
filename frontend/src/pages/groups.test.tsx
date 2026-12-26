@@ -60,10 +60,10 @@ describe("the groups list", () => {
     ]) {
       const row = within(screen.getByText(label).closest("tr")!);
       for (const text of texts) expect(row.getByText(text)).toBeInTheDocument();
-      expect(row.getByRole("button", { name: `Edit ${label}` })).toBeEnabled();
+      expect(row.getByRole("link", { name: `Edit ${label}` })).toBeEnabled();
       expect(row.getByRole("button", { name: "Delete" })).toBeEnabled();
     }
-    expect(screen.getByRole("button", { name: "New group" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "New group" })).toBeEnabled();
   });
 
   it("deletes a group after a question, and says why one cannot go", async () => {

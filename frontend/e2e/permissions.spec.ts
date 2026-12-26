@@ -45,7 +45,7 @@ for (const path of ["pages", "pages/1", "snippets", "users", "settings", "settin
 
 test("a refused section leads back to the dashboard and to the own profile, which has no choice of group", async ({ page, account }) => {
   await page.goto("./settings");
-  await page.getByRole("button", { name: "Back to the dashboard" }).click();
+  await page.getByRole("link", { name: "Back to the dashboard" }).click();
   await expect(page.getByRole("heading", dashboard)).toBeVisible();
 
   await page.goBack();
@@ -54,7 +54,7 @@ test("a refused section leads back to the dashboard and to the own profile, whic
   await expect(page.getByLabel("Email")).toHaveValue(email);
   await expect(page.getByText("Group", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Manage groups" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("link", { name: "Back" }).click();
   await expect(page.getByRole("heading", dashboard)).toBeVisible();
 });
 

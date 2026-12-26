@@ -69,7 +69,7 @@ test("without a mouse the buttons of an image can be seen", async ({ browser, ad
   const { defaultBrowserType: _, ...tablet } = devices["iPad Pro 11 landscape"];
   const touch = await (await browser.newContext({ ...tablet, storageState: admin, baseURL })).newPage();
   await touch.goto("./media");
-  const edit = touch.getByRole("button", { name: "Edit quay" });
+  const edit = touch.getByRole("link", { name: "Edit quay" });
   await expect(edit.locator("xpath=ancestor::span[contains(@class,'transition-opacity')]")).toHaveCSS("opacity", "1");
 });
 

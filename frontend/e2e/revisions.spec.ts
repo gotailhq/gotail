@@ -18,7 +18,7 @@ test("an older version can be compared and brought back", async ({ page, cms }) 
   await expect(change.locator("ins")).toHaveText("The last ferry");
   await dialog.getByRole("button", { name: "Close" }).last().click();
 
-  await page.getByRole("button", { name: "History" }).click();
+  await page.getByRole("link", { name: "History" }).click();
   const versions = page.getByRole("table", { name: "Versions" }).getByRole("row").filter({ has: page.getByRole("cell") });
   await expect(versions).toHaveCount(4);
   await expect(versions.first()).toContainText("Current");

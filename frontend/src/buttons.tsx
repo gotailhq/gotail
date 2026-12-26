@@ -1,23 +1,26 @@
-// Buttons and links: to another screen, to the site, and round ones with only an icon.
+// Buttons and links: to another screen, to the site, and round ones with only an icon. What leads somewhere is a link,
+// also when it looks like a button: it can be opened in a new tab, and a screen reader says that it leads away.
 
 import type { ComponentProps, ReactNode } from "react";
-import { Button, Focusable, Link as HeroLink, Tooltip } from "@heroui/react";
-import { useHref, useLinkClickHandler, useNavigate } from "react-router-dom";
+import { Button, buttonVariants, Focusable, Tooltip } from "@heroui/react";
+import { Link } from "react-router-dom";
 
 type ButtonProps = Omit<ComponentProps<typeof Button>, "children" | "size">;
 
 type BarButtonProps = { icon?: ReactNode; children: string; variant?: ButtonProps["variant"] };
 
-// ButtonLink is a button that navigates. Use "outline" for secondary actions and "ghost"
-// for quiet ones.
-export function ButtonLink({ to, ...button }: BarButtonProps & { to: string }) {
-  const nav = useNavigate();
-  return <BarButton {...button} onPress={() => nav(to)} />;
+const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
+const ROUND = "size-8 min-w-8 rounded-full p-0";
+
+function likeButton({ icon, children, variant }: BarButtonProps) {
+  const name = icon ? children : undefined;
+  return { className: buttonVariants({ size: "sm", variant }), title: name, "aria-label": name, children: icon ? <IconAndName icon={icon}>{children}</IconAndName> : children };
 }
 
-export function ExternalButton({ href, ...button }: BarButtonProps & { href: string }) {
-  return <BarButton {...button} onPress={() => window.open(href, "_blank", "noopener")} />;
-}
+// ButtonLink leads to another screen. Use "outline" for secondary ones and "ghost" for quiet ones.
+export const ButtonLink = ({ to, ...look }: BarButtonProps & { to: string }) => <Link to={to} {...likeButton(look)} />;
+
+export const ExternalButton = ({ href, ...look }: BarButtonProps & { href: string }) => <a href={href} {...NEW_TAB} {...likeButton(look)} />;
 
 // ToggleAction switches something on and off.
 export function ToggleAction({ isOn, onChange, ...button }: BarButtonProps & { isOn: boolean; onChange: (isOn: boolean) => void }) {
@@ -31,12 +34,18 @@ export function BarButton({ icon, children, ...button }: ButtonProps & { icon?: 
   return (
     <span className="inline-flex" title={children}>
       <Button size="sm" aria-label={children} {...button}>
-        <span className="[&_svg]:size-3.5 sm:[&_svg]:size-4">{icon}</span>
-        <span className="bar-label hidden sm:inline">{children}</span>
+        <IconAndName icon={icon}>{children}</IconAndName>
       </Button>
     </span>
   );
 }
+
+const IconAndName = ({ icon, children }: { icon: ReactNode; children: string }) => (
+  <>
+    <span className="[&_svg]:size-3.5 sm:[&_svg]:size-4">{icon}</span>
+    <span className="bar-label hidden sm:inline">{children}</span>
+  </>
+);
 
 // IconAction is a round icon button. HeroUI's Button drops a title, so the tooltip is on
 // the wrapping span.
@@ -46,7 +55,6 @@ export function IconAction({
   icon,
   variant = "ghost",
   onPress,
-  href,
   isDisabled,
   active,
   onMouseDown,
@@ -56,8 +64,7 @@ export function IconAction({
   hint?: string;
   icon: ReactNode;
   variant?: ButtonProps["variant"];
-  onPress?: () => void;
-  href?: string;
+  onPress: () => void;
   isDisabled?: boolean;
   active?: boolean;
   // Runs before the click: the rich text toolbar uses it to keep the selection.
@@ -68,15 +75,12 @@ export function IconAction({
       <Button
         size="sm"
         variant={active ? "secondary" : variant}
-        className={`size-8 min-w-8 rounded-full p-0 ${active ? "bg-accent-soft" : ""}`}
+        className={`${ROUND} ${active ? "bg-accent-soft" : ""}`}
         aria-label={label}
         aria-pressed={active}
         isDisabled={isDisabled}
         onMouseDown={onMouseDown}
-        onPress={() => {
-          if (href) window.open(href, "_blank", "noopener");
-          else onPress?.();
-        }}
+        onPress={onPress}
       >
         {icon}
       </Button>
@@ -84,21 +88,18 @@ export function IconAction({
   );
 }
 
-export function IconLink({ to, ...icon }: { to: string; label: string; icon: ReactNode }) {
-  const nav = useNavigate();
-  return <IconAction {...icon} onPress={() => nav(to)} />;
-}
+const likeIcon = ({ label, icon }: { label: string; icon: ReactNode }) => ({ className: `${buttonVariants({ size: "sm", variant: "ghost" })} ${ROUND}`, title: label, "aria-label": label, children: icon });
 
-// A HeroUI Link that goes through the router. useHref adds the /admin prefix.
-export function TextLink({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
-  const go = useLinkClickHandler(to);
-  return (
-    // The handler leaves Ctrl+click and the like to the browser.
-    <HeroLink href={useHref(to)} className={className} onClick={(e) => go(e as React.MouseEvent<HTMLAnchorElement>)}>
-      {children}
-    </HeroLink>
-  );
-}
+export const IconLink = ({ to, ...look }: { to: string; label: string; icon: ReactNode }) => <Link to={to} {...likeIcon(look)} />;
+
+export const ExternalIcon = ({ href, ...look }: { href: string; label: string; icon: ReactNode }) => <a href={href} {...NEW_TAB} {...likeIcon(look)} />;
+
+// TextLink looks like HeroUI's Link, which would load the admin again for the Enter key.
+export const TextLink = ({ to, children, className = "" }: { to: string; children: ReactNode; className?: string }) => (
+  <Link to={to} className={`link ${className}`}>
+    {children}
+  </Link>
+);
 
 export function ExternalLink({
   href,
@@ -112,7 +113,7 @@ export function ExternalLink({
   className?: string;
 }) {
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={className} title={title}>
+    <a href={href} {...NEW_TAB} className={className} title={title}>
       {children}
     </a>
   );

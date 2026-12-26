@@ -15,7 +15,7 @@ test("a deleted page comes back with Undo, together with the pages below it", as
   await question.getByRole("button", { name: "Delete page" }).click();
   await expect(page).toHaveURL(/pages\?section=2$/);
   await expect(page.getByText("0 pages")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Harbour" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Harbour", exact: true })).toHaveCount(0);
 
   await page.getByText("Undo", { exact: true }).click(); // and not the one of the editor, which has only an icon
   await expect(page.getByText("It is back")).toBeVisible();
@@ -35,7 +35,7 @@ test("an image in the trash cannot be seen any more, and is at its address again
   await expect(card).toHaveCount(0);
   expect((await request.get(file)).status()).toBe(404);
 
-  await page.getByRole("button", { name: "Trash bin" }).click();
+  await page.getByRole("link", { name: "Trash bin" }).click();
   await expect(page).toHaveURL(/trash\?kind=image$/);
   await expect(page.getByRole("row").filter({ hasText: "quay.png" })).toContainText("30 days");
   await page.getByRole("button", { name: "Restore quay.png" }).click();
@@ -115,7 +115,7 @@ test("Undo brings back what it can, and says what is not as before", async ({ pa
   await undo.click();
   await expect(page.getByText("2 of 3 came back")).toBeVisible();
   await expect(page.getByText("1 address had to change, because another page has the old one by now: “pier-2”. “Quay”: This is not in the trash bin any more.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Harbour" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Harbour", exact: true })).toBeVisible();
   expect(await trashed(cms)).toEqual([]);
 });
 
@@ -144,7 +144,7 @@ test("an editor who may not open the settings gets to the trash from a list", as
   const context = await browser.newContext({ baseURL: `${site.url}/admin/`, storageState: await site.signIn("yann@example.com") });
   const page = await context.newPage();
   await page.goto("./snippets/movies");
-  await page.getByRole("button", { name: "Trash bin" }).click();
+  await page.getByRole("link", { name: "Trash bin" }).click();
   await expect(page.getByText("The trash bin is empty")).toBeVisible();
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await context.close();
@@ -156,7 +156,7 @@ test.describe("without a trash", () => {
   test("things are deleted right away, and the question says so", async ({ page, cms }) => {
     await cms.snippet("movies", { Name: "Alien" });
     await page.goto("./snippets/movies");
-    await expect(page.getByRole("button", { name: "Trash bin" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Trash bin" })).toHaveCount(0);
     await page.getByRole("button", { name: "Delete" }).click();
     const question = page.getByRole("alertdialog");
     await expect(question).toContainText("Alien will be deleted. It is not picked anywhere. This cannot be undone.");

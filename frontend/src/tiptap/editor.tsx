@@ -11,7 +11,7 @@ import {
   BoldIcon, ChevronsRightIcon, CodeIcon, EraserIcon, ExternalLinkIcon, ImageIcon, ItalicIcon, LinkIcon, ListIcon, NumberedListIcon, PencilIcon,
   QuoteIcon, RedoIcon, RuleIcon, StrikeIcon, TableIcon, TrashIcon, UnderlineIcon, UndoIcon,
 } from "../icons";
-import { IconAction } from "../buttons";
+import { ExternalIcon, IconAction } from "../buttons";
 import { Text } from "./text";
 
 export const editor: RichTextEditorSpec = {
@@ -401,7 +401,7 @@ function LinkInfo({ text }: { text: Text }) {
         {found === null ? `This ${kind} was deleted` : (found?.title ?? "…")}
         {found && kind && <span className="ml-1.5 text-xs text-muted">{kind}</span>}
       </span>
-      {found?.url && <IconAction label="Open in a new tab" icon={<ExternalLinkIcon />} href={found.url} />}
+      {found?.url && <ExternalIcon label="Open in a new tab" icon={<ExternalLinkIcon />} href={found.url} />}
       <IconAction label="Change link" icon={<PencilIcon />} onMouseDown={keepSelection} onPress={() => void link(editor, ctx)} />
       <IconAction label="Remove link" icon={<TrashIcon />} onMouseDown={keepSelection} onPress={() => editor.chain().focus().extendMarkRange("link").unsetLink().run()} />
     </>

@@ -4,7 +4,7 @@ import { fileSize } from "../format";
 import { ExternalLinkIcon, FileIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
 import type { DocumentDetailData } from "../types";
-import { IconAction } from "../buttons";
+import { ExternalIcon } from "../buttons";
 import { deletionOf } from "../trash";
 import { MutedText } from "../ui";
 import { UsedOn, useUses } from "../uses";
@@ -44,7 +44,7 @@ export function DocumentDetailPage() {
               <p className="text-sm font-medium">Stored file</p>
               <MutedText className="truncate">{doc.file_url}</MutedText>
             </div>
-            <IconAction label="Download the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
+            <ExternalIcon label="Download the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
           </div>
         )
       }
