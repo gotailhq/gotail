@@ -15,6 +15,7 @@ function serve() {
   let by = { by: "Ada Admin", own: true };
   let isGone = false;
   let live = false;
+  const labels = { headline: "Headline", raw: "Raw" };
   let review: object | null = null;
   const refusal = (status: number, error: string) => Response.json({ error }, { status });
   const outdated = () => refusal(412, "This has changed since you opened it.");
@@ -26,8 +27,8 @@ function serve() {
     changed: { ...by, at: new Date().toISOString() },
     fields: [
       { name: "title", label: "Title", kind: "text", value: stored.title },
-      { name: "headline", label: "Headline", kind: "text", value: stored.headline },
-      { name: "body", label: "Body", kind: "stream", value: stored.body, allowed_blocks: [{ type: "text", kind: "text", label: "Text" }, { type: "raw", kind: "none", label: "Raw" }] },
+      { name: "headline", label: labels.headline, kind: "text", value: stored.headline },
+      { name: "body", label: "Body", kind: "stream", value: stored.body, allowed_blocks: [{ type: "text", kind: "text", label: "Text" }, { type: "raw", kind: "none", label: labels.raw }] },
     ],
   });
   const change = (values: Record<string, string>, own = false) => {
@@ -56,7 +57,7 @@ function serve() {
     });
   const compared = answer("post", "/pages/5/changes", () => ({ changes: [{ label: "Title", status: "changed", old: "News", new: stored.title }] }));
   return {
-    opened, saves, compared, stored, change, acted,
+    opened, saves, compared, stored, labels, change, acted,
     remove: (gone = true) => (isGone = gone),
     duringSave: (then: () => void) => (duringSave = then),
     review: (next: object | null, online = false) => {
@@ -85,6 +86,18 @@ it("shows what somebody else has saved, as long as there are no unsaved edits", 
   expect(await screen.findByText("Ines Crane changed this page. This is the new version.")).toBeInTheDocument();
   expect(box("Headline")).toHaveValue("New");
   expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+});
+
+it("shows the fields as the server describes them now, also when what is in them is the same", async () => {
+  const { labels } = serve();
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByRole("textbox", { name: "Title" }), "!");
+  Object.assign(labels, { headline: "Kicker", raw: "Code" });
+  await passes(20_000);
+  expect(await screen.findByRole("textbox", { name: "Kicker" })).toHaveValue("Old");
+  expect(box("Title")).toHaveValue("News!");
+  await user.click(screen.getByRole("button", { name: /Block type/ }));
+  expect(screen.getByRole("option", { name: "Code" })).toBeInTheDocument();
 });
 
 it("tells of a change while there are unsaved edits, and joins the two", async () => {

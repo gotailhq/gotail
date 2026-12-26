@@ -42,6 +42,10 @@ export function refuseEmpty(fields: FieldView[], values: Record<string, string>,
   throw new ApiError(400, `${labels} ${more.length > 0 ? "are" : "is"} required.`, empty.map((f) => f.name));
 }
 
+// Each answer of the server has new objects for its fields, also when nothing has changed: usePoll asks again and again.
+const isSame = (was: FieldProps, is: FieldProps) =>
+  (Object.keys(is) as (keyof FieldProps)[]).every((prop) => was[prop] === is[prop] || (prop === "field" && JSON.stringify(was.field) === JSON.stringify(is.field)));
+
 // Field is drawn again for its own value only, and not for every key in another field.
 export const Field = memo(function Field({ refusal: refused = "", ...props }: FieldProps) {
   const { field, form } = props;
@@ -63,17 +67,18 @@ export const Field = memo(function Field({ refusal: refused = "", ...props }: Fi
       </fieldset>
     </ReadOnly.Provider>
   );
-});
+}, isSame);
 
 // StreamField does not parse again what its own editor has sent.
-function StreamField({ value, onChange, ...props }: { label: string; allowed: BlockView[]; value: string; onChange: (value: string) => void; excludePageId?: number }) {
+function StreamField({ value, onChange, allowed, ...props }: { label: string; allowed: BlockView[]; value: string; onChange: (value: string) => void; excludePageId?: number }) {
   const sent = useRef({ value: "", items: [] as StreamItem[] });
   const items = useMemo(() => (sent.current.value === value ? sent.current.items : parseStreamValue(value)), [value]);
   const send = (items: StreamItem[]) => {
     sent.current = { value: serializeStreamItems(items), items };
     onChange(sent.current.value);
   };
-  return <StreamEditor {...props} items={items} onChange={send} />;
+  const views = useMemo(() => allowed, [JSON.stringify(allowed)]); // or a save would draw every block again
+  return <StreamEditor {...props} allowed={views} items={items} onChange={send} />;
 }
 
 type FieldProps = {
