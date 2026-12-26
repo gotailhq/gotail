@@ -108,6 +108,10 @@
   background-color: var(--danger-soft);
 }
 
+.rich-text .tableWrapper {
+  overflow-x: auto;
+}
+
 .rich-text table {
   border-collapse: collapse;
   width: 100%;

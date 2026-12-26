@@ -289,6 +289,21 @@ test("the bubble at a selected text formats it, and goes when the text loses the
   await expect(bubble).toHaveCount(0);
 });
 
+test("on a phone the bubble of a link and a wide table stay in the frame of the text", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cells = ["Harbour", "Lighthouse", "Breakwater", "Fishmonger", "Shipyard"].map((word) => `<td>${word}</td>`).join("");
+  await page.goto(`.${await cms.page({ body: `<p>The ferry leaves always at <a href="page:2">seven</a></p><table><tbody><tr>${cells}</tr></tbody></table>` })}`);
+  await editor(page).getByRole("link").click();
+  const bubble = page.locator(".rich-text-bubble");
+  await expect(bubble).toContainText("page"); // what it is shows up a little later
+  const right = (el: Element) => el.getBoundingClientRect().right;
+  const edge = await page.locator(".rich-text-frame").evaluate(right);
+  await expect.poll(() => bubble.evaluate(right)).toBeLessThan(edge);
+  expect(await editor(page).locator("table").evaluate((el) => el.parentElement!.getBoundingClientRect().right)).toBeLessThan(edge);
+  await editor(page).getByText("Shipyard").scrollIntoViewIfNeeded();
+  await expect(editor(page).getByText("Shipyard")).toBeInViewport({ ratio: 1 });
+});
+
 test("a script's action that looks where the caret is follows it", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ body: "<p>Text</p><table><tbody><tr><td>Cell</td></tr></tbody></table>" })}`);
   const cell = editor(page).getByText("Cell");

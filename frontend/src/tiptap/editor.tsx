@@ -341,7 +341,14 @@ function Bubble({ text }: { text: Text }) {
 
   const isShown = isActive && !isPressed && what !== "" && (what !== "text" || groups.length > 0);
   useLayoutEffect(() => {
-    if (!isShown || !box.current) return;
+    if (!isShown) return;
+    const watch = new ResizeObserver(put); // the title of a link comes later
+    watch.observe(box.current!);
+    return () => watch.disconnect();
+  }, [isShown, what, place]);
+
+  function put() {
+    if (!box.current) return;
     const { view, state } = editor;
     const { from, to } = state.selection;
     const [start, end] = what === "image" ? Array(2).fill((view.nodeDOM(from) as Element).getBoundingClientRect()) : [view.coordsAtPos(from), view.coordsAtPos(to)];
@@ -355,11 +362,11 @@ function Bubble({ text }: { text: Text }) {
     const isAbove = what === "text" ? fitsAbove : fitsAbove && !fitsBelow;
     box.current.style.left = `${Math.max(GAP, Math.min(middle - width / 2, frame.width - width - GAP))}px`;
     box.current.style.top = `${(isAbove ? start.top - height - GAP : end.bottom + GAP) - frame.top}px`;
-  }, [isShown, what, place]);
+  }
 
   if (!isShown) return null;
   return (
-    <div ref={box} className="rich-text-bubble absolute z-20 flex max-w-[calc(100%-1rem)] items-center gap-0.5 rounded-2xl border border-border bg-overlay p-1 text-sm shadow-overlay">
+    <div ref={box} className="rich-text-bubble absolute z-20 flex w-max max-w-[calc(100%-1rem)] items-center gap-0.5 rounded-2xl border border-border bg-overlay p-1 text-sm shadow-overlay">
       {what === "text" && <Tools text={text} groups={groups} />}
       {what === "link" && <LinkInfo text={text} />}
       {what === "image" && <ImageInfo text={text} />}
